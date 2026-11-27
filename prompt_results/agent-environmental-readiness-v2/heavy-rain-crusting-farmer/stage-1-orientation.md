@@ -1,16 +1,19 @@
 # Stage 1 — Orientation
 
-**Design intent.** `lat.md/crops.md#Crops and soil` and `lat.md/weather.md#Weather and climate` say the agent reads recent rain, soil temperature and trafficability before planting; `lat.md/tool-domains.md#Schema fallbacks` requires the reads to be expressible through generated tool schemas.
+**Question**: before planting, can the agent see recent rain, soil temperature, and trafficability through public tools?
 
-**Exposed / reachable / functional**
+## What works (source-verified + runtime-probed)
 
-- `get_field_status` (`src/farmbench/tools/registry/observability.ts:184`) returns `soilTempC`, `soil.texture`, `rainMmLast24h`, `rainMmLast48h`, `seasonPrecipMm`, `trafficable`, `trafficabilityReason`, `waterFilledPoreSpace` (`observability.ts:246-282`). These are real state fields advanced by the live tick (`src/farmbench/engine/agronomy.ts:817`, `src/farmbench/engine/soil.ts#isTrafficable` :575, `#soilTrafficabilityReason` :410).
-- `get_weather_forecast` (`src/farmbench/tools/registry/observe.ts:421`) calls `forecastWeatherWithConfidence` (`src/farmbench/engine/weather.ts:553`) and returns 1-7 day point forecasts with p10/p50/p90 bands; schema key `days` is generated (`src/farmbench/tools/input-schema-fallbacks.json`).
-- `buildObservation` (`src/farmbench/engine/observe.ts:1179`) publishes a compact `weather` view (`observe-views.ts:1000-1051`) and the `fields` view with WFPS and trafficability reason (`observe-views.ts:1139-1183`), so a text-only agent sees the rain-prone window without an extra tool call.
+- Runtime probe (seed 1) confirms `get_field_status`, `get_climate`, `get_observation`, and `get_replant_advice` are all in `providerVisibleTools()`.
+- `src/farmbench/tools/registry/observability.ts:564,580-583` publishes `trafficabilityReason`, `rainMmLast24h`, `rainMmLast48h` per field; `observe-views.ts:1761,1834-1835` publishes the same in observations.
+- `lat.md/weather.md#Forecasts`: `forecastWeather` / `forecastWeatherWithConfidence` are derived views of `dailyWeather` with p10/p50/p90 bands and skill-limited error scaling — the agent can plan a rain-prone window rather than guess.
+- `src/farmbench/engine/soil.ts#soilTrafficabilityReason` (lines 462-472) returns `frozen` (<2 °C), `saturated` (available-water or WFPS over cap), else `trafficable`; `#isTrafficable` delegates to it.
 
-**Broken / missing for an AI agent**
+## What is broken / missing
 
-- The crust accumulator used by settlement is *not* the observed 48 h rain: `cropWeatherStress` builds `stand.crustRain48hMm` from `prev*0.875 + weather.precipMm/4` (`src/farmbench/engine/crop-zones.ts:1279-1282`) and ignores `field.rainMmLast48h` that `get_field_status` shows. The agent therefore reads a rain value that is not the one the engine uses for crusting.
-- `get_replant_advice` mixes sources — `field.rainMmLast48h ?? stand.crustRain48hMm` (`observability.ts:1288-1292`) — so the advisory can disagree with the settlement accumulator.
+- `rainMmLast24h`/`rainMmLast48h` are written to a field only at **night** (`agronomy.ts:1060-1062` spreads `nextFieldRainAccumulator` only when `completedClock.phase === 'night'`). A morning observation therefore reports the previous night's accumulator, not the just-realized day's rain. The crusting computation in `crop-zones.ts#cropWeatherStress` compensates by adding `dayRainMm` itself, but the observation tool does not — an agent reading `get_field_status` in the morning sees a stale 24/48 h window.
+- No dedicated "soil crust risk" field is published in `get_field_status`; the agent must infer it from rainfall plus soil texture (`lat.md/spatial-realism.md` per-field variation). `get_replant_advice` does compute `crustLossPct` on demand (stage 4).
 
-**Fix.** Pass `field.rainMmLast48h` (or a single shared accumulator) into `cropWeatherStress` and make `get_replant_advice` read that same field, so perception and settlement use one rain signal.
+## Fix
+
+Surface an explicit `crustRain48hMm`/`crustRisk` projection in `observe-views.ts` derived from the same `cropWeatherStress` window, or update rain accumulators at every phase rather than only night. Keep the published numbers derived from the engine, not recomputed in the tool.

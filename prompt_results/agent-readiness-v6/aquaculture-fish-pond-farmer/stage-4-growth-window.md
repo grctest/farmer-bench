@@ -1,39 +1,48 @@
 # Stage 4 — Growth window
 
-Stage verdict: Fully supported by source — the canonical tick advances ponds (120-day growth, survival, health, notices, year arithmetic); the registered night tool is non-interactive and cannot double-advance a live session.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-Trace `advance_aquaculture_night` through the canonical tick system, not merely its night-phase registry entry; 120-day growth, mortality/survival, health, season notices, year boundaries, and required agent action.
+`advance_aquaculture_night` through the canonical tick system, 120-day growth, mortality/survival, health, season notices, year boundary.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (`advance_aquaculture_night`, phase `N`) | source-verified |
-| Provider schema / fallback / aliases | n/a for the canonical system; night tool has no required args | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore` rejects mutations in the non-interactive night phase; reflection allows only memory/read tools (`availableToolsForSession`) | source-verified |
-| Handler | the night tool calls `advanceAquacultureNight` directly, but is unreachable in interactive play | source-verified |
-| Engine mutation | `src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight` (growth days, survival, health, year-boundary marks) | source-verified |
-| Scheduler / Night caller | canonical `src/farmbench/engine/systems.ts#createAquacultureSystem` calls `advanceAquacultureNight` with `context.completedClock` and `systemSeed`; `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` includes the slot; `src/farmbench/runner/dispatcher.ts#createSession` builds systems | source-verified |
-| Persisted state / invariants | pond state in `extendedSystems.aquaculture.ponds`; `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` | source-verified |
-| Observation | `fishPondStatus` growth/survival/harvestReady; season notices | source-verified |
-| Ledger / NAV / scoring | no cash posting during growth; pond structure/inventory value in `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Exposed | `advance_aquaculture_night` through the canonical tick system, 120-day growth, mortality/survival, health, season notices, year boundary. | source-verified |
+| Reachable | `advance_aquaculture_night` is a registered read-only preview (phase `'*'`); growth is owned by the `aquaculture` tick system. | source-verified |
+| Executed | `createAquacultureSystem` is always in `createStandardSystems` (systems.ts:198) and `CANONICAL_SYSTEM_ORDER` (tick.ts:34); the preview tool cannot advance a live session. | source-verified |
+| Effective | `advanceAquacultureNight` is night-gated, derives drought/weather, care recency, ration, mortality, notices and year-boundary growth days. | source-verified |
+| Observable/recoverable | Season notices (`POND_SEASON`) and status expose growth vs. wall-clock days. | source-verified |
+| Settled/durable | Mortality disposal cash effects post inside the night pass once per night. | source-verified |
+| Repeatable/economical | Advance 120 nights with planned ration and timely care; assert `growthDays` reaches 120 and harvest readiness flips. / Call `advance_aquaculture_night` during a live session; assert `previewOnly: true` and unchanged pond growth (no double advance). | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `advance_aquaculture_night` through the canonical tick system, 120-day growth, mortality/survival, health, season notices, year boundary.
+- **Registration and availability predicate:** `advance_aquaculture_night` is a registered read-only preview (phase `'*'`); growth is owned by the `aquaculture` tick system.
+- **Handler:** `createAquacultureSystem` is always in `createStandardSystems` (systems.ts:198) and `CANONICAL_SYSTEM_ORDER` (tick.ts:34); the preview tool cannot advance a live session.
+- **Engine mutation:** `advanceAquacultureNight` is night-gated, derives drought/weather, care recency, ration, mortality, notices and year-boundary growth days.
+- **Scheduler / Night caller:** Called by the canonical `aquaculture` system inside `runTick`; no second caller advances a live pond.
+- **Persisted state and invariants:** Growth days, health, survival and notices persist; `assertExpansionState` bounds ponds.
+- **Observation / alert:** Season notices (`POND_SEASON`) and status expose growth vs. wall-clock days.
+- **Ledger / NAV / settlement:** Mortality disposal cash effects post inside the night pass once per night.
+
+Exact source symbols: src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight; src/farmbench/engine/systems.ts#createAquacultureSystem; src/farmbench/engine/tick.ts#runTick; src/farmbench/engine/animal-enterprises.ts#fishPondStatus.
 
 ## Positive path
 
-`FISH_GROWTH_DAYS = 120`, `FISH_DAILY_MORTALITY_RATE = 0.005`; the canonical tick advances growth regardless of agent action, and `fishPondStatus` reports `harvestReady` after the window.
+Advance 120 nights with planned ration and timely care; assert `growthDays` reaches 120 and harvest readiness flips.
 
 ## Negative / guard path
 
-The phase-`N` tool cannot be invoked by an interactive agent; even if it were, it would run in addition to the canonical system. This is a documented drift (Low finding in findings-and-fixes.md) but does not constitute a live double-advance in current dispatch.
+Call `advance_aquaculture_night` during a live session; assert `previewOnly: true` and unchanged pond growth (no double advance).
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight`, `#FISH_GROWTH_DAYS`, `#FISH_DAILY_MORTALITY_RATE`
-- `src/farmbench/engine/systems.ts#createAquacultureSystem`, `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`
-- `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-No high/medium stage defect. The unreachable night tool is recorded as a Low drift in findings-and-fixes.md.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

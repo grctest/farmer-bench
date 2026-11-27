@@ -1,48 +1,54 @@
-# Stage 3 — Best time to engage
+# Stage 3: Best time to engage
 
-**Stage verdict: Partially functional.** The three named gates are published constants with live comparison paths, and a correct agent can file a check after fresh work; but the skill and moisture gates read caller-chosen inputs (the inspector's skill and a caller-reported moisture reading), not the operator who did the work or the grain actually in the bin. "Conditions below the minimum are reported rather than silently passing" holds for machine condition and calibration, but not for the caller-supplied readings. Runtime was not re-probed.
+Checks that the condition, dig-skill and moisture gates are visible and enforced.
 
-## Gates
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | Same single tool (source-verified). |
-| Reachable | Pass | Gates are visible as constants and through result reasons; no hidden prerequisite (source-verified). |
-| Executed | Pass | Comparison paths execute in the handler evaluation (source-verified). |
-| Effective | Partial | `DIG_MIN_SKILL` uses inspector skill; moisture uses caller reading (source-verified). |
-| Observable+recoverable | Partial | Sub-minimum condition yields `worn_machine:N` reason, but no status tool previews readiness (source-verified). |
-| Settled+durable | Partial | Records persist; credit NAV-only (source-verified). |
-| Repeatable+economical | Pass | Gates are deterministic constants (source-verified). |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `verify_field` (order 16, domain `scheduler`, phase M/A/E) in `tools/registry/scheduler.ts#schedulerToolEntries`; `verify_ecosystem_credits` (order 124, domain `ecosystem_markets`, phase '*') in `tools/registry/advanced-systems.ts`. |
+| Exported schema | `verify_field` has a hand-written closed schema with `checkKind`/`check_kind`/`check` enum over all eight kinds, work-order ids, zone, machine/operator and caller reading overrides; `verify_ecosystem_credits` requires `recordId` and admits fieldId/loggedActions/practice. |
+| Registration / availability | Both names registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only prerequisite. |
+| Handler | `src/farmbench/tools/registry/scheduler.ts#verify_field` invokes `src/farmbench/engine/verification.ts#evaluateVerificationCheck` and `recordVerificationOutcome`; ecosystem tool invokes `verifyEcosystemCreditsFromState`. |
+| Engine mutation | Records an outcome on `extendedSystems.verification.outcomes`, creates/completes a `*-V` work order, prices rework/follow-ups, and may pay the clean-audit credit with a ledger posting. |
+| Scheduler / Night caller | `priceMissingRecord` posts a `labor`/`cash` entry at check time; `advanceProcessingNight` and other night passes consume verification-adjacent seams; verification itself is synchronous in the tool handler. |
+| Persisted state / invariants | `extendedSystems.verification.outcomes`, `traceabilityCreditCents`, `creditSettlementYearIndex`; `assertVerificationState` validates and enforces credit-vs-gate agreement (`invariants-extra.ts:1812`), reached from `assertStateInvariants`. |
+| Observation / alert | `verificationFieldsFor` publishes checks/issues/missingRecords/reworkHours/auditReady; `get_records_status` exposes the credit; observations surface operations-log gaps. |
+| Ledger / NAV settlement | `recordVerificationOutcome` posts 5,000c `cash` debit / `other_income` credit when all gates are clean and `creditSettlementYearIndex` is unset (`verification.ts:740-772`); rework costs post through `priceMissingRecord` and follow-up handlers. |
+| Exact source symbols | `verification.ts#VERIFY_MIN_CONDITION#DIG_MIN_SKILL#BIN_PROBE_MOISTURE_LIMIT_PCT#evaluateVerificationCheck`; `scheduler.ts#verify_field` |
+
+## Stage-specific reality
+
+`VERIFY_MIN_CONDITION = 50`, `DIG_MIN_SKILL = 0.5`, `BIN_PROBE_MOISTURE_LIMIT_PCT = 15` (`verification.ts:87,89,107`); `evaluateVerificationCheck` checks `condition < 50` first (`:276`), dig/stand checks compare `workerSkill` (`:320,392,489`) and bin-probe compares `moisture > 15` (`:430`). The tool description names the gates and consumes work-order effect data rather than caller readings (`scheduler.ts:556-558`).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol (file:line) | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| `VERIFY_MIN_CONDITION = 50` | source-verified | `src/farmbench/engine/verification.ts:84`, applied at `168-170` | Pass |
-| `DIG_MIN_SKILL = 0.5` | source-verified | `verification.ts:86`, applied at `212-214` (stand_count), `284-286` (feed_audit), `381-383` (dig_check) | Partial |
-| `BIN_PROBE_MOISTURE_LIMIT_PCT = 15` | source-verified | `verification.ts:104`, applied at `317-324` | Partial |
-| Condition comes from a machine resolved from caller `machineId` | source-verified | `src/farmbench/tools/registry/scheduler.ts:572-581`, passed at `635` | Partial |
-| Skill comes from caller-chosen operator (owner defaults to 1.5) | source-verified | `scheduler.ts:582-607`, passed at `637` | Partial |
-| Moisture comes from caller `grainMoisturePct` argument | source-verified | `scheduler.ts:628-632`, `653-655`; `verification.ts:317-324` | Partial |
-| Sub-minimum condition is reported as a specific reason | source-verified | `verification.ts:168-170` (`worn_machine:N`) | Pass |
-| Effect data (planter/sprayer/combine settings) is state-derived | source-verified | `scheduler.ts:636`; `verification.ts:157-163`, `179-444` | Pass |
-| Design intent: gates are visible and check follows fresh work | committed-artifact | `lat.md/.../prompt §3 stage 3`; `lat.md/compliance-trade.md:37-41` | Intent |
+| Three published gates enforced | verification.ts:276,320,392,430,489 | source-verified | full |
+| Caller readings ignored in favour of persisted data | scheduler.ts:700-745; verification.ts:116-208 | source-verified | full |
 
-## Full operational trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `verify_field` with `machineId`, `operatorId`, `grainMoisturePct` as generated numeric/string properties; documented in the tool description (`scheduler.ts:518-519`). No `condition`, `skill` or persisted-moisture argument exists in the schema (source-verified).
-- **Registration / availability predicate.** `registry.ts:133`, `380-429`, `498-517` as in stage 1; gates are not gating availability, only evaluation.
-- **Handler.** `scheduler.ts:572-607` resolves resources; `618-632` reads readings; `633-659` calls `evaluateVerificationCheck` with `machineCondition: machine.condition`, `workerSkill: worker?.skill ?? 1.5`, `calibrationOverdue` derived from the chosen machine's `calibrationDays` (`638-645`).
-- **Engine mutation.** `verification.ts:165-179` validates condition range and pushes `worn_machine`, calibration and `missing_record` reasons; switch branches at `180-444` push gate-specific reasons. Owners (`W-owner`) get skill 1.5, above `DIG_MIN_SKILL`.
-- **Scheduler/Night caller.** No scheduler advance of the check order; the verify order is completed synchronously (`scheduler.ts:686-695`); `crop-completion.ts:1428-1430` no-op.
-- **Persisted state + invariants.** `VerificationRecord` stores `reasons` including `worn_machine:N`, `low_skill_setup`, `high_moisture_storage` (`verification.ts:514-522`, `543-559`); no invariant validates gate reason values or reading ranges beyond effect-kind membership.
-- **Observation/alert.** Reasons returned in result data (`scheduler.ts:937-939`) and in ISSUE notices (`904-917`). Operations-log gaps alert separately (`operations-log.ts:264-277`). No readiness preview tool (FVI-05).
-- **Ledger/NAV settlement.** A passing check carries no credit posting by itself; credit is computed on record persistence (`verification.ts:564-574`); see stage 10.
-- **Exact source symbols.** `verification.ts#VERIFY_MIN_CONDITION` (84), `#DIG_MIN_SKILL` (86), `#BIN_PROBE_MOISTURE_LIMIT_PCT` (104), `#evaluateVerificationCheck` (144); `scheduler.ts#verify_field.invoke` resource/readings blocks (572-659); `foundation-seams.ts#COMBINE_BOUNDS` (125), `#SPRAYER_BOUNDS` (135); `input-schema-fallbacks.ts#toolArgSchema` (904).
-- **Evidence class.** All **source-verified**; design intent is **committed-artifact**; no **runtime-probed** evidence.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Findings raised
+## Findings
 
-- **FVI-03 (High)** — skill gate grades the inspector's operator, not the work's operator.
-- **FVI-02 (High)** — moisture gate grades a caller-reported reading, not stored grain moisture.
-- **FVI-05 (Medium)** — no live status surface to see whether gates are clean before filing.
+none recorded for this stage
+
+## Stage verdict
+
+Best practice (check fresh work with a qualified operator) is visible and enforced.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

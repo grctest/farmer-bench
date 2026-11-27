@@ -1,34 +1,52 @@
 # Stage 2 — Acquisition: cash, lease and used condition
 
-Stage verdict: **Partially functional**. Evidence class: **source-verified**.
+**Scope:** the single `roller` machine (`Roller`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-A cash purchase debits 700000¢ once, stamps ownership and places the roller in the yard immediately (lead 0); a used purchase debits 367500¢ with condition 58 / 2000 h / a derived lower resale basis; duplicate machine IDs are refused. Leasing posts 15750¢ month 1 plus 11 scheduled payments, but the lease seam is never persisted — the leased roller becomes permanent zero-basis capacity and the `machine.leased` auction guard is dead (R-02).
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol / file:line | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `buy_machine` debits catalog cash price once via ledger-equivalent posting | source-verified | `src/farmbench/tools/registry/machinery.ts:352-355,463-483`; `src/farmbench/engine/equipment-acquisition.ts:17-44` | Executed, Settled |
-| Duplicate machine ID refused | source-verified | `machinery.ts:356-363`; `src/farmbench/engine/state/invariants.ts:794-797` | Effective, Settled |
-| Zero-day lead → delivered same tick | source-verified | `machinery.ts:355,425-462`; `src/farmbench/engine/machinery.ts:378-398` | Reachable |
-| Used path: 58 condition, 2000 h, lower resale, lower work rate, higher hazard | source-verified | `machinery.ts:331-341,430-445`; `machinery.ts:214-221,201-211` | Effective |
-| Lease month 1 posts 15750¢ rent/cash and schedules 11 more | source-verified | `machinery.ts:705-779` | Executed, Settled |
-| `leaseMachineCostCents` reaches only result data, not ledger authority | source-verified | `equipment-acquisition.ts:70-76`; `machinery.ts:823` | Effective (R-10) |
-| Lease state not persisted; auction lease guard dead; no expiry writer | source-verified | `machinery.ts:785-811,821,834-835`; `src/farmbench/engine/state/land-state.ts:40-42`; `src/farmbench/tools/registry/machinery-auction.ts:44-50` | Effective, Observable, Repeatable (R-02,R-11) |
-| Cash/asset/liability balanced under `assertStateInvariants` | source-verified | `src/farmbench/engine/ledger.ts:132`; `src/farmbench/engine/state/invariants.ts:89` | Settled |
+| roller catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool / action + exact schema:** `buy_machine` (domain `machinery`, action `buy`, phase `M/A/E`, generated schema admitting `equipmentId`, `machineId`, `used`, `financed`, `options`, `dry_run`), `lease_machine` (action `lease`), `sell_machine` (action `sell`); `start_work_order` is not needed for acquisition. Aliases `equipment_id`→`equipmentId`, `machine_id`→`machineId` via `src/farmbench/tools/registry-types.ts:206-269`.
-- **Registration / availability predicate:** `machineryToolEntries` (`machinery.ts:180,309,511,683`); no availability predicate; dry-run wrapping via `DRY_RUN_DOMAINS` (`src/farmbench/tools/registry.ts:385-404`).
-- **Handler:** `buy_machine.invoke` `machinery.ts:315-505`; `lease_machine.invoke` `machinery.ts:689-838`; `buyMachine` `equipment-acquisition.ts:17`; `leaseMachineCostCents` `equipment-acquisition.ts:71`.
-- **Engine mutation:** `applyEffects` posts equipment debit / cash credit (`machinery.ts:463-480`), then `buyMachine(..., cashAlreadyPosted: true)` appends the machine and records purchase basis (`equipment-acquisition.ts:29-43`); lease posts rent debit / cash credit and appends 11 `lease_payment` scheduled items (`machinery.ts:741-817`).
-- **Scheduler / Night caller:** `schedule_maintenance` and `advanceFinancialLifecycles` are Night-side; acquisition itself is synchronous at the tool boundary.
-- **Persisted state + invariants:** machine ID uniqueness (`invariants.ts:794-797`); `ledger cash === finance.cashCents` (`invariants.ts:89`); purchase cost basis capped by equipment ledger at `machinery.ts:553-556`.
-- **Observation / alert:** `get_machinery_status` reports condition, hours, valuation and delivery state (`machinery.ts:239-300`) but not lease state (R-11).
-- **Ledger / NAV settlement:** NAV sums `machine.resaleValueCents` (`src/farmbench/engine/scoring.ts:461-463`); leased machine has `resaleValueCents: 0`, so it contributes no asset value while still supplying capacity (R-02).
-- **Exact source symbols:** `buyMachine` `equipment-acquisition.ts:17`; `leaseMachineCostCents` `equipment-acquisition.ts:71`; `buy_machine` `machinery.ts:309`; `lease_machine` `machinery.ts:683`; `USED_MACHINE_CONDITION` `src/farmbench/engine/machinery.ts:335`; `machineWorkRateFactor` `machinery.ts:214`.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Result
+## Stage notes
 
-Cash and used paths pass. Lease is partially implemented: the payment obligation is real and reaches the ledger, but the return/expiry and the per-machine lease flag are absent (R-02 High, R-10 Low, R-11 Low).
+- `buy_machine` debits 700,000¢ once, stamps `machineId` from the persisted issued set and refuses a forged caller id in `ignoredArgs` (`src/farmbench/tools/registry/machinery.ts:938-982,1284-1302`).
+- Lease charges 15,750¢/month with 12 scheduled payments, stamps expiry, and never grants equity (`src/farmbench/tools/registry/machinery.ts:1875-1893`, `src/farmbench/engine/machinery.ts:482`).
+- Used basis finding S2 (used resale ≈ 106575¢ from the 367,500¢ used price, source-derived). A second identical buy is allowed with a new state-issued id; there is no per-equipment duplicate guard outside `milking_parlor` (`:988-999`) — finding R-01.
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

@@ -1,47 +1,49 @@
-# Contract and derivatives marketer — agent readiness v6
+# Contract and derivatives marketer — agent readiness v6 (source-only)
+
+Source-only audit of the elevator-contract and options-hedge tech tree through the public tool surface; no runtime success or persona profitability is claimed.
 
 **Overall verdict: Partially functional**
 
-This is a current-source snapshot, not a runtime benchmark result. Technical support and economic viability are reported separately; no provider, test suite, script, or runtime probe was executed.
-
-## Technical support (source-verified)
-
-Source-verified: `get_market_prices`, `manage_markets` (calendar/bid/enable), `get_market_standing`, `get_options` and `get_profit_levers` are registered reads; `sign_marketing_contract`, `price_hta`, `roll_forward_contract`, `cancel_forward_contract`, `claim_force_majeure`, `appeal_contract_default`, `open_option` and `settle_option` reach real handlers. `signForwardContract` clamps floors/basis and fees to calibrated bands and records `ignoredArgs`; `settle_option` ignores caller underlying price/exercise and marks from `marketPrice`; Night callers `advanceMarketRhythmNight`, `markOptionsToMarket`, `postOptionMarginCalls` and `settleDueForwardContracts` are live. Gaps remain: options have no physical-grain exposure gate, an arbitrary-crop contract can take a caller base price when the market has no quote, and buyer-default delayed collection is permanently zero-recovery. Technical support is therefore partial.
-
-## Economic viability (not verifiable from source)
-
-Not verifiable from source. No fixed-seed 365-day persona run was executed; locked-price profitability, shortfall/default costs and hedge P&L are unmeasured. The published reference is a committed artifact for the scripted driver, not this persona.
+- **Technical support:** Partially functional — forward signing, roll/cancel bands, collections, appeal evidence, plans/forecasts and Night margin marking are live with engine-marked prices; repeated `settle_option` on an expired short re-posts margin (money mint), and the physical-grain hedge constraint is persona intent rather than an enforced gate.
+- **Economic viability:** Not verifiable — no fixed-seed 365-day price-locking probe was run.
 
 ## Scope
 
-The elevator-contract marketer persona: HTA/basis/min-price contracts, rolls and cancellations, buyer-default collections, appeal, and options as a hedge, traced over a 365-day `standard` horizon. Co-op membership/patronage, crop production depth and processing are out of scope. No seed, ruleset or opening scenario was executed.
+Seven stages of prompt 35 §3; elevator contracting and hedging only, no co-op membership/patronage, crop production depth or processing.
 
-## Method and evidence labels
+## Method and evidence
 
-Prompt read in full; all non-test design and implementation-map docs plus README/CHANGELOG read; traced the registry assembly, schema export, state availability, dispatcher validation/normalization/idempotency, handlers, engine mutation, Night market/margin order, observation, ledger/NAV and invariants. Searched callers of every named contract, option, rhythm and forecast helper. Prior audit reports were not used as authority. Labels: **source-verified**, **committed-artifact**, **historical**; no **runtime-probed** claim.
+- Assigned prompt read in full; non-test `lat.md/` implementation map plus root `README.md`/`CHANGELOG.md` read first; current `src/` re-derived afterwards. Prior audit material was treated as historical leads only.
+
+- No `bun test`, full check chain, CLI invocation, fixed-seed probe, or live model provider was run. Dispatcher/schema runtime success is **not** claimed.
+
+- Audit frame recorded in every artifact: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
 ## Severity counts
 
-Critical 0; High 0; Medium 3; Low 1. A concurrent remediation wave may have closed a mapped item; re-check live source.
+| Severity | Count |
+|---|---|
+| Critical | 1 |
+| High | 0 |
+| Medium | 1 |
+| Low | 1 |
 
 ## Stage documents
-
-| # | Stage | Document | Verdict |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 | Locking price | [stage-2-locking-price.md](stage-2-locking-price.md) | Partially functional |
-| 3 | Living with contracts | [stage-3-living-with-contracts.md](stage-3-living-with-contracts.md) | Partially functional |
-| 4 | Collection | [stage-4-collection.md](stage-4-collection.md) | Partially functional |
-| 5 | Options hedge | [stage-5-options-hedge.md](stage-5-options-hedge.md) | Partially functional |
-| 6 | Plans and forecasts | [stage-6-plans-and-forecasts.md](stage-6-plans-and-forecasts.md) | Partially functional |
-| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+| 1 | Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Locking price | Fully functional | [stage-2-locking-price.md](stage-2-locking-price.md) |
+| 3 | Living with contracts | Fully functional | [stage-3-living-with-contracts.md](stage-3-living-with-contracts.md) |
+| 4 | Collection | Fully functional | [stage-4-collection.md](stage-4-collection.md) |
+| 5 | Options hedge | Partially functional | [stage-5-options-hedge.md](stage-5-options-hedge.md) |
+| 6 | Plans and forecasts | Fully functional | [stage-6-plans-forecasts.md](stage-6-plans-forecasts.md) |
+| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
+- **V35-01 (Critical)** — Repeated settle_option re-releases margin and credits a short position (tools/registry/advanced-systems.ts#settleOptionTool:872-985; engine/options.ts#settleOptionPosition:390-405/#optionSettlementCashFlowCents:469-487)
+- **V35-02 (Medium)** — Physical-grain hedge constraint is persona intent, not an enforced gate (tools/registry/advanced-systems.ts#openOptionTool:673-760; engine/options.ts#openOptionPosition:201)
+- **V35-03 (Low)** — Market read tools cited under stale registry owners (observe.ts#observeToolEntries get_market_prices; market-channels.ts#marketChannelsToolEntries get_market_standing; advanced-systems.ts#advancedSystemsToolEntries get_options)
 
-- **M-35-1 (Medium):** `open_option` has no physical-grain exposure check, so naked speculative positions are reachable despite the persona's hedge-only premise.
-- **M-35-2 (Medium):** `signForwardContract` uses caller `basePriceCentsPerUnit` as the price when `marketPrice` is zero, so an unquoted/arbitrary crop can get a self-authored contract price.
-- **M-35-3 (Medium):** `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` makes the advertised delayed-collection path never schedule a recovery.
-- **L-35-4 (Low):** `projectResistanceTrajectory` is a published advisory helper with no live caller.
-
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked table and [verification.md](verification.md) for the read list and caveats.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and regression scenarios.
+- [verification.md](verification.md) — documents, symbols, evidence classes, limits and unresolved checks.

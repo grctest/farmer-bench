@@ -1,48 +1,39 @@
-# Stage 4: Standing effects — harvest-logistics-farmer
+# Stage 4: Standing effects
 
-## Stage verdict
+Trace hire_contractor/cancel into reputation, price/terms and future capacity; identify advertised standing feedback with no live caller.
 
-Partially functional (reputation wired on hire_contractor only — source-verified)
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-`get_reputation`/`get_community` versus `hire_contractor`/`cancel_contractor_booking`; contractor reputation into price, terms and future capacity; `manage_harvest crew` comparison.
+`get_reputation`/`get_community` (community.ts `community/*`); `adjustReputation` (reputation.ts:199) live in coop-system.ts/finance.ts; `reputationAdjustedContractorCapacityPct` (contractor-capacity.ts:483).
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `get_reputation` and `get_community` are provider-visible reads (`communityToolEntries`, observe group); `hire_contractor`/`cancel_contractor_booking` in `machinery` | source-verified |
-| Provider schema / fallback / aliases | Reads are `*`; mutation tools are M/A/E and `hire_contractor` is additionally filtered by `externalLaborAllowed(state)` | source-verified |
-| Dispatcher validation | Dispatcher checks prerequisite/domain availability and phase before handler; reputation reads need no prerequisites | source-verified |
-| Handler | `cancel_contractor_booking` calls `adjustReputation(state, COUNTERPARTY.contractor, -3, 'contractor booking cancelled')` | source-verified |
-| Engine mutation | `reputationAdjustedContractorCapacityPct` scales remaining capacity by contractor score; `reputationPriceMultiplier`/`reputationTermsMultiplier` price standing on sale paths | source-verified |
-| Scheduler / Night caller | No Night caller re-scores contractor booking standing; standing updates are synchronous on cancellation | source-verified |
-| Persisted state / invariants | `programsState.applications`/community standing seam bounded by community and reputation invariants | source-verified |
-| Observation / alert | `get_reputation` and `get_community` publish scores/bands; bids quote `remainingCapacityPct` and cancellation terms | source-verified |
-| Ledger / NAV / scoring | Reputation changes no direct ledger entry; it changes future quoted rate/capacity and therefore later cash postings | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Exposed | community.ts#communityToolEntries | source-verified | Pass |
+| Executed | contractor-capacity.ts#reputationAdjustedContractorCapacityPct:483 via :433 | source-verified | Pass |
+| Effective | adjustReputation live in coop-system.ts:261/463/528 | source-verified | Pass |
+| Partial | manage_harvest crew has no standing feedback | source-verified | V33-02 |
+| Observable | get_reputation/get_community | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-A canceled booking drops contractor reputation by 3, `get_reputation` shows the new score/band, and a subsequent `hire_contractor` quote reflects reduced `remainingCapacityPct` via `contractorContext`.
+- **Public tool/action and schema:** `get_reputation` (`*`), `get_community` (`*`)
+- **Registration and availability predicate:** Phase `*` with active community domain.
+- **Handler / dispatcher validation & normalization:** Read-only standing views.
+- **Engine mutation:** `hire_contractor` and cancellation adjust contractor standing through coop-system/finance paths.
+- **Scheduler / Night caller:** No extra standing mutation for `manage_harvest crew`.
+- **Persisted state and invariants:** Reputation bounded and persisted.
+- **Observation / alert / recovery:** Standing readouts expose score.
+- **Ledger / NAV settlement:** Standing affects future quote/capacity, not immediate crew cost.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-A clean `manage_harvest action=crew` booking posts cost but leaves contractor reputation unchanged; cancelling an unknown booking returns `UNKNOWN_BOOKING` with no standing hit.
+- V33-02 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact source citations
+## Limits
 
-- src/farmbench/tools/registry/machinery.ts#cancel_contractor_booking
-- src/farmbench/engine/reputation.ts#adjustReputation
-- src/farmbench/engine/contractor-capacity.ts#reputationAdjustedContractorCapacityPct
-- src/farmbench/tools/registry/machinery.ts#contractorContext
-- src/farmbench/tools/registry/community.ts#communityToolEntries
-
-## Evidence labels
-
-**source-verified** for all registry, handler, mutation, Night, observation and scoring rows; **historical** for any prior `agent-readiness*/` lead; **committed-artifact** for the published reference baseline. No row is **runtime-probed**: no dispatcher run, test, script, provider or seed probe was executed.
-
-## Stage-specific findings
-
-
-- **M-33-5 (Medium)** — Advertised standing feedback exists only on the hire_contractor/cancel path, not on `manage_harvest crew`.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

@@ -1,41 +1,31 @@
-# Stage 4 — Embryo transfer
+# Stage 4 — Embryo transfer (partially functional)
 
-## Stage verdict
+Embryo transfer is priced, seeded and writes genetics to both sides, but the provider-facing schema omits the donor/recipient identifiers the handler reads.
 
-Partially functional. A paid seeded donor→recipient transfer mutates the recipient's breeding state and posts a balanced fee, but the canonical `donorId`/`recipientId` keys exposed by schema and alias table are not read by the handler, donor-side records are absent and same-day transfer IDs collide (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Fail | source-verified | handler `stringArgAny(input,'donorHerdId','donor_id','donorId')` and recipient equivalent (`tools/registry/advanced-reproduction.ts:57-67`); provider fallback keys lack donor/recipient (see AR-01) |
+| Reachable | Pass | source-verified | phase M/A/E, livestock domain |
+| Executed | Pass | source-verified | `transferEmbryo` `engine/advanced-reproduction.ts:314` |
+| Effective | Pass | source-verified | `EMBRYO_TRANSFER_COST_CENTS=250_000`, `EMBRYO_TRANSFER_SUCCESS=0.5` (:65,:68); donor EPDs/inbreeding stamped from persisted genetics via `donorGeneticsStamp` (:~270); recipient gets `embryoDonorGenetics` (design doc) |
+| Observable | Pass | source-verified | transfer records on both herds' `advancedReproduction.transfers` |
+| Settled | Pass | source-verified | balanced fee posting via `pay` |
+| Repeatable | Pass | source-verified | seeded on a dedicated stream; unique transfer IDs from state |
 
-Trace `transfer_embryo`: donor/recipient schema aliases, compatible owned herds, open recipient, cost, seeded success and records on both sides.
+## Trace
 
-## Evidence chain
+`normalizeToolArgKeys` maps `donor_id → donorId` and `donorId → donorHerdId` in a single pass over the original record, so a snake-only call does not chain through to `donorHerdId`; however the handler itself reads all three spellings via `stringArgAny`, so a permissive dispatcher call still resolves the ids. The strict provider schema remains the blocker (AR-01).
 
-| Gate | Evidence | Label |
+The parturition row written at transfer is `forecastOnly: true` — the recipient's `breeding.daysBred`, advanced by `advanceHerdGestation`, is the real birth authority (`lat.md/livestock-systems.md#Advanced reproduction`).
+
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `transfer_embryo` at `src/farmbench/tools/registry/advanced-reproduction.ts#advancedReproductionToolEntries` (order 94.91, phase `M/A/E`); in `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:188`. | source-verified |
-| Provider schema / fallback / aliases | Fallback admits `donorHerdId`, `donorId`, `donor_id`, `recipientHerdId`, `recipientId`, `recipient_id`; `TOOL_ARG_ALIASES` maps `donor_id`→`donorId`, `recipient_id`→`recipientId` (`src/farmbench/tools/registry-types.ts:248-249`). Handler reads only `donorHerdId`/`donor_id` and `recipientHerdId`/`recipient_id` (:57-62). | source-verified |
-| Dispatcher validation | `validateToolArgs` accepts all admitted keys; `normalizeToolArgKeys` mirrors `donor_id`→`donorId` but does not delete the original, so `donor_id` still works while bare `donorId` does not. | source-verified |
-| Handler | `registry/advanced-reproduction.ts:55-79` passes resolved ids plus context seed to `transferEmbryo`. | source-verified |
-| Engine mutation | `src/farmbench/engine/advanced-reproduction.ts#transferEmbryo` (:272-354): distinct owned herds, `breedable()` compatibility, open recipient, cash ≥ `EMBRYO_TRANSFER_COST_CENTS` (250,000), seeded `uniform` on `breeding.conception`, recipient breeding set on success, `pay()` posts the fee. | source-verified |
-| Scheduler / Night caller | Synchronous handler; gestation continues through `advanceHerdGestation` at Night (`src/farmbench/engine/livestock-tick.ts:535`). | source-verified |
-| Persisted state / invariants | `EmbryoTransferRecord` appended only to `recipient.advancedReproduction.transfers`; `src/farmbench/engine/state/invariants-extra.ts:469-474` validates day/succeeded but not id uniqueness. | source-verified |
-| Observation | `get_advanced_reproduction_status` projects recipient transfers only. | source-verified |
-| Ledger / NAV / scoring | Veterinary debit/cash credit via `#pay`; `assertStateInvariants` cash/ledger agreement; future head gain via `livestockNavValueCents`. | source-verified |
+| Handler accepts three donor/recipient spellings | source-verified | `tools/registry/advanced-reproduction.ts:57-67` |
+| Genetics stamped from persisted ledger | source-verified | `advanced-reproduction.ts#donorGeneticsStamp` :~270 |
+| Provider schema omits ids | source-verified | `input-schema-fallbacks.ts` no per-tool entry |
 
-## Positive path
-
-With `donorHerdId` and `recipientHerdId` supplied on two compatible owned herds and 250,000 cents cash, one transfer records a seeded outcome, charges the fee and can set the recipient `bred`.
-
-## Negative / guard path
-
-Same donor/recipient → `VALIDATION_ERROR`; unknown herd → `UNKNOWN_HERD`; incompatible species → `WRONG_SPECIES`; non-open recipient → `BREEDING_NOT_READY`; low cash → `INSUFFICIENT_FUNDS`. Sending only canonical `donorId`/`recipientId` yields `UNKNOWN_HERD` (AR-01).
-
-## Citations
-
-`src/farmbench/tools/registry/advanced-reproduction.ts:46-81`; `src/farmbench/tools/registry-types.ts:206-267,274-315`; `src/farmbench/engine/advanced-reproduction.ts#transferEmbryo` (:272-354), `#EMBRYO_TRANSFER_SUCCESS` (:51); `src/farmbench/engine/state/invariants-extra.ts:469-474`.
-
-## Stage findings
-
-- **AR-01 — High:** handler ignores the canonical alias targets `donorId`/`recipientId` that its own schema and `TOOL_ARG_ALIASES` advertise.
-- **AR-02 — Medium:** donor herd receives no `EmbryoTransferRecord`; the donor-side accounting promised by the prompt is absent.
-- **AR-03 — Medium:** id `ET-${year}-${day}-${transfers.length+1}` is scoped per recipient, so two recipients on the same day both receive `ET-Y-D-1`; no invariant rejects the collision.
+Finding: AR-01. No runtime probe.

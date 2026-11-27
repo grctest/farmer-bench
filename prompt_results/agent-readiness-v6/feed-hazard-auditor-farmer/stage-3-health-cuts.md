@@ -1,43 +1,23 @@
-# Stage 3 — Health cuts (feed-hazard auditor)
+# Stage 3: Health cuts — feed-hazard auditor farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are **historical/committed-artifact** leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain, or live provider was run — runtime behavior is **not re-probed**. Design context: 365-day horizon, four phases; no run seed/ruleset/opening scenario is claimed as evidence.
 
-**Functional (with economic gap noted at stage 7).** Feed-time health cuts, dairy dumps and the night active-lot downgrade all reach persisted herd state and publish named notices.
+## Verdict
+Technical support: **Partially functional** — both feed-time and Night health cuts are wired, but the Night active-lot ingredient probe and the feed-time label are different authorities.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Feed-time health cut | `registry-livestock.ts:678` (`healthPct - hazard.healthPenalty`), dairy dump `:679-687` | source-verified | pass |
+| Night active-lot downgrade | `livestock-tick.ts:1075-1103`: wetHolding over limit, moisture>18, storageLoss>0.1, copper mismatch → `feedHazardHealthFactor(4|2,1)` → `feedQuality*factor`, penalty, mortality | source-verified | pass |
+| Named first-night notice | `feedHazardLotNotice` `livestock-depth.ts:116-142`, tick `:1104-1115` | source-verified | pass |
+| Health factor consumes persisted truth | `probe = feedHazard(hazardLot.productId, feedNeedPerHead)` and lot fields, not caller label; `feedHazard` `livestock-depth.ts:205+` | source-verified | pass |
+| Notice consumer | `FEED_HAZARD_LOT` appears only at `livestock-depth.ts:108,139` | source-verified | gap (F4) |
 
-Feed-time hazard penalties plus Night active-lot downgrade into herd health, dairy product dumps and named notices through `feedLot`/`feedQuality`.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | Feed handler in `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`; no separate tool | source-verified |
-| Provider schema / aliases | `inventoryLotId`, `quantityKg`, `moldRisk`, `transitionDays`, `rationId`, `components` accepted through action schema | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Handler | `feedLivestock:476-517` writes `healthPct`, zeroes dairy `productUnits`/`productUnitsByProductId`, stamps `feedQuality` and `feedLot` | source-verified |
-| Engine mutation | `src/farmbench/engine/livestock-health.ts#feedHazardHealthFactor` scales ration quality; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick:826-871` applies hazard factor, health penalty and mortality | source-verified |
-| Scheduler / Night caller | `advanceHerdForTick` via `src/farmbench/engine/livestock.ts#createLivestockSystem` tick pass | source-verified |
-| Persisted state / invariants | `feedLot.feedLotId`, `feedQuality.sourceId` bind the lot; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| Observation | `src/farmbench/engine/livestock-depth.ts#feedHazardLotNotice` posts `FEED_HAZARD_LOT` notice once per herd/day; result data carries `feedHazardCode` | source-verified |
-| Ledger / NAV / scoring | `valueFactor` discount reduces credited feed value; `src/farmbench/engine/scoring.ts#scoreFarmRun` pricers read herd value | source-verified |
-
-## Positive path
-
-A persisted hazardous active lot resolves by `lot.id === (feedLot.feedLotId ?? feedQuality.sourceId)`; the tick computes `probe = feedHazard(productId, need)`, checks wet-holding breach, `moisturePct > 18`, `storageLossPct > 0.1` and sheep/`mineral-mix`, then multiplies feed quality by `feedHazardHealthFactor(4 or 2, 1)`, applies a health penalty and mortality uplift, and emits one named notice on the first night.
-
-## Negative / guard path
-
-`feedHazardLotNotice` returns null when not night, already posted, or the trigger is calm; `feedHazardHealthFactor` throws `RangeError` on non-finite/non-positive tolerance. Calm lots leave `feedQuality` at the value-derived score with no notice.
-
-## Citations
-
-`src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/engine/livestock-health.ts#feedHazardHealthFactor`, `src/farmbench/engine/livestock-depth.ts#feedHazardLotNotice`, `src/farmbench/engine/livestock-depth.ts#feedHazardTrigger`, `src/farmbench/engine/livestock-depth.ts#feedHazard`, `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-No stage-specific structural defect; the avoided-loss economics gap is recorded at stage 7 (FH-77-4).
+## Complete trace
+- **Engine mutation**: `feedQuality` downgrade, `hazardHealthPenalty`, `hazardMortality` fed into `herdSufficiency` (`livestock-tick.ts:1142-1145`), affecting condition and production.
+- **Night caller**: `advanceHerdForTick` invoked from `engine/livestock.ts:523` within the livestock system (live caller verified).
+- **Persistence**: `herd.feedLot`, `feedQuality`, `healthPct` persisted; notices in `state.notices`.
+- **Observation**: `observe-views.ts` projects feed/health status; `observe-alerts.ts` reserve alerts.
+- **Ledger/NAV**: feed value debited at feed time; no second Night ledger debit for health.
+- **Finding**: F4 (Low).

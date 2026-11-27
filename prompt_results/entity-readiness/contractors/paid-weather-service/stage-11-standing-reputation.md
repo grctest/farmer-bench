@@ -1,35 +1,32 @@
-# Stage 11 — Standing and reputation
+# Stage 11: Standing and reputation — paid weather service
 
-**Gate verdict:** Neutral by design — **no finding**; explicitly flagged as standing-neutral. **Stage: fully functional as a neutral surface**.
+**Stage verdict: Fully functional.** Buying advice is standing-neutral; buyer-reputation topics read persisted bands but never change them.
 
-## Question
-
-Does subscribing move any standing or reputation band, and do free alternatives silently carry a paid-service reputation bonus?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Claim | Status | Source symbols (file:line) | Evidence class |
+| Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Subscribe changes neighbour standing / counterparty reputation | **Does not hold** (no call) — standing-neutral | `info-economy.ts#subscribe:413-498` (no `adjustNeighbourStanding`/`adjustReputation`) | source-verified |
-| `get_advice` changes standing/reputation | **Does not hold** (no call) | `info-advice.ts:54-272` | source-verified |
-| Free alternatives carry paid-service reputation bonus | **Does not hold** | `info-network.ts:49-68`; grep `coveredSourceIds`/reputation in advice path | source-verified |
-| Any claimed effect has a live caller | No effect claimed in code/docs for this entity | `lat.md/information-programs.md#Sensors and subscriptions` | source-verified |
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| Counterparty kinds | reputation.ts#COUNTERPARTY :18; negotiation.ts#counterpartyKind :31 | source-verified | elevator is a registered counterparty; no advice writer |
+| No advice writer | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | no adjustReputation / reputation write call |
 
-## End-to-end trace
+## Complete end-to-end trace
 
-| Step | Detail | Symbol / location | Class |
-|---|---|---|---|
-| Public tool / schema | `subscribe`, `get_advice` have no standing/reputation arguments | `input-schema-fallbacks.json` | source-verified |
-| Registration / availability | Phase `*`, no standing prerequisite | `info-economy.ts:405-410`; `info-advice.ts:46-51` | source-verified |
-| Handler | Only ledger/cash/info state written | `info-economy.ts:479-490`; `info-advice.ts:226-252` | source-verified |
-| Engine mutation | No `community`/`reputation` seam touched | grep | source-verified |
-| Scheduler / Night caller | None | — | source-verified |
-| Persisted state / invariants | Reputation invariants (`invariants-community.ts`) unaffected | `invariants-community.ts` | source-verified |
-| Observation / alert | No standing delta reported by advice tools | `info-advice.ts:253-271` | source-verified |
-| Ledger / NAV settlement | No reputation-linked bonus in fee posting | `info-common.ts:54-81` | source-verified |
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- `adviceTopicTruth` reads `reputationReport`/`reputationBand` (`src/farmbench/engine/market-advice.ts:272-282`).
+- Sale-side standing is enforced independently by `buyerStandingBlock` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:157-171`).
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-## Note
+## Findings at this stage
 
-`observe-views.ts:925-928` publishes an `adviceSignal` for the marketing slice by matching `infoNetwork.subscriptions` (subscription ids such as `weather_premium`) against `PUBLISHED_ADVICE_SOURCES` ids (source ids such as `paid_weather_service`). No source id matches a subscription id, so the signal always falls back to `market_analyst` (0.60 accuracy). This is a **mislabelled observation**, not a reputation effect; tracked under PWS-10 (Medium).
+No stage-specific defect found; every applicable gate is source-verified as passing.
 
-Runtime: **not re-probed**. The neutrality claim is a source-verified absence of callers.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

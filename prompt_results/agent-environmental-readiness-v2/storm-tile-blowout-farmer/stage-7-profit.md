@@ -1,20 +1,23 @@
 # Stage 7 — Profit
 
-**Question:** does a fixed-seed 365-day year make drainage repairs consequential, or is blowout advisory-only?
+Question: does a fixed-seed 365-day year make drainage repairs consequential, or is blowout advisory-only?
 
-## What works
+## Design intent
 
-- Install, blowout and repair all post real ledger/cash effects (`registry/field-work.ts:872-1011`; `emergency-response`-style ledger in `registry/infrastructure.ts:648-673`), and NAV is dual-basis and reconciled (`lat.md/scoring.md#NAV and outcomes`).
-- A `get_drainage_risk` read and `repair_tile` mutation give the agent a complete observable/actable loop at the mechanical level.
-- `docs/reference/scripted-year-baseline.json` has profitable seeds 2/3 and unprofitable seed 1 (−470,673 cents); profitability flags are verified against recomputed profit.
+`lat.md/environmental-systems.md#Environmental readiness integration` promises careful-vs-neglect counterfactuals; `lat.md/season-workflows.md` fixes 365 days.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- **Blowout is effectively advisory for profit** because `drainedWaterloggingFactor` never leaves neutral (stage 3), sediment is negligible (stage 6), and there is no drainage lifecycle driver or counterfactual. `ENVIRONMENTAL_LENSES` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:6-12`) has no drainage lens; `scenario-library.ts`/`lifecycle-drivers.ts` contain no tile/drainage scenario.
-- The only drainage-caused cash moves are negative (install $38k, repair, no positive yield return), so a drainage-aware agent cannot beat an untiled one on any published fixed seed (F-49-03).
+- Blowout is not advisory in-engine: it cuts drainage coefficient by 85%, triggers a repair work order, reduces soil-water drainage and raises published sediment; repair costs 8% of install cost and restores coefficient (`tile-drainage.ts:178-195,545-582`).
+- A lens id `storm-tile-blowout-farmer` exists with arms `['drained','blown-out']` (`lifecycle-drivers-environmental.ts:961-964`).
+
+## What is broken / missing for an AI agent
+
+- **High:** that lens is `soilLens('storm-tile-blowout-farmer', 'soil.N/P/K', FERTILE, DEPLETED, ...)` (`lifecycle-drivers-environmental.ts:961-964`) — it patches soil fertility, never installs or blows out tile, never rolls storm weather and never calls `repair_tile`. `scenario-library.ts#runLensCounterfactual` (`:788`) defaults `days = 1`; `runAllLensCounterfactuals` (`:830-838`) uses the default. The published delta is unrelated to drainage.
+- No 365-day driver compares repaired vs unrepaired tile under storm weather.
+- Sediment loss is unpriced (stage 6), and the double-charge path (stage 4) means a careful agent can be penalized for repairing twice.
 
 ## How to fix
 
-After making capacity reach yield, add a seed-1 counterfactual with three arms — tiled+repaired, tiled+neglected, untiled — assert `repairedNav > neglectedNav > untiledNav` (or the calibrated ordering), and publish a `drainage_resilience` band in the reference artifact. Make sure the driver installs tile so the lens is actually exercised.
-
-**Docs:** `lat.md/scoring.md#NAV and outcomes`, `lat.md/runner-scripts#Lifecycle drivers`, `lat.md/agent-readiness.md#Environmental-effect prompts`.
+- Replace the lens with a `drainage_resilience` driver: install tile on a fixed seed, blow it out via storm weather in both arms, repair in the careful arm, and compare drainage coefficient, work operations completed, repair cash, soil water/trafficability days and NAV.
+- Fix sediment pricing and repair idempotency before publishing profitability claims.

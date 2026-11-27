@@ -1,90 +1,88 @@
 # Step 2 — Enrich in place
 
-Step 2 of the prompt: rewrite each flagged comment with Purpose (who reads it /
-what decision), Owner (module/domain), and Sync (filenames, ordering, units,
-authority, ranges). **All rewrites below are proposals only** — no source file
-was edited. Exact before/after for every item is in
-[findings-and-fixes.md](findings-and-fixes.md); this document explains the method
-and the constraints that shaped the proposals.
+Each flagged comment is to be rewritten **in place** with three fields, per `CONTRIBUTING.md:39-42`: Purpose (who reads it / what decision it supports), Owner (module or domain that owns the definition and invariants), Sync (filenames, ordering, units, authority or ranges that must stay consistent). No comment is deleted and no code line is changed.
 
-## 2.1 Rule applied
+## Proposed rewrites (text only; not applied)
 
-For each flagged symbol the proposal:
-
-- keeps the existing `// @lat:` line(s) immediately above, unchanged;
-- replaces only the comment text, never the declaration or its value;
-- writes Purpose as the consumer + the decision it enables;
-- writes Owner as the module that defines the invariant;
-- writes Sync as the concrete thing that must stay in step (another set, a
-  filename, a unit, a frozen order, a hash prefix, a drop policy);
-- never adds a comment that restates control flow (spec §5).
-
-## 2.2 Worked examples (proposed, not applied)
-
-### `CANONICAL_VERSION` — `core/canonical.ts:7-8`
-
-Before:
-```ts
-/** Shared canonical version constant used across canonical calculations. */
-export const CANONICAL_VERSION = 1;
+**`src/farmbench/catalog/provisional.ts:26` — `provisional`**
 ```
-After (proposed):
-```ts
 /**
- * Serialization-format version embedded in every canonical hash prefix.
- *
- * Purpose: namespaces digests so a format change cannot be mistaken for a
- * state change; `canonicalHash` prefixes `farmbench-canonical-json-vN\0`.
- * Owner: core/canonical.ts. Sync: bump only with a golden-hash review — every
- * committed hash, replay digest and evidence artifact is invalidated.
- */
-export const CANONICAL_VERSION = 1;
-```
-
-### `EXPLOIT_BOT_IDS` — `validity/exploits.ts:142`
-
-Before:
-```ts
-/** Every exploit bot named by */
-export const EXPLOIT_BOT_IDS = [
-```
-After (proposed; keep both `@lat:` lines at `:140-141` verbatim):
-```ts
-/**
- * Full inventory of exploit bots the validity gate must exercise.
- *
- * Purpose: the enumerated coverage contract — assertExploitBotCoverage fails
- * when a published id has no spec, so a new bot cannot silently escape scoring.
- * Owner: validity/exploits.ts. Sync: keep in lockstep with EXPLOIT_BOT_SPECS and
- * the metamorphic/antagonistic plans; ids are agent-visible evidence labels.
- */
-export const EXPLOIT_BOT_IDS = [
-```
-
-### `createStandardSystems` — `engine/systems.ts:156`
-
-Before:
-```ts
-/** Builds the standard system set used by tool-driven and scripted runs. */
-```
-After (proposed):
-```ts
-/**
- * Builds the ordered tick system instances for standard and scripted runs.
- *
- * Purpose: the runtime counterpart of standardSystemNames; runTick checks the
- * built names against that contract so physics cannot drift between run modes.
- * Owner: engine/systems.ts. Sync: every conditional here must have a matching
- * conditional in standardSystemNames; never reorder or subset the assembly.
+ * Marks a catalog value whose authority is unresolved.
+ * Purpose: lets catalog lint and calibration reports separate estimate/low data
+ * from calibrated truth without changing the numeric value.
+ * Owner: catalog/provisional.ts; every tagged value keeps its provenance block.
+ * Sync: constantId must match the calibrated catalog register; never promote a
+ * provisional value to truth here.
  */
 ```
 
-## 2.3 What was deliberately **not** rewritten
+**`src/farmbench/cli/commands/replay.ts:76` — `runReplay`**
+```
+/**
+ * Dumps a stored run's metadata, score, day logs and snapshot frames.
+ * Purpose: operator inspection of sealed evidence without re-running the engine.
+ * Owner: cli/commands/replay.ts; read paths go through withSingleRun.
+ * Sync: single-run guard and JSON envelope shape must match report/timeline;
+ * exit 2 is reserved for argument-shape errors.
+ */
+```
 
-- Comments that already carry intent (section 4 set, `CropId`, `standardSystemNames`,
-  `assertStateInvariants`, the `finance-system.ts` module header) — rule 3 of the
-  prompt ("leave it and move on").
-- Templated type/interface comments such as "Structured X exchanged between Y
-  callers" where the `@lat:` link already supplies the domain: priority 3 of the
-  triage policy; adding filler there reduces signal.
-- Calibrated catalog values, golden hashes and any code body — out of scope.
+**`src/farmbench/engine/ancillary-income.ts:203` — `requireNonNegative`**
+```
+/**
+ * Rejects non-finite or negative money-like inputs before an ancillary posting.
+ * Purpose: keeps a bad side-income amount from reaching the ledger as NaN.
+ * Owner: engine/ancillary-income.ts domain guards.
+ * Sync: throws RangeError with the caller's field name; values are cents or
+ * physical amounts in the unit named by the caller, never branded Money here.
+ */
+```
+
+**`src/farmbench/engine/crop-quality.ts:38` — `clamp`**
+```
+/**
+ * Bounds a crop-quality factor to [min, max].
+ * Purpose: keeps grading factors inside the range the scoring and market
+ * night passes assume when they multiply them.
+ * Owner: engine/crop-quality.ts local helper.
+ * Sync: bounds are dimensionless factors (0..1 unless a caller states
+ * otherwise); do not use for money, which has its own safe-integer guards.
+ */
+```
+
+**`src/farmbench/engine/care.ts:548` — `daysSince`**
+```
+/**
+ * Whole crop-year days between a care task and the current clock.
+ * Purpose: ages recent care tasks for herd-work gating and welfare reporting.
+ * Owner: engine/care.ts; clock basis is core/calendar.ts yearIndex/day.
+ * Sync: returns null when the task has no dated clock; never substitute wall
+ * clock time (design-decisions#Determinism first).
+ */
+```
+
+**`src/farmbench/core/units.ts:123` — `tonnesToKilograms`**
+```
+/**
+ * Converts metric tonnes to kilograms for agronomy and market quantities.
+ * Purpose: one canonical mass conversion shared by catalog schemas and tools.
+ * Owner: core/units.ts CANONICAL_UNITS mass dimension.
+ * Sync: factor is exactly 1000 kg/t; pair with kilogramsToTonnes, keep the
+ * result a physical mass — never a Money value.
+ */
+```
+
+**`src/farmbench/engine/bees.ts:357` — `pollinationContribution`**
+```
+/**
+ * Relative pollination score from colony health and population.
+ * Purpose: ranks apiary placements for the bloom-window contract tool.
+ * Owner: engine/bees.ts apiary domain.
+ * Sync: dimensionless score (healthPct × population, no additional unit);
+ * changing the scale changes contract eligibility, not honey yield.
+ */
+```
+
+## Method
+
+Proposals were derived from the implementation body (each function was opened) and from the owning section in `lat.md/core-primitives.md`, `lat.md/error-model.md`, `lat.md/design-decisions.md`, `lat.md/invariants.md`. Generic filler was avoided: every Sync line names a real unit, range, authority or sibling symbol.

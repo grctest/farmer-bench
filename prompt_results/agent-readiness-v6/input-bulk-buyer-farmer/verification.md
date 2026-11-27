@@ -1,30 +1,29 @@
 # Verification — input bulk-buyer farmer
 
-## Documents and source read
+Current-source snapshot produced without executing the benchmark. A consistent source copy was taken while parallel agents were rewriting files; citations were re-checked against that copy and spot-checked live.
 
-- Prompt: `prompts/65-input-bulk-buyer-farmer.md` (full).
-- Root: `README.md`, `CHANGELOG.md`; `agent-readiness-v6/README.md`.
-- `lat.md/` non-test docs read: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `tool-domains.md`, `machinery-labor.md`, `events-markets.md`, `finance.md`, `finance-night.md`, `information-programs.md`, `scoring.md`, `scheduler.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `validity-evidence.md`, `core-primitives.md`, `architecture.md`, `error-model.md`.
-- Source modules read/traced: `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts` (+ JSON), `runner/tool-validation.ts`, `runner/dispatcher.ts`, `tools/registry/machinery-logistics.ts`, `tools/registry/inputs.ts`, `tools/registry/markets.ts`, `tools/registry/market-input-read.ts`, `engine/fuel-pricing.ts`, `engine/machinery.ts`, `engine/input-market.ts`, `engine/supply-shocks.ts`, `engine/systems.ts`, `engine/info-network.ts`, `engine/finance/obligations-night.ts`, `engine/finance.ts`, `engine/credit.ts`, `engine/scheduler/capacity.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/state/invariants-advanced-systems.ts`, `catalog/data/products/manifest.json`, `catalog/data/supply-shocks/shocks.json`.
-- Prior report consulted as lead only, after current-source analysis: `agent-readiness-v4/input-bulk-buyer-farmer/findings-and-fixes.md` (historical).
+## Design / implementation-map documents read
 
-## Evidence classes
+`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`, `navigation.md`, `machinery-labor.md`, `events-markets.md`, `finance.md`, `information-programs.md`, `scheduler.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `scoring.md`, `README.md`, `CHANGELOG.md`. Test/`plans/`/`deferred/` docs were excluded.
 
-- **source-verified**: registry, schema keys, dispatcher gates, refuel/order handlers, fuel and input pricing paths, shock system gating, payable wall, observation, settlement and invariants.
-- **committed-artifact**: catalog JSON and `docs/reference/scripted-year-baseline.json`.
-- **historical**: v4 IDs used only as leads.
-- No **runtime-probed** evidence.
+## Source modules read or symbol-verified
 
-## Not run
+`tools/registry/inputs.ts`, `tools/registry/markets.ts`, `tools/registry/machinery-logistics.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `engine/fuel-pricing.ts`, `engine/machinery.ts`, `engine/input-market.ts`, `engine/supply-shocks.ts`, `engine/info-network.ts`, `engine/finance.ts`, `engine/finance/obligations-night.ts`, `engine/credit.ts`, `engine/scheduler/capacity.ts`, `engine/observe.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/state/invariants-advanced-systems.ts`, `catalog/data/products/manifest.json`.
 
-No `bun test`, check chain, CLI, scripts, runtime probes, fixed-seed dispatcher runs, or live providers. No stage verdict claims runtime success.
+## Evidence classes used
 
-## Concurrent-remediation caveat
+**source-verified** for registry, schema, handler, engine, Night/settlement and invariant rows; **committed-artifact** for the reference baseline; **historical** for prior audit leads. No **runtime-probed** claim.
 
-The A1–A16 remediation stream may have changed source after this snapshot; re-check live source before treating any finding as open.
+## No runtime work performed
+
+No `bun test`, full check chain, CLI command, script, fixed-seed dispatcher probe, or live provider was run. Dispatcher success is never inferred from source reading.
+
+## Snapshot caveat
+
+Parallel remediation work was editing source while this audit was written. All prior findings were re-derived in current source and remain open. `fuel-pricing.ts` and some catalog JSON were intermittently unreadable during the snapshot and were re-read from the live tree before the claims above were made.
 
 ## Unresolved checks
 
-- Whether a reviewed run-config knob already exists in live source to enable standard-ruleset shocks.
-- Whether any Night finance slot charges inventory carrying cost (none found in this snapshot).
-- Persona profitability: not measured; economic verdict remains Not verifiable.
+- No fixed-seed 365-day persona run; profitability unmeasured.
+- Whether any non-inventory carrying charge exists outside the named finance modules was not exhaustively enumerated.
+- Whether parallel edits enabled standard shocks, bulk tiers or carrying costs after the snapshot is unresolved.

@@ -1,24 +1,16 @@
 # Stage 1 — Orientation
 
-Before committing a lot, the agent needs to see its grade, the buyer's bid and the discount schedule. The current observation layer now publishes exactly that: saleable lots carry grade, the canonical haircut rate, a reputation-adjusted net quote and a `sell_spot` enabler. This closes v1 F-02; the remaining orientation gap is that `get_market_offers` still shows a raw quote with no haircut.
+Check: Does `buildObservation` surface lot grade, buyer bids and any discount schedule before a sale?
 
 ## What works
-
-- `SaleableLotObservation` rows are built at `src/farmbench/engine/observe-views.ts:325-375`: `readGrainLotQuality(lot)` supplies grade/moisture/test weight, `canonicalGradeDiscountRate(quality.grade)` (`:330-332`) supplies the published haircut, and `netQuoteCentsPerUnit` (`:333-339`) applies `1 − rate` and the buyer-standing multiplier.
-- Each row exposes `grade`, `gradeDiscountRate`, `buyerStandingMultiplier`, `netQuoteCentsPerUnit`, `moisturePct`, `phiViolated`, `mycotoxinRiskIndex` and `enablingTool: 'sell_spot'` (`:341-374`). [[lat.md/tool-catalog#Observation and memory]]
-- `GRADE_DISCOUNTS` itself is the single authority (`src/farmbench/engine/market-sale-paths.ts:22-37`) and is re-exported as `CANONICAL_GRADE_DISCOUNTS` (`src/farmbench/engine/elevator.ts:282-283`), so the observed rate matches settlement.
+ `buildObservation` (`src/farmbench/engine/observe.ts:2280-2287`) delegates to `buildObservationContext`/`buildObservationTail`; the tail calls `buildSalesObservationSlices` (`observe.ts:3093`), defined in `src/farmbench/engine/observe-views.ts:601`. For each saleable lot, `readGrainLotQuality(lot)` (`observe-views.ts:620`; helper `src/farmbench/engine/harvest.ts:657-683`) supplies `grade`, `moisturePct`, `proteinPct`, `testWeightLbPerBu` and `phiViolated`; `canonicalGradeDiscountRate(grade)` (`observe-views.ts:622-623`; `src/farmbench/engine/elevator.ts:301-302`) supplies the exact haircut; `netQuoteCentsPerUnit` (`:624-629`) applies `1 - rate` and the buyer-standing multiplier. Each row publishes `spotQuoteCentsPerUnit` from `spotQuoteForLot` (`:648`, `:671-672`) and `enablingTool: 'sell_spot'` (`:679`). This is a real pre-sale decision surface, cited by [[lat.md/tool-catalog#Observation and memory]] and [[lat.md/enterprise-economics#Chains and sale paths]].
 
 ## What is broken or missing for an AI agent
-
-- **F-06 — `get_market_offers` shows the raw quote.** `src/farmbench/tools/registry/observe.ts:1324-1360` returns `spotPriceCents = marketPrice(...)` with no grade or reputation adjustment, so an agent that prices from that tool overstates what `sell_spot` will pay for a graded lot.
-- **F-05 — no tool publishes the discount schedule.** `GRADE_DISCOUNTS` is reachable in code and observation rates, but there is no `get_grade_schedule` read tool; an agent must infer band values from the observed rate on lots it happens to hold.
-- **F-05 — dead buyer-ranking helpers.** `selectElevatorBuyer` is re-exported only from `src/farmbench/public/engine-markets.ts:40` and `gradeDiscountTableCents` (`src/farmbench/engine/elevator.ts:287-293`) has no production caller, so the documented alternative-buyer view is not tool-reachable.
+ `get_market_offers` (`src/farmbench/tools/registry/observe.ts:1550-1581`) still sets `spotPriceCents = marketPrice(...) || base.amount_cents` (`:1568-1569`) with no grade haircut, no reputation multiplier and no lot identity; an agent that prices from that tool overstates a discounted lot. `SALES_SLICE_LIMIT` is 4 and `SALES_SLICE_CHAR_BUDGET` is 900 characters (`observe-views.ts:320-328`), and `boundSalesSlices` (`:361-371`) drops whole fields in `SALES_SLICE_PRUNE_ORDER` until the budget fits, so grade/bid detail can disappear on a busy farm. There is no `get_grade_schedule` read tool projecting `GRADE_DISCOUNTS`; the agent can only infer a band rate from lots it already holds. `src/farmbench/tools/input-schema-fallbacks.json` lists `sell_spot` with `lotId`, `quantity`, `qty`, `priceCents` keys; the price key is accepted by schema then rejected by the tool (see Stage 4).
 
 ## How to fix
-
-- Add `grade`, `gradeDiscountRate` and a reputation-adjusted payable quote to `get_market_offers`, or document that `saleableLots` is the authoritative sale view.
-- Add a `get_grade_schedule` read tool projecting `GRADE_DISCOUNTS`; wire `selectElevatorBuyer` into the `get_elevator_matrix` data path.
+ Derive `get_market_offers` quotes from `spotQuoteForLot`/`spotQuoteCentsPerUnit` instead of raw `marketPrice`, or label the field `rawMarketPriceCents`. Raise or expose the sales-slice budget and stop pruning `grade`/`gradeDiscountRate` before `enablingTool`. Add a small read-only `get_grade_schedule` tool over `GRADE_DISCOUNTS`.
 
 ## Evidence
 
-Source-verified: `observe-views.ts:325-375`; `market-sale-paths.ts:22-37`; `elevator.ts:282-293`; `observe.ts:1324-1360`; `public/engine-markets.ts:40`. Runtime probe unavailable (EIO), see folder README.
+Source-verified via the cited file/symbol pairs and live-caller chains. No runtime dispatcher probe was executed for this audit.

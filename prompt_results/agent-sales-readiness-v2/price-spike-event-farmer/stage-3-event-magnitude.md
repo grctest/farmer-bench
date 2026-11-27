@@ -1,22 +1,35 @@
-# Stage 3 — Event magnitude
+# Stage 3: Event magnitude
 
-The event magnitude ceiling must bound a meaningful, severity-sensitive bump rather than be dead code or a cosmetic cap.
+## Claim under audit
 
-## What works
+Does `EVENT_MAGNITUDE_CEILING` bound a real bump?
 
-- v1's dead-ceiling gap is fixed: `EVENT_MAGNITUDE_CEILING = 1.5` (`events-breadth.ts:70`) is consumed by `eventMagnitude` (`:56-67`) and by `market-system.ts:181` to clamp the bump. `severityMagnitude` (`events.ts:88-97`) scales low=0.4/medium=0.7/high=1, and the multiplier is `1 + min(0.5, eventMagnitude('price_spike','low') * severityMagnitude)` (`market-system.ts:171-186`).
-- `tests/unit/engine/p0-markets-core-integrity.test.ts:337-382` asserts the multiplier respects the ceiling and that high severity produces a larger bump than low. `[[lat.md/events-markets#Event magnitude and breadth]]`
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| `EVENT_MAGNITUDE_CEILING` | source-verified | `events-breadth.ts:70` = 1.5; `eventMagnitude('price_spike','low')` = midpoint of 0.45/1.15 = 0.8 (`:28,56-67`). |
+| Application | source-verified | `market-system.ts:246-261` — `rawMagnitude = eventMagnitude('price_spike','low') × eventSeverityMagnitude(event)`, capped at `CEILING-1 = 0.5`, so multiplier ≤1.5. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- The bump is a **blanket multiplier on every price key**: `marketAfterEvent` maps over all of `steppedMarket.pricesCents` and multiplies each by `spikeMultiplier` (`market-system.ts:189-201`). The catalog event carries only `affected_systems:['markets']` (`events.json:31-39`) and no target commodity, so the agent cannot target a crop or attribute NAV gain to one market.
-- `eventMagnitude('price_spike','low')` uses the static mid-band 0.8 and ignores the event's own severity string (`market-system.ts:176`; `events-breadth.ts:56-67`); severity sensitivity comes only from `eventSeverityMagnitude`. `stockOutImpact` (`events-breadth.ts:103-118`) remains an uncalled helper.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Magnitude | no caller multiplier | n/a | state-derived severity magnitude | markets Night tick | no persistent magnitude seam | notice names multiplier | sale quote uses bumped close | `events-breadth.ts#EVENT_MAGNITUDE_CEILING`, `market-system.ts:252` | source-verified |
 
-- Add affected crop ids to the event/seam and multiply only those profiles, persist per-crop `bumpCentsPerUnit`, and make `eventMagnitude` use the event's severity; collapse or call `stockOutImpact`.
+## Verdict
 
-## Evidence
+**Fully functional (source).** Bound is real and meaningful (up to +50%). No runtime probe.
 
-- `events-breadth.ts:56-70,103-118`; `events.ts:79-97`; `market-system.ts:171-201`; `events.json:31-39`; `tests/unit/engine/p0-markets-core-integrity.test.ts:337-382`.
-- Probe unrun (EIO); ceiling/severity verified by committed unit test and code.
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: bump never exceeds 1.5×. Negative: a compound event forces >1.5×; test must fail.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

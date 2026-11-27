@@ -1,42 +1,37 @@
-# Chisel plow (12 ft) — individual-entity audit
+# Chisel plow (12 ft) — agent-readiness audit index
 
-Entity: `chisel_plow_12ft` ("Chisel plow (12 ft)"), catalog `tillage`/`T1`, tractor-mounted, `till` capability.
+Scope: the single `chisel_plow_12ft` machine (`Chisel plow (12 ft)`), chisel_plow_12ft/T1, 150 hp, 3.7 m, catalog-derived, till, 0-day lead lead, prices 1,400,000 / 735,000 / 31,500 cents; starting state: Starting fleet row: condition 60 with a 600,000¢ resale anchor, asserted at opening (`src/farmbench/engine/scenario.ts:389-434`).. Read-only, source-first audit. Source, tests, catalogs, config, `lat.md/` and sibling audit folders were not modified.
 
-## Verdicts
+## Persona and evidence posture
 
-- **Overall: Partially functional.** The catalog identity, price/lead-time set, purchase/lease/settlement path, no-till refusal, failed-stand clearing, residue/compaction effects, and auction/resale math are present. The implement-specific control surface is not: a till order needs neither the plow nor a 150 hp tractor, a till pass has no depth or pass-count setting, and the plow's condition never changes soil state or work rate. Two money/NAV-mint or dead-gate defects are ranked Critical/High.
-- **Technical support: Partially functional.** Most helpers are live, but the attachment/horsepower gate, condition-to-soil coupling, per-pass settings, lease return, and yard-repair skill gate are broken or bypassable.
-- **Economic viability: Not verifiable by source alone.** No fixed-seed 365-day dispatcher probe was authorized; published reference profitability is committed-artifact evidence, not proof of this entity. CP12-001 shows a source-derivable NAV mint, so an unqualified "profitable" claim would be misleading.
+- Fixed inputs recorded for any evidence used: seed **3** (the only profitable published reference seed), ruleset **`standard`**, opening **`CANONICAL_OPENING_ID`** (`src/farmbench/engine/state/opening-scenarios.ts`), horizon **365 days / 1460 ticks**. No seed-1 or generic reference profitability is attributed to this entity.
+- All material claims are **source-verified**; committed reference artifacts are **committed-artifact** evidence only; prior audit claims are **historical**. **runtime-probed**: none — no dispatcher probe was authorized or run.
+- No `bun test`, full check chain, or live model provider was used.
 
-## Persona / evidence posture
+## Verdict summary
 
-- Fixed seed: **3** (published profitable reference seed); guard paths reasoned at seed 1. Ruleset: `standard`. Opening: `CANONICAL_OPENING_ID` (`lat.md/state-model.md#Opening scenarios`). Horizon: **365 days / 1460 ticks**.
-- **Runtime not re-probed.** Dispatcher probes were not authorized; no `bun test`, full check chain, or live provider was run. Every material claim is labeled **source-verified** (read from current `src/`), **committed-artifact** (dated published artifact only), **runtime-probed** (none in this audit), or **historical** (prior audit folders, IDs/probes only).
-- Prior audit folders were consulted only after the source findings were formed, and only to preserve ID/probe conventions; they do not establish current status.
+- **Overall: Partially functional**
+- **Technical support: Partially functional** — catalog/acquisition, configuration gates, scheduler, wear/service/repair, lay-up/cold exposure, settlement and invariants are live; the residual gaps below are notice-only, invisible-to-agent or unwired seams.
+- **Economics: Not verifiable** — no fixed-seed 365-day entity run was performed, so no entity margin or capacity-attributable profit delta is claimed.
 
-## Finding counts
+## Stage documents (§3 of the prompt)
 
-Critical **2**, High **6**, Medium **6**, Low **2** (16 total). See `findings-and-fixes.md`.
-
-## Stage documents
-
-| Stage | Topic | Verdict |
+| Stage | File | Bottom line |
 |---|---|---|
-| [stage-1-identity-catalog-acquisition.md](stage-1-identity-catalog-acquisition.md) | Identity, catalog and acquisition | Partially functional |
-| [stage-2-work-enabled-compatibility.md](stage-2-work-enabled-compatibility.md) | Work enabled and compatibility | Not functional |
-| [stage-3-best-worst-field-conditions.md](stage-3-best-worst-field-conditions.md) | Best and worst field conditions | Partially functional |
-| [stage-4-settings-depth-calibration.md](stage-4-settings-depth-calibration.md) | Settings, depth and calibration | Not functional |
-| [stage-5-operation-capacity-buffers-refuel.md](stage-5-operation-capacity-buffers-refuel.md) | Operation, capacity, buffers and refuel | Partially functional |
-| [stage-6-wear-service-breakdown.md](stage-6-wear-service-breakdown.md) | Wear, service and breakdown | Partially functional |
-| [stage-7-repair-parts.md](stage-7-repair-parts.md) | Repair and parts | Partially functional |
-| [stage-8-winter-layup-cold-start.md](stage-8-winter-layup-cold-start.md) | Winter lay-up and cold start | Partially functional |
-| [stage-9-crop-enterprise-interaction.md](stage-9-crop-enterprise-interaction.md) | Interaction with the crop enterprise | Partially functional |
-| [stage-10-resale-auction-nav.md](stage-10-resale-auction-nav.md) | Resale, auction and NAV | Partially functional |
-| [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md) | Failure modes and recovery | Partially functional |
-| [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) | Profit, invariants and repeatability | Not verifiable |
+| 1 Identity, catalog and acquisition | `stage-1-identity-catalog-acquisition.md` | Source-verified; see stage gate matrix and notes |
+| 2 Work enabled and compatibility | `stage-2-work-enabled-compatibility.md` | Source-verified; see stage gate matrix and notes |
+| 3 Best and worst field conditions | `stage-3-best-worst-field-conditions.md` | Source-verified; see stage gate matrix and notes |
+| 4 Settings, depth and calibration | `stage-4-settings-depth-calibration.md` | Source-verified; see stage gate matrix and notes |
+| 5 Operation, capacity, buffers and refuel | `stage-5-operation-capacity-buffers-refuel.md` | Source-verified; see stage gate matrix and notes |
+| 6 Wear, service and breakdown | `stage-6-wear-service-breakdown.md` | Source-verified; see stage gate matrix and notes |
+| 7 Repair and parts | `stage-7-repair-parts.md` | Source-verified; see stage gate matrix and notes |
+| 8 Winter lay-up and cold start | `stage-8-winter-layup-cold-start.md` | Source-verified; see stage gate matrix and notes |
+| 9 Interaction with the crop enterprise it serves | `stage-9-crop-enterprise-interaction.md` | Source-verified; see stage gate matrix and notes |
+| 10 Resale, auction and NAV | `stage-10-resale-auction-nav.md` | Source-verified; see stage gate matrix and notes |
+| 11 Failure modes and recovery | `stage-11-failure-modes-recovery.md` | Source-verified; see stage gate matrix and notes |
+| 12 Profit, invariants and repeatability | `stage-12-profit-invariants-repeatability.md` | Source-verified; see stage gate matrix and notes |
 
-## Cross-cutting trace skeleton
+## Other deliverables
 
-`TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:380`, uniqueness asserted at `:431`) → `providerVisibleTools` (`:520`) / `exportToolSchemas` (`:586`) → `availableToolsForState` (`:498`) → `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) / `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:276`) → `invokeTool` (`src/farmbench/runner/dispatcher.ts:798`, idempotency at `:775`) → tool handler → engine mutation → scheduler/Night (`src/farmbench/engine/tick.ts:80`, `src/farmbench/engine/scheduler/index.ts`) → observation (`src/farmbench/engine/observe.ts:1669`) → ledger/NAV (`src/farmbench/engine/ledger.ts:132`, `src/farmbench/engine/scoring.ts:813`) → `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:89`).
-
-Also see `verification.md` for the exact claim/label ledger and the list of checks deliberately not executed.
+- `findings-and-fixes.md` — severity-ranked findings with exact file/symbol fixes and positive/negative regression scenarios.
+- `verification.md` — evidence classes, gate coverage, claim classification, verdicts and explicit non-claims.

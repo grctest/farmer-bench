@@ -1,36 +1,52 @@
 # Stage 9 — Interaction with the crop enterprise it serves
 
-**Stage verdict: Partially functional.** The cultivate-to-field loop is real: a completed `till` work order mutates persisted residue, weed seedbank, compaction and lime state through `applyFieldOperationCompletion`, and no-till fields refuse the order. But there is no distinct weed *flush*, no seedbed state, and planting does not consume a prepared-seedbed flag. Runtime not re-probed.
+**Scope:** the single `field_cultivator_15ft` machine (`Field cultivator (15 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-## Persona trace
+**Stage verdict:** Partially functional — see notes and evidence matrix
 
-The agent times a weed flush before planting, expects the prepared seedbed to be visible at planting, expects a no-till field to refuse, and expects a condition-60 cultivator to prepare ground more slowly than one at 90.
+## Gate matrix
 
-### Evidence matrix
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
-| Trace element | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| Public tool / action + schema | `start_work_order operation='till'` (`scheduler.ts:269-287`); `set_tillage_system` (`field-work.ts:1125-1145`); `get_field_status` (`observability.ts:290-319`) exposes `residueKgHa`, `weedSeedbank`, `compaction`, `tillageSystem`, `lastTillage*` | source-verified | Exposed / Observable | Pass |
-| Registration / availability predicate | `schedulerToolEntries` + `fieldWorkToolEntries` once (`tools/registry.ts:133-134`); no-till refusal predicate `tillageSystemForbids(field,'till')` (`registry-work-orders.ts:203-213`) | source-verified | Reachable | Pass |
-| Handler | `applyFieldOperationCompletion` (`crop-operations.ts:1000-1181`), till branch `:1091-1181` | source-verified | Executed | Pass |
-| Engine mutation | till branch writes `residueKgHa *= policy.residueRetention` (`:1164`), `weedSeedbank *= 0.9` (`:1166`), `compaction` relief (`:1094-1105,1168`), `phosphorusStratification *=0.7`, soil organic matter bump (`:1109-1120`), `lastTillageYearIndex/Day` (`:1169-1170`), failed-stand clearing (`:1121-1143`), pending-lime incorporation (`:1106-1119,1171-1178`) | source-verified | Effective | Pass (soil/weed) / Fail (FC-02) |
-| Scheduler / Night caller | `createSchedulerSystem.run` (`:1611-1629`) applies completion once per completed order; zone-committable ops skip whole-field completion in realism (`isZoneCommittableOp`, `:1616-1622`) | source-verified | Executed | Pass |
-| Persisted state + invariants | `FieldState` fields `lastTillageYearIndex/Day`, `compaction`, `residueKgHa`, `weedSeedbank`, `tillageSystem` (`state/field-state.ts`); tracked by `assertStateInvariants` field sweeps | source-verified | Settled | Pass |
-| Observation / alert | `get_field_status.weedSeedbank`/`residueKgHa` (`observability.ts:306, ...`); no `seedbedPrepared` readout anywhere | source-verified | Observable | Fail (FC-02, FC-09) |
-| Ledger / NAV settlement | till completion posts no direct cash; `plantingSeedbedFactor` at planting reads `field.soil.saturation`, depth, population, downforce (`crop-interventions.ts:46-76`; call site `crop-completion.ts:587-592`) — **not** `lastTillageDay`, residue, compaction or a seedbed flag | source-verified | Settled | Fail (FC-09) |
-| Exact no-till truth | `TILLAGE_FORBIDDEN_OPERATIONS.no_till=['till','plow']`, `strip_till=['till','plow']` (`tillage-policy.ts:75-83`); reason `NO_TILL_FORBIDS_TILL` (`tillageConflictReason`, `:86-95`) | source-verified | Effective | Pass |
+## Evidence matrix
 
-## Full trace
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| field_cultivator_15ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-1. **Public tool/action + schema**: till orders and tillage-system reads are exposed; moisture/weed/residue are observable.
-2. **Registration/availability**: no-till refusal is evaluated at order creation before any state mutation.
-3. **Handler → engine mutation**: `applyFieldOperationCompletion` is the single consume site; the change is persisted to `state.fields`, not a labelled no-op.
-4. **Scheduler/Night caller**: completion fires on the completed tick; no double application on zoned realism orders.
-5. **Persisted state/invariants**: residue/weed/compaction/timestamps persist across ticks and years.
-6. **Observation/alert**: weed pressure is readable, but there is no seedbed quality channel; "timed flush before planting" is represented only as a one-time ×0.9 seedbank reduction.
-7. **Ledger/NAV**: no seedbed NAV bucket; the benefit is indirect through soil state and later crop stress, which settlement does not tie back to the till pass.
-8. **Evidence class**: all `source-verified`.
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-## Gate assessment
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-Exposed/Reachable/Executed/Effective(soil)/Settled Pass; **Effective(seedbed) Fail** (FC-02/FC-09); Observable Fail (FC-09); Repeatable not verifiable. Condition 60 vs 90 differences arise only from `machineWorkRateFactor` when the cultivator itself is the bound machine (FC-14).
+## Stage notes
+
+- A validated `till_soil` depth/passes effect stamps `seedbedPrepared`, `seedbedQuality` and `weedSeedbank` reduction (`src/farmbench/engine/crop-operations.ts:1353-1389,1493-1505`); an order without settings does not silently receive the full stamp.
+- The no-till policy refusal is `TILLAGE_SYSTEM_CONFLICT` with the field's policy in the result data (`src/farmbench/tools/registry-work-orders.ts:364-374`).
+- A later plant reads `seedbedPrepared` into `plantingSeedbedFactor` (`src/farmbench/engine/crop-completion.ts:925-930`), so the cultivation pass has a live downstream consequence.
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

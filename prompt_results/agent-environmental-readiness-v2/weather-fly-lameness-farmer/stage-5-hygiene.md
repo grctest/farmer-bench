@@ -1,9 +1,15 @@
 # Stage 5 — Hygiene
 
-**Design intent.** `lat.md/livestock-systems.md#Predation and barn hygiene` and `lat.md/community-welfare.md#Animal care` describe hygiene rounds that stamp care ledgers and set bedding/pest counters, feeding disease introduction.
+**Question:** does barn hygiene mutate state and settle penalties?
 
-**Exposed / reachable / functional.** `checkBarnHygiene` (`predation.ts:407-437`) is paid (`BARN_HYGIENE_COST_CENTS` plus bedding and clean care-task costs), records `bedding` and `clean` care tasks and sets `beddingConditionPct: 95`, a seeded `pestCount` and `lastHygieneDay`. `manage_predation action=hygiene` invokes it (`tools/registry/predation.ts:104+`); the fallback schema exposes `action`, `herdId`, `controlId`, `permit`, `method`, so the action is expressible. `predationIntroductionMultiplier` (`predation.ts:562-575`) reads bedding/pest/disposal and is applied at `livestock-tick.ts:694` to disease introduction. `predationAlerts` (`predation.ts:578-627`) emits bedding/pest/overdue alerts with `requires: 'manage_predation action=hygiene'`; `observe-views.ts:1790-1804` infers `enablingTool` from `requires`, so these alerts are actionable. Hygiene decays nightly (`predation.ts:459`), keeping the loop live.
+**Design intent:** `lat.md/livestock-systems.md#Predation and barn hygiene` says a paid hygiene round restores bedding to 95 and re-rolls pests, feeding the disease multiplier.
 
-**Broken for the agent.** The hygiene signal feeds **disease introduction only**, not lameness or footbath relief (`programmePenalties` ignores hygiene). The persona's assumption that "barn hygiene limits lameness penalties" is false. Alerts fire on low bedding/pest count/overdue, but there is no proactive hygiene-status field in the per-herd observation view beyond `predationRiskBand` (an event-count band, not a hygiene band), and hygiene notices carry no explicit enabling tool in `NOTICE_TOOL_BY_CODE`.
+**Source-verified mechanics (`src/farmbench/engine/predation.ts`):**
+- `checkBarnHygiene` (`:554-589`): requires a registered `herd.predation` seam (`NOT_FOUND` otherwise), charges `BARN_HYGIENE_COST_CENTS = 1,200` plus bedding+clean care-task costs, posts a ledger entry, records both care tasks, sets `beddingConditionPct = 95`, re-rolls `pestCount` from the seed, stamps `lastHygieneDay`. Real mutation.
+- `advancePredationNight` (`:595-623`): bedding decays 1.5 points/night to a floor of 40; pest count rises on ~30% of nights, capped at 8 — so hygiene must be repeated.
+- `predationIntroductionMultiplier` (`:718-737`) folds poor bedding/pests/carcasses into disease introduction; consumed at `livestock-tick.ts:906`.
+- Tool exposure: `src/farmbench/tools/registry/predation.ts:131` routes `manage_predation action=barn_hygiene` to `checkBarnHygiene`; `predationRiskView` at `:126` exposes seasonal risk.
 
-**Fix.** Add a `hygiene` sub-view (`beddingConditionPct`, `pestCount`, `daysSinceHygiene`) to `herdDecisionProjection`, and optionally fold recent hygiene into `programmePenalties` lameness relief so the documented husbandry loop closes.
+**Assessment:** Exposed, reachable, functional, and settled (cost + disease effect). The gap is scope: hygiene does **not** affect `programmePenalties` lameness (see stage 3). The prompt's "does hygiene feed into husbandry and lameness penalties" answer is source-verified **no**.
+
+**Fix (MEDIUM):** let `programmePenalties` read a bounded `hygieneFactor` (e.g. `(beddingConditionPct ?? 90)/90`) so the wet-month lameness term rewards hygiene, using the same stamp `checkBarnHygiene` writes.

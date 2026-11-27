@@ -1,31 +1,40 @@
-# Stage 8 — Profit (cow)
+# Stage 8 — Profit
 
-**Stage verdict:** Not verifiable.
+**Question:** Can a 305-day lactation with dry-off, a calf-to-finish cycle or a replacement path pay back inside 365 days after feed, vet, manure, processing and financing costs, with reconciled cash/receivables herd value/NAV and a repeatable cycle?
 
-**Scope:** Test whether a 305-day lactation with dry-off, a calf-to-finish cycle or a replacement path repays inside 365 days after feed, veterinary, manure, processing and financing costs; reconcile cash, receivables, herd value and NAV across a second cycle.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Surface present. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified | Exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Round/horizon gates. |
-| Handler | `src/farmbench/runner/dispatcher.ts#invokeToolCore` | source-verified | Transactional. |
-| Engine mutation | `src/farmbench/engine/tick.ts#runTick` | source-verified | Canonical year. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#createLaborSystem` | source-verified | Night passes. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Commit-boundary checks. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Terminal NAV. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | NAV includes herd/inventory/debt. |
+| 305-day dry-off rule is live | `src/farmbench/engine/dairy-operations.ts#shouldDryOff` line 539; consumed at `livestock-tick.ts:855` | source-verified arithmetic | Pass |
+| Gestation window fits 365 days | `BREEDING_WINDOWS`/`advanceGestation` (`livestock-breeding.ts:36,61`) | source-verified arithmetic | Pass |
+| Balanced ledger and cash recomputation | `engine/ledger.ts#postLedgerEntry` line 141, `#assertLedgerBalanced` line 223 | source-verified | Pass |
+| NAV buckets include herd, inventory, receivables, debt | `engine/scoring.ts#computeNav` line 757, `#scoreFarmRun` line 968 | source-verified | Pass |
+| State invariants at commit | `engine/state/invariants.ts#assertStateInvariants` line 104; manure invariants | source-verified | Pass |
+| Cattle-only seed-specific payback | Not probed; no persona margin published | not re-probed | Open |
 
-## Positive path
+## Trace
 
-A correct agent can in principle buy, breed, feed, milk and sell cattle through public tools with balanced postings and terminal NAV.
+- **Inputs:** purchase price, feed/forage/minerals, vet and health programmes, cooler/tank capital, manure fees/penalties, processing/auction fees, financing.
+- **Settlement:** milk product sales, calf/cull/carcass lot sales, processor receivables; all balanced postings through `postLedgerEntry`.
+- **Persistence:** `state.livestock`, `state.inventory`, `state.finance`, `state.ledger`, `state.manure`.
+- **Invariants:** general, livestock, manure and greenhouse invariants run at commit boundaries (source-verified; not runtime-observed).
+- **Scoring:** `scoreFarmRun` includes herd value, inventory, receivables and debt; environmental-quality adjustment (`environmentalQualityBreakdown`) can add or write down NAV from manure/soil state.
+- **Repeatability:** a second cycle is structurally supported (gestation + lactation fit the horizon; batches are bounded); no terminal-state probe run.
 
-## Negative / guard path
+## What works
 
-Source-only analysis cannot prove profitability. Committed artifacts show a seed-1 whole-farm loss, no cattle-pure reference exists, and COW-01/02/03/04 distort milk yield and herd valuation so any measured margin is untrustworthy until fixed.
+No structural blocker prevents a dairy or beef cycle from fitting one 365-day horizon. All economic outcomes have engine-owned authorities and balanced postings, so a profitable cattle-only season is at least *possible* in the model's shape.
 
-## Findings
+## What is broken or missing
 
-- COW-05 (High): no persona-pure profitability evidence (committed-artifact plus source defects) — [findings-and-fixes.md](findings-and-fixes.md).
+**Economic viability is unverified.** The published reference uses a mixed crop-and-layer script and is unprofitable on seed 1 (committed artifact); it says nothing about cattle-only margins. Cooler/tank capital and embryo-transfer cost create large fixed charges whose payback is not published. No dispatcher probe was run, so no positive cattle-only NAV reconciliation is claimed.
+
+## Fix
+
+Add a seed-1 dairy-only and beef-only driver with asserted positive NAV deltas, or publish catalog-derived margin bands in `get_profit_levers` labelled as estimates.
+
+## Regression scenarios
+
+- **Positive:** a 305-day lactation with one dry-off and a calf sale ends day 365 with a balanced ledger, receipts posted once and NAV including herd value.
+- **Negative:** a herd with no cooler service shows tank dump share and a lower milk grade at settlement, with no phantom premium cash.

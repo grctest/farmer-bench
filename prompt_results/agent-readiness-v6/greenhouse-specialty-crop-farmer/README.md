@@ -1,41 +1,39 @@
-# Greenhouse / specialty-crop farmer — agentic readiness audit (v6)
+# Greenhouse / protected high-value crop farmer — audit index
 
-## Overall verdict
+**Persona:** AI agent growing high-value crops in a greenhouse/nursery and selling through postharvest and direct channels: build a protected structure, enable/adjust climate nightly, raise transplants, plant catalog crops, scout sticky cards, release beneficials, harvest, run a wash/pack/cool/grade line, and sell direct/specialty. No livestock, bees, broad-acre grain or a processing factory.
+**Verdict:** Partially functional. The protected-cultivation, greenhouse-climate, transplant and postharvest seams are source-verified with live Night callers and engine-authoritative pricing; economic viability is not verified and no runtime probe was authorized.
 
-**Partially functional.** Protected structures, climate, transplants, postharvest lines and specialty/direct channels are exposed with live handlers and Night callers. Two source-verified postharvest defects can corrupt lot value/units and crash a later tick, so the full high-value loop is not trustworthy. No runtime success is claimed.
+## Evidence posture
 
-- **Technical support:** Partial. Capital, climate, transplants and processing reach persisted state, but postharvest quantity math and unbounded processing-day records break invariants.
-- **Economic viability:** Not demonstrated. No protected-pure profitable reference exists; committed whole-farm artifacts show a seed-1 loss.
-
-## Scope
-
-`prompts/07-greenhouse-specialty-crop-farmer.md` §3 stages 1–6: orientation, capital/setup, transplants, planting/tending, harvest/postharvest and sale/profit for a protected high-value enterprise; livestock, bees, broad-acre grain and factories excluded except as inputs.
-
-## Method and evidence labels
-
-Read the prompt in full, all non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md`, then current `src/`. Prior audits consulted only after current-source analysis, as leads. Labels: **source-verified**, **committed-artifact**, **historical**; nothing runtime-probed. No tests, CLI commands, scripts, runtime probes or live providers were run.
-
-## Severity counts
-
-| Critical | High | Medium | Low |
-|---:|---:|---:|---:|
-| 2 | 1 | 0 | 0 |
+- Source-verified by direct reads of non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, and current `src/` files. No `bun test`, full check chain, live model provider or dispatcher probe was run (no explicit operator authorization). Runtime: **not re-probed**.
+- Recorded persona parameters (no evidence derived from them): `--seed 1`, ruleset `standard`, default opening scenario, horizon 365 days.
+- `lat.md/navigation.md` was unreadable (filesystem I/O error); see `verification.md`.
 
 ## Stage documents
 
-| Stage | Verdict | Document |
+1. [Orientation](stage-1-orientation.md) — structure/climate status, postharvest, observation.
+2. [Capital and setup](stage-2-capital-and-setup.md) — `build_protected_structure`, `enable`/`climate`, Night energy.
+3. [Transplants](stage-3-transplants.md) — batch raising/planting, one-time consumption, establishment bonus.
+4. [Planting and tending](stage-4-planting-and-tending.md) — greenhouse scout/beneficials, label/REI, weather windows.
+5. [Harvest and postharvest](stage-5-harvest-and-postharvest.md) — line capacity, graded lots, caller-price rejection.
+6. [Sale and profit](stage-6-sale-and-profit.md) — direct/specialty/marketing channels, receivables, capital payback.
+
+## Cross-cutting
+
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
+
+## Overall verdict detail
+
+| Dimension | Result |
+|---|---|
+| Technical support | Partially functional — structure/climate/transplant/postharvest chains have live callers; some probe-required gating and advisory seams remain. |
+| Economic viability | Not proven; no seed-specific protected-cultivation margin published. |
+
+## Top findings
+
+| ID | Severity | Finding |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Capital and setup | Partially functional | [stage-2-capital-and-setup.md](stage-2-capital-and-setup.md) |
-| 3 Transplants | Partially functional | [stage-3-transplants.md](stage-3-transplants.md) |
-| 4 Planting and tending | Partially functional | [stage-4-planting-and-tending.md](stage-4-planting-and-tending.md) |
-| 5 Harvest and postharvest | Partially functional | [stage-5-harvest-and-postharvest.md](stage-5-harvest-and-postharvest.md) |
-| 6 Sale and profit | Not verifiable | [stage-6-sale-and-profit.md](stage-6-sale-and-profit.md) |
-
-## Top open issues
-
-1. GH-01 — postharvest consumes native `lb`/`cwt`/`t`/`bu` quantities as kilograms and labels graded lots with the source unit.
-2. GH-02 — postharvest never prunes `processedKg` day keys; the invariant allows at most three.
-3. GH-03 — no protected-pure profitable reference.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| GRH-01 | High | Protected-cultivation economics unproven; structure/line capital and nightly energy not shown to repay within 365 days for this persona. |
+| GRH-02 | Medium | `advanceProtectedNight` reaches Night only via `runNightAutomations` in the scheduler, not via `createLaborSystem` as the prompt expects; wiring exists but at a different owner than cited. |
+| GRH-03 | Medium | Sticky-card observations are bounded/noisy and can hide true pest pressure; `scout`/`beneficials` effects must be verified through the yield factor, not the card count. |

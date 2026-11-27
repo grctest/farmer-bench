@@ -1,39 +1,22 @@
-# Stage 3 — Scheduling
+# Stage 3 — Scheduling (maintenance-shop farmer)
 
-## Stage verdict
+**Stage verdict: Partially functional.** `schedule_maintenance` is registered and has a live Night completion caller, and service cost preview/cash failure are state-derived. The alert surface still names no enabling tool.
 
-Partially functional. `schedule_maintenance` is available in the evening and executes on the next Night with cost/service completion; no runtime replay of cash-failure behavior was executed (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `schedule_maintenance` in evening and `manage_shop action=due`: upcoming-Night execution, service cost preview, cash-failure behavior, completion notices and interaction with shop service jobs.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `schedule_maintenance` | machine id, service day/kind | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries:690`, order 47, phase `M/A/E` | schedules a service job; cost from `machineMaintenanceCostCents` (`src/farmbench/engine/machinery.ts:223`) | `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217`) owns Night service completion and return-to-service | `INSUFFICIENT_CASH` rejection; notices | source-verified |
+| `manage_shop action=due` | read | `shopToolEntries` | `maintenanceDue` (:204) | — | `shopAlerts` :373, no enablingTool | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `schedule_maintenance` in `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` with evening phase. | source-verified |
-| Provider schema / fallback / aliases | `machineId`, `serviceKind` keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` rejects unsupported `dry_run`; `invokeTool`. | source-verified |
-| Handler | `machineryToolEntries` schedule invoke. | source-verified |
-| Engine mutation | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` Night service caller; `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents`, `#readyTickAfterDays`. | source-verified |
-| Scheduler / Night caller | `runNightDomainPasses` invokes machinery service. | source-verified |
-| Persisted state / invariants | Service schedule, reset service hours; `assertStateInvariants`. | source-verified |
-| Observation | Completion notices from Night; `shopAlerts`. | source-verified |
-| Ledger / NAV / scoring | Service cost via `postLedgerEntry`; no NAV mint from scheduled service. | source-verified |
+The maintenance entry is provider-visible and not a placeholder. Its handler debits or previews `machineMaintenanceCostCents`, which is derived from the machine's condition/fleet profile rather than a caller cost argument. `createMachinerySystem` is the live Night system that executes due service; `readyTickAfterDays` (`machinery.ts:923`) converts downtime days to ticks, and the machine returns to service on the ready tick. Cash failure is a typed domain rejection rather than a crash because handler exceptions pass through `classifyToolError` (`src/farmbench/tools/tool-codes.ts`) at `dispatcher.ts:1440`.
 
-## Positive path
+Residual MSH-05: `shopAlerts` events do not carry `enablingTool`, so a due alert tells the agent *what* is overdue but not *which tool/argument* clears it. The status tool still exposes `dueInHours`, so the countdown itself is no longer missing.
 
-The agent schedules service in the evening; Night charges the service cost, resets `lastServiceEngineHours`/`maintenanceScheduled`, and the machine returns ready.
+## Findings raised in this stage
 
-## Negative / guard path
-
-Insufficient cash leaves the schedule unexecuted with a specific notice; duplicate scheduling does not double-charge. No defect confirmed.
-
-## Citations
-
-`src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`; `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents`, `#readyTickAfterDays`.
-
-## Stage findings
-
-No stage-specific defect confirmed (source-verified).
+- MSH-05 residual (Low): `shopAlerts` lacks `enablingTool` even though `maintenanceDue` now exposes a countdown.

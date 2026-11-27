@@ -1,42 +1,33 @@
-# Stage 1 — Identity and published profile
+# Stage 1: Identity and published profile — neighbour coffee
 
-## Stage verdict
+**Stage verdict: Fully functional.** The published row, catalog lookup and single provider-visible tool entry are all present and distinct.
 
-**Fully functional.** `neighbour_coffee` is a published, resolveable source and `get_advice` publishes every profile field from state.
-
-## Persona question
-
-Can an agent discover the exact source identity and its published accuracy/bias/lag/owner-hours/kind before paying? Are those numbers state-derived or caller-forged?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Trace element | Evidence (exact symbol, file:line) | Evidence class |
-|---|---|---|
-| Public tool / action + schema | `get_advice` `source`/`sourceId`/`source_id`; schema keys in `input-schema-fallbacks.json` `tools.get_advice` and `input-schema-fallbacks.ts:75-91,709-728` | source-verified |
-| Registration / availability predicate | single `infoAdviceToolEntries` entry `info-advice.ts:201-212`, `phase:'*'`, `domain:'observe'`; assembled once `registry.ts:135`, uniqueness asserted `registry.ts:452-462` | source-verified |
-| Handler | `sources` map `info-advice.ts:286-302`; `adviceSource` resolve `:324-333`; reply fields `:553-589` | source-verified |
-| Engine mutation | none in this stage (read-only disclosure) | source-verified |
-| Scheduler / Night caller | n/a | source-verified |
-| Persisted state + invariants | `AdviceSource` interface `info-network.ts:23-43` | source-verified |
-| Observation / alert | `advisorAdvice` no-source report lists `sources` `:303-322` | source-verified |
-| Ledger / NAV settlement | n/a | source-verified |
-| Exact source symbols | `PUBLISHED_ADVICE_SOURCES`, `adviceSource`, `AdviceSourceKind`, `infoAdviceToolEntries` | source-verified |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| Published profile | src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES :55-63 | source-verified | accuracy 0.55, bias 0.08, 0¢, lag 1, 0.25 owner-hours, sellsRecommendation=false |
+| Unique resolution | src/farmbench/engine/info-network.ts#adviceSource :137-145 | source-verified | one table row; unknown id throws and handler returns UNKNOWN_ID (src/farmbench/tools/registry/info-advice.ts:351-360) |
+| No-conflict flag | src/farmbench/engine/info-network.ts:41-43,55-63; src/farmbench/tools/registry/info-advice.ts:321,613 | source-verified | conflictOfInterest=false published; no alias to dealer or analyst |
 
-## Full trace
+## Complete end-to-end trace
 
-**Published profile.** `PUBLISHED_ADVICE_SOURCES` (`info-network.ts:53-134`) contains exactly one `neighbour_coffee` entry at `:54-63`: `kind:'neighbour'`, `accuracy:0.55`, `bias:0.08`, `costCents:0`, `lagDays:1`, `ownerHours:0.25`, `sellsRecommendation:false`. `adviceSource()` (`:137-145`) finds by id and throws `RangeError` on unknown. No second entry or shadow registration exists.
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- Handler reads `adviceSource(sourceId)` (`src/farmbench/tools/registry/info-advice.ts:351-360`); the no-source branch publishes all eight profiles (`src/farmbench/tools/registry/info-advice.ts:313-350`).
+- `exportToolSchemas` builds from `providerVisibleTools`; no shadow registration found.
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-**Exposed.** `get_advice` is registered once via `infoAdviceToolEntries` (`info-advice.ts:201-212`, `registry.ts:135`); `TOOL_REGISTRY` throws on duplicate names (`registry.ts:452-462`). It is phase `*` and domain `observe`, with no `available`/`prerequisite` predicate, so `availableToolsForState` (`registry.ts:519-538`) offers it in every normal phase. `providerVisibleTools` (`:541-543`) and `exportToolSchemas` (`:607-665`) include it (not a placeholder).
+## Findings at this stage
 
-**Published from state, not caller.** The no-source report maps every source to `{id, kind, accuracy, bias, costCents, lagDays, ownerHours, conflictOfInterest, coveredBySubscription}` (`info-advice.ts:286-302`). A source read returns `sourceId, kind, accuracy, bias, lagDays, publishedLagDays, ownerHours, conflictOfInterest` (`:553-576`). No `accuracy`/`lagDays` argument is read by the handler; `adviceSource` is the only authority (`:324-326`). A caller-forged `accuracy` is ignored (it is not even in the provider-facing key set; see stage 7).
+No stage-specific defect found; every applicable gate is source-verified as passing.
 
-**Cross-consumer (source-verified).** `rumourItem` defaults `sourceTag='neighbour_coffee'` (`info-network.ts:208-232`) and `seededBriefingRumours` (`:254-268`) tags the free morning rumours with this id. This is a published-identity consumer, not a state mutation.
-
-## Positive and negative regression scenarios
-
-- **Positive:** With a fixed seed, `get_advice` with no source returns a `sources` array containing exactly one `neighbour_coffee` with all seven published fields matching the table; `adviceSource('neighbour_coffee')` returns that object.
-- **Negative:** Passing `accuracy:0.99, lagDays:0, ownerHours:0` alongside `source=neighbour_coffee` must not change the published fields (assert state-derived values remain 0.55/1/0.25); removing the table entry must make `adviceSource` throw and `get_advice` return `UNKNOWN_ID`.
-
-## Stage findings
-
-None. Historical lineage: the sibling `market-analyst` pack (format reference only) covers the same single-registration property; current status **source-verified**.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

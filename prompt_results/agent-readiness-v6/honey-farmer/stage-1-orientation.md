@@ -1,31 +1,40 @@
-# Stage 1 — Orientation (honey)
+# Stage 1 — Orientation
 
-**Stage verdict:** Partially functional.
+**Question:** Can the agent see colony strength, mite/withdrawal state, split readiness, winter risk, bloom calendar, buyer standing and enabling tools?
 
-**Scope:** `get_apiary_quality`, `get_bee_treatment_guard`, `manage_bees inspect`, `get_observation`, `get_profit_levers`: colony strength, mite/withdrawal state, split readiness, winter risk, bloom calendar, buyer standing and enabling tools.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries`, `src/farmbench/tools/livestock/bees.ts#beesToolEntries` | source-verified | Apiary read/quality tools registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified | Exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Read-only tools. |
-| Handler | `src/farmbench/engine/bees.ts#deriveSplitReady` (211), `#deriveWinterRisk` (222) | source-verified | Readiness projections. |
-| Engine mutation | `src/farmbench/engine/observe-views.ts:1450,1780` | source-verified | Apiary slice/alerts. |
-| Scheduler / Night caller | `src/farmbench/engine/bees.ts#createApiarySystem` (708) | source-verified | Night colony system. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-foundation.ts:456` | source-verified | Colony-id uniqueness invariant. |
-| Observation | `src/farmbench/engine/observe-views.ts:1451` | source-verified | `colonyId` and quality published. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | No orientation posting. |
+| `get_apiary_quality` registered | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` line 563 (`apiaryQuality`), entry at line 854 | source-verified | Pass |
+| `get_bee_treatment_guard` registered | `src/farmbench/tools/livestock/bees.ts#beesToolEntries` line 19 | source-verified | Pass |
+| `manage_bees action:inspect` registered | `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` line 41 | source-verified | Pass |
+| Split readiness and winter risk are state-derived | `src/farmbench/engine/bees.ts#deriveSplitReady` line 252, `#deriveWinterRisk` line 263; used by `foundation.ts:609,615` | source-verified | Pass |
+| Bloom calendar and apiary calibration exported | `src/farmbench/engine/calibrated-livestock.ts#APIARY_BLOOM_CALENDAR` line 264, `#CALIBRATED_APIARY` line 296 | source-verified | Pass |
+| Buyer standing is a single accessor | `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` line 81; `lat.md/v6-remediation.md` | source-verified | Pass |
+| Alerts name enabling tools | `engine/bees.ts` alert block lines 753–809 (`manage_bees action:feed/treat/requeen`, `action:store`, `action:reposition`) | source-verified | Pass |
 
-## Positive path
+## Trace
 
-`get_apiary_quality` and `get_observation` expose colony condition, mite load, smoke taint, siting hazard, queen status, split readiness, winter risk and withdrawal notices with enabling tools such as `manage_bees action:treat` and `action:feed`.
+- **Public tools:** `get_apiary_quality`, `get_bee_treatment_guard`, `manage_bees action:inspect`, `get_observation`, `get_profit_levers`.
+- **Schema:** `manage_bees` has no hand-written inputSchema; `fallbackArgKeysFor('manage_bees')` supplies the broad closed key set via `COMMON_TOOL_ARG_KEYS`.
+- **Handler:** read-only projections from `state.apiary`, `state.inventory`, buyer standing and bloom calendar.
+- **Observation:** `buildObservation` apiary rows with mite level, honey kg, withdrawal flag and enabling tools.
+- **Settlement:** none.
 
-## Negative / guard path
+## What works
 
-Bloom-calendar and buyer-standing reads are source-verified but not runtime-probed; no full-functional claim is made. Colony id reuse (HNY-01) can corrupt later observations after any loss.
+The treatment guard is unusually honest: it reports live mite load, withdrawal days remaining, whether a forced treatment would condemn supers, and a `honeySaleBlocked` flag with an enabling tool before the agent acts. Split readiness and winter risk come from state, not caller labels.
 
-## Findings
+## What is broken or missing
 
-- HNY-01 (Critical) affects orientation after colony loss — [findings-and-fixes.md](findings-and-fixes.md).
+The bloom calendar is catalog data but `get_apiary_quality` does not project the upcoming bloom windows or required hive counts per field; an agent must read `manage_bees action:offers` and observability tools separately. Buyer standing is not surfaced in the apiary status tool.
+
+## Fix
+
+Add `bloomWindows`, `hivesRequiredByField` and `buyerStanding` to the `get_apiary_quality` response using `requiredHivesPerAcre` (`engine/bees.ts:534`) and `getBuyerStanding` (`buyer-standing.ts:81`).
+
+## Regression scenarios
+
+- **Positive:** a honey-bearing colony with high mites produces a guard response with `condemns: true` and `enablingTool: manage_bees action:harvest honey before a forced treatment`.
+- **Negative:** an empty apiary returns `NOT_FOUND` with `enablingTool: manage_bees action:establish` and no state mutation.

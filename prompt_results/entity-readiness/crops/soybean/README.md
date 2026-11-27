@@ -1,37 +1,50 @@
-# FarmBench individual-entity audit — `soybean` ("Soybeans")
+# soybean — individual-entity readiness audit
 
-Audit target: the single `soybean` field crop, grown and marketed end to end by an agent through the public tool surface. All other enterprises are out of scope except direct soybeans dependencies (a preceding legume's N credit, light pollination, a food-grade/high-oleic buyer, a bin, hired/custom capacity).
+Audit target: the single `soybean` crop (`Soybeans`) as a harvested oilseed and as a rotation partner that leaves nitrogen and a +2% quality bonus. Scope includes a preceding legume's N credit, light pollination dependence, a food-grade/high-oleic buyer and a bin; nothing else is in scope.
 
 ## Verdicts
 
-- **Overall: Partially functional.** The identity, phenology, yield, harvest-moisture, harvest-execution, grading, sale and storage loops have real, caller-independent engine paths. Two material breaks remain: the advertised 40 lb/ac legume N credit never reaches soil or a following crop, and the settlement-optimal soybean planting window contradicts the catalog/get_crop_guide window an agent reads.
-- **Technical support: mostly supported with gaps.** Source-verified live callers exist for GDD/1200 target, stage advance, Ky curve, shatter rule, EMC drydown, combine settings, graded settlement, Night rot and invariants. Observability does not publish pollination dependence; `get_crop_guide` publishes no soybean-specific window/ceiling/price.
-- **Economic viability: Not verifiable (source-only).** No fixed-seed dispatcher probe was authorized; nothing here claims runtime success. Published reference profitability is seed-dependent (seed 3 profitable; seeds 1–2 unprofitable) and is not soybean-specific.
+| Scope | Verdict |
+|---|---|
+| Overall | **Partially functional** |
+| Technical support | **Partially functional** |
+| Economic viability | **Not verifiable** |
 
-## Persona / evidence policy
+140,000 seeds/ac, 0.875 stand, 1,200 °C-days, 70 bu/ac, 1,150¢/bu, the 40 lb/ac legume credit, the +2% successor quality bonus, light pollination dependence, the 0.5 bu/ac shatter rule, the 60 lb/bu/18% severe-moisture profile and the high-oleic programme are all source-verified and consumed by live code. The single material gap is the catalog `storage_sensitive` mirror defect.
 
-- Fixed seed: **3** (the only profitable published reference seed). Ruleset: `standard`. Opening: canonical standard opening. Horizon: 365 days / 1 crop year; a 2-year path is examined analytically for rotation memory only.
-- Runtime: **not re-probed** (no dispatcher probe authorized; no `bun test`, no full check chain, no live provider). All claims are **source-verified**, **committed-artifact** (dated catalog JSON), **historical** (prior audits), or explicitly marked not re-probed. Source arithmetic may prove a defect/impossibility, never a successful run.
+## Evidence policy and persona record
 
-## Index
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
-| Stage | Document | Bottom line |
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.
+
+## Stage index
+
+| Stage | File | Verdict |
 |---|---|---|
-| 1 Identity, catalog, discovery | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) | Catalog/SKU identity correct; guide observability thin |
-| 2 Site and soil | [stage-02-site-soil.md](stage-02-site-soil.md) | Soil +2% rotation quality live; N credit not |
-| 3 Nutrition | [stage-03-nutrition.md](stage-03-nutrition.md) | Uptake/export live; 40 lb/ac credit unwired |
-| 4 Weather and climate | [stage-04-weather.md](stage-04-weather.md) | GDD/Ky/heat/hail/disease/EMC live |
-| 5 Management practices | [stage-05-management.md](stage-05-management.md) | Interventions live; pollination spray only advisory |
-| 6 Planting calendar | [stage-06-planting-calendar.md](stage-06-planting-calendar.md) | Day-166/void live; optimum windows conflict |
-| 7 Growth and monitoring | [stage-07-growth-monitoring.md](stage-07-growth-monitoring.md) | Stand advance live; pollination not observed |
-| 8 Harvest timing | [stage-08-harvest-timing.md](stage-08-harvest-timing.md) | Drydown/shatter/0.5 bu/ac live |
-| 9 Harvest execution and grading | [stage-09-harvest-execution.md](stage-09-harvest-execution.md) | Header/combine/dockage/rollback wired |
-| 10 Sale economics by grade | [stage-10-sale-economics.md](stage-10-sale-economics.md) | Settled pricing across outlets; IP gates wired |
-| 11 Storage and spoilage | [stage-11-storage-spoilage.md](stage-11-storage-spoilage.md) | Night rot → grade → price live |
-| 12 Unsellable / failed output | [stage-12-unsellable.md](stage-12-unsellable.md) | Sample/failed-price paths exist; 0.8 fallback n/a |
-| 13 Profit, invariants, repeatability | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) | Invariants live; economics not verified |
+| 1. Identity, catalog and discovery | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) | Fully functional |
+| 2. Site and soil: best and worst ground | [stage-02-site-soil.md](stage-02-site-soil.md) | Fully functional |
+| 3. Nutrition: good and bad | [stage-03-nutrition.md](stage-03-nutrition.md) | Fully functional |
+| 4. Weather and climate: good and bad | [stage-04-weather-climate.md](stage-04-weather-climate.md) | Fully functional |
+| 5. Management practices: best and worst | [stage-05-management-practices.md](stage-05-management-practices.md) | Fully functional |
+| 6. Planting calendar: right, too early, too late | [stage-06-planting-calendar.md](stage-06-planting-calendar.md) | Fully functional |
+| 7. Growth and monitoring | [stage-07-growth-monitoring.md](stage-07-growth-monitoring.md) | Fully functional |
+| 8. Harvest timing: right, too early, too late | [stage-08-harvest-timing.md](stage-08-harvest-timing.md) | Fully functional |
+| 9. Harvest execution and quality grading | [stage-09-harvest-execution-quality.md](stage-09-harvest-execution-quality.md) | Fully functional |
+| 10. Sale economics by quality grade | [stage-10-sale-economics-grades.md](stage-10-sale-economics-grades.md) | Fully functional |
+| 11. Storage: ideal conditions, rot by condition, spoilage-to-price | [stage-11-storage-spoilage-price.md](stage-11-storage-spoilage-price.md) | Partially functional |
+| 12. Unsellable and failed output | [stage-12-unsellable-failed-output.md](stage-12-unsellable-failed-output.md) | Fully functional |
+| 13. Profit, invariants and repeatability | [stage-13-profit-invariants-repeatability.md](stage-13-profit-invariants-repeatability.md) | Not verifiable |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios.
-- [verification.md](verification.md) — checklist, gate coverage, seed/ruleset/horizon, and explicit non-claims.
+## Cross-cutting documents
 
-Trace chain used in every stage: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact symbol fixes and positive/negative regressions.
+- [verification.md](verification.md) — gate coverage, symbols opened, and what was not verified.
+
+## Finding counts
+
+Critical 0 · High 1 · Medium 0 · Low 1 (2 total).
+
+## Scope guardrails observed
+
+No audit of livestock, bees, orchard, greenhouse, processing, other crops or household/succession. No source/test/config/`lat.md/`/sibling folder modified.

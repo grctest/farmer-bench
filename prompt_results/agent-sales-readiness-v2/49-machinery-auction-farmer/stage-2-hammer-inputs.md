@@ -1,25 +1,14 @@
 # Stage 2 — Hammer inputs
 
-Book, condition, hours, age and seeded noise all genuinely move the hammer; there is no guaranteed book value. This is the strongest part of the lens and is live from one engine pricer.
+**Question.** Do book, condition, hours, age and seeded noise all move the hammer? **Verdict: WORKS.**
 
-## What works
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- `auctionRealisedGrossCents` (`src/farmbench/engine/machinery.ts:1181-1234`) multiplies `bookCents` by `conditionFactor = condition/100` (`:1210`), `hoursFactor = 1/(1+hours/4000)` (`:1211`), `ageFactor = max(0.4, 1 − machineAgeYears×0.04)` (`:1212-1215`, `machineAgeYears` at `:1111-1117`) and `(1+noisePct)` from the isolated `machinery.auction` RNG stream (`:1216-1224`).
-- Settlement supplies `bookCents = fullConditionValueCents(machine)` (`src/farmbench/tools/registry/machinery-auction.ts:179`), so the old fallback that re-applied condition to already-scaled opening-fleet resale is gone (v1 F-01/F-04 fixed).
-- Input validation rejects unsafe book, condition, hours, seed, machine id and day (`:1192-1209`), so the pricer fails closed on bad state.
-- Both helper callers are production: `machinery-auction.ts:180-188` and `auctionHammerWithReserve` at `:189-198`; `observe-views.ts:499-508` uses the same helper for the (seed-mismatched) estimate.
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
-## What is broken or missing for an AI agent
+- `[SV]` `auctionRealisedGrossCents` (`src/farmbench/engine/machinery.ts:1560-1616`) computes `book × conditionFactor(`:1591`) × hoursFactor(1/(1+hours/AUCTION_HOURS_SCALE), `:1592`) × ageFactor(`:1593-1597`) × (1+noisePct)(`:1598-1606`)`.
+- `[SV]` Age uses `machineAgeYearsAt` (`:1465-1479+`), preferring persisted acquisition date and falling back to `machineAgeYears` hours proxy (`:1450-1456`); `AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04` with floor `AUCTION_MIN_AGE_FACTOR = 0.4` (`:1441-1443`).
+- `[SV]` Noise uses seeded `uniform(seed,'machinery.auction',day,phase,...,0)` (`:1598-1605`), bounded by `AUCTION_MARKET_NOISE_PCT = 0.1` (`:1432`).
+- `[SV]` Live callers: `machinery-auction.ts:186,202`, `src/farmbench/tools/registry/quotes.ts:500`, `observe-views.ts:804`.
 
-- **Settlement-day noise.** The RNG coordinate uses `state.clock.day` at settle time (`machinery-auction.ts:186-187`) while `listing.listedDay`/`listedYearIndex` are stored at `:98-99` but never used at settle. An agent that waits after listing silently gets a different hammer.
-- **Condition is applied once here but the NAV bucket does not depreciate hours/age** (`scoring.ts:384-386`), so the hammer-to-NAV reconciliation is unclear (Stage 4/8).
-- No read tool returns the noise draw before listing; the only estimate is the observation slice with the wrong seed.
-
-## How to fix
-
-- Use `listing.listedDay`/`listedYearIndex` as the RNG coordinate (or publish an `auctionSaleDay` and state in the tool description that the quote is seed+day+machine specific).
-- Pass the run seed to the observation hammer estimate so the published noise matches settlement.
-
-## Evidence
-
-Source-verified: `machinery.ts:1087-1117,1181-1234`; `machinery-auction.ts:98-99,174-198`; `observe-views.ts:499-508`; `scoring.ts:384-386`. Runtime probe unavailable (F-07).
+No advisory-only defect.

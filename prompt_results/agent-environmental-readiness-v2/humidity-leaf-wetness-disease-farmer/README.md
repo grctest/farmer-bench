@@ -1,40 +1,31 @@
-# Audit: The humidity–leaf-wetness–disease farmer (v2, original re-analysis)
+# Humidity / leaf-wetness disease farmer — agentic readiness (v2 re-audit)
 
-## Verdict
+**Verdict: Partially ready.** The full field chain from daily humidity to leaf-wetness hours to infection pressure to realized quality and cash is live, and greenhouse humidity is now blended with outside weather; but pressure is not published pre-settlement, fungicide efficacy is advisory-only in the read surface, and the profit counterfactual is a synthetic yield injection.
 
-**Partially ready.** Core gap: the humidity → leaf-wetness → infection → harvest chain is now genuinely live and consequential, but greenhouse humidity is mode-driven rather than weather-coupled or agent-controllable, and there is no humid-vs-dry profit counterfactual (seed 1 still loses money).
+Lens: humidity and rain setting canopy leaf-wetness hours that drive disease infection pressure. Persona: fixed seed `"1"`, 365-day tool-call season, no live provider. `[source-verified]` = current-tree evidence; `[runtime-probed]` = probes run with Node 26 type-stripping (no `bun`). No source, `lat.md/`, golden or reference artifacts changed.
 
-- **Lens:** humidity and rain setting canopy leaf-wetness hours that drive disease infection pressure.
-- **Method:** read the prompt + root `README.md` + all non-test `lat.md/*.md` docs, then re-derived findings from current `src/**`. Seed-1 pure-function probes via `node`: RH ranges `46.6–86.8%` (only 2 neutral-65 days), and `leafWetnessHours`/`diseaseInfectionPressure` respond monotonically to RH at cool nights. Full dispatcher probes blocked by injected `EIO` on `bun`; no live model provider used.
-- **Scope:** weather-derived disease pressure only; no fertility, insect identity, irrigation hardware, or marketing; home life and succession out of scope.
+## Stage index
 
-## Stage documents
+- [stage-1-orientation.md](stage-1-orientation.md) — Humidity, wetness and infection pressure are observable.
+- [stage-2-humidity-signal.md](stage-2-humidity-signal.md) — RH is non-neutral, variable and weather-derived.
+- [stage-3-leaf-wetness.md](stage-3-leaf-wetness.md) — Humidity plus rain accumulate wetness hours.
+- [stage-4-infection-pressure.md](stage-4-infection-pressure.md) — Wetness converts to pressure for disease-profile crops.
+- [stage-5-decision.md](stage-5-decision.md) — Scout/spray tools mutate disease state; pressure arrives late in observation.
+- [stage-6-greenhouse-parallel.md](stage-6-greenhouse-parallel.md) — Covered-crop humidity is weather-coupled and controllable.
+- [stage-7-profit.md](stage-7-profit.md) — All seeds unprofitable; counterfactual is a 160-vs-65 bu/ac injection.
 
-| Stage | Doc | Status |
-|---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Works |
-| 2. Humidity signal | [stage-2-humidity-signal.md](stage-2-humidity-signal.md) | Works |
-| 3. Leaf wetness | [stage-3-leaf-wetness.md](stage-3-leaf-wetness.md) | Works |
-| 4. Infection pressure | [stage-4-infection-pressure.md](stage-4-infection-pressure.md) | Works |
-| 5. Decision | [stage-5-decision.md](stage-5-decision.md) | Works |
-| 6. Greenhouse parallel | [stage-6-greenhouse-parallel.md](stage-6-greenhouse-parallel.md) | Partial |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Partial |
+## Key design docs
 
-## Key docs and symbols
+`lat.md/weather#Daily weather`, `lat.md/precision-agronomy#Pest pressure`, `lat.md/crops#Greenhouse climate and IPM`, `lat.md/tool-catalog#Observation and memory`, root `README.md`.
 
-- `lat.md/weather#Daily weather`, `lat.md/precision-agronomy#Pest pressure`, `lat.md/crops#Greenhouse climate and IPM`, `lat.md/crops#Yield and harvest`, `lat.md/tool-catalog#Observation and memory`.
-- `src/farmbench/engine/weather.ts#relativeHumidityForDay` (:413-443), `#NEUTRAL_RELATIVE_HUMIDITY_PCT` (:90), `#dailyWeather` (:319-404).
-- `src/farmbench/engine/pests.ts#leafWetnessHours` (:229-254), `#diseaseInfectionPressure` (:260-296).
-- `src/farmbench/engine/crop-zones.ts#cropWeatherStress` (:1270-1362) — the live wiring point; `src/farmbench/engine/agronomy.ts:915-918` (disease factor), `:1177-1179` (telemetry).
-- `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` harvest disease branch (:1034-1052); `src/farmbench/engine/yield.ts#diseaseSeverityYieldFactor` (:384).
-- `src/farmbench/engine/greenhouse-climate.ts#greenhouseDiseaseFactor` (:109-121), `#advanceGreenhouseNight` (:146-180).
+## Key symbols
 
-## What works
+`weather.ts#relativeHumidityForDay`, `#NEUTRAL_RELATIVE_HUMIDITY_PCT`, `#dailyWeather`; `pests.ts#leafWetnessHours`, `#diseaseInfectionPressure`, `#PEST_PROFILES`; `crop-zones.ts#cropWeatherStress`; `agronomy.ts#fieldPestQuality`, `#createAgronomySystem`; `greenhouse-climate.ts#greenhouseDiseaseFactorForDay`, `#greenhouseSettlementDiseaseFactor`.
 
-RH is non-neutral and seeded; `cropWeatherStress` passes real humidity into `leafWetnessHours` and `diseaseInfectionPressure` with a real disease profile and rotation inoculum; infection pressure reduces quality in `fieldPestQuality` and reaches graded lot value at harvest via `diseaseSeverityYieldFactor`; fungicide reduces pressure and a 21-day spray window is implemented; wetness/pressure are observable through `get_field_status`, `buildObservation` and a disease alert.
+## What works (source-verified / probed)
 
-## What is broken
+`relativeHumidityForDay` produces a bounded, seeded RH (`weather.ts:413-444`); `leafWetnessHours` and `diseaseInfectionPressure` are real (`pests.ts:473-540`); `cropWeatherStress` computes pressure per field and agronomy divides quality by a disease factor (`crop-zones.ts:1473-1510`, `agronomy.ts:1172-1179,584-585`); greenhouse humidity blends outside RH by mode (`greenhouse-climate.ts:215-235`). `[runtime-probed]` seed 1 RH 46.6–86.8%, leaf-wetness max 24 h / mean 8.2 h.
 
-Greenhouse humidity cannot be set by the agent and drifts only by vent/heat/closed mode, not outside RH; several advisory helpers remain dead; the realized pressure ceiling is modest; and there is no humid-vs-dry scenario/counterfactual.
+## What is broken (source-verified)
 
-Full ranked evidence and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+Pressure is published only after it has already affected the stand (`floweringHotDays`-style telemetry pattern), so there is no pre-commitment infection forecast; `diseaseSeverityYieldFactor` (`yield.ts:437-449`) has no production caller; the greenhouse `targetHumidityPct` is settable but the pressure contribution is small relative to the yield weight; the lens counterfactual injects 160 vs 65 bu/ac. See [findings-and-fixes.md](findings-and-fixes.md).

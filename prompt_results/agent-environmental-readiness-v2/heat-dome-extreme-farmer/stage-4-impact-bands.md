@@ -1,26 +1,27 @@
 # Stage 4 — Impact bands
 
-**Reporting-only for the dome; real crop loss comes from temperature-driven calibrated curves.** The 5–10 %/day pollination band is published and readable, but agronomy does not use it — moderate heat is priced by a separate curve keyed to temperature, not to the event or its band.
+**Verdict: Notices and magnitude summaries exist, but the dome's calibrated impact bands do not reach crop development, flowering or yield.** The catalog says the dome should cut corn pollination 5–10%/day; no production path reads that number.
 
 ## Design intent
 
-`lat.md/events-markets.md#Events` describes calibrated impact bands; `lat.md/crops.md#Planting timing and weather losses` describes flowering heat; the persona asks whether magnitude bands map to real stress on development, flowering and yield.
+`lat.md/events-markets#Event magnitude and breadth` says the layer transforms events into observable bounded effects and asserts hidden causality is not applied there; the persona expects magnitude bands to map to real stress.
 
-## What works
+## Traced caller chain
 
-- The dome band `cornPollinationLossPerDay [0.05,0.1]` is in `CALIBRATED_EXTREMES` (`calibrated-weather.ts:311-320`); `extremeSeverityMidpoint('heat_dome','cornPollinationLossPerDay')` returns 0.075 (`:381-394`).
-- `get_extreme_outlook` publishes that midpoint as `pollinationLossPerDayPct` (`registry/events.ts:133-137`), and `EVENT_MAGNITUDES.heat_dome = { low:0.7, high:1.3 }` (`events-breadth.ts:20`) is used by `eventMagnitude`.
-- Actual crop heat loss is real and stage-specific: `floweringHeatYieldFactor` is called from the agronomy tick with a hot-day counter (`agronomy.ts:1022-1038,1204-1208`), using the same calibrated 35 °C corn threshold and 5–10 %/day loss (`timing-curves.ts#FLOWERING_HEAT_RULES:429-454`). So a dome's hot days do cut grain set — just not via the event's band.
+`CALIBRATED_EXTREMES.heat_dome.severityBands` (`calibrated-weather.ts:316-319`) → `extremeSeverityMidpoint` (`:383-395`) [no production caller]; live crop stress instead flows through `agronomy.ts:1300-1324` using `FLOWERING_HEAT_RULES` (`timing-curves.ts:595-653`) and `HEAT_DOME_TRIGGER_TEMP_C`, not the dome severity.
 
-## What is broken / missing for an AI agent
+## What works (source-verified)
 
-- `extremeSeverityMidpoint('heat_dome', ...)` has no production consumer in the crop sim; its callers are `registry/events.ts:134` (read tool) and `scripts/calibration-report.ts`. The band cannot be tuned to change yield.
-- `EVENT_MAGNITUDES.heat_dome`/`eventMagnitude` are not passed into `dailyQualityProduct` or `advanceFieldCrop`; the dome's severity is not amplified in crop quality.
-- `eventLossCents` (`events-breadth.ts:121-...`) is called only for fire repairs (`events.ts:363`) and non-crop machinery claims (`non-crop-insurance.ts:499`), so the dome's magnitude yields no direct loss estimate.
-- The dome does not modify weather when active (`weather.ts` has no `heat_dome` reference); its multi-day duration only keeps a record/notice alive. Development and flowering stress depend entirely on the underlying temperatures that triggered it.
+- Severity bands are published with sources and tolerances (`calibrated-weather.ts:276-321`); `extremeSeverityMidpoint` returns the midpoint (e.g. 0.075 corn pollination loss/day).
+- `eventSeverityMagnitude` (`events.ts:89-98`) combines event severity with a compound factor and is used for priced event loss (`events-breadth.ts#eventLossCents:120-140`).
+- If a stand is flowering and hot, `floweringHeatYieldFactor` still applies a stage-specific loss (`agronomy.ts:1319-1324`) — but from the generic heat rules, not the dome band.
+
+## What is broken / missing for an AI agent (source-verified / runtime)
+
+- `[runtime-probed]` With zero ≥35 °C days, even the generic flowering-heat path is neutral for corn/soybean (see flowering-heat audit F-01), so the dome contributes nothing to crop state in the example year.
+- `extremeSeverityMidpoint` is not called outside tests/band checks (source scan), so the 0.05–0.1 band is informational only.
+- `EVENT_MAGNITUDES.heat_dome` midpoint 1.0 (`events-breadth.ts:20,56-67`) feeds stock-out/loss arithmetic, not crop stress.
 
 ## How to fix
 
-Make the band authoritative: when `isEventActive(..., 'heat_dome')` and the stand is at `flowering`, clamp the per-day grain-set loss to `extremeSeverityMidpoint('heat_dome','cornPollinationLossPerDay')` (or a bounded range) inside `agronomy.ts:1022-1038`, accumulate a `domePollinationLossPct` into `cumulativeQuality`, and publish it in observation/harvest results. Route `eventMagnitude('heat_dome', ...)` into the same fold and add a seeded test that a mag-enabled dome reduces bushels versus a temperature-matched control.
-
-Citations: [[lat.md/events-markets#Events]], [[lat.md/events-markets#Event magnitude and breadth]], [[lat.md/crops#Planting timing and weather losses]].
+Wire `extremeSeverityMidpoint('heat_dome','cornPollinationLossPerDay')` into the flowering-heat multiplier for stages inside an active dome window (bounded and stacked, not double-counted with `FLOWERING_HEAT_RULES`), and use `eventSeverityMagnitude` to scale the multi-day temperature uplift. Add a band test that a dome-active flowering stand loses yield in the published 5–10%/day range.

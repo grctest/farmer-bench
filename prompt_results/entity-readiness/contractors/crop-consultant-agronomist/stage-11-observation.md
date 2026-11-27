@@ -1,36 +1,48 @@
-# Stage 11 — Observation and the next enabling tool
+# Stage 11: Observation and the next enabling tool — Crop consultant / agronomist
 
-**Verdict: partially functional.** The `CONSULT_REPLY_READY` notice and a pending/ready alert exist and reach `buildObservation`, and the suggestion is drawn from the closed five-item set with conflict → `seek_second_opinion`. But the alert omits reply day, budget used, brief quality, conflict flag and a concrete next tool; and for the agronomist the concrete tool that *is* named (`manage_consultation` on the spray block) only reproduces the lockout.
+Verdict: **Partially functional** (source-only). Scope: the single paid `agronomist` specialist ("Crop consultant").
+
+`consultationAlerts` (`consultation.ts:1215-1291`) plus the `CONSULT_REPLY_READY` notice (`:630-640`) are spread into observation at `observe-views.ts:2888`; status action exposes suggestion/confidence/conflict/deliverable (`registry/consultation.ts:184-236`).
+
+
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `CONSULT_REPLY_READY` notice posted on resolution | `src/farmbench/engine/consultation.ts:333-343` (`:340` code) | source-verified | Observable | Pass |
-| Notice published in observation | `src/farmbench/engine/observe-views.ts:2212-2237,2435` (capped notice list) | source-verified | Observable | Pass |
-| `consultationAlerts` feeds `buildObservation` | `observe-views.ts:49` (import), `:2147` (spread) | source-verified | Observable | Pass |
-| Pending consult alert disclosed | `consultation.ts:348-369` (`Consult requested`/`reply pending`) | source-verified | Observable | Pass |
-| Suggestion in closed set | `consultation.ts:111-119,318-322`; invariant `invariants-extra.ts:1033-1036` | source-verified | Observable | Pass |
-| Low confidence/conflict drives `seek_second_opinion` | `consultation.ts:320-321` | source-verified | Observable | Pass |
-| Alert names reply day, budget used, brief quality, conflict flag | `consultation.ts:354-368` returns only id/kind/message/severity | source-verified | Observable | Fail (AGRO-005) |
-| Observation names concrete next tool | `observe-views.ts:2164-2175` infers `enablingTool` from `enablingTool`/`requires`/`call X`; consult alert has none | source-verified | Observable | Fail (AGRO-004/005) |
-| `status` tool exposes conflict/arrival but not budget/quality | `tools/registry/consultation.ts:70-80` | source-verified | Observable | Partial |
+| Claim | Source symbol / line | Evidence class |
+|---|---|---|
+| Published specialist profiles (fee/lag/accuracy/bias/conflict) | `src/farmbench/engine/consultation.ts#SPECIALISTS (30-79)` | source-verified |
+| Topic routing; out-of-scope rejected | `src/farmbench/engine/consultation.ts#SPECIALIST_TOPICS (153-162); #requestConsultation (311-326)` | source-verified |
+| Caps 24 total / 6 per specialist per year; brief ≥ 12 chars | `src/farmbench/engine/consultation.ts#MAX_CONSULTATIONS (90), #MAX_CONSULTS_PER_SPECIALIST (96), #MIN_BRIEF_CHARS (98); gates (341-388)` | source-verified |
+| briefQuality = clamp(0.6 + len/200, 0.5, 1) | `src/farmbench/engine/consultation.ts#requestConsultation (423)` | source-verified |
+| Fee posted once to professional_fees / cash | `src/farmbench/engine/consultation.ts#requestConsultation (441-465); src/farmbench/engine/ledger.ts#postLedgerEntry (141-196)` | source-verified |
+| Reply lag via addInfoDays; horizon guard | `src/farmbench/engine/consultation.ts#requestConsultation (404-420)` | source-verified |
+| Reply resolution on consult.reliability; confidence/suggestion | `src/farmbench/engine/consultation.ts#advanceConsultationNight (516-669)` | source-verified |
+| Bounded suggestion set | `src/farmbench/engine/consultation.ts#CONSULT_SUGGESTIONS (164-173)` | source-verified |
+| Night caller wired | `src/farmbench/engine/finance-system.ts:145` | source-verified |
+| CONSULT_REPLY_READY notice | `src/farmbench/engine/consultation.ts#advanceConsultationNight (630-640)` | source-verified |
+| Alerts wired into observation | `src/farmbench/engine/consultation.ts#consultationAlerts (1215-1291); src/farmbench/engine/observe-views.ts:2888` | source-verified |
+| Standing read/written from persisted state | `src/farmbench/engine/reputation.ts#COUNTERPARTY (18-42), #adjustReputation (199-242)` | source-verified |
+| Consultation seam invariant | `src/farmbench/engine/state/invariants-extra.ts#assertConsultationState (1266-1330)` | source-verified |
+| Tick invariant pass | `src/farmbench/engine/tick.ts#runTick (70-104)` | source-verified |
+| Single registry entry; alias resolves to it | `src/farmbench/tools/registry/consultation.ts#consultationToolEntries (34-305), #CONSULTATION_TOOL_ALIASES (29-31); src/farmbench/tools/registry.ts#findTool (673-676)` | source-verified |
 
-## Full trace
+## Complete trace
 
-- **Public tool / action + exact schema.** `manage_consultation action:'status'` returns `arrivalDay`, `confidence`, `suggestion`, `conflictOfInterest` (`tools/registry/consultation.ts:64-83`); schema as stage 1.
-- **Registration / availability predicate.** Single `observe` entry phase `M/A/E` (`tools/registry/consultation.ts:21-24`).
-- **Handler.** `status` is read-only (`tools/registry/consultation.ts:64-83`).
-- **Engine mutation.** `advanceConsultationNight` appends the notice (`consultation.ts:331-344`); no crop mutation.
-- **Scheduler / Night caller.** `finance-system.ts:139` Night; notice day/phase from `clock` (`consultation.ts:337-339`).
-- **Persisted state + invariants.** Notice id `NOTICE-CONSULT-${request.id}` is unique because request ids are unique (`consultation.ts:234,336`); seam validated `invariants-extra.ts:1006-1044`.
-- **Observation / alert.** Alerts merged at `observe-views.ts:2147`, sorted/prioritised `:2176-2179`, `enablingTool` inferred `:2164-2175`; notices capped `:2212-2237`; `Observation` assembled `:2435-2436`.
-- **Ledger / NAV settlement.** No settlement in observation stage.
-- **Exact source symbols / evidence class.** All `source-verified`; "buildObservation publishes labelled opportunities and deadlines" is `committed-artifact` (`lat.md/agent-readiness.md:13`, `lat.md/tools.md:21-24`).
-- **Named cross-checks.** `consultationAlerts` `consultation.ts:348`, `CONSULT_REPLY_READY` `:340`, `buildObservation` `observe.ts`/`observe-views.ts:2147`.
+| Layer | Current-source trace |
+|---|---|
+| Public tool / schema | `manage_consultation` (`domain:"observe"`, `action:"manage_consultation"`, phase `M/A/E`) at `src/farmbench/tools/registry/consultation.ts:34-305`; declared schema admits `action|verb`, `specialistId|specialist_id`, `topic|subject`, `brief|question`, `id|requestId|requestKey|key|consultationId` (`:42-135`). |
+| Registration / availability | Single entry; `request_consultation` is an alias resolved by `findTool` (`src/farmbench/tools/registry.ts#CONSULTATION_TOOL_ALIASES:29-31`, `#findTool:673-676`) and is not a separate `exportToolSchemas` row (`:801-860`). |
+| Handler / engine mutation | `requestConsultation` (`src/farmbench/engine/consultation.ts:295-503`) validates topic/brief/caps/cash, posts the fee and writes a `ConsultationRecord`; `advanceConsultationNight` (`:516-669`) resolves the reply. |
+| Scheduler / Night caller | `src/farmbench/engine/finance-system.ts:145` calls `advanceConsultationNight` inside the ` finance` Night system, which `runTick` runs in canonical order (`src/farmbench/engine/tick.ts:70-104`). |
+| Persisted state / invariants | `state.extendedSystems.consultations.requests`, `state.ledger`, `state.finance.cashCents`, `state.reputation`, plus derived `programsState.applications` / `contractReview`; `assertConsultationState` at `src/farmbench/engine/state/invariants-extra.ts:1266-1330`. |
+| Observation / alert | `consultationAlerts` (`consultation.ts:1215-1291`) is spread into observation at `src/farmbench/engine/observe-views.ts:2888`; `CONSULT_REPLY_READY` notice at `consultation.ts:630-640`; status action at `registry/consultation.ts:184-236`. |
+| Ledger / NAV settlement | `postLedgerEntry` (`src/farmbench/engine/ledger.ts:141-196`) debits `professional_fees` and credits `cash` once at request time; `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968-998`) derives NAV from ledger cash. |
 
-## Gaps carried forward
+## Findings touching this stage
 
-- AGRO-005 (Medium): rich fields and concrete enabling tool absent from alerts.
-- AGRO-004 (Medium): no next-tool map for `treat`/`change_plan`/`investigate`.
-- AGRO-001 (Critical): the only named enabling tool leads back to the lockout.
+- **S-03** — see findings-and-fixes.md.
+
+## Regression expectation (source-derived, not probed)
+
+- Positive: a correctly-formed call with the documented service/specialist, real field/herd, adequate capacity/cash and a valid enabling path is structurally routed to the named handler and mutation in the trace above.
+- Negative: the guard paths named in the trace reject with the cited codes before any money or field state moves. Neither outcome was executed in this audit.

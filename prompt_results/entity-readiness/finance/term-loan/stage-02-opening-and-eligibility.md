@@ -1,26 +1,19 @@
-# Stage 2 — Opening and eligibility (term loan)
+# Stage 2 — Opening and eligibility (`term loan`)
 
-Verdict: **pass** — `request_credit` checks product eligibility, caps amount, schedules once and never posts on rejection. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional (source-verified; TL-03, TL-04).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `request_credit`, `file_lender_package`, `pledge_collateral`, `refinance_loan`. |
+| Schema | Generated closed schemas with `amountCents`, `product`, `collateralId`, `loanId`, `rating`, `primePct`. |
+| Handler | `request_credit` enforces product whitelist, positive safe-integer requested amount (`finance-credit.ts:163-175`), cap, underwriting decision, guarantee fee posting, pending pledge, unique scheduled id, scheduled disbursement (`:219-480`). |
+| Engine | `creditDecision` gates commercial vs government products, rating and filing prerequisites (`credit.ts:215-273`); `creditProductAvailable` (`:597+`); `issueTermLoan` rejects invalid/duplicate terms (`finance.ts:374-392`). |
+| Scheduler/Night | Disbursement at `day + lagDays` (up to 60, `credit.ts:162-175`) — no horizon guard (TL-04). |
+| State/invariants | `uniqueId` for scheduled item; ledger fee posting idempotent via marker; `assertStateInvariants` checks debt consistency. |
+| Observation/alert | `CREDIT_DENIED` with `commercialScreen`, `fsaFallbackProduct`, `borrowingBaseCents` (`finance-credit.ts:292-305`). |
+| Ledger/NAV | Guarantee fee debits `professional_fees`, credits `cash` (`:360-376`); rejected opening posts nothing. |
+| Symbols | `finance-credit.ts#request_credit`; `credit.ts#creditDecision/#creditProductAvailable`; `finance.ts#issueTermLoan`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| Product whitelist excludes operating_line/emergency_micro | source-verified | `finance-credit.ts:75-84,129-142` | pass |
-| Amount capped by `creditProductCapCents` | source-verified | `finance-credit.ts:199-200` | pass |
-| Underwriting via `creditDecision` + ratings/prereqs | source-verified | `finance-credit.ts:225-253` | pass |
-| Unique scheduled id from persisted sequence | source-verified | `finance-credit.ts:310-323` | pass |
-| Rejection returns `CREDIT_DENIED` with denial marker only | source-verified | `finance-credit.ts:254-287` | pass |
-| Guarantee fee charges cash once, `INSUFFICIENT_FUNDS` otherwise | source-verified | `finance-credit.ts:325-358` | pass |
+**Evidence matrix:** eligibility gates and single posting — source-verified. Fractional amount: `request_credit` itself validates safe integer (`:166-175`), so TL-03 applies to `borrow_operating_line`/other finance tools rather than `request_credit`; recorded here for the shared finance surface. Horizon gap: source-verified (TL-04).
 
-## Full trace
-
-- **Public tool/action + schema:** `request_credit`; generated schema admits `product`, `amountCents`, `collateralId` but not `rating`/`primePct`/`downPaymentPct` (F-01).
-- **Registration/availability:** one entry, order 21.6, phase M/A/E.
-- **Handler:** `finance-credit.ts#request_credit` — reads applications, filed docs, computes `commercialDenialReason`, `creditDecision`, rate, disbursement day, pending pledge.
-- **Engine mutation:** writes a `CREDIT_DISBUSEMENT_KIND` scheduled item + rate key + fee posting; no principal cash moves until Night.
-- **Scheduler/Night:** `settleDueCreditDisbursements` issues the loan when due.
-- **Persisted state/invariants:** `programsState.funds['credit_request_seq']` gives monotonic ids; `scheduled` id uniqueness via `uniqueId`.
-- **Observation/alert:** `request_credit` result reports `loanId`, `rateBps`, `primePct`, `ignoredArgs`, `cappedFromCents`.
-- **Ledger/NAV:** guarantee fee to `professional_fees`; principal posted at Night.
-- **Fix refs:** F-01.
+**Findings:** TL-04; TL-03 shared-surface. **Regressions:** positive — approved request schedules one disbursement with engine-derived rate; negative — day-360 request with 60-day lag is refused with no fee posting.

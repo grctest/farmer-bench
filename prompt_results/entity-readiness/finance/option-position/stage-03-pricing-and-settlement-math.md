@@ -1,26 +1,24 @@
-# Stage 3 — Pricing and settlement math (option position)
+# Stage 3 — Pricing and settlement math (`option position`)
 
-Verdict: **pass** — exercise decision and settlement derive from engine underlying and stored premium; caller `underlyingPriceCents`/`exercise` are ignored. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional (source-verified; OP-02, OP-04).**
+
+| Gate | Evidence |
+|---|---|
+| Engine | `shouldExerciseOption` moneyness test (`options.ts:379-387`), `settleOptionPosition` (`:390-440`), `optionSettlementCashFlowCents` (`:469-487`) ensures expiry pays no premium twice, `optionIntrinsicValueCents` (`:262-279`). |
+| Handler | `settle_option` marks to `marketPrice`, derives exercise from moneyness, ignores caller `underlyingPriceCents`/`exercise` and reports them in `ignoredArgs` (`advanced-systems.ts:872-897`), posts balanced `cash`/`marketing`/`margin` legs (`:905-964`). |
+| Scheduler/Night | `financial-lifecycle.ts:77-143` auto-settles expired positions at the engine mark with the same cash-flow helper; margin calls at `:155-206`. |
+| State/invariants | Positions marked `exercised`/`expired` once; `settledYear`-style guards via status checks. |
+| Observation/alert | Settlement result reports `reason`, `cashCents`, `cashDeltaCents`, `marginReleasedCents`, `realizedCents`. |
+| Ledger/NAV | Cash/margin legs balanced; no double premium. |
+| Symbols | `options.ts#shouldExerciseOption/#settleOptionPosition/#optionSettlementCashFlowCents`; `advanced-systems.ts#settle_option`. |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `shouldExerciseOption` uses moneyness | source-verified | `engine/options.ts:347-355` | pass |
-| `settleOptionPosition` from stored premium + intrinsic | source-verified | `options.ts:358-408` | pass |
-| `optionSettlementCashFlowCents` avoids double premium | source-verified | `options.ts:437-455` | pass |
-| Live caller in lifecycle and settle tool | source-verified | `financial-lifecycle.ts:93`, `advanced-systems.ts:890` | pass |
-| `settle_option` ignores caller price/exercise | source-verified | `advanced-systems.ts:856-...` (`ignoredArgs`) | pass |
-| Premium math bounded (integer strike, positive quantity, 20% vol) | source-verified | `options.ts:88,494-515` | pass |
+| Claim | Evidence class | Result |
+|---|---|---|
+| Exercise priced from underlying and premium, caller mark ignored | source-verified | `settle_option` uses engine mark and moneyness; caller keys echoed as ignored. |
+| No premium paid twice at expiry | source-verified | `optionSettlementCashFlowCents` zeroes `settlementCashDeltaCents` for `reason === 'expired'` (`:474-479`). |
+| Ledger premium matches `position.premiumCentsPerUnit` | **source-verified gap** | `open_option` pays `optionPremiumTotalCents(..., standingScore)` (`advanced-systems.ts:753-761`) while `openOptionPosition` stores the premium computed **without** the standing factor (`options.ts:212-218`, no `standingScore` parameter). At any non-neutral score the settlement basis diverges from cash — OP-02. |
+| `floorPriceCentsPerUnit` affects payoff | **source-verified absence** | Stored at `options.ts:255-257`; only consumer of that key is `structuredMarketingPayoffCents` for min-price contracts (`:511-524`), not option settlement — OP-04. |
 
-## Full trace
-
-- **Public tool/action + schema:** `settle_option` / `settle`; generated schema omits `exercise`, `underlyingPriceCents`, `positionId` (F-01).
-- **Registration/availability:** one entry, order 122, phase `*`.
-- **Handler:** `advanced-systems.ts#settleOptionTool:857-...` — engine mark, `settleOptionPosition`, `optionSettlementCashFlowCents`, balanced posting.
-- **Engine mutation:** position status `exercised`/`expired`, `realizedCents`, cash/marketing/margin postings.
-- **Scheduler/Night:** `financial-lifecycle.ts#advanceFinancialLifecycles:77-142` auto-settles at expiry and calls `optionSettlementCashFlowCents`.
-- **Persisted state/invariants:** `state.options.positions` status; advanced-systems invariant seam.
-- **Observation/alert:** `OPTION_AUTO_SETTLED` notice with unique id.
-- **Ledger/NAV:** settlement cash delta and margin release posted once.
-- **Fix refs:** F-01 (schema only).
+**Findings:** OP-02 (Medium), OP-04 (Low). **Regressions:** positive — at neutral standing, stored premium equals ledger premium; negative — at low standing, both the stored premium and the ledger charge use the same engine-quoted factor.

@@ -1,25 +1,13 @@
 # Stage 3 — Compliance gate
 
-Non-compliance with the disposal window is not merely logged: the live `husbandry_task dispose` path applies a 15,000¢ fine plus a health penalty, and a realism-v1 night pass compounds lateness. A separate published 22,000¢ dead-stock duty has no live payer.
+**Question.** Does `deadStockCompliance` mutate state or only log? **Verdict: REAL STATE CHANGE.**
 
-## What works
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- `disposalClock` returns `DISPOSAL_LATE` with `fineCents = LATE_DISPOSAL_FINE_CENTS = 15_000` (`src/farmbench/engine/livestock-husbandry.ts:994-995,1043-1049`) when the elapsed hours exceed the deadline.
-- `husbandry_task dispose` posts method costs (1,500¢ compost / 5,000¢ renderer via `payCost` at `src/farmbench/tools/registry/animal-care.ts:389-420`) plus the late fine, and records a `dispose` care task so subsequent compliance reads see it.
-- `advanceDisposalCompounding` posts a bounded `fines`/`cash` pair, records a neighbour complaint, and seeds a `disposal.avian` outbreak when enabled (`livestock-husbandry.ts:1163-1232`); it is wired into Finance Night (`src/farmbench/engine/finance/lifecycle-night.ts:11,41`).
-- `sales.disposal[].disposed` is derived from the same care-task ledger (`observe-views.ts:577-580`), so compliance state is observable after the agent acts. [[lat.md/environmental-systems#Waste handling]]
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
-## What is broken or missing for an AI agent
+- `[SV]` `disposalClock` (`src/farmbench/engine/livestock-husbandry.ts:1340-1394`) returns `DISPOSAL_LATE` with `fineCents: LATE_DISPOSAL_FINE_CENTS` (15,000c at `:1327,1383`) when the deadline is missed.
+- `[SV]` Live writer: `husbandry_task` (`src/farmbench/tools/registry/animal-care.ts:301`) calls `disposalClock` at `:608`; on `DISPOSAL_LATE` it calls `payCost(..., LATE_DISPOSAL_FINE_CENTS, 'losses')` at `:658-664` and subtracts 2 health points from the herd (`:665-675`). Timely renderer/compost disposal charges 5,000c/1,500c (`:642-656`).
+- `[SV]` Night compounding: `staleDisposalClock` (`livestock-husbandry.ts:1425-1455`) and the charge at `:1504+` add a growing fine and standing/outbreak effects, so lateness is not a one-off notice.
 
-- **Wrong deadline at the gate (Stage 2).** The fine is real but keyed to 48 h for every carcass.
-- **Published duty is uncharged.** `WasteDutyKind` includes `'dead_stock'` and `DUTY_COST_CENTS.dead_stock = 22_000` (`waste-system.ts:43,57`), but `wasteDutyCostCents` (`:97`) has no production caller outside a local sum at `:265` and a public re-export; the nightly waste pass (`advanceWasteNightTick`) handles collections and spills only. [[lat.md/finance-night#Night finance internals]]
-- `compost` requires a bedding task within 30 days (`animal-care.ts:395-407`), returning `COMPOST_COLD` otherwise — a real gate, but not advertised in observation.
-
-## How to fix
-
-- Make the fine use state-derived severity (Stage 2) and echo `fineCents`, `deadlineHours` and `disposed` in the `husbandry_task dispose` result.
-- Decide and document whether the 22,000¢ dead-stock duty is charged in `standard`; if so, call `wasteDutyCostCents('dead_stock')` from the night pass with a documented interaction against the renderer fee to avoid double-charging.
-
-## Evidence
-
-Source-verified: `livestock-husbandry.ts:994-995,1043-1049,1152-1232`; `animal-care.ts:357-420`; `waste-system.ts:43,57,97,265`; `finance/lifecycle-night.ts:11,41`; `observe-views.ts:577-580`. Runtime probe unavailable (F-09).
+No defect. This refutes the suspected "notice-only" seam.

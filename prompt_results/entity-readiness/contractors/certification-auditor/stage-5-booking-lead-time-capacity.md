@@ -1,34 +1,55 @@
-# Stage 5 — Booking, lead time and capacity
+# Stage 5: Booking, lead time and capacity
 
-**Question.** Is there no bookable inspector capacity (seeded audits only), no invented per-program slot limit, is repeat enrollment idempotent, is per-acre arithmetic integer cents, and can a second enrollment double-charge or stack premiums?
+Checks no bookable inspector capacity and idempotent enrollment.
 
-**Stage verdict.** **Partially functional.** No inspector slot exists and enrollment is correctly idempotent with integer-cent fees and max (not summed) premium. But caller-chosen acres are unbounded below, so the fee can be reduced to near zero while the full percentage premium still applies to any sale size. All claims **source-verified**.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `certificationToolEntries`: `apply_certification`, `log_certification_record`, `get_certifications`; `reinstate_certification` registered in `tools/registry/compliance.ts#complianceToolEntries`. No `hire_inspector` tool anywhere. |
+| Exported schema | Generated fallback schemas; enrollment requires an explicit confirmation when a transition cannot finish in 365 days (`certification.ts#certificationUnreachableThisRun`); record/log tools admit field/herd evidence keys. |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only gate on certification tools. |
+| Handler | `src/farmbench/engine/certifications.ts#createCertificationApplication#recordCertificationPractice#auditCertificationsNight#suspendCertification#reinstateCertification#resolveCertificationSale`; compliance registry hosts reinstatement entry. |
+| Engine mutation | Enrollment appends an application on `extendedSystems.certifications`; records/audit mutate `lastAuditYearIndex`, `lastAuditPassed` and suspension state; false claims post a fine and a violation marker. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` calls `auditCertificationsNight` (`lending-night.ts:132`); `labour-management.ts:474` also uses `certificationAuditFires`. |
+| Persisted state / invariants | `extendedSystems.certifications.applications` and `programsState.applications` markers; `assertCertifications` validates the seam via `assertStateInvariants` (`invariants.ts:171`). |
+| Observation / alert | `get_certifications` and observation alerts publish eligibility, transition remaining, audit status and reinstatement enabling tool (`observe-alerts.ts:570`). |
+| Ledger / NAV settlement | Per-acre costs post at enrollment; certified premiums are applied by `resolveCertificationSale` across spot, direct, forage, livestock and specialty outlets; false-claim fines post through `settleCertificationFraudFines`. |
+| Exact source symbols | `certifications.ts#createCertificationApplication`; `tools/registry/certification.ts#apply_certification`; `catalog/data/certifications/certifications.json` |
+
+## Stage-specific reality
+
+No inspector tool or capacity field exists; audits are seeded. `createCertificationApplication` refuses a duplicate program id on the same field/year (`certifications.ts:697-736`). Per-acre costs are `fee_cents_per_acre` from the catalog, charged once at enrollment via the tool handler. A second enrollment of the same program returns a rejection rather than stacking premiums.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class | Gate |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| No bookable inspector capacity | zero `hire_inspector` matches; audits are draws in `certificationAuditFires:239-258` | source-verified | Exposed ✓ (discovery gap, intentional) |
-| No per-agent slot limit | `apply_certification.invoke` (`registry/certification.ts:47-158`) has no capacity/slot read; `availableToolsForState` (`registry.ts:498-517`) applies no certification predicate | source-verified | Reachable ✓ |
-| Idempotent repeat enrollment | `registry/certification.ts:66-80` → `ALREADY_ENROLLED` | source-verified | Repeatable ✓ |
-| Integer-cent per-acre arithmetic | `createCertificationApplication:360-365` `Math.round(fee_cents_per_acre * acres)` + safe-integer check; `certificationReinstatementFeeCents:436-448` same; invariant `feeCents` safe/non-negative (`invariants-extra.ts:691-692`) | source-verified | Settled ✓ |
-| No premium stacking | `certificationPremiumPct:189-204` uses `Math.max`, never sum | source-verified | Settled ✓ |
-| Caller-chosen acres decouple fee from premium | `numberArg(input,'acres',totalAcres)` with only `0 < acres <= totalAcres` (`registry/certification.ts:81-96`); premium multiplier ignores `application.acres` entirely (`certifications.ts:182-205`, sale sites) | source-verified | Economical ✗ (CA-04) |
-| Opt-in deterministic inspection bypasses seeded probability | `compile_audit_packet` (`tools/registry/labor.ts:1343-1394`) calls `applyCertificationInspection` (`engine/labour-management.ts:422-449`), which suspends every incomplete active claim with no draw | source-verified | Effective ✗ (CA-09) |
+| No invented per-agent inspector slot | repo-wide scan | source-verified | full |
+| Repeat enrollment refused | certifications.ts:697-736 | source-verified | full |
+| Integer per-acre cost | certifications.json; certification.ts:46-210 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `apply_certification` (keys `certification`, `acres`, `action`), `log_certification_record`, `reinstate_certification` (`applicationId`), `compile_audit_packet` (labor domain, `enforceInspection`). No tool accepts an inspector id, audit date, or slot.
-- **Registration / availability predicate.** `registry.ts:153,158`; `registry/certification.ts:37`; `compliance.ts:903`; `labor.ts:1343`; no capacity predicate for certification tools.
-- **Handler.** `apply_certification.invoke:47-158`; enforced inspection `labor.ts:1349-1394`.
-- **Engine mutation.** Enrollment fee posting and append (`:110-142`); reinstatement fee posting (`compliance.ts:989-1020`); enforced inspection suspends via `applyCertificationInspection` (`labour-management.ts:433-449`) and appends `AUDIT_PASSED`/`AUDIT_FAILED` notice.
-- **Scheduler / Night caller.** No work-order or capacity binding; nightly seeded audit at `lending-night.ts:119-126`.
-- **Persisted state + invariants.** `application.acres`, `application.feeCents` validated at `invariants-extra.ts:689-692`; no invariant links `acres` to fields or to sale quantity.
-- **Observation / alert.** `apply_certification` result data returns `feeCents`, `transitionYears`, `daysRemaining`, `premiumPct` (`registry/certification.ts:144-156`) — not audit probability or record requirement.
-- **Ledger / NAV settlement.** Fee posts once per application; the reinstatement fee is `fee_cents_per_acre * application.acres` (`certifications.ts:436-448`) with no separate catalog constant. Premium is not scaled by acres.
-- **Exact source symbols.** `createCertificationApplication:351`, `certificationReinstatementFeeCents:436`, `certificationPremiumPct:182`, `apply_certification:41`, `reinstate_certification:903`, `compile_audit_packet:1343`, `applyCertificationInspection:422`, `availableToolsForState:498`.
-- **Evidence class.** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Gaps and fixes
+## Findings
 
-`CA-04` (tiny-acre premium exploit), `CA-09` (deterministic inspection bypass) in [findings-and-fixes.md](findings-and-fixes.md).
+none recorded for this stage
+
+## Stage verdict
+
+No booking capacity mechanic exists by design.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

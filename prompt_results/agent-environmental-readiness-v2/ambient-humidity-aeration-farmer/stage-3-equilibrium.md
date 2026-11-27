@@ -1,22 +1,16 @@
-# Stage 3 — Equilibrium (ambient-humidity aeration farmer)
+# Stage 3 — Equilibrium
 
-## Design intent
+**Verdict: Works.** Air temperature and humidity really move grain moisture toward an equilibrium value.
 
-`lat.md/crops.md#Yield and harvest` and `lat.md/weather.md#Daily weather` imply grain held in a bin should move toward ambient equilibrium moisture when air is moved through it; the agent's edge is reading humidity and choosing airflow hours.
+**Design intent.** `lat.md/crops.md` and `lat.md/season-workflows.md` expect moisture to respond to ambient air rather than a caller-declared label.
 
-## Exposed / reachable / functional — wired and working (tool-driven)
+**Source-verified trace (S).**
+- `drying.ts#aerationEquilibriumMoisturePct` (`:642-657`): `4 + RH×0.18 + (20−temp)×0.02`, clamped `[4,35]`; validates temp ∈ [-40,60] and RH ∈ [0,100].
+- `drying.ts#aeratedMoisturePct` (`:660-679`): `equilibrium + (current−equilibrium)×exp(−exchangeRate×airflowHours)` — exponential approach, not a binary switch.
+- `aerateGrainLot` (`:1263-1280`) caps airflow at `AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24` (`:270`), rounds moisture to 0.1%, then updates lot `quantity` by dry-matter conservation (`:1301-1306`), `grade` via `grainGradeAfterDrying` (`:1294-1300`) and `valueCents` by grade retention (`:1307-1311`).
 
-- The helpers are **called in the live path**, not dead: `aerationEquilibriumMoisturePct` (`src/farmbench/engine/drying.ts:489-504`) and `aeratedMoisturePct` (`:507-526`) are invoked inside `aerateGrainLot` at `drying.ts:902-914`, and again by the read tool `get_storage_status` (`tools/registry/observability.ts:158`).
-- `aerateGrainLot` (`:866-983`) validates inputs, caps airflow at `AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24` (`:213`, `:897-900`), computes equilibrium from the passed air temperature/RH, relaxes lot moisture exponentially, posts the fan cost to the `utilities`/`cash` ledger (`:919-927`), and **mutates** lot `moisturePct`, `grade`, `quantity` and `valueCents` with a grade-retention repricing (`:928-967`). It is exposed as `manage_storage action=aerate` at `tools/registry/storage.ts:629-658`, with real weather air via `storageAirForDay`.
-- Aeration metadata is persisted (`withAerationMetadata`, `engine/storage-logistics.ts:33-54`), so the agent can see the target it used.
-- There is no passive/night EMC drift: moisture only moves when the agent calls the tool. That is acceptable for an agentic lens (the agent is supposed to act), but it means a no-op run never drifts.
+**Runtime probe (R).** EMC at 20 °C/70% RH = 16.6%; at 10 °C/50% RH = 13.2%. A lot at 18% aerated 24 h toward 12% at rate 0.1/h → 12.54%. `wetBinSpoilageBu(1000,24,0.001)` → 24 bu avoided when crossing 14%.
 
-## Broken / missing for an AI agent
+**What works / gaps.** Physics are live, bounded and state-mutating; wet-hour clocks clear when moisture reaches safe levels (`clearWetClockIfDry`, `:1327`). Gap: a single call is capped at 24 h, so reaching a low equilibrium from very wet grain takes multiple tool calls and repeated fan cost — realistic but an agent must plan it.
 
-- EMC is a provisional linear estimate (`4 + RH*0.18 + (20 - T)*0.02`, `drying.ts:501-503`), not a calibrated sorption isotherm; airflow hours and exchange rate are caller-controlled (0–1/h), so a single 24 h × 0.1 call converges ~91% toward equilibrium. No per-day airflow budget beyond the 24 h cap.
-- Aeration at `relativeHumidityPct` above ~75% can push grain **wetter** (equilibrium ~17–18%), which is physically plausible but not signalled to the agent as a bad aeration window; there is no `aerationRecommended` flag in observation (stage 1).
-- `spoilageAvoidedBu` is computed and returned (`drying.ts:940-947`) only when crossing 14% moisture; it is informational and not a ledger/NAV credit.
-
-## How to fix
-
-Replace the provisional isotherm with the calibrated EMC curve already present in the repo (e.g. `engine/calibrated-weather.ts` drydown/EMC helpers) behind a single shared function used by both `aerateGrainLot` and `get_storage_status`; add an `aerationRecommended` view keyed on equilibrium vs current moisture and ambient RH; add a seeded test that weather-driven aeration of a wet lot strictly reduces `wetHoldingHours`/mycotoxin risk and raises settled value.
+**Fix.** Publish a `hoursToTarget` estimate in `aerateStorage` data using `aeratedMoisturePct` inverted, so the agent can budget calls/fuel (Low: `tools/registry/storage.ts#aerateStorage`, `drying.ts#aeratedMoisturePct`).

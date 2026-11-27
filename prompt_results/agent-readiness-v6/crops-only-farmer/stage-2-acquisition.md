@@ -1,31 +1,40 @@
-# Stage 2 — Acquisition (crops-only)
+# Stage 2 — Acquisition
 
-**Stage verdict:** Partially functional.
+**Question:** Do `order_input`, input-market pricing, supplier shocks, bulk rules, deposits and `pendingInputs` deliver seed before planting, with no silent consumption of undelivered inputs?
 
-**Scope:** `order_input` for seed/fertilizer/lime/crop protection, `get_input_market`, supplier shocks, bulk rules, deposits, `pendingInputs`, catalog pricing, delivery dates, inventory units and no silent consumption of undelivered seed.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` | source-verified | Order/delivery tools registered. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | source-verified | Generated argument keys. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Cash/round gate. |
-| Handler | `src/farmbench/tools/registry/inputs.ts:494-560` | source-verified | Consumes lots and reduces `valueCents`. |
-| Engine mutation | `src/farmbench/engine/input-market.ts` | source-verified | Catalog-derived quotes. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Delivery settlements run. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Input notices deduplicated by `uniqueNoticeId`. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` (`pendingInputs`) | source-verified | Undelivered orders disclosed. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Deposits/balances post. |
+| `order_input` registered with catalog quoting and ETA | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`; `lat.md/tool-catalog.md` line 39 | source-verified | Pass |
+| Prices come from catalog/live state, not caller | `lat.md/remediation-state.md` wave 1: markets quote inputs from catalog and live state | source-verified | Pass |
+| Refuge bounds validated, notices only on real shortfalls | `inputsToolEntries` refuge validation (`lat.md/remediation-state.md:51`) | source-verified | Pass |
+| `absorbInputDelivery` / `pendingInputs` wiring | `tool-catalog.md` line 39: `dueDay`/`etaTick` for next-morning delivery; `NEEDS_INPUT_DELIVERY` rejection | source-verified | Pass |
+| Seed charge waits for a bound work order | `src/farmbench/tools/registry-work-order-planting.ts` lines 89–96 (`isBoundWorkOrder`), consumption at line 1258 | source-verified | Pass |
+| Supplier shocks affect price/availability | `engine/supply-shocks.ts` with lifecycle/expiry | source-verified | Pass |
 
-## Positive path
+## Trace
 
-Catalog-backed input orders schedule dated deliveries; `pendingInputs` lists paid-but-undelivered orders, and planting work orders do not consume seed before delivery in the current binding path.
+- **Tools/actions:** `order_input`, `get_input_market`, `manage_inputs status`, `get_observation` (`pendingInputs`).
+- **Availability:** phase-gated in M/A; no certification prerequisite for seed/fertilizer.
+- **Handler:** catalog price + deposit, delivery `dueDay`/`etaTick`, pending order record.
+- **Engine mutation:** cash debit for deposit/price, `pendingInputs` record, supplier standing/shock state.
+- **Night caller:** delivery absorption at next-morning tick (`lat.md/tool-catalog.md`).
+- **Observation:** `pendingInputs` with due day; planting before delivery returns `NEEDS_INPUT_DELIVERY`.
 
-## Negative / guard path
+## What works
 
-Supply-shock propagation is catalog-driven and source-verified only; no runtime result is claimed. Input quote arguments are engine-derived from catalog and state, not caller price.
+This stage is source-verified end-to-end: inputs are catalog-priced, delivered on a stated day, and planting refuses to consume undelivered seed. The current source contradicts the stale design claim that a `proposed` planting order consumes seed — `isBoundWorkOrder` requires `active`/`reserved` before `consumeSeedInventoryForPlantOrder` runs.
 
-## Findings
+## What is broken or missing
 
-- None stage-unique source-verified; see [findings-and-fixes.md](findings-and-fixes.md).
+Bulk discounts and supplier shocks are priced through catalog/live state but the agent cannot see the discount threshold before ordering unless it reads the input-market tool; no single `inputPlan` view combines price, lead time and standing. Deposits are charged at order time; if an order is cancelled, the refund path is not published in the status tool.
+
+## Fix
+
+Add a `bestInputQuote` view to `get_input_market` with `dueDay`, `bulkTier`, `standingEffect` and `refundPolicy`, and echo `ignoredArgs` for caller-supplied prices.
+
+## Regression scenarios
+
+- **Positive:** `order_input seed-corn 200lb` returns `dueDay`, a catalog price and a pending record; `plant_field` the same day returns `NEEDS_INPUT_DELIVERY`.
+- **Negative:** a caller supplies `pricePerUnit: 1`; the quote matches the catalog and the key is echoed in `ignoredArgs`.

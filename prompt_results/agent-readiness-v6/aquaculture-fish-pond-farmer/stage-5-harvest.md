@@ -1,40 +1,48 @@
 # Stage 5 — Harvest
 
-Stage verdict: Partially functional — the maturity gate, surviving quantity, grade, and unique lot are real, but harvest work orders are completed synchronously in the handler and the rejection names a non-registered enabling tool.
+Stage verdict: **Partially functional**.
 
 ## Scope
 
-`harvest_fish_pond`; automatic work-order creation, real `harvest` operation, field/capacity binding, activation/completion path, crew requirement, maturity gate, surviving quantity, grade, unique lot id, and enabling-tool accuracy.
+`harvest_fish_pond`; automatic proposed order, real `harvest` operation, field/capacity binding, activation path, crew, maturity, survivors, grade, lot id.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (`harvest_fish_pond`, phase `M/A/E`) | source-verified |
-| Provider schema / fallback / aliases | `pondId`/`workOrderId`/`work_order_id` aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `NO_CREW` gating for employed gated tools | source-verified |
-| Handler | creates work order via `createFishHarvestWorkOrder` when none supplied; checks hired crew; calls `harvestFishPond` | source-verified |
-| Engine mutation | `src/farmbench/engine/animal-enterprises.ts#createFishHarvestWorkOrder`, `#harvestFishPond` marks order `complete`, mints `FISH-*` lot with `fishGrade` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder` builds the order; `src/farmbench/engine/scheduler/index.ts#runScheduler` is the intended capacity path, but the handler completes the order itself | source-verified |
-| Persisted state / invariants | unique lot/order ids via `uniqueNoticeId`; `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` | source-verified |
-| Observation | `harvest_fish_pond` success names `sell_fish`; `get_fish_pond_status` reports readiness | source-verified |
-| Ledger / NAV / scoring | fish lot `valueCents` enters inventory NAV | source-verified |
+| Exposed | `harvest_fish_pond`; automatic proposed order, real `harvest` operation, field/capacity binding, activation path, crew, maturity, survivors, grade, lot id. | source-verified |
+| Reachable | `harvest_fish_pond` (order 151) and `create_fish_harvest_work_order` (order 149.5) both registered once with `activate_work_order` hints. | source-verified |
+| Executed | Auto-booking returns `QUEUED`; with a work order it checks hired crew before calling the engine. | source-verified |
+| Effective | `createFishHarvestWorkOrder` binds field/acres/harvest effectData; `harvestFishPond` requires an `active` order on the same field, computes surviving fish and a catalog-priced graded lot. | source-verified |
+| Observable/recoverable | Rejections name `harvest_fish_pond` or `activate_work_order`, both registered tools. | source-verified |
+| Settled/durable | Harvest valuation uses `fishProvisionalPrice()`; no cash until `sell_fish`, inventory value enters NAV. | source-verified |
+| Repeatable/economical | Book, activate and complete a fish harvest after 120 days; assert one integer-lb FISH lot and one completed order. / Complete a `proposed` order or harvest a pond with no survivors; assert `WORK_ORDER_NOT_ACTIVE`/`NO_SURVIVORS` with no lot and no ledger change (F14-07: early harvest is only grade-discounted). | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `harvest_fish_pond`; automatic proposed order, real `harvest` operation, field/capacity binding, activation path, crew, maturity, survivors, grade, lot id.
+- **Registration and availability predicate:** `harvest_fish_pond` (order 151) and `create_fish_harvest_work_order` (order 149.5) both registered once with `activate_work_order` hints.
+- **Handler:** Auto-booking returns `QUEUED`; with a work order it checks hired crew before calling the engine.
+- **Engine mutation:** `createFishHarvestWorkOrder` binds field/acres/harvest effectData; `harvestFishPond` requires an `active` order on the same field, computes surviving fish and a catalog-priced graded lot.
+- **Scheduler / Night caller:** Scheduler owns activation of the proposed order; the engine completes the order only on a successful harvest.
+- **Persisted state and invariants:** Lot id deduplicated with `uniqueNoticeId`; work-order status transitions to complete; pond stock cleared.
+- **Observation / alert:** Rejections name `harvest_fish_pond` or `activate_work_order`, both registered tools.
+- **Ledger / NAV / settlement:** Harvest valuation uses `fishProvisionalPrice()`; no cash until `sell_fish`, inventory value enters NAV.
+
+Exact source symbols: src/farmbench/engine/animal-enterprises.ts#createFishHarvestWorkOrder; src/farmbench/engine/animal-enterprises.ts#harvestFishPond; src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries; src/farmbench/engine/scheduler/index.ts#runScheduler.
 
 ## Positive path
 
-With a hired crew and a mature pond, the handler books a `harvest` work order on the pond field, calls `harvestFishPond`, which marks the order complete and mints a positive integer-pound fish lot graded from recorded health.
+Book, activate and complete a fish harvest after 120 days; assert one integer-lb FISH lot and one completed order.
 
 ## Negative / guard path
 
-`NO_CREW` names `hire_worker`; `UNKNOWN_ID`, `POND_NOT_STOCKED`, `NOT_READY`, `NO_SURVIVORS` guard maturity. The rejection for a missing/invalid work order names `start_fish_harvest_work_order`, which is not registered — the actual recovery tool is `harvest_fish_pond`, which auto-books the order. The handler accepts a `proposed` order and completes it directly, without scheduler activation or capacity binding.
+Complete a `proposed` order or harvest a pond with no survivors; assert `WORK_ORDER_NOT_ACTIVE`/`NO_SURVIVORS` with no lot and no ledger change (F14-07: early harvest is only grade-discounted).
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/engine/animal-enterprises.ts#createFishHarvestWorkOrder`, `#harvestFishPond`, `#fishGrade`
-- `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder`, `src/farmbench/engine/scheduler/index.ts#runScheduler`
-- `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-- **F14-02 (Medium)** — `harvestFishPond` rejection names unregistered `start_fish_harvest_work_order`.
-- **F14-03 (Medium)** — harvest work order completed synchronously without scheduler capacity binding. See findings-and-fixes.md.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

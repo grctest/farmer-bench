@@ -1,34 +1,52 @@
 # Stage 10 — Interaction with the crop and enterprise served
 
-Stage verdict: **Partially functional**. Evidence class: **source-verified**.
+**Scope:** the single `roller` machine (`Roller`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-A completed `roll` work order reaches `applyFieldOperationCompletion`, mutates residue, roll dates, yield potential and establishment bonus, and persists across ticks. However, it does **not** move crusting/emergence state, and the `establishmentBonusPct` it writes is not consumed at plant settlement (`rollInWindow: false`, prior bonus read from `transplantBonusPct`). Out-of-window rolls are silent no-ops beyond residue haircut.
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol / file:line | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `roll` completion handler is live in scheduler | source-verified | `src/farmbench/engine/scheduler/index.ts:1611-1629` | Executed |
-| Residue ×0.9, roll dates, yield ×1.025/×0.97, establishmentBonusPct | source-verified | `src/farmbench/engine/crop-operations.ts:1216-1276` | Effective |
-| Crusting state NOT moved by roll | source-verified | `crop-operations.ts:1246-1275`; `src/farmbench/engine/agronomy.ts:1258`; `src/farmbench/engine/crop-zones.ts:1284-1291` | Effective (R-04) |
-| Plant settlement hard-codes `rollInWindow: false`, reads `transplantBonusPct` | source-verified | `src/farmbench/engine/crop-completion.ts:570-574,732` | Effective (R-04) |
-| `ROLL_BONUS_LEG` exists as helper logic | source-verified | `src/farmbench/engine/yield.ts:440-468` | Effective (R-04) |
-| `ROLL_WINDOW_DAYS = 5`; out-of-window silently no-op | source-verified | `src/farmbench/engine/timing-curves.ts:837`; `crop-operations.ts:1224-1246` | Observable (R-12) |
-| Observation reports before/after crust risk | partial | `src/farmbench/tools/registry/observability.ts:1325-1350`; `crop-completion.ts:1216-1219` | Observable (R-04) |
-| Rolled field persists through `runTick` | source-verified | `src/farmbench/engine/tick.ts:63-92`; `crop-operations.ts:1246-1275` | Settled |
+| roller catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool / action + exact schema:** `start_work_order({operation:'roll', fieldId, acres, ...})` and `activate_work_order` (generated schemas); `get_field_status` and `get_replant_advice` (`src/farmbench/tools/registry/observability.ts:777,1305`) for before/after crust risk.
-- **Registration / availability predicate:** `start_work_order` `src/farmbench/tools/registry/scheduler.ts:269-287`; no availability predicate; phase `M/A/E`.
-- **Handler:** `createOperationWorkOrder` `src/farmbench/tools/registry-work-orders.ts:184`; `applyFieldOperationCompletion` `crop-operations.ts`; `applyCropWorkOrderCompletion` `crop-completion.ts`.
-- **Engine mutation:** `residueKgHa × 0.9`, `lastRollYearIndex/lastRollDay`, `yieldPotentialPerAcre × (earnsBonus ? 1.025 : 0.97)`, `establishmentBonusPct` clamp to 0.05 `crop-operations.ts:1246-1275`; night crust accumulation writes `stand.crustRain48hMm`/`crustLossPct` `agronomy.ts:1258`.
-- **Scheduler / Night caller:** `createSchedulerSystem.run` applies completion only on `status === 'complete'` `scheduler/index.ts:1611-1629`; zoned roll is committed via `isZoneCommittableOp` / `applyZoneCompletion` `scheduler/index.ts:621-665`.
-- **Persisted state + invariants:** `field.lastRollYearIndex/lastRollDay`, `field.establishmentBonusPct`, `field.residueKgHa`, `cropStand.yieldPotentialPerAcre`; `invariants-foundation.ts:90-93` validates the optional roll dates and bonus range.
-- **Observation / alert:** `get_field_status` exposes `crustLossPct` `observability.ts:295`; `get_replant_advice` computes `crustLossPct` `observability.ts:1325-1350`; crust alert `src/farmbench/engine/observe-alerts.ts:844-849`.
-- **Ledger / NAV settlement:** rolling has no direct cash entry; the yield-potential change flows into harvest settlement and growing-crop NAV via `src/farmbench/engine/crop-valuation.ts#growingCropValueCents` (NAV authority documented in `lat.md/scoring.md`).
-- **Exact source symbols:** `applyFieldOperationCompletion` `crop-operations.ts` (roll branch at `:1216`); `applyCropWorkOrderCompletion` `crop-completion.ts`; `crustingEmergenceLossFraction` `timing-curves.ts:363`; `crustingStandFactor` `timing-curves.ts:194`; `establishmentBonusPct` `yield.ts:453`; `ROLL_WINDOW_DAYS` `timing-curves.ts:837`.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Result
+## Stage notes
 
-Rolling changes persisted crop state, but the advertised crust/seed-to-soil mechanism is a yield multiplier with an orphaned establishment bonus (R-04 High). Out-of-window passes are silent (R-12 Medium).
+- A `roll` completion moves crusting and stand state: `crustRain48hMm`, `crustLossPct`, `emergedPlantsPerAcre`, `yieldPotentialPerAcre` and `establishmentBonusPct` (`src/farmbench/engine/crop-operations.ts:1605-1729`).
+- The pre-plant `ROLL_PRE_PLANT` and `ROLL_WINDOW_CLOSED` notices disclose the window, and a later plant consumes the stamped bonus through `establishmentBonusPct` (`src/farmbench/engine/crop-completion.ts:895-914`).
+- A pass outside the window or on wet ground is consequential (crust penalty) rather than silent; `buildObservation` reports stand state (`src/farmbench/engine/observe.ts:2280`).
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

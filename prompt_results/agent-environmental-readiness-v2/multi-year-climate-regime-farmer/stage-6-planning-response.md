@@ -1,25 +1,20 @@
-# Stage 6 — Planning response (multi-year-climate-regime farmer)
+# Stage 6 — Planning response
 
-**Stage question:** does the agent's crop and planting choice change with the regime and show up in yield?
+**Question:** does the agent's crop and planting choice change with the regime and show up in yield?
 
-Verdict: **Physics response is functional; planning response is not agent-mediated.**
+## Source-verified decision inputs
 
-## What works
+- `get_climate` returns the catalog definition (multiplier/delta/season shift) and bounded history (`advanced-systems.ts:1801-1819`); `get_observation` publishes the regime-adjusted `weather.tMaxC/precipMm` and the season label `meteorologicalSeason` (`observe-views.ts:1450-1478`).
+- `get_field_status` and `get_fields` expose per-field GDD, crop stage, soil water and weather outlook (`observe-views.ts:1606-1735,1910-1997`), which is what an agent would use to adjust planting dates.
 
-- The regime reaches yield through the unified weather fold: `weatherForRunDay` (`weather.ts:1465`) feeds `settleFieldWeatherAndSoil` (`src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil:34-67`), which produces `localWeather`, `fieldAirTemp` and soil water/temperature flux; agronomy applies `dailyQualityProduct` and stress factors (`agronomy.ts:615-989`). Yield settlement uses `yieldPotential × cumulativeQuality` (`src/farmbench/engine/crop-completion.ts:813-816`; `lat.md/crops#Yield and harvest`).
-- Planting timing and weather-loss curves are live and reachable: `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#calibratedPlantingYieldFactor`, `#floweringHeatYieldFactor`, `#crustingEmergenceLossFraction`; their outputs are surfaced in `FieldObservation` (`observe.ts:167-176`) and work-order advisories (`registry-work-order-planting.ts:289`). A drought/heat regime that lowers rain/raises temperature therefore changes real quality/yield on a planted field.
-- `get_field_status` exposes `predictedFloweringDay`, `waterStressKyStage`, `etDeficitFactor`, `floweringHotDays`, `crustLossPct`, `replantRecommended` (`observe.ts:167-176`), so an agent can react to the regime's consequences after planting.
+## What is actually wired to yield
 
-## What is broken / missing
+- Regime temperature/precip shifts reach crop growth through `weatherForRunDay` → local field weather → `quarterlyCropGdd` with `growingSeasonShiftDays` (`agronomy.ts:880-890`), and through crop water/yield factors (`lat.md/weather#Climate regimes`, `lat.md/crops`).
+- There is **no tool that recommends a crop or planting date from the regime**. The only regime-aware advisory found is `get_extreme_outlook` for heat-dome; `foundation.ts:495` uses `state.climate?.regime?.kind === 'drought'` for a status hint, not a crop plan. The agent must interpret the definition itself and use generic `plant_field` / `record_crop_plan` tools.
+- `climateRegimeSequence` — the natural helper for forward planning — is dead code (stage 3), so there is no callable "next three years" outlook.
 
-1. **No regime-aware planning tool (Medium-High).** No tool consumes `get_climate` to recommend a crop or planting date; `get_climate` is read-only and returns no guidance (`advanced-systems.ts:1667-1698`). `src/farmbench/tools/registry/field-work-advisory.ts:202-204` passes climate to weather for advisory computation but does not branch on `regime.kind`. The agent must infer the plan itself with no explicit link.
-2. **No `growingSeasonShiftDays` effect (Medium-High).** A cool/heat regime that should shift the season length changes only temperature and precipitation (Stage 3); planting-window boundaries and GDD targets do not move, so a "cool season baseline" plan has no lever.
-3. **Cool branch unreachable (High).** Because `climate-cool.annual_probability = 0`, none of the above planning responses can be exercised for cool at any seed.
+## Gaps / broken
 
-## How to fix
+- The `growing_season_shift_days` effect is split: applied on the agronomy quarterly GDD path but skipped by `phenology.ts#advanceStandDay:539`. An agent timing planting from stand GDD may not see the regime shift reflected.
 
-- Add a `get_climate_plan` / `plan_field_season` tool in `advanced-systems.ts` that joins `state.climate.regime`, the catalog definition, `timing-curves` optimum windows and `crop` catalog data into a bounded recommendation, and register it in the fallback schema.
-- Apply `growingSeasonShiftDays` to `phenology.gddForDay` and `timing-curves` planting windows.
-- Restore a non-zero cool probability (Stage 2) before claiming cool-aware planning works.
-
-Cross-refs: [[lat.md/crops#Planting timing and weather losses]], [[lat.md/information-programs#Advice and rumours]], [[lat.md/weather#Climate regimes]].
+**Verdict:** weak — regime data is available and physically consequential, but no planning tool translates it into a crop/date decision. **Runtime-probed: none.**

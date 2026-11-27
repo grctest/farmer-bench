@@ -1,24 +1,19 @@
 # Stage 2 — Harvest moisture
 
-Harvest moisture is a real lot field and feeds the grade. The prompt also asks whether `drydownMoisture` is consumed by settlement or only displayed: it is only consumed by `moistureSettlementPreview`, a projection used in observation and result data, so its result never changes cash.
+Check: Trace `drydownMoisture` from field conditions into the lot and check whether the agent can observe it.
 
 ## What works
 
-- `harvestMoisturePct` is written onto the harvested lot at `src/farmbench/engine/crop-completion.ts:1110-1113` and is used by `harvestGrade` to assign `high moisture` above 15.5% (`:1115-1127`; helper at `src/farmbench/engine/harvest.ts:84-102`). [[lat.md/crops#Yield and harvest]]
-- `drydownMoisture` (`src/farmbench/engine/harvest.ts:60-82`) computes a bounded air-drydown (`initialMoisturePct − days × rate`, floored at 8%) with validation.
-- The lot's moisture is carried into sale paths: `elevatorScaleShrink`/`elevatorDryingFeeCents` are invoked from the lot's `moisturePct` at `src/farmbench/tools/registry/markets-tool-sell-spot.ts:353,369` and `src/farmbench/tools/registry/logistics.ts:963,969`.
-- `readGrainLotQuality` and `saleableLots` surface the stored moisture to the agent (`src/farmbench/engine/observe-views.ts:326,349-351`).
+`drydownMoisture` is defined at `src/farmbench/engine/harvest.ts:148` and consumed by `moistureSettlementPreview` at `:707`; that preview is called from `observe-views.ts:644` and `src/farmbench/tools/registry/logistics.ts:1759`. Harvest persists realized moisture on the lot (`crop-completion.ts:2225`) and `readGrainLotQuality` exposes it (`harvest.ts:657-683`); observation surfaces `moisturePct` and `projectedMoisturePct` (`observe-views.ts:662,670`).
 
 ## What is broken or missing for an AI agent
 
-- **F-02 — `drydownMoisture` is display-only.** Its only caller is `moistureSettlementPreview` (`src/farmbench/engine/harvest.ts:472-488`, specifically `:487`); that helper is called by `observe-views.ts:349` and `logistics.ts:1161`, and its `projectedMoisturePct` is only echoed at `logistics.ts:1338-1340`. No settlement equation reads it.
-- The observed `projectedMoisturePct` therefore tells the agent what drying *would* do, but the actual cash path prices the lot's current moisture; an agent that waits for "projected" quality will be surprised at the ticket.
+No settlement path consumes `drydownMoisture`. Cash dockage is instead computed from buyer per-point terms (`elevator.ts:495,604`; `markets-tool-sell-spot.ts:390-393,448-478`). The source comment at `harvest.ts:685-690` explicitly labels this helper a "published wet-grain discount preview" to avoid double-counting; any doc presenting it as cash math is stale.
 
 ## How to fix
 
-- Feed `drydownMoisture` into the `dry_batch` preview and settlement comparison so the projection and the executed shrink/drying math agree.
-- Label the observation field explicitly as a projection and include the corresponding `shrinkPct`/`dryingFeeCents` that would be charged.
+Keep the preview but rename its fields `previewMoistureDiscountCents` / `projectedFieldMoisturePct`, and add a companion `settlementDockageCents` computed from live buyer terms.
 
 ## Evidence
 
-Source-verified: `crop-completion.ts:1110-1127`; `harvest.ts:60-82,84-102,472-488`; `markets-tool-sell-spot.ts:353,369`; `logistics.ts:963,969,1161,1338-1340`; `observe-views.ts:326,349-351`. Runtime probe unavailable (EIO), see folder README.
+Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.

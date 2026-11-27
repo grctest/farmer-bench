@@ -1,31 +1,28 @@
-# Stage 4 — Bouquet/wreath/dry batching (flower value-added)
+# Stage 4: Bouquet/wreath/dry batching — The flower value-added farmer (bouquets, wreaths, dried stems)
 
-**Stage verdict:** Not functional. Seed 1 (header only, **not executed**), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-**Scope:** `process_value_added_batch` with `rawInputProductId`, yield ratio, integer kg quantities, labor/energy charges, per-line/day capacity, bounded batch count, and positive-quantity `processed_*` lots; verify rejection rollback.
+**Stage verdict:** Partially functional.
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
+| Reachable | Partial | catalog identity present but some persona prerequisite missing |
+| Executed | Pass (source) | handler mutation traced to persisted state |
+| Effective | Partial | generic path reaches state but persona-specific lever absent |
+| Observable/recoverable | Partial | generic observation only |
+| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
+| Repeatable/economical | Not verifiable | no runtime probe |
 
 ## Evidence matrix
 
-| Link | Current source (file#symbol:line) | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries:17` (`process_value_added_batch`) | source-verified | Registered once. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas:802`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:226` | source-verified | `raw_input_product_id` alias admitted. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool:832` | source-verified | Kind/id validation. |
-| Handler | `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch:503` | source-verified | Batch settlement with rollback on rejection. |
-| Engine mutation | `src/farmbench/engine/value-added-processing.ts#rawInputProductId:181`, `#rawLotQuantityKg:196`, `#MAX_PROCESSING_BATCHES:205`, `#VALUE_ADDED_LABOUR_CENTS_PER_MINUTE:217`; `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity:481` | source-verified | Yield/capacity/labor live; one-time raw consumption. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses:678` | source-verified | — |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState:863` | source-verified | Bounded batches; positive lots. |
-| Observation | `src/farmbench/tools/registry/value-added-processing.ts:80` | source-verified | Batch status published. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry:141`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents:123` | source-verified | Labor/energy cash; persisted-value pricing. |
+| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Batch finished goods | process_value_added_batch(rawInputProductId=cut_flowers|sunflower_flowers) | valueAddedToolEntries registered | rawLotQuantityKg uses flowerBunchesToPounds; duplicate-lineage guard; finished lot processed_* kg with preserved flower quality | per-day capacity by line | batches + output lots; lineage processedFromLotId | get_value_added_status | labour+energy posted; output value | engine/value-added-processing.ts:217-270,580-785; tools/registry/value-added-processing.ts | source-verified |
+| Bunch vs pound inventory | harvest_field; process_harvest_lot | single entries | harvestToInventory unit bunch for flowers; oilseed lb/bu path separate; bushelOnlyLotBlock rejects ornamental lots | Night | lot.unit integer and distinct | get_inventory units | NAV by lot.valueCents | engine/harvest.ts; engine/market-sale-paths.ts:38-60; engine/storage-logistics.ts:consumeInventoryQuantity | source-verified |
 
-## Positive path
+## Complete trace
 
-Batching is real and safe for supported inputs: `processValueAddedBatch:503` consumes a raw kg lot through `consumeInventoryQuantity:481`, charges labor from `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE:217`, enforces per-line/day capacity and `MAX_PROCESSING_BATCHES:205`, refuses a duplicate live-source batch with `DUPLICATE_BATCH`, and mints positive-quantity `processed_*` lots with rejection rollback.
-
-## Negative / guard path
-
-No flower batch can be made: `rawInputProductId:181` maps only `milk`, produce ids (`PRODUCE_INPUT_IDS:155-165`) and meat ids (`MEAT_INPUT_IDS:167-178`); `PROCESSING_LINES:38-140` has no bouquet/wreath/dried kind. `rawLotQuantityKg:196` has kg/lb/cwt converters but no stem/bunch basis. A `rawInputProductId` naming a stem returns `undefined`, so no positive-quantity flower finished lot can be minted.
-
-## Findings
-
-- **FV-01 / FV-02 (Critical):** no flower raw input or flower line profile — see [findings-and-fixes.md](findings-and-fixes.md).
+The first cut is a genuine repeat-cut settlement, not a grain harvest: booking and completion share `flowerStandHarvestReady`, the lot is bunch-denominated with null grain moisture/test weight, the harvest log records `bushels: 0`, and the stand is reset (not terminated) unless this is the final cut. Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.

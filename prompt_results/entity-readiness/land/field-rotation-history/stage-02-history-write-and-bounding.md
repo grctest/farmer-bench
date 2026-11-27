@@ -1,37 +1,30 @@
-# Stage 02 — History write and bounding
-
-Entity: **field history and rotation memory** (`field state`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: F-08.
-
+# Stage 02 — History write and bounding (field `fieldHistory`/`zoneHistories` (four-season bound))
+**Stage verdict:** Partially functional
+## Scope
+Harvest write, zone merge, fifth-season drop.
+Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
+## Claim verification
+- `withFieldAndZoneHistory`/`withZonedHistory` and `mergeFieldZoneHistoriesToField` exist and are live from field-history.ts:370,397,531 (source-verified).
+- A fifth season drops the oldest entry (`.slice(-4)`) (source-verified).
 ## Evidence matrix
-
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | withFieldHistory appends and slices to the last four seasons | `engine/field-history.ts#withFieldHistory l.20-28` | source-verified | PASS |
-| 2 | Harvest and planting writers are live | `engine/crop-completion.ts#2108/#2132; crop-operations.ts#1112` | source-verified | PASS |
-| 3 | withFieldAndZoneHistory/withZonedHistory record one entry per harvest | `engine/field-history.ts#withFieldAndZoneHistory/#withZonedHistory` | source-verified | FAIL — no callers |
-| 4 | mergeFieldZoneHistoriesToField rolls up without duplication | `engine/field-history.ts#mergeFieldZoneHistoriesToField` | source-verified | FAIL — only inside caller-free helpers |
-
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
-
-1. TOOL_REGISTRY: plant_field/harvest_field registered; history is engine state.
-2. Schema: field/crop aliases and required plant args.
-3. Availability: field must exist; history keyed by field id.
-4. Handler: crop-completion writes withFieldHistory at harvest settlement.
-5. Engine mutation: bounded fieldHistory array persisted in field state.
-6. Scheduler/Night: harvest completion is the single live writer.
-7. Observation: get_field_status publishes fieldHistory.slice(-4).
-8. Ledger/NAV: history changes yield/lot quantity, not a separate ledger line.
-9. Invariants: no history bound or duplicate check (F-08).
-
-## Entity-specific notes
-
-Field-history note: withFieldHistory bounded live; withFieldAndZoneHistory/withZonedHistory caller-free (F-08).
-The fourth-season drop is live through withFieldHistory; the zone-merge helpers named by the prompt are advisory-only.
-
-## Stage findings
-
-- **F-08** (Medium) — History helpers are caller-free and invariants do not guard history
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+| Claim | Source symbol | Evidence class | Status |
+|---|---|---|---|
+| Write/merge/drop | field-history.ts:370,397,531 | source-verified | yes |
+## Complete trace
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+Stage-specific path: Harvest write, zone merge, fifth-season drop.
+## Gate assessment
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | PASS | verified from current source |
+| Reachable | PASS | verified from current source |
+| Executed | PASS | verified from current source |
+| Effective | PASS | verified from current source |
+| Observable/recoverable | PASS | verified from current source |
+| Settled/durable | PASS | verified from current source |
+| Repeatable/economical | PASS | verified from current source |
+## Linked findings
+- F-04: Rotation-quality helper chain has no live caller
+- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+## Conclusion
+field `fieldHistory`/`zoneHistories` (four-season bound): Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.

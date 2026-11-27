@@ -1,43 +1,18 @@
-# Stage 6 — Shock cover (fuel-logistics farmer)
+# Stage 6: Shock cover — fuel-logistics farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Functional.** Fuel price multipliers and rationed supply reach quotes, orders, deliveries and observations; inventory bridges a shock and rejected/partial orders do not consume cash without fuel.
+## Verdict
+Technical support: **Partially functional** — price multipliers are shared; rationing is not applied to the refuel path.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Fuel price multiplier | `supplyShockPriceMultiplier` `machinery.ts:1164`, `scheduler/index.ts:1698`, `input-market.ts:687` | source-verified | pass |
+| Rationed supply | `rationedSupplyQuantity` `supply-shocks.ts:180`, applied in `placeInputOrder` `input-market.ts:670` and quote tool `market-input-quote.ts:83` | source-verified | pass for order_input |
+| Rationing on refuel | no `rationedSupplyQuantity` call in `machinery-logistics.ts` (verified by symbol search) | source-verified | **gap (F2)** |
+| Inventory bridges shock | yard lots consumed FIFO `consumeDiesel` `machinery-logistics.ts:694` | source-verified | pass |
+| Rejected orders no cash | capacity/horizon/funds guards precede posting `:684-693,979-1009` | source-verified | pass |
 
-Fuel price multipliers and rationed supply through quotes, orders, deliveries and observations; verify inventory bridges a shock and that rejected or partial orders do not consume cash without fuel.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | `refuel`, `order_input`, `get_supply_shocks` M/A/E or `*` | source-verified |
-| Provider schema / aliases | No shock override argument on `refuel`/`order_input` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Handler | `dieselQuoteCentsPerL` uses `activeSupplyShocks` + `supplyShockPriceMultiplier`; `input-market.ts#placeInputOrder` uses `rationedSupplyQuantity` | source-verified |
-| Engine mutation | `src/farmbench/engine/supply-shocks.ts#supplyShockPriceMultiplier`, `#rationedSupplyQuantity`; `src/farmbench/engine/input-market.ts#supplierOrderFill` | source-verified |
-| Scheduler / Night caller | `postWorkOrderCosts` applies `supplyShockPriceMultiplier('fuel','diesel')` | source-verified |
-| Persisted state / invariants | `state.supplyShocks`, inventory diesel lots, scheduled deliveries; `assertStateInvariants` | source-verified |
-| Observation | `get_supply_shocks` publishes shocks; `get_input_market` publishes the shocked quote | source-verified |
-| Ledger / NAV / scoring | Only filled quantities are charged; partial/refused orders refund the unfilled amount; inventory lots carry prepaid value into `scoreFarmRun` | source-verified |
-
-## Positive path
-
-During a fuel shock the quote rises and delivered quantity is rationed; an agent with yard inventory can bridge the window, and a partial order charges only the filled litres.
-
-## Negative / guard path
-
-A rejected or zero-fill order posts no cash debit; a rationed delivery cannot create fuel from nothing. Shock inputs are state-derived, not caller-supplied.
-
-## Citations
-
-`src/farmbench/engine/supply-shocks.ts#supplyShockPriceMultiplier`, `src/farmbench/engine/supply-shocks.ts#rationedSupplyQuantity`, `src/farmbench/tools/registry/market-input-quote.ts` (registry consumer), `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`, `src/farmbench/engine/input-market.ts#placeInputOrder`, `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts`, `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-No stage-specific defect was found in current source.
+## Complete trace
+- **Observation**: `get_supply_shocks`, `get_input_market`, `get_observation` expose shock state.

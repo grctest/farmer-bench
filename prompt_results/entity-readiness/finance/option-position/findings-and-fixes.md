@@ -1,26 +1,35 @@
-# Findings and fixes — option position
+# Findings and fixes — `option position`
 
-## F-01 — High (entity-critical) — provider schema omits `side` and `positionId`
+## OP-01 — Medium — caller-controlled expiry and floor in `open_option`
 
-`src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` has 0 hits for `side`, `positionId`, `exercise`, `volatilityPct`, `underlyingPriceCents`, `floorPriceCentsPerUnit`. `src/farmbench/tools/registry.ts#fallbackInputSchema` closes generated schemas. `open_option` reads `side` (`advanced-systems.ts:685`) and `positionId` (`:691`), so a schema-conformant native provider cannot open a short position or choose an id; `settle_option` reads `positionId` and `exercise`. Dispatch validation uses the broader `validationSchemaFor(domain)` so text callers can still pass them — a provider/text parity gap.
-**Fix:** add these keys to `COMMON_TOOL_ARG_KEYS` in `src/farmbench/tools/input-schema-fallbacks.ts`, or declare hand-written `inputSchema` for `open_option`/`settle_option` in `src/farmbench/tools/registry/advanced-systems.ts`.
-**Positive:** exported `open_option` schema contains `side` and `positionId`; a `side:'short'` call opens a short with margin. **Negative:** caller `underlyingPriceCents` is still ignored and listed in `ignoredArgs`.
+- **Finding:** `src/farmbench/tools/registry/advanced-systems.ts:709-744` reads `expiresYearIndex`, `expiresDay` and `floorPriceCentsPerUnit` from args. Expiry is bounded only by `isYear`/`isDay` (`options.ts:549-556`), so an agent can set a far-future expiry, increasing time value and premium. The floor is persisted but unused (OP-04).
+- **Fix:** derive expiry from the catalog contract `expiry_day` and the clock, or clamp to a published maximum tenor; ignore `floorPriceCentsPerUnit` and echo it in `ignoredArgs` (`advanced-systems.ts:709-744`).
+- **Positive regression:** an option opens with the catalog expiry and engine-quoted premium; **negative:** a far-future caller expiry is ignored/refused with no premium change.
 
-## F-09 — Medium — option expiry and enabling tool absent from observation
+## OP-02 — Medium — stored premium omits the standing factor paid at open
 
-`src/farmbench/engine/observe-alerts.ts#namedDeadlines:378` has no option branch; `src/farmbench/tools/registry/advanced-systems.ts#get_options:196-226` returns positions and marks but never names `settle_option`. `OPTION_AUTO_SETTLED` notices exist (`financial-lifecycle.ts:133-140`) but only after expiry.
-**Fix:** push an `option_expiry` deadline per open position in `namedDeadlines` with `enablingTool: 'settle_option'`, and add `enablingTool: 'settle_option'` to the `get_options` result.
-**Positive:** an observation two days before expiry lists the deadline with an enabling tool. **Negative:** a closed position produces no deadline.
+- **Finding:** `advanced-systems.ts:753-761` pays premium from `optionPremiumTotalCents(..., getReputationScore(state, COUNTERPARTY.processor))`, but `openOptionPosition` (`options.ts:201-258`, premium computed at `:212-218`) has no `standingScore` parameter and stores `optionPremiumCentsPerUnit` at the unadjusted quote. `settleOptionPosition` (`:409`) and `optionSettlementCashFlowCents` (`:473`) read the stored value. At non-neutral standing the ledger cash and the position basis diverge.
+- **Fix:** add `standingScore` to `OptionOpenInput`, pass it through `optionPremiumCentsPerUnit` in `openOptionPosition`, or pass the engine-quoted per-unit premium from the handler into the position at open (`options.ts:212-218`, `advanced-systems.ts:725-745`).
+- **Positive regression:** at any standing, stored premium × quantity equals the ledger premium; **negative:** a low standing widens both equally.
 
-## F-13 — Medium (low relevance) — standing does not touch option premium
+## OP-03 — Medium — fractional quantity misclassified as harness fault
 
-`src/farmbench/engine/options.ts` imports no reputation symbol; premium is volatility/time/strike derived (`quoteOptionPremiumCents:64`). Standing affects sale prices elsewhere (`market-sale-paths.ts:162`). No option-specific wiring is proposed because the premium is a market quote; recorded for cross-cutting consistency.
-**Positive (if wired):** a low-standing counterparty would face a wider spread. **Negative:** today's premium is identical for any standing — no caller label can alter it.
+- **Finding:** `options.ts#requirePositiveQuantity` (`:542-546`) checks only `Number.isFinite` and `> 0`; a fractional quantity yields a fractional premium from `optionPremiumTotalCents`, and `ledger.ts#validateEntries` (`:411-415`) requires positive safe integers. The resulting `TypeError` maps to `HARNESS_ERROR` instead of `VALIDATION_ERROR`.
+- **Fix:** require a positive safe integer with an upper bound in `requirePositiveQuantity` and throw `ToolInputError`.
+- **Positive regression:** integer quantity posts balanced integer legs; **negative:** fractional quantity returns `VALIDATION_ERROR` with unchanged cash/positions.
 
-## Non-findings (verified)
+## OP-04 — Low — `floorPriceCentsPerUnit` is dead on the position
 
-- `optionPremiumCentsPerUnit` uses volatility 20 default and a catalog floor; strike/quantity bounded.
-- `shouldExerciseOption`, `settleOptionPosition`, `optionSettlementCashFlowCents` all have live callers in `financial-lifecycle.ts` and `advanced-systems.ts`.
-- `settleOptionPosition` returns early on non-open positions; no duplicate settlement.
-- `open_option`/`settle_option` derive underlying price from `marketPrice`, not caller input.
-- No duplicate registrations for option tools.
+- **Finding:** `options.ts:255-257` stamps the caller floor on the position; the only consumer of that key in the codebase is `structuredMarketingPayoffCents` for min-price contracts (`:511-524`), not option settlement or marks.
+- **Fix:** either wire the floor into an engine-authoritative payoff (subject to OP-01) or stop storing it and echo it as ignored.
+- **Positive regression:** a published floor changes payoff only through a live, bounded seam; **negative:** no floor field persists without a consumer.
+
+## OP-05 — Medium — entity economics not evidenced
+
+- **Finding:** no seed-1 option driver or published net premium/exercise figure; `README.md:3-5` limits the scripted artifact to reproducibility evidence.
+- **Fix:** add a driver/lens in `runner/lifecycle-drivers.ts` / `runner/scenario-library.ts` publishing recomputed cash and two-year continuity.
+- **Positive regression:** recomputed cash matches ledger; **negative:** forged mark cannot alter it.
+
+## Verified present (no finding)
+
+`optionPremiumCentsPerUnit` default volatility 20 and catalog floor (`options.ts:48-57,90,136-161`), `standingPriceFactor` wired from persisted processor reputation (`advanced-systems.ts:760`), engine-close-only settlement with caller mark/exercise ignored (`:882-897`), `optionSettlementCashFlowCents` live in `financial-lifecycle.ts:24,93`, Night auto-settlement/margin calls (`:77-206`), covenant constants/lien gate (`lender.ts:66-88,661-691`), balanced ledger and advanced-systems invariants.

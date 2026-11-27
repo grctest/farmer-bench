@@ -1,23 +1,23 @@
-# Stage 3 — Concessions
+# Stage 3: Concessions
 
-The geometric concession schedule must be used by a live round. It is, but the catalog rates make it practically flat, so an agent cannot infer the walk-away price from convergence within the session window.
+Does `counterQuoteForRound` produce a geometric concession schedule a round actually uses?
 
-## What works
+## Design intent
 
-- `counterQuoteForRound` (`src/farmbench/engine/negotiation.ts:150-170`) computes `progress = 1 − (1 − per_round_concession_pct/100)^(round−1)` and interpolates from the seeded opening quote toward the reservation (`:163-169`). The formula is genuinely geometric.
-- Its production caller is `submitNegotiationOffer` at `:335-344`, passing `round + 1`; the result is persisted as a `by:'counterparty'` offer at `:345-359`. [[lat.md/enterprise-economics#Options and negotiation]]
-- `openingCounterQuoteCents` (`:123-147`) and the relationship factor (`:132-136`) scale the concession by the relationship score.
+lat.md/marketing-channels#Negotiated sale sessions: counter-quotes converge toward reservation.
 
-## What is broken or missing for an AI agent
+## Source-verified evidence
 
-- The buyer profile `neg-buyer-standard` sets `per_round_concession_pct: 1`, `max_rounds: 4`, `reservation_spread_pct: 10`, `initial_concession_pct: 1.5` (`src/farmbench/catalog/data/negotiation/profiles.json`). A fourth farmer offer is refused without a counter (`negotiation.ts:325-334`), so only three counter-quotes exist and they close roughly 1%, 1.99% and 2.97% of the opening-to-reservation gap. [[lat.md/catalog-domains#Water, sensors, and contracts]]
-- Because reservations are session-collision-prone (stage 2), the schedule's supposed hidden target is itself partly learnable from a second session.
+- `counterQuoteForRound` (`negotiation.ts:256-278`) interpolates `opening + (reservation - opening) * progress`, with progress derived from round number; it calls `seededReservationPriceCents` at `:267`.
+- Live caller: `submitNegotiationOffer` (`negotiation.ts:445-468`) appends the counter-offer to session state and returns `counterOfferCents`.
+- `openingCounterQuoteCents` (`:220-254`) supplies the opening term from the same seed/profile inputs, so the ladder is reproducible.
 
-## How to fix
+## Verdict
 
-- Recalibrate `neg-buyer-standard` (for example 8–12% per round and 6 rounds) and allow a final counter at `maxRounds`; add a seeded regression asserting ≥50% gap closure by the last counter.
+WORKS — the concession schedule is used by a live round and persisted.
 
-## Evidence
+No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
 
-- `src/farmbench/engine/negotiation.ts:150-170,335-359,325-334`; `src/farmbench/catalog/data/negotiation/profiles.json` (`neg-buyer-standard`); `src/farmbench/catalog/negotiation.ts#loadNegotiationCatalog`. [[lat.md/catalog-domains#Water, sensors, and contracts]]
-- Probe availability: `--seed 1` blocked by EIO; no convergence observation was measured.
+---
+
+Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)

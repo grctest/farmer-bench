@@ -1,40 +1,18 @@
 # Stage 13 — Profit, invariants and repeatability
 
-Verdict: **Not functional** and economic result **not verifiable**. There is no cooler construction cost, energy/labour stack, avoided spoilage or second-season load/setpoint state to reconcile.
 
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No cooler tool chain |
-| Reachable | Fail | No build/entry |
-| Executed | Fail | No nightly decay |
-| Effective | Fail | No grade preservation |
-| Observable and recoverable | Fail | No readouts |
-| Settled and durable | Fail | No cash/NAV |
-| Repeatable and economical | Fail | No first season, therefore no second |
+**Verdict: Not verifiable (source-only).**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Horizon is fixed | `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR` | 365 days / 1460 ticks | source-verified |
-| Tick/invariants are live | `src/farmbench/engine/tick.ts#runTick:80`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants:102` | Generic | source-verified |
-| Reference profit is whole-farm | root `README.md:3` | Scripted seed-3 result; not a cooler evaluation | committed-artifact |
-| Flower features absent | full `src/` search for `flower_cooler`, `cut_flowers`, `florist` | Zero matches | source-verified |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Invariants checked each tick | source-verified | state/invariants.ts:104,175; tick.ts:103 |
+| Persisted decay memory survives tick/year | source-verified | storage-state.ts:245-247; flower-quality.ts |
+| Cooler profitability | not established | no cooler asset/cost/revenue loop |
 
-## Full trace
+## Trace
 
-1. **Public tool/action + schema.** No cooler tool chain.
-2. **Registration / availability.** Generic registry only.
-3. **Handler.** No cooler handler.
-4. **Engine mutation.** None.
-5. **Scheduler / Night caller.** No cooler Night pass.
-6. **Persisted state + invariants.** No cooler state to carry forward.
-7. **Observation / alert.** None.
-8. **Ledger / NAV settlement.** None.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, reference row **committed-artifact**; no **runtime-probed** season.
+Flower lot decay state (`lastFlowerDecayOrdinal`, `flowerQuality`) is persisted and invariant-checked, so the adjacent lot-level loop is durable. But with no cooler asset, no construction cost, no operating cost and no NAV/resale, there is no cooler economy to reconcile. **Technical support: Not functional** as specified. **Economic viability: Not verifiable**; no seed was run and no cooler margin can be attributed.
 
-## Findings
-
-All 12 findings converge here. Report technical support and economics separately; do not infer cooler profitability from the scripted reference. See `findings-and-fixes.md` and `verification.md`.
+No runtime probe was performed.

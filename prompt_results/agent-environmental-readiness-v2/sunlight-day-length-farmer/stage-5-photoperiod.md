@@ -1,26 +1,27 @@
 # Stage 5 — Photoperiod
 
-**Wired but one-directional and single-crop.** Day length genuinely scales development, but only as a winter brake; no crop publishes photoperiod data, no short-day response exists, and the applied factor is invisible to the agent.
+**Verdict: One-way brake only.** Day length can delay development on short days, but `Math.min(1, …)` makes every long day neutral, so planting to accelerate flowering into favourable light is impossible.
 
 ## Design intent
 
-`lat.md/crops.md#Crop development` says thermal advance is gated by `photoperiodFactor`; the persona expects day length to accelerate or delay flowering for sensitive crops.
+`lat.md/crops.md#Crop development` expects photoperiod to gate development; `lat.md/weather.md#Daily weather` carries the daily light signal; the persona expects day length to accelerate or delay flowering for sensitive crops.
 
-## What works
+## Traced caller chain
 
-- `dayLengthHours` is real astronomy (declination + hour angle, validated inputs) at `agronomy.ts#dayLengthHours:466-483`, and is called on every gated tick (`agronomy.ts:538`).
-- `photoperiodFactor` (`phenology.ts#photoperiodFactor:661-680`) computes `clamp(dayLength/critical, 0, 1+sensitivity)` and is consumed through `effectiveGddForDay` (`phenology.ts:721-732`), so short days do slow gated development — it is not dead code.
-- `WINTER_WHEAT_CRITICAL_DAY_HOURS = 12` and `WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY = 0.5` are published constants (`agronomy.ts:144-148`).
+`agronomy.ts#quarterlyCropGdd:718-722` builds `{dayLengthHours: dayLengthHours(day, DAYLIGHT_LATITUDE_DEG), criticalDayLengthHours: WINTER_WHEAT_CRITICAL_DAY_HOURS, sensitivity: WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY}` → `phenology.ts#effectiveGddForDay:1003-1013` → `Math.min(1, photoperiodFactor(...))` → `phenology.ts#photoperiodFactor:944-962`.
 
-## What is broken / missing for an AI agent
+## What works (source-verified)
 
-- `effectiveGddForDay` applies `Math.min(1, photoperiodFactor(...))` (`phenology.ts:724-731`). With a 12 h critical day, any day longer than 12 h yields factor 1. Day length can only **delay**, never accelerate; the function's own `1+sensitivity` ceiling is unreachable. The persona cannot accelerate flowering into a favourable light window.
-- The gate applies only when `vernalizationIncluded` is true (`agronomy.ts:523-525`), i.e. winter wheat only. No crop JSON carries `criticalDayLengthHours`, `photoperiodSensitivity` or a long/short/none response (`catalog/data/crops/*.json`), and the `CropStand` has no such fields (`phenology.ts:56-118`), so soybean short-day sensitivity cannot be modelled.
-- Latitude is the hardcoded `DAYLIGHT_LATITUDE_DEG = 42` (`agronomy.ts:141-142,538`), not `AMES_ANCHOR.latitudeDeg = 42.03` (`calibrated-weather.ts:19`) or any field location. The anchor's solar value now drives generation (`weather.ts:314`) but its latitude has no live consumer.
-- `daylightResponseFactor` is a dead alias (`phenology.ts:685`), and neither day length nor the applied factor appears in `FieldObservation` (`observe.ts:124-192`) or any alert (`observe-alerts.ts:738-880`).
+- `photoperiodFactor` itself is bidirectional and bounded to `[0, 1 + sensitivity]` (`phenology.ts:960-961`); with sensitivity 0.5, a day twice the critical length can reach 1.5.
+- `dayLengthHours` is correct astronomy (`agronomy.ts:641-656`); `[runtime-probed]` at the hardcoded latitude 42 it ranges 8.93–15.07 h, crossing the 12 h critical band twice a year.
+- Gating is reachable only when `stand.vernalizationIncluded === true` or `cropId === 'winter_wheat'` (`agronomy.ts:703-705,523-525`); ungated crops stay byte-identical thermal.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- `effectiveGddForDay` applies `Math.min(1, …)` (`phenology.ts:1006-1013`), discarding the function's `>1` ceiling. Since every summer day at 42° N exceeds 12 h, the factor is exactly 1 in the growing season; only short winter days slow a crop.
+- Critical hours (12) and sensitivity (0.5) are hardcoded winter-wheat constants (`agronomy.ts:185-188`); no crop catalog row publishes `criticalDayLengthHours`, `photoperiodSensitivity` or a long-day/short-day response class, so a short-day-sensitive crop cannot be represented.
+- No photoperiod field in `FieldObservation` (`observe.ts:702-824`), so an agent cannot see the gate before planting.
 
 ## How to fix
 
-Decide and document semantics: for long-day crops replace `Math.min(1, …)` with the function's bounded `1+sensitivity` ceiling; keep short-day crops as a ≤1 brake. Add `criticalDayLengthHours`, `photoperiodSensitivity` and a `response: 'long'|'short'|'none'` to the crop catalog GDD block/schema and to `CropStand`/`CropStandInput`, replacing the `cropId` hardcode in `quarterlyCropGdd`. Source latitude from `AMES_ANCHOR.latitudeDeg` (or field location), retire the duplicate constant, and expose `dayLengthHours` plus the applied `photoperiodFactor` through `FieldObservation` and an alert. Add seeded long-day-earlier / short-day-later tests.
-
-Citations: [[lat.md/crops#Crop development]], [[lat.md/weather#Daily weather]], [[lat.md/validity#Calibration and performance]].
+Allow the bounded ceiling for a catalog-declared long-day response while keeping `Math.min(1, …)` for short-day and ungated crops. Add `criticalDayLengthHours`, `photoperiodSensitivity` and `response: 'long'|'short'|'none'` to the crop catalog, thread them through `CropStand`, and replace the winter-wheat id/flag hardcode. Publish `photoperiodFactor` and `dayLengthHours` through `FieldObservation`. Add bidirectional seeded band tests (long-day acceleration and short-day delay) and retire `daylightResponseFactor`/`vernalizationFraction` aliases (`phenology.ts:964-967`) if they remain uncalled.

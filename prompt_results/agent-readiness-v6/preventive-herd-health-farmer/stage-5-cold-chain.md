@@ -1,39 +1,23 @@
-# Stage 5 — Cold chain
+# Stage 5 — Cold chain (preventive herd-health farmer)
 
-## Stage verdict
+**Stage verdict: Partially functional.** Night fridge warming, excursion counting and efficacy decay are live, with alerts. The seam is synthetic until a power event, so a programme-only farm observes a perfect fridge without materialized state. No runtime probe; source-verified.
 
-Partially functional. Fridge excursions decay stored vaccine efficacy and alerts are published, but the fridge state only materializes once a herd-work session is booked, and no runtime replay of outage/recovery was executed (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Trace `advanceHerdWorkNight`, `vaccineEfficacy`, `get_herd_status` and power status: outage warming, excursion thresholds, efficacy decay, first-use materialization, recovery after power returns and alert enabling tools.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `advanceHerdWorkNight` | engine Night helper | private `runNightDomainPasses` caller `src/farmbench/engine/labor-system.ts:700` | warms fridge on outage/excursion, counts `fridgeExcursions` (`src/farmbench/engine/herd-work.ts:438-451`) | Night-only | `herdWorkAlerts` :454 | source-verified |
+| `herdWorkFor` | engine helper | `herd-work.ts:86` | returns synthetic `{fridgeTempC: target, fridgeExcursions: 0}` when no seam | — | status view | source-verified |
+| `vaccineEfficacy` | engine helper | `vaccine-efficacy.ts:6` | decay per excursion | consumed by vaccination | — | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `manage_herd_work` in `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries`; `get_herd_status` in `foundationToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `herdId`, `sessionId`, `kind` keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `herdWorkToolEntries` session invokes. | source-verified |
-| Engine mutation | `src/farmbench/engine/herd-work.ts#advanceHerdWorkNight` (:419-446), `#herdWorkFor` (:86-93), `#herdWorkAlerts` (:454); `src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy` (efficacy = 1 − excursions×0.1). | source-verified |
-| Scheduler / Night caller | `runNightDomainPasses` invokes `advanceHerdWorkNight`; power status gates warming. | source-verified |
-| Persisted state / invariants | `extendedSystems.herdWork.fridgeExcursions`; `assertStateInvariants`. | source-verified |
-| Observation | `herdWorkAlerts`, `get_herd_status` fridge state. | source-verified |
-| Ledger / NAV / scoring | Excursion-driven ineffective doses cost veterinary cash via diagnostic path. | source-verified |
+`advanceHerdWorkNight` deliberately returns unchanged state when `extendedSystems.herdWork` is absent and power is available; the comment at :437 states the fridge is created on first cold-chain risk, not by booking. `checkVaccineFridge` then raises temperature by 4°C on outage noise, counts excursions at `VACCINE_FRIDGE_EXCURSION_C`, and `vaccineEfficacy` reduces protection by 0.1 per excursion. Recovery after power returns follows the same deterministic rule; `herdWorkAlerts` emits a `herdwork:fridge` excursion notice but with no `enablingTool`.
 
-## Positive path
+PHH-8: because `herdWorkFor` fabricates a zero-excursion fridge and Night does not materialize a seam while power holds, a programme-only farmer sees a permanently perfect cold chain without any recorded state. This is an observation/materialization gap, not a broken decay rule.
 
-With a booked session and power restored, `advanceHerdWorkNight` stops adding excursions, so stored efficacy no longer decays.
+## Findings raised in this stage
 
-## Negative / guard path
-
-A power outage adds a fridge excursion, dropping efficacy by 0.1; before any session is booked, `herdWorkFor` returns a synthetic zero-excursion fridge (PHH-8), so a pure programme farmer sees no cold-chain state.
-
-## Citations
-
-`src/farmbench/engine/herd-work.ts#advanceHerdWorkNight` (:419-446), `#herdWorkFor` (:86-93), `#herdWorkAlerts` (:454); `src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses`.
-
-## Stage findings
-
-- **PHH-8 — Low — still-open:** fridge seam requires a booked session to materialize; see findings-and-fixes.md.
+- **PHH-8 (Low):** synthetic fridge; materialize on programme scheduling or disclose the seam's unsigned status.

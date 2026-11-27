@@ -1,33 +1,33 @@
-# Stage 5 — Interaction with the enterprise — `biochar`
+# Stage 5 — Interaction with the enterprise — `biochar (Biochar, 9,800¢/acre)`
 
-Biochar effects reach quality and water through persisted amendment records read by agronomy; no caller label is trusted. There is no N-credit path because the profile N is 0.
+Effects are recomputed from persisted records at Night; dependent reads cannot be spoofed by caller labels.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Uptake factor multiplies crop quality | source-verified | PASS | src/farmbench/engine/agronomy.ts:1164 |
-| Water factor prices holding capacity | source-verified | PASS | src/farmbench/engine/agronomy.ts:1399 |
-| No N credit path (profile N=0) | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:30; crop-nutrients.ts:42-44 |
-| Harvest settlement consumes cumulative quality | source-verified | PASS | src/farmbench/engine/crop-completion.ts:1392 |
+| Uptake → yield factor | source-verified | PASS | agronomy.ts:1271 |
+| Water → waterQuality | source-verified | PASS | agronomy.ts:1506 |
+| N → applyNutrientFlux | source-verified | PASS | agronomy.ts:917-925 |
+| No caller effect label | source-verified | PASS | tool schema admits no effect args |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** No separate enterprise tool.
-- **Registration/availability.** As prior stages.
-- **Handler.** Records persisted at application; agronomy reads them.
-- **Engine mutation.** Quality/water paths above.
-- **Scheduler/Night caller.** `agronomy.ts#createAgronomySystem` in `runTick`.
-- **Persisted state/invariants.** `field.amendments`, `stand.cumulativeQuality`.
-- **Observation/alert.** `get_amendment_status`.
-- **Ledger/NAV.** Crop value from persisted quality.
-- **Exact source symbols.** `agronomy.ts:1164,1399`; `crop-completion.ts:1392`; `soil-amendments.ts:24-32`.
-- **Evidence class.** Source-verified.
+- **Tool/action + schema.** `apply_soil_amendment` (fieldId/field_id, amendmentId/amendment_id); rate is profile × acres, never caller-supplied.
+- **Registration/availability.** `soilAmendmentToolEntries` merged once into `TOOL_REGISTRY` (registry.ts:149,578-644); duplicate names throw; `providerVisibleTools` hides placeholders only (736-738); `availableToolsForState` applies phase/domain gates (714-733).
+- **Handler.** registry/soil-amendments.ts:27-43 → `isAmendmentId` → `applySoilAmendment`.
+- **Engine mutation.** Ledger fertilizer debit / cash credit (soil-amendments.ts:206-218), one dated record appended; no inventory read.
+- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → agronomy completion pass (agronomy.ts:917,1271,1506).
+- **Persisted state/invariants.** `field.amendments` with absolute ordinal window (soil-amendments.ts:100-130); `assertStateInvariants` (state/invariants.ts:104).
+- **Observation/alert.** `get_amendment_status` (registry/soil-amendments.ts:49-74) + `amendmentAlerts` wired at observe-views.ts:269.
+- **Ledger/NAV.** One posting at application; value realised via crop quality at sale; `scoreFarmRun` (scoring.ts:968).
+- **Exact symbols.** `AMENDMENT_PROFILES`, `applySoilAmendment`, `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendmentNitrogenCreditPerTick`, `postLedgerEntry`.
+- **Evidence class.** source-verified; runtime not probed (no dispatcher probe authorized).
 
-## Gate notes
+## Gates
 
-Exposed n/a. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled/durable PASS. Repeatable PASS.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — effect chain source-complete; no runtime delta.
+**Fully functional** — enterprise truth is persisted state, not caller claims.

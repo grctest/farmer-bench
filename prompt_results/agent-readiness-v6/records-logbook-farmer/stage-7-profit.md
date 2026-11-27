@@ -1,48 +1,41 @@
-# Stage 7: Profit — records-logbook-farmer
+# Stage 7: Profit — records-logbook farmer
 
 ## Stage verdict
 
-Not verifiable (technical gaps open; economics unmeasured — source-verified wiring only)
+Not verifiable (source-only); technical support partial.
 
 ## Scope
 
-Reconcile avoided penalties, audit credits, rework, filing fees, cash, liabilities and NAV across a complete-record season and a deliberate-gap season.
+Avoided penalties, audit credits, rework, filing fees, cash, liabilities and NAV across a complete-record season and a deliberate-gap season.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | Full records/compliance/verification/finance tool set (single registered entries) | source-verified |
-| Provider schema / fallback / aliases | Schemas cover action/duty/report args; dry_run only where supported | source-verified |
-| Dispatcher validation | Dispatcher idempotency, phase locks, bankruptcy gate and typed rejections apply across cycles | source-verified |
-| Handler | Handlers at stages 1-6 reach real log, filing and verification state with the noted gaps | source-verified |
-| Engine mutation | Penalties, audit credit and rework post through balanced ledger/state changes; `computeNav` consumes persisted truth | source-verified |
-| Scheduler / Night caller | Night compliance sweeps are live; auto-record on completion is not | source-verified |
-| Persisted state / invariants | Unique log/report/verification ids and bounded records survive ticks via invariants | source-verified |
-| Observation / alert | `buildObservation` exposes coverage, deadlines, alerts and enabling tools | source-verified |
-| Ledger / NAV / scoring | `scoreFarmRun` returns dual-basis NAV and `stewardshipSignals` audit credit | source-verified |
+| Registry entry + phase | No profit tool; terminal scoring only | source-verified |
+| Dispatcher validation | No persona run executed | source-verified |
+| Engine mutation | Missing-record rework capped at 5,000 cents; filing penalties posted once at Night | source-verified |
+| Scheduler / Night caller | `finance/lending-night.ts` compliance sweeps post charges once | source-verified |
+| Persisted state / invariants | `assertStateInvariants`, `assertOperationsLogState` | source-verified |
+| Ledger / NAV / scoring | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `#cleanAuditCreditCents` | source-verified |
 
-## Positive path
+## Positive path (source-derived, not probed)
 
-A complete-record and a deliberate-gap season can both be expressed through the public tools and reach terminal state with balanced ledgers and reconciled NAV.
+A complete-record season avoids rework and late fees and earns clean-audit credit; this is a mechanism, not a measured return.
 
-## Negative / guard path
+## Negative / guard path (source-derived)
 
-Because evidence can be self-attested and completion is not auto-filed, the modeled penalty/credit differential is not a faithful measure; no runtime run establishes persona profitability.
+A deliberate-gap season pays rework and penalties, but false coverage gaps (M-38-2) can penalise even a diligent agent late in the season.
 
 ## Exact source citations
 
-- src/farmbench/engine/scoring.ts#scoreFarmRun#stewardshipSignals
-- src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/state/invariants.ts#assertStateInvariants
-- docs/reference/scripted-year-baseline.json
+- `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#cleanAuditCreditCents`
+- `docs/reference/scripted-year-baseline.json` — **committed-artifact**, scripted driver only
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**, **committed-artifact**; no **runtime-probed** result. Economics **not verifiable**.
 
 ## Stage-specific findings
 
-
-- **M-38-1 (Medium)** — Auto-record gap.
-- **M-38-2 (Medium)** — Evidence trust gap.
+- **E-38-1 (economic, not verifiable):** no seed/ruleset/scenario executed; persona profitability unmeasured.

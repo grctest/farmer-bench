@@ -1,32 +1,21 @@
-# Stage 6 — Premium settlement (welfare-premium)
+# Stage 6 — Premium settlement (welfare-premium farmer)
 
-**Stage verdict:** Partially functional.
+**Stage verdict: Partially functional.** Product sales, culls, auctions and processor delivery apply a state-derived welfare multiplier and settle cash/receivables once; two different buyer floors can drift. No runtime probe; source-verified.
 
-**Scope:** `sell_product` through `sellLivestockProduct`, `process_livestock` lot creation, `cull_livestock`, `manage_livestock sell`, auction, `send_to_processing`, processor delivery; welfare price multiplier vs processor welfare floor, cash/receivable timing, inventory/head removal and `livestockSaleGate` parity.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`, `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | source-verified | All outlets provider-visible. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` | source-verified | Product/grade/transport keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Gate before mutation. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-sales.ts` (572), `src/farmbench/tools/registry/markets.ts` (1200) | source-verified | `welfarePremiumMultiplier(welfareScore)`. |
-| Engine mutation | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` (541,609) | source-verified | Multiplier × floor applied at settlement. |
-| Scheduler / Night caller | `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified | Receivables sweep. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Head/lot quantities bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` (1364–1369) | source-verified | Published multiplier matches sale path. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav` | source-verified | Premium posts to cash/receivable once. |
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `sell_product` → `sellLivestockProduct` | product/grade aliases | `registry-livestock-sales.ts:356` | `welfarePremiumMultiplier` at :827; caller grade may only lower state grade | cash posting | `PRODUCT_PRICE_ARGS` ignored echo | source-verified |
+| `process_livestock`, `cull_livestock`, auction, `send_to_processing` | actions | depth/processing layers | `processorDeliveryAcceptance` `livestock-processing.ts`, `processorPickupFromSale`, `auctionSale` | `livestockSaleGate` parity | refusal codes | source-verified |
+| floors | constants | `livestock-health.ts:289` local `PROCESSOR_WELFARE_MINIMUM = 50`; `livestock-processing.ts:276` `DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD` | duplicated authority | — | — | source-verified |
 
-## Positive path
+## Complete trace
 
-The per-herd welfare score feeds `welfarePremiumMultiplier` on `sell_product` (registry-livestock-sales.ts:572) and the processor path publishes the same canonical multiplier (markets.ts:1200); `livestockSaleGate` enforces withdrawal/quarantine/standstill before head or cash mutation on every outlet.
+`welfarePremiumMultiplier(score)` is the single premium authority across product sale (`registry-livestock-sales.ts:827`), processor settlement (`livestock-processing.ts:771,854`) and observation (`observe-alerts.ts:2141`). `farmMeetsWelfareStandard` does **not** gate every outlet; instead each outlet uses the score-based multiplier and the common `livestockSaleGate`. WP-03: the processor pickup path checks a locally declared `PROCESSOR_WELFARE_MINIMUM` while delivery acceptance checks the canonical `WELFARE_MINIMUM_STANDARD`; both equal 50 today, but a future edit to one will desynchronize pickup from delivery.
 
-## Negative / guard path
+## Findings raised in this stage
 
-Two source-verified residuals: `PROCESSOR_WELFARE_MINIMUM = 50` is duplicated locally in `livestock-health.ts:276` while the canonical floor is `WELFARE_MINIMUM_STANDARD` in `livestock-processing.ts:124`, so the two buyer-floor constants can drift; and `processorPickupOutcome` is fed the average `healthPct` of species herds (livestock.ts:600–604) rather than `herdWelfare(...).score`, so a pickup risk is a health proxy.
-
-## Findings
-
-- WP-03 (Low): duplicated welfare-floor constant — [findings-and-fixes.md](findings-and-fixes.md).
-- WP-04 (Low): processor pickup uses health proxy — [findings-and-fixes.md](findings-and-fixes.md).
+- **WP-03 (Low):** duplicated welfare floor constants.

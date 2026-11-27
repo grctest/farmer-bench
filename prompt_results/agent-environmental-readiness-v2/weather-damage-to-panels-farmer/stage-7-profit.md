@@ -4,22 +4,20 @@ Question: does a fixed-seed 365-day year make extremes consequential and repair 
 
 ## Design intent
 
-`README.md` and `lat.md/validity-evidence` define the fixed-seed reference; `lat.md/agent-readiness.md#Environmental-effect prompts` asks whether a mechanic moves NAV and a profitable year.
+`lat.md/environmental-systems.md#Environmental readiness integration` promises careful-vs-neglect counterfactuals; `lat.md/season-workflows.md` fixes 365 days.
 
-## What works
+## What works (source-verified)
 
-- Damage reaches cash (fire repair postings `events.ts:359-386`), energy revenue (`diversified-enterprises.ts:728-745`), and NAV (`scoring.ts:270-363`). `repair_structure` (`machinery-repair.ts:297-364`) has a priced cost and a real condition/resale recovery, so a careful-vs-neglect comparison is mechanically meaningful.
-- There is a harness scenario `compound-disaster-year` (`src/farmbench/runner/scenario-library.ts:168-175`) whose driver `compound_disaster_year` arms `hail_replant_squeeze` at day 90 (`src/farmbench/runner/lifecycle-drivers.ts:687-693`), so the benchmark can create a storm year.
-- `ENVIRONMENTAL_LENSES` includes `structure_condition` with a priced NAV counterfactual (`lifecycle-drivers-environmental.ts:6-12,98-115`).
+- Damage mechanics are consequential: `applyStructureWeatherDamage` publishes a positive `writeDownCents` and NAV includes it (`infrastructure-assets.ts:794-797`; `scoring.ts:343-347`); energy settlement converts condition into cash loss (`diversified-enterprises.ts:796-801`).
+- A committed lens id `weather-damage-to-panels-farmer` exists (`lifecycle-drivers-environmental.ts:926-932`) with arms `['intact','damaged']`.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- The shipped fixed-seed reference (`docs/reference/scripted-year-baseline.json`) has no storm/panel scenario and no storm-hardening arm; seed 1 is −470,673 c. A read-only seed-1 year probe produced no storm event and no outage, so the persona's fixed seed is non-consequential for panels.
-- No public tool arms a campaign, so an agent playing from the canonical opening cannot choose a derecho/blizzard year (stage 4).
-- There is no `panel_damage`/`storm_resilience` counterfactual lens; the generic `structure_condition` lens does not tie to energy revenue or repair ROI.
+- **High:** that lens is `powerLens(...)` — it patches `power.availabilityFactor` (1 vs 0.55) and a synthetic electricity lot; it never triggers an extreme, damages a structure, or calls a repair tool. `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` (`:788`) defaults to `days = 1`, and `runAllLensCounterfactuals` (`:830-838`) uses the default. The published delta cannot establish repair worth over a season.
+- No driver in `src/farmbench/runner/lifecycle-drivers.ts` arms a hail/derecho/blizzard campaign and compares repaired vs unrepaired structures across 365 days.
+- Because structure damage is event-wide (stage 3), a careful agent cannot improve outcome by siting panels outside a swath — the main mitigation lever the lens promises is absent.
 
 ## How to fix
 
-- Publish a `storm_year` scenario/driver on seeds 1-3 that arms `hail_replant_squeeze` or `derecho_recovery`, converts a field, and compares repaired vs unrepaired NAV/energy revenue.
-- Add a `panel_damage` lens varying structure condition and asserting careful > control on both cash (energy settlement) and NAV.
-- Expose campaign arming (stage 4 fix) so the agent can trigger the playbook it is supposed to manage.
+- Add a 365-day `structural_resilience` driver: arm a storm campaign on a fixed seed, repair in the careful arm, skip repair in control, and compare realized NAV **and** settled energy cash.
+- Make storm structure targeting swath-aware before claiming siting resilience.

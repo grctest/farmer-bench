@@ -1,40 +1,28 @@
-# Stage 5 — The bouquet value-added option
+# Stage 5 — Bouquet value-added option (`flower_grading_line`)
 
-Verdict: **Not functional**. `finishedGoodPriceCentsPerKg:145` prices only the five generic processing lines; there is no bouquet assembly, no packaging input consumption and no distinct bouquet finished good.
-
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No bouquet tool/action |
-| Reachable | Fail | No graded bunches to consume |
-| Executed | Fail | No assembly handler |
-| Effective | Fail | No bouquet lot minted |
-| Observable and recoverable | Fail | No bouquet status |
-| Settled and durable | Fail | No bouquet NAV or sale |
-| Repeatable and economical | Fail | No repeated assembly |
+Verdict: **partially functional** — a wired bouquet line exists but is not the graded-line output. Evidence class: **source-verified**.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Finished-good pricing is closed | `src/farmbench/engine/value-added-processing.ts#finishedGoodPriceCentsPerKg:145` | Returns price only for `processed_<known line>` | source-verified |
-| Lines have no bouquet | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES:38` | cheese/butter/canning/freezing/curing only | source-verified |
-| Batch processing consumes kg | `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch:503` | No bunch-plus-packaging recipe | source-verified |
-| Design intent advertises bouquet | prompt §3.5 (committed) | Current source has no bouquet row | committed-artifact |
+| Gate | Evidence | Source symbol |
+|---|---|---|
+| Profile present | `PROCESSING_LINES.bouquet`: capital 1,800,000¢, 160 kg/day, 40 min/kg, 60¢/kg energy, yield 0.92, 10-day shelf life, 4,200¢/kg register | `engine/value-added-processing.ts:146–158` |
+| Input aliases | `cut_flowers`, `sunflower_flowers` | `value-added-processing.ts:155–156`, `FLOWER_INPUT_IDS:217–220` |
+| Reachable | `build_processing_line kind=bouquet` and `process_value_added_batch` are live | `tools/registry/value-added-processing.ts:22–86` |
+| Output | `processed_bouquet` lot with `VAL-LOT-…` id, integer kg, inherited flower grade and storage quality | `value-added-processing.ts:707–773` |
+| Grade-blind | No requirement that input bunches be graded/packed; a cull bunch can enter the bouquet line | `value-added-processing.ts:610–619` |
+| No packaging row | Only labour and energy are costed; no separate packaging/consumable posting | `value-added-processing.ts:665–672`, `729–748` |
+| Cap friction | Six-line cap vs eight published profiles | `MAX_PROCESSING_LINES = 6` at line 277 |
 
-## Full trace
+## Complete trace
 
-1. **Public tool/action + schema.** No bouquet assembly argument.
-2. **Registration / availability.** Generic registry only.
-3. **Handler.** No assembly handler.
-4. **Engine mutation.** No bouquet finished good.
-5. **Scheduler / Night caller.** No bouquet Night pass.
-6. **Persisted state + invariants.** No bouquet batch seam.
-7. **Observation / alert.** No bouquet readout.
-8. **Ledger / NAV settlement.** No bouquet price/cash.
-9. **Exact symbols / evidence class.** Source rows **source-verified**; prompt row **committed-artifact**.
-
-## Findings
-
-FGRD-03 (Critical). Fix: add a `bouquet` entry to `PROCESSING_LINES:38` with its own labour/packaging cost and `salePriceCentsPerKg`, consume graded bunches through `processValueAddedBatch:503`, and price through `finishedGoodPriceCentsPerKg:145` with no caller-supplied price. See `findings-and-fixes.md`.
+- **Tool/schema**: `build_processing_line`, `process_value_added_batch`, `get_value_added_status`.
+- **Availability**: domain `field_work`, phase `M/A/E`; status read-only in `*`.
+- **Execution**: consumes real flower units, posts labour (25¢/min) plus energy, mints a finished lot and batch, records chain audit.
+- **Scheduler/Night**: `advanceProcessingNight` spoils the batch after 10 days; live caller `engine/labor-system.ts:691`.
+- **Persisted state/invariants**: lines, batches, lots, ledger; cap guard precedes posting.
+- **Observation**: status reports `flowerGrade`, vase-life and `enablingTool:'process_value_added_batch'`.
+- **Ledger/NAV**: structure resale value = capital; no packaging cost.
+- **Exact fix**: in `engine/value-added-processing.ts#processValueAddedBatch`, require `isFlowerGrade(source.grade) && source.grade !== 'cull'` for `kind === 'bouquet'`, add a `packagingCentsPerKg` profile field posted through the same `postLedgerEntry`, and rename/expose the output as the `flower_grading_line` bouquet stage.
+- **Positive regression**: a graded `florist_a` bunch produces a bouquet with packaging cost posted and grade preserved.
+- **Negative regression**: a cull bunch or a caller-supplied grade cannot mint a bouquet; rejection is `UNGRADED_INPUT` with no cash or lot change.

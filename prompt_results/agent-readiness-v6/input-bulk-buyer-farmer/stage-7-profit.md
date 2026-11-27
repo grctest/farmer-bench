@@ -1,38 +1,41 @@
-# Stage 7 — Profit
+# Stage 7: Profit — input-bulk-buyer-farmer
 
-## Stage verdict: Not verifiable
+## Stage verdict
 
-Purchases settle real cash/lots, but no purchase-timing counterfactual exists and the structural divergence mechanisms (shocks in standard, carrying cost) are absent; a source-only audit cannot claim bulk buying pays.
+Not verifiable (source-only).
 
 ## Scope
 
-Compare bulk, just-in-time, shocked and overbought strategies through input consumption, work completion, crop sale gates, cash, inventory and NAV.
+Comparing bulk, just-in-time, shocked and overbought strategies through input consumption, work completion, crop sale gates, cash, inventory and NAV.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `order_input`, `refuel`, `sell_spot`, planting/harvest work orders | source-verified |
-| Provider schema/fallback/aliases | graded lot id, quantity aliases normalized | source-verified |
-| Dispatcher validation | sale gates and result-code narrowing | source-verified |
-| Handler | purchases post prepaid cash; deliveries mint lots; work orders consume inputs | source-verified |
-| Engine mutation | `machineFuelBurnL` (machinery.ts:971) burns tank litres; `consumeSeedInventoryForPlantOrder` consumes seed; no inventory carrying pass | source-verified |
-| Scheduler/Night caller | `runScheduler` posts fuel/wear; finance Night has no carry cost | source-verified |
-| Persisted state/invariants | cash/ledger agreement, safe-integer litres/lots | source-verified |
-| Observation | `get_input_market`, `lowFuelReserveObservation`, payable wall | source-verified |
-| Ledger/NAV/scoring | `computeDetailedNav`, `FORCED_LIQUIDATION_HAIRCUTS`; committed reference seeds 1/2/3 = −2,095,172 / −3,531,137 / +1,315,119¢ | committed-artifact |
+| Costs | Prepaid totals, delivery fees and bulk discounts post once | source-verified |
+| Benefit channel | Inputs/fuel are consumed by real field work and priced into yield | source-verified |
+| Work completion | `capacityResourcesForState` and scheduler consume fuel/inputs | source-verified |
+| Sale gates | Harvested lots pass persisted quality gates | source-verified |
+| Ledger / NAV | `postLedgerEntry`, `computeDetailedNav`, `scoreFarmRun` are posting/valuation authorities | source-verified |
+| Missing economics | No shocks, no energy coupling, no carrying cost, two suppliers without tiers | source-verified |
+| Persona counterfactual | No bulk-vs-just-in-time lens published; reference baseline is dated and seed 1 unprofitable | committed-artifact |
+| Seed/ruleset/horizon | Intended seed 1, `standard`, 365 days; no run performed | source-verified |
 
-## Positive path
+## Positive path (proposed, not run)
 
-Bulk purchases fill the yard tank and sheds, field work consumes real litres, and harvest lots sell through graded sale paths.
+A paired bulk-vs-just-in-time lens on a shocked, profitable seed would show the timing edge; none exists.
 
-## Negative/guard path
+## Negative / guard path
 
-Overbuying leaves inventory exposed only to the terminal liquidation haircut; shocked runs cannot be demonstrated in standard play.
+An overbought arm should show non-positive delta once carrying costs exist. No arm was measured.
 
-## Findings
+## Exact source citations
 
-- **IB-06 (Low):** no purchase-timing counterfactual or persona profitability floor. Fix: publish a paired bulk-vs-just-in-time lens through `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` on a profitable seed and a reviewed floor; do not invent constants.
-- **IB-01/IB-02 (High/High):** the two structural preconditions for timing to matter are absent, as detailed at stages 5 and 6.
+- src/farmbench/engine/ledger.ts#postLedgerEntry
+- src/farmbench/engine/scoring.ts#computeDetailedNav#scoreFarmRun
+- src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState
+- src/farmbench/runner/scenario-library.ts#runLensCounterfactual
 
-Source label: source-verified for mechanics; committed-artifact for baseline. No runtime probe was run.
+## Evidence labels
+
+**source-verified** wiring; **committed-artifact** baseline. No **runtime-probed** claim and no profitability conclusion.

@@ -1,24 +1,23 @@
 # Stage 8 — Settlement and evidence
 
-The terminal question is whether moisture-driven value lands in cash, receivables, NAV or buyer standing. Shrink bushels, drying cents, grade haircuts, dockages, receivables and reputation are genuinely settled on live paths; the committed mechanic scenario confirms positive cash flow. No fixed seed is profitable, published prose drifts from the artifact, and the advisory moisture helpers never reach the posted cash.
+Check: Does a fixed-seed 365-day year show the value landing in cash, receivables, NAV or buyer standing?
 
 ## What works
 
-- `sellSpotLot` executes the shrink- and fee-adjusted price and decrements the same lot (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:468-489`); `recordSaleReputation` updates elevator standing (`:491-493`). [[lat.md/events-markets#Markets and prices]]
-- `settle_elevator` posts dockage adjustments to the ledger and recomputes `finance.cashCents` (`src/farmbench/tools/registry/logistics.ts:1184-1200`); forward/deferred settlement uses the same elevator helpers (`src/farmbench/engine/marketing-contracts.ts:1000-1027`).
-- `docs/reference/scripted-year-baseline.json` records `grade_moisture_settlement` `outcome: completed` with positive target cash flow and `profitCents: -6309`; full-year seeds −470,673 / +883,993 / +1,511,275 with `profitable:false/true/true`.
+Source-verified money flow: buyer terms -> `elevatorScaleShrink`/`elevatorDryingFeeCents` (`elevator.ts:185-264`) -> `sell_spot` (`markets-tool-sell-spot.ts:448-478,613-635`) -> `sellSpotLot` paid quantity, fee deduction and ledger posting (`markets.ts:857-910`) -> `finance.cashCents` (`:912-917`) -> `recordBuyerSale` standing (`markets-tool-sell-spot.ts:636-640`). Grade haircut rides the same price via `settledLotPriceCents` (`:522-557`). [[lat.md/enterprise-economics#Chains and sale paths]]
+
+## Runtime boundary
+No `--seed 1` dispatcher run was executed, so no observed cash/receivables figure is claimed. Verdicts rest on source-verified caller chains. The horizon is 365 days per `README.md:3-5` and `lat.md/season-workflows.md#Planning`; the published baseline in `docs/reference/scripted-year-baseline.json` is a no-op/scripted reproducibility artifact, not evidence for this lens.
+
 
 ## What is broken or missing for an AI agent
 
-- **F-07 — no profitable seed / prose drift.** `README.md:3` and [[lat.md/validity-evidence#Baselines]] quote −478,835 / +945,707 / +1,469,650 instead of the artifact figures; no moisture-aware full-year driver or NAV band exists.
-- **F-02 — advisory helpers:** the cash that lands is computed from buyer per-point terms and the drying fee, not from `moistureDiscountCents`/`drydownMoisture`, so a docs-following agent's expected cash is wrong even though cash itself is real.
-- **F-03/F-06:** no artifact asserts that the printed ticket net equals the posted cash, and the untyped `inspect` means a defect reveal can be silently skipped.
+No additional stage-specific defect beyond the boundary and receipt gaps described above; see `findings-and-fixes.md` for severity-ranked items.
 
 ## How to fix
 
-- Publish a moisture-aware counterfactual with a NAV/cash band and a `ticketNetEqualsCashDelta` assertion; regenerate prose from the artifact.
-- Unify the advisory projection with settlement math and type `inspect` as boolean. [[lat.md/validity#Publication gates]]
+Add a seed-1 counterfactual selling one wet lot and one dried lot of identical origin, asserting the cash delta equals fee + shrink + grade-haircut differences within rounding, under `lat.md/validity-evidence#Counterfactual lens harness`.
 
 ## Evidence
 
-Source-verified: `markets-tool-sell-spot.ts:468-493`; `logistics.ts:1184-1200`; `marketing-contracts.ts:1000-1027`; `docs/reference/scripted-year-baseline.json`; `README.md:3`. Runtime seed-1 probe unavailable (EIO), see folder README.
+Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.

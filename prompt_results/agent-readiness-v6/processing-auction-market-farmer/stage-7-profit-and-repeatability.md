@@ -1,39 +1,28 @@
-# Stage 7 — Profit and repeatability
+# Stage 7 — Profit and repeatability (not verifiable)
 
-## Stage verdict
+Fee/price seams are source-verified; no authorized 365-day outlet-discipline run or second sale cycle was executed.
 
-Not verifiable. Current source posts real cash/receivables and removes scheduled pickups once, but no fixed-seed 365-day outlet-discipline season or second sale cycle was executed; committed artifacts carry no processor-versus-auction band.
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | fee/capacity/advice tools |
+| Reachable | Partial | source-verified | herd targeting implicit (PA-01) |
+| Executed | Pass | source-verified | auction and processor handlers |
+| Effective | Pass | source-verified | net proceeds from engine fees, welfare/residue gates |
+| Observable | Pass | source-verified | queue, gate codes, advice |
+| Settled | Pass | source-verified | once-only cash/receivable settlement |
+| Repeatable | Not verifiable | — | no fixed-seed run; committed reference seeds 1–3 unprofitable (committed-artifact) |
 
-Determine whether a fixed-seed 365-day outlet-discipline strategy can complete a second sale cycle and reach terminal state; distinguish technical support from economic viability and show how wrong-routing, blocked sales or missed pickups change net cash.
+## Trace
 
-## Evidence chain
+Processor net = weight-graded payout less fee/shrink with a 14-day receivable; auction net = seeded bid less commission/yardage/shrink with immediate cash. `NO_DELIVERY_SLOT` and `AUCTION_UNSOLD` are non-destructive and retryable. A second sale cycle is mechanically possible but was not probed; wrong routing (PA-01), blocked sales and missed pickups change net cash.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | Outlet tools M/A/E; Night collection internal (`src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `markets.ts#marketsToolEntries`). | source-verified |
-| Provider schema / fallback / aliases | See stages 2, 3 and 6. | source-verified |
-| Dispatcher validation | See stages 2, 3 and 6. | source-verified |
-| Handler | Auction/cull/processor/collect handlers all post balanced entries and return specific success/rejection codes. | source-verified |
-| Engine mutation | Engine-derived fees, state-derived sale gate, catalog prices, Night receivable settlement. | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/market-system.ts:248-256`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses`. | source-verified |
-| Persisted state / invariants | Unique ids, bounded usage map, cash/ledger agreement via `assertStateInvariants`. | source-verified |
-| Observation | `buildObservation`, `get_processor_queue`, `get_livestock_movements`. | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`. | source-verified |
+| Fee math and retry codes | source-verified | `livestock-processing.ts`, `registry-livestock-depth.ts`, `market-system.ts` |
+| No counterfactual | — | no probe; `README.md:3` committed-artifact |
 
-## Positive path
-
-Two cleared cycles route to the better net outlet, both receivables clear on their due Nights, and terminal NAV reflects cash, remaining herds and inventory.
-
-## Negative / guard path
-
-Wrong routing loses fees/spread; blocked sales leave head unsold; missed or deferred pickups leave receivables exposed to `deferredSaleClawbackCents`.
-
-## Citations
-
-`src/farmbench/engine/livestock-processing.ts#auctionSale`, `#processorDeliverySlots`; `src/farmbench/engine/market-system.ts#settleDueProcessing`; `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#deferredSaleClawbackCents`; `docs/reference/scripted-year-baseline.json` (committed artifact, no outlet band).
-
-## Stage findings
-
-- **PA-05 — Low:** outlet-discipline economics and second-cycle repeatability remain unresolved without a fixed-seed runtime run and published persona band.
+Finding: PA-03. No **runtime-probed** claim.

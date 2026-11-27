@@ -1,23 +1,36 @@
-# Stage 6 — Timing decision
+# Stage 6: Timing decision
 
-The agent must be able to observe a pulse and place a sale whose realized price is the engine quote, with the quote mattering to proceeds.
+## Claim under audit
 
-## What works
+Can the agent observe a pulse and place a sale whose realized close is the engine quote?
 
-- `sell_spot` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:103-673`) is phase `'E'` (`:110`), derives `price` from `[src/farmbench/engine/market-system.ts#counterpartySalePriceCents]` (`:150-160`; `market-system.ts:890-904` reading `state.market.pricesCents`), and settles the explicitly graded lot by id via `sellSpotLot` (`:476-496`).
-- `settledLotPriceCents` applies grade, reputation and delivery penalties (`market-sale-paths.ts:101-194`) and calls cannot inject a price.
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Sale settlement authority | source-verified | `sell_spot` rejects caller prices with `CALLER_PRICING_IGNORED` (`tools/registry/markets-tool-sell-spot.ts:187-199`) and quotes via `counterpartySalePriceCents` (`:206-210`). `sellSpotLot` posts inventory/ledger (`markets.ts:794+`); `recordBuyerSale` moves buyer standing (`buyer-standing.ts:139-144`). |
+| `counterpartySalePriceCents` | source-verified | `markets.ts:755-784` reads `getReputationScore(state,buyerId)` and `marketPrice(state.market ?? createMarketState(), crop)`; no caller price. |
+| `sell_spot` | source-verified | `tools/registry/markets-tool-sell-spot.ts:103-214` uses engine quote and supports `signalRef` → `adviceSaleDecision` (`:129-151`). |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- The graded quote is a **floor**, not the realized price: for a lot with an explicit non-discount grade such as `US No. 1`, `premiumSignalled` is true (`market-sale-paths.ts:164-178`) and payout is `max(lot settled value, grade-adjusted quote)`. Harvest lots carry `valueCentsPerUnit = crop.base_price.amount_cents * settledValueFactor` (`crop-completion.ts:1129-1131`), so a higher seasonal close only raises proceeds when it exceeds that book value. Timing is therefore conditional and invisible in the sale result (which echoes `priceCentsPerUnit` and `effectivePriceCentsPerUnit` but not which candidate won: `markets-tool-sell-spot.ts:615-661`). `[[lat.md/marketing-channels#Elevator and freight]]`
-- The timing-shaped `place_limit_order` tool description still says "fills are NOT simulated ... never moves cash or inventory" (`registry/markets.ts:237-238`) even though `settleLimitOrdersNight` now fills resting orders at the engine close (`market-system.ts:922-1019`, called at `:254`). An agent reading the contract will not expect a fill.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Sale | `sell_spot` (phase `E`) | provider-visible single entry | `counterpartySalePriceCents` → `sellSpotLot` | evening tool; Night limit alternative | inventory/ledger/standing persist | sale result echoes quote | cash + buyer standing | `markets.ts#counterpartySalePriceCents`, `markets-tool-sell-spot.ts` | source-verified |
 
-- Make the graded engine quote authoritative for spot grain, or echo `settledPricing.source`, `settledValueCentsPerUnit` and `gradeAdjustedMarketPriceCents` in `sell_spot` data so timing can be reasoned about; add a seeded same-lot test showing a higher quote raises cash.
-- Update the `place_limit_order` description to state that Night fills at engine quote are now simulated and how to bind `productId`/`lotId`.
+## Verdict
 
-## Evidence
+**Fully functional (source).** Realized close is the engine quote derived from pulsed state. No runtime probe.
 
-- `markets-tool-sell-spot.ts:150-160,398-438,476-496,615-661`; `market-system.ts:890-904,922-1019`; `market-sale-paths.ts:101-194`; `crop-completion.ts:1129-1131`; `registry/markets.ts:237-271`.
-- Baseline `pulse_grain_sale` mechanic posts +50,000c cash on seed 1 (`docs/reference/scripted-year-baseline.json:47-74`) but does not compare pulse vs immediate.
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: a day-225 sale uses the engine close after the harvest discount. Negative: any caller price argument is rejected with `CALLER_PRICING_IGNORED`.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

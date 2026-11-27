@@ -1,17 +1,10 @@
-# Verification — Peach orchard block (`peach`)
+# Verification record — Peach orchard block (`peach`)
 
-## Read and traced
-
-All non-test `lat.md/*.md` plus root `README.md`/`CHANGELOG.md`; `plan-prompt/perennial-03-peach-orchard.md`. Source-first trace: `tools/registry.ts#TOOL_REGISTRY:401` → `providerVisibleTools:541` / `exportToolSchemas:607` → `availableToolsForState:519` → `tool-validation.ts#validateToolArgs:30` → `registry-types.ts#normalizeToolArgKeys:311` → `dispatcher.ts#invokeTool:805` → nine handlers in `tools/registry/perennial-blocks.ts` → `engine/perennial-blocks.ts` → `agronomy.ts:1165`, `finance/household-night.ts#structuresWearNight`, `labor-system.ts#runNightDomainPasses:627` → `observe-views.ts:2794`/`observe-alerts.ts#perennialPaybackAlerts` → `ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` → `state/invariants.ts#assertStateInvariants`, `state/invariants-extra.ts:382–399`.
-
-## Symbol/tool existence (grep)
-
-Present: all cited `perennial-blocks.ts` symbols (`PERENNIAL_PROFILES`, `PerennialCropId`, `isPerennialCropId`, `isTrainingSystem`, `TRAINING_SYSTEMS`, `TRAINING_SYSTEM_FACTORS`, `MAX_BLOCK_YIELD_HISTORY`, `FAST_BEARING_PERENNIAL_PROVISIONAL`, `establishBlock`, `pruneBlock`, `thinFruit`, `applyBlockWork`, `recordBlockYield`, `harvestBlock`, `sellPerennialFruitLot`, `removeBlock`, `perennialBlockFactor`, `perennialBlockAlerts`, `perennialBlockValueCents`, `blockStructureId` (private), `CROP_IDS`). Nine perennial tool names occur once each. Absences recorded as findings: `training_system` schema alias (P-10), peach market price (P-01), catalog provisional entry (P-12). No cited symbol was silently dropped.
-
-## Arithmetic checked without runtime
-
-`age = 1 < 3` in the establishment year, so `harvestBlock` must return `NOT_BEARING`; `perennialBlockValueCents = max(1, round(acres × 1,500,000 × costFactor))`; maximum gross per acre at bearing `15,000 × 50 × 1.38 = 1,035,000¢` below establishment cost; `spotQuoteForLot` finds no peach price, so `sellSpotLot` throws before posting. All source-derived; none runtime-probed.
-
-## Not done
-
-No `bun test`, check chain, dispatcher probe or live provider. No source, test, catalog, config or `lat.md/` change. Runtime not re-probed; committed artifacts are dated intent only. No fixed-seed success claimed.
+- **Mode:** source-only audit. No `bun test`, no full check chain, no live model provider, no `invokeTool`/dispatcher execution, no tick run; runtime behaviour is **not re-probed**.
+- **Parameters recorded (not executed):** seed `fb-audit-044`; ruleset standard (default CALIBRATED ruleset; configId "standard" per scenario.ts#544); opening scenario standard opening scenario; opt-in manure/perennial seams unregistered until an agent tool registers them; horizon day 1..365, yearIndex 0..N (single 365-day scored year; second-season probes are source-reasoned only).
+- **Evidence labels:** source-verified for all stage/finding claims; committed-artifact for the prior 2026-11-26 reports in this folder; historical for the stale "age-based salvage" premise; **runtime-probed: none**.
+- **Source files directly read:** `engine/perennial-blocks.ts`, `engine/agronomy.ts`, `engine/tick.ts`, `engine/ledger.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/scoring.ts`, `engine/scoring-nav-helpers.ts`, `engine/finance/household-night.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `tools/registry.ts`, `tools/registry/perennial-blocks.ts`, `tools/registry/observability.ts`, `tools/registry/manure.ts`, `tools/input-schema-fallbacks.ts`, `catalog/schemas.ts`, `catalog/provisional.ts`, `catalog/source-register.ts`, plus `lat.md/*.md`, `README.md`, `CHANGELOG.md`.
+- **Key callers confirmed:** `perennialBlockFactor ← agronomy.ts:1272` and `harvestBlock:489`; `perennialQualityFactorForField ← tools/registry/observability.ts:511`; `perennialBlockView ← observability.ts:507-510` and `observe-alerts.ts:2077`; `perennialBlockAlerts ← observe-views.ts:2876`; `assertCropAnimalCareState ← invariants.ts:118`.
+- **Stale prior findings not carried forward:** P-01 (unpriced fruit sale), P-02 (advisory blocks harvest), P-03 (duplicate lot id), P-04 (age-based salvage / over-salvage), P-05 (occupied field), P-08 (missing block observation), P-10 (schema aliases partly), P-12 (provisional unregistered) are fixed or contradicted in current source.
+- **What this audit cannot establish:** actual provider reachability, real cash/NAV outcomes, or that a fixed-seed 365-day/second-season run reaches terminal state without harness faults. No such result is claimed.
+- **No files outside this folder were modified.**

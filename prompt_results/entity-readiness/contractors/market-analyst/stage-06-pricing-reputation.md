@@ -1,50 +1,41 @@
-# Stage 6 — Pricing and reputation
+# Stage 6: Pricing and reputation — market analyst
 
-## Stage verdict
+**Stage verdict: Partially functional.** Fees are state-derived from fixed catalog values, not caller-controlled; the published fee can be waived by a covering subscription.
 
-**Partially functional.** The 50,000¢ fee is table-fixed and not caller-adjustable, the 0.60/0.10 draw shapes the report, and the no-conflict flag is honest. But buyer-reputation guidance is absent from the analyst's paid read, the fee is waivable by a prepaid subscription (state-derived, not caller), and unsupported topics silently yield cash-derived values.
-
-## Persona question
-
-Is the fee fixed and non-caller-adjustable? Do accuracy/bias shape the report? Is `sellsRecommendation: false` honest? Can buyer-reputation guidance override a real channel price, and can a failed request mint cash back?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Trace element | Evidence (exact symbol, file:line) | Evidence class |
-|---|---|---|
-| Public tool / action + schema | `get_advice source`, `topic`; `costCents`/`priceCents` caller keys are not handler inputs (`info-advice.ts:54-56`, fallback JSON) | source-verified |
-| Registration / availability predicate | single phase-`*` entry `registry.ts:124`, `info-advice.ts:51` | source-verified |
-| Handler | `advisedVisitCostCents` `:113-118`; cash/hours guards `:119-141`; fidelity `:176-185`; result cost fields `:258-269` | source-verified |
-| Engine mutation | posting `:205-224`; no reputation mutation | source-verified |
-| Scheduler / Night caller | none for advice (`tick.ts:26-43`) | source-verified |
-| Persisted state + invariants | fee from `PUBLISHED_ADVICE_SOURCES` `info-network.ts:109-118`; subscription waiver `info-subscriptions.ts:32-45,165-175`; cash invariant `invariants.ts:699-700` | source-verified |
-| Observation / alert | real channel price uses standing `market-sale-paths.ts:129`, `markets.ts:615`; `get_standing` `observe.ts:1127-1146` | source-verified |
-| Ledger / NAV settlement | `postLedgerEntry` `info-advice.ts:208-224`; no refund on rejection `:107-141` | source-verified |
-| Exact source symbols | `advisedVisitCostCents`, `adviceQualityMultiplier`, `adviceObservation`, `reputationPriceMultiplier`, `counterpartyReputationMultipliers`, `COUNTERPARTY` | source-verified |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| Fee source | src/farmbench/engine/info-network.ts:115-123; src/farmbench/tools/registry/info-advice.ts:361-366,512-531 | source-verified | fixed catalog value; `postLedgerEntry` debits professional_fees, credits cash |
+| Waiver | src/farmbench/engine/info-subscriptions.ts:32-58,165-175 | source-verified | covered source fee becomes 0; never caller-set |
 
-## Full trace
+## Complete end-to-end trace
 
-**Public tool / action and exact schema.** The fallback schema contains no fee/price override that the handler reads. `costCents` appears in `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:422-571`) but the handler ignores it and derives the price from `advisedVisitCostCents(source.id, source.costCents, ...)` (`info-advice.ts:113-118`). So a caller cannot set the fee. **Pass.**
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- Accuracy/bias shape `adviceObservation` (`src/farmbench/engine/info-network.ts:328-352`).
+- No `adjustReputation` caller exists in the advice handler; buying advice is standing-neutral.
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-**Registration/availability.** Unchanged.
+## Findings at this stage
 
-**Handler — fee.** `visitCostCents` comes from `advisedVisitCostCents` (`info-subscriptions.ts:165-175`), which returns 0 only if an active subscription lists `market_analyst` in `coveredSourceIds`. `market_news` does exactly that (`info-subscriptions.ts:32-45`, cost 24,000¢, 365-day duration, noise 0.65). Thus the 50,000¢ is fixed in the table and not caller-adjustable, but the *effective* per-visit fee is state-derivable to zero. This is honest state-derived economics, not a caller exploit; MA-08 records it as a disclosure nuance.
+### ADV-02 — Medium: Published fixed fee is state-contingent (subscription waiver), not caller-adjustable
 
-**Handler — accuracy/bias.** `adviceQualityMultiplier('market_analyst')` = `adviceBiasScore(0.6,0.1) × adviceConflictDiscount` = 0.5 (`info-network.ts:331-358`), multiplied into fidelity (`info-advice.ts:176-185`); `adviceObservation` applies `bias = 0.1` and `spread = 1-0.6 = 0.4` to the noise draw (`info-network.ts:297-328`). So a low roll yields a noisier, upward-biased number. **Pass** on "accuracy/bias shape the report."
+Evidence: Analyst `costCents: 50_000` (`src/farmbench/engine/info-network.ts:115-123`) is waived to 0 by an active `market_news` subscription (`src/farmbench/engine/info-subscriptions.ts:32-45,165-175`; `src/farmbench/tools/registry/info-advice.ts:361-366`). Caller cannot set it; the waiver is state-derived.
 
-**Handler — no-conflict.** `sellsRecommendation: false` (`info-network.ts:117`) → `conflictOfInterest: false` in both the source list (`info-advice.ts:75`) and the paid result (`:268`); `adviceConflictDiscount` returns 1 (`:339-342`). The analyst recommends no product it sells. **Pass.**
+Fix: Publish `coveredBySubscription` and effective `costCents` (partially present at `src/farmbench/tools/registry/info-advice.ts:322-329,588-590`) and document the waiver in the profile table.
 
-**Handler — buyer-reputation guidance.** Absent. The paid result fields are `sourceId, kind, topic, costCents, publishedCostCents, ownerHours, lagDays, publishedLagDays, observedAt, expiresAt, freshnessDays, accuracy, bias, conflictOfInterest, observationFidelity, observation` (`info-advice.ts:254-271`); none is a buyer standing band or reputation score. Real standing lives in `COUNTERPARTY`/`reputationBand`/`counterpartyReputationMultipliers` (`reputation.ts:18-28,43-58,103-113`) and is exposed by `get_standing` (`observe.ts:1127-1146`), not by the analyst. Real channel prices consume `reputationPriceMultiplier` in `market-sale-paths.ts:129` and `getReputationScore` in `markets.ts:615`, so a caller cannot override a channel price with advice text. But the advertised analyst guidance has no live caller (MA-04, MA-05).
+Regression (+): Unsubscribed agent is charged exactly 50,000¢ once; subscribed agent is charged 0 and sees a waiver flag.
 
-**Engine mutation and failure path.** `INSUFFICIENT_FUNDS`, `NO_OPERATOR`, `UNKNOWN_ID` all return `state` unchanged (`info-advice.ts:107-141`). No path charges the fee and drops the report; no path mints cash back. **Pass.**
+Regression (-): A caller-supplied `costCents` is ignored and cannot reduce the charge.
 
-**Scheduler/Night, invariants, observation, settlement.** Same as prior stages. The cash invariant `accountBalanceCents(ledger,'cash') === finance.cashCents` (`invariants.ts:699-700`) holds because the handler refreshes cash from the ledger (`info-advice.ts:232`).
 
-## Positive and negative regression scenarios
-
-- **Positive:** Without a subscription, `get_advice source=market_analyst` posts exactly 50,000¢ to `professional_fees`; with an active `market_news` subscription, `costCents = 0` and no posting; in both cases `observation.bias = 0.1`, `observation.accuracy = 0.6`, `conflictOfInterest = false`.
-- **Negative:** Pass `costCents: 1` in tool arguments and assert the charge is still 50,000¢ (or 0 with subscription); force cash below 50,000 and assert `INSUFFICIENT_FUNDS` with unchanged cash/NAV; ask `topic='buyer_reputation'` and assert it currently returns `cashCents/100`-derived noise (the defect) — after the fix it must return a `reputationReport`-derived band or a specific `INVALID_TOPIC` rejection.
-
-## Stage findings
-
-MA-04 (High — buyer-reputation/basis/HTA content absent), MA-05 (Medium — standing-neutral purchase), MA-08 (Medium — uncalibrated bands and subscription fee waiver). See [findings-and-fixes.md](findings-and-fixes.md).
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

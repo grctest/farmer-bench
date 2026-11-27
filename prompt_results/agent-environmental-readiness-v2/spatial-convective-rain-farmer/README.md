@@ -1,45 +1,32 @@
-# Spatial-convective-rain farmer — agentic-readiness audit (v2, original analysis)
+# Spatial-convective-rain farmer — agentic-readiness audit (batch-004, source-first)
 
-**Verdict: Partially ready.** Distance-decayed convective correlation is genuinely live in the standard ruleset: each field consumes its own `fieldWeather` precipitation scaled by `exp(-d/8.5 km)` from a seeded convective cell, and that field rain drives soil water and yield. The remaining core gap is **agency**: field positions are hash-derived from field IDs and no tool writes `locationM`/`microclimate`, so the agent cannot actually diversify or concentrate a footprint; the sub-field `cellWeatherInputs` path is realism_v1-only and lacks distance decay.
+**Overall verdict: PARTIALLY READY.** Distance-decayed convective correlation is genuinely applied to each field's rain in the standard ruleset (`fieldWeather` computes distance from the field centroid to a daily convective cell and scales precipitation). But the promoted grid path (`realism_v1`) uses Independent per-cell jitter with no distance decay, the standard per-cell correlation helper `standardCellWeatherFor` is dead, and there is no tool that exposes the correlation/cell geometry before exposure is locked in. "Diversification" is observable but not an agent-controlled lever in this lens.
 
-**Lens:** distance-decayed convective-rain correlation makes neighbouring fields flood or dry together, changing the value of diversification; 365-day, fixed-seed, public tool surface. No live model provider was invoked.
+**Lens:** distance-decayed convective-rain correlation making neighbouring fields flood/dry together; 365-day fixed seed, public tool surface. No live model provider invoked. All claims are **source-verified**; **no runtime probe was run**.
 
-## Stage docs
+## Stage documents
 
 1. [Field location and zones](stage-1-field-location-and-zones.md)
 2. [Correlated storm draw](stage-2-correlated-storm-draw.md)
 3. [Per-cell weather inputs](stage-3-per-cell-weather-inputs.md)
 4. [Diversified versus concentrated exposure](stage-4-diversified-versus-concentrated-exposure.md)
 5. [Settlement and profit](stage-5-settlement-and-profit.md)
+6. [Findings and fixes](findings-and-fixes.md)
 
-## Key design docs
+## Design docs read
 
-- `lat.md/weather.md#Field weather` — per-field rain, frost, hail, drift.
-- `lat.md/spatial-realism.md#Field zones` / `#Grid truth` — zones/grid behind data presence and realism ruleset.
-- `lat.md/precision-agronomy.md#Variable rate` — zone management.
-- `lat.md/crops.md#Yield and harvest` — field-level water response.
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — spatial observation and field-zone tools.
+`lat.md/weather.md` (Field weather), `lat.md/spatial-realism.md` (Field zones, Grid truth), `lat.md/precision-agronomy.md` (Variable rate), `lat.md/crops.md` (Yield and harvest), `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
 
-## Key source symbols
+## Key source anchors
 
-- `src/farmbench/engine/calibrated-weather.ts#convectiveRainCorrelation` (:243), `#SPATIAL_WEATHER_CORRELATION` (:236).
-- `src/farmbench/engine/weather.ts#fieldWeather` (:612), `#fieldLocationFromId` (:1132), `#convectiveCellForDay` (:280), `#weatherForField` (:685).
-- `src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs` (:140), `#cellDelta` (:96).
-- `src/farmbench/engine/spatial/grid-tick.ts` — `gridTickEnabled` (:291), `cellWeatherInputs` caller (:577), tick entry (:817).
-- `src/farmbench/tools/registry/observability.ts#getFieldStatus` (:184), `get_field_microclimate` (:982), `get_zone_detail` (:380).
-- Field profile declaration: `src/farmbench/engine/weather.ts:92-100` (`FieldWeatherProfile.locationM` at `:604`).
+- `src/farmbench/engine/calibrated-weather.ts#SPATIAL_WEATHER_CORRELATION`:237, `#convectiveRainCorrelation`:244 — `r(d) = exp(-d / 8.5 km)`.
+- `src/farmbench/engine/weather.ts#fieldWeather`:730-786 (distance to cell `:750-758`), `#convectiveCellForDay`:280-296, `#fieldLocationFromId`:1253-1265.
+- `src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs`:156-171, `#cellDelta`:112-149, `#standardCellWeatherFor`:193-251 (no production caller).
+- `src/farmbench/engine/spatial/grid-tick.ts:565-589` — live grid use of `cellWeatherInputs`.
+- `src/farmbench/engine/observe-views.ts:1918-1934` — `locationM` in field observation.
 
 ## What works
+Per-field precipitation in the standard ruleset is cell-specific and distance-decayed (`weather.ts:750-784`); field positions are stable hashes of field IDs and are published in observation.
 
-- Convective rain is distance-decayed and live per field in standard runs; field rain differs by location and reaches soil water/yield.
-- Field positions, zones and local-versus-regional weather are readable through `get_field_microclimate`, `get_field_status` and `get_zone_detail`.
-- Realism_v1 grid cells consume per-cell weather through `cellWeatherInputs`.
-
-## What is broken / missing
-
-- No tool writes `field.microclimate` or `locationM`; positions are `fieldLocationFromId` hashes, so diversification is not an agent decision.
-- `cellWeatherInputs` applies only ±10% precip noise in realism_v1; it does not use `convectiveRainCorrelation`, so the cell-level path and the field-level correlation are separate mechanics.
-- `SPATIAL_WEATHER_CORRELATION` countywide temperature/solar thresholds have no live consumer.
-- No spatial-correlation counterfactual; example seed 1 unprofitable.
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+## What is broken or missing
+The grid (realism_v1) path's `cellDelta` uses an uncorrelated 0.9-1.1 jitter; `standardCellWeatherFor` is dead; no observation/tool reports field-to-cell distance or correlation, so the agent cannot see correlated exposure before committing.

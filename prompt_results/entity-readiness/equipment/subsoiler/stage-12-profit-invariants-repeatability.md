@@ -1,36 +1,50 @@
 # Stage 12 — Profit, invariants and repeatability
 
-Verdict: **Not verifiable.** Structural persistence, invariants and NAV are source-verified, but no fixed-seed 365-day subsoiler run was authorized; work-order economics are caller-controlled, so entity profitability cannot be established. One seed or the whole-farm reference margin does not prove this implement profitable.
+**Scope:** the single `subsoiler` machine (`Subsoiler`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class |
-|---|---|---|
-| `runTick` advances clock, runs systems in order, then `assertStateInvariants` | `engine/tick.ts#runTick:80-104`, `#CANONICAL_SYSTEM_ORDER:26` | source-verified |
-| Ledger postings balanced; cash mirrored to finance | `engine/ledger.ts#postLedgerEntry:132`; `state/invariants.ts:11` | source-verified |
-| Machine/order/soil invariants at every tick and persisted read | `state/invariants.ts:462-465, 795, 842, 895-905` | source-verified |
-| NAV includes machinery resale and receivables; dual basis | `scoring.ts#computeNav:461-488`, `#scoreFarmRun`, `#forcedLiquidationNav` | source-verified |
-| Compaction/condition persist across year boundary; lay-up year-tagged | `field-state.ts:61`; `machinery-system.ts:1002-1003, 1098-1103` | source-verified |
-| Published seed-3 whole-farm reference profit | `README.md:3-5`; `CHANGELOG.md:5` | committed-artifact |
-| Analysis frame seed/ruleset/horizon declared, no runtime probe | `state/opening-scenarios.ts#CANONICAL_OPENING_ID:23`; `core/calendar.ts:12,30`; `season/manager.ts#SEASON_HORIZON_DAYS:8` | source-verified / runtime not re-probed |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| subsoiler catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + schema.** Full lifecycle: `buy_machine`/`lease_machine` → `configure_machine` → `start_work_order`/`activate_work_order` → `get_observation` → `repair_machine`/`schedule_maintenance`/`lay_up_machine` → `sell_machine`/auction; all schemas via fallback or closed declarations already catalogued in stages 1–11.
-- **Registration/availability predicate.** One registry (`tools/registry.ts#TOOL_REGISTRY:380`), uniqueness at `:432`, provider view `:520`, state availability `:498`; no duplicate or placeholder for this loop.
-- **Handler.** Each synchronous action posts through `applyEffects`/`postLedgerEntry` and mutates canonical state; dispatcher validates (`tool-validation.ts#validateToolArgs`), normalizes (`registry-types.ts#normalizeToolArgKeys:276`, applied at `dispatcher.ts:1387`), enforces idempotency (`dispatcher.ts#idempotencyKey:775`, `#invokeTool:798`).
-- **Engine mutation.** Canonical systems run in `engine/systems.ts#createStandardSystems` order; machinery tick, scheduler, agronomy, finance night all consume persisted state.
-- **Scheduler/Night caller.** `runTick` (`:80`) and `endPhase` commit snapshots; night machinery/lay-up/cold exposure and finance settlement run in fixed order.
-- **Persisted state + invariants.** Every tick boundary calls `assertStateInvariants`; persisted reads re-run it; machine ids unique, resale/purchase non-negative integers, ledger cash = `finance.cashCents`.
-- **Observation/alert.** `buildObservation` reads persisted truth each round; enabling tools surfaced in alerts/opportunities (partial for machinery notices — SUB-14).
-- **Ledger/NAV settlement.** NAV fold includes machinery and receivables; sales post single balanced entries; held vs forced-liquidation bases always returned.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Verdict detail
+## Stage notes
 
-- **Technical support:** partially functional (core loop reaches real cash/soil state, but SUB-02/03/04/05/06/07 defeat the specific deep-tillage entity semantics).
-- **Economic viability:** not verifiable. No dispatcher probe was run; `implementWidthM`/`speedKmh` are caller-controlled (SUB-01), so cost per acre cannot be derived from source. Published reference NAVs are whole-farm and dated, not subsoiler-specific.
-- **Repeatability:** structural (invariants/NAV) verified in source; a second-year empirical run was not authorized.
+- `runTick`, `postLedgerEntry` and `assertStateInvariants` are live; soil/field stamps persist year to year. No fixed-seed entity run was authorized, so technical repeatability is source-supported while entity profitability is **not verifiable**.
 
-## Findings
+## Linked findings
 
-All SUB-01…SUB-14 bear on this verdict, chiefly SUB-01/02/03/04/05/06/07. See `findings-and-fixes.md`.
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

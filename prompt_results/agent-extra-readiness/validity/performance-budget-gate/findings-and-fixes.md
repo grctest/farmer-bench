@@ -1,89 +1,101 @@
 # Findings and fixes — performance-budget-gate farmer
 
-Severity-ranked. Every finding cites either a live-caller chain (with the caller) or a fixed-seed `--seed 1` / `--self-check` probe result. Line numbers refer to the audited tree.
+Severity-ranked. Each finding cites a live-caller chain (with caller) or a probe that was actually run. Line numbers refer to the audited tree.
 
 ---
 
-## F1 — CRITICAL — The committed-baseline comparator has no production caller
+## F1 — HIGH — Committed baseline comparator and profiler have no caller
 
-**Finding.** `src/farmbench/validity/performance.ts#comparePerformanceProfile` (516-533) and `#PERFORMANCE_BASELINE` (500-513) are the entire "committed baseline gate" described in `lat.md/validity.md#Performance profile evidence`, but they are never invoked by production code.
+**Finding.** `src/farmbench/validity/performance.ts#comparePerformanceProfile:516-533` and `#PERFORMANCE_BASELINE:500-513` are the entire committed-baseline contract in `lat.md/validity.md#Performance profile evidence`, but neither is invoked by production code. `runPerformanceProfile:335` — the only producer of a `PerformanceProfile` — has no caller anywhere in `src/`, `scripts/` or `tests/`.
 
-**Evidence (live-caller chain).** Repo-wide grep for `comparePerformanceProfile`: only `tests/unit/zz-todo-v3-contracts.test.ts:96, 279, 1087` (a synthetic *passing* profile assertion and a type check). No `src/` or `scripts/` caller. `PERFORMANCE_BASELINE` appears only as `comparePerformanceProfile`'s default parameter. `runPerformanceProfile` appears only at `scripts/unused-exports-baseline.json:251` (declared unused). `summarizeBudgetChecks` likewise at `:252`.
+**Evidence (caller chain).** Repo-wide grep for `comparePerformanceProfile`: only its definition plus `tests/unit/zz-todo-v3-contracts.test.ts:279,1089` (synthetic `pass:true` and `expectTypeOf`). Grep for `runPerformanceProfile`: only its definition.
 
-**Evidence (probe).** `runPerformanceProfile({samples:4,warmupSamples:1})` produced 7 valid samples and `comparePerformanceProfile(profile) → {"pass":true,"failures":[]}`; `bun run validity:gates -- --self-check` printed only the budget suite, no profile and no baseline comparison.
+**Evidence (probe).** Inline `bun -e` with `scoring_full.p95Ms=751` returned `{"pass":false,"failures":["scoring_full: p95 751ms > 750ms"]}`; no script output contains that string.
 
-**Impact.** The documented baseline-comparison contract is advisory/dead code. A p95 regression never reaches a decision.
+**Impact.** A p95 regression against the committed baseline is advisory-only; it cannot reach a decision or an artifact.
 
-**Fix.** In `scripts/validity-gates.ts#runSelfCheck` (after line 173) and `#runCollection` (around line 287), call `const profile = await runPerformanceProfile(); const profileCompare = comparePerformanceProfile(profile);` and attach both to `evidence` and to the emitted JSON. Add a `performance` section to `ValidityEvidence` (`gates.ts:148-161`) and a gate in `evaluateValidityGates` that fails when `profileCompare.failures.length > 0`. Remove both symbols from `scripts/unused-exports-baseline.json` once called.
+**Fix.** In `scripts/validity-gates.ts#runSelfCheck` (after `:208`) and `#runCollection` (around `:369`) call `const profile = await runPerformanceProfile(); const profileCompare = comparePerformanceProfile(profile);`; attach both to the emitted JSON and to evidence. Remove both symbols from `scripts/unused-exports-baseline.json` once called.
 
----
-
-## F2 — CRITICAL — No performance signal can block `validityReleaseReport`
-
-**Finding.** `src/farmbench/validity/gates.ts#ValidityGateId` (15-24) enumerates only V1–V9; `ValidityEvidence` (148-161) has no performance field; `#validityReleaseReport` (238-246) publishes iff those nine gates pass. V8 is calibration *metrics* (`CalibrationMetricEvidence`, lines 130-137), not a performance gate.
-
-**Evidence (probe).** With a real breached profile (`scoring_full` p95 751 ms vs 750 ms tolerance), `comparePerformanceProfile → pass:false, failures:["scoring_full: p95 751ms > 750ms"]`, while `validityReleaseReport(collectAutomatedValidityEvidence())` returned `evidence keys: ["v6","v7","v9"]`, `gate ids: V1..V9`, `gate matching /perf/: none`, and an unchanged `publishable`. The breach is not an input to the decision.
-
-**Impact.** This is the precise "advisory profile instead of a gate" defect the audit targets.
-
-**Fix.** Extend `ValidityEvidence` with `v10?: {checks: readonly BudgetCheck[]; profileFailures: readonly string[]}`; add `'V10'` to `ValidityGateId`, `GATE_NAMES`, and `evaluateValidityGates`; implement `evaluatePerformance` mirroring `evaluateCalibration` (fail closed on any failed check or profile failure). Feed it from F1's new evidence.
+**Regression scenarios.** Positive: inject a profile with all p95s at/below `ceil(expected*3)` → new gate passes. Negative: inflate `grid_night_close.p95Ms` to 301 ms (limit 300) → new gate fails and release is blocked with that exact failure string.
 
 ---
 
-## F3 — HIGH — `RELEASE_COMMANDS` contains no performance or calibration gate
+## F2 — HIGH — No performance signal is an input to `validityReleaseReport`
 
-**Finding.** `scripts/release.ts#RELEASE_COMMANDS` (28-41) runs metadata, security, types, lint, arch, catalog, golden, cli-help, smoke — nothing about validity, performance, or calibration. `runReleaseWorkflow` (44-82) declares `ok` from only those steps. `package.json#check` (line 15) also omits `validity:gates` and `calibration:report`.
+**Finding.** `gates.ts#ValidityEvidence:151-166` has v1–v10; V10 is ranked-sample sufficiency (`evaluateRankedSample:262-272`), not performance. `validityReleaseReport:250-259` publishes iff those gates pass. `performance.pass` only affects `scripts/validity-gates.ts#runSelfCheck.harnessPass` (`215-221`), which is outside the report.
 
-**Evidence (live-caller chain).** `scripts/release.ts#runReleaseWorkflow:64` iterates `RELEASE_COMMANDS`; grep of the file shows zero occurrences of `performance`, `calibration`, `validity:gates`, or `self-check`. `scripts/validity-gates.ts#runSelfCheck` is called only from `main` at `validity-gates.ts:72`, never from release.
+**Evidence (chain).** `runSelfCheck:209` builds `evidence = collectAutomatedValidityEvidence()` with no performance field; `:213` calls `validityReleaseReport(evidence, ...)`. `--self-check --pretty` probe: `performance.pass=true` while `release.publishable=false` for unrelated missing evidence.
 
-**Impact.** `bun run release` can report `ok:true` and write `dist/release.json` while budgets/baseline are breached.
+**Impact.** Even a real budget breach cannot flip `publishable`; the agent can only infer failure from process exit.
 
-**Fix.** Add `{name:'validity-performance', command:['bun','run','validity:gates','--','--self-check']}` to `RELEASE_COMMANDS` (after `smoke`), keep the fail-fast break at line 68, and add `bun run validity:gates` + `bun run calibration:report` to `package.json#check`. Add a test with an injected `execute` that returns 1 for that step and asserts `runReleaseWorkflow().ok === false`.
+**Fix.** Add `v11?: {checks: readonly BudgetCheck[]; profileFailures: readonly string[]}`; add `'V11'` to `ValidityGateId`, `GATE_NAMES`, and `evaluateValidityGates` with a fail-closed `evaluatePerformance`. Feed from F1.
 
----
-
-## F4 — HIGH — `calibrationAcceptanceGate` decides only inside a report, not at publication
-
-**Finding.** `src/farmbench/validity/calibration.ts#calibrationAcceptanceGate` (1295-1345) returns a genuine fail-closed `{ok, status, blockers}`, but its only live caller is `scripts/calibration-report.ts:1095` inside `buildCalibrationRelease`, which folds blockers into its own `ok` and prints a report. It is not exported to any public facet and is not a release step.
-
-**Evidence (live-caller chain).** `calibrationAcceptanceGate` → `scripts/calibration-report.ts#buildCalibrationRelease:56` → `#runCalibrationReport:1170` → standalone `process.exitCode` at `:1233`. The publication gate `gates.ts#evaluateCalibration:432-466` reads `evidence.v8.metrics` (`withinBand`/`waived`) supplied via `parseCalibrationEvidence`, **not** the acceptance-gate object. Neither `calibration:report` nor `validity-gates --collect --calibration-evidence` appears in `RELEASE_COMMANDS`.
-
-**Impact.** A rejected/scoped calibration deviation cannot be shown to block a release through the documented gate.
-
-**Fix.** Extend `ValidityEvidence['v8']` with `acceptanceGate: {ok: boolean; blockers: readonly string[]}`; have `scripts/calibration-report.ts#buildCalibrationRelease` include `release.acceptanceGate` in its `--evidence-out` JSON and `parseCalibrationEvidence` carry it; make `gates.ts#evaluateCalibration` fail when `acceptanceGate.ok === false`. Then wire the commands per F3.
+**Regression scenarios.** Positive: supply v11 with all checks passing and empty failures → V11 pass. Negative: one `BudgetCheck.pass=false` → V11 fail, `publishable=false`.
 
 ---
 
-## F5 — MEDIUM — Two disjoint performance vocabularies make baseline breaches uncheckable by `checkBudget`
+## F3 — HIGH — Release validity step is red today: committed NAV baseline drifts and evidence is incomplete
 
-**Finding.** `PERFORMANCE_BUDGETS` labels (`performance.ts:33-48`) are `tick, observation, dispatch_round, provider_day, catalog_load, scoring`. `PERFORMANCE_BASELINE.expectedP95Ms` labels (`performance.ts:500-513`) are `scoring_full, phase_commit, archive_write, archive_verify, manifest_write, grid_night_close, provider_day`. Only `provider_day` overlaps.
+**Finding.** `scripts/release.ts#RELEASE_COMMANDS:37-48` includes `--self-check --baseline committed`, but `baselines.ts#COMMITTED_BASELINE_GATE_INPUT:110-133` no longer matches the shipped engine.
 
-**Evidence (probe).** `--self-check` exercised the six budget labels; `runPerformanceProfile` produced the seven baseline labels. `checkBudget('phase_commit', …)` would throw `RangeError: unknown performance budget: phase_commit`, so persistence/archive p95 breaches cannot be turned into a `BudgetCheck` at all.
+**Evidence (probe).** `bun run scripts/validity-gates.ts --self-check --baseline committed` → exit 1; `baselineGate.failures` include `null:1 evidence mismatch (supplied nav=19358948 hash=f7cc8a0e…; recomputed nav=12083605 hash=26d5020f…)`, `cash_out:1 evidence mismatch`, plus heuristic mismatches. `release.publishable=false` (V1–V5/V8 "required evidence was not supplied").
 
-**Impact.** Even after F1/F2 wiring, a profile breach cannot be expressed in the budget-check half of the evidence without a namespace bridge.
+**Impact.** `bun run release` cannot currently reach `ok:true`. A performance regression is masked by this pre-existing blocker, so its marginal effect is unobservable in release.
 
-**Fix.** Add budget entries for the persistence/archive/grid labels (e.g. `{label:'phase_commit', maxMs: 1500}` derived from baseline tolerances) or change `comparePerformanceProfile.failures` into `BudgetCheck`-shaped rows and feed those to the V10 gate directly. Keep one `LABEL → {budget, baselineP95}` registry in `performance.ts`.
+**Fix.** Recompute and recommit `COMMITTED_BASELINE_GATE_INPUT` (or version it per engine build) and supply V1–V5/V8 evidence to the release step before treating the gate as meaningful. Keep this NAV baseline distinct from `PERFORMANCE_BASELINE`.
 
----
-
-## F6 — MEDIUM — `--self-check` emits contradictory signals and is not a release gate
-
-**Finding.** `scripts/validity-gates.ts#runSelfCheck` sets `pass = ... && performance.pass` (186-192) but computes `release = validityReleaseReport(evidence)` (175) from `collectAutomatedValidityEvidence()`, which has no performance field.
-
-**Evidence (probe).** `--self-check --pretty` returned `pass:true` (all budgets passed) **and** `release.publishable:false` (V1–V5, V8 fail closed on missing evidence) in the same document. A future budget breach would flip `pass` to false while leaving `release.publishable` untouched; an agent reading the wrong field draws the wrong conclusion.
-
-**Impact.** The tool's own top-level `pass` is not the publish decision, and neither is gated by the baseline.
-
-**Fix.** Split the output into `performance: {pass, checks, profileCompare}` and `release: {publishable, results}`, and document that only `release.publishable` is the publication decision. After F1/F2, make `performance` an input to `release` so the fields agree. Optionally collect full V1–V9 evidence in `--collect` mode before calling the release report.
+**Regression scenarios.** Positive: refreshed baseline + full evidence → `baselineGate.pass=true`, `release.publishable=true`. Negative: alter one committed NAV by one cent → recomputation mismatch, exit 1.
 
 ---
 
-## F7 — MEDIUM — No public surface or agent-facing tool exposes budgets/baseline, and the breach path is untested
+## F4 — MEDIUM — Disjoint budget and baseline label vocabularies
 
-**Finding.** `src/farmbench/public/ops-validity.ts` (the validity facet re-exported by `index.ts`) exports evidence/gate helpers but nothing from `performance.ts` and no `calibrationAcceptanceGate`. `tests/unit/zz-todo-v3-contracts.test.ts:257-279` asserts only `comparePerformanceProfile(profile).pass === true` for a synthetic one-sample profile.
+**Finding.** `PERFORMANCE_BUDGETS` labels (`performance.ts:33-48`): `tick, observation, dispatch_round, provider_day, catalog_load, scoring`. `PERFORMANCE_BASELINE.expectedP95Ms` labels (`:504-512`): `scoring_full, phase_commit, archive_write, archive_verify, manifest_write, grid_night_close, provider_day`. Only `provider_day` overlaps.
 
-**Evidence (chain + probe).** Grep over `src/farmbench/public/*.ts` and `index.ts`: zero performance imports. `--seed 1` public-surface probe: `createRun({seed:'1'}) → createSession → invokeTool('get_observation')` returned an `ok:true` envelope with no budget/baseline/gate fields. The failure case (`failures` array populated, gate blocked) has no test.
+**Evidence (probe).** `checkBudget('phase_commit', 10)` → `RangeError: unknown performance budget: phase_commit`.
 
-**Impact.** The agent cannot see, trigger, or reason about the gate; regressions in the comparator's failure path would go unnoticed.
+**Impact.** Even after F1/F2 wiring, a persistence/archive p95 breach cannot be expressed as a `BudgetCheck`.
 
-**Fix.** Export `performanceBudgetStatus()` (and `runPerformanceGates()`) from `public/ops-validity.ts`; add a read-only `get_performance_budget` tool or observation field. Add tests: (a) inflate a p95 past `ceil(expected * 3)` and assert the exact failure string, (b) assert a release gate flips from publishable to blocked under that breach.
+**Fix.** Add budget entries for the seven baseline labels derived from their tolerances, or convert `comparePerformanceProfile.failures` into `BudgetCheck`-shaped rows and feed those to V11 directly. Keep one `LABEL → {budget, baselineP95}` registry.
+
+**Regression scenarios.** Positive: `checkBudget('grid_night_close', 99)` returns `pass:true` (limit 100). Negative: `checkBudget('grid_night_close', 101)` returns `pass:false`.
+
+---
+
+## F5 — MEDIUM — `calibrationAcceptanceGate` is report-only
+
+**Finding.** `calibration.ts#calibrationAcceptanceGate` is called only from `scripts/calibration-report.ts#buildCalibrationRelease:1101` (chain → `#runCalibrationReport` → standalone process exit). V8 (`gates.ts#evaluateCalibration:476-497`) consumes `CalibrationMetricEvidence[]`, not the acceptance object; `calibration:report` is absent from `RELEASE_COMMANDS`.
+
+**Evidence (chain).** Grep: sole non-test caller `scripts/calibration-report.ts:1101`; `ValidityEvidence['v8']` shape at `gates.ts:162`; `RELEASE_COMMANDS:30-55` has no calibration step.
+
+**Impact.** A rejected/scoped deviation cannot be shown to block publication through the documented gate.
+
+**Fix.** Extend `ValidityEvidence['v8']` with `acceptanceGate`, carry it through `parseCalibrationEvidence`, fail `evaluateCalibration` when `ok=false`, and add the report command to release.
+
+**Regression scenarios.** Positive: acceptance gate `ok:true` with in-band metrics → V8 pass. Negative: scoped deviation without waiver → acceptance `ok:false` → V8 fail.
+
+---
+
+## F6 — MEDIUM — `runPerformanceProfile` never produces the documented artifact
+
+**Finding.** `lat.md/validity.md:39-41` describes a profile artifact with isolated persistence samples, min/stdev/peak heap and CPU metadata. Those fields exist in source (`performance.ts:210-220,282-301,486-496`), but no caller creates the artifact.
+
+**Evidence (chain).** Repo grep: `runPerformanceProfile` definition only; public facets (`src/farmbench/public/*.ts`) export no performance symbols.
+
+**Impact.** The agent cannot obtain a comparable profile through any public tool or script; the "profile evidence" section is documentation of dead code.
+
+**Fix.** Add `bun run validity:gates -- --profile [--out <path>]` invoking `runPerformanceProfile`, writing a JSON artifact, and comparing it via F1.
+
+**Regression scenarios.** Positive: profile command writes 7 labelled samples with metadata. Negative: an unlabelled case is added → comparator skips it (`comparePerformanceProfile:526`) rather than inventing a budget.
+
+---
+
+## F7 — LOW — Public surface and tests leave the breach path unverified
+
+**Finding.** `src/farmbench/public/ops-validity.ts:1-47` exports no performance helper. `tests/unit/zz-todo-v3-contracts.test.ts:279` only asserts `comparePerformanceProfile(profile).pass === true` for a one-sample synthetic profile; no test covers a populated `failures` array or a blocked gate.
+
+**Evidence (chain + probe).** Public-facet grep + `--self-check --pretty` output has no budget/baseline fields in `evidence` or `release`.
+
+**Impact.** Regressions in the failure path would go unnoticed and the agent cannot query the gate.
+
+**Fix.** Export `performanceBudgetStatus()`/`runPerformanceGates()` publicly; add tests that (a) inflate p95 past `ceil(expected*3)` and assert the exact failure string, and (b) assert a gate flips `publishable` to false under that breach.

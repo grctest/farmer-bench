@@ -1,39 +1,26 @@
 # Stage 4 — Completeness check
 
-## Contract
+Intent: does `validityEvidenceComplete` require both all nine sections and all passing?
 
-`src/farmbench/validity/evidence.ts#validityEvidenceComplete` (evidence.ts:80-83):
-```ts
-const report = validityReleaseReport(evidence);
-return report.publishable && report.results.length === 9;
-```
-`validityReleaseReport` (gates.ts:238-246) returns `publishable: results.every(r => r.pass)`. `evaluateValidityGates` always returns exactly nine results (gates.ts:186-234), so the `results.length === 9` clause is tautological: completeness is exactly "all gates pass," which already fails closed on absent sections.
+## Source trace (source-verified)
 
-## Live-caller chain (full repo trace)
+`evidence.ts#validityEvidenceComplete:81-87`:
+```
+const report = validityReleaseReport(evidence, verifiers);
+return report.publishable && report.results.length >= 9;
+```
+`validityReleaseReport:250-259` sets `publishable = results.every(pass)`. `evaluateValidityGates:192-243` emits 9 base gates plus V10 only when `v10` supplied. So completeness = all emitted gates pass **and** at least 9 gate results exist. A bundle with V10 present but small sample yields 10 results yet `publishable=false`, so it is correctly incomplete.
 
-```
-src/farmbench/validity/evidence.ts:80  validityEvidenceComplete (definition)
-  -> src/farmbench/public/ops-validity.ts:14   (re-export only)
-     -> src/farmbench/public/validity.ts:3     (export *)
-        -> src/farmbench/index.ts:16           (public API)
-     -> src/farmbench/ops-surface.ts:7         (re-export)
-        -> src/farmbench/public/ops.ts:3       (public API)
-```
-**No production caller invokes it.** No CLI command, dispatcher route, `scripts/release.ts`, `scripts/release-check.ts`, or `scripts/validity-gates.ts` calls `validityEvidenceComplete`. Tests also do not call it. A published helper with no caller is exactly the seam the audit was asked to test.
+## Evidence matrix
 
-## Probe result (public-surface probe)
-
-`helper-probe.ts` imports `validityEvidenceComplete` and `missingEvidenceSections` from `src/farmbench/index.ts` and evaluates the `--collect` outputs:
-```
-p1-partial complete=false missing=["V1","V2","V3","V4","V5","V8"]
-p3-full-nolive complete=true missing=[]
-```
-The helper is correct in isolation; the problem is that nothing in the release/seeding path calls it.
+| Claim | Class | Evidence |
+|---|---|---|
+| Requires all sections present | source-verified | `results.length >= 9` plus `missing()` for undefined sections. |
+| Requires all passing | runtime-probed | partial auto evidence → false; full in-band evidence would be needed for true (not probed — no dispatcher run). |
+| Live callers | source-verified (negative) | Repo grep: only its definition and the re-export at `src/farmbench/public/ops-validity.ts:14`. No `src/` logic or `scripts/` caller. |
 
 ## Verdict
-
-**Function works, system fails.** Completeness is observable only through the public API and only when an external caller chooses to ask. The aggregate `check` script in `package.json` does not run `validity:gates`, and `runReleaseWorkflow` does not call this helper.
+The helper is semantically correct but **dead**: no release, publication or collection path calls it. An agent can call it through the public library, but `evaluatePublicationGate` (`src/farmbench/validity/publish-gate.ts:26-65`) does not.
 
 ## Fix
-
-See **F1** and **F4** in [findings-and-fixes.md](findings-and-fixes.md).
+Call `validityEvidenceComplete(evidence, production.verifiers)` in `publish-gate.ts#evaluatePublicationGate` and in `scripts/validity-gates.ts#runCollection`, and include the boolean in the emitted JSON.

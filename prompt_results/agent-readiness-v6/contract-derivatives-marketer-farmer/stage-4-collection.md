@@ -1,45 +1,36 @@
-# Stage 4: Collection — contract-derivatives-marketer-farmer
+# Stage 4: Collection
 
-## Stage verdict
+Trace delivery settlement, deferred-pay receivables, buyer-default haircut/write-off, appeal, Night collection, blacklist restoration and cash/NAV reconciliation.
 
-Partially functional (receivable clearing real; delayed recovery dead — source-verified)
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-Delivery settlement, deferred receivables, buyer-default haircut/write-off, `appeal_contract_default`, Night collection, blacklist/standing restoration and cash/NAV reconciliation.
+`settleDueCollections` (marketing-contracts.ts:310 → :944), `buyerDefaultKey` (:145), `clearBuyerDefaultMarkers` (:295 → market-channels.ts:240), `appeal_contract_default` (market-channels.ts M/A/E).
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `appeal_contract_default` (`market-channels`, M/A/E) plus `settle_elevator`/sale tools; collection is Night-only | source-verified |
-| Provider schema / fallback / aliases | Handler requires `buyer`/`buyerId` plus evidence (declared in `REQUIRED_TOOL_ARGS`); aliases mirrored at dispatch | source-verified |
-| Dispatcher validation | Dispatcher phase/idempotency/validation apply; appeal requires both a stated argument and `appealEvidenceSatisfied` | source-verified |
-| Handler | `market-channels.ts#appeal_contract_default` → `clearBuyerDefaultMarkers`, `adjustReputation`; settlement via `settleDueForwardContracts`/`settleDueCollections` | source-verified |
-| Engine mutation | `settleDueForwardContracts` debits cash, credits receivables, applies `BUYER_DEFAULT_HAIRCUT_PCT`, records standing/blacklist, and may schedule a delayed collection | source-verified |
-| Scheduler / Night caller | `settleDueForwardContracts` runs in the Night settlement sweep; `settleDueCollections` clears dated `collection` items | source-verified |
-| Persisted state / invariants | Receivable id/contract id/collection id uniqueness enforced; `receivableCents` zeroed after clearing | source-verified |
-| Observation / alert | `buildObservation` exposes outstanding receivables, deadlines and standing; `get_market_standing` shows blacklist state | source-verified |
-| Ledger / NAV / scoring | Cash/receivables ledger posts once; `computeNav` prices remaining receivables and haircuts via `deferredSaleClawbackCents` | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Exposed | market-channels.ts#marketChannelsToolEntries appeal | source-verified | Pass |
+| Executed | marketing-contracts.ts:944 Night path | source-verified | Pass |
+| Effective | clearBuyerDefaultMarkers→market-channels.ts:240 | source-verified | Pass |
+| Effective | appealEvidenceSatisfied→market-channels.ts:168 | source-verified | Pass |
+| Settled/durable | receivable clearing once | source-verified | Pass |
+| Observable | get_market_standing | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-A deferred-pay receivable settles on its payment day; a recorded buyer default halves it, docks standing, blacklists the buyer, and a successful appeal restores standing and clears the marker.
+- **Public tool/action and schema:** `appeal_contract_default` (M/A/E) plus Night collection systems.
+- **Registration and availability predicate:** Requires a recorded default marker.
+- **Handler / dispatcher validation & normalization:** Appeal handler validates evidence via `appealEvidenceSatisfied` before clearing markers.
+- **Engine mutation:** Default haircut/write-off and collection post through `settleDueCollections`.
+- **Scheduler / Night caller:** Night market system calls the collection settlement path.
+- **Persisted state and invariants:** Unique collection IDs and blacklist markers persisted.
+- **Observation / alert / recovery:** Standing restoration visible in `get_market_standing`.
+- **Ledger / NAV settlement:** Cash and NAV reconcile once; no cash mint on appeal.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-A second settlement cannot double-clear the same receivable; an appeal with only an argument fails `appealEvidenceSatisfied`; delayed collection never creates an item while the recovery rate is zero (M-35-3).
-
-## Exact source citations
-
-- src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts#settleDueCollections#buyerDefaultKey#clearBuyerDefaultMarkers#appealEvidenceSatisfied
-- src/farmbench/tools/registry/market-channels.ts#appeal_contract_default
-
-## Evidence labels
-
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
-
-## Stage-specific findings
-
-
-- **M-35-3 (Medium)** — Delayed buyer-default collection has a zero recovery rate and never schedules.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

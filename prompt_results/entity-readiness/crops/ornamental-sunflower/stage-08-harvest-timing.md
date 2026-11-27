@@ -1,34 +1,29 @@
-# Stage 8 — Harvest timing: right, too early, too late
+# Stage 8 — Harvest timing at bloom (sunflower_flowers)
 
-**Gate result:** Exposed ✗ · Reachable ✗ · Executed ✗ · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional** (SF-02, SF-04, SF-10, SF-11).
+**Stage verdict:** Fully functional (source)  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
 
-## Persona
+## Intent
 
-Seed `1`, `standard`, default opening, 365-day horizon. **source-verified** current code; **committed-artifact** intent from `lat.md/crops.md#Yield and harvest`. Runtime not re-probed.
+Bloom-stage cut timing with no grain moisture/test weight.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
-|---|---|---|---|
-| Generic harvest orders expose traffic/frost/moisture gates | `tools/registry-work-order-harvest.ts:32`; `harvest.ts#drydownMoisture:139` | source-verified | Exposed ✓ (grain) |
-| Oilseed grain-fill/heat curves are live and must not price stems | `timing-curves.ts#floweringHeatYieldFactor:638`; `crop-zones.ts#floweringHeatGroup:1201` | source-verified | Guard needed (SF-11) |
-| No bloom-stage cut window is derived from persisted GDD for stems | `phenology.ts:374`; `crop-completion.ts:2394` | source-verified | **Effective ✗** (SF-04) |
-| No stem-length/bloom-quality gate at settlement | `harvest.ts#harvestToInventory:538-628` | source-verified | Effective ✗ (SF-03) |
-| No weather forecast is published before a stem cut is booked | `observe-views.ts:1589`; `observe-alerts.ts:2309` | source-verified | Observable ✗ (SF-10) |
-| Rain/wind/petal shatter has no persisted damage variable | `crop-quality.ts#harvestQualityOverlay:714`; `engine/forage.ts#advanceCuring` | source-verified | Effective ✗ (SF-11) |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| Bloom window | source-verified | flower-contract.ts#flowerHarvestReady / #flowerCutWindowAllows; crop-completion.ts:1272-1282 | completion recheck | out-of-window cut throws |
+| No grain conversion | source-verified | crop-completion.ts:1327-1338 rejects moisture/testWeight and requires flower overlay | harvestToInventory | bunch lot only |
 
-## Full trace
+## Complete trace
 
-- **Public tool / action + schema.** `harvest_field` in `tools/registry-work-order-harvest.ts:32`; no ornamental cut action. Schemas at `tools/input-schema-fallbacks.ts:881`, validation at `runner/tool-validation.ts:39`.
-- **Registration / availability predicate.** `registry.ts:578,714`; no ornamental stand to target.
-- **Handler.** `createHarvestWorkOrder` and `crop-completion.ts:2394`; generic completion applies combine/header and grain-moisture logic.
-- **Engine mutation.** Grain harvest mints a graded bushel lot; stem harvest would need a bloom gate and stem grade — absent.
-- **Scheduler / Night caller.** `scheduler/index.ts:234` (`machine_operator` for `harvest`); `tick.ts:26-43`.
-- **Persisted state and invariants.** Lot `grade`/`quantity`/`unit` validated at `state/invariants.ts:102`; no stem lot.
-- **Observation / alert.** `predictedFloweringDay` exists for known stands; no bloom series or rain-at-cut alert for stems.
-- **Ledger / NAV settlement.** Generic harvest costs post; no stem cut posts.
-- **Exact symbols.** `registry-work-order-harvest.ts:32`; `harvest.ts:139,538`; `timing-curves.ts:638`; `crop-zones.ts:1201`; `crop-completion.ts:2394`; `observe-views.ts:1589`.
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Defects
+## Gaps and findings
 
-SF-04 (Critical): no bloom gate or cut window. SF-02 (Critical): no cutter. SF-10/SF-11 (Medium): no forecast and no open-bloom weather damage.
+Stem length/bloom quality gates live in flower-quality quality snapshot rather than a named `stemLength` field.

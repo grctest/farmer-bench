@@ -1,26 +1,16 @@
-# Stage 2 — Build gate
+# Stage 2: Build gate
 
-`buildDigester` enforces a herd-size threshold and a power predicate in real state, with explicit rejection codes and enabling tools. The v1 complaint that the power gate is inert by default still stands: `powerAvailable` returns true when no power seam exists.
+Status: **Herd size and `powerAvailable` genuinely block construction.**
 
-## What works
+## Evidence standard
+- Source-verified = exact src/farmbench/...:line symbol plus a live-caller chain.
+- Committed baseline = docs/reference/scripted-year-baseline.json lensCounterfactuals (seed 3), read only as committed evidence.
+- Runtime probe: NOT RUN (no bun binary; Node cannot load the TS CLI; intermittent EIO on src/). No dispatcher output is claimed as observed.
+- No live model provider was invoked.
 
-- The herd gate is `head = Σ herd.head` and `head < DIGESTER_MIN_HEAD (100)` returns `SCALE_NOT_MET` with `requiredHead`, `currentHead`, `navDeltaCents` and `enablingTool: 'buy_livestock'` (`src/farmbench/engine/diversified-enterprises.ts:249-250,840-852`). [[lat.md/environmental-systems#Manure storage and valorization]]
-- The power gate (`:853-863`) returns `PRECONDITION_FAILED` with `reason: 'power_unavailable'`, `enablingTool: 'buy_automation'` and `secondaryEnablingTool: 'refuel_generator'`.
-- `ALREADY_BUILT` and capital checks (`:864-879`) include `requiredCents`, `cashCents` and `annualRevenueCents`, so an agent can plan financing.
-- Successful build charges 2,000,000c, appends a `DigesterState` and a structure with 1,200,000c resale (`capital × DIVERSIFIED_RESALE_SHARE`, `:880-923`), and returns `navDeltaCents: +200,000`. [[lat.md/scoring#NAV and outcomes]]
+## Probe status
+- Intended: `bun run farmbench run --driver scripted_farm_year --seed 1` (plus a second fixed seed for lenses 59/60). NOT RUN; see Evidence standard.
 
-## What is broken or missing for an AI agent
-
-- **F-02:** the power gate passes vacuously on a standard opening (no `PowerState`), so an outage must be reported before it can ever block a build; no scenario does that.
-- The herd gate reads total head, not a feedstock inventory; an agent cannot see "how much manure is available" before building.
-- **F-04:** no runtime scenario attempts a build below threshold or with the grid down, so the rejection codes are unit/source-verified only.
-
-## How to fix
-
-1. Publish `powerAvailable` in observation and add a seeded test where `report_grid_outage` blocks the build until a generator is installed/refuelled.
-2. Add a feedstock readout derived from `dailyManureKg` to `get_enterprise_status`.
-3. Add below-threshold and outage build steps to the biogas driver.
-
-## Evidence
-
-`src/farmbench/engine/diversified-enterprises.ts:249-250,835-924`; `src/farmbench/engine/power-system.ts:95-103`; `src/farmbench/tools/registry/diversification.ts:245-269`; [[lat.md/land-water#Farm utilities]] Probe unavailable (EIO), see F-10.
+## What the source shows
+- `src/farmbench/engine/diversified-enterprises.ts:908-996`: head gate `DIGESTER_MIN_HEAD=100` (`:912-924`,`:258`), `powerAvailable` (`:925-935`), duplicate and cash gates (`:937-951`), capital debit (`:952-955`), structure (`:973-983`).
+- Live caller `src/farmbench/tools/registry/diversification.ts:369`. Verdict: **works**.

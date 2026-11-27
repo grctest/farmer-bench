@@ -1,33 +1,55 @@
-# Stage 10 — Settlement, ledger and NAV
+# Stage 10: Settlement, ledger and NAV
 
-**Stage verdict: Partially functional.** The fine posts as a balanced ledger entry and blocked lots never become receivables; withdrawal/withholding state persists across ticks and the year boundary. But there is no test fee, the fine can post more than once per lot (FSL-03), and residue/traceability success does not drive a NAV bucket (FSL-10).
+Checks fee and fine post once and blocked lots are not counted as cash.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `src/farmbench/tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries`: `run_residue_test` (order 63.71), `cancel_residue_test` (63.72), `clear_honey_residue`; read surface `get_food_safety_status` in `w3-read-tools.ts`. |
+| Exported schema | `run_residue_test` has a hand-written closed schema: `lotId` (minLength 1), `testKind` enum ['antibiotic-screen','foreign-matter'], optional `productId`, `sampleId`; required lotId+testKind. Caller result/fee/fine keys are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry registered once; `TOOL_BY_NAME` duplicate guard; domain `observe`, phase M/A/E. |
+| Handler | `run_residue_test` calls `residueTestRequired`, `matchingWithdrawalActive`, `traceabilityComplete`, `residueTestOutcome`, `withPersistedResidueResults` and `postLedgerEntry`; sale-side gates call `residueTestAcrossLots`, `lotConsumptionBlock` and `apiarySaleBlocked`. |
+| Engine mutation | Persists `residueTestResult` on the lot, posts a 1,500c `professional_fees`/`cash` pair, and recomputes cash. Sale paths persist `residueFinePosted`, violation and standing hits. |
+| Scheduler / Night caller | Withdrawal clocks advance via tick-based arithmetic (`withdrawalTicks` converted from catalog days) in livestock treatment paths; no separate Night lab queue. |
+| Persisted state / invariants | Lot `residueTestResult`, `apiaryResidueViolation`/honey hold, `extendedSystems.marketSalePaths.residueFinePosted`; `assertFoodSafetyState` and `assertApiaryContracts` validate seams from `assertStateInvariants`. |
+| Observation / alert | `get_food_safety_status` publishes residueRequired, withdrawalActive, lot hold and apiary block (`w3-read-tools.ts:420-476`); rejection codes carry enabling tools. |
+| Ledger / NAV settlement | Fee posts at test time; 30,000c fine posts at a failed livestock sale (`registry-livestock-sales.ts:639-666`) with buyer standing -10; honey holds clear through `clearApiaryResidueViolation`. |
+| Exact source symbols | `food-safety-residue-lab.ts:159-181`; `registry-livestock-sales.ts:639-690`; `ledger.ts#postLedgerEntry`; `scoring.ts#scoreFarmRun` |
+
+## Stage-specific reality
+
+`run_residue_test` posts a 1,500c `professional_fees`/`cash` pair once per lot (`food-safety-residue-lab.ts:159-181`); the 30,000c fine posts on a failed livestock sale under a `fineKey` marker with `fines`/`cash` and recomputed cash (`registry-livestock-sales.ts:639-690`). `postLedgerEntry` validates balance; `scoreFarmRun` reads ledger-derived cash and excludes blocked lots from realized receivables because the sale is rejected before cash moves (`scoring.ts:968-1009`). The lab path's persisted `fineCents: 0` means no fine from that service (H-1).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Fine posts once through `postLedgerEntry` | source-verified | `registry-livestock-sales.ts:471-490`, `engine/ledger.ts#postLedgerEntry` | PARTIAL (FSL-03) |
-| Cash and NAV reflect fine at same tick | source-verified | `finance.cashCents = accountBalanceCents(fined,'cash')` (`registry-livestock-sales.ts:491-501`); `scoring.ts#computeNav` reads ledger cash | PASS |
-| Blocked lots not counted as receivables by `scoreFarmRun` | source-verified | Rejection branch returns before revenue/receivable (`registry-livestock-sales.ts:517`); no sale path posts a receivable on failure | PASS |
-| Persistence across `runTick` and year boundary | source-verified | `runTick` checks `assertStateInvariants` (`tick.ts:102-104`); apiary withdrawal tick is absolute (`registry-livestock-bees-actions.ts:520`), `absoluteRunDay` (`core/calendar.ts#absoluteRunDay`) | PASS |
-| Test fees post once | source-verified | no fee exists | FAIL (**FSL-01**) |
-| Residue success in NAV | source-verified | `environmentalQualityBreakdown` traceability credit is verification-only (`scoring.ts:406-425`, `verification.ts:543-575`) | FAIL (**FSL-10**) |
+| Fee posts once per lot | food-safety-residue-lab.ts:159-181 | source-verified | full |
+| Fine posts only at failed sale | registry-livestock-sales.ts:639-690 | source-verified | partial — H-1 |
+| Cash/NAV from ledger | ledger.ts:141-220; scoring.ts:968-1009 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `sell_product`/`sell_spot`/`sell_direct` carry settlement; `get_food_safety_status`/`get_residue_status` are read-only. No fee-paying tool.
-- **Registration / availability predicate.** As prior stages.
-- **Handler.** `sellLivestockProduct` revenue/ledger (`registry-livestock-sales.ts:745-795,830+`), fine (`:471-501`), `market-sale-paths.ts` bookReceivable (success path), `ledger.ts#postLedgerEntry`.
-- **Engine mutation.** Ledger balanced postings; `finance.cashCents` recomputed from ledger after each post; inventory removal on success only.
-- **Scheduler/Night caller.** Night finance settles payables/receivables (`finance-system.ts`, `finance-night.md`), but residue fine posts inline at sale, not at Night. `runTick` (`tick.ts:80-105`) validates invariants.
-- **Persisted state + invariants.** `residueTestResult` undeclared/unvalidated (FSL-09); `lotHoldUntilTick` declared (`storage-state.ts:58`) but unbounded; `assertStateInvariants` (`invariants.ts:89`) checks ledger balance and safe-integer sweeps (`:892-894`).
-- **Observation/alert.** `get_residue_status` shows `fineCents` before committing (`quotes.ts:680-688`); `get_food_safety_status` shows `residueTestFineCents` (`w3-read-tools.ts:436`).
-- **Ledger/NAV settlement.** `postLedgerEntry` (`ledger.ts`), `accountBalanceCents`, `scoreFarmRun`/`computeNav` (`scoring.ts`). Traceability NAV via `recordVerificationOutcome` only.
-- **Evidence class:** all **source-verified**; no runtime probe; committed reference baseline not used for profitability claims.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **FSL-01 (Critical)** — no test fee settlement.
-- **FSL-03 (High)** — fine not once-only.
-- **FSL-09 (Low)** — persisted result seam unvalidated.
-- **FSL-10 (Low)** — no residue-specific NAV adjustment.
+H-1
+
+## Stage verdict
+
+Settlement is single-shot; the lab's fine consequence is not wired.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

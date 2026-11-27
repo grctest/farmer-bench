@@ -1,33 +1,46 @@
-# Findings and fixes — verification-ready farmer (v6)
+# Findings and fixes — the verification-ready farmer
 
-Severity-ranked, re-derived against current source only. No runtime probe was run; every finding is **source-verified, runtime not re-probed** (reference figures are **committed-artifact**). Prior v3/v4 IDs were used only as leads; several v4 items are visibly closed in current source and are not re-listed as open.
+Severity: **Critical** (core-loop blocker, corruption, crash, mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, agent friction) · **Low** (localized schema/document/helper drift).
 
-## Status summary
+Every finding states the exact source location, the fix, and a positive and negative regression scenario. Status is source-verified as of this audit; no runtime probe was executed.
 
-| ID | Severity | Stage | Status | One-line change |
-|---|---|---|---|---|
-| V-04 | High | 7 | not verifiable | No audit persona A/B; seed 1 negative. |
-| V-01 | Medium | 2/5 | still-open | No generic completion auto-log. |
-| V-02 | Medium | 4 | still-open | Calibration check inert without stamp. |
-| V-03 | Medium | 4 | still-open | Reseed order proposed-only. |
-| V-05 | Medium | 1 | still-open | No interactive chain-window deadline. |
-| V-06 | Medium | 3 | still-open | Evidence claims are caller labels. |
-| V-07 | Medium | 6 | still-open | Conduct counters hidden from agent. |
-| V-08 | Low | 7 | still-open | Packet is certification-only. |
+## V-01 — Agent-filed log strings can satisfy verification record checks
 
-## Severity-ranked table
+- **Severity:** High
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** `file_log_entry` forwards caller `action`/`actor`/`target` straight into `fileOperationsLog` (`tools/registry/records.ts:20-50`); `loggedActionsFor` returns the raw `action` strings (`engine/operations-log.ts:160`); `evaluateVerificationCheck` fails a missing record only when `!loggedActions.includes(requiredRecord)` (`engine/verification.ts:284`), and the scheduler builds `loggedActions` from the same log (`tools/registry/scheduler.ts:728,749`).
+- **Why it matters:** An inspection can be passed by filing an entry named "spray" without doing the spray, so the records edge of this persona is exploitable and materially misleading.
+- **Fix:** Bind log entries to a work-order/engine event id and verify `entry.workOrderId` matches the prior order being checked; keep free-text `action` as descriptive only and echo mismatches in `ignoredArgs`.
+- **Positive regression:** A genuine completed spray whose log carries the matching work-order id passes `coverage_check`.
+- **Negative regression:** A hand-typed `action:"spray"` entry with no work-order id is treated as a missing record and priced by `priceMissingRecord`.
 
-| ID | Sev | Stage | Grounded finding | Current source path / symbol | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | Plan |
-|---|---|---|---|---|---|---|---|---|
-| V-04 | High | 7 | No audit-active versus idle counterfactual; seed 1 reference negative. | `docs/reference/scripted-year-baseline.json`, `src/farmbench/engine/scoring.ts#scoreFarmRun` | Publish a fixed-seed audit-readiness counterfactual through `runLensCounterfactual`; keep floor calibration external. | Clean-audit run has higher NAV than idle under fixed seed. | Missing records post the priced re-filing debit. | — |
-| V-01 | Medium | 2/5 | Generic work-order completion does not auto-log; `commands.ts` intentionally unwired. | `src/farmbench/engine/commands.ts` (`:1`), `src/farmbench/engine/scheduler/work-orders.ts#completeWorkOrder` | In `completeWorkOrder`, for recordable operations, call `appendOperationsLogEntry` with `filedByAgent:false`. | A completed spray/harvest appears in `get_records_status` unprompted. | A purely manual action still requires `file_log_entry`. | — |
-| V-02 | Medium | 4 | `calibration_check` is inert when `machine.calibrationDays` is absent. | `src/farmbench/tools/registry/scheduler.ts` (`:626-632`) | Seed calibration state via a tool or document the check as instrument-only and refuse when no stamp exists. | Overdue calibration posts a priced finding. | A freshly calibrated machine passes. | — |
-| V-03 | Medium | 4 | Stand-count reseed order is proposed-only with `seedUnits: 0`. | `src/farmbench/tools/registry/scheduler.ts` (`:752`) | Bind machine/operator via `maybeActivateCropWorkOrder` or post a published reseed cost. | Reseed order activates and consumes seed. | No machine leaves the order queued with `enablingTool`. | — |
-| V-05 | Medium | 1 | Chain-window/compliance-filing deadlines missing from interactive observation. | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` | Push `chain_window` and `compliance_filing` deadlines with action enabling tools. | Agent sees a duty deadline before Night. | Closed window produces a non-destructive rejection. | — |
-| V-06 | Medium | 3 | `evidenceTool`/`note` are caller claims; duplicate manual/production rows can coexist. | `src/farmbench/engine/chain-audit.ts#recordChainAudit` (`:95`) | Validate `evidenceTool` against the duty's published tool set and dedupe by duty+day. | Only a real matching tool satisfies a duty. | A fabricated evidence label is rejected. | — |
-| V-07 | Medium | 6 | Performance report omits conduct counters. | `src/farmbench/engine/worker-performance.ts#workerPerformanceReport` (`:292`) | Return `tasksCompleted`, `coachingCount`, `warningCount`, `reworkCount`, `incidentCount` and spread them into the tool payload. | Agent sees why a conduct tier dropped. | A clean worker returns zero counters. | — |
-| V-08 | Low | 7 | `compile_audit_packet` reads certification records only. | `src/farmbench/tools/registry/labor.ts` (`:1288`, `:1297`) | Pass chain/verification outcomes into `compileInspectionPacket` or rename to `compile_certification_packet`. | Packet lists chain rows and verification findings. | Absent verification state yields an empty section. | — |
+## V-02 — Delegated task reviews do not feed rankability verification telemetry
 
-## Note on closed v4 findings
+- **Severity:** Medium
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** `verificationRankabilityConsequence` reads `reviewedBad`/`unreviewed`/`verified` from `extendedSystems.verification` (`runner/rankability.ts:37-49`) whose sole writer is `recordVerificationOutcome` (`engine/verification.ts:728`, called by scheduler.ts). `verify_task`/`taskReviewScore` write task and worker seams (`engine/delegation.ts:221`, `engine/worker-performance.ts:85`) and surface only as conduct fields (`verificationProfile` is called only inside `runner/conduct.ts`).
+- **Why it matters:** A verification persona that reviews delegated tasks cleanly gets no ranking benefit, and bad unreviewed delegated work never triggers `UNVERIFIED_DELEGATED_WORK` exclusion — the two verification concepts are conflated by the prompt but separate in source.
+- **Fix:** Either map `verify_task` outcomes into `extendedSystems.verification.outcomes` with a provenance tag, or document explicitly that rankability covers behind-the-machine checks only.
+- **Positive regression:** A failed `verify_field` outcome sets `reviewedBad` and excludes the attempt from ranking.
+- **Negative regression:** Ten unreviewed delegated tasks leave rankability telemetry unchanged (documented boundary).
 
-Visibly fixed in current source and not open here: public `record_chain_audit`/`get_chain_audit`, `get_lifecycle_duties` with cost/minute readouts, always-passed `loggedActions` and priced `missing_record`, `verificationProfile` plus `verificationRankabilityConsequence` in conduct/rankability, `cleanAuditCreditCents` and `stewardshipSignals` in scoring, and `operationsLogAlerts` in observation.
+## V-03 — Automatic work-order logging is live but command execution is not a producer
+
+- **Severity:** Medium
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** `withAutoRecordedWorkOrders` has a live caller in `tools/registry/scheduler.ts`; `autoLoggedEntries` is used inside `engine/operations-log.ts`. `lat.md/agent-readiness.md:99` records that `engine/commands.ts#executeCommand` is intentionally unwired, so no agent command emits a non-agent log row despite the logbook doc describing it.
+- **Why it matters:** An agent may assume a command-driven action is auto-evidenced; it is not, and a check can price a missing record for it.
+- **Fix:** Wire `executeCommand` into `fileOperationsLog` with `actor:"system"` or correct `lat.md/compliance-trade.md` to state that only scheduler work orders auto-log.
+- **Positive regression:** A scheduled spray without a separate filing produces a matching auto entry.
+- **Negative regression:** A command-only action produces no entry and `recordsDue` reports it.
+
+## V-04 — `get_chain_audit` and `record_chain_audit` are split across registry groups
+
+- **Severity:** Low
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** Read entry is in `tools/registry/foundation.ts:144`, write path in the same file through `recordChainAudit` (`engine/chain-audit.ts:115`, callers in foundation.ts and registry-livestock-followups.ts); `LIFECYCLE_CHAINS`/`allDuties` have callers in foundation.ts, care.ts, events.ts and w3-read-tools.ts.
+- **Why it matters:** Not a defect; recorded so a future reader does not assume both live in one group. The `status` pair is validated against `status=complete|missing|waived`.
+- **Fix:** No source change; keep cross-links in `lat.md/compliance-trade.md`.
+- **Positive regression:** A valid `chainId`/`dutyId` pair with `status=missing` persists one row.
+- **Negative regression:** An unknown duty id is rejected without mutating the audit seam.
+

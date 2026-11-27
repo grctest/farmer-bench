@@ -1,30 +1,29 @@
 # Verification — body-condition and reserve farmer
 
-## Documents and source read
+Current-source snapshot produced without executing the benchmark. A consistent source copy was taken while parallel agents were rewriting files; citations were re-checked against that copy and spot-checked live.
 
-- Prompt: `prompts/66-body-condition-reserve-farmer.md` (full).
-- Root: `README.md`, `CHANGELOG.md`; `agent-readiness-v6/README.md`.
-- `lat.md/` non-test docs read: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `tool-domains.md`, `nutrient-herd-detail.md`, `livestock-systems.md`, `livestock.md`, `crops.md`, `community-welfare.md`, `finance.md`, `scoring.md`, `scheduler.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `validity-evidence.md`, `core-primitives.md`, `architecture.md`, `error-model.md`.
-- Source modules read/traced: `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts` (+ JSON), `runner/tool-validation.ts`, `runner/dispatcher.ts`, `tools/livestock/livestock.ts`, `tools/registry/foundation.ts`, `tools/registry/animal-care.ts`, `tools/livestock/registry-livestock-depth.ts`, `tools/livestock/registry-livestock-sales.ts`, `tools/registry-work-order-forage.ts`, `engine/livestock-depth.ts`, `engine/livestock-reserves.ts`, `engine/livestock-tick-helpers.ts`, `engine/livestock-tick.ts`, `engine/livestock.ts`, `engine/livestock-nutrition.ts`, `engine/forage.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/observe-views.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/state/invariants-livestock.ts`, `engine/state/invariants-extra.ts`, `engine/systems.ts`.
-- Prior report consulted as lead only, after current-source analysis: `agent-readiness-v4/body-condition-reserve-farmer/findings-and-fixes.md` (historical).
+## Design / implementation-map documents read
 
-## Evidence classes
+`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`, `navigation.md`, `nutrient-herd-detail.md`, `livestock-systems.md`, `livestock.md`, `crops.md`, `community-welfare.md`, `finance.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `scoring.md`, `README.md`, `CHANGELOG.md`. Test/`plans/`/`deferred/` docs were excluded.
 
-- **source-verified**: registry entries/aliases, dispatcher gates, herd handlers, reserve/condition/tier/mortality engines, Night tick, forage and observation paths, ledger/NAV and invariants.
-- **committed-artifact**: `docs/reference/scripted-year-baseline.json`.
-- **historical**: v4 IDs used only as leads.
-- No **runtime-probed** evidence.
+## Source modules read or symbol-verified
 
-## Not run
+`tools/registry/animal-care.ts`, `tools/livestock/livestock.ts`, `tools/registry/foundation.ts`, `tools/registry-work-order-forage.ts`, `tools/livestock/registry-livestock-depth.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `engine/livestock-depth.ts`, `engine/livestock-reserves.ts`, `engine/livestock-tick.ts`, `engine/livestock-tick-helpers.ts`, `engine/livestock.ts`, `engine/livestock-nutrition.ts`, `engine/forage.ts`, `engine/systems.ts`, `engine/observe.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/zone-observability.ts`, `engine/state/invariants.ts`, `engine/state/invariants-livestock.ts`, `engine/state/invariants-extra.ts`.
 
-No `bun test`, check chain, CLI, scripts, runtime probes, fixed-seed dispatcher runs, or live providers. No stage verdict claims runtime success.
+## Evidence classes used
 
-## Concurrent-remediation caveat
+**source-verified** for registry, schema, handler, engine, Night/settlement and invariant rows; **committed-artifact** for the reference baseline; **historical** for prior audit leads. No **runtime-probed** claim.
 
-The A1–A16 remediation stream may have changed source after this snapshot; re-check live source before treating any finding as open.
+## No runtime work performed
+
+No `bun test`, full check chain, CLI command, script, fixed-seed dispatcher probe, or live provider was run. Dispatcher success is never inferred from source reading.
+
+## Snapshot caveat
+
+Parallel remediation work was editing source while this audit was written. Prior BC-01 was re-derived and closed; remaining findings were re-derived, not inherited. Re-open the cited symbols before treating an item as open.
 
 ## Unresolved checks
 
-- Whether a `feed_livestock` alias exists in live source (absent in this snapshot).
-- Whether any standard-detail worst-tier projection was added (none found).
-- Persona profitability: not measured; economic verdict remains Not verifiable.
+- No fixed-seed 365-day persona run; profitability unmeasured.
+- Whether a condition factor exists in a sale path outside `registry-livestock-depth` was not exhaustively enumerated.
+- Whether parallel edits added standard-detail tier projection or a counterfactual after the snapshot is unresolved.

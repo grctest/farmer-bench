@@ -1,69 +1,57 @@
-# Verification — fuel tank / well water system
+# Verification record — fuel_tank / water_system
 
-## Method
+## Method (source-first)
 
-1. Read the full prompt, then all non-test `lat.md/*.md` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not consulted for status.
-2. Formed findings from current `src/` first. Prior readiness docs were used only as background context, never to establish current status.
-3. Traced `TOOL_REGISTRY` (`tools/registry.ts:380`) → `providerVisibleTools` (`:520`) / `exportToolSchemas` (`:586`) → `availableToolsForState` (`:498`) → `validateToolArgs` (`runner/tool-validation.ts:39`) / `normalizeToolArgKeys` (`tools/registry-types.ts:276`) → `invokeTool` (`runner/dispatcher.ts:798`, handler call at `:1385-1389`) → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
-4. Searched for callers of every named helper, checked duplicate registrations, schema parity, caller-controlled economics, units/integer quantities, ID uniqueness, phase/horizon and tick persistence.
-5. **No dispatcher probe, no `bun test`, no full check chain, no live provider.** No source/test/catalog/config/`lat.md/` file was modified. Sibling audit folders were not touched.
+1. Read all non-test `lat.md/*.md` (excluding `lat.md/tests/**`, `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md`. Implementation map from `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`. `plans/` and `deferred/` were not used for status.
 
-## Persona and evidence boundary
+2. Formed findings from current `src/` first: catalog JSON → loader → `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
 
-- Seed `farmer-bench-audit-ftw-37` (fixed, chosen for this audit), ruleset `standard`, opening `standard`, horizon 365 days / 1460 ticks.
-- **Runtime behavior: NOT re-probed.** Every claim below is labelled `source-verified`, `committed-artifact`, `historical`, or (none here) `runtime-probed`.
-- Source-derived arithmetic is used only to establish defects/impossibilities (e.g. day-365 delivery due year 2), never to claim a successful tool run or profitable season.
+3. Searched for callers of every named helper; stale or absent symbols are recorded as findings. Duplicate registrations, schema parity, caller-controlled economics, units/integers, ID uniqueness, phase/horizon and tick persistence checked statically.
 
-## Label ledger
+4. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental folders were not consulted for status; committed artifacts are dated evidence only.
 
-| Label | Used for | Examples |
-|---|---|---|
-| `source-verified` | Current `src/` reading and source arithmetic | all handler/invariant/registry traces in stages 1–12 |
-| `committed-artifact` | Dated committed data/reference files | `catalog/data/products/fuel.json` 118¢/L; `STRUCTURES` literals; `docs/reference/scripted-year-baseline.json` |
-| `historical` | Prior audit/reference claims not re-probed | `lat.md/agent-readiness.md:113` 1460-tick probe; seed-3 profitability prose in `README.md:3-5` |
-| `runtime-probed` | Authorized dispatcher probe | **none — no authorization, no probes** |
 
-## Seven-gate summary
+## Executed / not executed
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable+recoverable | Settled+durable | Repeatable+economical |
-|---|---|---|---|---|---|---|---|
-| 1 Identity/acquisition | pass | partial (no acquire) | pass | pass | partial | **fail** (`FTW-06`) | partial |
-| 2 Capability | pass | pass | pass | **fail** (`FTW-11`) | **fail** (`FTW-01`) | pass | partial |
-| 3 Best/worst | pass | pass | pass | pass | **fail** (`FTW-01`) | pass | partial |
-| 4 Settings | pass | pass | pass | **fail** (`FTW-02`, `FTW-05`) | partial | pass | partial |
-| 5 Operation/capacity | pass | pass | pass | partial | pass | pass | **fail** (`FTW-12`) |
-| 6 Wear/breakdown | pass | pass | pass | **fail** (`FTW-03`) | pass | partial | partial |
-| 7 Repair | pass | pass | pass | **fail** (`FTW-02`, `FTW-09`) | pass | pass | partial |
-| 8 Winter/storm/flood | pass | pass | pass | **fail** (`FTW-04`, `FTW-07`, `FTW-13`) | pass | pass | partial |
-| 9 Crop/livestock/storage | pass | pass | pass | **fail** (`FTW-03`, `FTW-04`) | pass | pass | partial |
-| 10 Resale/NAV | pass | pass | pass | partial | pass | **fail** (`FTW-06`) | partial |
-| 11 Failure/recovery | pass | pass | pass | partial | pass | pass | partial |
-| 12 Profit/invariants | pass | pass | pass | partial | partial | pass | **fail** (`FTW-12`, `FTW-16`) |
+| Check | Status |
+|---|---|
+| Direct reads of `src/` symbols and catalog JSON | Executed |
+| Static caller/duplicate/schema/units/invariant searches | Executed |
+| Source arithmetic (prices, lead time, horizons) | Executed (source-derived; not a runtime claim) |
+| `bun test` / full `lat check` chain | **Not run** (explicitly out of scope) |
+| `createRun` → `createSession` → `invokeTool` dispatcher probe | **Not authorized / not run** — all runtime outcomes `runtime: not re-probed` |
+| Live model provider | **Not run** |
+| `lat.md/`, source, tests, catalogs, config | **Not modified** |
+| Sibling `entity-readiness/**` folders | **Not touched** |
 
-## Specific verification checks
 
-| Check | Result | Evidence |
-|---|---|---|
-| Exactly one registration per stage tool | pass | single `name:` matches for `refuel`, `repair_structure`, `sell_structure`, `manage_water_ops`, `protect_flood_assets` |
-| Provider visibility (no shadow/placeholder) | pass | `providerVisibleTools` filters only `placeholder===true`; none of these tools are placeholders |
-| Schema admits handler arguments | partial | `refuel` litres/source/grade pass; `waterAction`/`nitratePpm`/`salinityPpt` absent (`FTW-10`); `tMinC` expressible and caller-controlled |
-| Rollback on rejection | pass | handlers return original `state` on validation/cash/capacity failures (`machinery-logistics.ts:195-205,251-256,347-356`; `machinery-repair.ts:313-345`) |
-| Duplicate registration / duplicate ids | pass | `uniqueNoticeId` for delivery ids; `DUPLICATE_ID` guard in structure builder (`operations.ts:412-414`); id-uniqueness invariant (`invariants.ts:803`) |
-| Caller-controlled economics | **fail** | `FTW-02` (water price/fill/thaw), `FTW-08` (transport) |
-| Units / integers | partial | refuel litres safe integer; burn 2-decimal (`FTW-15`) |
-| Phase / horizon | partial | M/A/E tools correct; day-365 next-morning outside horizon (`FTW-12`) |
-| Tick persistence | pass | `FarmState` seams; `assertStateInvariants` on tick and snapshot read; `postLedgerEntry` balanced |
-| Live caller for every helper | **fail** | `waterSystemStatus` absent; `checkStockWater` advisory-only; machine resale helpers not on structure sale path |
-| Source-only economic claim | not made | economic verdict is **Not verifiable** |
+## Evidence-class ledger
 
-## Final verdict
+| Class | Used for |
+|---|---|
+| `source-verified` | All findings, symbol/line traces, caller/absence claims, gate verdicts. |
+| `committed-artifact` | Catalog JSON values and `docs/reference/**` baselines; dated evidence, not proof of today's runtime. |
+| `runtime-probed` | **None.** No tool path, sale, repair or season was executed. |
+| `historical` | Prior audit IDs/probes only; not used to establish current status. |
 
-- **Overall: Partially functional.**
-- **Technical support: Partial** — the majority of tool → handler → engine → ledger paths are live and balanced, but several advertised utility seams are phantom (`FTW-01`, `FTW-03`), advisory-only (`FTW-13`), or decoupled from the named asset (`FTW-11`).
-- **Economic viability: Not verifiable** — no authorized fixed-seed 365-day dispatcher probe; source additionally shows caller-controlled value paths (`FTW-02`) and a proxy-only fuel-tier counterfactual (`FTW-16`).
 
-Finding counts: Critical 1 (`FTW-02`), High 7 (`FTW-01`, `FTW-03`–`FTW-07`, `FTW-11`), Medium 6 (`FTW-08`–`FTW-10`, `FTW-12`–`FTW-14`), Low 2 (`FTW-15`, `FTW-16`).
+## Gate application (7 gates)
+Applied per section 3: Exposed, Reachable, Executed, Effective, Observable+recoverable, Settled+durable, Repeatable+economical. A helper, constant, state field or notice with no live caller was **not** counted as an implemented loop. No runtime success is claimed from source-only evidence.
 
-## Knowledge-graph validation note
 
-`lat check` was invoked twice as required by the repo checklist and returned "Check failed" with no diagnostic output. The `lat` CLI is not installed in this offline workspace (`lat` not on PATH, no `node_modules/lat.md`, no local bin), and network access is out of scope, so the validator could not be run to completion. No file under `lat.md/` was created or modified by this audit, and the deliverables live only in `entity-readiness/equipment/fuel-tank-and-water-system/`, so no new graph section, backlink or code reference was introduced.
+## Verdict summary
+
+- Overall **Partially functional**.
+- Technical support: Partial — identity, quote tiers, reserve gating, next-morning delivery, freeze refusal, storm/flood, repair and sale are live; tool-name/symbol-location drift remains.
+- Economic viability: **Not verifiable** from source-only; no fixed-seed dispatcher probe was run and no single-seed profitability is claimed.
+- Findings: Critical 0, High 0, Medium 3, Low 2.
+
+
+## Persona parameters recorded (no runtime evidence)
+| Item | Value |
+|---|---|
+| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds in `docs/reference/` are committed artifacts only. |
+| Ruleset | `standard` (default) per `engine/run-config.ts#parseRulesetId`; `realism_v1` noted where it changes a path. |
+| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
+| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
+| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none** in this audit). |

@@ -1,22 +1,16 @@
-# Stage 6 — Price and terms (nuisance-complaint farmer)
+# Stage 6 — Price and terms
 
-## Design intent
+**Verdict: Works.** Standing changes spot prices, custom-work quotes, published terms and NAV — not just a number.
 
-`lat.md/community-welfare.md#Community standing` and `lat.md/marketing-channels.md` ask whether complaints change prices/contracts/access beyond a standing number.
+**Design intent.** `lat.md/compliance-trade.md` expects complaint consequences in market terms.
 
-## Exposed / reachable / functional — real but narrow
+**Source-verified trace (S).**
+- `tools/registry/community.ts:842-860` computes `saleUnitPriceCents = max(1, round(quote.priceCentsPerUnit × communityStandingMultiplier(neighbour.standing)))` for bushel spot sales; `:322` publishes per-neighbour `termsMultiplier`.
+- `tools/work-order-planning.ts:491-493` uses `communityStandingMultiplier` for custom-work quotes; `tools/registry/finance.ts:1787` and `engine/community.ts#postCustomWorkStanding:498-514` write standing on both reputation and neighbour stores in one transition.
+- `observe.ts:2528` publishes the aggregate terms multiplier to NAV hints; `scoring.ts#standingCents:399-423` books standing into NAV at 400 cents/point.
 
-- **Neighbour-trade prices:** `neighbourPriceCents` (`src/farmbench/tools/registry/community.ts:36-46`) applies `communityStandingMultiplier` (sell) or `communityTermsMultiplier` (buy) to a catalog product's base price; `trade_with_neighbour` (`:136-205`) settles real cash/inventory at that price. A −12 complaint changes the quote by ~1.2% for that neighbour.
-- **NAV:** standing is priced at 400¢/point away from neutral in `environmentalQualityBreakdown` (`src/farmbench/engine/scoring.ts:222-224,329-338`) and applied to NAV (`:438`). A farm with all neighbours at 100 vs 0 differs materially in scored value; `communityStandingNavHint` (`:925-928`) reports the multiplier.
-- **Mitigation cost and restoration:** `respond_to_complaint` (`:652-734`) charges `max(100, |delta|×100)` cents to `repairs`/cash — a real cost of having a complaint outstanding.
-- **Reputation:** `file_complaint` and clawback paths write `neighbour:<id>` reputation (`community.ts:349-352`, `tools/registry/community.ts:506-512`), which `get_reputation` surfaces separately from financial standing.
+**Runtime probe (R).** Multiplier range 0.96–1.04 (10→90 standing), terms multiplier 1.04→0.96, from stage 4.
 
-## Broken / missing for an AI agent
+**What works / gaps.** Real price and NAV consequences with a single multiplier authority. Gap: the spot-price effect applies only where a neighbour is selected for the sale; commodity sales through other outlets ignore standing.
 
-- Spot sales (`market-sale-paths.ts#settledLotPriceCents`) and forward/specialty contracts use `reputationPriceMultiplier` from `COUNTERPARTY` scores, not `communityStandingMultiplier`; a drift complaint that docks neighbour standing does **not** change elevator/malting/forward prices or contract access.
-- No standing-based access gate exists (e.g. a hostile neighbour blocking agritourism or input delivery); the only access-like effects are neighbour trades and the priced NAV mark.
-- The per-neighbour price effect requires the agent to proactively use `trade_with_neighbour`; a grain-focused agent may see only the NAV mark.
-
-## How to fix
-
-Blend `communityStandingMultiplier(averageCommunityStanding(state))` into `settledLotPriceCents`'s counterparty-terms step and forward-contract pricing (`engine/marketing-contracts.ts`), and add a documented access gate for `hostAgritourism`/input delivery when standing is `hostile`, with an `enablingTool:'respond_to_complaint'` rejection. Publish the blended multiplier in result data.
+**Fix.** If standing is meant to be a farm-wide reputation, apply `communityTermsMultiplier(averageCommunityStanding(state))` at the generic spot/elevator outlet too (`engine/markets.ts`, reusing `community.ts#communityStandingNavHint`) (Low/Medium).

@@ -1,31 +1,18 @@
 # Stage 4 — Overdue bump
 
-## Question
+**Design claim.** `lat.md/scheduler.md#Carry-over and resume`: overdue orders gain one priority bump per night up to `OVERDUE_BUMP_CAP = 7`, then hold; they auto-cancel at 21 days overdue.
 
-Does a dated work order gain +1 priority each night up to `OVERDUE_BUMP_CAP`, stop at the cap, and auto-cancel at `OVERDUE_AUTO_CANCEL_DAYS` — including past day 365?
+**Source-verified implementation.** `engine/scheduler/index.ts#runScheduler` Night pass:
+- `overdueDays(carried, completedClock.day, completedClock.yearIndex)` (`index.ts:1969`, helper `carry-over.ts:402-417` uses `absoluteDueDay` and `absoluteRunDay` when a year index is supplied);
+- `overdueCancelDue` (`:1956-1961`, helper `carry-over.ts:423-432`, `> OVERDUE_AUTO_CANCEL_DAYS = 21`) cancels with `overdue_window_closed`;
+- otherwise `bumps = carried.overdueBumps ?? 0`; if `bumps < OVERDUE_BUMP_CAP`, priority increments and `overdueBumps` increments (`:1972-1979`); when the budget is spent, the notice says "bump budget spent, priority held" (`:1987-1989`).
 
-## Intended contract (docs)
+Due-year anchoring is explicit at `:1933-1941`: when an order first becomes overdue, `dueYearIndex` is set from `completedClock.yearIndex` so absolute-day math stays correct across the boundary.
 
-`lat.md/scheduler.md#Carry-over and resume` (line 41): "Overdue orders gain a nightly priority bump up to `OVERDUE_BUMP_CAP` and cancel at `OVERDUE_AUTO_CANCEL_DAYS` days." `carry-over.ts:29-36` describes the bump as a bounded visibility boost and `:22-27` the auto-cancel horizon. `work-orders.ts:287-292` notes `overdueBumps` is a lifetime budget, "reset is unnecessary". The night pass at `scheduler/index.ts:1051-1090` emits the bump notice and the `overdue_window_closed` cancellation.
+**What works.** The bump is strictly capped at 7 per order (persisted in `overdueBumps`), the notice reflects the cap state, and the auto-cancel horizon uses absolute days. No runaway priority past day 365.
 
-## What works
+**What is broken/missing.** The cap value is surfaced in `tools/registry/scheduler.ts:1092,1121` (`autoCancelPausedDays`) but there is no corresponding `overdueBumpCap` field in the agent's observation; the agent cannot see current `overdueBumps` unless raw work orders include it. No runtime probe was run, so the exact day-365 boundary behavior is a static claim.
 
-- Pre-boundary the cap is honored exactly. The overdue probe seeded a `proposed` order with `dueDay=350` at `--seed 1` and stepped nights: at `0:355` `priority=4, overdueBumps=4`; at `0:365` `priority=7, overdueBumps=7`. No further bump was added on later year-0 nights — `OVERDUE_BUMP_CAP = 7` is a real ceiling.
-- The bump is durable state (`overdueBumps` on `WorkOrderState`) and the night notice code `OVERDUE_ORDER` is emitted from a live caller at `index.ts:1078-1088`.
+**Fix.** Include `overdueBumps` and `OVERDUE_BUMP_CAP` in the proposed `carryover` observation view, and add a fixed-seed golden test that pauses an order across the boundary and asserts `overdueBumps <= 7`.
 
-## What is broken or missing for an AI agent
-
-- `isOverdue(order, currentDay)` (`work-orders.ts:1140-1148`) compares `currentDay > order.dueDay` on crop-year days; `overdueDays` and `overdueCancelDue` (`carry-over.ts:270-290`) do the same. At `1:7` an order due on `0:350` has a true 22 days overdue but the helper probe returned `overdueDays: 0` and `overdueCancelDue: false`. The 21-day auto-cancel never fires.
-- The overdue probe's end state at `1:26` (true 41 days overdue) still shows `status: 'proposed'`, `priority: 7`, `overdueBumps: 7`, and no `overdue_window_closed` notice — the counter froze at the cap only because `isOverdue` turned false, not because the cap logic continued to be evaluated. A stalled order can now pin the queue head indefinitely past the boundary, the exact failure the cap/horizon are meant to prevent.
-- `WorkOrderState` has `dueDay` but **no** `dueYearIndex` field (grep across `work-orders.ts` finds none), so there is no way to express "due on day 350 of year 0" unambiguously. The doc comment "Absolute crop-year day the order is due" (`work-orders.ts:272`) does not match the implementation.
-- The agent's work-order view publishes `priority` and `dueDay` (`observe.ts:868-869`) but not `overdueBumps` or a real `overdueDays`, so it cannot distinguish "bump budget spent" from "bump stopped because the year rolled".
-
-## Fix
-
-1. Add `dueYearIndex: number | null` to `WorkOrderState` and have `createWorkOrder` / work-order tools write it from `clock.yearIndex`.
-2. Change `isOverdue`, `overdueDays`, and `overdueCancelDue` to take a clock coordinate and compare absolute days; update the live caller at `scheduler/index.ts:1058-1068` and the message at `:1067`.
-3. Publish `overdueDays` and `overdueBumps` in `WorkOrderObservation` and in the `OVERDUE_ORDER` notice so the agent sees the cap and remaining horizon.
-
-## Evidence citations
-
-`carry-over.ts:22-36,270-290`; `work-orders.ts:272,287-292,1140-1148`; `scheduler/index.ts:1051-1090`; probes `overdue.ts` (bumps 4→7 at 0:355→0:365, frozen at 1:26, no cancel notice) and `probe-helpers.ts` (`overdueDays=0`, `overdueCancelDue=false` at 1:7 vs true 22 d).
+**Evidence class:** source-verified. No runtime probe run.

@@ -1,39 +1,48 @@
 # Stage 1 — Orientation
 
-Stage verdict: Fully supported by source — `get_herd_status`, `get_processor_queue`, `manage_markets weight`, care-due observations, and processing notices are registered; runtime visibility was not probed.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-Verify actual `manage_markets` actions (`enable`, `calendar`, `bid`, `weight`) rather than a generic market command, plus processing-slot notices.
+`get_herd_status`, `get_processor_queue`, `manage_markets action=weight`, care-due observations, processing-slot notices.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries` (`manage_markets` with `weight` case at line 63); `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` (`get_herd_status`); `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` (`get_processor_queue`) | source-verified |
-| Provider schema / fallback / aliases | action aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; closed schemas via `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | `weight` case calls `weightClassAdvice(weightKg, species)`; read-only status handlers | source-verified |
-| Engine mutation | none for reads | source-verified |
-| Scheduler / Night caller | n/a for reads | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` care-due alerts | source-verified |
-| Ledger / NAV / scoring | herd value via `src/farmbench/engine/zone-observability.ts#livestockNavValueCents` | source-verified |
+| Exposed | `get_herd_status`, `get_processor_queue`, `manage_markets action=weight`, care-due observations, processing-slot notices. | source-verified |
+| Reachable | `get_herd_status` (foundation.ts:112), `get_processor_queue` (markets.ts:1506), `manage_markets` (market-rhythm.ts:24) with actions enable/calendar/bid/weight. | source-verified |
+| Executed | Registered once each; `manage_markets` maps `hog`/`swine`/`pig` to the hog weight class (market-rhythm.ts:63-94). | source-verified |
+| Effective | Reads derive from herd weight, processor slots and market rhythm state. | source-verified |
+| Observable/recoverable | `buildObservation` care-due and deadline views; `get_processor_queue` exposes remaining daily slots. | source-verified |
+| Settled/durable | No ledger write. | source-verified |
+| Repeatable/economical | A hog agent reads herd weight, a target-weight class and processor slots before committing to a grow-out. / Unsupported species for `manage_markets action=weight` returns `VALIDATION_ERROR` with no state change. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `get_herd_status`, `get_processor_queue`, `manage_markets action=weight`, care-due observations, processing-slot notices.
+- **Registration and availability predicate:** `get_herd_status` (foundation.ts:112), `get_processor_queue` (markets.ts:1506), `manage_markets` (market-rhythm.ts:24) with actions enable/calendar/bid/weight.
+- **Handler:** Registered once each; `manage_markets` maps `hog`/`swine`/`pig` to the hog weight class (market-rhythm.ts:63-94).
+- **Engine mutation:** Reads derive from herd weight, processor slots and market rhythm state.
+- **Scheduler / Night caller:** No mutation; forecast/rhythm reads are phase-gated but available in M/A/E.
+- **Persisted state and invariants:** Read-only; processor queue reflects Night receivables.
+- **Observation / alert:** `buildObservation` care-due and deadline views; `get_processor_queue` exposes remaining daily slots.
+- **Ledger / NAV / settlement:** No ledger write.
+
+Exact source symbols: src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries; src/farmbench/tools/registry/markets.ts; src/farmbench/engine/observe.ts#buildObservation.
 
 ## Positive path
 
-`manage_markets action=weight` returns weight-class advice; processor queue exposes `processorDeliverySlots`; care-due observations name enabling tools.
+A hog agent reads herd weight, a target-weight class and processor slots before committing to a grow-out.
 
 ## Negative / guard path
 
-Read-only tools bypass mutation locks; unknown market actions return a validation rejection.
+Unsupported species for `manage_markets action=weight` returns `VALIDATION_ERROR` with no state change.
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`
-- `src/farmbench/engine/livestock-processing.ts#processorDeliverySlots`
-- `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-No stage-specific finding.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

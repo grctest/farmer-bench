@@ -1,25 +1,22 @@
-# Stage 9 — Profit, invariants and repeatability (forward contract)
+# Stage 09 — Profit, invariants and repeatability
 
-Verdict: **partial** — invariants and single settlement are source-wired; no fixed-seed profit/second-year run executed and the recovery tool is broken (F-14). Evidence: source-verified; runtime not re-probed.
+**Verdict: Partial — technical wiring source-verified; economics not verifiable.**
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| `runTick` validates each tick | source-verified | `engine/tick.ts:80-103` | pass |
-| Forward/deferred contract status rules enforced | source-verified | `state/invariants.ts:...` (invariants.md:11) | pass |
-| Collection/default posted once | source-verified | `settleDueCollections`, status `settled`, `buyerDefaultKey` | pass |
-| Second-year standing persistence | not re-probed | no run executed | unverified |
-| Entity-specific 365-day profitability | not re-probed | generic reference artifact (committed-artifact) | not established |
+| Cash/receivables post once | `engine/ledger.ts#postLedgerEntry`, `assertLedgerBalanced`; `marketing-contracts.ts#settleDueCollections` | Balanced postings; settled/status stamps guard repeats | S/CA |
+| NAV includes receivables and deferred clawback | `scoring.ts#computeDetailedNav` `receivables` (`585,617`), `#deferredSaleClawbackCents` (CA `scoring.md`) | Deferred receivables discounted at terminal; no double count | S/CA |
+| Tick/year boundary survival | `tick.ts#runTick`, `state/invariants.ts#assertStateInvariants:175`, `scoring.ts#scoreFarmRun` | Contract state persists; invariants validate statuses each tick | S |
+| Second season / standing persists | `reputation.ts#adjustReputation` persisted record | Default count and score survive year boundary | S |
+| Profitability | none computed for this instrument | No fixed-seed contract season was run; no generic profitability claim | S |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + schema:** `sign_marketing_contract`, `get_contract_terms`, `get_contract_settlement`, `advance_one_day`/`run`.
-- **Registration/availability:** normal phase gating; contracts signable from opening.
-- **Handler:** `scoreFarmRun`, `computeNav`; settlement reaches cash/receivables/other_income.
-- **Engine mutation:** as traced in stages 2–4.
-- **Scheduler/Night:** 1460 ticks/year; night delivery/settlement.
-- **Persisted state/invariants:** `assertStateInvariants` on ticks/reads.
-- **Observation/alert:** broken enabling tool (F-14).
-- **Ledger/NAV:** double-entry; no mint.
-- **Fix refs:** F-07, F-14, F-01; economics **not verifiable**.
+- **Public tool → handler → engine**: stages 01–08; settlement via `marketing-contracts.ts`.
+- **Scheduler / Night**: `market-system.ts`/`finance-system.ts` Night passes; `applyDeliveryWindowMisses` (`market-system.ts:721`).
+- **Observation / alerts**: `get_contract_terms`, `get_contract_settlement`, `get_upcoming_obligations`.
+- **Technical support verdict**: **Partially functional** (FWD-01/02/03).
+- **Economic viability verdict**: **Not verifiable (source-only)**.
+- **Evidence class**: S/CA; R none.

@@ -1,26 +1,19 @@
-# Stage 1 — Identity and terms (term loan)
+# Stage 1 — Identity and terms (`term loan`)
 
-Verdict: **partial** — terms are engine-/state-derived and exposed once, but the public entry is `request_credit`, not `issue_term_loan`. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `get_credit_status`, `get_lender_status`, `request_credit` (term products), `refinance_loan` (finance.ts:437), `borrow_operating_line`. |
+| Registration | One entry each; generated closed schemas admit `loanId`, `product`, `amountCents`, `collateralId`, `rating`, `primePct`. |
+| Handler | `request_credit` rejects products outside the published set (`finance-credit.ts:150-162`), derives rating/prime from state (`:178-181`), caps amount (`:219-220`), computes `creditDecision` (`:245-273`), engine rate `creditRateBps` (`:308-312`). |
+| Engine | `issueTermLoan` validates terms and posts cash/term_loan pair (`finance.ts:370-421`); `REFINANCE_FEE_PCT = 0.01`, `REFINANCE_RATE_STEP_UP_BPS = 100` (`lender.ts:22,25`). |
+| Scheduler/Night | `settleDueCreditDisbursements` issues the approved loan at the stored rate (`finance/lending-night.ts:89`); `accrueTermLoanInterest` and `serviceDueTermLoans` (`:86,88`). |
+| State/invariants | `finance.termLoans` uniqueness checked by `issueTermLoan` (`:390-392`) and invariant hub. |
+| Observation/alert | Status publishes `rateBps`, `primePct`, `disbursementDay`, `loanId`, `ignoredArgs`. |
+| Ledger/NAV | One balanced cash/term_loan posting per issued loan; debt in NAV liabilities. |
+| Symbols | `finance.ts#issueTermLoan`; `credit.ts#creditDecision/#creditRateBps`; `lender.ts#REFINANCE_FEE_PCT`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `issueTermLoan` validates id, balance, rate, due dates, uniqueness | source-verified | `engine/finance.ts:368-419` | pass |
-| `refinance_loan` single registration | source-verified | `tools/registry/finance.ts:354` | pass |
-| `get_lender_status` discloses termLoans with due dates | source-verified | `finance.ts:1071-1079` | pass |
-| Caller `rating`/`primePct`/filing flags ignored | source-verified | `finance-credit.ts:160-175` | pass |
-| Public tool `issue_term_loan` | source-verified | 0 hits in `src` | **fail (F-06)** |
-| Rate/prime/collateral in status | source-verified | `finance.ts:1037-1080` | **fail (F-03)** |
+**Evidence matrix:** terms state-derived at the public tool — source-verified; a caller-supplied `rate`/`primePct` is echoed as ignored (`finance-credit.ts:180-195`) — source-verified. Note: the engine `issueTermLoan` itself accepts explicit terms, but no public handler passes caller terms through.
 
-## Full trace
-
-- **Public tool/action + schema:** `request_credit` (`product:'equipment_term'|'storage_facility'|...`) → scheduled disbursement → Night `issueTermLoan`; `refinance_loan` / `refinance`; `get_lender_status` / `get_lender`. Generated schemas omit `loanId`, `rating`, `primePct`, filing flags (F-01).
-- **Registration/availability:** `financeCreditToolEntries` (`finance-credit.ts:117`), `financeToolEntries` (`finance.ts:161`), each spread once; no availability predicate.
-- **Handler:** `finance-credit.ts#request_credit:127-460`, `finance.ts#refinance_loan:360-447`, `#get_lender_status:938-1081`.
-- **Engine mutation:** `issueTermLoan` posts `{cash debit, term_loan credit}`; `refinance_loan` capitalizes 1% fee and +100bps into a replacement loan and posts interest/term_loan.
-- **Scheduler/Night:** `settleDueCreditDisbursements` (`engine/finance.ts:621`) issues at night after the published lag.
-- **Persisted state/invariants:** `finance.termLoans`, `defaultedLoanId`; invariant hub validates loan fields and dangling default.
-- **Observation/alert:** `get_lender_status` lists `termLoans` and `defaultedLoanId`.
-- **Ledger/NAV:** `scoring.ts:586-590` counts term-loan debt; `terminalSettlementPayout` on liquidation basis.
-- **Fix refs:** F-03, F-06, F-01, F-10.
+**No finding at this stage.** **Regressions:** positive — approved equipment_term loan uses prime + rating spread; negative — caller `rateBps` override is ignored and cannot change the posted debt.

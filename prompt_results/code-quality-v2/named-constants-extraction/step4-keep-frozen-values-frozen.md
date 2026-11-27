@@ -1,39 +1,28 @@
 # Step 4 — Keep frozen values frozen
 
-Frozen values are part of run identity and golden comparability
-(`lat.md/design-decisions.md#Hash order`, `#Comparability contracts`). They are
-named in their owning modules and must keep **exact** values and formulas.
-This audit proposes zero numeric changes.
+The prompt forbids rounding, merging or relocating frozen contracts. Every literal in this audit was checked against the frozen sets documented in `lat.md/design-decisions.md` and `lat.md/core-primitives.md`.
 
-| Frozen value | Exact value | Owner | Rule |
-|---|---|---|---|
-| `DAYS_PER_CROP_YEAR` | 365 | `core/calendar.ts:12` | No leap day; clock horizon |
-| `PHASES_PER_DAY` | 4 | `core/calendar.ts:21` | Clock owns the four phase boundaries |
-| `TICKS_PER_CROP_YEAR` | 1460 (=365×4) | `core/calendar.ts:30` | Tick-addressed evidence |
-| `GRID_TICKS_PER_YEAR` | alias of above | `engine/spatial/grid-tick.ts:116` | Published spatial symbol; keep as alias |
-| `PHASE_WINDOWS` | morning/afternoon/evening interactive, night 0 rounds | `engine/clock.ts:20` | Phase windows; do not re-inline |
-| `CANONICAL_SYSTEM_ORDER` | fixed slot order | `engine/tick.ts:26` | Hash order; do not reorder |
-| Night finance order | subsystem order = hash order | `engine/finance-system.ts#createFinanceSystem` | Reordering requires golden review |
-| `RNG_STREAMS` | closed stream set | `core/rng.ts:7` | Seed isolation |
-| `ERROR_CODES` / `CANONICAL_TOOL_ERROR_CODES` | closed sets | `core/errors.ts`, `tools/tool-codes.ts:31` | Already named; never re-inline |
-| Daylight model | tilt 23.44°, offset 81 d, 24 h, 7 d/week, clamps −1/1 | `core/calendar.ts:51-72` | Named in this pass; keep exact |
-| Convective extent / solar floor | 10_000 m, 2 MJ/m²/day | `engine/weather.ts:277,307` | Named in this pass; keep exact |
-| `REFERENCE_CROP_YEAR_DAYS` | alias of `DAYS_PER_CROP_YEAR` | `validity/gates.ts:12` | Positive alias pattern |
-| Catalog anchors | `estimate`/`low` provenance | `catalog/data/**`, `catalog/provisional.ts` | Never promote to truth |
+## Frozen values — source-verified current state
 
-## Guardrails observed
+| Constant | Current value | Constraint |
+|---|---|---|
+| `core/calendar.ts#DAYS_PER_CROP_YEAR` (:12) | `365` | `lat.md/core-primitives.md:39`: changing invalidates golden hashes |
+| `core/calendar.ts#PHASES_PER_DAY` (:21) | `4` | with the above gives `TICKS_PER_CROP_YEAR = 1460` (:30) |
+| `engine/tick.ts#CANONICAL_SYSTEM_ORDER` (:26) | 16 slots: clock, climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor, markets, supplyShocks, competitors, finance, scoring, observation | `lat.md/design-decisions.md#Comparability contracts`; reorder/subset throws in `assertSameSystemSet` |
+| `engine/clock.ts#PHASE_WINDOWS` (:20) | startHour 6/12/17/21; maxRounds 5/4/4/… | phase boundary contract; values unchanged by any proposal |
+| `core/rng.ts#RNG_STREAMS` (:7) | ~80 fixed stream names | seed/stream/day/phase/index addressing; adding a draw changes hashes |
+| `core/errors.ts#ERROR_CODES` (:22) | 39 codes | closed protocol vocabulary; one message per code |
+| `tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES` (:31) | closed canonical set | agent-visible code set; never re-inline |
+| `catalog/loader.ts` `startingAcres !== 40` | `40` | opening-scenario anchor; preserve exactly |
 
-1. No literal was "rounded" or "improved": `CLEAR_SKY_SOLAR_MEAN_MJ = 8 + 24 / Math.PI`
-   at `weather.ts:299` is algebraically the prior `8 + 12 * mean(sin)` and was
-   left exactly as written.
-2. No two similar-looking constants were merged: one-based vs zero-based day
-   ordinals, `0.25`/`0.5`/`0.7`/`0.4` apiary gates, soft `25` vs hard `40` wind
-   bounds, and `WINTER_RISK_MITE_THRESHOLD` vs `MITE_HEALTH_DEBIT_THRESHOLD`
-   remain distinct (NCE-04/05/03).
-3. No architecture-boundary relocation: core is a leaf, so `catalog → core`
-   imports for calendar constants do not create a cycle; this must be verified
-   with `bun run cycles` when implemented.
-4. Catalog JSON (`catalog/data/**`) was read only to confirm provenance blocks;
-   no data file is part of any proposed fix.
-5. The stray `agronomy.ts.new` (NCE-08) is not treated as an owner and is not
-   used as evidence for any value; it is only a removal candidate.
+## Safeguards applied to the proposals
+
+1. `365` is reused from `core/calendar.ts`, never rewritten as `365.0` or recomputed.
+2. `21`, `24`, `40`, `200`, `66.5` keep their exact numeric form; no rounding to "nicer" values.
+3. No two constants are merged: the 21-day re-entry window is distinct from the 365-day stride, and the 128-character seed cap is distinct from argument-count guards.
+4. No calibrated catalog value is renamed into a "truth" constant; provisional values stay tagged with provenance.
+5. `CANONICAL_SYSTEM_ORDER`, `RNG_STREAMS`, `ERROR_CODES` and `CANONICAL_TOOL_ERROR_CODES` are referenced, not edited.
+
+## Verification implication
+
+All proposals are value-preserving, so golden hashes and `docs/reference/scripted-year-baseline.json` should be unchanged after implementation. The canonical checks (`bun run golden`, `bun run reference:check`) could not be run here; this is a source-level expectation, not a runtime-probed result.

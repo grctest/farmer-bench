@@ -1,47 +1,46 @@
-# Greenhouse (protected-cultivation seam) — agentic readiness audit (individual entity)
+# Greenhouse — individual-entity readiness audit
 
-Entity: the `greenhouse` protected-cultivation seam ("Greenhouse"). This is one narrow, source-first, read-only audit of a single field-local `field.greenhouseClimate` seam and its distinct protected-cultivation structure assets — not a whole-farm season. In scope: the field-seam-vs-structure distinction, `manage_greenhouse`/`greenhouseToolEntries`, `enableGreenhouseClimate`/`setGreenhouseClimate` setpoints, night advance, `greenhouseDiseaseFactor`, scouting and beneficial releases as IPM actions, climate/energy/water cost of transplants, storm/flood exposure, postharvest and direct sale, failure/recovery, structure resale/NAV, and a second cycle. Runtime dispatcher probes were **not authorized**; no `bun test`, full check chain, or live provider was run. Nothing outside this folder was modified.
+Entity: `greenhouse seam / protected structures` — a field seam on `field.greenhouseClimate` (`greenhouse-climate.ts:90`) plus separate protected-cultivation structures; one `manage_greenhouse` tool (`greenhouse.ts:38`).
 
-## Bottom line
+## Verdicts
 
-| Result | Verdict |
+- **Overall: Partially functional.** the protected-cultivation loop is live; two observability/documentation gaps remain.
+
+- **Technical support: Partial — field seam, night advance, disease/IPM, fault/service, energy ledger, protected structures and sale are live; prerequisite observability and dual disease factors remain.**
+
+- **Economic viability: Not verifiable from source-only.** No fixed-seed dispatcher probe was run; no entity-specific season profitability is claimed.
+
+
+## Persona / evidence basis (all stages)
+| Item | Value |
 |---|---|
-| Overall | **Partially functional** (source-verified; runtime not re-probed) |
-| Technical support | **Partially functional** — the seam is created, set, advanced nightly, drifts humidity, charges energy, applies a real quality penalty and is settled/scored; but there is **no climate-disable path**, no controller breakdown/service path, scouting is observation-only, beneficial species/crop validation is missing, and several prompt-named symbols are absent |
-| Economic viability | **Not verifiable** — no authorized fixed-seed run; source arithmetic shows very high nightly energy cost and cannot establish greenhouse profitability on any seed |
+| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds in `docs/reference/` are committed artifacts only. |
+| Ruleset | `standard` (default) per `engine/run-config.ts#parseRulesetId`; `realism_v1` noted where it changes a path. |
+| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
+| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
+| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none** in this audit). |
 
-Finding counts: **Critical 1 · High 2 · Medium 7 · Low 3** (13 total).
+## Stage documents
 
-Top findings: GH-01 (selling a protected structure leaves the climate/structure field seams live — no disable path), GH-02 (no greenhouse controller failure/service/breakdown path at all), GH-03 (beneficial release has no active-crop or species-to-crop gate and silently coerces an invalid id), GH-04 (scouting `stickyCount` is observation-only), GH-05 (weather/degree-hour disease path is observation-only; settlement reads stored humidity).
-
-## Stage index
-
-| Stage | Document | Stage verdict |
+| Stage | File | Bottom line |
 |---|---|---|
-| 1 — Identity, catalog and acquisition | `stage-01-identity-catalog-acquisition.md` | Partially functional |
-| 2 — Capability and compatibility | `stage-02-capability-compatibility.md` | Partially functional |
-| 3 — Best and worst conditions | `stage-03-best-worst-conditions.md` | Partially functional |
-| 4 — Settings and calibration | `stage-04-settings-calibration.md` | Partially functional |
-| 5 — Operation and capacity | `stage-05-operation-capacity.md` | Partially functional |
-| 6 — Wear, service and breakdown | `stage-06-wear-service-breakdown.md` | **Not functional** (no failure path) |
-| 7 — Repair and parts | `stage-07-repair-parts.md` | Partially functional |
-| 8 — Winter, cold and storm exposure | `stage-08-winter-cold-storm.md` | Partially functional |
-| 9 — Interaction with crops, livestock and storage | `stage-09-crop-livestock-storage.md` | Partially functional |
-| 10 — Resale, auction and NAV | `stage-10-resale-auction-nav.md` | Partially functional |
-| 11 — Failure modes and recovery | `stage-11-failure-modes-recovery.md` | Partially functional |
-| 12 — Profit, invariants and repeatability | `stage-12-profit-invariants-repeatability.md` | Partially functional (economics not verifiable) |
-
-Each stage document carries an evidence matrix, the full `TOOL_REGISTRY → providerVisibleTools/exportToolSchemas → availableToolsForState → validateToolArgs/normalizeToolArgKeys → invokeTool → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants` trace with exact `file:line` symbols, a seven-gate assessment and a stage verdict.
+| Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Seam and one registration live; cover prerequisite must be signposted. |
+| Capability and compatibility | `stage-2-capability-compatibility.md` | All actions admitted and validated. |
+| Best and worst conditions | `stage-3-best-worst-conditions.md` | Disease live; status shows a different factor than settlement. |
+| Settings and calibration | `stage-4-settings-calibration.md` | Setpoints, faults and energy ledger live. |
+| Operation and capacity | `stage-5-operation-capacity.md` | IPM actions and night advance live. |
+| Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Controller faults and service are live. |
+| Repair and parts | `stage-7-repair-parts.md` | Structure repair live; cited slice is doc-only. |
+| Winter, cold, storm | `stage-8-winter-storm.md` | Winter load and structure exposure live. |
+| Crops, livestock, storage | `stage-9-crops-storage.md` | IPM and grade effects live. |
+| Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Disposal and seam clearing distinct. |
+| Failure modes and recovery | `stage-11-failure-recovery.md` | Specific codes and conservation live. |
+| Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Persistence holds; economics not verifiable from source-only. |
 
 ## Supporting documents
+- `findings-and-fixes.md` — ranked findings with exact file/symbol fixes and positive/negative regression scenarios.
+- `verification.md` — what was checked, evidence classes and explicit non-probes.
 
-- `findings-and-fixes.md` — 13 ranked findings, each with an exact file/symbol fix and positive/negative regression scenarios.
-- `verification.md` — evidence policy, persona parameters, gate application, trace coverage and limitations.
-
-## Evidence policy
-
-`source-verified` = current `src/` read directly; `committed-artifact` = design docs/reference baselines (dated, not proof of current runtime); `runtime-probed` = none. All runtime-dependent claims are marked **not re-probed**. Persona parameters (seed 1 selected but not executed, `standard` ruleset, canonical opening, 365-day horizon) are recorded in `verification.md`. A source-only audit establishes defects or impossibilities but never claims runtime success.
 
 ## Scope guardrails observed
-
-Field-crop genetics, livestock nutrition, grain-elevator and processing-line internals were not audited except where greenhouse transplants/produce touch a field stand, buyer, bin or water source. The field-seam-versus-structure distinction and the live disease/IPM mechanics were proved from source, not accepted from documentation. No farmer home/family/succession content was treated as in scope.
+No source, test, catalog, config or `lat.md/` file was modified. Sibling entity folders were not touched. No `bun test`, full check chain, live provider or dispatcher probe was run. Prior audits were consulted only after source findings were formed, and only for ID/probe context.

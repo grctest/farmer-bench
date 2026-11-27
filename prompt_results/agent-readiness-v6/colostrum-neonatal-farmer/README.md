@@ -1,49 +1,40 @@
-# Colostrum-and-neonatal farmer — agent readiness v6
+# Colostrum-and-neonatal farmer — agent readiness v6 (current-source snapshot)
 
-## Overall verdict: Partially functional
+**Overall verdict: Partially functional.** Technical support is partial; economic viability is not verifiable from source.
 
-Colostrum feeding changes live neonatal mortality, minerals and copper settle real health/death/withdrawal effects, and base deficiencies are observed; the persona's birth-window promise is weakened by a Night dystocia path that still requires a sire weight the persona never sets, caller-invented mineral flags and uncharged colostrum. Source-only audit; no runtime success is claimed.
+The assigned prompt, non-test `lat.md/` design/implementation-map docs, `README.md` and `CHANGELOG.md` were read, then all claims were re-derived from current source. No `bun test`, full check chain, script, CLI, fixed-seed dispatcher probe or live provider was run. Evidence labels are **source-verified**, **committed-artifact** and **historical**; no **runtime-probed** claim.
 
-- **Technical support:** Partially functional — neonatal survival is live, but the dystocia and mineral-diagnosis seams are not agent-reachable as advertised.
-- **Economic viability:** Not verifiable — no weaned-head accounting or neonatal counterfactual; committed reference seed 1 is unprofitable.
+## Recorded persona context (intent, not executed)
 
-## Scope
+Seed 1 (prompt example), ruleset `standard`, canonical opening scenario with the livestock/follow-up/husbandry domains, `standard` herd detail (with `realism_v1` detail noted where relevant), 365-day horizon. No run was performed.
 
-Persona: a newborn specialist hitting the colostrum window, balancing minerals, keeping copper safe and watching dystocia risk into calving. Out of scope: mate selection, grower rations, health programmes, price strategy, household life. Horizon: 365 days, `standard` herd detail default, `realism_v1` noted where relevant.
+## Technical support (source-verified)
 
-## Method and evidence
+`give_colostrum` exists as a standalone registration with a `colostrum` action and routes to state-derived window logic that changes live neonatal mortality. Minerals are state-derived rather than caller-asserted, copper risk has a read-only `assess_copper_risk` action, Night calving uses dam-side dystocia risk when sire weight is absent, colostrum counters reset across years, and weaned-head accounting feeds sale and NAV. The remaining gap is economic: colostrum feeding posts no ledger and consumes no purchased replacer lot, so the intervention has no direct cost trace.
 
-Prompt read in full; non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, and current `src/` livestock registries, nutrition/husbandry/breeding engines, Night tick, sale gates, observation and settlement were traced. Prior `agent-readiness-v4` findings were read only after current-source analysis as leads. No tests, check chain, CLI, scripts, probes or providers were run.
+## Economic viability (not verifiable from source)
 
-Labels: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
-
-## Severity counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 3 |
-| Low | 1 |
+No fixed-seed 365-day persona run was executed. Treatment costs, withdrawals, surviving head, sale eligibility, cash and NAV were traced but not measured; the reference baseline is a committed artifact and seed 1 is unprofitable.
 
 ## Stage documents
 
-| Stage | Verdict | Document |
-|---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Colostrum | Partially functional | [stage-2-colostrum.md](stage-2-colostrum.md) |
-| 3 Minerals | Not functional | [stage-3-minerals.md](stage-3-minerals.md) |
-| 4 Copper safety | Partially functional | [stage-4-copper-safety.md](stage-4-copper-safety.md) |
-| 5 Dystocia | Not functional | [stage-5-dystocia.md](stage-5-dystocia.md) |
-| 6 Survival accounting | Partially functional | [stage-6-survival-accounting.md](stage-6-survival-accounting.md) |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| # | Stage | Document | Verdict |
+|---|---|---|---|
+| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
+| 2 | Colostrum | [stage-2-colostrum.md](stage-2-colostrum.md) | Partially functional |
+| 3 | Minerals | [stage-3-minerals.md](stage-3-minerals.md) | Partially functional |
+| 4 | Copper safety | [stage-4-copper-safety.md](stage-4-copper-safety.md) | Partially functional |
+| 5 | Dystocia | [stage-5-dystocia.md](stage-5-dystocia.md) | Partially functional |
+| 6 | Survival accounting | [stage-6-survival-accounting.md](stage-6-survival-accounting.md) | Partially functional |
+| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+
+## Severity counts
+
+Critical 0; High 0; Medium 1; Low 1. Prior CN-A, CN-B, CN-C, CN-E and CN-F are **closed** in current source.
 
 ## Top open issues
 
-- **CN-A (High):** Night calving dystocia still gates on `herd.breedingInputs?.sireBirthWeightKg`; dam-side risk is published in `get_herd_status` but never used by the Night tick.
-- **CN-B (High):** `set_mineral_deficiencies` writes arbitrary caller flags; no state-derived mineral assessment tool exists.
-- **CN-C (Medium):** colostrum cycle counters never reset across calving years, inflating coverage on a second cycle.
-- **CN-D (Medium):** `give_colostrum` posts no ledger and consumes no purchased replacer.
-- **CN-E (Medium):** no weaned-head accounting or sale-line attribution for neonatal survivors.
+- **CN-D (Medium):** `give_colostrum` posts no ledger and consumes no purchased replacer lot; the intervention is free in the ledger.
+- **CN-G (Low):** no neonatal counterfactual or profitability floor.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,38 +1,44 @@
-# Stage 4 — Bulk inputs
+# Stage 4: Bulk inputs — input-bulk-buyer-farmer
 
-## Stage verdict: Partially functional
+## Stage verdict
 
-`order_input` for fertilizer/chemicals enforces quantity aliases, supplier bulk discounts, stock caps, delivery scheduling and prepaid settlement; supplier bulk-tier coverage is incomplete.
+Partially functional (source-verified).
 
 ## Scope
 
-Trace `order_input` for fertilizer and chemicals: quantity aliases, supplier bulk discounts, stock caps, partial fills, delivery scheduling and prepaid/inventory settlement.
+`order_input` for fertilizer and chemicals: quantity aliases, supplier bulk discounts, stock caps, partial fills, delivery scheduling and prepaid/inventory settlement.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `order_input` inputs `*` (inputs.ts:33) | source-verified |
-| Provider schema/fallback/aliases | `product`/`item` via `product_id`, `quantity`/`qty`, `supplier`, `deliveryDay` | source-verified |
-| Dispatcher validation | safe-integer quantity and supplier category check | source-verified |
-| Handler | builds supplier/product from catalog, passes `supplierStockUnits` caller key (inputs.ts:269-290) | source-verified |
-| Engine | `bulkDiscountCents` (input-market.ts:227-235), supplier `bulk_discounts` tiers, `INPUT_STOCK_CAPS` (242-253), `placeInputOrder` tier selection (561-563) | source-verified |
-| Scheduler/Night caller | `deliverDueInputOrders` (input-market.ts:906) mints lots once per due item | source-verified |
-| Persisted state/invariants | scheduled delivery with `amountCents`, lot value and quantity checked by invariants | source-verified |
-| Observation | `inputOrdersInTransitCents`, `scheduledInputOrders` | source-verified |
-| Ledger/NAV/scoring | prepaid total posted at order; lot value on delivery | source-verified |
+| Registry | Single `order_input` entry (`inputs`, `M/A/E`) | source-verified |
+| Aliases | `product`/`item`, `quantity`/`qty`, `supplier`/`supplier_id` | source-verified |
+| Discounts | `bulkDiscountCents` reads `supplier_policies[].bulk_discounts` | source-verified |
+| Catalog reality | `coop_standard` publishes tiers; `chemical_dealer` and `fuel_terminal` publish empty arrays | source-verified |
+| Caps / fills | `INPUT_STOCK_CAPS`, `supplierOrderFill`, `inputAvailability` with supplier standing | source-verified |
+| Caller stock | `supplierStockUnits` echoed in `ignoredArgs` | source-verified |
+| Delivery | `deliverDueInputOrders` posts inventory on the morning due tick | source-verified |
+| Ledger / NAV | Prepaid total posted once; inventory value carried at scoring | source-verified |
 
 ## Positive path
 
-A coop fertilizer order above a tier threshold receives the published bulk discount, is capped by `INPUT_STOCK_CAPS`, and is delivered as a graded lot on the due day.
+A large coop fertilizer order earns the published tier and is delivered once with a prepaid ledger entry.
 
-## Negative/guard path
+## Negative / guard path
 
-Non-coop suppliers currently return no bulk discount; caller stock can deflate the fill; insufficient cash rejects the order.
+A large chemical order earns no discount because that supplier has no tiers (**IB-03**); caller stock overrides cannot invent availability.
 
-## Findings
+## Exact source citations
 
-- **IB-03 (Medium):** `src/farmbench/catalog/data/products/manifest.json` grants `bulk_discounts` only to `coop_standard`; `chemical_dealer` and `fuel_terminal` have none, so bulk arbitrage is unavailable for those channels. Fix: add published tiers to those supplier policies (catalog data change requires golden/reference review).
-- **IB-04 (Medium here):** `placeInputOrder` calls `macroAdjustedUnitPriceCents` without `energyMovePct`, leaving chemical/fertilizer energy betas unused. Fix at `src/farmbench/engine/input-market.ts#placeInputOrder` (line 652).
+- src/farmbench/tools/registry/inputs.ts#inputsToolEntries
+- src/farmbench/engine/input-market.ts#bulkDiscountCents#placeInputOrder#INPUT_STOCK_CAPS#supplierOrderFill#deliverDueInputOrders
+- src/farmbench/catalog/data/products/manifest.json#supplier_policies
 
-Source label: source-verified except catalog JSON (**committed-artifact**). No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+- **IB-03 (Medium):** two supplier policies lack bulk tiers.

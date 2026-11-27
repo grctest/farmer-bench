@@ -1,38 +1,39 @@
-# Stage 7 — Profit
+# Stage 7: Profit — seed-supply-refuge-farmer
 
-## Stage verdict: Not verifiable
+## Stage verdict
 
-Deposits, fills and seed lots settle real cash and inventory, but no persona-specific profitability result exists; planting can proceed without real seed, so supply security does not have a measured economic edge.
+Not verifiable (source-only).
 
 ## Scope
 
-Compare early, late, short, cancelled and compliant orders through planting completion, harvest, crop sale gates, prepaid/inventory value, cash and NAV.
+Comparing early, late, short, cancelled and compliant orders through planting completion, harvest, crop sale gates, prepaid/inventory value, cash and NAV.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `order_input`, `cancel_input_order`, planting and sale tools | source-verified |
-| Provider schema/fallback/aliases | graded lot id and quantity aliases normalized | source-verified |
-| Dispatcher validation | sale gates and result-code narrowing | source-verified |
-| Handler | cancellation refunds less deposit; planting posts provisional seed cost without an inventory gate (registry-work-order-planting.ts:481-526, 859-947) | source-verified |
-| Engine mutation | `requireSeedInventoryForPlantOrder`/`consumeSeedInventoryForPlantOrder` exist but have no dispatcher caller | source-verified |
-| Scheduler/Night caller | `deliverDueInputOrders`, `runScheduler` | source-verified |
-| Persisted state/invariants | cash/ledger agreement, safe-integer lots | source-verified |
-| Observation | `inputMarketObservation` shortage alerts | source-verified |
-| Ledger/NAV/scoring | `scoreFarmRun`, `computeDetailedNav`; committed reference seeds 1/2/3 = −2,095,172 / −3,531,137 / +1,315,119¢ | committed-artifact |
+| Cash effects | Prepaid totals, deposits, refunds and planting seed expense post once via `postLedgerEntry` | source-verified |
+| Inventory value | Delivered lots are persisted and consumed once on bound work orders | source-verified |
+| Planting reach | Shortage refusal names `order_input`; no proposed-order charge without execution | source-verified |
+| Sale gates | Harvested lots go through persisted quality/identity gates | source-verified |
+| Ledger / NAV | `postLedgerEntry`, `scoreFarmRun`, `computeNav` are posting/valuation authorities | source-verified |
+| Persona counterfactual | No seed-security lens published; reference baseline is dated and seed 1 unprofitable | committed-artifact |
+| Seed/ruleset/horizon | Intended seed 1, `standard`, 365 days; no run performed | source-verified |
 
-## Positive path
+## Positive path (proposed, not run)
 
-Early compliant orders deliver seed lots, planting consumes them (when the proposed gate is wired) and graded harvest lots sell through `sell_spot`.
+An early compliant order avoids planting shortages and produces a positive NAV delta over a late/short order.
 
-## Negative/guard path
+## Negative / guard path
 
-Late, cancelled or rationed orders lose deposit or deliver less; current source cannot demonstrate that a never-short farm out-earns a short farm because planting does not consume held seed.
+A short order is refused at planting without a seed charge. No arm was measured; generic reference profitability does not prove this persona's margin.
 
-## Findings
+## Exact source citations
 
-- **SS-01 (High):** planting ignores real seed inventory. Fix: call `src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder` and `#consumeSeedInventoryForPlantOrder` from `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` and `src/farmbench/tools/registry-work-order-activation.ts`, returning `INSUFFICIENT_INVENTORY` with `enablingTool:'order_input'`; remove the `provisionalSeedCost` fallback for dispatcher runs.
-- **SS-06 (Low):** no persona profitability floor/counterfactual. Fix: publish a paired early-order vs just-in-time lens via `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` and a reviewed floor; do not invent constants.
+- src/farmbench/engine/ledger.ts#postLedgerEntry
+- src/farmbench/engine/scoring.ts#scoreFarmRun#computeNav
+- src/farmbench/runner/scenario-library.ts#runLensCounterfactual
 
-Source label: source-verified for mechanics; committed-artifact for baseline. No runtime probe was run.
+## Evidence labels
+
+**source-verified** wiring; **committed-artifact** baseline. No **runtime-probed** claim and no profitability conclusion.

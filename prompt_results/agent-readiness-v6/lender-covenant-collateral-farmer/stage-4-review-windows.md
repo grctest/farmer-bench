@@ -1,39 +1,45 @@
-# Stage 4 — Review windows
+# Stage 4: Review windows — lender-covenant collateral farmer
 
 ## Stage verdict
 
-Partially functional. Package filing, review-window deadlines, rollover and line-freeze recovery are wired to engine and ledger; no runtime replay of day-boundary windows was executed (source-verified; runtime not re-probed).
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-Verify `file_lender_package` and `get_lender_status`: recognized documents, duplicate filing, incomplete-package limit/spread effects, day-1/30/275/306 boundaries, rollover decisions and frozen-line recovery.
+`file_lender_package` and `get_lender_status`; recognized documents, duplicate filing, incomplete-package limit/spread effects, review boundaries, rollover decisions and frozen-line recovery.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `file_lender_package` in `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `documents`, `filedDocuments` in fallback keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `financeCreditToolEntries` filing invoke; `LENDER_PACKAGE_DOCUMENTS` vocabulary. | source-verified |
-| Engine mutation | `src/farmbench/engine/lender.ts#lenderPackageStatus`, `#operatingLineRollover`, `#rolloverOperatingLine`; `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`. | source-verified |
-| Scheduler / Night caller | Review-window and interest Night passes. | source-verified |
-| Persisted state / invariants | Filed document markers, line freeze state; `assertStateInvariants`. | source-verified |
-| Observation | `lender:review` named deadline with `file_lender_package` enabling tool at `observe-alerts.ts:663-668`. | source-verified |
-| Ledger / NAV / scoring | Incomplete-package rate spread via Night; interest/fees via `postLedgerEntry`. | source-verified |
+| Registry entry + phase | `file_lender_package` (`finance-credit.ts` / `finance.ts`) | source-verified |
+| Provider schema / fallback | Document/package keys registered | source-verified |
+| Dispatcher validation | Document names validated against a published set; year stamp required | source-verified |
+| Handler | `engine/lender.ts#lenderPackageStatus` called at `finance-credit.ts:570`, `finance.ts:294,1099` | source-verified |
+| Engine mutation | Complete package raises the draw limit and clears frozen-line state; incomplete packages apply a spread | source-verified |
+| Scheduler / Night caller | `rolloverOperatingLine` (`lending-night.ts:164`) and `interestAccrualNight` apply rate/rollover once | source-verified |
+| Persisted state / invariants | Package markers once per year; `assertStateInvariants` | source-verified |
+| Observation / alert | Review-window deadlines and missing documents in `get_lender_status` and observation | source-verified |
+| Ledger / NAV / scoring | Spread costs and rollover effects post once into debt/interest | source-verified |
 
 ## Positive path
 
-The agent files a complete package inside the window, preserving the line and avoiding spread; a frozen line rolls over after a later complete filing.
+A complete package filed inside the review window unlocks the operating line at the filed limit.
 
 ## Negative / guard path
 
-Re-filing merges prior documents; an incomplete package applies limit/spread effects; duplicate filing does not double-charge. No defect confirmed.
+Duplicate filing is a no-op; an incomplete package keeps the line frozen with a priced spread and names the missing documents.
 
-## Citations
+## Exact source citations
 
-`src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; `src/farmbench/engine/lender.ts#lenderPackageStatus`, `#operatingLineRollover`, `#rolloverOperatingLine`; `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`; `src/farmbench/engine/observe-alerts.ts:663-668`.
+- `src/farmbench/tools/registry/finance-credit.ts:570`
+- `src/farmbench/engine/lender.ts#lenderPackageStatus`, `#operatingLineRollover`, `#rolloverOperatingLine`
+- `src/farmbench/engine/finance/lending-night.ts:164`
 
-## Stage findings
+## Evidence labels
 
-No stage-specific defect confirmed (source-verified).
+**source-verified**; no runtime probe.
+
+## Stage-specific findings
+
+No source-verified defect at this stage.

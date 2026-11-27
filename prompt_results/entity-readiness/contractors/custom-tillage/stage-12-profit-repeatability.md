@@ -1,55 +1,50 @@
-# Stage 12 — Profit, invariants and repeatability
+# Stage 12: Profit, invariants and repeatability — Custom tillage
 
-Stage verdict: **Not verifiable** for economic viability; **source-only technical result: Partially functional** (the code paths exist, but critical guard paths are missing and no fixed-seed dispatcher probe was authorized).
+Verdict: **Not verifiable (economic); source-only technical** (source-only). Scope: the single hireable `till` custom-hire service.
 
-Persona: fixed seed `farmbench` fallback, `standard`, opening farm with a conventional field and cash, 365-day horizon. Dispatcher probes **not authorized**; no `bun test`, no full check chain, no live provider. Runtime **not re-probed**; all claims below are `source-verified` or `committed-artifact`.
+Pool reseeds from `(seed, service, year*365 + week*7)`, standing persists in `state.reputation`, quotes are recomputed from state each read; invariants run each tick. A second cycle is source-supported; no fixed-seed 365-day run was executed, so technical durability is source-only and economics are not verifiable.
+
+
 
 ## Evidence matrix
 
-| Material claim | Exact source symbol (file:line) | Evidence class |
+| Claim | Source symbol / line | Evidence class |
 |---|---|---|
-| Pool reseeds from seed+week via stream `contractors` | `src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays` :90-107; `src/farmbench/core/rng.ts#rngPhaseCoordinate#uniform` | source-verified |
-| Booked share reseeds each week; same seed reproduces quotes | `contractor-capacity.ts#contractorBookedShare` :115-136 | source-verified |
-| Standing persists and feeds next quote | `src/farmbench/engine/reputation.ts#adjustReputation` :119-151; `machinery.ts#contractorContext` :120-130 | source-verified |
-| Till effect persists on `field.lastTillageYearIndex`/`lastTillageDay`, residue, compaction across ticks | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` :1121-1180 | source-verified |
-| Ledger and cash survive tick/year boundary | `src/farmbench/engine/tick.ts#runTick` :80-105; `src/farmbench/engine/state/invariants.ts` :699, :967-968 | source-verified |
-| Invariants pass for a completed `till` order | `invariants.ts#assertWorkOrders` :443-479; `invariants-extra.ts#assertTillageState` :1432-1445 | source-verified |
-| Guard paths that fail safely: 0% capacity, missing field, unknown service, wrong phase, below-quote rate, external labour, insufficient funds | `machinery.ts` :964-970, :994-1009, :1100-1129, :1201-1223; `registry.ts#availableToolsForState` :510-512; `dispatcher.ts#invokeToolCore` :968-979, :1014-1035 | source-verified |
-| Guard paths that do NOT fail safely: no-till, wet/frozen field, fractional acres | `machinery.ts` :1283-1309; `crop-operations.ts#applyFieldOperationCompletion` :1091-1180; `machinery.ts` :1001-1009 | source-verified |
-| Published seed economics: seed 1 unprofitable, seed 3 profitable in scripted reference (service-level margin not isolated) | `README.md` :3-5; `CHANGELOG.md` :5-9; `lat.md/agent-readiness.md` :83 | committed-artifact |
-| No fixed-seed service-level profitability evidence for `till` | repo-wide source search: no `till`-specific counterfactual lens; `lat.md/agent-readiness.md#Counterfactual lens coverage` :47-49 lists 113 lenses, none named for custom tillage | source-verified / committed-artifact |
-| Design intent: fixed-seed 365-day reconciliation and honest economic reporting | prompt §2/§3 stage 12; `lat.md/scoring.md#NAV and outcomes` :7-19 | committed-artifact |
+| Service IDs include `till`/`plant`/`drill` exactly once | `src/farmbench/engine/contractor-capacity.ts#ContractorService, #CONTRACTOR_SERVICE_IDS (20-42)` | source-verified |
+| Display names; engine label `Custom tillage`/`Custom planting`/`Custom drilling` | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_SERVICE_LABELS (44-57)` | source-verified |
+| Base rates 2500/3200/2800 cents per acre | `src/farmbench/engine/contractor-capacity.ts#BASE_RATE_CENTS (60-70)` | source-verified |
+| Peak weeks 5 (till), 6 (plant), 6 (drill) | `src/farmbench/engine/contractor-capacity.ts#PEAK_WEEK (73-83)` | source-verified |
+| Season spread 3 weeks | `src/farmbench/engine/contractor-capacity.ts#SEASON_SPREAD_WEEKS (86)` | source-verified |
+| Base pools 30 / 30 / 20 crew-days | `src/farmbench/engine/contractor-capacity.ts#BASE_POOL_CREW_DAYS (89-99)` | source-verified |
+| Weekly pool = base × (0.85 + 0.3 × seeded draw) | `src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays (121-142)` | source-verified |
+| Booked share = gaussian around peak × (0.55 + 0.45 × noise) | `src/farmbench/engine/contractor-capacity.ts#contractorBookedShare (150-175)` | source-verified |
+| Rate curve base × (1 + 1.5 × booked²), cap 2.5× | `src/farmbench/engine/commercial-helpers.ts#contractorRate, #CONTRACTOR_RATE_CEILING_MULTIPLE (13,16-29)` | source-verified |
+| Quote path delegates to `contractorRate` | `src/farmbench/engine/contractor-capacity.ts#contractorQuotedRateCents (192-197)` | source-verified |
+| Reputation factor 0.8 + score/250 capped at physically free crew-days | `src/farmbench/engine/contractor-capacity.ts#reputationAdjustedContractorCapacityPct (483-498); #bookContractor (372-379)` | source-verified |
+| 25% cancellation penalty from locked rate × crew-days | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT (102); #cancellationPenaltyCents (440-451)` | source-verified |
+| Single `hire_contractor` registry entry, generated closed schema | `src/farmbench/tools/registry/machinery.ts:2003-2012,3116-3119; src/farmbench/tools/registry.ts#TOOL_REGISTRY (578-632), #REQUIRED_TOOL_ARGS:292-295` | source-verified |
+| `hire_contractor` hidden when external labour disallowed | `src/farmbench/tools/registry.ts#availableToolsForState (714-733)` | source-verified |
+| Night booking settlement +2 / forfeiture -3 | `src/farmbench/engine/coop-system.ts#settleBookingForfeiture (501-559); settlement (1158-1198)` | source-verified |
+| Ledger debit once, cash re-derived from ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry (141-196); machinery.ts:2942-2954; coop-system.ts:1158-1178` | source-verified |
+| Tick invariants called after every tick | `src/farmbench/engine/tick.ts#runTick (70-104); src/farmbench/engine/state/invariants.ts#assertStateInvariants (104-161)` | source-verified |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + exact schema.** `get_machinery_status`, `get_contractor_market`, `hire_contractor`, `cancel_contractor_booking` (closed generated schemas; `registry.ts#TOOL_REGISTRY` :389-428; `input-schema-fallbacks.json`). **Evidence: source-verified.**
-- **Registration/availability predicate.** One registration each; phase `*` reads, `M/A/E` mutations; external-labour gate `registry.ts#availableToolsForState` :510-512 and `dispatcher.ts#invokeToolCore` :968-979. **Evidence: source-verified.**
-- **Handler.** Full immediate and bookOnly branches at `machinery.ts#hire_contractor.invoke` :894-1425; cancellation :1437-1503; Night settlement `coop-system.ts#settleDueContractorBookings` :402-515. **Evidence: source-verified.**
-- **Engine mutation.** Deterministic pool/share from seed; field state, ledger, cash, machinery, work orders, reputation and scheduled bookings all mutated by the two paths described in stages 2/4/9. **Evidence: source-verified.**
-- **Scheduler/Night caller.** `labor-system.ts#runNightDomainPasses` :606-611 runs `settleDueContractorBookings` at Night on all farms; `tick.ts#runTick` :99-104 runs canonical systems plus invariant check. **Evidence: source-verified.**
-- **Persisted state + invariants.** `assertStateInvariants` runs on every tick and persisted read (`lat.md/invariants.md` :3-11; `tick.ts#runTick` :102-104). Contractor orders are `complete`, so tillage-policy and effectData-coupling invariants do not examine them. **Evidence: source-verified / committed-artifact.**
-- **Observation/alert.** Settled/expired booking notices (`coop-system.ts` :503-510, :437-443); `buildObservation` contractor block and opportunity `custom_capacity` (stage 11). **Evidence: source-verified.**
-- **Ledger/NAV settlement.** One posting per settlement; NAV reads the same ledger through `scoring.ts#defaultPricers` :148-156 and prices compaction in `environmentalQualityBreakdown` :287, :347. **Evidence: source-verified.**
-- **Exact source symbols.** `contractor-capacity.ts#contractorPoolCrewDays#contractorBookedShare#bookContractor#reputationAdjustedContractorCapacityPct`, `machinery.ts#hire_contractor#cancel_contractor_booking`, `coop-system.ts#settleDueContractorBookings`, `labor-system.ts#runNightDomainPasses`, `tick.ts#runTick`, `invariants.ts#assertStateInvariants`, `scoring.ts#scoreFarmRun`. **Evidence: source-verified.**
+| Layer | Current-source trace |
+|---|---|
+| Public tool / schema | `hire_contractor` (domain `machinery`, action `hire_contractor`, phase `M/A/E`) at `src/farmbench/tools/registry/machinery.ts:2003-2012`; closed generated schema from `src/farmbench/tools/registry.ts#TOOL_REGISTRY:578-632`, required alternatives `service|operation` and `fieldId|field_id` at `:292-295`. |
+| Registration / availability | Single entry; name uniqueness asserted at `src/farmbench/tools/registry.ts:634-644`; `availableToolsForState` hides `hire_contractor` when `externalLaborAllowed(state)` is false (`:726-728`); provider view at `:735-738`, schema export `:801-860`. |
+| Handler / engine mutation | `hire_contractor.invoke` at `machinery.ts:2012-3050`: service/field/acres validation, `bookContractor` capacity check, state-derived quote, optional `contractor_booking` scheduled item, immediate effect or Night path. |
+| Scheduler / Night caller | `src/farmbench/engine/coop-system.ts#contractorBookingFieldEffect:731-801` and Night settlement `:1158-1198`; `src/farmbench/engine/tick.ts#runTick:70-104` runs the canonical system order. |
+| Persisted state / invariants | `state.scheduled` booking item (`machinery.ts:2404-2437`), `state.ledger` + `state.finance.cashCents`, `state.workOrders`, `state.reputation` via `COUNTERPARTY.contractor`; `assertStateInvariants` at `src/farmbench/engine/state/invariants.ts:104-161`. |
+| Observation / alert | `src/farmbench/engine/observe-views.ts:3284-3354` publishes contractor bookings/quotes/score; `src/farmbench/engine/observe-alerts.ts:2210-2213` maps `CONTRACTOR_UNAVAILABLE`/`CONTRACTOR_BOOKING_SETTLED` to `get_contractor_market`. |
+| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry:141-196` posts balanced debit `contractor_expense` + credit `cash`; `src/farmbench/engine/scoring.ts#scoreFarmRun:968-998` derives NAV from ledger cash. |
 
-## Gate assessment
+## Findings touching this stage
 
-| Gate | Verdict | Note |
-|---|---|---|
-| Exposed | Pass (source) | Tools present once. |
-| Reachable | Pass (source) | Predicates present. |
-| Executed | Pass (source) | Handlers and Night caller present; no runtime re-probe. |
-| Effective | Partial (source) | Real effect, but no-till/wet bypasses remain (CT-01, CT-03). |
-| Observable/recoverable | Partial (source) | Missing next-tool alerts (CT-11). |
-| Settled/durable | Pass (source) | Ledger/field/standing persist. |
-| Repeatable/economical | **Not verifiable** | No authorized dispatcher probe; no `till`-specific counterfactual or margin evidence; published seed profitability is whole-farm, not this service. |
+- **C-05** — see findings-and-fixes.md.
 
-## Economic result (separate)
+## Regression expectation (source-derived, not probed)
 
-**Not verifiable.** Source-derived arithmetic establishes the price band (2500–6250¢/acre) and the crew-day formula, but cannot establish that a fixed-seed 365-day run can profitably hire till, that peak exhaustion is reachable in a particular seed's peak week, or that a cancelled/honoured booking nets a positive seedbed return. The published reference is whole-farm and seed-specific (seed 1 unprofitable, seed 3 profitable, per committed artifacts), and no service-level lens isolates `till`. No runtime success is claimed.
-
-## Technical-support result (separate)
-
-**Partially functional.** The core mutation, settlement and persistence chain is wired (`hire_contractor` → `applyFieldOperationCompletion` → ledger → Night → observation), but the compliance gates that make the service safe to use (no-till refusal, trafficability refusal, integer acreage, honoured-booking standing, complete observation) are missing or advisory.
-
-Findings: CT-01, CT-02, CT-03, CT-11, CT-12, CT-16 (see [findings-and-fixes.md](findings-and-fixes.md)).
+- Positive: a correctly-formed call with the documented service/specialist, real field/herd, adequate capacity/cash and a valid enabling path is structurally routed to the named handler and mutation in the trace above.
+- Negative: the guard paths named in the trace reject with the cited codes before any money or field state moves. Neither outcome was executed in this audit.

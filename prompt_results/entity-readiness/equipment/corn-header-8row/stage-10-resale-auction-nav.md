@@ -1,44 +1,39 @@
 # Stage 10 — Resale, auction and NAV
 
-This stage asks whether resale/auction price actual persisted condition, whether fees/buyer terms come from source truth, whether cash/receivables/NAV post once, and whether a sold header leaves inventory. Evidence is `source-verified` plus `committed-artifact` for catalog values; runtime **not re-probed**.
+**Entity:** `corn_header_8row` · **Verdict: Mostly functional**
 
-## Seven gates
+## Persona basis
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `get_machinery_status` are single registrations. |
-| Reachable | Pass | `M/A/E`, lien guard, `MACHINE_IN_USE` guard; second sale fails `UNKNOWN_MACHINE`. |
-| Executed | Pass | Auction settlement checks listing status and reserve; direct sale uses engine quote. |
-| Effective | Pass | Prices derive from `fullConditionValueCents`, condition, hours, age, seeded noise; caller prices ignored. |
-| Observable + recoverable | Pass | Asset-sales view publishes condition-derived quote and `enablingTool: sell_machine`; `relist` path for reserve failure. |
-| Settled + durable | Pass | One balanced posting; machine removed; NAV bucket drops; `scoreFarmRun` sees disposal gain/loss. |
-| Repeatable + economical | Not verifiable | No fixed-seed probe; worn-vs-maintained spread not measured at runtime. |
-
-## Evidence matrix
-
-| Claim | Public tool / exact schema | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state + invariants | Observation / alert | Ledger / NAV | Source symbols (file:line) | Class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Condition-derived resale | `sell_machine` (`machineId`), `get_machinery_status` | machinery entries | `machineSaleQuoteCents`, `resaleValueAtCondition` | removes machine, credits proceeds | — | `machine.resaleValueCents` | `assetSales.machines` quote | one balanced post | `registry/machinery.ts:520-630`; `machinery.ts#resaleValueAtCondition:266-278`, `#withRecomputedResale:286-298` | source-verified |
-| Auction truth | `list_machine_auction`, `settle_machine_auction` | `machinery-auction.ts`, one name each | `auctionRealisedGrossCents`, `auctionSettlement` | listing status → `sold`/`not_sold` | — | `machineAuctions`, machine removed on sale | `AUCTION_CLOSED`, `NEEDS_RELIST` | commission + transport | `machinery.ts:1195-1319`; `machinery-auction.ts:121-249` | source-verified |
-| Worn fetches less | derived from condition | same | `conditionFactor = condition/100` | lower gross | — | condition persists | quote readout | NAV lower | `machinery.ts:1224-1247` | source-verified |
-| NAV disposal | `scoreFarmRun` read-only | — | machinery bucket + capital-gain postings | — | scoring pass | ledger balanced | `navAudit` | `equipment_disposal_loss`/`other_income` | `scoring.ts:461-462`; `registry/machinery.ts:578-595` | source-verified |
-| Opening basis mismatch | published 700000 vs persisted 252000 | — | opening fleet mapper | — | — | `resaleValueCents=252000` | status shows 252000 quote | NAV uses 252000 | `equipment.json:916`; `scenario.ts:42,356-364` | source-verified |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-1. **Public tool / schema.** `sell_machine`, auction list/settle tools; generated closed schemas; `get_machinery_status` publishes quotes.
-2. **Registration / availability.** Single entries in `machineryToolEntries` and `auctionToolEntries`; phase `M/A/E`; lien guard `lienSaleGuard`.
-3. **Dispatcher.** Standard validation; night phase blocks mutations.
-4. **Handler.** Direct sale resolves machine, checks lien/`MACHINE_IN_USE`, computes engine quote and settlement, posts and calls `sellMachine` with `cashAlreadyPosted:true` (`registry/machinery.ts:520-630`); auction settlement checks listing status, reserve, then posts (`machinery-auction.ts:121-249`).
-5. **Engine mutation.** `sellMachine` filters the machine out (`equipment-acquisition.ts:47-68`); `auctionRealisedGrossCents` uses book × condition × hours × age × seeded noise; `auctionSettlement` nets 3% commission + transport.
-6. **Scheduler / Night.** Scoring/terminal settlement reads persisted resale; no nightly sale scheduler.
-7. **Persisted state + invariants.** Machine removal, ledger postings and NAV survive ticks; `assertStateInvariants` checks unique ids and ledger/cash equality.
-8. **Observation / alert.** `observe-views.ts:846-855` publishes `resaleValueCents`-derived quotes with enabling tool.
-9. **Ledger / NAV.** Balanced `cash` debit, `equipment` credit, gain/loss accounts; `scoring.ts` machinery bucket sums remaining machines.
-10. **Evidence class.** Source-verified; catalog numbers committed-artifact; no runtime probe.
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
+| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
+| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Finding links
+## Evidence matrix
 
-F-01 (published opening resale mismatch). See `findings-and-fixes.md`.
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Source-truth price once | `machinery.ts:1560,1648`; `auction.ts:186` | source-verified | Effective | PASS |
+| Caller price ignored / inventory removed | `structures.ts:189-197,252` | source-verified | Settled | PASS |
+| Cash anchor vs haircut | `machinery.ts:477-491` | source-verified | Effective | PARTIAL |
 
-**Stage verdict: Functional** (with the F-01 documentation/basis caveat).
+## Gate summary
+Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL (CH-04) · Observable PASS · Settled PASS · Repeatable PARTIAL.
+
+## Findings
+
+- **CH-04 (Medium)** — Published resale anchor is not the cash realisation for the 8-row header. Exact fix and regression scenarios: `findings-and-fixes.md`.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

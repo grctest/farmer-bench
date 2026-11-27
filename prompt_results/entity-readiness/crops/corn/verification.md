@@ -1,85 +1,41 @@
-# Verification — Corn (field) audit
+# Verification — corn (field)
 
-## What was performed
+| Scope | Verdict | Basis |
+|---|---|---|
+| Overall | **Partially functional** | source-verified: full crop loop present except catalog storage-flag propagation |
+| Technical support | **Partially functional** | source-verified gates; runtime not re-probed |
+| Economic viability | **Not verifiable** | no fixed-seed corn A/B run; provenance confidence low; storage-flag gap unpriced |
 
-1. Read the full prompt `plan-prompt/crops-01-corn.md`.
-2. Read root `README.md` and `CHANGELOG.md`, and the seven current-map docs
-   (`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`,
-   `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`).
-3. Read the focused design docs named in §1: `crops.md`, `crop-operations.md`,
-   `land-water.md`, `weather.md`, `nutrient-herd-detail.md`, `scheduler.md`,
-   `machinery-labor.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`,
-   `tool-domains.md`. `plans/` and `deferred/` were not used for status.
-4. `lat search` returned no results (no semantic index/key); used direct reads and
-   `grep`/symbol lookups instead, as the prompt permits.
-5. **SOURCE-FIRST:** derived all findings from current `src/farmbench/**` before consulting
-   any prior audit. Prior audit text (`agent-readiness*`) was read only as part of the
-   mandated current map and to confirm finding-ID/probe context, never to establish status.
-6. Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
-   `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` →
-   handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants
-   for each of the 13 stages.
-7. Searched for callers of every named helper from §3/§4 to separate live loops from
-   unwired helpers/constants/notices.
-8. Wrote deliverables only to `entity-readiness/crops/corn/`. No source, test, catalog,
-   config, `lat.md/`, or sibling folder was modified.
+## Seven gates
 
-## What was NOT performed (explicit)
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | distinct catalog rows and variety/SKU registrations; one tool entry per action |
+| Reachable | Pass | standard phase/capacity/cash gates; no hidden corn predicate |
+| Executed | Pass | work orders bind machine/operator and mutate crop/soil state |
+| Effective | Partial | yield, grade and sale are live; storage-sensitive flag does not propagate (CR-01) |
+| Observable + recoverable | Pass | get_field_status publishes stage, stress and next tool |
+| Settled + durable | Pass | graded lot, receivable and NAV survive ticks |
+| Repeatable + economical | Not verifiable | no fixed-seed A/B run; provenance confidence low (CR-08) |
 
-- No dispatcher probe, seed run, `bun test`, full check chain, or live provider call.
-- Therefore no claim of runtime success appears anywhere in the deliverables. All stage
-  verdicts about execution are **source-verified wiring**, not observed behavior.
-- Economic viability is reported as **Not verifiable (source-only)**. Source-derived
-  arithmetic can establish impossibilities, but no profitability number was produced here.
+## Symbols opened and callers searched
 
-## Evidence-class accounting
+Opened: `catalog/crops.ts`, `catalog/schemas.ts`, `catalog/seed-populations.ts`, four crop JSONs, `varieties.ts`, `specialty-contracts.ts`, `phenology.ts`, `timing-curves.ts`, `yield.ts`, `crop-nutrients.ts`, `nutrient-demand.ts`, `harvest.ts`, `harvest-moisture.ts`, `machinery.ts`, `crop-quality.ts`, `grade-discounts.ts`, `market-sale-paths.ts`, `elevator.ts`, `drying.ts`, `storage-logistics.ts`, `market-system.ts`, `tick.ts`, `scoring.ts`, `invariants-extra.ts`, `observability.ts`.
 
-| Class | Used for |
+## What was NOT verified
+
+- No `bun test`, no full check chain, no lint/typecheck run.
+- No fixed-seed public-dispatcher probe (not authorized); runtime is **not re-probed**. No tool-call success is claimed.
+- No live model provider or `farmbench run` invocation.
+- No source, test, catalog, config, `lat.md/`, or sibling output folder was modified.
+
+## Evidence-class ledger
+
+| Claim | Class |
 |---|---|
-| source-verified (S) | All 13 stage traces, all 5 findings except F-CORN-05 |
-| committed-artifact (CA) | Persona seed choice, catalog windows/rates, reference-profit prose (F-CORN-05) |
-| runtime-probed (R) | none |
-| historical (H) | none used to establish status |
+| Published profiles, handler mutations, multiplier chains, settlement and observation wiring | **source-verified** |
+| 365-day/1,460-tick horizon and standard ruleset | **committed-artifact** (`docs/reference/scripted-year-baseline.json`); not proof of this entity |
+| Prior audit verdicts and finding IDs | **historical**; re-derived against current source |
+| Any fixed-seed dispatcher or sale result | **not present** — no **runtime-probed** evidence |
 
-## Helper caller audit (live vs unwired)
-
-Live (callers found): `settledLotPriceCents`, `GRADE_DISCOUNTS`, `identityPreservedSettlementCents`,
-`specialtyIdentityGates`, `seedSkuGateMet`, `isolationDistanceMet`, `refugeComplianceMet`,
-`postStewardshipFine`, `combineLossFromSettings`, `combineRotorLossPct`,
-`crackedGrainDockPct`, `headerCoversCrop`, `headerMismatchOutcome`, `rockIngestionOutcome`,
-`moistureCoupledHarvestLossPct`, `finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR`,
-`crustingEmergenceLossFraction`, `replantTriggered`, `floweringHeatYieldFactor`,
-`advanceStoredCropQuality`, `grainGradeAfterStorageDays`, `grainNightShrinkLoss`,
-`binMixingSpoilageShare`, `siloHeatingRisk`, `advanceWetHoldingClocks`,
-`mycotoxinRiskIndex`, `binEntryAllowed`, `assertTillageSystem`,
-`continuousCornYieldFactor`, `CONTRACT_FALLBACK_FACTOR`, `phQualityFactor`,
-`waterStressCropIdFor`, `WATER_STRESS_KY`, `predictedFloweringDayFor`.
-
-Unwired (zero callers): `foragePriceFactor` (F-CORN-02), `crustingStandFactor` (F-CORN-03).
-
-Excluded from corn scope (per §5): livestock, bees/apiary beyond the pollination-adjacent
-spray gate, orchard, greenhouse, processing and family/succession. Hired labour, contractors,
-buyers and bins were treated only as capacity/settlement inputs.
-
-## Integrity checks performed on this audit
-
-- One registry entry per tool; duplicate names rejected at construction
-  (`registry.ts#TOOL_BY_NAME:432-441`).
-- Schema parity: hand-written plus generated fallback keys, `dry_run` injected for
-  markets/finance/machinery/labor domains (`registry.ts:398-427,615-629`).
-- Caller-controlled economics: sale handlers derive price from persisted lot truth;
-  no `priceCents` argument enters `settledLotPriceCents`.
-- Units/integers: seed counts, bushel lots, 56 lb/bu test weight, severe moisture 22%
-  all read from catalog; `assertNonNegativeInteger` guards quantities.
-- ID uniqueness: tool names, notice ids (`uniqueNoticeId`), lot ids and seed SKUs checked.
-- Phase/horizon: `*`-phase observation tools reachable from opening; horizon clamp in
-  `dispatcher.ts:1195-1214` prevents stepping past the final day.
-- Tick persistence: Night storage grade/quantity writes verified assigned back into state
-  (`agronomy.ts:1397-1398`, `market-system.ts:234-236,293-369`).
-- Rollback: `invokeBatch` transactional; rejected work returns typed codes with no lot mint.
-
-## Bottom line
-
-Overall **Partially functional**; technical support **Partially functional** (wiring complete
-with localized unwired/advisory seams); economic viability **Not verifiable**. Findings:
-Critical 0 / High 0 / Medium 2 / Low 3.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

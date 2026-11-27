@@ -1,39 +1,45 @@
-# Stage 2 — Covenant tests
+# Stage 2: Covenant tests — lender-covenant collateral farmer
 
 ## Stage verdict
 
-Partially functional. Read-only previews and the Night covenant check use state-derived ratios and enforce breaches/waivers/rate steps; no runtime replay of repeated-night idempotency was executed (source-verified; runtime not re-probed).
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-Distinguish read-only previews from the Night check; verify day/package prerequisites, state-derived ratios, breach ordering, waiver fees, rate step-ups, cure/default timing and repeated-night idempotency.
+Read-only previews versus the Night check; day/package prerequisites, state-derived ratios, breach ordering, waiver fees, rate step-ups, cure/default timing and repeated-night idempotency.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `get_lender_status` preview in `financeToolEntries`; Night check is a system, not a tool. | source-verified |
-| Provider schema / fallback / aliases | `whatIf` gates preview-only overrides. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool` for previews. | source-verified |
-| Handler | `src/farmbench/engine/lender.ts#covenantResults`, `#covenantRemedy`. | source-verified |
-| Engine mutation | `src/farmbench/engine/lender.ts#checkLenderCovenants`; live Night caller `src/farmbench/engine/finance/lending-night.ts#covenantsNight`. | source-verified |
-| Scheduler / Night caller | `runNightDomainPasses` invokes lending-night passes. | source-verified |
-| Persisted state / invariants | Waiver fees, rate step-ups, breach/default markers on `state.lender`; `assertStateInvariants`. | source-verified |
-| Observation | Covenant deadlines and breach notice enabling tools in `observe-alerts.ts:676-679,1423-1447`. | source-verified |
-| Ledger / NAV / scoring | Waiver/default fees via `postLedgerEntry`; `scoreFarmRun`. | source-verified |
+| Registry entry + phase | `get_lender_status` covenant preview (read), Night check via `finance/lending-night.ts#covenantsNight` | source-verified |
+| Provider schema / fallback | `whatIf` and covenant input keys registered | source-verified |
+| Dispatcher validation | Previews cannot mutate; Night gated by phase | source-verified |
+| Handler | `engine/lender.ts#covenantResults`, `#covenantRemedy`; `finance/lending-night.ts#checkLenderCovenants` caller | source-verified |
+| Engine mutation | Breach applies waiver fee, rate step-up and default markers once per period | source-verified |
+| Scheduler / Night caller | `finance-system.ts` calls `covenantsNight` once per night | source-verified |
+| Persisted state / invariants | Period markers prevent duplicate-night charges | source-verified |
+| Observation / alert | Breach codes and curing enabling tools surfaced in lender status/observation | source-verified |
+| Ledger / NAV / scoring | Waiver/default fees post to ledger and affect debt/NAV | source-verified |
 
 ## Positive path
 
-A complete package and passing ratios avoid breach; a cured breach clears on the next Night check without repeat charges.
+A compliant package passes the Night check with no fee; a preview shows the same state-derived ratios without mutation.
 
 ## Negative / guard path
 
-A breach with a package gap orders remedies, posts waiver fee and steps up the rate; repeated-night guards prevent double application. No defect confirmed.
+A breach is applied in defined order with a fee and rate step-up, and re-running the same night is a no-op.
 
-## Citations
+## Exact source citations
 
-`src/farmbench/engine/lender.ts#covenantInputsFromState`, `#covenantResults`, `#covenantRemedy`, `#checkLenderCovenants`; `src/farmbench/engine/finance/lending-night.ts#covenantsNight`.
+- `src/farmbench/engine/lender.ts#covenantResults`, `#covenantRemedy`, `#checkLenderCovenants`
+- `src/farmbench/engine/finance/lending-night.ts#covenantsNight`
+- `src/farmbench/engine/finance-system.ts`
 
-## Stage findings
+## Evidence labels
 
-No stage-specific defect confirmed (source-verified).
+**source-verified**; no runtime probe.
+
+## Stage-specific findings
+
+No source-verified defect at this stage.

@@ -1,39 +1,45 @@
-# Stage 2 — Preparation
+# Stage 2: Preparation — bin/silo steward farmer
 
 ## Stage verdict
 
-Partially functional. Prep cost, freshness and spoilage multiplier are live in current source; no runtime proof of a full prep→fill→Night shrink season exists (source-verified; runtime not re-probed).
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-Verify `manage_storage action=prep_bin`: empty-bin threshold, bait boolean, owner-hour/cash gates, prep freshness, prepped/baited multipliers and actual Night shrink consumption.
+`manage_storage action=prep_bin`; empty-bin threshold, bait boolean, owner-hour/cash gates, prep freshness, prepped/baited multipliers and Night shrink consumption.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `manage_storage` in `src/farmbench/tools/registry/storage.ts#storageToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `action=prep_bin`, `bait`, `structureId` in fallback keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `storageToolEntries` `prep_bin` invoke. | source-verified |
-| Engine mutation | `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier`, `#BIN_PREP_COST_CENTS`; `src/farmbench/engine/market-system.ts#createMarketSystem` applies prep on the Night path. | source-verified |
-| Scheduler / Night caller | `grainQualityDecayBu` in `storage-logistics.ts` consumes the multiplier during Night shrink. | source-verified |
-| Persisted state / invariants | `extendedSystems.storage.prep` freshness; inventory lots; `assertStateInvariants`, `assertBinEntryState`. | source-verified |
-| Observation | `get_storage_status` prep/fill/holding view. | source-verified |
-| Ledger / NAV / scoring | `BIN_PREP_COST_CENTS` posted through `postLedgerEntry`; `scoreFarmRun`. | source-verified |
+| Registry entry + phase | `manage_storage action=prep_bin` (`tools/registry/storage.ts`) | source-verified |
+| Provider schema / fallback | `structureId`, `bait`, `action` keys registered | source-verified |
+| Dispatcher validation | Cash gate `BIN_PREP_COST_CENTS=2_500` (storage.ts:458) and owner-hours ≤16 (`:470`) | source-verified |
+| Handler | `engine/storage-logistics.ts#binPrepSpoilageMultiplier` (276), `#binPrepFreshDaysRemaining` (322) | source-verified |
+| Engine mutation | Prep record stored with day/year; constants `BIN_PREP_MULTIPLIER_PREPPED=0.6`, `BAITED=0.45`, `FRESH_DAYS=180` | source-verified |
+| Scheduler / Night caller | `market-system.ts:386` multiplies the prep factor into the single shrink formula | source-verified |
+| Persisted state / invariants | Prep records bounded; structure must exist | source-verified |
+| Observation / alert | `get_storage_status` exposes prep freshness | source-verified |
+| Ledger / NAV / scoring | One 2,500-cent posting plus 2 owner hours at prep (`storage.ts:489-534`) | source-verified |
 
 ## Positive path
 
-Prepping an empty bin with bait charges owner hours and cash, stamps freshness, and the Night shrink calculation uses the reduced multiplier while fresh.
+Prepping and baiting an empty bin before fill reduces Night shrink by the published multipliers for 180 days.
 
 ## Negative / guard path
 
-Prepping a filled bin or with insufficient cash/hours is rejected; stale prep loses its multiplier. No defect confirmed in current source.
+Insufficient cash or a full day's owner hours returns a specific rejection without mutating state.
 
-## Citations
+## Exact source citations
 
-`src/farmbench/tools/registry/storage.ts#storageToolEntries`; `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier`, `#BIN_PREP_COST_CENTS`, `#grainQualityDecayBu`; `src/farmbench/engine/market-system.ts#createMarketSystem`.
+- `src/farmbench/tools/registry/storage.ts:458-534`
+- `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier`, `#BIN_PREP_COST_CENTS`, `#BIN_PREP_FRESH_DAYS`
+- `src/farmbench/engine/market-system.ts:386`
 
-## Stage findings
+## Evidence labels
 
-No stage-specific defect confirmed (source-verified).
+**source-verified**; no runtime probe.
+
+## Stage-specific findings
+
+- **M-42-3 (Medium):** the empty-bin threshold (`BIN_PREP_EMPTY_FRACTION=0.02`) is enforced in the registry handler, while `binPrepSpoilageMultiplier` itself keys only on the prep record's day/year. An agent can prep a partly filled structure through another write path and still receive the multiplier for 180 days. Fix: validate occupancy in the engine helper.

@@ -1,50 +1,25 @@
-# Stage 4 — Document closure — acreage-report spot-check
+# Stage 4: document closure
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| close_program_documents | close_program_documents | programs.ts:1019; `programId` or explicit requiredDocuments | Writes marker via `programDocsClosedKey` | n/a | applications seam | missing-document code | n/a | programsToolEntries, programs.ts:557,1105 | source-verified |
+| Transitive closure and bounds | close_program_documents | `programDocumentClosure` resolves required docs | `filedProgramDocuments` validates known ids | n/a | bounded marker keys | n/a | n/a | programs.ts:539,594 | source-verified |
+| Settlement requires closure | Night payment | `postFsaArcPlc` calls `fsaDocumentClosureReady` | Withholds with `FSA_DOCUMENTS_INCOMPLETE` | Night day 215 | no payment marker | notice names close_program_documents | no cash | programs.ts:1285-1296 | source-verified |
 
-`close_program_documents` accepts a known `programId` or explicit `requiredDocuments`, plus `documents` and `references`; trace transitive closure, missing-document rejection, filed/closed markers, duplicate IDs and whether any settlement path requires the marker before releasing payment.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `close_program_documents` `programs.ts:927-960`, M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | `programId`, `requiredDocuments`, `documents`, `references` admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs` | Enforced | source-verified |
-| Handler | `programDocumentClosureStatus` `programs.ts:978`; markers `:996-999` | Real handler | source-verified |
-| Engine mutation | `programDocFiledKey` `:556`, `programDocsClosedKey` `:548` written | Mutates | source-verified |
-| Scheduler / Night caller | payment Night pass does not read the marker | Missing | source-verified |
-| Persisted state / invariants | marker keys in program state | Guarded | source-verified |
-| Observation | closure status readout | Observable | source-verified |
-| Ledger / NAV / scoring | no payment gate on closure marker | Absent | source-verified |
-
-## Positive path
-
-`programDocumentClosure` (`programs.ts:530`) computes required documents; `filedProgramDocuments` (`:564`) reads filed keys, and `close_program_documents` writes unique filed/closed markers with missing-document rejection.
-
-## Negative / guard path
-
-`programDocumentClosureStatus` has no caller in `postFsaArcPlc` (`programs.ts:1114`) or `fsa.ts`, so a payment can release without a closed-document marker. The closure tool is a bookkeeping surface, not a payment gate.
-
-## Exact citations
-
-- `src/farmbench/tools/registry/programs.ts#close_program_documents` (`:927`)
-- `src/farmbench/engine/programs.ts#programDocumentClosure` (`:530`)
-- `src/farmbench/engine/programs.ts#programDocumentClosureStatus` (`:582`)
-- `src/farmbench/engine/programs.ts#programDocFiledKey` (`:556`)
-- `src/farmbench/engine/programs.ts#programDocsClosedKey` (`:548`)
-- `src/farmbench/engine/programs.ts#postFsaArcPlc` (`:1114`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+The prompt asks whether any settlement path actually reads the closure marker. Source confirms it does: `postFsaArcPlc` checks `fsaDocumentClosureReady(apps, crop)` after the spot check and before computing payment, emitting `FSA_DOCUMENTS_INCOMPLETE` with the enabling tool. `programDocumentClosureStatus` has a live caller, and `programDocsClosedKey` is written by the public tool. This is a source-verified positive, not a notice-only seam.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| AR-04 | Medium | No settlement path requires the document-closure marker before payment. |
+- No additional stage-specific finding beyond the ranked list.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

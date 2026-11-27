@@ -1,39 +1,26 @@
-# Stage 03 — Record and practice duties
+# Stage 3 — Record and practice duties (`pollinator_friendly`)
 
-Entity: **`pollinator_friendly` certification**. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Not functional**. Stage-specific findings: C-02, C-04.
+**Evidence frame:** seed `farmbench`, ruleset `standard`, 365-day horizon. Source-only; no runtime probe.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | `log_certification_record` appends dated evidence and reports `recordsComplete` | `tools/registry/certification.ts#log_certification_record; engine/certifications.ts#recordCertificationPractice#certificationRecordsComplete` | source-verified | PASS |
-| 2 | `certificationExpectedRecords` scales the annual requirement by certified years | `engine/certifications.ts#certificationExpectedRecords#certificationRecordHasEvidence` | source-verified | PASS |
-| 3 | `apply_certification` does not read habitat acreage or spray-ticket records (source-verified). | `tools/registry/certification.ts#apply_certification` | source-verified | PASS |
-| 4 | Single registry entry, provider-visible, no placeholder/shadow | `tools/registry.ts#TOOL_REGISTRY#providerVisibleTools#TOOL_BY_NAME` | source-verified | PASS |
-| 5 | Fees and fines post once through `postLedgerEntry` | `engine/certifications.ts#settleCertificationFraudFines; engine/ledger.ts#postLedgerEntry` | source-verified | PASS |
-| 6 | Gate failures recorded for this stage: 1- and 2-year certifications are also unreachable inside one run; Certification evidence is caller-declared, not corroborated with completed work | `findings-and-fixes.md#C-02,C-04` | source-verified | FAIL — C-02, C-04 |
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Records must persist through `certificationRecordsComplete` | `certifications.ts#certificationRecordsComplete:442-474`; `recordCertificationPractice:736-772` | source-verified | Present |
+| Habitation/spray records are the filed duty | `tools/registry/certification.ts#log_certification_record:209-335`; `certifications.ts#certificationRecordHasEvidence:286-301` | source-verified | Generic dated field/herd evidence only |
+| Missing record has a specific, non-destructive consequence with an actionable tool | `certifications.ts#resolveCertificationSale:1006-1029` (`CERTIFICATION_PREMIUM_WITHHELD`); `tools/registry/certification.ts:418-427` (`enablingTool:'log_certification_record'`) | source-verified | Present |
+| Corroboration ties a record to completed work on the declared day | `certifications.ts#certificationEvidenceCorroborated:388-425` | source-verified | **Year-only / day-agnostic** (`PF-03`) |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Complete trace
 
-1. TOOL_REGISTRY: `tools/registry.ts#TOOL_REGISTRY` (line 401) merges `certificationToolEntries` once; `apply_certification` (order 75), `log_certification_record` (76), `get_certifications` (77); `TOOL_BY_NAME` throws on a duplicate name.
-2. Schema: generated closed `inputSchema` from `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`; `exportToolSchemas` publishes provider-visible entries; dispatcher uses the broader `tools/registry.ts#validationSchemaFor` through `runner/tool-validation.ts#validateToolArgs` (see finding C-05).
-3. Availability: `tools/registry.ts#availableToolsForState` filters phase `M/A/E` or `*` and domain prerequisites; these entries declare no `available` predicate, so cash/acres are checked in the handler, not by availability.
-4. Handler: `tools/registry/certification.ts#apply_certification` / `#log_certification_record` / `#get_certifications`; `runner/dispatcher.ts#invokeToolCore` validates and `normalizeToolArgKeys` mirrors snake_case ids before invocation.
-5. Engine mutation: `engine/certifications.ts#createCertificationApplication`, `#recordCertificationPractice`, `#resolveCertificationSale`, `#suspendCertification`, plus `engine/ledger.ts#postLedgerEntry` for fees and fines.
-6. Scheduler/Night: `engine/finance/lending-night.ts#settlementSweepsNight` calls `#auditCertificationsNight` (marker `certificationNightAuditKey`) from `engine/finance-system.ts#advanceFinanceSystem`; sales call `#resolveCertificationSale` synchronously.
-7. Observation: `engine/observe-views.ts#buildObservationTail` credentials slice; `engine/observe-alerts.ts#programAlerts` reinstatement/expiry/transition deadlines; `tools/registry/certification.ts#get_certifications`.
-8. Ledger/NAV: application fee posts `marketing` debit / `cash` credit; fraud fine posts `fines` debit and `cash`/`accounts_payable` credit; `engine/scoring.ts#computeNav` adds `application.feeCents` when `certificationStatusFromState` is certified and subtracts it when suspended.
-9. Invariants: `engine/state/invariants.ts#assertStateInvariants` calls `engine/state/invariants-extra.ts#assertCertifications` (unique ids, dated records, bounded arrays) on every tick and snapshot read.
+- **Exposed:** the only public record tool is `log_certification_record` (`certification.ts:209-335`); the prompt-named `recordCertificationPractice` is an engine helper (`certifications.ts:736-772`) with live callers in `log_certification_record` (`certification.ts:295`) and `tools/registry/labor.ts:1427`. It is not dead.
+- **Reachable:** `log_certification_record` is `phase:'M/A/E'`, accepts `fieldId`/`field_id`, `herdId`/`herd_id`, `kind`/`recordKind`/`record_kind`, `day` (1..365) and `yearIndex`. A bare counter with no field/herd evidence is accepted and increments `recordCount` but appends nothing to `records` (`certifications.ts:757-767`), so it cannot satisfy `certificationRecordsComplete`.
+- **Executed:** the handler refuses a nonexistent field/herd id (`VALIDATION_ERROR`, `certification.ts:264-279`) and refuses evidence that fails `certificationEvidenceCorroborated` (`280-293`). It then calls `recordCertificationPractice`, recomputes `recordsComplete` and returns `recordCount`, `recordsComplete`, `evidenceFiled`.
+- **Effective:** `certificationRecordsComplete` requires status `certified`, a positive integer `annual_record_requirement`, at least one evidence-bearing record, and `annual` valid records for **every** year from `startedAt.yearIndex` through `clock.yearIndex` (`certifications.ts:448-473`). For this catalog row `annual = 1`. Because the entity is certified only from ~day 731 (PF-01), no in-year application ever satisfies the status precondition.
+- **Corroboration gap (source-verified):** `certificationEvidenceCorroborated` rejects future-dated evidence and requires an existing field/herd, then accepts a field record if `fieldHistory` has *any* entry in the declared year, or if *any* work order on that field is `complete` (`certifications.ts:413-424`). It never compares `evidence.day` to the history/work-order day and never checks year on the work-order branch. A syntactically valid record can therefore claim a habitat or spray practice on a day with no work (`PF-03`).
+- **Audit consequence:** `auditCertificationsNight` (`certifications.ts:592-694`, called from `engine/finance/lending-night.ts:132`) and `resolveCertificationSale` (`979-1005`) draw `certificationAuditFires` (15% for this row) only for active certified claims with incomplete records; a caught claim is suspended (`suspendCertification:774-797`), a fraud violation recorded and `INSPECTION_FINE_CENTS.certification_fraud` posted once (`settleCertificationFraudFines:510-574`). These are source-verified consequential mutations.
+- **Observable and recoverable:** a withheld premium emits `CERTIFICATION_PREMIUM_WITHHELD` with the incomplete application ids (`certifications.ts:1014-1029`); `get_certifications` names `log_certification_record` as the next tool when certified-but-incomplete (`certification.ts:418-427`). Both are specific and non-destructive.
 
-## Entity-specific notes
+## Verdict
 
-Stage 03 focuses on record and practice duties for `pollinator_friendly` — Pollinator Friendly, 6% premium, 1,000c/acre, 1 record, 15% audit, 2-year transition.
-
-## Stage findings
-
-- **C-02** (High) — 1- and 2-year certifications are also unreachable inside one run
-- **C-04** (High) — Certification evidence is caller-declared, not corroborated with completed work
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Partially functional.** Records persist, audits and suspension mutate state, and withheld premiums are explicit and recoverable. The "habitat/spray record" duty is only generic dated field/herd evidence, and its day-level corroboration is absent. For a one-season run the duty is unreachable because status never becomes `certified`.

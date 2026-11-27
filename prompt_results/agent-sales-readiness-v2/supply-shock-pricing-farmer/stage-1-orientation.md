@@ -1,24 +1,25 @@
 # Stage 1 — Orientation
 
-The agent must see active shocks and current fuel/fertilizer quotes before committing to a sale or input order.
+WORKS: active shocks and re-quotes are exposed before purchase via get_input_market..
 
 ## What works
 
-- `get_supply_shocks` is registered (`tools/registry/advanced-systems.ts:223-247`) and returns `supplyShockReadContext`: `active`, `expired`, `severity`, and optional `rationingPct`/`priceMultiplier` per requested category/product (`:194-231`).
-- `get_input_market` is now state-derived: it reads catalog products, supplier policies and `activeSupplyShocks(state.supplyShocks?.records, ...)` and returns per-product quotes plus `activeShocks` (`tools/registry/markets.ts:1211-1258`) — v1's "echoes caller args" gap is fixed.
-- `saleableLots` observation exposes live engine quotes with `enablingTool:'sell_spot'` (`observe-views.ts:325-375`). `[[lat.md/tools#Observations]]`
+- `get_input_market` returns `activeShocks` plus a per-product quote with `priceMultiplier`, `shockIds`, `priceShockEvents`, `rationingPct` and `substitutes` (`src/farmbench/tools/registry/markets.ts:1450-1499`; `src/farmbench/tools/registry/market-input-quote.ts:54-144`).
+- `buildObservation` carries `supplyShocks` into the diesel quote (`src/farmbench/engine/observe.ts:200-210`) and `get_observation` is registered (`src/farmbench/tools/registry/observe.ts:305-323`).
 
 ## What is broken or missing for an AI agent
 
-- In the default `standard` ruleset `state.supplyShocks` is undefined (Stage 2), so both tools report empty shock context; there is no way to distinguish "shocks off" from "no shocks rolled" in the observation.
-- `buildObservation` has **no input-price or supply-shock block** (no `supplyShock` field in `observe.ts`/`observe-views.ts`), and `get_supply_shocks` returns summaries only, not record-level category/magnitude/affected products/duration.
-- The tool description now honestly says shocks apply to input orders/fuel/contractor rates, **not crop sale prices** (`advanced-systems.ts:231-232`), which defeats the persona's stated sale lens by design.
+- There is no dedicated observation field listing active shock ids/categories; the agent must call `get_input_market` to see them. On a cold open with no shocks, seed 1 rolls none on day 1 (runtime probe below), so orientation shows a flat input market.
 
 ## How to fix
 
-- Add a bounded `inputMarket`/`supplyShock` observation slice with `shockExposureEnabled` and alerts naming `get_supply_shocks`/`order_input`; surface record-level detail; decide and document whether sale-price shocks are in scope.
+- Project `activeSupplyShocks(...)` into ` Observation` with an `enablingTool: get_input_market` hint so a text-only planner sees shocks without guessing the tool.
 
 ## Evidence
 
-- `advanced-systems.ts:223-247`; `market-rhythm.ts:194-231`; `tools/registry/markets.ts:1211-1258`; `observe-views.ts:325-375`; `systems.ts:69-112`.
-- Probe unrun (EIO); empty shock context verified by ruleset gate, not runtime.
+- Source-verified: `src/farmbench/tools/registry/markets.ts:1450-1499`, `src/farmbench/tools/registry/market-input-quote.ts:54-144`, `src/farmbench/engine/observe.ts:200-210`.
+- Runtime-probed: `rollSupplyShocks({seed:"1", definitions:[fertilizer 0.08, fuel 0.05], yearIndex:0, day:1})` returned `[]`; seeds 10/13/16/30/31/33/41/43 did roll a shock (isolated-call harness).
+
+Lens: Input-side supply shocks re-quote fuel and fertilizer while output-commodity shocks may be absent.
+
+Persona: Seed-1 agent watching fuel/fertilizer shocks, re-quoting inputs and choosing which enterprise to sell and when; no genetics or fancy agronomy.

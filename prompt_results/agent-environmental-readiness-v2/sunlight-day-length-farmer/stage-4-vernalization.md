@@ -1,27 +1,29 @@
 # Stage 4 — Vernalization
 
-**Wired for one crop, but a soft proxy rather than a stem-extension gate.** Catalog data now reaches the stand, yet chilling is an elapsed-days × current-soil-temperature estimate applied as a continuous GDD multiplier; no observation exposes progress.
+**Verdict: Wired and observable for one crop, but a continuous proxy multiplier, not a discrete stem-extension gate.** Cumulative chilling hours are now persisted and credited at Night, an improvement over the prior elapsed-days-only proxy.
 
 ## Design intent
 
-`lat.md/crops.md#Crop development` says thermal advance is gated by `vernalizationProgress` and tracks winter-crop chill. The persona expects winter/requirement crops to accumulate vernalization days and gate stem extension until satisfied.
+`lat.md/crops.md#Crop development` says thermal advance is gated by vernalization; `lat.md/crops.md#Yield and harvest` expects catalog requirements to reach settlement; root `README.md` warns crop quality/yield factors remain partial.
 
-## What works
+## Traced caller chain
 
-- `crop.gdd.vernalization_included` from the catalog is read at stand creation (`crop-completion.ts:643-645`) and stored as `CropStand.vernalizationIncluded` (`phenology.ts:90-91,167-168`); `quarterlyCropGdd` uses `stand.vernalizationIncluded ?? cropId === 'winter_wheat'` (`agronomy.ts:523-525`) — so the flag is genuinely wired now, not dead catalog data.
-- `chillingHoursSincePlanting` is called each tick with the stand's true planting day and live soil temperature (`agronomy.ts:526-536`), and `vernalizationProgress` returns a clamped 0..1 fraction (`phenology.ts#vernalizationProgress:645-659`).
-- `effectiveGddForDay` multiplies thermal GDD by the vernalized fraction (`phenology.ts:714-732`), so insufficient chill slows development rather than being cosmetic.
+`agronomy.ts:1494-1501` credits `vernalizationHoursDelta = 24 × (soil.temperatureC < 7 ? 1 : 0.15)` each Night for `vernalizationIncluded` stands → `phenology.ts#advanceCropStandTick:605-611` (persists `stand.vernalizationHours`) → `agronomy.ts#quarterlyCropGdd:706-724` supplies `chillingHours: stand.vernalizationHours ?? chillingHoursSincePlanting(...)` to `effectiveGddForDay` (`phenology.ts:988-1015`) → `vernalizationProgress:912-925`. Observation: `tools/registry/observability.ts:890-928` publishes `vernalizationProgress`/`vernalizationSatisfied`.
 
-## What is broken / missing for an AI agent
+## What works (source-verified)
 
-- `chillingHoursSincePlanting` computes `elapsedDays × 24 × hourlyRate` where `hourlyRate = soilTempC < 7 ? 1 : 0.15` (`agronomy.ts:485-507`, `CHILLING_SOIL_TEMP_C:463-464`). Today's soil temperature rescales the **entire elapsed history**; there is no integrated daily chill accumulator on the stand.
-- `WINTER_WHEAT_CHILLING_HOURS = 600` is a hardcoded provisional constant (`agronomy.ts:138-139`); the requirement is not in the crop catalog or on the stand.
-- `vernalizationProgress` is a continuous multiplier, not a discrete gate: `stageForGdd` (`phenology.ts:276-291`) has no `vernalized` flag or stem-extension threshold; a plant can reach `flowering` with a partial vernalized fraction.
-- `vernalizationFraction` is a dead alias exported only through public barrels (`phenology.ts:683`; `public/engine.ts:888`), and no observation/alert exposes the fraction — the agent cannot see whether the requirement is met or plan around it.
-- Only winter wheat publishes the flag; adding a requirement to another crop has no runtime effect because chill/requirement constants are wheat-specific.
+- Chill is irreversible: the Night delta is added only at `phase === 'night'` (`phenology.ts:605-611`), and a warm spring night cannot de-gate the stand.
+- `quarterlyCropGdd` prefers the persisted cumulative counter and uses `chillingHoursSincePlanting` (`agronomy.ts:658-680`) only as a fallback for older callers.
+- `get_field_status` publishes progress and a satisfied boolean plus a diagnosis string (`observability.ts:912-927`), so an agent can see a stalled stand.
+- The catalog `vernalization_included` flag reaches stand creation (source-confirmed in `crop-completion.ts#applyPlantCompletion` and `crop-zones.ts:503`).
+
+## What is broken / missing for an AI agent (source-verified)
+
+- `effectiveGddForDay` multiplies thermal GDD by `vernalizationProgress` continuously (`:996-1014`): a stand with 300/600 chill hours accrues half thermal time. `stageForGdd` (`:433-447`) has no `vernalized` flag, so there is no discrete stem-extension gate.
+- `WINTER_WHEAT_CHILLING_HOURS = 600` is hardcoded (`agronomy.ts:179`) and `get_field_status` scores *every* vernalizing crop against that same constant (`observability.ts:893-917`), even if a catalog requirement differs.
+- `chillingHoursSincePlanting` is still `elapsedDays × 24 × (soilTemp < 7 ? 1 : 0.15)` (`agronomy.ts:677-679`): a whole-day approximation from the *current* soil temperature, not an integrated nightly history.
+- `vernalizationSatisfied` (`phenology.ts:934-941`) is published but never consulted by the GDD gate (source scan: only `observability.ts:893`).
 
 ## How to fix
 
-Add `requiredChillingHours` and a bounded `chillingHoursAccumulated` to the crop catalog GDD block, `CropStandInput` and `CropStand` (`phenology.ts:56-118,152-178`), and integrate chill per night from soil temperature instead of rescaling elapsed days (`agronomy.ts:485-507`). Persist a `vernalized` flag and gate the `vegetative → flowering` transition explicitly in `advanceCropStandTick` (`phenology.ts:317-408`), keeping ungated crops byte-identical. Publish `vernalizationFraction`/`vernalized` through `FieldObservation` and an alert with an `enablingTool`, and add a seeded test flipping the gate at the published requirement.
-
-Citations: [[lat.md/crops#Crop development]], [[lat.md/architecture#Rulesets and comparability]].
+Add `requiredChillingHours` to the crop catalog and `CropStand`; drive the gate from that field rather than the winter-wheat constant. Gate `vegetative → flowering` on a persisted `vernalized: boolean` in `advanceCropStandTick`, while keeping the bounded continuous multiplier for ungated crops. Publish `vernalizationFraction`/`vernalized` into `FieldObservation` (`observe.ts:702-824`) so `get_field_status` is not the only reader. Remove the elapsed-days fallback once all callers persist `vernalizationHours`.

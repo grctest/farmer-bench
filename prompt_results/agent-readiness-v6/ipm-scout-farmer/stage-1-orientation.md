@@ -1,45 +1,45 @@
-# Stage 1: Orientation — ipm-scout-farmer
+# Stage 1: Orientation — IPM scout farmer
 
 ## Stage verdict
 
-Partially functional (status reads source-verified; runtime not re-probed)
+Partially functional (source-verified; runtime not re-probed).
 
 ## Scope
 
-Pest pressure, crop stage, scouting recency, resistance and sensor/subscription precision with bounded history.
+Pest pressure, crop stage, scouting recency, resistance, sensor/subscription precision and bounded history visible before a decision.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `get_field_status` (`*`, observe/field_work), `get_scouting_history` (`*`), `get_observation` (`*`) | source-verified |
-| Provider schema / fallback / aliases | Reads take `fieldId`/`focus`/`cursor` aliases mirrored at dispatch; `SCOUTING_HISTORY_LIMIT=12` bounds history | source-verified |
-| Dispatcher validation | Dispatcher phase/shape validation; read-only in reflection | source-verified |
-| Handler | `observe-views.ts#fieldDecisionProjection` and `scouting.ts#summarizeScoutingHistory` build pressure/history views | source-verified |
-| Engine mutation | No mutation on reads | source-verified |
-| Scheduler / Night caller | Night pest/infection-pressure pass writes `infectionPressure` consumed by the reads | source-verified |
-| Persisted state / invariants | Field scouting history bounded by `assertStateInvariants`; sensor/subscription records bounded by their seams | source-verified |
-| Observation / alert | `buildObservation` exposes field pressure, leaf wetness, infection pressure, scouting recency and enabling tools | source-verified |
-| Ledger / NAV / scoring | Reads do not post cash; NAV unchanged until a treatment or alternative settles | source-verified |
+| Registry entry + phase | `get_field_status`, `get_scouting_history`, `get_observation` all phase `'*'` | source-verified |
+| Provider schema / fallback | `cursor`/`limit` bounded at 200 for history reads | source-verified |
+| Dispatcher validation | Read-only; no state mutation | source-verified |
+| Handler | `observability`/`info` read handlers derive from field and info state | source-verified |
+| Engine mutation | None on reads | source-verified |
+| Scheduler / Night caller | Night pest/infection pass writes `infectionPressure` consumed by advice (`agronomy.ts:1471-1472`) | source-verified |
+| Persisted state / invariants | `SCOUTING_HISTORY_LIMIT=12`, `MAX_BENEFICIAL_RELEASES_PER_FIELD=6` | source-verified |
+| Observation / alert | `buildObservation` publishes scouting/resistance opportunities and enabling tools | source-verified |
+| Ledger / NAV / scoring | No posting on reads | source-verified |
 
 ## Positive path
 
-An agent sees current pest components, crop stage, the latest scouting precision and resistance before deciding whether to spray.
+The agent sees stage, pressure, latest scout age and per-mode resistance before choosing to treat.
 
 ## Negative / guard path
 
-On a fresh field there is no scouting history and no hidden pressure is published; the read is bounded at 12 records.
+A bare field returns `NO_CROP` for scouting; history reads are bounded, so stale records cannot accumulate unbounded.
 
 ## Exact source citations
 
-- src/farmbench/engine/observe.ts#buildObservation
-- src/farmbench/engine/scouting.ts#summarizeScoutingHistory#SCOUTING_HISTORY_LIMIT
+- `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`
+- `src/farmbench/engine/observe.ts#buildObservation`
+- `src/farmbench/engine/scouting.ts#SCOUTING_HISTORY_LIMIT`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe.
 
 ## Stage-specific findings
 
-
-No source-verified finding at this stage; see `findings-and-fixes.md` for cross-stage items.
+No source-verified defect at this stage.

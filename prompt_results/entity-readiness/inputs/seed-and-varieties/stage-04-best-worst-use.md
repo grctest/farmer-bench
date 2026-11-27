@@ -1,35 +1,32 @@
 # Stage 4 — Best and worst use — `seed-* / variety ids`
 
-Good and bad seed use diverge: germination/vigor/storage and certified vs bin-run seed change establishment; variety maturity and disease resistance change yield/risk; refuge and licence gates are enforced.
+Good/bad contrast exists for seed lots (certified vs saved germination, variety ranking by GDD/frost) but not for population rate.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| `germinationFactor` and seed quality affect establishment | source-verified | PASS | src/farmbench/engine/varieties.ts#germinationFactor:360; crop-completion.ts:137 |
-| `varietyOrderAvailability` enforces stock-out/premium | source-verified | PASS | src/farmbench/catalog/varieties.ts#varietyOrderAvailability:188; inputs.ts:213-223 |
-| Refuge gate on trait seed orders | source-verified | PASS | src/farmbench/engine/input-market.ts#refugeOrderGate:1114; inputs.ts:308-325 |
-| Licence breach and `relicense_seed` recovery | source-verified | PASS | src/farmbench/tools/registry/inputs.ts#relicense_seed:496 |
-| Stored-seed deterioration paths exist (storageCondition/harvestYear) | source-verified | PARTIAL | src/farmbench/engine/input-market.ts#mintOrderedSeedLot:431; crop-quality.ts#advanceStoredCropQuality (grain lots) |
-| `rankVarieties` tradeoff (frost vs GDD) is advisory only | source-verified | FINDING (Low) | src/farmbench/engine/varieties.ts:197-237; observe.ts:1396 |
+| Saved-seed 0.8 establishment / germ test warning | source-verified | PASS | registry-work-order-planting.ts:918-930; input-market.ts:475-531 |
+| Variety ranking discounts late maturity/cold risk | source-verified | PASS | varieties.ts:197-237 |
+| Population-rate penalty | source-verified | FAIL (absent) | no rate check in createCropStand |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `order_input` with seed-lot options; `plant_field`; `relicense_seed`.
-- **Registration/availability.** As prior stages.
-- **Handler.** Stock-out/refuge/licence guards at purchase; germination/population guards at planting.
-- **Engine mutation.** Stand population and traits persisted; licence receipt clears breach.
-- **Scheduler/Night caller.** `runTick:80`.
-- **Persisted state/invariants.** `field.cropStand` with variety/population; seed lot identity; invariants validate seed units.
-- **Observation/alert.** Shortage alerts, availability disclosure.
-- **Ledger/NAV.** Premium charged at order; licence fine posted at `relicense_seed`.
-- **Exact source symbols.** `varieties.ts#germinationFactor:360`, `#rankVarieties:197`; `catalog/varieties.ts#varietyOrderAvailability:188`; `input-market.ts#refugeOrderGate:1114`; `inputs.ts:496`.
-- **Evidence class.** Source-verified; no paired runtime run.
+- **Tool/action + schema.** `order_input` (product/item, quantity/qty, supplier, variety, seed-lot options) and `plant_field` (field_id, crop/crop_id, seed_units); schemas closed with required alternatives in registry.ts:271-415.
+- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
+- **Handler.** inputs.ts:148-470 validates product against catalog, variety crop match, refuge, COD then calls placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
+- **Engine mutation.** placeInputOrder (input-market.ts:532) debits deposit/prepaid once; deliverDueInputOrders (976) mints inventory lot with `seedLot` identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
+- **Scheduler/Night caller.** inputDeliveryEtaTick (954) schedules morning delivery; market-system.ts:715 calls deliverDueInputOrders; runTick (tick.ts:19) drives phases.
+- **Persisted state/invariants.** `state.inventory` lots with productId `seed-<crop>` and optional `seedLot`; `inputMarketSeedConsumption.workOrderIds` dedupes consumption; assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), input seed shortage alerts (1421).
+- **Ledger/NAV.** Deposit/prepaid at order; inventory debit at delivery (postLedgerEntry); expense at planting; scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `ProductCatalogSchema`, `loadProductCatalog`, `CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled/durable PASS. Repeatable PASS. Finding: advisory ranker.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled PASS. Repeatable PASS (structural).
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — differential seed/variety mechanics wired; ranker advisory.
+**Partially functional** — lot quality and variety timing are consequential; population is not (F-02).

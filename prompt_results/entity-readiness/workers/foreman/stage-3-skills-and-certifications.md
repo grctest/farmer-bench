@@ -1,55 +1,46 @@
-# Stage 3 — Skills, certifications, and training
+# Stage 3: Skills, certifications and training
 
-**Stage verdict:** Partially functional. Skill floors and `workerSkillFactor` are live in assignment and harvest settlement, and the exam path is a real paid seeded roll — but `hire_worker` grants the same credentials for free by declaration (FW-03). Certificates do **not** bypass the foreman blocklist.
+## Auditor stance
 
-## What the stage must do
+Persona: seed `farmbench-audit-049-foreman` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus one hired/promoted foreman with hands beneath, horizon 365 days / M-A-E-N. The foreman is working capacity that arrives on time and disappears at day end.
 
-A foreman needs sufficient skill for allowed tasks and review competence for `taskReviewScore`. `WORKER_SPECIALTIES` and `workerSkillFactor` must apply, `hireWorker`/`trainWorker` set starting skill, `attemptCertification`/`CERT_EXAM_IDS` must not spuriously grant sprayer/WPS certs that would bypass `FOREMAN_BLOCKED_OPERATIONS`, and skill gates must be real and visible before assignment.
+**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `WORKER_SPECIALTIES` publishes closed specialties with skill floors; `setWorkerSpecialty` enforces the floor | `engine/workforce.ts:28-41,504-523` | source-verified |
-| `workerSkillFactor` is live in chore planning and crop settlement | `engine/workforce.ts:650-661`; `tools/registry/labor.ts:851`; `engine/crop-completion.ts` (2 callers) | source-verified |
-| Hire sets starting skill from a seeded market candidate or bounded explicit value; `trainWorker` adds +0.1 | `tools/registry/labor.ts:146-169,324-337`; `engine/labour-management.ts:469-496` | source-verified |
-| `attemptCertification` charges 6,000¢, rolls `bernoulli` on `labour.cert`, grants skill + cert only on pass | `engine/workforce.ts:47-50,529-639` | source-verified |
-| `CERT_EXAM_IDS` includes sprayer_applicator, wps_handler, cdl, equipment_training | `engine/workforce.ts:642-647` | source-verified |
-| `hire_worker` accepts caller-declared certs from the same set with no exam/fee/roll | `tools/registry/labor.ts:202-222,324-337` | source-verified |
-| Certs do NOT bypass the blocklist: `foremanCanAssignOrder` is unconditional on manager role | `engine/delegation.ts:303-309,475-477` | source-verified |
-| Skill gates are enforced with `INSUFFICIENT_SKILL` + `{skill,required}`; per-chore floors not in observation | `engine/task-assignments.ts:709-719`; `observe.ts:733-752` | source-verified |
-| Runtime exam pass/fail or hire-with-cert round-trip | none — no authorized probe | not re-probed |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Specialties | WORKER_SPECIALTIES (workforce.ts:29-37); workerSkillFactor (:1114) | source-verified | skills scale work |
+| Training | trainWorker (labour-management.ts:514); TRAINING_SKILL_GAIN 0.1 (:117) | source-verified | raising skill is a real mutation |
+| Certification | attemptCertification (workforce.ts:957); CERT_EXAM_IDS (:1104) | source-verified | earned through paid exams, not declared at hire |
+| No spray bypass | foreman role block in operatorQualifiedForOperation (scheduler/index.ts:308) | source-verified | even with sprayer/wps certs a foreman cannot bind spray/harvest |
 
-## Full trace
 
-**Public tool / action + exact schema.** `hire_worker` exposes `skill`, `index`, `certifications`/`certs` and `seasonPhase` through its generated schema (`tools/registry/labor.ts:94-100`; `input-schema-fallbacks.json` `hire_worker`). `train_worker` (domain `labor`, `tools/registry/labor-training.ts:26`) calls `trainWorker` (`:112`). `manage_workforce` action `certify` calls `attemptCertification` (`tools/registry/workforce.ts:149-152`), and actions `specialty`/`spend` call `setWorkerSpecialty`/`setSpendLimit` (`:118-130`). Generated fallbacks admit `workerId`/`worker_id`, `certification`, `specialty` via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:422-443,574-589`).
+## Complete trace (all gates, source-verified)
 
-**Registration / availability predicate.** Single registrations; duplicate names throw at `tools/registry.ts:432-441`. `hire_worker` gated by `externalLaborAllowed` (`labor.ts:98`); `manage_workforce` and `train_worker` have no extra state predicate but their handlers require an employed worker. Provider visibility via `registry.ts:520-522,586-599`.
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-**Handler.** Hire skill/cert validation at `labor.ts:159-169` and `:202-222`; the exam handler charges and rolls at `workforce.ts:550-607`; specialty floor at `:512-516`; `train_worker` at `labor-training.ts:112`.
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
 
-**Engine mutation.** `WorkerState.skill` set at hire (`labor.ts:327`) and raised by `trainWorker` (`labour-management.ts:477-480`) and by a passed exam (`workforce.ts:610-624`). A passed exam writes a real safety certificate into `worker.certifications` (`:615-618`). A declaration at hire writes the same array with no exam (`labor.ts:333`).
 
-**Scheduler / Night caller.** `operatorQualifiedForOperation` gates spray on both certs and gate specialty match for machine operations (`scheduler/index.ts:267-292`); `workerSkillFactor` scales chore effective hours at `labor.ts:851` and graded harvest settlement in `crop-completion.ts`. Night never grants certs; it ages training via `advanceWorkerPerformanceNight` (`labor-system.ts:593`) but that scores tasks, not exams.
+## Stage-specific trace
 
-**Persisted state + invariants.** Certificates live on `WorkerState.certifications` (`labor.ts:28`); exam attempts/cooldown on `WorkerSeamState.certAttempts` (`foundation-seams.ts`, `workforce.ts:544-548`), bounded by `MAX_CERT_ATTEMPTS = 12` (`workforce.ts:49`). `assertStateInvariants` validates worker ids and seam bounds (`invariants.ts:11`, `invariants-extra.ts`), and cert strings are constrained to `CERT_EXAM_IDS` only at the hire/schema boundary, not by the state invariant (FW-03).
+A foreman can earn certifications, but the role blocklist is checked before certification logic, so a cert cannot bypass `FOREMAN_BLOCKED_OPERATIONS`.
 
-**Observation / alert.** `readiness.crew` publishes each hand's `skill`, `certifications`, `performance.tier` and `qualifiedOperations` (`observe.ts:733-752`; `observe-views.ts:1920-1934`), so a caller can see nominal skill and which operations a worker can run. Per-chore `minSkill` (e.g. `parts_run` 0.5) is not published; the handler returns it on `INSUFFICIENT_SKILL` rejection (`task-assignments.ts:709-718`). Exam rejection data includes `passProbability`, `attempts` and `nextAttemptDay` (`workforce.ts:595-606`).
+## Stage findings and fixes
 
-**Ledger / NAV settlement.** A paid exam posts `{professional_fees debit, cash credit}` of 6,000¢ (`workforce.ts:553-577`); hire posts its own cost (`labor.ts:361-377`). `postLedgerEntry` is the balanced single writer (`ledger.ts:132`); cash is recomputed from the ledger (`workforce.ts:574-577`). No cert mints cash. All `source-verified`; none `runtime-probed`.
 
-**Exact source symbols.** `WORKER_SPECIALTIES` `workforce.ts:28`; `setWorkerSpecialty` `:505`; `attemptCertification` `:529`; `CERT_EXAM_IDS` `:642`; `workerSkillFactor` `:650`; `trainWorker` `labour-management.ts:469`; `TASK_KIND_SPECS` `task-assignments.ts:40`; `planChore` `:673`; hire cert validation `tools/registry/labor.ts:202`. All `source-verified`.
 
-## Gate detail
+## Positive / negative regression scenarios
 
-- **Exposed:** pass — all three tools registered once with expressible worker/cert/specialty keys.
-- **Reachable:** pass — hire visible in opening; exam requires cash ≥ 6,000¢ and a known product id, both reported specifically.
-- **Executed:** pass — dispatcher routes to real mutation handlers; exam roll is seeded and bounded.
-- **Effective:** partial — skill is live; credentials are dual-authority (exam vs free declaration), so advertised exam gating is materially misleading (FW-03). Blocklist is unaffected.
-- **Observable and recoverable:** partial — skill/certs/qualified ops visible; per-chore floors only on rejection.
-- **Settled and durable:** pass — skill/certs persist on `WorkerState`; exam fee posted once; no duplicate postings.
-- **Repeatable and economical:** technical pass (retry cooldown bounded); economic Not verifiable.
-
-## Findings touching this stage
-
-FW-03 (High), FW-05 (Medium). See `findings-and-fixes.md`.
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

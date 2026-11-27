@@ -1,30 +1,52 @@
 # Stage 9 — Interaction with the crop enterprise it serves
 
-**Stage verdict: Partially functional.** A plant work order does create a persisted crop stand with population/depth/field history and compaction, but uncalibrated-planter error and the precision-seed-meter option do not reach the stand.
+**Scope:** the single `planter_16row` machine (`Planter (16-row)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim / gate | Evidence (exact symbol, file:line) | Class | Result |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Plant work order → persisted stand | `applyCropWorkOrderCompletion` `engine/crop-completion.ts` → `applyPlantCompletion` `:438-678` → `createCropStand` `:640-678`; scheduler call `engine/scheduler/index.ts:1674` | source-verified | PASS |
-| Full 12.2 m swath | Stand is whole-field (`order.acres === field.acres`) `:456`; no per-width swath modelling | source-verified | PARTIAL (width unused, F2) |
-| Population, depth, field history | `populationFactor` `:650`, `planterDepthIn` carried in effect `tools/registry-work-order-planting.ts:893-895`; field `plantBackUntilDay` `engine/crop-operations.ts:682-694` | source-verified | PASS |
-| Uncalibrated planter changes stands | Calibration error only in notice `engine/machinery-system.ts:690-702`; stand math uses `effectData.populationFactor` `engine/crop-completion.ts:650` | source-verified | FAIL (F1) |
-| `no_till_coulter` 250 kg / 45,000¢ requires plant | `MACHINE_FACTORY_OPTIONS` `engine/machinery.ts:678-685`; `resolveFactoryOptions` `:715-725` | source-verified | PASS |
-| `precision_seed_meter` 40 kg / 85,000¢ requires plant | `engine/machinery.ts:686-692` | source-verified | PASS (identity) |
-| Precision meter changes stand establishment | `plateMeterEstablishmentFactor` reads caller `seedPlateId`/`meterSetting` `engine/crop-completion.ts:549-554`, not installed option | source-verified | FAIL (F6) |
-| Option weight feeds compaction | `machinePhysicsForOrder` `engine/crop-operations.ts:96-144`; `compactionUplift` `engine/soil-grading.ts:93-119`; plant completion `engine/crop-completion.ts:683-715` | source-verified | PARTIAL (F9) |
-| Caller can override stamped weight | `effectData.implementWeightKg` wins `engine/crop-completion.ts:685-693`; supplied at order creation `tools/registry-work-order-planting.ts:844-848,908` | source-verified | FAIL (F9) |
+| planter_16row catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool / action + exact schema:** `plant_field` (schema includes `seedUnits`, `seedPlateId`, `meterSetting`, `targetPopulationPerAcre`, `planterDepthIn`, `implementWeightKg`, `tyrePressureKpa`, `trafficLaneId`), `configure_machine` (schema includes `optionIds`, `options`, `implementWeightKg`).
-- **Registration / availability predicate:** `fieldWorkToolEntries` `tools/registry.ts:134`; `machineryToolEntries` `:169`; `availableToolsForState` `:498-517`.
-- **Handler:** `createPlantingWorkOrder` `tools/registry-work-order-planting.ts:385-1123`; factory options `parseAcquisitionOptions` `tools/registry/machinery.ts:136-166`.
-- **Engine mutation:** `createCropStand` `engine/crop-completion.ts:640-678`; field compaction `:683-715`; seed-lot and planter setup factors `:515-603`.
-- **Scheduler / Night caller:** `runScheduler` completion dispatch `engine/scheduler/index.ts:1623,1674`; `applyFieldOperationCompletion` `engine/crop-operations.ts:1000-1317`.
-- **Persisted state + invariants:** `cropStand` quality/sensitivities invariants `engine/state/invariants.ts`; compaction bounded [0,1] `engine/crop-completion.ts:710-715`.
-- **Observation / alert:** `get_field_status` exposes crop stand, planting date, predicted flowering (`engine/observe.ts#buildObservation`); `get_machinery_status` exposes `calibrationDays`.
-- **Ledger / NAV settlement:** seed expense once `tools/registry-work-order-planting.ts:1069-1081`; growing-crop value `engine/crop-valuation.ts#growingCropValueCents` feeds `scoreFarmRun` `engine/scoring.ts`.
-- **Exact source symbols:** `engine/crop-completion.ts#applyPlantCompletion:438`, `#applyCropWorkOrderCompletion`; `engine/crop-operations.ts#applyFieldOperationCompletion:1000`, `#machinePhysicsForOrder:96`; `engine/soil-grading.ts#compactionUplift:93`; `engine/machinery.ts#MACHINE_FACTORY_OPTIONS:678`, `#resolveFactoryOptions:715`.
-- **Evidence class:** source-verified; no runtime probe; reference profitability is committed-artifact and not attributed to this implement.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
+
+## Stage notes
+
+- `plant` completion writes a persisted stand with population, seed quality and field history (`src/farmbench/engine/crop-completion.ts:700-...`); the overdue planter error reduces population by 12% and quality by the squared penalty (`:834-855`).
+- The `no_till_coulter` (250 kg / 45,000¢, `requiresCapability: 'plant'`) and `precision_seed_meter` (40 kg / 85,000¢) options are real catalog entries (`src/farmbench/engine/machinery.ts:956-970`) checked at acquisition/configure (`:655-663`, `src/farmbench/tools/registry/machinery-configure.ts:319-334`).
+- Implement weight feeds compaction through `configure.implementWeightKg` or the catalog `implement_weight_kg: 4500` floor (`src/farmbench/engine/crop-completion.ts:1068-1087`).
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

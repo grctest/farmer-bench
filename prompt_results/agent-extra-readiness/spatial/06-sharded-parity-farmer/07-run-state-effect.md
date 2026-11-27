@@ -1,37 +1,9 @@
-# Stage 7 — Run-state effect
+# 7 — Run-state effect
 
-## Question
+Both close paths are pure benchmark computations: they do not touch canonical run state.
 
-Does either close path mutate canonical run state, or is it purely a benchmark computation?
+- `[PROBE]` `createRun({seed:'1'})` → `stateHash = 09ca647bb41fbcf671229a7354e047f840e884fe3b3b52cbc787a3c84e720f26`. After `nightCloseSync(input)` and `nightCloseShardedInline(input)`, the hash is byte-identical (`unchangedByCloses: true`). After one `endPhase(run)`, it becomes `b136acec276bdacba7285a58659c3efc21d4914b54deb6c08a2d08631570bfe3` (`changedByTick: true`). The synthetic raster and herd arrays were unchanged (0 differing values).
+- `[SOURCE]` `NightCloseInput`/`NightCloseResult` (`pool.ts:23-37`) carry only arrays and scalars; no `FarmState`, store, or world is passed. The only state-writing path is `applyGridTickToState` (`grid-tick.ts:809-971`), which writes `gridQuality` and notice arrays and is invoked from `agronomy.ts:1652` — disjoint from the parity helpers.
+- `[SOURCE]` `lat.md/spatial-realism.md#Parallel determinism and caching:25-29` describes sharded Night close as if it were the live Night close; the source contradicts that framing.
 
-## Probe performed
-
-`createRun({ seed: '1', catalog })` → `stateHash(run.state)` → call both closes on synthetic input → `stateHash` again → `endPhase(run)` → `stateHash`.
-
-| Step | `stateHash` |
-|---|---|
-| Before closes | `e1dabc098e4957b33426973442551b546e523666ed5060f42c7f9f4b0f620e8d` |
-| After both closes | `e1dabc098e4957b33426973442551b546e523666ed5060f42c7f9f4b0f620e8d` |
-| After one `endPhase` | `8024dbba7d8f2f97b4bdc38fe4f96eeb5eca6c62e95d3a0880acd21ce75b4aeb` |
-
-`runStateHash.unchangedByCloses: true`; `runStateHash.changedByTick: true`. The synthetic input object was also unchanged (`inputUnchanged: true`). This confirms the closes are pure functions of their inputs and never touch run state; the tick is what mutates state.
-
-## What works
-
-- Purity is real and desirable for a benchmark: no hidden settlement, no accidental NAV drift, no cross-contamination between profile samples.
-- `lat.md/spatial-realism.md#Grid truth:15-17` correctly describes grid advancement as a tick-gated system (`grid-tick.ts#applyGridTickToState`), distinct from the close bench.
-
-## What is broken or missing for an AI agent
-
-- **A parity metric that cannot change any decision is not a trustworthy result.** Neither the run's score, settlement, ledger, observation, nor any tool branch reads the close value or a parity verdict (caller trace, stage 5: no runner caller). A divergence would affect nothing a farmer or a scoring run observes.
-- The only observable effect of the close computation is CPU timing inside a profile that itself has no publisher (stage 8).
-- `benchNightClose` *does* mutate its `FieldGrid` (`io.ts:207` writes `field.qDay[cellIndex]`), but it is a synthetic scratch grid with no caller, so no run-state effect follows from it either.
-
-## Fix
-
-1. If night-close parity is load-bearing, route the chosen close through the tick's grid settlement (e.g. `grid-tick.ts#applyGridTickToState`) so parity failures change an observable outcome; otherwise rename the harness to "bench-only close comparison" and drop the publication claims.
-2. Add a "no run-state effect" assertion to the profile test suite so the purity contract is pinned explicitly, not merely inferred from a probe.
-
-## Evidence citations
-
-Probe fields `runStateHash.before`, `runStateHash.afterBothCloses`, `runStateHash.unchangedByCloses`, `runStateHash.afterOneEndPhase`, `runStateHash.changedByTick`, `inputUnchanged`; `src/farmbench/engine/facade.ts#stateHash:328`, `#endPhase`; `src/farmbench/engine/spatial/io.ts#benchNightClose:192-208`; `lat.md/spatial-realism.md#Grid truth:13-17`.
+**Works:** parity is genuinely non-mutating, so it cannot corrupt a run. **Broken for an agent:** a divergence in these paths could never change NAV, settlement, observation, or a tool branch; parity is a metric that cannot change a decision. **Fix:** either route the selected close into tick-time settlement so divergence has an observable effect, or relabel the helper as bench-only and remove publication language from `lat.md/validity.md#Performance profile evidence`.

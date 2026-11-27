@@ -1,25 +1,35 @@
-# Verification — term loan
+# Verification — `term loan`
 
-## Method
+## Evidence classes
 
-Source-first; read `lat.md/*.md` (non-test) + root `README.md`/`CHANGELOG.md`; verified every cited symbol/tool name with `grep` against `src/farmbench`. No `bun test`, full check chain, dispatcher probe or live provider. No source/test/catalog/config/`lat.md/`/`plan-prompt/` file modified.
+- **source-verified** — read directly from current `src/` in this audit.
+- **committed-artifact** — dated root README/CHANGELOG statement, not runtime proof.
+- **runtime-probed** — none (no dispatcher probe, `bun test`, check chain, or live provider; no operator authorization).
+- **historical** — prior audit/design claims, not used to establish status.
 
-## Symbol/tool verification
+## Declared frame
 
-| Cited | Result | Evidence |
+seed `1` (declared only), ruleset `standard`, shipped opening finance state, 365 days / 1,460 ticks. No probe executed.
+
+## Symbol status
+
+| Prompt-cited symbol | Status | Evidence |
 |---|---|---|
-| `issueTermLoan`, `creditDecision`, `LENDER_COVENANTS`, `COVENANT_CHECK_DAY`, `COVENANT_THRESHOLDS` | present | `finance.ts:368`, `credit.ts:211`, `lender.ts:55,77,69` |
-| `applyRatingEvent` | present but `'defaulted_loan'` event uncalled | `credit.ts:424,430,443` → F-02 |
-| `recordDefaultReputation` | present; lender never calls it | `reputation.ts:209`; `marketing-contracts.ts:941,1281` |
-| `refinance_loan`, `request_credit`, `get_lender_status`, `get_credit_status`, `pledge_collateral`, `release_lien`, `pay_off_lien` | one registration each | `grep -n "name: '<tool>'"` |
-| `issue_term_loan` | **absent** | 0 hits → F-06 |
-| `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState`/`validateToolArgs`/`normalizeToolArgKeys`/`invokeTool`/`buildObservation` | present | `tools/registry.ts:401,541,607,519`; `runner/tool-validation.ts:39`; `registry-types.ts:311`; `engine/observe.ts` |
-| `runTick`, `postLedgerEntry`, `computeNav`, `assertStateInvariants` | present | `tick.ts:80`, `ledger.ts:141`, `scoring.ts`, `state/invariants.ts` |
+| `issueTermLoan` | present | `engine/finance.ts:370-421` |
+| `refinance_loan` | present | `tools/registry/finance.ts:437-538` |
+| `creditDecision` | present | `engine/credit.ts:215-273` |
+| `LENDER_COVENANTS` / `COVENANT_CHECK_DAY` / thresholds | present | `engine/lender.ts:66-88` |
+| `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE` | present | `engine/lender.ts:661-691` |
+| `COUNTERPARTY`, `reputationPriceMultiplier`, `reputationTermsMultiplier`, `reputationServiceFeeMultiplier`, `recordDefaultReputation` | present | `engine/reputation.ts:18-42,106-126,255-266` |
+| `reputationTermsMultiplier` wired to term rate | **absent** | no caller in `credit.ts`/`lending-night.ts` — TL-02 |
+| `get_credit_status` / finance tools | present | `tools/registry/finance.ts:924-1023`, `tools/registry/finance-credit.ts:141-480` |
+| `runTick` / `postLedgerEntry` / `computeNav` / `assertStateInvariants` | present | cited in stage files |
+| `scoreEventResponse` payout | advisory-only per prompt guardrail; not treated as payout | `engine/events.ts` |
 
-## Trace completion
+## Cross-checks performed
 
-Registry → schema → availability → dispatcher → handler → `engine/finance.ts`/`credit.ts`/`lender.ts` → `finance/lending-night.ts` → `observe.ts` → `ledger.ts`/`scoring.ts` → `state/invariants.ts` traversed. Gaps: F-01, F-02, F-03, F-06, F-09, F-10, F-13.
+Read relevant lat.md design docs and root README/CHANGELOG; traced registry → schemas → availability → dispatcher validation → handlers → engine → Night composer → observation → ledger/NAV → invariants; searched callers of every named helper; confirmed caller rate/prime ignored in `request_credit`, covenant/lien constants match prompt, and `issueTermLoan` duplicate guard exists (while refinance bypasses it — TL-06).
 
-## Claims not made
+## Not done
 
-No runtime success, no profit number, no second-year persistence assertion. Reference/changelog statements are **committed-artifact**/**historical** only.
+No runtime calls, tick advances, seed playthrough, tests, full check chain, live provider, or writes outside this output folder.

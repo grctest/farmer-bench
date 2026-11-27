@@ -1,44 +1,51 @@
 # Stage 9 — Interaction with the crop enterprise it serves
 
-**Stage verdict:** Partially functional. The spray-to-crop loop is real: a completed `spray_field` order increments `field.sprayApplications`, records per-product rate, sets REI, drifts efficacy, creates violations, suppresses weed seedbank and beneficials, and `fieldPestQuality` reads `recentlySprayed`/`sprayEfficacy` into crop quality and yield. Label/PHI/REI/plant-back/buffer blocks and pollinator notice are state-derived. But the overdue-sprayer over-application/overlap waste never reaches crop outcome, and the sprayed-machine binding question (stage 2/6) means the 60 ft sprayer may not be the machine whose effect is settled.
+**Scope:** the single `sprayer_pull_60ft` machine (`Pull-type sprayer (60 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-**Evidence class:** source-verified; no runtime probe.
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| # | Material claim | Class | Source symbol (file:line) | Gate | Result |
-|---|---|---|---|---|---|
-| 9.1 | Spray completion handler is reached via `applyCropWorkOrderCompletion` | source-verified | `crop-completion.ts` dispatch of `applySprayWorkOrder`; `crop-operations.ts#applySprayWorkOrder:867`, `#applyFieldOperationCompletion:1000` (no spray branch — spray is in the crop-completion path) | Executed | Pass |
-| 9.2 | `sprayApplications`, `sprayRateByProduct`, `rei`, carryover and sprayDamage persisted | source-verified | `crop-operations.ts:663-743` | Effective | Pass |
-| 9.3 | `fieldPestQuality` resets pest quality within 21 d of spray with efficacy/resistance/drift factors | source-verified | `agronomy.ts#fieldPestQuality:424-489`, recent window `:375`; `#pestPressureComponents:381` | Effective | Pass |
-| 9.4 | Spray reaches yield/quality via `pestQ` in agronomy quality fold | source-verified | `agronomy.ts:956-1003` | Effective | Pass |
-| 9.5 | Harvest reads completed sprays for fungicide/insecticide timing, blight and bee-hazard | source-verified | `crop-completion.ts:1029-1085,1206-1208` | Effective | Pass |
-| 9.6 | PHI/REI/plant-back/buffer block from state/caller legal context | source-verified | `work-order-label-checks.ts#checkZoneSprayBlocks:288-423`; `application-constraints.ts#checkApplicationLabel`; `registry-work-orders.ts:1108-1127` | Reachable | Pass |
-| 9.7 | Pollinator notice changes efficacy when flowering crop + hive nearby | source-verified | `crop-operations.ts:620-635` (`bloomWithoutNotice ? 0.9 : 1`); `sprayer-hygiene.ts#notifyPollinators:463`, `#pollinatorNoticeActive` | Effective | Pass |
-| 9.8 | Over-application/overlap waste do not reach crop efficacy/pest/yield | source-verified | `agronomy-spray-efficacy.ts:5-23`; `machinery-system.ts#applyCalibrationConsequences:660-688` (cash only); no overapply reference in crop modules | Effective | **Fail** — SPS-60-04 |
-| 9.9 | `applyFieldOperationCompletion` does not process spray (no accidental double effect) | source-verified | `crop-operations.ts:1035-1044` (spray not in handled set) | Settled | Pass |
-| 9.10 | Sprayer hygiene changeover gate and residue efficacy debit are live | source-verified | `sprayer-hygiene.ts#changeoverReason:226`, `#recordContamination`, `#storageEfficacyFactor`; `registry-work-orders.ts:937-951`; `crop-operations.ts:884-904` | Effective | Pass |
-| 9.11 | Unknown/unlabelled product fails open | source-verified | `work-order-label-checks.ts:310-313` (label undefined → no blocks); `application-constraints.ts:515-588` covers all 5 shipped products | Effective | Low — SPS-60-14 |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| sprayer_pull_60ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full end-to-end trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-**Public tool/action + exact schema.** `spray_field` (stage 2), `manage_sprayer action=register|notify|clean|rinsate|status`, `scout_field`, `get_field_status`. Schemas generated with aliases.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-**Registration / availability predicate.** All registered once; `manage_sprayer` in sprayer-hygiene registry; no state gate preventing spray on an unplanted field beyond `sprayThresholdBlock`.
+## Stage notes
 
-**Handler.** `createSprayWorkOrder` runs label blocks and records warnings, creates a `spray_field` effect order; activation binds machine/operator; completion dispatches to `applySprayWorkOrder` → `applySprayWorkOrderCore` and `recordSprayResidue`.
+- Spray completion persists pest/disease pressure and residue effects through `applySprayWorkOrderCore` (`src/farmbench/engine/crop-operations.ts:531-958`) and `agronomy` consumers; label/PHI/REI/plant-back/buffer/pollinator gates are state-derived (`src/farmbench/engine/application-constraints.ts:339-470`).
+- Over-application and overlap reach cash (`src/farmbench/engine/machinery-system.ts:981-1011`) and crop effect (`src/farmbench/engine/crop-operations.ts:557-571`), but chemical inventory consumption understates the applied amount (finding S-01).
 
-**Engine mutation.** `applySprayWorkOrderCore` debits inventory once, updates fields (`sprayApplications`, `sprayRateByProduct`, REI, carryover, sprayDamage, weedSeedbank, beneficials), computes drift/stop-ticket penalties and violations (`crop-operations.ts:500-861`). Agronomy nightly quality fold uses `fieldPestQuality(... sprayEfficacy ...)` and feeds yield (`agronomy.ts:956-1003`). Harvest reads spray history for disease timing (`crop-completion.ts:1029-1085`).
+## Linked findings
 
-**Scheduler/Night caller.** `runScheduler` advances spray orders; `applyCropWorkOrderCompletion` fires at completion; agronomy system runs each tick; hygiene/pollinator state consumed at completion.
-
-**Persisted state + invariants.** Field `sprayApplications`, `sprayRateByProduct`, `reinstatement`, `rei`, `sprayDamage`, `weedSeedbank`, `beneficials`; work-order `effectData.kind === 'spray_field'` coupling; compliance violations; sprayer residue seam validated by `assertSprayerHygieneState` (`invariants-extra.ts`).
-
-**Observation/alert.** `buildObservation` exposes pest/disease pressure, field stage, spray stop status, pollinator notice and label warnings via notices; `get_field_status` exposes residue/rates.
-
-**Ledger/NAV settlement.** Inventory value debit, drift complaint penalties, stop-breach rebook debit (`crop-operations.ts:510-529,749-832`); crop quality/yield changes feed growing-crop value and eventual lot grades (`scoring.ts`, `crop-valuation.ts`).
-
-**Exact source symbols.** `engine/crop-operations.ts#applySprayWorkOrder:867`, `#applySprayWorkOrderCore:500`, `#applyFieldOperationCompletion:1000`; `engine/crop-completion.ts:1029-1085`; `engine/agronomy.ts#fieldPestQuality:424`, `:956-1003`; `engine/agronomy-spray-efficacy.ts#sprayEfficacyForField:5`; `engine/sprayer-hygiene.ts#changeoverReason:226`, `#notifyPollinators:463`.
-
-## Findings raised here
-- **SPS-60-04 (High)**, **SPS-60-14 (Low)**, SPS-60-01 (Critical, carried).
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

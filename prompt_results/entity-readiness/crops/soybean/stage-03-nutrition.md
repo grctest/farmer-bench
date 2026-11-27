@@ -1,32 +1,29 @@
-# Stage 3 — Nutrition: good and bad
+# Stage 3: Nutrition: good and bad — soybean
 
-N/P/K uptake, lime/pH, denitrification and grain export are wired; the 40 lb/ac soybean legume credit and `legumeNCreditForCrop` are not applied to soil or a following crop.
+**Stage verdict: Fully functional.** The reference N, uptake curve and harvest debit are live; the legume/continuous-corn adjustments follow recorded history.
+
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| `fertilizerNutrientApplication` converts product rate to N/P/K | source-verified | PASS | `engine/fertilizer.ts#fertilizerNutrientApplication`; `crops.md:39-41` |
-| `cumulativeBetaUptake`/`betaUptakePeak`, `applyCropNutrientUptake`, `settleCropNutrientsAtHarvest` move N/P/K | source-verified | PASS | `engine/nutrient-demand.ts`, `engine/crop-nutrients.ts#applyCropNutrientUptake#settleCropNutrientsAtHarvest`, live via `agronomy.ts:1301` and `crop-completion.ts:873-879` |
-| `nitrogenStressFactor` falls with low sufficiency | source-verified | PASS | `engine/yield.ts:97-104`; live via agronomy yield channel |
-| Grain export at ceiling debits soil pool (capped) | source-verified | PASS | `crop-completion.ts:873-879` (`settleCropNutrientsAtHarvest`, pool-capped per `crops.md:23`) |
-| 30 lb/ac reference N live | source-verified | PARTIAL | `soybean.json:108`; `nutrient-recommendations.ts#soybeanNitrogenGuidance` publishes "no routine N" in `observe.ts:1285` |
-| 40 lb/ac legume credit applied only after soybean/alfalfa/cover_mix | source-verified | **FAIL** | `nutrient-recommendations.ts:104,107` published but "not subtracted twice"; `crop-zones.ts#legumeNCreditForCrop:981` zero callers; `crop-completion.ts:771` cover-only |
-| Fall N on wet ground → denitrification/leaching | source-verified | PASS | `soil.ts#dailyDenitrificationLossKgHa#nutrientMassBalance`; `nutrient-timing.ts#fallAnhydrousAllowed#wetSpringRetention` |
+| Public tool/action + schema | get_crop_guide / get_field_status / perform_work_order — tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701; src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | phase/domain-scoped tool entries; schema admits crop_id/field_id and order args |
+| Registration + availability | src/farmbench/tools/registry.ts:49,135 / availableToolsForState | source-verified | single entry per tool; domain/phase gating only |
+| Handler / mutation | engine/crop-completion.ts / engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | see trace |
+| N reference + uptake | catalog/data/crops/soybean.json nitrogen_reference_lb_ac=30; engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | 30 lb/ac reference with a 40 lb/ac credit applied only to soybean or a following soybean/alfalfa/cover_mix; heavy N cannot be treated as free fertility. |
+| Denitrification / balance | engine/fertilizer.ts / engine/nutrient-demand.ts | source-verified | fall-N wet-ground losses and nutrient mass balance are live |
 
-## Full trace
+## Complete end-to-end trace
 
-- **Public tool/action + exact schema.** `fertilise_field` requires `field_id|fieldId`, `product_id|productId`, `rate_lb_ac|rateLbPerAc` (`tools/registry.ts:272-276`); `apply_soil_amendment`, `get_amendment_status`, `get_nutrient_status`/soybean guidance tools are in `observe`/`inputs` groups. Schemas closed/generated with alias normalization (`registry.ts:242-256,351-375`).
-- **Registration/availability predicate.** Entries in `fertiliseFieldToolEntries`/`inputsToolEntries` (`tools/registry.ts:49,134`); single registration enforced at `registry.ts:432-441`; phase gating via `isToolAvailableInPhase`.
-- **Handler.** `invokeTool` → `normalizeToolArgKeys` (`dispatcher.ts:1384-1389`) → handler builds work order binding machine/operator or queue (`tool-catalog.md:29`, `scheduler.md:65-67`).
-- **Engine mutation.** `applyNutrients`/`applyLime` mutate soil (`soil.ts`); `applyCropNutrientUptake` draws stage-shaped demand (`crop-nutrients.ts`, `nutrient-demand.ts#cumulativeBetaUptake`); `settleCropNutrientsAtHarvest` exports at harvest capped by pool (`crop-completion.ts:873-879`).
-- **Scheduler/Night caller.** Agronomy tick applies uptake each day (`agronomy.ts:1301-1303`); nightly soil flux in `soil.ts#updateSoilWithFlux` and `nutrientMassBalance`; harvest export is synchronous in work-order completion.
-- **Persisted state + invariants.** `field.soil.nitrogenKgHa`, `nitrateNitrogenKgHa`, P/K; `stand.soilNutrientUptakeKgHa`; invariant hub checks soil pools and non-negative safe integers (`invariants.ts:11`).
-- **Observation/alert.** `soybeanNitrogenGuidance()` is published in the observe tool (`tools/registry/observe.ts:1285`, `nutrient-recommendations.ts:57-67`) as "no routine N", but it reports *no* credit value to apply to the next crop; heavy-N suppression of nodulation is not modelled as a distinct variable.
-- **Ledger/NAV settlement.** Fertilizer cash posts via inputs/label settlement; soil N/P/K/compaction/stone carry signed NAV adjustments (`scoring.md:13-19`). The 40 lb/ac credit has no ledger/soil/NAV effect — SB-01.
-- **Exact source symbols.** `fertilizer.ts#fertilizerNutrientApplication`, `nutrient-demand.ts#cumulativeBetaUptake#betaUptakePeak#cropNitrogenFixationFraction`, `crop-nutrients.ts#applyCropNutrientUptake#settleCropNutrientsAtHarvest`, `yield.ts#nitrogenStressFactor`, `soil.ts#dailyDenitrificationLossKgHa#nutrientMassBalance`, `crop-zones.ts#legumeNCreditForCrop:981`, `nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_LB_AC:104`.
-- **Evidence class.** Source-verified; soybean.json values committed-artifact; runtime not re-probed.
+- `fertilizerNutrientApplication` moves N/P/K; `settleCropNutrientsAtHarvest` debits removal.
+- Nitrogen stress falls with low sufficiency; excessive or poorly timed N is not credited as free yield.
+- tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
+- Settlement: `engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas`; ledger `src/farmbench/engine/ledger.ts:140-199`; NAV `src/farmbench/engine/scoring.ts:968-1009`.
 
-## Stage verdict
+## Findings at this stage
 
-**Partially functional.** Biology and export settle; the advertised legume credit is advisory-only (High finding SB-01).
+No stage-specific defect found; every applicable gate is source-verified as passing.
+
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

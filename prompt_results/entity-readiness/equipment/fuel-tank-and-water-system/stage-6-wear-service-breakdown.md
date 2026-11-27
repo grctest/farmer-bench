@@ -1,32 +1,39 @@
 # Stage 6 — Wear, service and breakdown
 
-Persona: seed `farmer-bench-audit-ftw-37`, `standard`, opening `standard`, 365 days / 1460 ticks. Runtime not re-probed.
+**Entity:** `fuel_tank / water_system` · **Verdict: Mostly functional**
 
-## Evidence matrix
+## Persona basis
 
-| Claim | Class | Symbol / location | Gate |
-|---|---|---|---|
-| Both structures decay monthly by 0.5 condition | source-verified | `engine/finance/household-night.ts#structuresWearNight:13-28` | Effective |
-| Wear does **not** recompute `resaleValueCents` | source-verified | `household-night.ts:22-28` vs `machinery.ts#withRecomputedResale:286-298` | Settled — PARTIAL |
-| Storm damage reaches both utilities via live caller | source-verified | `engine/events.ts:608-616` → `infrastructure-assets.ts#applyStructureWeatherDamage:343-429` | Executed — PASS |
-| Flood exposure reaches both utilities via live caller | source-verified | `engine/events.ts:617-637` → `infrastructure-assets.ts#applyFloodAssetExposure:466-` | Executed — PASS |
-| Failed `water_system` stops the watering **tool**, not the herd tick | source-verified | `registry-livestock.ts:1019-1032`; no engine reader of structure id | Effective — FAIL |
-| Failed utility observable with specific code | source-verified | `PREREQUISITE`/`enablingTool:'repair_infrastructure_asset'` (`registry-livestock.ts:1023-1030`); `STRUCTURE_STORM_DAMAGE` notice (`infrastructure-assets.ts:421`) | Observable — PASS (partial) |
-| Service action reachable with cost+time | source-verified | `repair_structure` (`machinery-repair.ts:300-394`) has cost, **no delay** | Effective — PARTIAL |
-| Machine breakdown/wear has separate richer loop (out of scope except as consumer) | source-verified | `machinery-system.ts:204-260` | — |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-- **Public tool/action + exact schema.** `manage_livestock action:'water'` (gate), `repair_structure` (`structureId`, `conditionGain`), `get_structure_status`-style reads via `observe`, `protect_flood_assets` (`assetId` CSV).
-- **Registration / availability predicate.** `repair_structure` registered via `repairToolEntries` (`registry/machinery.ts:635`, `registry.ts` machinery group). `manage_livestock` gated on livestock domain.
-- **Handler.** `applyStructureWeatherDamage` (`infrastructure-assets.ts:343`) lowers condition by up to 40 and sets `fullResaleValueCents`, `stormDamagePct`, `floodProtected:false`; `applyFloodAssetExposure` lowers up to 15 unless `floodProtected`.
-- **Engine mutation.** `structuresWearNight` (monthly); `events.ts#createEventSystem` applies storm/flood at event onset/Night. Condition 0 makes watering tool reject.
-- **Scheduler / Night caller.** `runNightDomainPasses`/finance Night (`lat.md/finance-night.md`); events system is in `CANONICAL_SYSTEM_ORDER` (`tick.ts:26-42`).
-- **Persisted state + invariants.** `structure.condition` bounded 0..100 in `invariants-extra.ts:664`; `assertStateInvariants` (`invariants.ts:89`) runs every tick/snapshot.
-- **Observation / alert.** `STRUCTURE_STORM_DAMAGE` notice names `repair_structure` (`infrastructure-assets.ts:411-424`); herd-water prerequisite names enabling tool; `observe-alerts.ts` publishes damage-related alerts.
-- **Ledger / NAV settlement.** Damage is a write-down on `resaleValueCents` and a signed `environmentalQualityBreakdown.structureConditionCents` (`scoring.ts#structureWriteDownCents:268`), no direct cash entry; `repair_structure` posts `repairs`/`cash` once.
-- **Evidence class.** `source-verified`.
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `refuel` (`tools/registry/machinery-logistics.ts:487`), `get_water_status` (`tools/registry/water.ts:103`), `manage_water_ops` (`tools/registry/water-operations.ts:33`), `sell_structure`/`repair_structure`; keys `litres`, `source`, `grade`, `machineId` in `input-schema-fallbacks.json#refuel` | source-verified |
+| Handler | `tools/registry/machinery-logistics.ts:487-800` refuel handler with `nextMorning` (`:833,905,980`) and `applyRefuelPricing` (`:892`); `tools/registry/water-operations.ts:33+`; `tools/registry/water.ts:103+` | source-verified |
+| Engine mutation | `engine/machinery.ts#dieselQuoteCentsPerL` (`:1152`), `#machineFuelBurnL` (`:1280`), `FUEL_TANK_RESERVE_L=5` (`:1121`), `#lowFuelReserveObservation` (`:1198`); `engine/fuel-pricing.ts:3-41`; `engine/livestock-reserves.ts#waterFreezeFraction` (`:100`); `engine/water-operations.ts#waterSystemStatus` (`:201`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Stage verdict
+## Evidence matrix
 
-**Partially functional.** Wear, storm and flood are live and consequential in NAV. The advertised "failed water system stops stock water" fails outside the watering tool (`FTW-03`), wear leaves the resale field stale once a full basis exists (`FTW-14`), and structure repair has no time cost (`FTW-09`).
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Condition/weather decay | `machinery.ts:433`; `events.ts:611` | source-verified | Effective | PASS |
+| Failed water system stops supply | `waterSystemStatus` via `livestock-tick.ts:373` | source-verified | Effective | PASS |
+| Failure observable with code | `observe-views.ts` structure readouts | source-verified | Observable | PASS |
+
+## Gate summary
+Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL (FW-04).
+
+## Findings
+
+- **FW-04 (Low)** — `repairStructureToolEntries` is a filter alias, not a separate registration. Exact fix and regression scenarios: `findings-and-fixes.md`.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

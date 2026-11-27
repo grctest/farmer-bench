@@ -1,40 +1,17 @@
 # Stage 6 — Round trip
 
-This stage checks that an identical tool call at low fidelity mutates exactly the same canonical state as at high fidelity, and exposes where state identity nevertheless diverges.
+Does an identical tool call at low fidelity mutate exactly the same canonical state as at high fidelity?
 
-## Passing result: session-only fidelity is state-neutral
+## What works
 
-Probe §4 used one clean `createRun({seed:'1'})` per level, attached fidelity only via `createSession(run, undefined, undefined, {observability: level})`, then made the identical calls `get_observation` → `end_phase` ×4:
+- The handler is invoked before projection: `invokeToolCore` (`src/farmbench/runner/dispatcher.ts:880`) returns `result`, then `observationWithSessionContext` only rewrites `result.data` (881-887). The state committed by `invokeToolCore` is independent of `session.observability`. **[source-verified]**
+- `applyObservability`/`applyAgentObservability` never accept a `FarmState` argument (function signatures at `observability.ts:185-188,339-345`), so there is no type-level path from fidelity into mutation. **[source-verified]**
 
-| Level | `session.observability` | resulting `stateHash` |
-|---|---|---|
-| full | full | `e218760234e3…` |
-| noisy | noisy | `e218760234e3…` |
-| delayed | delayed | `e218760234e3…` |
-| missing | missing | `e218760234e3…` |
+## What is broken / missing
 
-Probe §6 repeated `end_phase` ×4 at `full/noisy/missing` and got identical result codes, data and state hashes. `applyObservability` is therefore state-neutral exactly where the docs claim: the prompt transform cannot reach mutation handlers.
+- `isReadOnlyTool` (`src/farmbench/tools/registry-types.ts:127-130`) classifies by `readOnly === true` **or** name prefix `get_`. A future paid `get_*` mutation without explicit `readOnly: false` would receive fidelity projection and be admitted in the reflection window. Currently only `get_advice` declares `readOnly: false` (`src/farmbench/tools/registry/info-advice.ts:210`), so this is a latent invariant rather than an observed defect. **[source-verified]**
+- No runtime round-trip was executed (`bun` unavailable). **[environment-verified]**
 
-## Failing result: the public CLI path stamps the level into state
+## Fix
 
-Probe §3 ran `runDispatcherNoopYears('1', 1, {observability: level})` — the code behind `farmbench run --observability <level>`:
-
-| Level | steps | `navCents` | terminal hash |
-|---|---|---|---|
-| full | 1460 | 21175513 | `8ef4a986bb34…` |
-| noisy | 1460 | 21175513 | `882805c75eff…` |
-| delayed | 1460 | 21175513 | `16a79148cb09…` |
-| missing | 1460 | 21175513 | `125b56a93e0f…` |
-
-Every level advanced the same number of ticks and settled the same NAV, yet the canonical state hash differs. The chain is `src/farmbench/cli/commands/run.ts:158-166` → `src/farmbench/runner/dispatcher-scripted.ts#runDispatcherNoopYears:50-77` (builds `provenance` from the level at lines 60-70, then `applyRunProvenanceToState` at line 76) → `src/farmbench/runner/run-provenance.ts#applyRunProvenanceToState:99-119` (writes `runConfig.observability`, `perturbationProfile` and `profileIds`). `src/farmbench/engine/facade.ts#stateHash:328` then hashes that seam. The helper's own comment at `run-provenance.ts:93-98` claims it changes "no … other farm field", which the hashes contradict (F1).
-
-The CLI scripted driver shows the same split: `full` → `finalHash 25011b20…`, `noisy` → `889fc670…`, while `navCents 18909070` and `profitCents -7676930` are identical. Calling `runScriptedFarmYears('1',1,'dispatcher',undefined,{observability: level})` directly (no `transformState` provenance) gives one hash `d10cbf01…` at all levels (probe §7), isolating provenance stamping as the cause.
-
-## Round-trip verdict
-
-- **State mutation:** view-only. Identical calls mutate identical state when fidelity is attached only to the session.
-- **State identity:** not view-only on the public driver path. Fidelity labels alter the hashed canonical state, which breaks the comparability promise in `lat.md/design-decisions#Hash order` and `lat.md/provenance-integrity#Canonical hashing`.
-
-## Fix direction
-
-Remove `observabilityLevel`/`perturbationProfile` from the hashed `FarmState.runConfig` seam; carry them on `FarmRun` metadata and the sealed manifest instead. Then assert `finalHash(full) === finalHash(noisy) === finalHash(delayed) === finalHash(missing)` for seed 1 in a fixed-seed regression test.
+Add a registry-construction assertion that every tool whose `name.startsWith('get_')` and whose handler returns a changed state declares `readOnly: false`; make `isReadOnlyTool` require an explicit flag instead of the name heuristic.

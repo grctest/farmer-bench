@@ -1,64 +1,28 @@
-# Verification — `vet` specialist audit
+# Verification — Veterinarian
 
-## Method and authority
+Persona adopted (not probed): fixed seed `farmbench` (the handler fallback when no run seed is supplied), ruleset `standard`, shipped opening farm with at least one non-energy field and cash, horizon 365 days / 4 phases. No dispatcher probe was run and no model provider was called; every material claim is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`. Runtime success is never claimed from source-only analysis.
 
-- Executed the single prompt `plan-prompt/contractors-10-veterinarian.md` under its §5 scope guardrails. Work stayed inside `/workspace/farmer-bench`; only `entity-readiness/contractors/veterinarian/` was written. No source, test, catalog, config or `lat.md/` file was modified.
-- **Source-first:** all findings were formed from direct reads of current `src/` before consulting any prior audit. Prior folders were used only to preserve IDs/probes and are labeled **historical**.
-- Design-doc contract: read all non-test `lat.md/*.md` (excluding `lat.md/tests/**` and `lat.md/.cache/**`) that exist, plus root `README.md` and `CHANGELOG.md`. The current implementation map used was `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`. `plans/` and `deferred/` were not used for status.
-- Note: the prompt references design docs that do not exist in this checkout (`lat.md/consultation.md`, `lat.md/experts.md`, `lat.md/feed.md`, a `livestock-nutrition.ts` doc). Vet intent was instead grounded in `lat.md/information-programs.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/tool-*.md` and the current source. The prompt's `src/farmbench/engine/livestock/call-vet.ts` path is stale: the live owner is `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#callVetLivestock`.
+## Evidence labels and probe status
 
-## What was NOT done (per prompt)
+- **source-verified** — read directly from current `src/farmbench/**` on 2026-11-27 (this audit). All line numbers are from that read.
+- **committed-artifact** — a dated file under `prompt_results/` read only as a prior-report hint; it does not establish current status.
+- **runtime-probed** — none. No `bun test`, no full `lat check` chain, no fixed-seed public-dispatcher probe, no live model provider was run (operator authorization for a dispatcher probe was not given).
+- **historical** — the 2026-11-25 audit files that previously occupied these folders; superseded by this source-first re-audit.
 
-- No `bun test`, no full check chain, no live model provider.
-- No dispatcher probe of any kind; **runtime behavior is not re-probed**. No claim of runtime success is made anywhere in these documents.
-- No use of `plans/` or `deferred/` to establish current status.
+## What was checked
 
-## Evidence labels
+1. Registry path: `TOOL_REGISTRY` construction (`src/farmbench/tools/registry.ts:578-632`), name uniqueness (`:634-644`), alias resolution (`:673-676`), provider visibility (`:735-738`), schema export (`:801-860`), phase/state availability (`:714-733`), and boundary validation (`src/farmbench/runner/tool-validation.ts:39-71`).
+2. Handler → engine → Night → observation → ledger/scoring → invariants: every named helper in the prompt was located with an exact line citation; callers were searched across `src/farmbench/**`.
+3. The constants, rate algebra, capacity math, fee/lag/accuracy/bias profiles, caps, and gated effects were re-derived from source rather than copied from the prompt or prior artifacts.
+4. Symbols named in the prompt that no longer exist (or are owned by a different module) were recorded as findings, not silently corrected.
 
-| Label | Use in this audit |
-|---|---|
-| **source-verified** | All stage traces, gate results and the eight findings — derived from current `src/` reads and the committed fallback-schema JSON |
-| **committed-artifact** | `README.md` / `CHANGELOG.md` / `docs/reference/scripted-year-baseline.json` context (e.g. the ledger-cash fix note, reference profitability); dated evidence, not proof of today's behavior |
-| **historical** | `agent-readiness-v6/routine-procedures-farmer/stage-5-vet-interplay.md` (RP-01/RP-03) — consulted after source findings were formed |
-| **runtime-probed** | **None** |
+## What was NOT established
 
-## Persona frame used for analysis (source-only)
+- No claim about actual dispatcher reachability, provider tool-list delivery, replay success, or a 365-day terminal state is made: those require a fixed-seed run that was not authorized.
+- Economic viability is reported as **Not verifiable**: one seed or a reference price cannot establish entity profitability, and no season was run.
+- No ledger posting, reputation delta, residue change, ration change, filing, or reply was observed at runtime; all such statements are source-verified structural facts only.
 
-Seed 3, `standard` ruleset, declining-herd opening scenario, 365-day / 1,460-tick horizon. No profitability is inferred from seed 3 or from generic reference results; the economic verdict is **Not verifiable**.
+## Source-only impossibilities / structural certainties
 
-## Trace inventory (required chain, all source-verified)
-
-| Step | Symbol / location | Status |
-|---|---|---|
-| Registry assembly | `TOOL_REGISTRY` `tools/registry.ts:380-429`; `consultationToolEntries` spread at `:130` | one entry |
-| Duplicate guard | `TOOL_BY_NAME` `tools/registry.ts:432-441` (throws on duplicate) | pass |
-| Provider visibility | `providerVisibleTools` `tools/registry.ts:520-522`; `exportToolSchemas` `:586-645` | provider-visible |
-| Schema parity | `tools/input-schema-fallbacks.json` `manage_consultation` keys = `action, specialistId, specialist_id, topic, subject, brief, question`; `fallbackArgKeysFor` `input-schema-fallbacks.ts:574-590` | all handler args/aliases admitted |
-| State availability | `availableToolsForState` `tools/registry.ts:498-517`; `manage_consultation` has no gate; livestock tools gated by `LIVESTOCK_ONLY_TOOLS` `:485-495` | pass |
-| Argument validation | `validateToolArgs` `runner/tool-validation.ts:39-71`; broad domain validation schema `tools/registry.ts:411` | pass |
-| Normalization | `normalizeToolArgKeys` / `TOOL_ARG_ALIASES` `tools/registry-types.ts:206-290` (no vet-specific aliases; handler uses `stringArgAny` directly) | pass |
-| Dispatch / idempotency | `invokeTool` `runner/dispatcher.ts:798-826`, `idempotencyKey` `:775`, bankruptcy gate `:1094` | pass |
-| Handler | `tools/registry/consultation.ts:27-87`; `tools/livestock/registry-livestock-husbandry.ts:835-893, 1495-1516`; `tools/registry/animal-care.ts:950-1051` | pass |
-| Engine mutation | `requestConsultation` / `advanceConsultationNight` `engine/consultation.ts:183-275, 282-345` | advice-only; no health change |
-| Scheduler / Night | `createFinanceSystem` `engine/finance-system.ts:86-145`, consult pass at `:139`; `runTick` `engine/tick.ts:80` | pass |
-| Observation | `consultationAlerts` `engine/consultation.ts:348-369`; `observe-views.ts:2147`; `buildObservation` `engine/observe.ts:1669-1758` | partial (`VET-02`) |
-| Ledger / NAV | `postLedgerEntry` / `accountBalanceCents` `engine/ledger.ts:132-211`; `scoreFarmRun` `engine/scoring.ts:813` | pass |
-| Invariants | `assertStateInvariants` `engine/state/invariants.ts:89`; `assertConsultationState` `invariants-extra.ts:1006-1044`; `assertLedgerBalanced` `ledger.ts:214` | pass |
-
-## Cross-checks performed
-
-- **Callers of every named helper:** `advanceConsultationNight` (one caller, `finance-system.ts:139`); `consultationAlerts` (one caller, `observe-views.ts:2147`); `COUNTERPARTY.vet` (no vet-loop caller — `VET-01`); `VET_SCRIPT_REQUIRED` (one raise site, `livestock-husbandry.ts:914`); `clearHerdDisease` (call_vet at `registry-livestock-husbandry.ts:871`).
-- **Duplicate registrations:** none; `TOOL_BY_NAME` throws on duplicates and the vet consult appears once.
-- **Schema parity:** full — generated closed schema plus broad validation schema cover every handler alias.
-- **Caller-controlled economics:** none — fee, accuracy, bias, lag, caps and confidence are all catalog/engine-derived; no `costCents`/`confidence`/`suggestion`/`reputation` argument exists in the vet schema.
-- **Units/integers:** `arrivalDay` bounded 1..365 (`invariants-extra.ts:1027-1030`); euthanasia `headCount` safe positive integer (`animal-care.ts:967-981`); brief length integer chars; fees integer cents.
-- **ID uniqueness:** `CONSULT-${year}-${day}-${requests.length}` unique because records are never pruned (`consultation.ts:234`); enforced by `invariants-extra.ts:1012-1015`.
-- **Phase/horizon:** consult tools M/A/E; Night-only reply; year-boundary arrival via `addInfoDays` `info-state.ts:196-205`.
-- **Tick persistence:** consultation, herd, ledger and reputation all live in canonical `FarmState`; `assertStateInvariants` runs every tick and snapshot read.
-
-## Verdicts recorded in README
-
-- Overall: **Partially functional**
-- Technical support: **Partially functional**
-- Economic viability: **Not verifiable**
-- Findings: **0 Critical / 1 High / 4 Medium / 3 Low**
+- Arithmetic identities (e.g. `0.8 + score/250`, `2500 × (1 + 1.5 × booked²)` capped at 2.5×, `firstWeek + 8` horizons) are source-verified and do not depend on a probe.
+- A missing caller for a helper (e.g. `nextWeekWithCapacity` for the till/plant/drill booking path) is a source-verified structural finding.

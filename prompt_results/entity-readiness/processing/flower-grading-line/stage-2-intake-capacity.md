@@ -1,42 +1,28 @@
-# Stage 2 — Intake and capacity
+# Stage 2 — Intake and capacity (`flower_grading_line`)
 
-Verdict: **Not functional**. Generic batch processing consumes kg raw lots; there is no flower-bunch intake, no source cut date/stem quality capture and no over-capacity or wrong-crop refusal for flowers.
-
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No bunch intake argument |
-| Reachable | Fail | No flower lot to process |
-| Executed | Fail | `processValueAddedBatch:503` requires a known raw input kind |
-| Effective | Fail | No source lot/cut date persisted |
-| Observable and recoverable | Fail | No `WRONG_CROP`/`LINE_FULL` notice |
-| Settled and durable | Fail | No batch state |
-| Repeatable and economical | Fail | No partial batch boundary |
+Verdict: **partially functional** (only generic flower lots reach adjacent lines). Evidence class: **source-verified**.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Batch processing is live | `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch:503` | Consumes a raw kg lot, charges labour, refuses duplicate live source | source-verified |
-| Raw inputs are closed | `src/farmbench/engine/value-added-processing.ts#RawInputProductId` | Derived from `PROCESSING_LINES`; milk/produce kinds only | source-verified |
-| Produce inputs are listed | `src/farmbench/engine/value-added-processing.ts#PRODUCE_INPUT_IDS` | `produce,potato,tomato,…,pumpkin,sugar_beet`; no flower ids | source-verified |
-| Harvest lots are grain/produce | `src/farmbench/engine/harvest.ts#harvestToInventory:538` | No bunch unit or stem quality | source-verified |
-| Postharvest lot intake is kg | `src/farmbench/engine/postharvest.ts#processHarvestLot:370` | kg lots, trim loss, generic grade | source-verified |
-| Design intent requires source provenance | `lat.md/crop-operations.md:58` | Batches record source lot for known lines | committed-artifact |
+| Gate | Evidence | Source symbol |
+|---|---|---|
+| Crop gate | `FLOWER_INPUT_IDS = {cut_flowers, sunflower_flowers}`; `rawInputProductId` maps both to `flower` | `engine/value-added-processing.ts:217–244` |
+| Bunch conversion | `rawLotQuantityKg` converts `FLOWER_SALE_UNIT` bunches via catalog net weight per bunch | `value-added-processing.ts:252–274` |
+| Postharvest intake | `processHarvestLot` rejects non-flower lots on `flower_grading` with `NON_ORNAMENTAL_LOT` | `engine/postharvest.ts:417–420` |
+| Capacity | `PROCESSING_LINES.bouquet.capacityKgPerDay = 160` (kg, not bunches); `POSTHARVEST_LINES.flower_grading.capacityKgPerDay = 300` | `value-added-processing.ts:146–158`; `postharvest.ts:81–91` |
+| Intake fidelity | `processValueAddedBatch` records `sourceLotId`, `sourceProductId`, grade inherited from source | `value-added-processing.ts:708–771` |
+| Over-capacity | remaining capacity clamp returns `CAPACITY_EXCEEDED` | `value-added-processing.ts:644–659`; `postharvest.ts:434–439` |
+| No grade gate | A cull flower lot is accepted by the bouquet line identically to a florist_a lot | `value-added-processing.ts:610–619` |
 
-## Full trace
+## Complete trace
 
-1. **Public tool/action + schema.** `process_value_added_batch` accepts a raw lot id; no flower lot id is admissible.
-2. **Registration / availability.** `TOOL_REGISTRY:578`; no flower predicate.
-3. **Handler.** `processValueAddedBatch:503` rejects unknown raw products.
-4. **Engine mutation.** No flower batch created.
-5. **Scheduler / Night caller.** `advanceProcessingNight:732` has no flower batch.
-6. **Persisted state + invariants.** No source cut date/quality stamp.
-7. **Observation / alert.** No intake notice.
-8. **Ledger / NAV settlement.** No batch cost posted.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc row **committed-artifact**.
-
-## Findings
-
-FGRD-01 and FGRD-06 (Critical/High). Fix: add a `flower_grading_line` profile with `capacityBunchesPerDay`, accept only `cut_flowers`/`sunflower_flowers` lots with engine-derived bunch quantities, and refuse wrong-crop/over-capacity deposits. See `findings-and-fixes.md`.
+- **Tool/schema**: `process_value_added_batch { lineId, lotId }` (grade/price/value keys are ignored and echoed); `process_harvest_lot { lotId, lineId }`.
+- **Reachability**: requires an installed bouquet or `flower_grading` line, a flower inventory lot in bunches, cash for labour/energy, and remaining kg capacity.
+- **Execution**: consumes real units and mints `VAL-LOT-…` (`processed_bouquet`) or `-GRADED` lot; partial intake leaves the raw lot alive.
+- **Scheduler/Night**: no work order; capacity counters are per-day.
+- **Persisted state/invariants**: batches/lots persisted; id collisions avoided.
+- **Observation**: `get_value_added_status` and `get_postharvest_status` disclose capacity and lot ids.
+- **Ledger/NAV**: labour/energy posted from source truth.
+- **Exact fix**: add a `capacityBunchesPerDay` field and require graded/packed input for `flower_grading_line` intake in `engine/value-added-processing.ts#processValueAddedBatch`; reject a raw or cull bunch with `UNGRADED_INPUT`.
+- **Positive regression**: a graded florist_a bunch in bunches is accepted up to the bunch boundary and a second over-capacity pass returns `CAPACITY_EXCEEDED`.
+- **Negative regression**: a cull or ungraded bunch returns `UNGRADED_INPUT` with unchanged state.

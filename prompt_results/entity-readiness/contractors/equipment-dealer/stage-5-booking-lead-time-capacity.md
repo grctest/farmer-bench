@@ -1,35 +1,54 @@
-# Stage 5 — Booking, lead time and capacity
+# Stage 5: Booking, lead time and capacity
 
-**Verdict: Partially functional.** Integer-day lead times and unique machine IDs work, but duplicate protection depends on a caller-supplied `machineId` (or a same-round/callId key), so a repeated order can double-charge.
+Checks integer lead days, immediate used machines, no invented dealer capacity and order idempotence.
 
-## Gate assessment
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `buy_machine` / `lease_machine` single entries; schema omits `options` (ED-04). |
-| Reachable | Pass | Cash check only; no capacity, certification, or inventory prerequisite for a purchase. |
-| Executed | Pass (source-verified) | Handler posts ledger, creates machine, stamps lead-time fields. |
-| Effective | Pass | Machine becomes a usable asset after its available date; weight stamped for compaction. |
-| Observable + recoverable | Fail for duplicates | `DUPLICATE_MACHINE` only fires when the caller supplies an already-used `machineId` (ED-08). |
-| Settled + durable | Pass (single call) | One equipment debit / cash credit per successful call. |
-| Repeatable + economical | Partial | Second cycle works; accidental repeat can double-order/double-charge. |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (order in `infoAdviceToolEntries`, domain `info`, phase M/A/E) with `sourceId: 'equipment_dealer'`, `topic: 'equipment'`; purchase via `buy_machine`, `lease_machine`, configure/repair/auction tools in machinery domain. |
+| Exported schema | `get_advice` has a hand-written schema admitting sourceId, topic, signalRef/adviceReadId; `buy_machine` fallback admits machineId/equipmentId, used, financed, recommendationId, options/optionIds (`input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS#DEALER_HANDLER_ARG_KEYS`). |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; `equipment_dealer` appears only in `PUBLISHED_ADVICE_SOURCES`, not as a separate provider identity. |
+| Handler | `tools/registry/info-advice.ts#infoAdviceToolEntries` → `dealerEquipmentRecommendation`; `tools/registry/machinery.ts#buy_machine` consumes `recommendationId`; repair quote `machinery.ts#dealerRepairQuoteCents`; financing `dealerFinancingTerms`. |
+| Engine mutation | Advice read is persisted on `extendedSystems.infoNetwork.adviceReads` with a recommendation; `buy_machine` appends a machine with a delivery day and posts purchase/loan ledger entries; options and kits mutate machine configuration. |
+| Scheduler / Night caller | Lead-time delivery is resolved by clock day/dayOrdinal checks in `buy_machine` and machinery Night passes (`machinery-system.ts#createMachinerySystem`); no dedicated dealer Night queue. |
+| Persisted state / invariants | `state.machinery.machines`, `finance.termLoans`, `extendedSystems.infoNetwork.adviceReads`, `programsState.applications` funding keys; validated by `assertMachinery`/`assertAdviceState` and financial invariants via `assertStateInvariants`. |
+| Observation / alert | `get_advice` reports source accuracy/bias/fee/lag/ownerHours and seller conflict; `get_machine_status`/`get_quote`-family reads publish delivery day, condition and options. |
+| Ledger / NAV settlement | `postLedgerEntry` posts purchase cost, loan disbursement, repair quote, auction/relist fees (`AUCTION_RELIST_COST_CENTS = 7_500`) and financing fees; cash recomputed from ledger; `scoreFarmRun` counts machine assets and term-loan liabilities. |
+| Exact source symbols | `machinery.ts#equipmentLeadTimeDays#USED_MACHINE_CONDITION`; `tools/registry/machinery.ts:926,1140-1148`; `equipment-acquisition.ts#buyMachine` |
+
+## Stage-specific reality
+
+`equipmentLeadTimeDays` validates `lead_time_days` as a safe non-negative integer (`machinery.ts:531-535`); used machines pass 0 lead time and condition 58 (`:512,926`). No dealer capacity field exists; duplicate machine ids and duplicate financing ids are rejected (`DUPLICATE_STRUCTURE`-style checks and `DUPLICATE_FINANCING` in `machinery.ts:1140-1148`). `buy_machine` derives price and owner hours from state/catalog, not caller keys.
 
 ## Evidence matrix
 
-| Element | Current reality | Source symbol (file:line) | Evidence class |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Public tool / action + schema | `buy_machine {equipmentId, used, financed, machineId, options}`; `lease_machine` similar | `src/farmbench/tools/registry/machinery.ts:309-314, 683-688` | source-verified |
-| Registration / availability | Phase `M/A/E`; `withDryRun` wrapping because domain `machinery` ∈ `DRY_RUN_DOMAINS`; duplicates rejected at registry build | `machinery.ts:312`; `src/farmbench/tools/registry.ts:198-215, 380-441` | source-verified |
-| Handler | `nextMachineId` from `nextSequenceNumber('machine', …)` when no `machineId` supplied; explicit `machineId` checked against live machines | `machinery.ts:82-90, 356-363`; `src/farmbench/core/ids.ts:117-131` | source-verified |
-| Engine mutation | `applyEffects` post → `buyMachine(..., {cashAlreadyPosted:true})` → `withCovenantCapex` | `machinery.ts:463-485`; `src/farmbench/engine/equipment-acquisition.ts:17-44`; `src/farmbench/engine/credit.ts:748-765` | source-verified |
-| Scheduler / Night caller | Delivery notice only; no purchase capacity gate; `scheduler/capacity.ts` reads delivered machines | `src/farmbench/engine/machinery-system.ts:313, 843`; `src/farmbench/engine/scheduler/capacity.ts:66, 92` | source-verified |
-| Persisted state + invariants | Machine ids unique among *live* machines (`assertUnique`); no id history persisted | `src/farmbench/engine/state/invariants.ts:795-799`; `core/ids.ts:112-131` | source-verified |
-| Observation / alert | `queuePosition` = pending undelivered machines + 1; `delivered` flag; no alert for a duplicate order | `machinery.ts:168-175, 487-503` | source-verified |
-| Ledger / NAV settlement | Equipment debit / cash credit once per call; financing credits cash first then purchase debits it | `machinery.ts:463-483`; `src/farmbench/engine/finance.ts:391-418` | source-verified |
-| Integer units | `dayOrdinal` requires safe integer day/year; lead time from catalog safe integer or validated fallback | `src/farmbench/engine/machinery.ts:348-376` | source-verified |
+| Integer lead days and immediate used machines | machinery.ts:512,531-535,926 | source-verified | full |
+| No dealer capacity; duplicate ids refused | machinery.ts:1140-1148 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-`buy_machine` resolves catalog equipment (`machinery.ts:317-330`), validates options (`parseAcquisitionOptions`, `:136-166`), computes `costCents` from catalog `purchase_price_cents`/`used_price_cents` plus `factoryOptionsAdjustments`, sets `leadTimeDays` (`:352-355`), and generates or validates `machineId` (`:356-363`). There is no dealer capacity limit — only cash and loan-limit checks (`:384-424`). `availableOrdinal` is `dayOrdinal + leadTimeDays` (`:425-429`); integer days are preserved.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Idempotency: dispatcher `idempotencyKey` is `native:${roundsUsed}:${digest}` without a `callId`, or `${callId}:${digest}` with one (`src/farmbench/runner/dispatcher.ts:775-793`). An exact replay in the same round, or a replay carrying the same `callId`, returns the cached envelope. Two identical calls in different rounds without a `callId` produce different keys; if no explicit `machineId` was supplied, the handler generates a fresh id and posts a second purchase. **Finding ED-08.** Note ED-01 is the sharper failure: after selling a machine, `nextSequenceNumber` can recycle its id and collide with an outstanding `equipment-loan-<machineId>` term loan.
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Booking mechanics are source-verified, aside from the tier-ladder drift.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

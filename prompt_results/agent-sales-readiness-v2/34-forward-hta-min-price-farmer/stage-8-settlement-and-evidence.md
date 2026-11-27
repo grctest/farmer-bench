@@ -1,22 +1,13 @@
 # Stage 8 — Settlement and evidence
 
-The agent wants proof that a fixed-seed 365-day year lands contract-variant value in cash, receivables, NAV or buyer standing. **Partly ready:** contract settlement is real when invoked, but the reference artifact never signs a contract and the prose baseline no longer matches the JSON.
+**Status: real cash/receivable effects; no four-variant reference case.**
 
-## What works
+Settlement receipts carry `grossBu`, `deliveredBu`, `moistureRejectedBu`, `shrinkBu`, `grossCents`, `dryingFeeCents`, `penaltyCents` and `netCents` via `forwardSettlementReceipt` (`src/farmbench/engine/marketing-contracts.ts:115-125,1352-1362`), persisted on the contract at `:1336-1363`. Test-weight/quality adjustments produce real cash differences through `sellSpotLot` (`:1146-1157`), and shortfall buybacks debit cash (`:1218-1242`).
 
-- `settleDueForwardContracts` is on the live night/every-phase path (`src/farmbench/engine/market-system.ts:247`) and posts graded cash/receivables, fees and shortfall payables with balanced ledger entries (`src/farmbench/engine/marketing-contracts.ts:713-1248`). [[lat.md/finance#Ledger]]
-- The committed baseline records completed 365-day runs with bidirectionally checked `profitable` flags (`docs/reference/scripted-year-baseline.json`). [[lat.md/validity-evidence#Baselines]]
+`docs/reference/scripted-year-baseline.json` has spot and elevator scenarios (`pulse_grain_sale` at `:47`, `grade_moisture_settlement` at `:126`) but no forward-contract scenario; `futures_options_settlement` (`:95`) is a futures case, not a four-variant forward case.
 
-## What is broken or missing for an AI agent
+**Finding (medium, source-verified):** no committed seed-1 case signs one of each variant, prices an HTA, delivers conforming and moisture-failing grain, and asserts the resulting cash/receivable/shortfall. Fix: add a `forward_variants_settlement` seed-1 mechanic scenario that calls `sign_marketing_contract` four times, `price_hta`, then advances to Night and asserts each contract's `status`, `settlementCents`, `receivableCents` and `penaltyCents`.
 
-- **F-04:** `src/farmbench/runner/scripted.ts` contains no `sign_marketing_contract` or `price_hta` call (`:721-725` sells via `sell_spot`), and the JSON `mechanicScenarios` list has no contract row — no per-variant premium, floor, basis, grade or shortfall NAV evidence exists.
-- **F-06:** `README.md:3` and [[lat.md/validity-evidence#Baselines]] quote −478,835 / +945,707 / +1,469,650 while the JSON records −470,673 / +883,993 / +1,511,275.
+**Probe note:** no fixed-seed dispatcher probe was completed in this audit; no runtime cash figure is claimed.
 
-## How to fix
-
-1. Add a `contract_variants_year` driver signing one of each variant and commit `docs/reference/contract-variants-baseline.json` with per-variant `settlementCents`, account, `receivableCents`, standing and terminal NAV, plus one-at-a-time golden deltas. [[lat.md/validity#Publication gates]]
-2. Reconcile the prose baseline with the artifact and assert agreement in `scripts/check-reference-year.ts`.
-
-## Evidence
-
-Source-verified: `market-system.ts:247`; `marketing-contracts.ts:713-1248`; `scripted.ts:721-725`; `docs/reference/scripted-year-baseline.json`; `README.md:3`; [[lat.md/validity-evidence#Baselines]]. Fixed-seed probe unavailable (F-07). [[lat.md/agent-readiness#Sales and valuation prompts]]
+Live-caller chain: `sign_marketing_contract` (`markets.ts:454`) → `signForwardContract` (`marketing-contracts.ts:398`) → Night settlement (`:754`, `market-system.ts:322`) → `sellSpotLot` (`:1146`) → receipt (`:1352`). Source-verified, not runtime-probed.

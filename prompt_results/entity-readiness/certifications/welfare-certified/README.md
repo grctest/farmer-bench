@@ -1,48 +1,40 @@
-# Audit pack — `welfare_certified` certification
+# `welfare_certified` — FarmBench individual-entity readiness audit
 
-Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
+**Overall verdict: Not functional**
 
-## Overall verdict
+- Technical support: Partially functional gates, but the advertised in-year premium and welfare-reputation consequence are dead; overall Not functional for the stated entity contract.
+- Economics: Not viable in 365 days: 60,000¢ confirmed fee, zero in-year premium; no fixed-seed run executed.
 
-**Not functional**.
+## Persona / evidence record
 
-## Technical support
+Fixed seed `seed-1` (auditor-chosen, recorded only; no dispatcher probe was run), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, catalog loaded via the real bundle), horizon = 365 days (yearIndex 0, days 1-365). Every material claim below is labelled by evidence class.
 
-`apply_certification` accepts the id with no herd-welfare predicate, but 365 transition days make `certified` unreachable in a 365-day run; the livestock sale path could pay 8% only after that boundary.
+**source-verified** = direct read of current `src/` or `lat.md/`; **committed-artifact** = shipped catalog/design doc read as dated evidence; **runtime-probed** = NOT claimed anywhere in this pack (no dispatcher, `bun test`, provider, or full check chain was run); **historical** = prior audit/report only, used at most for finding-ID continuity.
 
-## Economic results
+## Entity under audit
 
-Source-derived: 60,000c fee on default 40 acres with 0c premium in one run. No runtime profitability claim.
+`welfare_certified` — Animal Welfare Certified, transition_years 1, audit 20%, premium 8%, fee 1,500¢/acre, annual_record_requirement 1, crop_ids corn/oats/barley/sorghum/alfalfa/cover_mix (certifications.json:63-74)
 
-## Entity identity and terms
-
-`welfare_certified` — Animal Welfare Certified, 8% premium, 1,500c/acre, 1 record, 20% audit, 1-year transition.
+Reachability / reach: NOT in-year reachable under the 365-day horizon: at day 1, 1*365 = 365 > 364, so `certificationUnreachableThisRun` is true (certifications.ts:176-181) and `apply_certification` returns CONFIRM_REQUIRED (certification.ts:122-142). `createCertificationApplication` places `certifiedAt` at yearIndex 1 (certifications.ts:712-728), so the status stays `applying` for the whole run. The prompt's scope guardrail ('in-year reachable') is contradicted by the catalog.
 
 ## Stage index
 
-- [Stage 01 — Identity and catalog](stage-01-identity-catalog.md)
-- [Stage 02 — Enrolment and eligibility](stage-02-enrolment-eligibility.md)
-- [Stage 03 — Record and practice duties](stage-03-record-practice-duties.md)
-- [Stage 04 — Sale or payment resolution](stage-04-sale-resolution.md)
-- [Stage 05 — Live path versus advisory](stage-05-live-path-advisory.md)
-- [Stage 06 — Observation and alerts](stage-06-observation-alerts.md)
-- [Stage 07 — Failure modes and recovery](stage-07-failure-recovery.md)
-- [Stage 08 — Profit, invariants and repeatability](stage-08-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| # | Stage | Document |
+|---|---|---|
+| 1 | Identity and profile | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) |
+| 2 | Release action and cost / Enrolment and eligibility | [stage-02-enrolment-eligibility.md](stage-02-enrolment-eligibility.md) |
+| 3 | Suppression math and the live seam / Record and practice duties | [stage-03-record-practice-duties.md](stage-03-record-practice-duties.md) |
+| 4 | Pest interaction / Sale or payment resolution | [stage-04-sale-resolution.md](stage-04-sale-resolution.md) |
+| 5 | Expiry and repeatability / Live path versus advisory | [stage-05-live-path-advisory.md](stage-05-live-path-advisory.md) |
+| 6 | Observation and alerts | [stage-06-observation-alerts.md](stage-06-observation-alerts.md) |
+| 7 | Failure modes and recovery | [stage-07-failure-recovery.md](stage-07-failure-recovery.md) |
+| 8 | Profit, invariants and repeatability | [stage-08-profit-invariants-repeatability.md](stage-08-profit-invariants-repeatability.md) |
 
-## Findings summary
+## Other deliverables
 
-- **C-02** [High] — 1- and 2-year certifications are also unreachable inside one run
-- **C-03** [High] — `apply_certification` has no commodity/welfare/grazing/habitat gate
-- **C-04** [High] — Certification evidence is caller-declared, not corroborated with completed work
-- **C-05** [Medium] — Exported schemas omit handler aliases used by certification tools
-- **C-06** [Medium] — Observation discloses status but not due dates, eligible crops or next enabling tool
-- **C-07** [Medium] — Certification premium is not applied at every sale outlet
-- **C-08** [Medium] — Night audit records `lastAuditPassed:true` before the seeded draw
-- **C-09** [Low] — `reinstate_certification` response hard-codes certified status
-- **C-10** [Low] — Premium is prorated against caller-supplied sale units and enrolled acres
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, exact-symbol fixes, positive/negative regressions.
+- [verification.md](verification.md) — what was and was not verified, evidence labels, and limitations.
 
-## Trace convention
+## Design-map documents consulted
 
-Every stage document carries an evidence matrix and the full trace: TOOL_REGISTRY → exported schema → `availableToolsForState` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`. Helpers with no live caller are findings. No runtime success is claimed.
+`lat.md/precision-agronomy.md`, `lat.md/compliance-trade.md`, `lat.md/information-programs.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/entity-readiness-implementation.md`, `lat.md/navigation.md`, root `README.md`, `CHANGELOG.md`. These were read as implementation maps; status was re-derived from `src/` by direct read.

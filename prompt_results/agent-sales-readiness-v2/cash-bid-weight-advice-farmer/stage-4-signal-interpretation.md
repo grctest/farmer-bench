@@ -1,22 +1,43 @@
-# Stage 4 — Signal interpretation
+# Stage 4: Signal interpretation
 
-The agent must be able to combine a bid and an advice into a concrete sell decision for a specific lot or herd.
+## Claim under audit
 
-## What works
+Can the agent combine bid and advice into a concrete sell decision for a lot?
 
-- The two reads can be called in the same phase (`manage_markets` is `M/A/E`), so an agent can in principle compare `bidCents` with `weightClassAdvice` and its own inventory.
-- A concrete sale tool exists and settles real state: `sell_spot` (`markets-tool-sell-spot.ts:103-673`) and `send_to_processing` (`tools/registry/markets.ts:894+`).
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Advice-led sale hook | source-verified | `sell_spot` accepts `signalRef` and calls `adviceSaleDecision` (`tools/registry/markets-tool-sell-spot.ts:129-151`), but that resolver consumes the advice/rumour system, not `cashBidCents`/`weightClassAdvice`. |
+| Sale settlement authority | source-verified | `sell_spot` rejects caller prices with `CALLER_PRICING_IGNORED` (`tools/registry/markets-tool-sell-spot.ts:187-199`) and quotes via `counterpartySalePriceCents` (`:206-210`). `sellSpotLot` posts inventory/ledger (`markets.ts:794+`); `recordBuyerSale` moves buyer standing (`buyer-standing.ts:139-144`). |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- There is **no bridging action**: `marketRhythmToolEntries` exposes only `enable`, `calendar`, `bid`, `weight` (`tools/registry/market-rhythm.ts:39-99`); no `sell_signal`/`sell` action accepts `lotId`/`herdId` plus a signal id and invokes the sale engine. A full `src/farmbench` search finds no consumer of either helper on a sale path.
-- The agent cannot pass a signal into `sell_spot` — its handler derives price from `counterpartySalePriceCents` and rejects caller prices (`markets-tool-sell-spot.ts:132-167`) — so the only "interpretation" that could affect settlement is a numeric threshold in a generic limit order (Stage 6).
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Interpretation | `sell_spot` with `signalRef` | registry gated | adviceSaleDecision may gate the sale | evening tool | no mutation on unknown signal | specific code for unknown signal | sale settles at engine quote | `markets-tool-sell-spot.ts:129-151` | source-verified |
 
-- Add `action:'sell_signal'` to `marketRhythmToolEntries` accepting `lotId`/`herdId`/`quantity`/`signalId`, call the engine helpers server-side, then invoke `sellSpotLot` or the processing-receivable path at the engine quote. Add a seeded test that a favourable `sell` signal increases cash/NAV and records standing.
+## Verdict
 
-## Evidence
+**Partially functional.** A signal-ref hook exists for a different advice source; the cash-bid/weight signals themselves are not connected to it. No runtime probe.
 
-- `tools/registry/market-rhythm.ts:39-99`; `market-rhythm.ts:137-167`; `markets-tool-sell-spot.ts:132-167,476-496`; `tools/registry/markets.ts:894+,1026-1048`.
-- `[[lat.md/validity#Validity#Publication gates]]`; probe unrun (EIO).
+## Findings raised by this stage
+
+### CB-01 — High — Cash-bid and weight-class advice have no live sale consumer
+
+`cashBidCents` and `weightClassAdvice` are defined only in `market-rhythm.ts:137-167` and are called only by `tools/registry/market-rhythm.ts:55-96` (`manage_markets action=bid/weight`), which returns read-only data with unchanged state. Repository search found no other caller, so no accepted bid ever becomes cash, a receivable or a standing change. The signal layer is advisory-only by construction.
+
+**Fix:** Add an executable sale route that consumes a `signalRef` from `manage_markets action=bid` (or park a limit order at the quoted bid) and settle through `sellSpotLot`/`settleLimitOrdersNight`.
+
+**Positive regression:** A `bid` signal followed by a sell action produces cash and a standing credit at the engine close.
+
+**Negative regression:** A `bid` signal followed by any action leaves cash unchanged; test must fail after fix.
+
+## Regression scenarios
+
+Positive: a bid-derived signal ref gates a sale. Negative: a `bid` result contains no consumable signal id today.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

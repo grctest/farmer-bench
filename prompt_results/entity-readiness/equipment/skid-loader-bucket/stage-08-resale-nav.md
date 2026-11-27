@@ -1,27 +1,27 @@
 # Stage 8 — Resale and NAV (`skid_loader_bucket`)
 
-**Stage verdict:** Fully functional. The attachment is a separate machine record with its own basis, sale settles once, all settling sale outlets enforce the lien gate, and NAV sums it separately from the loader. Evidence `source-verified`; runtime `not re-probed`.
-
-## Evidence matrix
-
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `sell_machine` prices from engine quote, 3% commission + transport | `tools/registry/machinery.ts#sell_machine:1467-1600`; `engine/machinery.ts#auctionSettlement:1711-1733`, `#machineSaleQuoteCents:1511-1516` | source-verified | Effective | Pass |
-| Lien gate on direct sale | `tools/registry/machinery.ts:1493-1507`; `engine/lender.ts#lienSaleGuard:650+` | source-verified | Effective | Pass |
-| Auction list / settle / relist enforce lien + fees | `tools/registry/machinery-auction.ts:28,114,338` (`lienSaleGuard` at :164, :388; `AUCTION_RELIST_COST_CENTS:1435`) | source-verified | Effective | Pass |
-| Settlement posts once (gain/loss, cash/equipment) | `tools/registry/machinery.ts:1526-1577`; `engine/equipment-acquisition.ts#sellMachine:83-104` | source-verified | Settled | Pass — second sale returns `UNKNOWN_MACHINE` |
-| Separate NAV bucket per machine | `engine/scoring.ts#computeDetailedNav:546-548`, `:633-689` | source-verified | Settled | Pass |
+**Stage verdict: Functional (source-verified; no runtime probe).**
 
 ## Full trace
 
-- **Public tool / schema:** `sell_machine` (`phase M/A/E`, schema admits `machineId`), `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`.
-- **Availability:** no predicate; `LEASED_MACHINE` rejects leased kit, `MACHINE_IN_USE` rejects bound machines.
-- **Handler / mutation:** gross from `machineSaleQuoteCents` (condition once, hours/age, 25% haircut), `auctionSettlement` nets commission/transport, balanced ledger entries, `sellMachine` filters the machine by `machineId`.
-- **Scheduler/Night:** auction expiry/settlement lives in `advanceFinancialLifecycles` / finance Night; no separate attachment path.
-- **State / invariants / ledger / NAV:** `state.machinery.machines` removal, `state.ledger`, `finance.cashCents` recomputed; `assertLedgerBalanced`; NAV machinery bucket sums each remaining machine's `resaleValueCents`.
-- **Observation:** `get_machinery_status` discloses `saleQuoteCents`, `bookValueCents`, `conditionAtResaleCents`, `estimatedAgeYears`.
-- **Source-derived arithmetic (not runtime):** new-buy gross resale 112,500¢, net after auction 94,125¢; used-mint resale 16,312¢, net after auction 823¢; lease 12 months 48,000¢. See stage 10; no profitability claim.
+| Gate | Evidence |
+|---|---|
+| Tools | `sell_machine` (order 45), `list_machine_auction` / `settle_machine_auction` / `relist_machine_auction` (`registry/machinery-auction.ts`), `release_lien` / `pay_off_lien` (`registry/finance-credit.ts`). |
+| Schema | Generated closed schemas with `machineId`; price/reserve overrides are echoed as ignored (see `IGNORED_SALE_PRICE_ARGS`, `REJECTED_PRICE_ARG_KEYS`). |
+| Handler | `sell_machine` refuses leased kit, checks `lienSaleGuard`, refuses in-use machines, computes `machineSaleQuoteCents`, nets `auctionSettlement` (3% commission, 15,000¢ transport) and posts balanced entries (`registry/machinery.ts:1499-1623`). |
+| Engine | `resaleValueAtCondition` scales from stable `fullConditionValueCents` (`machinery.ts:400-412`); `realisticResaleValueCents` adds hours/age depreciation and 0.25 haircut (`:477-492`); `auctionRealisedGrossCents` uses seeded `machinery.auction` stream (`:1560-1616`). |
+| Scheduler/Night | Auction settlement is synchronous tool-driven; no Night caller required for private sale. |
+| Persisted state/invariants | `sellMachine` removes exactly one machine id (`equipment-acquisition.ts:83-104`); ledger cash recomputed from postings; invariants assert uniqueness/money bounds. |
+| Observation/alert | Lien refusal returns `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: release_lien`; sale result reports gross, commission, transport, book, gain/loss. |
+| Ledger/NAV | Debit cash, credit equipment, gain/loss balancing entries (`registry/machinery.ts:1552-1599`); NAV sums each machine's `resaleValueCents` separately (`scoring.ts:549-550`). |
+| Exact symbols | `machinery.ts#machineSaleQuoteCents`, `#auctionSettlement`, `#resaleValueAtCondition`; `lender.ts#lienSaleGuard` (`:661-669`); `equipment-acquisition.ts#sellMachine`. |
 
-## Finding references
+## Evidence matrix
 
-- none for this stage.
+| Claim | Evidence class | Result |
+|---|---|---|
+| Resale/auction/commission/transport/lien settle the bucket once | source-verified | Single id removal plus single balanced posting; `lienSaleGuard` blocks a pledged id; auction tools apply the same guard (`machinery-auction.ts:164,419`). |
+| Contributes to NAV as a separate machine | source-verified | `computeNav` reduces over `state.machinery.machines`, so the bucket's `resaleValueCents` is its own bucket; leased kit carries zero. |
+| Caller price cannot override | source-verified | Sale handler never reads a price key; price aliases are in the ignored/rejected sets. |
+
+**Findings:** none at this stage. **Regressions:** positive — selling an unencumbered bucket credits cash by engine quote less commission/transport and removes one machine; negative — a pledged bucket returns `SALE_REQUIRES_LIEN_RELEASE` and leaves cash and the machine unchanged.

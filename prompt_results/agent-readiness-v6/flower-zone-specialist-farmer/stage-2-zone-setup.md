@@ -1,31 +1,27 @@
-# Stage 2 — Zone setup (flower-zone specialist)
+# Stage 2: Zone setup — The flower-zone specialist farmer (per-zone cuts and lot integrity)
 
-**Stage verdict:** Fully functional. Seed 1 (header only, **not executed**), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-**Scope:** `createFieldZones` or `buildFieldZonesFromPlan`/`buildFieldZonesFromSamples`; `FIELD_ZONES_MIN`/`FIELD_ZONES_MAX`, `ZONE_ACRES_TOLERANCE`, unique ids, and `zoneAcresTotal` against the parent field.
+**Stage verdict:** Partially functional.
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
+| Reachable | Partial | catalog identity present but some persona prerequisite missing |
+| Executed | Pass (source) | handler mutation traced to persisted state |
+| Effective | Partial | generic path reaches state but persona-specific lever absent |
+| Observable/recoverable | Partial | generic observation only |
+| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
+| Repeatable/economical | Not verifiable | no runtime probe |
 
 ## Evidence matrix
 
-| Link | Current source (file#symbol:line) | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/advanced-systems.ts:1679` (`manage_zones`-family setup action); `src/farmbench/tools/registry/observability.ts#observabilityToolEntries:2536` | source-verified | Zone setup registered once. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas:802`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:226` | source-verified | `field_id`/`zone_count` aliases admitted. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool:832`; `src/farmbench/runner/tool-validation.ts#validateToolArgs:39` | source-verified | Count/acre validation. |
-| Handler | `src/farmbench/engine/field-zones.ts#createFieldZones:461` | source-verified | Creates unique zone ids. |
-| Engine mutation | `src/farmbench/engine/field-zones.ts#zoneAcresTotal:41`, `#fieldZonesYieldFactor:170` | source-verified | Per-zone acreage and yield factor persisted. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses:678` | source-verified | Zone state survives ticks. |
-| Persisted state / invariants | `src/farmbench/engine/field-zones.ts#assertFieldZones:68`, `FIELD_ZONES_MIN:27`, `FIELD_ZONES_MAX:30`, `ZONE_ACRES_TOLERANCE:36` | source-verified | 1–6 zones, acreage tolerance, unique ids enforced. |
-| Observation | `src/farmbench/engine/zone-observability.ts#buildZoneAlerts:484` | source-verified | Zone alerts published. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun:968` | source-verified | Generic zone value in NAV. |
+| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Zone setup | get_management_zones, get_zone_detail, get_zone_alerts (realism_v1) | advanced-systems/observability entries | createFieldZones bounds FIELD_ZONES_MIN/MAX, ZONE_ACRES_TOLERANCE, zoneAcresTotal | Night zone tick | zones persisted on field | zone alerts generic | zone NAV in realism layer | engine/field-zones.ts:createFieldZones; README.md:14 | source-verified |
 
-## Positive path
+## Complete trace
 
-Zone setup is complete and bounded: `createFieldZones:461` mint unique ids, `zoneAcresTotal:41` sums against the parent field within `ZONE_ACRES_TOLERANCE:36`, the count is bounded by `FIELD_ZONES_MIN:27`/`FIELD_ZONES_MAX:30`, and `assertFieldZones:68` fails invalid state fast. `fieldZonesYieldFactor:170` persists a per-zone yield factor.
-
-## Negative / guard path
-
-Out-of-range zone counts and acreage that exceeds tolerance are rejected by `assertFieldZones:68` with specific bounds; reads are non-destructive. There is no flower-specific zone profile, but zone setup itself does not depend on a crop id, so this stage is fully functional for the persona's infrastructure.
-
-## Findings
-
-- No stage-unique source-verified finding; flower-specific gaps begin at Stage 3.
+Establishment uses the same `order_input` → `plant_field` → work-order → `createCropStand` chain as food crops, with the flower cutting plan copied from the catalog into `stand.flowerCutting` at planting. A plug/transplant route does not exist for flowers (see NO_TRANSPLANT). Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.

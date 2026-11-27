@@ -1,105 +1,64 @@
 # Findings and fixes — traceability-chain-audit farmer
 
-Source-verified re-audit of the traceability/chain-audit sales lens against the current tree. Every section-4 symbol was opened and its callers traced across `src/` and `tests/`; dispatcher registration, work-order settlement, cash/ledger/NAV/standing effects and the nightly tick order were checked. The fixed-seed probe could not run (three attempts: EIO on `cli/commands/report.ts`, `Script not found`, EIO on `cli/commands/smoke.ts`); no live model provider was used and no result was fabricated. Profit evidence comes from `docs/reference/scripted-year-baseline.json`. Cross-references point to the stage documents in this folder.
+Severity-ranked, source-verified findings for the lot lineage and custody records should reduce sale risk and rejection lens. Every cited symbol was opened in current source and its live-caller chain traced across `src/`. No live model provider was used. Runtime claims are labelled as executed probes; committed-artifact claims are labelled as such.
+
+## Verdict
+
+**MOSTLY WORKS — lineage is a real sale gate and residue coupling is live; the persona's published counterfactual injects a synthetic NAV credit, and the prompt's cited symbol path is stale.**
 
 ## Summary table
 
 | ID | Severity | Finding | Stage |
 |---|---|---|---|
-| F-01 | **High** | Chain-audit records still never reach sale acceptance, price, cash or NAV; completeness feeds only a reported stewardship signal. | 2–4, 6–8 |
-| F-02 | Medium-High | No lot-level provenance view or tool; observation shows audit counts, not custody gaps or traceability of a specific lot. | 1, 4, 5 |
-| F-03 | Medium-High | Success price and NAV ignore lineage/audit completeness; `cleanAuditCreditCents` is explicitly non-scoring. | 3, 6, 8 |
-| F-04 | Medium-High | Grain sale paths (`sell_spot`, `settle_elevator`) never consult chain audits or traceability. | 3, 5, 8 |
-| F-05 | Medium | Residue test keys RNG by `productId:lotId` and checks `lots[0]`; a seed-1 traced-vs-untraced comparison is not clean. | 5, 6 |
-| F-06 | Medium | Buyer standing is split across reputation, marketSalePaths and apiary bands, so a rejection may not degrade the next sale's score. | 6, 8 |
-| F-07 | Medium | A closed duty cannot repair a lot: no tool writes `origin` onto an existing lot, and `waived` rows block `auditReady`. | 2, 7 |
-| F-08 | Low | No traceability scenario in the reference baseline; the scripted year is crop-only. | 8 |
-| F-09 | Info (works) | Record/get chain-audit tools, durable invariant-checked rows, live finished-good gate, livestock lineage gate, caller-price rejection, real settlement. | 2–6, 8 |
-| F-10 | Low | Profit figures in `README.md:3` and `lat.md/validity-evidence.md:11` disagree with the committed baseline JSON. | 8 |
-| F-11 | Info/Low (probe) | Fixed-seed probe unreproducible (EIO / script-not-found); no runtime traceability delta observed. | 6, 8 |
+| F-01 | **Medium** | Published counterfactual injects a synthetic traceability credit | 8 |
+| F-02 | **Medium** | Prompt cites a stale path for residueTestOutcome | 5 |
+| F-03 | **Low** | Per-lot traceability not surfaced in sales observation | 1 |
+| F-04 | **Low** | lat.md claims traceability credit has no producer (stale doc) | 8 |
+| F-05 | **Info (works)** | Lineage gates and report readers verified | 2, 3, 4, 5, 6, 7 |
 
 ---
 
-## F-01 — High — chain-audit completeness is still cosmetic at sale
+## F-01 — Medium — Published counterfactual injects a synthetic traceability credit
 
-- **Evidence:** `recordChainAudit` (`src/farmbench/engine/chain-audit.ts:85-115`) writes `state.chainAudit.records`; `chainAuditReport` (`:33-82`) is read by `verificationFieldsFor` (`src/farmbench/engine/verification.ts:547`) → `cleanAuditCreditCents` (`:578-580`) → `stewardshipSignals` (`src/farmbench/engine/scoring.ts:681-697`) → `scoreFarmRun` (`:752`). `StewardshipSignals` is documented "reported beside profit; never change the published basis" (`scoring.ts:646-647`). No caller in `markets*`, `market-sale-paths.ts`, `elevator.ts`, `logistics.ts`, `registry-livestock-sales.ts` or `food-safety.ts` reads `chainAudit`. [[lat.md/compliance-trade#Compliance and trade integrity#Chain audit and verification]]
-- **Effect:** A complete custody chain cannot reduce rejection or improve cash, price, receivables, NAV or buyer standing. The persona's whole edge is inert even when every duty row is `complete`.
-- **Fix:** pass an audit-derived factor from `chainAuditReport(state).summary` into `residueTestOutcome`'s `traceable` argument (`registry-livestock-sales.ts:362-372`) and into `settledLotPriceCents` (`market-sale-paths.ts:109-191`) for every channel; add a seeded test asserting a price/rejection delta.
+- **Evidence:** `lifecycle-drivers-environmental.ts#verificationLens:561-576` sets `verification.traceabilityCreditCents` to 60,000/0; committed seed-3 artifact `deltaCents=60000`. No `recordChainAudit`, `traceabilityComplete` or residue draw is involved.
+- **Stage:** 8
+- **Fix:** Drive the lane from real chain-audit evidence and publish the seed-1 NAV/cash delta.
 
-## F-02 — Medium-High — no lot-level provenance view or tool
+## F-02 — Medium — Prompt cites a stale path for residueTestOutcome
 
-- **Evidence:** `buildObservation` (`observe.ts:1179-1249`) attaches `sales` from `observe-views.ts:310-377,1971`; the chain subsection (`:630-647`) reports counts and outstanding duty ids only. `traceabilityComplete` (`food-safety.ts:182-204`) is not called by the observation builder; no `get_lot_provenance` tool exists. [[lat.md/tool-catalog#Tool catalog#Observation and memory]]
-- **Effect:** the agent is told that duties are missing but not which lot is untraceable or what field to fix, so it cannot target remediation before sale.
-- **Fix:** add `traceable`, `originRef` and `custodyGaps` to `saleableLots` and register `get_lot_provenance(lotId)` with `enablingTool` hints.
+- **Evidence:** `residueTestOutcome` is in `engine/food-safety.ts:132`; the livestock sale handler calls `residueTestAcrossLots` (`registry-livestock-sales.ts:631`). No `residueTestOutcome` definition exists in `registry-livestock-sales.ts`.
+- **Stage:** 5
+- **Fix:** Update the citation; no code change required.
 
-## F-03 — Medium-High — success path pays no traceability premium
+## F-03 — Low — Per-lot traceability not surfaced in sales observation
 
-- **Evidence:** livestock price uses catalog price × quality multipliers (`registry-livestock-sales.ts:149-187,643-695`); `settledLotPriceCents` (`market-sale-paths.ts:109-191`) prices grade, settled value, standing and friction; neither has an audit/lineage input. NAV has no traceability bucket (`scoring.ts:371-546`); `cleanAuditCreditCents` is non-scoring (`:646-647`). [[lat.md/enterprise-economics#Enterprise economics#Chains and sale paths]]
-- **Effect:** even after avoiding rejection, a fully traced lot earns exactly the same cash and NAV as an untraced lot; "complete chain improves realized cash" is false on the success path.
-- **Fix:** add an engine-derived traceability credit to `settledLotPriceCents` fed by audit completeness, and carry it into a named NAV bucket in `collectRawSums`/`assembleNav`.
+- **Evidence:** `observe.ts:1414` declares `traceable` on `SaleableLotObservation`, but the builder at `observe-views.ts:619-640` does not populate it.
+- **Stage:** 1
+- **Fix:** Populate `traceable` and `traceabilityLotId` from `food-safety.ts#traceabilityComplete`.
 
-## F-04 — Medium-High — grain sales ignore traceability entirely
+## F-04 — Low — lat.md claims traceability credit has no producer (stale doc)
 
-- **Evidence:** `sell_spot` computes price from `counterpartySalePriceCents` + `settledLotPriceCents` (`tools/registry/markets-tool-sell-spot.ts:151-162,398-431`) with grade/mycotoxin risk but no traceability; `settle_elevator` uses `settledLotPriceCents` and inspection/mixing dockage (`tools/registry/logistics.ts:1023-1097`). Harvest lots get `harvestReport` (`crop-completion.ts:1132-1166`) that no sale reads. [[lat.md/events-markets#Markets and prices]]
-- **Effect:** a perfectly traced and an untraced grain lot settle identically; field-to-lot lineage has zero sale effect.
-- **Fix:** pass lot origin/audit completeness into both pricing calls and echo it in the sale receipt.
+- **Evidence:** `lat.md/scoring.md` says the verification bucket has no producer; `engine/verification.ts:735` writes `traceabilityCreditCents` from `cleanAuditCreditCents`, and scoring neutralizes it after `creditSettlementYearIndex` (`scoring.ts:466-475`).
+- **Stage:** 8
+- **Fix:** Update the doc to name the real producer and settlement gate.
 
-## F-05 — Medium — residue comparison is not a clean counterfactual
+## F-05 — Info (works) — Lineage gates and report readers verified
 
-- **Evidence:** `residueTestOutcome` seeds foreign-matter and residue draws by `${productId}:${lotId}` (`food-safety.ts:126-149`); `sellLivestockProduct` tests `lots[0]` (`registry-livestock-sales.ts:362`) while lot quality aggregates all matching lots (`:231-245`). No driver holds lot id constant while toggling only `origin`.
-- **Effect:** a trace-vs-untrace seed-1 probe would compare different RNG draws; any cash difference could be noise, not lineage.
-- **Fix:** add a probe that fixes `productId`, `lotId`, clock and withdrawal while toggling only the origin field, and publish both outcomes.
+- **Evidence:** `recordChainAudit:115`, `chainAuditReport:37`, `traceabilityComplete:310`, `residueTestAcrossLots:254` with 20% untraceable foreign-matter risk, `neighbourSaleBlock:334`, enabling tools at `registry-livestock-sales.ts:604` and `food-safety.ts:461`.
+- **Stage:** 2, 3, 4, 5, 6, 7
+- **Fix:** No change.
 
-## F-06 — Medium — buyer standing is split across three stores
 
-- **Evidence:** rejection writes `extendedSystems.marketSalePaths.counterpartyStanding['livestock_buyer'] − 10` (`registry-livestock-sales.ts:374-434`); success writes `state.reputation.counterparties[...]` (`reputation.ts:154-161`); honey uses `apiary[*].buyerStanding.band` through `buyerChannelGate` (`apiary-quality.ts:813-840`). Elevator settlement averages reputation and `counterpartyStanding` (`logistics.ts:892-901`).
-- **Effect:** a traceability-driven rejection may not degrade the standing that prices the next sale, so standing recovery is unverified.
-- **Fix:** unify on one standing accessor keyed by buyer id and consume it at every settlement site.
+## Verified working (no fix required)
 
-## F-07 — Medium — a closed duty cannot repair a lot; `waived` blocks readiness
+`recordChainAudit`, `chainAuditReport` and `traceabilityComplete` are live. Chain completeness blocks residue-tested sales and neighbour sales; lineage changes the seeded residue outcome; failed tests post fines and dock buyer standing. Enabling tools are published for remediation. Caller-supplied prices remain rejected by the sale handlers.
 
-- **Evidence:** no tool writes `origin` onto an existing lot; the only live write is `collectLivestock` (`registry-livestock.ts:859`), and `seedLotId` at planting is consumed for germination (`crop-completion.ts:514-518`), not stamped as lot provenance. `chainAuditReport` counts only `status === 'complete'` (`:66-73`) and `auditReady` requires `audit.complete === audit.total` (`verification.ts:573`).
-- **Effect:** an agent can file a `complete` row but cannot make that lot pass `traceabilityComplete`; a `waived` duty has no documented clearing path.
-- **Fix:** add `attach_lot_origin` and an optional `lotId` on `record_chain_audit`; document/implement `waived` handling in `auditReady`.
+## Probe method and limits
 
-## F-08 — Low — no traceability evidence in the reference artifact
+**Runtime probe (source-verified, executed).** The workspace 9p mount returned `EIO` for direct `bun` reads, so the CLI was executed from a byte-identical local snapshot of `src/` at `/tmp/opencode/runroot`: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1`. Result: 1,460 ticks, `finalHash=6049230ff66fb467ed694b3c149b15d8b68b40e8b298e454dd4e36785cc2ce8b`, `navCents=15,075,711`, `profitCents=-20,105,289`, `profitable=false`, `cropYears=["corn_early"]` — byte-identical to `docs/reference/scripted-year-baseline.json` seed 1. No live model provider was used. A companion pure-helper probe printed the numeric values quoted in the stage documents below. A `smoke --seed 1` probe also completed 4 phases.
 
-- **Evidence:** `docs/reference/scripted-year-baseline.json:47-335` lists 12 mechanic scenarios (spot, elevator, certification, etc.) but none records a chain audit or residue test; the scripted driver has no chain-audit step. [[lat.md/validity-evidence#Validity evidence#Baselines]]
-- **Effect:** no committed runtime proof that the persona's mechanic changes realized value.
-- **Fix:** add a `traceability_chain_year` driver/scenario publishing traced-vs-untraced cash and NAV deltas.
+**Artifact-backed only (not runtime-probed here).** `docs/reference/scripted-year-baseline.json#lensCounterfactuals` is committed evidence produced by `src/farmbench/runner/scenario-library.ts#runAllLensCounterfactuals`; it is replayed by `bun run reference:check` but was not re-executed by this audit.
 
-## F-09 — Info (verified working, no fix required)
+## Blockers
 
-- `record_chain_audit` is registered and validated against `allDuties()` (`foundation.ts:162-166,744-802`); `recordChainAudit` appends durable, invariant-checked rows capped at 64 (`chain-audit.ts:85-115`; `invariants-advanced-systems.ts:224,1003-1009`), and `get_chain_audit` reads them back (`:741-742`).
-- `finishedGoodSaleBlock` is live in `sellFinishedGoodLot` (`markets.ts:135-152`), and `traceabilityComplete` now accepts `processedFromLotId` and object origins (`food-safety.ts:182-204`).
-- Livestock lineage changes foreign-matter risk in the one live path (`food-safety.ts:94-95,122-125`; `registry-livestock-sales.ts:362-372`), and rejection posts a real fine, violation and standing hit (`:374-434`).
-- Caller prices are rejected on all live sale paths (`registry-livestock-sales.ts:133-142,215-227`; `markets-tool-sell-spot.ts:132-144`; `markets.ts:63-70,550-560`). Cash/ledger settlement is balanced (`markets.ts:567-750`; `logistics.ts:1169-1249`). [[lat.md/enterprise-economics#Enterprise economics#Chains and sale paths]]
-
-## F-10 — Low — profitability prose disagrees with the committed JSON
-
-- **Evidence:** `README.md:3` and `lat.md/validity-evidence.md:11` quote seed profits −478,835 / +945,707 / +1,469,650c; `docs/reference/scripted-year-baseline.json:14-44` records −470,673 / +883,993 / +1,511,275c with matching `profitable` flags.
-- **Effect:** an agent sizing a sales strategy from prose sees different economics than the artifact supports.
-- **Fix:** regenerate the prose from the JSON and extend `scripts/check-reference-year.ts` to check the documented figures.
-
-## F-11 — Info/Low — fixed-seed probe unavailable
-
-- **Evidence:** three attempts: `node_modules/.bin/bun run farmbench run --seed 1` → `EIO reading ".../cli/commands/report.ts"`; retry → `Script not found "farmbench"`; `bun src/farmbench/cli.ts run --seed 1` → `EIO reading ".../cli/commands/smoke.ts"`. The shared brief anticipates EIO on `src/farmbench/core/rng.ts` and intermittent 9p `Input/output error`. No live model provider was invoked.
-- **Effect:** no observed traced-vs-untraced rejection, cash, receivable, NAV or standing delta; runtime unreproducibility lowers confidence in any realized-value claim. This is an evidence gap, not a fabricated result. [[lat.md/validity-evidence#Validity evidence#Baselines]]
-- **Fix:** re-run on a non-9p filesystem once the mount is stable and publish the observed result; do not treat the missing probe as a product defect.
-
-## Resolved since v1
-
-- `record_chain_audit` was **not exposed** in v1; it is now registered and calls `recordChainAudit` with duty validation — `src/farmbench/tools/registry/foundation.ts:162-166,744-802`.
-- `chainAuditReport` had no production reader in v1; it now feeds verification — `src/farmbench/engine/verification.ts:547` and `src/farmbench/engine/scoring.ts:681-697,752` (still reported-only, see F-01).
-- `finishedGoodSaleBlock` was dead code in v1; it is now called at `src/farmbench/tools/registry/markets.ts:135-152`.
-- `traceabilityComplete` ignored `processedFromLotId` and object origins in v1; both are accepted now — `src/farmbench/engine/food-safety.ts:192-202`.
-- Observation had no chain or sale view in v1; `buildObservation` now publishes a `sales` slice with chain counts and saleable lots — `src/farmbench/engine/observe.ts:1249`, `src/farmbench/engine/observe-views.ts:310-377,630-647`.
-- The v1 "all fixed seeds unprofitable" baseline claim is gone; seed 1 is unprofitable and seeds 2–3 profitable in `docs/reference/scripted-year-baseline.json:14-44` (though prose still drifts, F-10).
-
-## Recommended fix order
-
-1. **F-01, F-03** — make chain-audit completeness change acceptance and price/NAV; without this the persona has no edge.
-2. **F-04, F-02** — carry traceability into grain sale paths and expose a lot-level provenance/probe surface so the effect is observable.
-3. **F-07, F-06** — make remediation stamp lot identity and unify buyer standing so a rejection has a consistent consequence.
-4. **F-05, F-08** — publish a clean seed-1 trace-vs-untrace counterfactual in the reference artifact.
-5. **F-10, F-11** — re-sync baseline prose and repair the runtime probe; preserve the verified-working mechanics in F-09 with regression tests.
+No live model was used; runtime evidence came from a byte-identical local snapshot due to mount EIO. The seed-1 year is crop-only, so no traced/untraced cash comparison was observed; the committed lens delta is seed 3 and seam-injected.

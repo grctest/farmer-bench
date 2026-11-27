@@ -1,26 +1,18 @@
-# Stage 3 — Persistence (multi-year-climate-regime farmer)
+# Stage 3 — Persistence
 
-**Stage question:** does climate state advance across years with wet/dry persistence and whiplash suppression?
+**Question:** does climate state advance across years with wet/dry persistence and whiplash suppression?
 
-Verdict: **Functionally wired** for a multi-year run, with one inert field and one duplicate resolution seam.
+## Source-verified mechanics
 
-## What works
+- `advanceClimateState(climate, clock, seed, catalog?)` (`src/farmbench/engine/weather.ts:1011-1055`) keeps the active regime while `endsYearIndex/endsDay` has not passed; on expiry it appends the old record to a history capped at 12 (`slice(-12)`), rolls a new candidate, and applies suppression.
+- Suppression uses the last two history labels mapped through `climateToWeatherRegime` (`drought→dry`, `wet→wet`, everything else `normal`) plus the candidate: `isWhiplashSequence([...recentLabels, candidateLabel])` (`weather.ts:1030-1045`). A whiplash candidate is replaced by a neutral record with multiplier 1, delta 0, shift 0.
+- `isWhiplashSequence` and `coherentRegimeSequence` are real (`src/farmbench/engine/calibrated-weather.ts:95-128`): they detect `dry→wet→dry` and `wet→dry→wet` triples and insert `normal` to break them.
+- `WET_DRY_MARKOV` supplies seasonal wet-after-wet/wet-after-daily probabilities used by the daily generator (`calibrated-weather.ts:139-177`), giving wet-day persistence within a season.
+- `createClimateSystem` runs before the scheduler and uses the post-tick clock (`weather.ts:1057-1066`), so an expiring regime cannot leak into the scheduler on the boundary tick.
 
-- `advanceClimateState` (`src/farmbench/engine/weather.ts#advanceClimateState:890-934`) keeps a regime until `endsYearIndex`/`endsDay` pass (`:896-903`), rolls expired regimes into a bounded history (`.slice(-12)`, `:904-907`), and records `lastUpdateYearIndex`/`lastUpdateDay`.
-- Whiplash suppression is **live**: the last two history labels plus the candidate are mapped with `climateToWeatherRegime` and tested with `isWhiplashSequence` (`weather.ts:909-924`; `src/farmbench/engine/calibrated-weather.ts#isWhiplashSequence:94-108` rejects `dry→wet→dry` and `wet→dry→wet`). A whiplash candidate is rewritten to a neutral regime with neutral multipliers (`:916-923`). This is a real state mutation, not a notice.
-- Persistence has two layers: per-regime duration drawn from catalog `min_years`/`max_years` (`weather.ts#climateRegimeStateForYear:852-864`) and daily wet/dry Markov spells from `WET_DRY_MARKOV` via `wetProbability` (`weather.ts#dailyWetStatesForSeed:228-260`; `calibrated-weather.ts#WET_DRY_MARKOV:138-148`). Both are imported and called in the live generator.
-- `createClimateSystem` is ordered *before* the scheduler specifically so an expired regime cannot leak into the scheduler on a boundary tick (`weather.ts#createClimateSystem:936-979`; `src/farmbench/engine/simulation` ordering in `systems.ts:161`, `lat.md/simulation#Tick ordering`).
+## Gaps / broken
 
-## What is broken / missing
+- **Dead helper:** `climateRegimeSequence` (`weather.ts:880-900`) has **no caller** anywhere in `src/farmbench` (grep finds only its definition). Its whiplash logic is duplicated inline in `advanceClimateState`; the named, testable sequence API is not the live authority.
+- **Suppression excludes heat/cool:** `climateToWeatherRegime` collapses heat and cool to `normal` (`weather.ts:864-870`), so a `drought→heat→wet` or `heat→cool→heat` sequence is never flagged as whiplash even though the baseline swings materially (`temperature_delta_c` +2.5 vs -2).
 
-1. **`growingSeasonShiftDays` is inert (Medium-High).** It is defined in the shape table (`weather.ts:781-829`), read from the catalog (`:850`), persisted (`:881`) and accepted by `applyClimateRegimeState` (`:1406`) but never consumed by phenology or timing curves; grep finds no physics reader. The "season baseline shift" half of the persona's edge is cosmetic.
-2. **Duplicate, catalog-blind resolution (Medium).** `createAgronomySystem` calls `advanceClimateState(state.climate, clock, seed)` again *without* the catalog (`src/farmbench/engine/agronomy.ts#createAgronomySystem:577-581`). In practice the climate tick's regime is already active so it returns early, but it is a second resolution seam that could diverge at a boundary and cannot see catalog data.
-3. **Scored horizon is one year (context).** `docs/reference/scripted-year-baseline.json` records `years: 1`, so persistence/whiplash only manifest in the optional `--years 2` path (`README.md:45`) or multi-year driver, not in the published reference year. This is not a code defect but limits what an agent can exploit in a scored run.
-
-## How to fix
-
-- Implement `growingSeasonShiftDays` in `src/farmbench/engine/phenology.ts#gddForDay` / `src/farmbench/engine/timing-curves.ts` and echo the shifted window in `get_field_status`.
-- Remove the agronomy `advanceClimateState` call and read settled `state.climate`; if kept, pass `options.climateCatalog`.
-- Publish a `years: 2..3` climate scenario with a seeded assertion that `get_climate().history` is non-empty and contains no wet↔dry whiplash.
-
-Cross-refs: [[lat.md/weather#Climate regimes]], [[lat.md/simulation#Tick ordering]], [[lat.md/state-model#Core and extensions]].
+**Verdict:** live persistence and narrow whiplash suppression work; sequence helper is dead code and heat/cool swings are invisible to suppression. **Runtime-probed: none.**

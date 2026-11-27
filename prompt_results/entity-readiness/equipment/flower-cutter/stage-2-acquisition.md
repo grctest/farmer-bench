@@ -1,44 +1,26 @@
-# Stage 2 — Acquisition: cash, lease, lead time and used condition
+# Stage 2 — Acquisition, cash/lease, lead time, used condition (`flower_cutter`)
 
-Verdict: **Not functional** for the cutter. The buy/lease machinery is real and catalog-driven, but it cannot be exercised for `flower_cutter` because no catalog row supplies the price triplet, seven-day lead or implement class.
+**Stage verdict: Functional (source-verified).**
 
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail (entity) | Machinery buy/lease tools exposed generically; the cutter id is not an admissible argument value |
-| Reachable | Fail | No catalog row to resolve; no cash price or lease figure can be read |
-| Executed | Fail | No handler path can debit a cutter price or stamp a cutter asset |
-| Effective | Fail | No seven-day lead, no unique `machineId`, no used-condition haircut for this implement |
-| Observable and recoverable | Fail | No `MACHINE_DELIVERED` notice can name a cutter; no enabling tool for a late order |
-| Settled and durable | Fail | No cash/asset/liability posting exists for the cutter |
-| Repeatable and economical | Fail | No acquisition cycle exists; hypothetical price arithmetic is not evidence |
+| Gate | Evidence |
+|---|---|
+| Tools | `buy_machine` (order 44), `lease_machine` (order 68), `sell_machine` (order 45). |
+| Schema | Generated closed keys (`equipmentId`, `used`, `financed`, `machineId`, `options`) — `input-schema-fallbacks.json`; `tool-validation.ts:39-71`. |
+| Availability | T1; tractor-orphan gate at catalog load (`equipment.ts:247-266`) ensures a ≥55 hp tractor exists in the catalog. |
+| Handler | `buy_machine` uses catalog price/lead and rejects orders whose arrival exceeds the horizon (`registry/machinery.ts:870-1015`); `lease_machine` posts month 1 and schedules 11 payments (`:1707-1925`). |
+| Engine mutation | `buyMachine` appends a distinct machine + purchase basis (`equipment-acquisition.ts:53-80`); balanced equipment/cash posting (`registry/machinery.ts:1284-1304`); lease uses `leaseMachineCostCents` (`:107-112`). |
+| Scheduler/Night | `machineryLeaseNight` settles scheduled `lease_payment` items (per `lat.md/finance-night.md`). |
+| State/invariants | Unique machine ids; caller id ignored; used machine minted at 58 condition / 2000 h (`:1192-1194`). |
+| Observation/NAV | Status shows lead, price, delivered, condition, hours; owned machine adds resale to NAV, leased adds zero. |
+| Symbols | `equipment-acquisition.ts#buyMachine/#leaseMachineCostCents`; `machinery.ts#USED_MACHINE_CONDITION/#equipmentLeadTimeDays`. |
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Generic cash purchase path exists | `src/farmbench/engine/equipment-acquisition.ts#buyMachine:53` | Prices from catalog truth; requires a loadable catalog row | source-verified |
-| Generic lease pricing exists | `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents:107` | Computes lease cost from catalog and state; no flower row | source-verified |
-| Seven-day lead is a catalog field | `src/farmbench/catalog/data/equipment.json:737` | `forage_cutter` has `lead_time_days:7`; no flower equivalent | source-verified |
-| Used-condition basis is generic machinery state | `src/farmbench/engine/machinery.ts#resaleValueAtCondition:400`, `#USED_MACHINE_CONDITION` | Condition/hours drive resale for owned machines; none is a cutter | source-verified |
-| Rate/hazard scaling is live but has no cutter input | `src/farmbench/engine/machinery.ts#machineWorkRateFactor:286`, `#breakdownHazard:266` | Applied to catalog machines; no `stemCutRate` or flower catalog row exists | source-verified |
-| Ledger posting is the only cash authority | `src/farmbench/engine/ledger.ts#postLedgerEntry:141` | Balanced postings only; no cutter posting is produced | source-verified |
-| Opening fleet has no cutter | `src/farmbench/engine/scenario.ts#STRUCTURES:83` and opening fleet construction | Default opening carries generic tractors; no `flower_cutter` | source-verified |
-| Design intent describes buy/lease acquisition | `lat.md/machinery-labor.md:39` | Documents acquisition and auctions generically; no flower implement | committed-artifact |
+| Claim | Evidence class | Result |
+|---|---|---|
+| Cash price debited once, 7-day lead, unique asset | source-verified | Catalog 850000¢ and `lead_time_days: 7` (`equipment.json:755,764`); `buyMachine` appends one id and posts one equipment/cash pair; `machineDelivered` gates binding until arrival (`machinery.ts:567-575`). |
+| Lease charges 19,000¢/month through the ledger for the same lead | source-verified | `registry/machinery.ts:1736-1765,1829-1874`; no free instant capacity (lead gate at `:1791-1805`). |
+| Used condition lowers price, rate and raises hazard | source-verified | Used price 450000; condition 58/2000 h; `machineWorkRateFactor(58)` ≈ 0.86 (`machinery.ts:286-293`); `breakdownHazard` rises with `(100-condition)/100` (`:266-276`). |
+| Late order rejected with specific reason | source-verified | `LEAD_TIME_EXCEEDS_HORIZON` (`registry/machinery.ts:1000-1015`) with `availableDay` and enabling tool. |
 
-## Full trace
-
-1. **Public tool/action + schema.** `buy_machine`/`lease_machine` are provider-visible through `src/farmbench/tools/registry/machinery.ts#machineryToolEntries:690`; their handler keys (`equipmentId`, `used`, `options`, `financed`) exist generically. No schema advertises a cutter id because `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog:176` loads none.
-2. **Registration / availability.** `src/farmbench/tools/registry.ts#TOOL_REGISTRY:578`, `#providerVisibleTools:736`, `#availableToolsForState:714`. Buy/lease are phase-gated `M/A/E`; no cutter-specific prerequisite exists.
-3. **Handler.** `src/farmbench/runner/dispatcher.ts#invokeTool:832` validates and normalizes via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys:325` and `src/farmbench/runner/tool-validation.ts#validateToolArgs:39`, then resolves the catalog row; resolution fails for the absent id.
-4. **Engine mutation.** `buyMachine:53` would add a machine to fleet state and post cash once; it cannot do so without a row. `leaseMachineCostCents:107` likewise has no price to charge.
-5. **Scheduler / Night caller.** Delivery notices are emitted generically by the machinery Night pass; no cutter order exists to deliver.
-6. **Persisted state + invariants.** `assertStateInvariants:102` guards unique machine ids; no cutter id is issued, so no invariant is exercised for it.
-7. **Observation / alert.** `buildObservation:2280` reports owned machinery only; no acquisition hint or delivery deadline can be named for the cutter.
-8. **Ledger / NAV settlement.** `postLedgerEntry:141` would post cash and `computeNav:757` would count the asset; both are untouched because no acquisition occurs.
-9. **Exact symbols / evidence class.** All symbols above are **source-verified**; the doc row is **committed-artifact**. No **runtime-probed** acquisition was performed.
-
-## Findings
-
-FCUT-01 and FCUT-06 (High) apply. A late-order rejection code (`LATE_ORDER`) has no cutter call site even though the seven-day lead is a published catalog field. See `findings-and-fixes.md`.
+**No finding at this stage.** **Regressions:** positive — buying on day 359 with 7-day lead returns `LEAD_TIME_EXCEEDS_HORIZON`; negative — buying on day 1 yields delivery on day 8 and one balanced cash posting.

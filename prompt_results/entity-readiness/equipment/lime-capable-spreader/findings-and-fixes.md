@@ -1,116 +1,120 @@
-# Findings and fixes — lime-capable spreader
+# Findings and fixes — Lime-capable spreader
 
-Severity-ranked from current source. Findings are `source-verified` unless labelled otherwise; fixes are proposed, not applied. Regression scenarios are proposed, not executed. No dispatcher probe was run, so no `runtime-probed` result is claimed. Prior IDs preserved for traceability only: historical `M-58-2` → `LCS-001`; historical `H-58-1` → `LCS-012` (the source changed from 1095 days to 547.5 days, so the historical finding is re-derived, not copied).
+Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-**Counts:** Critical **0** · High **3** · Medium **10** · Low **2** (total 15).
+**source-verified** = read directly from current `src/` and `lat.md/` files at audit time. **source-derived** = deterministic arithmetic over source literals (can prove an impossibility, never runtime success). **committed-artifact** = dated evidence in the repo (README/CHANGELOG/lat.md reports); not proof of today's behaviour. **runtime-probed** = a probe actually executed by this auditor: **none were run in this audit**.
 
-## High
+Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead or materially misleading; Medium = partial mechanic, hidden state or agent friction; Low = localised schema/document/helper drift.
 
-### LCS-001 — Lime-capability gate is caller-optional and grants full pH credit when omitted
+## Ranked findings
 
-- **Finding:** `tools/registry-work-order-lime.ts#createLimeWorkOrder:101-112,121-159,160-187` checks `kind === 'spreader'` only when the caller supplies `spreaderId`; omitting it follows the documented legacy path with `warnings:['lime_spreader_unspecified:legacy_full_credit_provisional_pending_M9_09']` and still books a `lime_soil` order. `engine/crop-operations.ts#applyLimeWorkOrder:363-369` then applies full `tonsPerAcre` pH credit. `engine/scheduler/machine-capability.ts#machineCapabilityVerdict:97-120` does not enforce `fertilize` capability on the bound machine (see `LCS-002`). Any agent can therefore obtain the full sufficiency benefit without a lime-capable spreader — an advertised prerequisite that is materially misleading and economically exploitable. Historical `M-58-2`; re-derived from current source.
-- **Fix:** In `createLimeWorkOrder`, require a resolved machine whose catalog `kind === 'spreader'` and `capabilities` include `fertilize` (and whose state carries the `lime_spreader_kit` factory option); on absence either reject with `LIME_SPREADER_REQUIRED` plus `enablingTool:'buy_machine'` / `'configure_machine'`, or book at the documented ~30% surface credit (`engine/crop-operations.ts:367`). Remove the silent full-credit legacy branch and its warning-only disclosure.
-- **Positive regression:** a `lime_soil` order naming the owned `lime_capable_spreader` books full pH credit and consumes the reserved lime tons.
-- **Negative regression:** an `apply_lime` call with no `spreaderId` (or naming a tractor) is refused with `LIME_SPREADER_REQUIRED` and leaves state, inventory and ledger unchanged.
+#### LIME-01 — The advertised 400 kg 'hopper capacity' is actually a weight stamp [High]
 
-### LCS-002 — Activation gate never checks `fertilize` capability on the bound machine/attachment
+Evidence class: source-verified. `lime_spreader_kit.weightKg = 400` (`machinery.ts:972-977`) feeds `factoryOptionsAdjustments` and the planting-compaction/fuel-weight seams (`machinery.ts:1029-1039, 1048-1065`); no per-order lime tonnage cap reads it. `applyLimeWorkOrder` debits whatever `effectData.tonsPerAcre × order.acres` demands (`crop-operations.ts:390-419`), bounded only by on-hand inventory.
 
-- **Finding:** `engine/scheduler/machine-capability.ts#machineCapabilityVerdict:97-120` checks a bound implement's capabilities only for `spray` and `harvest`; `fertilize`/`lime_soil` orders pass on the fleet-wide `fleetCaps` set (which the single spreader satisfies), so a 75 hp tractor with no implement can be bound to a lime order. `tools/registry-work-order-activation.ts:142-149` calls the same gate via `resolveMachineBinding`. Combined with `LCS-001`, the lime-capable-spreader requirement is unenforced at both booking and execution.
-- **Fix:** In `machineCapabilityVerdict`, extend the bound-equipment capability check to `fertilize` when `order.effectData?.kind === 'lime_soil'`; resolve `machine.attachmentId`/`machine.configure.attachmentId` against the catalog and require `kind === 'spreader'` + `fertilize` + the kit option. Return `IMPLEMENT_INCOMPATIBLE` with `reason:'lime requires a lime-capable spreader'` and an enabling tool.
-- **Positive regression:** `activate_work_order` with the tractor + attached kitted spreader succeeds; condition factor and fuel/wear accrue.
-- **Negative regression:** `activate_work_order` with a bare tractor (or a spreader without the kit) for a `lime_soil` order returns `IMPLEMENT_INCOMPATIBLE` and does not change the order status.
+**Fix:** Add a `limeHopperCapacityKg` stamp on the kitted spreader and a `SPREADER_CAPACITY_EXCEEDED` refusal in the lime work-order path (`registry-work-orders.ts:513-524`), or retitle the option as ballast weight.
 
-### LCS-003 — Factory-option compatibility check absent on the acquisition path
+**Positive regression:** A 12.2 m pass requiring 500 kg with a 400 kg cap is refused with an enabling tool.
 
-- **Finding:** `tools/registry/machinery.ts#parseAcquisitionOptions:136-166` validates only that ids exist; `resolveFactoryOptions:715-725` never checks `requiresCapability`. `buy_machine:344-354` and `lease_machine:713-725` therefore charge 60000¢ and stamp 400 kg `implementWeightKg` even when `equipmentId='utility_tractor_75'` (whose capabilities are `['transport_machine']`, `catalog/data/equipment.json`). `configure_machine` does enforce the capability (`tools/registry/machinery-configure.ts:220-241`), so the two entry points disagree — a High, economically exploitable drift.
-- **Fix:** Give `parseAcquisitionOptions` the resolved catalog machine's `capabilities`; for each option with `requiresCapability`, reject with `IMPLEMENT_INCOMPATIBLE` and the option id when the capability is missing, before any cash/ledger mutation. Share the check helper with `configure_machine` so there is one authority.
-- **Positive regression:** `buy_machine equipmentId='lime_capable_spreader' options:['lime_spreader_kit']` charges 2400000+60000¢ and stamps 400 kg.
-- **Negative regression:** `buy_machine equipmentId='utility_tractor_75' options:['lime_spreader_kit']` returns `IMPLEMENT_INCOMPATIBLE` with no ledger posting and no machine created.
+**Negative regression:** A 400 kg or smaller pass is accepted and debits the exact on-hand tonnes.
 
-## Medium
+#### COMMON-01 — A second purchase of the same equipment id is not refused [Medium]
 
-### LCS-005 — Seven-day purchase ordered too late is not rejected
+Evidence class: source-verified. `buy_machine` dedupes only `milking_parlor` (`src/farmbench/tools/registry/machinery.ts:989-999`); all other ids, including every machine in this batch, can be bought repeatedly because the unique `machineId` is freshly issued (line 939) and `DUPLICATE_MACHINE` only checks that id (lines 983-987). The prompt's 'refuses a second purchase' is therefore false for this entity.
 
-- **Fix location:** `tools/registry/machinery.ts#buy_machine:426-429`. If `availableOrdinal > dayOrdinal(yearIndex,365)`, return `LEAD_TIME_EXCEEDS_HORIZON` with `enablingTool:'buy_machine'` and `data:{ used:true, availableDay }` before the ledger post. Mirror in `lease_machine:782-784`.
-- **Finding:** a new spreader ordered on day 360 is accepted but cannot clear the lead inside the horizon; the prompt requires a specific rejection reason. Activation already gives `MACHINE_NOT_DELIVERED`, but the purchase itself is silent.
-- **Positive regression:** day 60 purchase delivers on day 67 and binds to work.
-- **Negative regression:** day 360 purchase is refused with `LEAD_TIME_EXCEEDS_HORIZON`; cash and fleet unchanged.
+**Fix:** Generalise the `DUPLICATE_EQUIPMENT` branch in `buy_machine` (`src/farmbench/tools/registry/machinery.ts:989-999`) to any `equipmentId`, keeping `DUPLICATE_EQUIPMENT` + `enablingTool: 'sell_machine'`; keep the used/new distinction if a second used unit is intentionally legal.
 
-### LCS-006 — Factory option added after purchase is lost from resale/NAV basis
+**Positive regression:** Buy one entity, expect OK and one owned machine; attempt a second buy of the same id, expect `DUPLICATE_EQUIPMENT` and unchanged cash.
 
-- **Fix location:** `tools/registry/machinery-configure.ts:337-359`: after posting `optionsAdjust.priceCents`, raise `fullConditionValueCents` by that amount and recompute `resaleValueCents` through `engine/machinery.ts#withRecomputedResale:286-298` for the configured machine.
-- **Finding:** configure charges 60000¢ to `equipment`/`cash` but never updates the machine's value basis; `engine/machinery.ts#resaleValueAtCondition:266-278` and `scoring.ts:461-462` therefore price a kitted spreader as kit-less at disposal.
-- **Positive regression:** a spreader bought for 2400000¢ then kitted for 60000¢ realises a higher sale quote than an otherwise identical kit-less spreader at the same condition/hours.
-- **Negative regression:** a spreader with no kit has a bit-identical resale/NAV before and after the change.
+**Negative regression:** Buy a different equipment id after the first, expect OK; sell the first then rebuy, expect OK.
 
-### LCS-007 — Cold-exposure write bypasses the canonical resale basis
+#### COMMON-06 — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema [Medium]
 
-- **Fix location:** `engine/machinery-system.ts#applyMachineColdExposure:1108-1113`: replace the direct `resaleValueCents = fullConditionValueCents × condition / 100` write with `withRecomputedResale(machine, condition)` from `engine/machinery.ts:286-298`.
-- **Finding:** the unhaircut write makes holding NAV (`scoring.ts:461-462`) exceed the realisable `machineSaleQuoteCents` by roughly 1/0.75 plus hours depreciation after a cold night.
-- **Positive regression:** after a freezing night, stored `resaleValueCents` equals `realisticResaleValueCents(machine, condition)` and NAV matches the sale quote.
-- **Negative regression:** a machine laid up for the year (or a non-freezing night) is bit-identical.
+Evidence class: source-verified. `buy_machine` reads `recommendationId` (`registry/machinery.ts:1029`) and enforces freshness/match, but the generated closed fallback key set for `buy_machine` in `src/farmbench/tools/input-schema-fallbacks.json` omits it; `exportToolSchemas` (`registry.ts:802-820`) publishes that closed schema, so a provider-driven call cannot use the advice-consumption path.
 
-### LCS-008 — Lay-up does not block hitching and has no un-lay transition
+**Fix:** Add `recommendationId` (and any snake_case alias the handler accepts) to the `buy_machine` key list in `input-schema-fallbacks.json`; regenerate the schema manifest.
 
-- **Fix location:** add a `machine.laidUp === true && machine.layUpYearIndex === state.clock.yearIndex` guard to `engine/scheduler/machine-capability.ts#machineCapabilityVerdict:60-150` and `tools/registry-work-order-activation.ts:107-149` returning `MACHINE_LAID_UP` with `enablingTool:'unlay_machine'`; add a non-destructive `unlay_machine` tool in `tools/registry/machinery-logistics.ts` that clears `laidUp`, `layUpRequested` and `layUpYearIndex` and posts no refund.
-- **Finding:** `laidUp` is read only by cold-exposure/lay-up/observe code; no activation check and no code sets `laidUp:false`. The stored state therefore cannot prevent hitching, and "un-lay-up retry" is not a real transition.
-- **Positive regression:** a laid-up spreader is refused at `activate_work_order` with `MACHINE_LAID_UP`; after `unlay_machine` the same order activates.
-- **Negative regression:** a machine never laid up is unchanged by the new tool (returns `NOT_LAID_UP`).
+**Positive regression:** A provider call with a fresh persisted `recommendationId` passes validation and returns `recommendationConsumed`.
 
-### LCS-009 — Lease flag never persisted; auction lease guard is dead
+**Negative regression:** A stale or mismatched id still returns `STALE_ADVICE`/`VALIDATION_ERROR` without debiting cash.
 
-- **Fix location:** `tools/registry/machinery.ts#lease_machine:785-811`: add `leased: true` to the machine record; add a `machine.leased === true` guard to `#sell_machine:517-540` with `LEASED_MACHINE`.
-- **Finding:** `tools/registry/machinery-auction.ts#list_machine_auction:44-50` checks `machine.leased`, but only the response data (`:821`) sets it. A leased spreader can be listed/sold as owned; no cash mint occurs because its basis is 0, but ownership is misrepresented.
-- **Positive regression:** a leased spreader is refused by both `list_machine_auction` and `sell_machine` with `LEASED_MACHINE`.
-- **Negative regression:** a purchased spreader lists and sells as before.
+#### COMMON-07 — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only [Medium]
 
-### LCS-010 — 500 km service interval has no standard-ruleset accumulator for implements
+Evidence class: source-verified. Every implement in this batch publishes `fuel_capacity_l: null` in `equipment.json`, and `buy_machine` only stamps `fuelTankL` for irrigation/loader families (`registry/machinery.ts:1253-1265`). `FUEL_RESERVE_INSUFFICIENT` (`registry-work-order-activation.ts:943-970`) and `fuelBurnAgainstReserve` (`machinery.ts:1221-1241`) therefore gate the power unit; an 'empty implement tank' is not a modelled state.
 
-- **Fix location:** `engine/machinery.ts#machineServiceOverdue:405-408` and `engine/machinery-system.ts#applyMachineOdometer:973-988`: in `standard`, derive implement distance from progressed work (`order.totalDistanceKm` / `hours × SWITCH_TRAVEL_KMH`) and gate service on `MACHINE_SERVICE_DISTANCE_KM` (`:338`).
-- **Finding:** the 500 km branch is explicitly "tracked by trucks"; `recordMachineDistanceKm` is `realism_v1`-only, so a wide spreader can never trip distance service in the default ruleset.
-- **Positive regression:** accumulated 500 km of spreader work produces the service-due notice and `machineServiceOverdue` returns true.
-- **Negative regression:** runs with no field distance remain bit-identical and keep the 100-hour interval.
+**Fix:** Either stamp tractor-derived `fuelTankL` on the bound implement at configure time, or document in `lat.md/machinery-labor.md` that fuel is tractor-mediated and the implement refuels via its power unit.
 
-### LCS-011 — Refuel invents a tank on a null-capacity implement
+**Positive regression:** A fuelled tractor pulls the implement and the order progresses; a dry tractor pauses with `FUEL_RESERVE_INSUFFICIENT`.
 
-- **Fix location:** `tools/registry/machinery-logistics.ts#catalogFuelCapacity:505-528`: use `engine/machinery-system.ts#fuelCapacityFor:407-413` semantics — return `null` when catalog `fuel_capacity_l` is `null`, and reject `refuel` with `NO_ONBOARD_TANK` naming the tractor tool. Route spread-work diesel through the bound tractor's tank in `workOrderFuelBurnL`.
-- **Finding:** the fallback `defaultFuelCapacityL('spreader') = 100` L lets a catalogue-implement enter the fuel/cold regime and burn the provisional 12 L/h (`machinery-system.ts:393`), while the canonical resolver returns `null`. Two authorities disagree on whether the spreader has a tank.
-- **Positive regression:** `refuel` on `lime_capable_spreader` returns `NO_ONBOARD_TANK`; refuelling `utility_tractor_75` still fills 200 L and supports cold-start protection.
-- **Negative regression:** machines with a positive catalog capacity have unchanged tank math.
+**Negative regression:** An implement with no tank can still be bound and worked when its tractor has usable litres above 5 L.
 
-### LCS-012 — Lime staleness cannot mature inside one 365-day season
+#### COMMON-08 — Night lay-up needs a covered shed and an explicit request in `standard` [Medium]
 
-- **Finding:** `engine/soil-grading.ts#LIME_STALE_DAYS_WITHIN_HORIZON:202-204` = 547.5 days (>365), so `limeStaleStatus:237-299` never returns stale in a single benchmark year and `limeStalenessYieldFactor:302-304` stays at 1. Historical `H-58-1` re-derived (threshold moved from 1095 to 547.5).
-- **Fix location:** either lower the horizon-scoped threshold to ≤365 days and calibrate it explicitly, or keep the constant and add a `buildObservation` disclosure that staleness is beyond the horizon, excluding it from in-season scoring claims.
-- **Positive regression:** a lime application early in a season is observable as stale by a later tick within the same horizon (or is explicitly disclosed as beyond-horizon).
-- **Negative regression:** no-lime and fresh-lime fields keep quality factor 1 and bit-identical hashes.
+Evidence class: source-verified. `applyMachineLayUp` (`machinery-system.ts:1541-1620`) skips a machine when `coveredShedForNightLayUp` returns null (lines 1520-1539) and, under `standard`, when `layUpRequested !== true` (line 1551). The 8,500¢ charge (`MACHINE_LAY_UP_COST_CENTS`, line 1455) only posts when those prerequisites hold, so a lay-up can silently not happen.
 
-### LCS-014 — `get_machinery_status` inverts the cold-start risk flag
+**Fix:** Make `lay_up_machine` return a specific `NO_COVERED_SHED`/`NOT_REQUESTED` code and publish the shed prerequisite in `buildObservation`/`get_machinery_status`.
 
-- **Fix location:** `tools/registry/machinery.ts:279-281`: change `coldStartFailureRisk(machine.winterDiesel !== true, freezing)` to `coldStartFailureRisk(machine.winterDiesel === true, freezing)`, matching `engine/machinery-system.ts:184`.
-- **Finding:** on a freezing day the status tool reports 0 risk for summer diesel and 0.25 for winter diesel — exactly backwards from the engine roll and `FUEL_GELLING_RISK` notice.
-- **Positive regression:** a freezing-day spreader with summer diesel reads `coldStartRiskPct:0.25`; after `refuel grade:'winter'` it reads 0.
-- **Negative regression:** a non-freezing day reads 0 for both grades.
+**Positive regression:** With a serviceable `machine_shed` and a requested lay-up, Night posts 8,500¢ and sets `laidUp`.
 
-### LCS-015 — Missing incorporation flag silently claims full pH credit
+**Negative regression:** With no shed, Night makes no posting and the unit remains bindable; agent sees an enabling code.
 
-- **Finding:** `tools/registry-work-order-lime.ts:114-117,168-171` omits `incorporationPlanned` from `effectData` unless the caller passes a boolean; `engine/crop-operations.ts#applyLimeWorkOrder:363-369` applies the full rate only when the flag is `false`, and `:397-400` stamps `lime.status='incorporated'`. Surface-applied lime with no incorporation record therefore earns full credit by default.
-- **Fix location:** in `createLimeWorkOrder`, default an omitted flag to `false` (surface/pending credit) or reject with `INCORPORATION_PLAN_REQUIRED`; only allow full credit when the agent explicitly records an incorporation pass.
-- **Positive regression:** a lime order with `incorporationPlanned:true` earns full pH credit and `lime.status='incorporated'`.
-- **Negative regression:** an order omitting the flag earns only the ~30% surface credit and `lime.status='applied_pending_incorporation'`.
+#### LIME-02 — Stale-lime and pH-sufficiency status are published but not a hard booking gate [Medium]
 
-## Low
+Evidence class: source-verified. `buildObservation` reports `limeStatus`/`limeStale` (`observe.ts:769, 809`) and settlement reads `limeStaleStatus` (`crop-completion.ts:1756-1773`), but `createOperationWorkOrder` only requires a `lime_soil`/`fertilize_soil` plan (`registry-work-orders.ts:513-524`); stale lime or an already-sufficient pH is not refused.
 
-### LCS-004 — Provider schema omits `options` on buy/lease while dispatch accepts it
+**Fix:** Add an agronomic-window check in `createOperationWorkOrder` for `lime_soil` that refuses a sufficient-pH field or stale lime with an explicit code and enabling tool.
 
-- **Fix location:** `tools/input-schema-fallbacks.json#buy_machine / #lease_machine` key lists; regenerate via the schema migration script so `fallbackArgKeysFor` includes `options`, `optionIds`, `option_ids`; keep `tools/registry.ts#fallbackInputSchema:242-256` closed. Handler already reads them at `tools/registry/machinery.ts:141`.
-- **Finding:** native tool-schema callers cannot express the 60000¢ kit on buy/lease (provider schema `additionalProperties:false`), though `ALL_TOOL_ARG_KEYS` lets dispatch accept them. Only `configure_machine` exposes the option keys — a localized schema-parity drift.
-- **Positive regression:** exported `buy_machine` schema lists all three option aliases; a call carrying `options:['lime_spreader_kit']` passes validation.
-- **Negative regression:** an unknown key such as `optionPriceCents` still fails closed with `VALIDATION_ERROR`.
+**Positive regression:** pH 5.2 with fresh lime → order accepted; pH 6.8 with stale lime → refused.
 
-### LCS-013 — No pre-consumption spread-width/rate/overlap disclosure for lime
+**Negative regression:** A refused order leaves inventory, pH and cash unchanged.
 
-- **Fix location:** `tools/registry-work-order-lime.ts#createLimeWorkOrder:50-69,160-172`: echo `tonsPerAcre`, field acres, `working_width_m` from catalog and the expected pH delta (from `engine/soil.ts#applyLime:676-679`) in the booking result and a notice that a mis-set rate is locked at completion; do **not** add a spreader to `CALIBRATION_KINDS` (`engine/calibration.ts:29-34`) — that would invent a bogus overdue interval.
-- **Finding:** the only validation is `0 < rate ≤ 10 t/ac` and there is no width/overlap tolerance; a wrong rate surfaces only as a pH shortfall after the tons are consumed.
-- **Positive regression:** booking a 2 t/ac pass discloses the rate and expected pH change before completion.
-- **Negative regression:** a field with no lime order emits no new notice.
+#### COMMON-02 — Three prompt-cited machinery-system symbols are module-private, not exported [Low]
+
+Evidence class: source-verified. `applyMachineLayUp` (`machinery-system.ts:1541`), `runScheduledMaintenance` (line 1724) and `applyCalibrationConsequences` (line 931) are private `function` declarations; only `createMachinerySystem` is exported (line 217). They are live internally (call sites 511, 516, 521) but cannot be imported by the cited path.
+
+**Fix:** Export the three functions from `src/farmbench/engine/machinery-system.ts` (or correct the citation to `createMachinerySystem` as the live caller).
+
+**Positive regression:** Import `applyMachineLayUp` from the cited path in a unit fixture and call it with a clock; expect a state change.
+
+**Negative regression:** A Night tick through `createMachinerySystem` still performs lay-up/service/calibration with no duplicate charge.
+
+#### COMMON-03 — `configureToolEntries` is a barrel alias, not a second registration [Low]
+
+Evidence class: source-verified. `src/farmbench/tools/registry/machinery.ts:128` re-exports `configureMachineToolEntry` as `configureToolEntries`; `TOOL_REGISTRY` asserts unique names (registry.ts:633-640). No shadow tool exists.
+
+**Fix:** Document the alias at `lat.md/tool-catalog.md` or rename the canonical export; do not add a second tool entry.
+
+**Positive regression:** `findTool('configure_machine')` resolves exactly one entry with `action: 'configure'`.
+
+**Negative regression:** A second registration with the same name would throw `duplicate tool name in registry`.
+
+#### COMMON-04 — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` [Low]
+
+Evidence class: source-verified. `auctionRealisedGrossCents` (`machinery.ts:1560-1616`) returns gross = book × condition × hours × age × ±10% noise. The 3% commission and 15,000¢ transport are applied by `auctionSettlement` (lines 1711-1729), called by `sell_machine` (`registry/machinery.ts:1531-1534`) and the auction tool. `lat.md/machinery-labor.md` documents this separation explicitly.
+
+**Fix:** Keep the split but correct the prompt/docs to cite `auctionSettlement` for fees; add a regression asserting net = gross − 3% − 15,000¢.
+
+**Positive regression:** Auction quote with known book/condition; expect gross from the helper and net from settlement.
+
+**Negative regression:** Zero realised gross; expect net clamped to 0 and no negative cash posting.
+
+#### COMMON-05 — Repair downtime is not simply '2 or 4 days' [Low]
+
+Evidence class: source-verified. `repairDowntimeDays` (`machinery.ts:824-852`) = (2 if gain ≤20 else 4) + parts delay (0 stocked / 2 baseline / 5 peak, `repairPartsDelayDays` lines 810-816) − 1 express − 1 yard, floored at 1. The prompt's '2 or 4 days' omits the delay and discounts.
+
+**Fix:** Update the prompt citation and add a table-driven regression over `conditionGain`, `partsInStock`, `peakSeason`, `express`, `vendor`.
+
+**Positive regression:** Gain 10, stocked, baseline, dealer, non-express → 2 days; gain 30, ordered, peak → 4+5=9 days.
+
+**Negative regression:** Gain 0 → `RangeError`; vendor other than yard/dealer → `RangeError`.
+
+#### COMMON-09 — Invariants are checked at effect/tick boundaries, not by every tool handler [Low]
+
+Evidence class: source-verified. `assertStateInvariants` is called by `applyEffects` (`effects.ts:115`) and `runTick` (`tick.ts:103`); the dispatcher does not call it after each `tool.invoke` (`runner/dispatcher.ts:1420-1465`). Handlers returning a state without posting effects are validated at the next phase boundary rather than synchronously.
+
+**Fix:** Call `assertStateInvariants` on the post-invoke state in `invokeToolCore` when `result.stateChanged`, classifying any throw as a harness fault.
+
+**Positive regression:** A handler that would write negative cash is rejected in the same call.
+
+**Negative regression:** Normal successful handlers remain byte-identical across a phase boundary.
+

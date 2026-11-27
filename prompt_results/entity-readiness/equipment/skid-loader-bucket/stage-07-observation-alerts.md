@@ -1,27 +1,27 @@
 # Stage 7 — Observation and alerts (`skid_loader_bucket`)
 
-**Stage verdict:** Fully functional for disclosed machine state and enabling tools; the cold-start readout is neutral for this entity (SLB-006). Evidence `source-verified`; runtime `not re-probed`.
-
-## Evidence matrix
-
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `get_machinery_status` discloses condition/hours/attachment/service/fuel/resale | `tools/registry/machinery.ts:717-829` | source-verified | Observable | Pass |
-| Catalog view lists this attachment next to loader | `tools/registry/machinery.ts:702-716` | source-verified | Observable | Pass |
-| `buildObservation` machinery readiness | `engine/observe.ts:1830-1852`, `:156-174` | source-verified | Observable | Pass |
-| Alerts name enabling tools | `engine/observe-alerts.ts:1037-1080`, `:1989` (`NOTICE_TOOL_BY_CODE`) | source-verified | Recoverable | Pass |
-| Cold-start risk disclosed | `tools/registry/machinery.ts:774-780` (`coldStartRiskPct: null` when no tank) | source-verified | Observable | Fail — SLB-006 |
+**Stage verdict: Functional (source-verified).**
 
 ## Full trace
 
-- **Public tool / schema:** `get_machinery_status` (phase `'*'`, generated closed schema), `get_observation`, `get_upkeep`, `get_safety_status`.
-- **Availability:** status read available in every phase; no prerequisite domain.
-- **Handler / engine:** `buildObservation` reads live `state.machinery.machines` and derives `grounded`, `available`, `layUpStructureId`, `coldStartRiskPct`, `mudWorkHours`; `observe-alerts` uses `validateRegisteredToolReference` so every enabling tool is live.
-- **Scheduler/Night:** observation rebuilt per dispatcher round (`runner/dispatcher.ts`); notices capped severity-first in `providers/prompt.ts#buildDayPrompt`.
-- **State / invariants:** read-only; no mutation.
-- **Ledger / NAV:** `conditionAtResaleCents`, `saleQuoteCents`, `fullConditionValueCents` disclosed.
-- **Recovery:** rejection codes `UNKNOWN_MACHINE`, `MACHINE_IN_USE`, `SALE_REQUIRES_LIEN_RELEASE`, `SERVICE_NOT_DUE` carry `enablingTool`; paused work orders name `repair_machine` + `activate_work_order`.
+| Gate | Evidence |
+|---|---|
+| Tools | `get_machinery_status` (phase `*`), `configure_machine` result, `get_observation` / `get_work_orders` / `get_notices`. |
+| Schema/registration | All generated closed schemas; read-only tools admitted in every phase, including reflection per `lat.md/tools.md`. |
+| Handler | Status maps every machine to condition, hours, service countdown, odometer, grounded/delivered, fuel reserve, cold regime, lease/lay-up state, attachment and resale/sale quotes (`registry/machinery.ts:743-855`). |
+| Engine | `lowFuelReserveObservation` and `machineHoursUntilService` are the single authorities used by both status and observation. |
+| Scheduler/Night | Paused order alerts name both `repair_machine` and `activate_work_order`; mismatched implement rejections name `configure_machine`/`buy_machine`. |
+| Persisted state/invariants | Observation is read-only; no mutation. |
+| Observation/alert | `buildObservation` includes per-machine fuel reserve rows (`observe.ts:184-201`) and v6 machine rows with condition/grounded/available/cold start risk and enabling tool (`observe-views.ts:1522-1541`). |
+| Ledger/NAV | `saleQuoteCents`, `fullConditionValueCents`, `conditionAtResaleCents` are disclosed (`:842-854`). |
+| Exact symbols | `registry/machinery.ts#machineryToolEntries` status entry; `observe.ts#buildObservation`; `machinery.ts#lowFuelReserveObservation`. |
 
-## Finding references
+## Evidence matrix
 
-- SLB-006 (Medium).
+| Claim | Evidence class | Result |
+|---|---|---|
+| Condition, hours, attachment state, service due | source-verified | Fields present per machine in status response; `attachmentId` distinguishes bucket from base loader. |
+| Next enabling tool | source-verified | Grounded machine rows carry `enablingTool: repair_machine` (`observe-views.ts:1538-1540`); omission of operation at configure names `start_work_order` (`registry/machinery-configure.ts:158-162`). |
+| `pumpRateLPerHour` for the bucket | source-verified (gap) | Status resolves `fuel_l_per_hour` from the bucket's catalog row, which is null (`:833-835`); the effective 5 L/h fallback is not published here — part of SLB-04. |
+
+**Findings:** SLB-04 (Low). **Regressions:** positive — after buying a bucket, status shows an extra machine row with `attachmentId` and a 70 L tank; negative — a grounded bucket row includes `enablingTool: repair_machine` and no cash mutation occurs from the read.

@@ -1,31 +1,27 @@
-# Stage 3 — Protection and climate (high-input premium flower farmer)
+# Stage 3: Protection and climate — The high-input premium flower farmer (protected, irrigated, contracted stems)
 
-**Stage verdict:** Partially functional. Seed 1 (header only, **not executed**), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-**Scope:** `build_protected_structure` and `manage_greenhouse` `enable`/`climate` with `vent`/`heat`/`closed`; capital and NAV-bearing structures, `frostBufferC`, `advanceProtectedNight`, `advanceGreenhouseNight`, energy postings, humidity drift, and fault recovery.
+**Stage verdict:** Partially functional.
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
+| Reachable | Partial | catalog identity present but some persona prerequisite missing |
+| Executed | Pass (source) | handler mutation traced to persisted state |
+| Effective | Partial | generic path reaches state but persona-specific lever absent |
+| Observable/recoverable | Partial | generic observation only |
+| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
+| Repeatable/economical | Not verifiable | no runtime probe |
 
 ## Evidence matrix
 
-| Link | Current source (file#symbol:line) | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries:63` (`build_protected_structure`); `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries:38` (`manage_greenhouse`) | source-verified | Registered once. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas:802`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:226` | source-verified | `action`/`mode` aliases admitted. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool:832` | source-verified | Mode enum validated. |
-| Handler | `src/farmbench/engine/protected-cultivation.ts#buildProtectedStructure:209`; `src/farmbench/engine/greenhouse-climate.ts#enableGreenhouseClimate:90`, `#setGreenhouseClimate:148` | source-verified | Install/climate actions. |
-| Engine mutation | `src/farmbench/engine/protected-cultivation.ts#PROTECTED_STRUCTURES:15`, `#protectedYieldFactor:126`, `#frostBufferC:92`; `src/farmbench/engine/greenhouse-climate.ts#greenhouseDiseaseFactor:196` | source-verified | Quality/frost/disease factors live. |
-| Scheduler / Night caller | `src/farmbench/engine/protected-cultivation.ts#advanceProtectedNight:289`; `src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight:313`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses:678` | source-verified | Night energy posts; owner-only farms included. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertGreenhouseState:1006`, `#assertExpansionState:110` | source-verified | Protected field bounds. |
-| Observation | `src/farmbench/engine/greenhouse-climate.ts#scoutGreenhouse:410`; `src/farmbench/engine/observe.ts#buildObservation:2280` | source-verified | Sticky counts/humidity visible. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry:141`; `src/farmbench/engine/scoring.ts#computeDetailedNav:1484` | source-verified | Capital and energy cash; NAV structures. |
+| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Protection & climate | build_protected_structure, manage_greenhouse(enable/climate) | cropAnimalExpansion + greenhouse entries | protectedYieldFactor, frostBufferC, advanceProtectedNight, advanceGreenhouseNight, greenhouseDiseaseFactor are generic crop paths | Night energy/structure passes | structures + climate state | get_protected_structure_status/get_climate | capital and nightly energy posted | engine/protected-cultivation.ts; engine/greenhouse-climate.ts; tools/registry/greenhouse.ts | source-verified |
 
-## Positive path
+## Complete trace
 
-Protection and climate are fully live for a planted catalog crop: `buildProtectedStructure:209` installs a NAV-bearing structure, `protectedYieldFactor:126` and `frostBufferC:92` raise quality and buffer frost, `setGreenhouseClimate:148` chooses vent/heat/closed, `advanceProtectedNight:289`/`advanceGreenhouseNight:313` post nightly energy and drift humidity through the shared night pass (`runNightDomainPasses:678`), and `greenhouseDiseaseFactor:196` reaches crop settlement through `agronomy.ts` (crops.md:89). Faults are bounded by `assertGreenhouseState:1006`.
-
-## Negative / guard path
-
-The flower persona cannot plant a crop under the structure (Stages 1–2), so `protectedYieldFactor`/`greenhouseDiseaseFactor` never reach a flower. There is no flower-specific microclimate profile — `PROTECTED_STRUCTURES:15` is generic — and no flower-grade uplift tied to the structure. Capital and nightly energy would post real cash with no flower revenue to offset them. This is a generic-path success, not evidence of a premium-flower loop.
-
-## Findings
-
-- **HF-01/HF-06:** no flower crop or premium-cut grade tied to the protected structure — see [findings-and-fixes.md](findings-and-fixes.md).
+Bloom is a first-class persisted stage: `advanceCropStandTick` holds a flower stand at `flowering` once 50% of maturity GDD accrues, and `harvestQualityOverlay` derives a florist grade from stand health. Dedicated flowering-heat pressure is absent for flower ids. Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.

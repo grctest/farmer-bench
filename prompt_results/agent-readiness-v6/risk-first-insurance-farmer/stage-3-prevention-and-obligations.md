@@ -1,39 +1,48 @@
 # Stage 3 — Prevention and obligations
 
-Stage verdict: Fully supported by source — upkeep, payroll, tax, labor filings, PPE, and lender/security tools change realized risk and penalties through live Night postings.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`get_upkeep`, `complete_upkeep`, `defer_upkeep`, `pay_payroll`, `file_tax_return`, `file_labour_compliance`, `buy_ppe`, and lender/security tools.
+`get_upkeep`, `complete_upkeep`, `defer_upkeep`, `pay_payroll`, `file_tax_return`, `file_labour_compliance`, `buy_ppe`, lender/security tools.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/finance.ts#financeToolEntries`, `src/farmbench/tools/registry/finance-filings.ts#financeFilingsToolEntries`, `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries`, `src/farmbench/tools/registry/compliance.ts#complianceToolEntries`, `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries` | source-verified |
-| Provider schema / fallback / aliases | fallback keys via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore` | source-verified |
-| Handler | upkeep/filing/PPE handlers call engine functions with cash gates | source-verified |
-| Engine mutation | `src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual`; `src/farmbench/engine/labour-compliance.ts#fileLabourFiling`, `#buyPPE`, `#ppeHazardFactor`; `src/farmbench/engine/tax.ts#taxableIncome`, `#underpaymentPenalty`; `src/farmbench/engine/farm-security.ts#theftDeterrenceFactor` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/finance/obligations-night.ts#upkeepReserveNight`, `#payrollPenaltyNight`; `src/farmbench/engine/finance/tax-audit-night.ts#taxAuditNight`; `src/farmbench/engine/finance/transfers-night.ts#theftNight` | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| Observation | `get_upcoming_obligations`, obligation alerts | source-verified |
-| Ledger / NAV / scoring | preventive spending and penalties post through ledger; outstanding obligations reduce NAV | source-verified |
+| Exposed | `get_upkeep`, `complete_upkeep`, `defer_upkeep`, `pay_payroll`, `file_tax_return`, `file_labour_compliance`, `buy_ppe`, lender/security tools. | source-verified |
+| Reachable | Finance/finance-filings/finance-tax tools, `get_upkeep` (finance.ts:660), labor PPE tools. | source-verified |
+| Executed | Registered once each; filing windows and safe-integer amounts validated at the boundary. | source-verified |
+| Effective | `complete_upkeep` changes realized risk/condition rather than only recording intent; `file_tax_return` derives position from state. | source-verified |
+| Observable/recoverable | Payable wall and upcoming obligations are observable with named deadlines. | source-verified |
+| Settled/durable | Upkeep, payroll, tax and rent post once to ledger/cash. | source-verified |
+| Repeatable/economical | Complete upkeep and pay payroll on time; assert lower realized risk and a cleared payable. / Defer upkeep past the window or file tax early; assert a specific rejection with no phantom compliance. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `get_upkeep`, `complete_upkeep`, `defer_upkeep`, `pay_payroll`, `file_tax_return`, `file_labour_compliance`, `buy_ppe`, lender/security tools.
+- **Registration and availability predicate:** Finance/finance-filings/finance-tax tools, `get_upkeep` (finance.ts:660), labor PPE tools.
+- **Handler:** Registered once each; filing windows and safe-integer amounts validated at the boundary.
+- **Engine mutation:** `complete_upkeep` changes realized risk/condition rather than only recording intent; `file_tax_return` derives position from state.
+- **Scheduler / Night caller:** `leaseRentNight`, payroll and tax postings run inside `createFinanceSystem` (finance-system.ts:122-128).
+- **Persisted state and invariants:** Obligations, prepayments and markers persist and are invariant-bounded.
+- **Observation / alert:** Payable wall and upcoming obligations are observable with named deadlines.
+- **Ledger / NAV / settlement:** Upkeep, payroll, tax and rent post once to ledger/cash.
+
+Exact source symbols: src/farmbench/engine/finance-system.ts#createFinanceSystem; src/farmbench/engine/finance/obligations-night.ts#leaseRentNight; src/farmbench/tools/registry/finance.ts#financeToolEntries; src/farmbench/engine/tax.ts#stateDerivedTaxPosition.
 
 ## Positive path
 
-Completing upkeep reduces deferred accrual; timely payroll/tax/labor filings avoid penalties; PPE scales down worker and owner injury rolls; security controls reduce theft loss.
+Complete upkeep and pay payroll on time; assert lower realized risk and a cleared payable.
 
 ## Negative / guard path
 
-Deferred upkeep accrues costs; late filings price penalties immediately and a bounded yearly follow-up; missed payables feed the payable wall and finance alerts.
+Defer upkeep past the window or file tax early; assert a specific rejection with no phantom compliance.
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual`
-- `src/farmbench/engine/labour-compliance.ts#fileLabourFiling`, `#buyPPE`, `#ppeHazardFactor`
-- `src/farmbench/engine/finance/obligations-night.ts#upkeepReserveNight`, `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-No stage-specific finding.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

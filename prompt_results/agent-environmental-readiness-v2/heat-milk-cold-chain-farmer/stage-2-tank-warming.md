@@ -1,23 +1,18 @@
 # Stage 2 — Tank warming
 
-**Verdict: Fully ready.** Ambient heat reaches the bulk tank on every tick with a working cooler, and the warming is severity-graded.
+**Question:** does ambient heat actually reach the bulk tank through the nightly pass, and does temperature rise across the day?
 
-## What works
+**Design intent:** `lat.md/livestock.md:71` states `nextTankTempC` models passive heat leak that a working cooler must actively remove; `lat.md/weather.md#Daily weather` is the seeded-day authority.
 
-- `src/farmbench/engine/dairy-operations.ts#nextTankTempC` (`:106-147`) computes a passive heat leak `(ambient - current) × TANK_PASSIVE_CONDUCTIVITY (0.12)` capped at 4 °C/tick, subtracts the cooler's removal capacity (default `TANK_TEMP_RECOVERY_PER_TICK_C = 1.5`), and adds a fault-only flat rise. A call without ambient input stays thermoneutral (legacy tests unchanged).
-- `src/farmbench/engine/livestock-tick.ts:920-935` calls `dairyTankTick` with `ambientC: runWx.tMaxC` (regime-aware day weather) and `coolerCapacityCPerTick: cooler.working ? cooler.capacityCPerTick : 0`; the resulting `tankTempC` and `dumpShare` are persisted and used in settlement (`:1037-1039,1080-1083`).
-- Read-only probe with the default cooler: ambient 10 °C holds 3 °C; 20 °C → 5.1 °C after 5 ticks (dump 0.22); 35 °C → 12.2 °C after 5 ticks (full dump); 41 °C → 14.6 °C. Heat severity differentiates outcomes.
-- `weatherForRunDay` day heat is reachable (7 days ≥35 °C, max 41 °C on seed 1).
+**Source-verified chain (no runtime probe run):**
+1. `src/farmbench/engine/livestock.ts:381-386` — `createLivestockSystem.run` resolves `runWx = weatherForRunDay({seed, climate, yearIndex, day})` once per tick and computes `night` from the phase.
+2. `src/farmbench/engine/livestock-tick.ts:1173-1187` — `coolerForHerdWithTank` (bound machine condition + thermostat lapse) feeds `dairyTankTick({isDairy, priorTankTempC, coolerFailure, ambientC: runWx.tMaxC, coolerCapacityCPerTick})`.
+3. `src/farmbench/engine/dairy-operations.ts:343-361` — `dairyTankTick` calls `nextTankTempC` then `tankDumpShare`.
+4. `src/farmbench/engine/dairy-operations.ts:115-156` — `nextTankTempC`: passive gain `min(4, (ambient-current)*0.12)` applies only when ambient is supplied and the cooler has not failed; removal is `coolerCapacityCPerTick` (default `1.5`); failure adds `3 °C/tick` and zeroes removal; result clamped to `[3, ambient]`.
+5. `src/farmbench/engine/dairy-operations.ts:93-107` pins `TANK_TEMP_TARGET_C=3`, `SAFE_MAX=4`, `FULL_DUMP=9`, `RISE=3`, `MAX_PASSIVE_RISE=4`.
 
-## What is broken / missing for an agent
+**Observed behavior (source-derived, not probed):** at ambient 30 °C and tank 3 °C, passive gain is 3.24 °C/tick; the default 1.5 °C removal leaves a net +1.74 °C/tick, so an unserviced cooler drifts into the dump band. A `service_cooler` cap of 3.24 (`requiredCoolerCapacityCPerTick(30)=3.24`, bounded by `COOLER_MAX=5`) holds the target exactly. A cooler failure adds 3 °C/tick and disables removal, reaching the 9 °C full-dump threshold in about two ticks. The tick is the canonical livestock slot (`lat.md/simulation.md#Tick ordering`), so warming is phase-by-phase, not a one-off nightly notice.
 
-- The passive-conduction constants (0.12, cap 4, target 3) have no published calibration band or milk-mass/conductance model, so an agent cannot predict how many hot days a given cooler can absorb.
-- `coolerFailure` events are rare (2% annual, 2 ticks) but no longer required for warming; there is no staged `heat_wave` lead into the tank path.
+**Assessment:** Fully wired and consequential. No dead-helper problem here — `runWx.tMaxC` is read directly at the call site. Caveat: callers that omit `ambientC` stay thermoneutral via the `TANK_TEMP_AMBIENT_C=20` fallback, but the live tick never omits it.
 
-## How to fix
-
-- Source the tank constants into `calibrated-livestock.ts#CALIBRATED_DAIRY` with a band; stage `heat_wave` into ambient/cooler load and expose watch/warning stages.
-
-## Citations
-
-`lat.md/weather#Daily weather`; `lat.md/livestock#Dairy and processing`; `src/farmbench/engine/dairy-operations.ts:83-147,205-234`; `src/farmbench/engine/livestock-tick.ts:920-935`; `src/farmbench/engine/weather.ts:1465-1502`.
+**Fixes:** none required for wiring; only the observation fix in F1.

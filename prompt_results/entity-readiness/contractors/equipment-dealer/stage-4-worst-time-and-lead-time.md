@@ -1,35 +1,54 @@
-# Stage 4 — Worst time to engage and lead-time consequences
+# Stage 4: Worst time and lead-time consequences
 
-**Verdict: Partially functional.** The lead-time queue is real and cannot be backdated, but the documented 7/14/21/28/35/42-by-tier schedule and any "tier 6" machine do not exist in the shipped catalog.
+Checks that a late order cannot be backdated to immediate delivery.
 
-## Gate assessment
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Partial | Lead time is visible in `buy_machine` output after ordering, not in a pre-purchase quote; catalog values are per-machine, not by tier (ED-07). |
-| Reachable | Pass | No hidden state; catalog equipment is available when `context.catalog` is present. |
-| Executed | Pass (source-verified) | `buy_machine` computes an integer-day available date; `machineDelivered` gates use; Night emits a delivery notice. |
-| Effective | Pass | A late order yields `availableYearIndex: 1`, unreachable inside the 365-day horizon. |
-| Observable + recoverable | Pass | `get_machinery_status` reports `delivered`, `availableDay`, `availableYearIndex`, `queuePosition`; Night notice `MACHINE_DELIVERED`. |
-| Settled + durable | Pass | Cash/asset post once at order time; delivery is a predicate, not a second charge. |
-| Repeatable + economical | Pass | Deterministic integer-day arithmetic; no capacity ceiling invented. |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (order in `infoAdviceToolEntries`, domain `info`, phase M/A/E) with `sourceId: 'equipment_dealer'`, `topic: 'equipment'`; purchase via `buy_machine`, `lease_machine`, configure/repair/auction tools in machinery domain. |
+| Exported schema | `get_advice` has a hand-written schema admitting sourceId, topic, signalRef/adviceReadId; `buy_machine` fallback admits machineId/equipmentId, used, financed, recommendationId, options/optionIds (`input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS#DEALER_HANDLER_ARG_KEYS`). |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; `equipment_dealer` appears only in `PUBLISHED_ADVICE_SOURCES`, not as a separate provider identity. |
+| Handler | `tools/registry/info-advice.ts#infoAdviceToolEntries` → `dealerEquipmentRecommendation`; `tools/registry/machinery.ts#buy_machine` consumes `recommendationId`; repair quote `machinery.ts#dealerRepairQuoteCents`; financing `dealerFinancingTerms`. |
+| Engine mutation | Advice read is persisted on `extendedSystems.infoNetwork.adviceReads` with a recommendation; `buy_machine` appends a machine with a delivery day and posts purchase/loan ledger entries; options and kits mutate machine configuration. |
+| Scheduler / Night caller | Lead-time delivery is resolved by clock day/dayOrdinal checks in `buy_machine` and machinery Night passes (`machinery-system.ts#createMachinerySystem`); no dedicated dealer Night queue. |
+| Persisted state / invariants | `state.machinery.machines`, `finance.termLoans`, `extendedSystems.infoNetwork.adviceReads`, `programsState.applications` funding keys; validated by `assertMachinery`/`assertAdviceState` and financial invariants via `assertStateInvariants`. |
+| Observation / alert | `get_advice` reports source accuracy/bias/fee/lag/ownerHours and seller conflict; `get_machine_status`/`get_quote`-family reads publish delivery day, condition and options. |
+| Ledger / NAV settlement | `postLedgerEntry` posts purchase cost, loan disbursement, repair quote, auction/relist fees (`AUCTION_RELIST_COST_CENTS = 7_500`) and financing fees; cash recomputed from ledger; `scoreFarmRun` counts machine assets and term-loan liabilities. |
+| Exact source symbols | `machinery.ts#equipmentLeadTimeDays#USED_MACHINE_CONDITION; catalog/data/equipment.json`; `tools/registry/machinery.ts:1003-1019` |
+
+## Stage-specific reality
+
+`buy_machine` computes `availableDay = dayOrdinal(yearIndex, day) + leadTimeDays` and stamps that day (`machinery.ts:186-211,1003-1019`); used machines use leadTimeDays 0 and `USED_MACHINE_CONDITION = 58` (`:512`). A caller cannot set deliveryDay; the recommendation only matches catalog id and new/used class. The advertised tier ladder 7/14/21/28/35/42 days is not exact: catalog rows carry 0, 7, 14, 21, 35 and fallbacks 14/28 (`catalog/data/equipment.json`) — H-2.
 
 ## Evidence matrix
 
-| Element | Current reality | Source symbol (file:line) | Evidence class |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Public tool / action + schema | `buy_machine {equipmentId, used?, financed?, machineId?, options?}`; exported schema admits all except `options` (ED-04) | `src/farmbench/tools/registry/machinery.ts:309-314`; `src/farmbench/tools/input-schema-fallbacks.json` | source-verified |
-| Registration / availability | Phase `M/A/E`; domain `machinery`; `dry_run` injected by `DRY_RUN_DOMAINS`; no `available` predicate | `machinery.ts:312`; `src/farmbench/tools/registry.ts:198-215, 452-517` | source-verified |
-| Handler | `leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)`; available ordinal = `dayOrdinal(now) + leadTimeDays` | `machinery.ts:355, 425-429` | source-verified |
-| Engine mutation | New machine stamped with `leadTimeDays`, `orderedDay`, `availableYearIndex`, `availableDay`; used machine gets condition 58 / 2000 hours and no lead fields | `machinery.ts:430-462`; `src/farmbench/engine/machinery.ts:335, 434-445` | source-verified |
-| Scheduler / Night caller | `machineDelivered` gates capacity/activation; `applyDeliveryNotices` runs on Night | `src/farmbench/engine/scheduler/capacity.ts:66, 92`; `src/farmbench/tools/registry-work-order-activation.ts:131-138`; `src/farmbench/engine/machinery-system.ts:313, 843-860` | source-verified |
-| Persisted state + invariants | `MachineState.availableYearIndex/availableDay` validated by `optionalDate`; `leadTimeDays` must be a non-negative integer | `src/farmbench/engine/state/invariants-foundation.ts:300-306`; `src/farmbench/engine/state/foundation-seams.ts:290-295` | source-verified |
-| Observation / alert | `get_machinery_status` exposes delivered/available fields; Night notice `MACHINE_DELIVERED` once per machine id | `machinery.ts:239-300`; `machinery-system.ts:848-857` | source-verified |
-| Ledger / NAV settlement | Purchase posts equipment debit / cash credit at order time regardless of delivery; NAV counts resale value immediately | `machinery.ts:463-483`; `src/farmbench/engine/scoring.ts:461-464` | source-verified |
-| Lead-time source of truth | Catalog `lead_time_days` per machine; fallbacks only `specialist 28`, `T3 28`, `T2 14`, else 0 | `src/farmbench/engine/machinery.ts:340-365`; `src/farmbench/catalog/data/equipment.json` | source-verified |
+| No backdated immediate delivery | machinery.ts:186-211,1003-1019 | source-verified | full |
+| Exact 7/14/21/28/35/42 ladder | catalog/data/equipment.json; machinery.ts:517-526 | source-verified | drift — H-2 |
 
-## Full trace
+## Gate assessment
 
-Ordering `beet_defoliator_lifter` (42 days) on day 365 gives `dayOrdinal = 365`, available ordinal 407 → `availableYearIndex 1, availableDay 42`. `machineDelivered` compares `dayOrdinal(0,365)=365 >= 407` → false, so capacity/activation exclude it for the whole 365-day run. No caller-supplied `availableDay` or `orderDay` exists in the handler, so an order cannot be backdated to immediate delivery; used machines take the `used ? 0 : …` branch and arrive with `condition: 58`, `engineHours: 2000`.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-The persona's "7/14/21/28/35/42 days by tier" is not the shipped model: the catalog stores lead time per machine (T1–T3 only; values 0, 7, 14, 21, 28, 35, 42 appear across specific items), and `equipmentLeadTimeDays` falls back to 28/28/14 for specialist/T3/T2 when a record is silent. There is no T6 tier and no tier→lead-time table. The two dates are visible after ordering and via `get_machinery_status`, but there is no pre-order quote tool that exposes lead time before cash is committed. **Finding ED-07.**
+## Findings
+
+H-2
+
+## Stage verdict
+
+Lead-time consequence is real but the published ladder is stale.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

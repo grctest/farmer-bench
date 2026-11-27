@@ -1,31 +1,31 @@
-# Solar-radiation generation farmer — agentic readiness audit (v2, original re-analysis)
+# Solar-radiation generation farmer — agentic readiness audit (v2)
 
 ## Verdict
 
-**Partially ready.** The field-to-energy enterprise is real: `convert_field_to_energy` mutates state and books capital, `settle_energy_contracts` posts real cash from a *metered* calculation that multiplies seasonal solar MJ by installed kW and structure condition, and both tools are registered, phase-gated and backed by fallback schemas. Live `dailyWeather.solarMj` now varies by day **and by seed** and is anchored to `AMES_ANCHOR`. **Core remaining gap: settlement reads a weather seed that is never published by the runner, so settled revenue is invariant to the run's actual radiation** — a probe of seeds 1/2/3 returned identical revenue of 121,776 cents despite live season totals of 5,548.6 / 5,614.7 / 5,558.1 MJ. No fixed-seed scenario or counterfactual exercises solar, so a "high-radiation year" cannot be rewarded nor a "low-radiation year" punished.
+**Mostly operational end-to-end; profit evidence is proxy-only.** Solar radiation is live, seeded, climate-regime-adjusted and anchored to Ames; field-to-energy conversion is a real state/ledger mutation; settlement meters kWh from the season's solar integral and structure condition, so settled revenue is not flat. The remaining blocker is evidence, not mechanics: the committed 365-day counterfactual for this lens never converts a field or settles a contract — it patches a power `availabilityFactor` and a synthetic electricity lot and runs one day.
 
-Method: grounded in root `README.md` plus non-test `lat.md/` docs, then traced current source (symbols, callers, dispatcher/registry, schemas, observation, scoring) and three read-only in-memory probes. No live model provider was invoked. Nothing was modified outside this folder.
+Method: root `README.md` + non-test `lat.md/` docs read first, then direct source reads. One read-only in-memory probe was run with Node's TS stripper (pure weather/energy functions only); no live model provider was invoked and no source was modified. Claims are labelled **source-verified** or **runtime-probed** in each stage document.
 
 ## Lens
 
-Sunlight-driven energy only: does daily solar radiation and its forecast ever change **settled** electricity revenue and NAV over a 365-day season, or is field-to-energy a flat contract behind an advisory reading? Out of scope: crop yield depth, livestock, grain marketing, home life/succession.
+Sunlight-driven energy only: does daily solar radiation and its forecast ever change **settled** electricity revenue and NAV over a 365-day season, or is field-to-energy a flat contract behind an advisory reading? Out of scope: crop agronomy depth, livestock, grain marketing, home life/succession.
 
 ## Key design docs
 
-- `lat.md/weather.md` — Daily weather / Forecasts / Field weather / Climate regimes.
-- `lat.md/enterprise-economics.md` — Diversified enterprises (energy conversion/settlement).
+- `lat.md/weather.md` — Daily weather / Forecasts / Seed and rate authority.
+- `lat.md/enterprise-economics.md` — Diversified enterprises / Final energy settlement guards.
 - `lat.md/events-markets.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`.
-- `lat.md/architecture.md`, `lat.md/simulation.md`, `lat.md/state-model.md`, `lat.md/tools.md`, `lat.md/scoring.md`, `lat.md/agent-readiness.md` (environmental-effect prompts).
+- `lat.md/environmental-systems.md` — Environmental readiness integration.
 
-## Key source symbols
+## Key source symbols (all verified present)
 
-- `src/farmbench/engine/weather.ts#dailyWeather` (`:319`, solar at `:359-364`), `#forecastWeatherWithConfidence` (`:553`), `#clearSkySolarMj` (`:310`).
-- `src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR` (`:17`).
-- `src/farmbench/engine/diversified-enterprises.ts#ENERGY_ECONOMICS` (`:74`), `#ENERGY_METER_PROFILES` (`:85`), `#energyKwhForDay` (`:100`), `#energyWeatherSeedForState` (`:122`), `#convertFieldToEnergy` (`:510`), `#energySeasonSolarMjTotal` (`:666`), `#settleEnergyContracts` (`:688`), `#energyPaybackYears` (`:325`).
-- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` (`:38`; settlement tool `:117-166`).
-- `src/farmbench/engine/observe.ts#buildObservation` (weather `solarMj` `:904-931`, `diversified` `:898-903`, assembly `:1313-1325`).
-- `src/farmbench/engine/profit-opportunities.ts` (`:187-191`, `:321-325`).
-- `src/farmbench/tools/input-schema-fallbacks.json` (keys `tools.convert_field_to_energy`, `tools.settle_energy_contracts`).
+- `src/farmbench/engine/weather.ts#dailyWeather` (`:319`; solar `:355-364`), `#forecastWeatherWithConfidence` (`:572`), `#weatherForRunDay` (`:1586`), `#clearSkySolarMj` (`:310`, private).
+- `src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR` (`:18`, solar `15.3` at `:28`).
+- `src/farmbench/engine/diversified-enterprises.ts#ENERGY_ECONOMICS` (`:81`), `#ENERGY_METER_PROFILES` (`:92`), `#energyKwhForDay` (`:108`), `#energyWeatherSeedForState` (`:130`), `#convertFieldToEnergy` (`:559`), `#fallbackClearSkySolarMj` (`:719`), `#energySeasonSolarMjTotal` (`:732`), `#settleEnergyContracts` (`:754`), `#energyPaybackYears` (`:374`).
+- `src/farmbench/engine/run-config.ts#publishWeatherSeed` (`:365`), called by `src/farmbench/engine/facade.ts#createRun` (`:184`).
+- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` (`:92`; convert `:134`, settle `:205`, status `:488`).
+- `src/farmbench/engine/observe.ts#buildObservation` (`:2280`), `src/farmbench/engine/observe-views.ts#projectWeatherView` (`:1429`).
+- `src/farmbench/runner/lifecycle-drivers-environmental.ts#powerLens` (`:522`), `#COUNTERFACTUAL_SPECS` entry (`:919-925`); `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` (`:788`, `days = 1`).
 
 ## Stage documents
 
@@ -39,16 +39,16 @@ Sunlight-driven energy only: does daily solar radiation and its forecast ever ch
 
 ## What works
 
-- `convert_field_to_energy` posts capital, creates a NAV-bearing structure, stamps `energyUse` to stop cropping, and stores `capacityKw`/`performanceRatio` (`diversified-enterprises.ts:510-659`).
-- `settle_energy_contracts` computes kWh from seasonal solar, derates by structure condition, applies a 40% contracted floor, posts cash/other_income, credits the power-export meter, and stamps `lastSettledSolarMjTotal`/`lastSettledKwhGenerated` (`diversified-enterprises.ts:688-824`).
-- `AMES_ANCHOR.solarMjPerM2PerDay` is consumed by the live generator at `weather.ts:314`; `solarMj` now also depends on seed via a cloud draw (`:355-364`) and on regime through precipitation.
-- `buildObservation` publishes `weather.solarMj`, `weather.solarAnchorGapMj`, `diversified.energySites`; `get_enterprise_status` publishes economics/payback/NAV delta and energy sites.
+- `convert_field_to_energy` posts capital + decommission liability, stamps `energyUse`, appends a NAV-bearing structure and stores `capacityKw`/`performanceRatio` (`diversified-enterprises.ts:559-708`). Its hand-written schema includes `acres` (`diversification.ts:143-171`).
+- `settle_energy_contracts` reads `weatherForRunDay` with the published run seed, sums 365 days of solar, derates by structure condition, applies a 40% contracted floor and credits the export meter (`diversification.ts:211-239`; `diversified-enterprises.ts:754-895`).
+- Settlement is seed-sensitive: runtime probe of pure functions gave regime-adjusted season solar 6380.2 / 5614.7 / 6391.1 MJ for seeds 1/2/3, i.e. ~1.36M / 1.20M / 1.36M cents on a 10-acre solar site at 8c/kWh.
+- Observation publishes `weather.solarMj`, `solarAnchorGapMj`, `diversified.energySites` via the same regime-aware weather source (`observe-views.ts:1429-1477,2359-2383`).
 
 ## What is broken / missing
 
-- **Critical:** `runConfig.weatherSeed` is never assigned anywhere in `src/`; `energyWeatherSeedForState` (`:122-129`) therefore always falls back to a hash of `{regime, fields}`, so settlement weather is decoupled from the run's realized radiation (probe: identical 121,776 cents on seeds 1/2/3).
-- **High:** no fixed-seed scenario or counterfactual exercises solar conversion/settlement (`scripted.ts:1177-1197` only builds a digester; `lifecycle-drivers-environmental.ts:6-12` has no solar lens).
-- **Medium:** `energyPaybackYears` / `energyNavDeltaCentsPerAcre` remain static constants that ignore metered revenue and condition; the fallback schema for `convert_field_to_energy` omits `acres` so staged conversion is not expressible by a native tool caller.
-- **Low:** the `sell_power_export` opportunity names `settle_energy_contracts` as its tool (`profit-opportunities.ts:321-325`).
+- **High:** profit lens is a 1-day power/NAV proxy, not a solar season (`lifecycle-drivers-environmental.ts:919-925`; `scenario-library.ts:788-824`).
+- **Medium:** `energyPaybackYears` / `energyNavDeltaCentsPerAcre` are static economics constants, ignoring metered kWh and condition (`diversified-enterprises.ts:374-395`).
+- **Medium:** settlement integrates the whole 365-day year whenever the tool is called in M/A/E; no tool exposes day-index or forecast-vs-realized reconciliation for a partial season.
+- **Low:** `sell_power_export` profit opportunity advertises the wrong enabling tool (`profit-opportunities.ts:351-353`).
 
-Full ranked findings, resolved-since-prior-audit notes and fix order: [findings-and-fixes.md](findings-and-fixes.md).
+Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

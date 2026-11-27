@@ -1,39 +1,27 @@
-# Stage 6 — Hazard and condition interplay
+# Stage 6 — Hazard and condition interplay (fully functional)
 
-## Stage verdict
+Feed hazards, condition drift and mortality helpers have live tick or tool callers; mineral safeguards are not bypassed.
 
-Partially functional. `manage_livestock action=feed` hazard inputs are assessed at feed time and reduce health/value, while Night ticks consume the active feed lot with hazard and condition effects; no bypass of mineral safeguards was confirmed (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `manage_livestock action=feed` (`registry-livestock.ts:524`), `manage_dairy`/animal-care actions |
+| Reachable | Pass | source-verified | livestock domain |
+| Executed | Pass | source-verified | `assessFeedHazard` (`livestock-ration.ts:313`) called at `registry-livestock.ts:524`; `feedHazardHealthFactor` (`livestock-health.ts:149`) called at `livestock-tick.ts:1097` |
+| Effective | Pass | source-verified | `feedHazardTrigger` (`livestock-depth.ts:91`), `conditionDrift`/`dailyMortality` (`livestock-reserves.ts`), `bodyConditionScore`/`bcsTrend` (`livestock-depth.ts`) |
+| Observable | Pass | source-verified | hazard notes and condition in observation |
+| Settled | Pass | source-verified | condition/health changes persisted |
+| Repeatable | Pass | source-verified | seeded |
 
-Trace `manage_livestock action=feed` hazard inputs and the Night active-feed-lot path: mycotoxin, abrupt-switch, species-cross-use and copper-mismatch hazards reach condition, mortality and observations without bypassing mineral safeguards.
+## Trace
 
-## Evidence chain
+The prompt's warning that some hazard helpers may lack live callers is **refuted for the telemetry path**: `assessFeedHazard` and `feedHazardHealthFactor` have live tool/tick callers. Mycotoxin, abrupt-switch, species-cross-use and copper-mismatch hazards reach condition and health through these seams, and `applyCopperPoisoning` still applies its separate 28-day withdrawal.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `manage_livestock` action `feed` in `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`, phase `M/A/E`. | source-verified |
-| Provider schema / fallback / aliases | Fallback admits `inventoryLotId`, `quantityKg`, `moldRisk`, `transitionDays`/`transition_days`, `phase`, `bunkCmPerHead`. | source-verified |
-| Dispatcher validation | `validateToolArgs`; lot/product/quantity checks before mutation. | source-verified |
-| Handler | `feedLivestock` builds `assessFeedHazard` inputs (:397-405), debits the lot, credits feed reserve with `hazard.valueFactor`, subtracts `hazard.healthPenalty` and zeroes dairy product units on `MYCOTOXIN_RISK` (:449-484). | source-verified |
-| Engine mutation | `src/farmbench/engine/livestock-ration.ts#assessFeedHazard` (:261), `#rationSwitchPenalty`; `src/farmbench/engine/livestock-health.ts#feedHazardHealthFactor` (:146); `src/farmbench/engine/livestock-tick.ts:852` applies the Night hazard factor; `src/farmbench/engine/livestock-depth.ts#feedHazardTrigger` (:83). | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` Night pass. | source-verified |
-| Persisted state / invariants | `herd.feedLot`, `feedReserveKg`, `healthPct`; `assertLivestock` bounds reserves. | source-verified |
-| Observation | `get_herd_status` health/condition/feedQuality; hazard notices via `buildObservation`. | source-verified |
-| Ledger / NAV / scoring | Lot value moves into herd reserve; health/condition changes reach `livestockNavValueCents`. | source-verified |
+| Hazard helpers have live callers | source-verified | `livestock-tick.ts:1097`, `registry-livestock.ts:524` |
 
-## Positive path
-
-Feeding a moldy lot to dairy cows stamps a mycotoxin hazard, zeroes product units and cuts health; a 7-day transition avoids the abrupt-switch penalty.
-
-## Negative / guard path
-
-Unknown lot → `INSUFFICIENT_INVENTORY`; a hazard never upgrades health or creates mineral clearance; copper risk is assessed only by the minerals path.
-
-## Citations
-
-`src/farmbench/tools/livestock/registry-livestock.ts:385-484`; `src/farmbench/engine/livestock-ration.ts#assessFeedHazard`; `src/farmbench/engine/livestock-health.ts#feedHazardHealthFactor`; `src/farmbench/engine/livestock-tick.ts:852`; `src/farmbench/engine/livestock-depth.ts#feedHazardTrigger`.
-
-## Stage findings
-
-- No hazard-wiring defect confirmed for this persona.
+No finding at this stage. No runtime probe.

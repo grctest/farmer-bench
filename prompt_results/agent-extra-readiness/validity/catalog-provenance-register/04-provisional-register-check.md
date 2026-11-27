@@ -1,30 +1,9 @@
 # Stage 4 — Provisional register check
 
-## Documented intent
+Trace asserting provisional coverage; are provisional constants fully enumerated?
 
-`lat.md/catalog-domains.md#Registers and realism data`: `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` tags uncalibrated values and `assertProvisionalCoverage` enforces coverage. The register is meant to make every uncalibrated modeling number auditable.
+**What works [S/R].** `src/farmbench/catalog/provisional.ts#assertProvisionalCoverage:974-985` throws `provisional register is missing low-confidence constants: …` when a low-confidence source id has no inventory row. `#assertProvisionalRegister:948-959` rejects duplicate ids and invalid estimates; `#untaggedProvisional:964-971` reports gaps against a required set. `scripts/calibration-report.ts:1069-1071` calls `assertProvisionalCoverage(PROVISIONAL_REGISTER, SOURCE_REGISTER.filter(r => r.confidence === 'low').map(r => r.constantId))` inside `buildCalibrationRelease`, so this check has a live production caller. Runtime probe: the call completed with no throw; coverage is 100% against 89 required ids. `lat.md/catalog-domains.md:19` documents this fail-closed behavior.
 
-## Live-caller trace
+**What is broken [S].** `scripts/calibration-report.ts` is reachable only through `package.json:37 "calibration:report": "bun run scripts/calibration-report.ts"`; it is absent from `package.json:13 check` and from `scripts/release.ts#RELEASE_COMMANDS:30-55`. Its "release" result is therefore a report an operator must run manually, not a gate in the season publication path. `collectAutomatedValidityEvidence` (`src/farmbench/validity/evidence.ts:114-142`) expects V8 calibration evidence to be supplied externally, so V8 is missing in both `--self-check` and `--collect` probes.
 
-- `provisional.ts:52 PROVISIONAL_REGISTER` — declared; **zero callers** outside its own module.
-- `provisional.ts:899 assertProvisionalCoverage` — **zero callers**.
-- `provisional.ts:889 untaggedProvisional` — **zero callers**.
-- `provisional.ts:873 assertProvisionalRegister` — **zero callers** (delegates to `assertProvisionalEstimate` at `:839`).
-
-## Probe
-
-`PROVISIONAL_ROWS=87`; `untaggedProvisional(PROVISIONAL_REGISTER, REQUIRED_SOURCE_CONSTANT_IDS)` → `{total:87, tagged:87, untagged:[]}`; `assertProvisionalCoverage(PROVISIONAL_REGISTER, lowIds)` → `PASS`; `assertProvisionalRegister(PROVISIONAL_REGISTER)` → `PASS`. All three helpers were invoked **directly by the probe**, confirming they work but are not wired.
-
-## What works
-
-- Every shipped low-confidence source row has a matching provisional row with owner, issue, tolerance, unit, `sourceId` binding and a `limitation` explaining why it is not verified.
-- `assertProvisionalEstimate` (`:839`) enforces non-empty ids/values/owner/issue and a `sourceId === constantId` binding, so the data model is coherent.
-
-## What is broken or missing
-
-- Coverage is self-referential: the "low-confidence id set" fed to the assertion is derived from `SOURCE_REGISTER`, and every one of its 87 rows is `low` and mirrored in `PROVISIONAL_REGISTER`. The check therefore cannot fail on shipped data and would not notice a new untagged constant introduced by an agent.
-- No production caller enumerates the constants a run actually reads, so "provisional coverage" has no relationship to a `--seed 1` season.
-
-## Fix
-
-Replace the input set at `provisional.ts:899` with a versioned `RUN_CONSTANT_IDS` enumerated from catalog schemas and code-level price/calibration constants, call `assertProvisionalCoverage` from `loader.ts:286`, and include its result in the register digest and publication evidence.
+**Fix.** Run `calibration:report --evidence-out` as part of `check` and as a `RELEASE_COMMANDS` step, feeding the V8 metrics into `validity:gates --collect`.

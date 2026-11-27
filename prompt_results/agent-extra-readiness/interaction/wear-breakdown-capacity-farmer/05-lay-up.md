@@ -1,29 +1,19 @@
 # Stage 5 — Lay-up
 
-## Question
+Persona step: check whether a freezing-season lay-up notice and cost post at all in a standard season.
 
-In a freezing season, does `MACHINE_LAY_UP_NOTICE` and its cost post at all in a standard season?
+## Source-verified
 
-## Intended contract (docs)
+`src/farmbench/engine/machinery-system.ts#applyMachineLayUp:1541-…`:
+- `automatic = state.runConfig?.rulesetId === 'realism_v1'` (1542); under realism it requires `isFreezingSeason(clock.day)` (1544);
+- under `standard` it returns early unless some machine has `layUpRequested === true` (1545–1549), and per machine skips unless `layUpRequested` (1552);
+- requires a covered shed, not out-of-service, not busy (1554–1562);
+- posts `repairs` debit / `cash` credit for `MACHINE_LAY_UP_COST_CENTS` (1570–1587), stamps `laidUp`, `layUpThroughYearIndex`, and emits `MACHINE_LAY_UP_NOTICE` (`code: 'MACHINE_LAID_UP'`, 1612–1625).
 
-`lat.md/machinery-labor.md#Acquisition and auctions` (line 41) says "`src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_NOTICE` signals seasonal lay-up" with no ruleset qualifier. Root `README.md` (lines 13–14) defines `standard` as the default ruleset and `realism_v1` as opt-in. `lat.md/finance.md#Ledger` requires a balanced posting for any cost.
+`MACHINE_LAY_UP_NOTICE` constant is defined at `machinery-system.ts:1458`. The public `lay_up_machine` tool (`src/farmbench/tools/registry/machinery-logistics.ts`) sets `layUpRequested`; `lat.md/machinery-labor.md#Acquisition and auctions` confirms standard lay-up works through that tool and that odometer is realism-only.
 
-## What works
+## What works / what is broken
 
-- The lay-up mechanic itself is real and posts cost when it runs. `src/farmbench/engine/machinery-system.ts#applyMachineLayUp:880` calls `applyEffects` to debit `repairs` / credit `cash` for `MACHINE_LAY_UP_COST_CENTS = 8_500` (line 858), sets `laidUp`, `layUpYearIndex`, `layUpDay`, and emits `MACHINE_LAY_UP_NOTICE = 'MACHINE_LAID_UP'` (line 861, emitted at line 937). It runs on Night ticks (caller at line 275).
-- probe3's seed-1 `realism_v1` Night tick at freezing day 335: cash 10,000,000→9,915,000 (−85,000), `repairs` 0→85,000, postings 1→11, 10 machines laid up, 10 `MACHINE_LAID_UP` notices. `buildObservation` surfaced all 10 notices and their `Winter lay-up …` postings under `activity.postings` (probe5b).
-
-## What is broken or missing for an AI agent
-
-- **In the default `standard` season, lay-up never fires.** `applyMachineLayUp` returns immediately unless `state.runConfig?.rulesetId === 'realism_v1'` (line 864, after the freezing-season guard at 883). probe3's default-ruleset seed-1 Night tick at day 335 produced cash delta 0, `repairs` delta 0, posting delta 0, 0 notices and 0 laid-up machines. The documented guarantee is therefore opt-in only, contradicting the unqualified `lat.md/machinery-labor.md#Acquisition and auctions` statement — a standard-season agent never sees the lay-up code or pays the storage cost.
-- **There is no agent-facing lay-up action.** `input-schema-fallbacks.json` advertises `lay_up_machine` and `get_freeze_status`, but probe6 found neither in the live `TOOL_REGISTRY` (410 tools; `layUpToolRegistered: false`, `findTool` returns null). In `realism_v1` lay-up is automatic; in `standard` an agent has no way to initiate it even if it wanted to.
-- The `standard`/`realism_v1` divergence means a refueled machine (one with a `fuelTankL`, which enters the fuel regime) can lose condition overnight to `applyMachineColdExposure` (machinery-system.ts, added during the audit) in a season where the protective lay-up path is disabled — an asymmetry the agent cannot plan around through tools.
-
-## Fix
-
-1. Either implement a standard-season lay-up path (drop the `realism_v1` early return and let the same cost/notice post under `standard`), or explicitly document the gate in `lat.md/machinery-labor.md#Acquisition and auctions` and expose `runConfig.rulesetId` in `buildObservation` so the agent knows which season it is in.
-2. Remove the phantom `lay_up_machine` / `get_freeze_status` hints from `input-schema-fallbacks.json`, or register real read/write tools that let the agent stage lay-up deliberately (and align their behavior with the engine seam).
-
-## Evidence citations
-
-`src/farmbench/engine/machinery-system.ts#applyMachineLayUp:880-886,930-937`, `#MACHINE_LAY_UP_COST_CENTS:858`, `#MACHINE_LAY_UP_NOTICE:861`, caller at `:275`; `src/farmbench/engine/observe.ts#buildObservation:667`; `--seed 1` `probe3.ts` (`layUpStandard`, `layUpRealism`), `probe5b.ts` (`observationLayUp`), `probe6.ts` (`layUpToolRegistered`).
+- **Works**: standard seasons can lay up and post the cost when the agent explicitly calls `lay_up_machine`; the notice is in `NOTICE_TOOL_BY_CODE` (`MACHINE_LAID_UP → unlay_machine`) so it is actionable.
+- **Broken**: there is no automatic freezing-season lay-up or cost in `standard` — a freezing standard-season tick with no explicit tool call produces neither `MACHINE_LAY_UP_NOTICE` nor its cost. The prompt's "in a freezing season, does it post at all in a standard season?" answer is: only via explicit agent action.
+- **Fix**: if the persona requires automatic seasonal lay-up in standard runs, add a standard-season branch in `applyMachineLayUp` gated on `isFreezingSeason` and a machine not in use, or document the explicit-tool requirement in `lat.md/machinery-labor.md#Acquisition and auctions`. (Do not change the standard hash contract without regenerating the reference year.)

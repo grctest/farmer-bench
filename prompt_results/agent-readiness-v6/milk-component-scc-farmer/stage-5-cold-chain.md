@@ -1,39 +1,28 @@
-# Stage 5 — Cold chain
+# Stage 5 — Cold chain (partially functional)
 
-## Stage verdict
+Tank warming, graded dump share, notices, paid recovery actions and Night effects are live; collection ignores caller thermometers, but the sale gate clamps the temperature check away.
 
-Partially functional. Tank temperature warms/cools per tick from persisted cooler state, graded dump shares and notices fire, and paid recovery actions write real state; collection nevertheless accepts a caller temperature override that can bypass the collect-time warm-tank gate (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `manage_dairy action=cool_tank|service_cooler` (`tools/registry/animal-care.ts:1679,1759,1790`); `nextTankTempC` (`dairy-operations.ts:115`), `tankDumpShare` (:317), `tankDumpNotice` (:375), `dairyTankTick` (:343) |
+| Reachable | Pass | source-verified | `bind_tank` binds a delivered serviceable bulk-tank machine before cooler actions |
+| Executed | Pass | source-verified | `advanceHerdForTick` calls `dairyTankTick`; `cool_tank` paid cool-down to 3 °C; `service_cooler` paid cooler sized to ambient heat |
+| Effective | Pass | source-verified | `TANK_TEMP_SAFE_MAX_C=4`, `TANK_TEMP_FULL_DUMP_C=9` (`lat.md/livestock.md`); `tankDumpShare` linear 0→1 between them |
+| Observable | Pass | source-verified | `tankDumpNotice` surfaces failed chain; get_dairy_status projects graded dump share |
+| Settled | Pass | source-verified | full dump posts `dumpedMilkLossCents` ledger loss (`dairy-operations.ts:~700`) |
+| Repeatable | Pass | source-verified | deterministic passive leak + active cooler removal |
 
-Trace `manage_dairy action=cool_tank|service_cooler`, per-tick warming/cooling, dump shares, notices, recovery and Night emergency effects.
+## Trace
 
-## Evidence chain
+Passive heat leak raises `tankTempC` per tick; a working cooler removes capacity. `collect` (`tools/livestock/registry-livestock.ts:1276-1295`) reads `herd.tankTempC ?? 3`, reports a caller `tankTempC` in `observedTankTempC`/`ignoredArgs`, and passes the persisted value into `milkAndBlock` (so `TEMPERATURE` can fire). `sell` (`tools/livestock/registry-livestock-sales.ts:741`) computes a head-weighted `milkTankTempC` but passes `Math.min(milkTankTempC, TANK_TEMP_SAFE_MAX_C)` — see MC-01.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `manage_dairy` at `src/farmbench/tools/registry/animal-care.ts:1252-1357` (phase `M/A/E`). | source-verified |
-| Provider schema / fallback / aliases | Fallback admits `action`, `herdId`, `tankTempC`; handler ignores caller `tankTempC` for `manage_dairy` status/cool actions. | source-verified |
-| Dispatcher validation | `validateToolArgs`; unknown action → `VALIDATION_ERROR`; low cash → `INSUFFICIENT_FUNDS`. | source-verified |
-| Handler | `cool_tank` sets `tankTempC=3` after a 900-cent posting; `service_cooler` restores capacity 1.5 C/tick with a 4,500-cent posting; `get_dairy_status` reports `tankDumpShare`. | source-verified |
-| Engine mutation | `src/farmbench/engine/dairy-operations.ts#dairyTankTick` (:216-234), `#nextTankTempC` (:106-147), `#tankDumpShare` (:189-203), `#tankDumpNotice` (:248-267); `src/farmbench/engine/livestock-tick.ts:925-935` persists the Nightly tank and dump share. | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` and `livestock-tick.ts#advanceHerdForTick` run the tank tick; `observe-alerts.ts:1023` emits `WARM_TANK`/`COOLER_FAILURE` notices. | source-verified |
-| Persisted state / invariants | `herd.tankTempC`, `herd.cooler`; `src/farmbench/engine/state/invariants-extra.ts` bounds cooler/temperature fields. | source-verified |
-| Observation | `manage_dairy get_dairy_status`, `get_herd_status.dairy`, `get_observation` notices. | source-verified |
-| Ledger / NAV / scoring | Paid recovery posts `utilities`/`repairs` debits and cash credits; dumped milk reduces inventory value and NAV. | source-verified |
+| Caller temperature ignored at collect | source-verified | `registry-livestock.ts:1280-1295,1644` |
+| Sale clamps temperature | source-verified | `registry-livestock-sales.ts:741,773` |
 
-## Positive path
-
-A failing cooler warms the tank toward ambient; an agent pays for service, capacity returns and the next Night cools the tank back to 3 C with no dump.
-
-## Negative / guard path
-
-Tank ≥9 C dumps the whole load and raises `COOLER_FAILURE`; an unattended warm tank without an event raises `WARM_TANK`; insufficient cash blocks both recovery actions non-destructively.
-
-## Citations
-
-`src/farmbench/tools/registry/animal-care.ts:1261-1355`; `src/farmbench/engine/dairy-operations.ts#dairyTankTick`, `#nextTankTempC`, `#tankDumpShare`, `#tankDumpNotice`; `src/farmbench/engine/livestock-tick.ts:925-935`; `src/farmbench/engine/observe-alerts.ts:1023`.
-
-## Stage findings
-
-- **MC-02 — Medium:** `manage_livestock action=collect` overrides the persisted tank with `numberArg(input,'tankTempC',3)` (`registry-livestock.ts:727-730`), so a warm load can be minted into inventory; `sellLivestockProduct` re-derives temperature from state and applies the dump at sale.
+Finding: MC-01. No runtime probe.

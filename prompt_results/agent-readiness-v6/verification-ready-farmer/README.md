@@ -1,4 +1,4 @@
-# Agent readiness v6 — verification-ready farmer (prompt 86)
+# Agent readiness v6 — the verification-ready farmer (prompt 86)
 
 ## Overall verdict
 
@@ -6,47 +6,49 @@ Partially functional.
 
 ### Technical support
 
-The audit spine is live: `record_chain_audit`/`get_chain_audit` and `get_lifecycle_duties` are registered, `verify_field` supports eight check kinds with priced findings (`priceMissingRecord` now posts), logged actions are always passed to `evaluateVerificationCheck`, and `cleanAuditCreditCents`/`stewardshipSignals` reach `scoreFarmRun`. Residual gaps: generic work-order completion still does not auto-log (`commands.ts` is intentionally unwired), the calibration check is inert without a written stamp, stand-count reseed stays proposed-only, and `compile_audit_packet` reads certification records only. No runtime probe was run.
+Chain audits, eight verify_field check kinds, logged actions and missing-record pricing are live and reach cash/NAV through `cleanAuditCreditCents`, `priceMissingRecord` and `scoreFarmRun`. But `file_log_entry` accepts caller-authored action strings that `evaluateVerificationCheck` matches by plain membership, and task-review conduct telemetry does not feed the rankability verification seam. No runtime probe was run.
 
 ### Economic viability
 
-Not established for this persona. The committed reference is profitable on seeds 2–3 and negative on seed 1; a clean-audit credit exists in scoring but no audit-active versus idle persona A/B was executed.
+Not established for this persona. No clean-audit A/B season is published; the committed reference is unprofitable on seeds 1–3, and the clean-audit credit is capped at 5,000 cents.
 
 ## Scope
 
-Prompt 86 stages 1–7: orientation, lifecycle duties, chain audits, verification checks, logged actions, conduct, profit. Out of scope: production behind duties, certification premiums and market prices except where a verification outcome changes them.
+Prompt 86 stages 1–7; audits, checks, logged actions and priced findings. Production work behind the duties and certification premiums are out of scope except where a check outcome prices them.
 
 ## Method and evidence labels
 
-Read the full prompt, current non-test `lat.md/`, root `README.md`/`CHANGELOG.md`, then current `src/`. Prior v3/v4 reports used only as leads after source tracing. Labels: **source-verified**, **committed-artifact**, **historical**; nothing **runtime-probed**. A1–A16 remediation treated as pending unless visible; several v4 items are visibly closed.
+Source-first audit of the current tree. Prior `agent-readiness*/`, `code-quality*/` and sales/environmental audits were treated as leads only. Labels: **source-verified** (traced in current source), **committed-artifact** (dated repository artifact), **historical** (prior report). Nothing is labelled **runtime-probed**; no test, check chain, script, probe or provider was run.
 
 ## Severity counts
 
-| Severity | Open | Closed in source |
-|---|---|---|
-| High | 1 | 6 |
-| Medium | 4 | 1 |
-| Low | 0 | 2 |
+| Severity | Open | Partially closed | Closed in source |
+|---|---|---|---|
+| Critical | 0 | 0 | 0 |
+| High | 1 | 0 | 0 |
+| Medium | 2 | 0 | 0 |
+| Low | 0 | 0 | 1 |
 
 ## Stage documents
 
 | Stage | File | Verdict | Top issue |
 |---|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | No chain-window deadline in observation |
-| 2 Lifecycle duties | [stage-2-lifecycle-duties.md](stage-2-lifecycle-duties.md) | Partially functional | Duties tool now present; no auto-record |
-| 3 Chain audits | [stage-3-chain-audits.md](stage-3-chain-audits.md) | Partially functional | Manual rows and production rows can coexist |
-| 4 Verification checks | [stage-4-verification-checks.md](stage-4-verification-checks.md) | Partially functional | Calibration/reseed gaps |
-| 5 Logged actions | [stage-5-logged-actions.md](stage-5-logged-actions.md) | Partially functional | No generic completion auto-log |
-| 6 Conduct | [stage-6-conduct.md](stage-6-conduct.md) | Partially functional | Rankability telemetry now wired |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | No audit A/B; seed 1 negative |
+| 1 orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | See stage doc |
+| 2 lifecycle duties | [stage-2-lifecycle-duties.md](stage-2-lifecycle-duties.md) | Partially functional | V-03: command execution is not an auto-log producer. |
+| 3 chain audits | [stage-3-chain-audits.md](stage-3-chain-audits.md) | Partially functional | V-04: read and write entries sit in the same registry group but different files. |
+| 4 verification checks | [stage-4-verification-checks.md](stage-4-verification-checks.md) | Partially functional | See stage doc |
+| 5 logged actions | [stage-5-logged-actions.md](stage-5-logged-actions.md) | Partially functional | V-01: forged action strings satisfy record checks; V-03: command auto-log is absent. |
+| 6 conduct | [stage-6-conduct.md](stage-6-conduct.md) | Partially functional | V-02: conduct telemetry and rankability telemetry are separate producers. |
+| 7 profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | No finding ID: persona profitability unproven. |
 
 ## Top open issues
 
-- V-01 (Medium): `completeWorkOrder` does not append an operations-log row; `commands.ts` remains `@intentional-unwired`.
-- V-02 (Medium): `calibration_check` finds nothing when `machine.calibrationDays` is absent, and no in-year tool writes it.
-- V-03 (Medium): stand-count reseed order is proposed-only, with no activation path.
-- V-04 (High): no audit-active versus idle persona counterfactual; seed 1 negative.
+- V-01 (High): Agent-filed log strings can satisfy verification record checks
+- V-02 (Medium): Delegated task reviews do not feed rankability verification telemetry
+- V-03 (Medium): Automatic work-order logging is live but command execution is not a producer
+- V-04 (Low): `get_chain_audit` and `record_chain_audit` are split across registry groups
 
 ## Links
 
 [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+

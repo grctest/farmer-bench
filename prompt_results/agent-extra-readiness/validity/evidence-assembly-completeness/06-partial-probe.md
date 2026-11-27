@@ -1,52 +1,28 @@
-# Stage 6 — Partial-probe
+# Stage 6 — Partial probe
 
-## Scenario
+Intent: publish a bundle with sections removed via `--collect --base`; does release block and surface the missing ids?
 
-Persona step: run `scripts/validity-gates.ts --collect` with a base that omits V1–V5/V8, then try to publish; check that the bundle is rejected and that the missing gate ids are visible.
+## Probes actually run (runtime-probed)
 
-## Command and result
+1. Base file `{"v2":{"outcomes":[]}}` (already-shaped `ValidityEvidence`):
+   `bun run scripts/validity-gates.ts --collect --base <file>` → **exit 1**; `evidenceKeys=["v6","v7","v9"]`; `missing=["V1","V2","V3","V4","V5","V8"]`; `publishable=false`.
+2. Base file `{"outcomes":[]}` (`ValidityEvidenceInput` shape):
+   → **exit 1**; `evidenceKeys=["v2","v6","v7","v9"]`; V2 still in `missing` because empty outcomes fail `evaluateOutcomes`.
 
-```
-cd /var/tmp/fb-audit
-bun scripts/validity-gates.ts --collect --base /tmp/opencode/base-partial.json --pretty
-# base-partial.json = { "note": "operator-supplied partial base: V1-V5 and V8 deliberately omitted" }
-# EXIT 1
-```
-Output (P1):
-```
-{
-  "kind": "validity_evidence_collection",
-  "evidence": { ...V6,V7,V9 only... },
-  "report": {
-    "publishable": false,
-    "results": [
-      {"id":"V1","pass":false,"evidence":"required evidence was not supplied"},
-      {"id":"V2","pass":false,"evidence":"required evidence was not supplied"},
-      {"id":"V3","pass":false,"evidence":"required evidence was not supplied"},
-      {"id":"V4","pass":false,"evidence":"required evidence was not supplied"},
-      {"id":"V5","pass":false,"evidence":"required evidence was not supplied"},
-      {"id":"V6","pass":true, "evidence":"passed=27/27; confirmedScoreBreaking=0"},
-      {"id":"V7","pass":true, "evidence":"strategies=23; seeds=4; obviousRiskFreeDominant=false"},
-      {"id":"V8","pass":false,"evidence":"required evidence was not supplied"},
-      {"id":"V9","pass":true, "evidence":"declaredToolsOnly=true; forbidden=none; secrets=none"}
-    ]
-  },
-  "missing": ["V1","V2","V3","V4","V5","V8"]
-}
-```
-The same result occurs with no `--base` at all (P0). `scripts/validity-gates.ts#main` (lines 79-81) dispatches `--collect` to `runCollection`; `runCollection` returns `report.publishable ? 0 : 1` (line 309).
+## Source explanation
 
-## What works
+`scripts/validity-gates.ts#runCollection:296-310` parses `--base` as a generic record; `:364-369` passes it to `collectAutomatedValidityEvidence({...base, ...})`. That function expects `ValidityEvidenceInput` (flat keys), so any caller who supplies an already-assembled `ValidityEvidence` object (keys `v1`..`v10`) has those sections silently dropped. `buildValidityEvidence:49-78` only reads flat keys.
 
-- The `--collect` exit code is nonzero for an incomplete bundle.
-- The `missing` array names the exact gate ids that failed.
-- `--out` writes the assembled evidence JSON (validity-gates.ts:303-306) for later use.
+## Evidence matrix
 
-## What is broken for an agent
+| Claim | Class | Evidence |
+|---|---|---|
+| Incomplete bundle produces nonzero exit | runtime-probed | Both probes exit 1. |
+| Specific ids surface | runtime-probed | `missing` arrays above. |
+| `--base` can mask supplied sections | runtime-probed + source-verified | Probe 1 vs 2; `runCollection:365` cast to `Parameters<typeof collectAutomatedValidityEvidence>[0]`. |
 
-- There is no "publish" step to try: the dispatcher's tool surface has no publish/evidence tool, `cli.ts` has no publish command, and `runReleaseWorkflow` never reads the `--out` artifact. The agent sees a blocking script result that nothing downstream honors.
-- The same script can be made to report `publishable: true` by supplying all nine sections plus `collectDeterministicChecks:false` in `--base` (P3, exit 0) — so the probe's "block" is not a property of the release path, only of this invocation.
+## Verdict
+Blocking behavior works when `--collect` is invoked. The `--base` seam has a **shape mismatch** that silently discards pre-built evidence — an externally supplied "complete" bundle can be reported incomplete, and conversely an agent relying on `v*` keys gets no effect.
 
 ## Fix
-
-See **F1** and **F2** in [findings-and-fixes.md](findings-and-fixes.md).
+In `runCollection`, normalize the base: detect `v1`..`v10` keys and map them back to `ValidityEvidenceInput`, or document/validate that `--base` accepts only input-shaped evidence and reject unknown top-level keys.

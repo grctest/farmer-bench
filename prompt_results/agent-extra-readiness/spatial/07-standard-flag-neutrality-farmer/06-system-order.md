@@ -1,23 +1,10 @@
-# Stage 6 — System order
+# 6 — System order
 
-`CANONICAL_SYSTEM_ORDER` is not perturbed by any flag, no realism system enters a standard tick, and the divergence assertion fires loudly when a system set is tampered with. This stage passes.
+`CANONICAL_SYSTEM_ORDER` is unchanged by any flag, and no realism system is appended to a standard tick.
 
-## Contract and live chain
+- `[SOURCE]` `src/farmbench/engine/tick.ts:26-43` fixes 16 slots: `clock, climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor, markets, supplyShocks, competitors, finance, scoring, observation`. `[PROBE]` read back exactly this order.
+- `[PROBE]` `standardSystemNames()` = `['climate','scheduler','agronomy','aquaculture','machinery','labor','markets','finance']` — eight physics slots; `clock` is advanced by `runTick`, `scoring`/`observation` are reporting passes.
+- `[SOURCE]` `runTick:80-106` advances the clock first, passes the pre-advance clock as `completedClock`, runs systems in order, then checks invariants. `assertSameSystemSet:113-127` throws on missing/extra names when `expected` is supplied; `validateSystemOrder:130-148` rejects unknown/duplicate/out-of-order systems. `[SOURCE]` `endPhase` (`facade.ts:268+`) passes `standardSystemNames(defaultOptions)` as `expected` and caches systems by catalog hash/competitor/ruleset — flag selection changes the *assembly options*, never the *slot list*.
+- `[SOURCE]` The grid tick is nested inside the `agronomy` system (`agronomy.ts:1652`), not a separate slot, so no flag can append a realism tick system.
 
-- `CANONICAL_SYSTEM_ORDER` (`src/farmbench/engine/tick.ts:18-35`) lists `clock, climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor, markets, supplyShocks, competitors, finance, scoring, observation`. `lat.md/simulation.md#Tick ordering` and `lat.md/design-decisions.md#Comparability contracts` define it as the frozen order.
-- `runTick` (`:72-98`) takes `expected` and calls `assertSameSystemSet(systems, expected)` at `:79-81`, then `validateSystemOrder` (`:122-141`) rejects unknown/duplicate/out-of-order systems. `assertSameSystemSet` (`:105-119`) compares by name and throws on missing or extra entries.
-- `endPhase` (`src/farmbench/engine/facade.ts:232-289`) supplies `standardSystemNames(defaultOptions)` as the expected set when callers omit systems (`:263-265`); `createSession` does the same in the dispatcher (`src/farmbench/runner/dispatcher.ts:414-415`). Neither consults spatial flags or cell size.
-
-## `--seed 1` probe results
-
-- Implicit and explicit standard resolve to the identical 12-name set: `climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor, markets, competitors, finance`.
-- Session-level systems (built by `createSession`) are also identical between the two arms.
-- `rulesetId:'realism_v1'` adds `supplyShocks` (13 names) because `catalogSystemOptions` supplies that hook — an intended realism-only physics difference, not a standard-flag effect.
-- No realism-named system (`gridTick`, `zones`, `cohort`, `individual`) appears in the standard set.
-- Forged divergence probe: appending `supplyShocks` to the standard names throws `tick systems must match the expected set exactly; missing [], extra [supplyShocks]`; omitting `markets` throws `missing [markets], extra []`. So a silent physics change would break loudly as documented.
-
-## What works / what is broken
-
-- Works: order is fixed, the expected-set contract is shared by facade and dispatcher, and the assertion is live on every standard tick. Explicit standard flags cannot append a realism system.
-- Note: `supplyShocks` and `competitors` are optional slots in `CANONICAL_SYSTEM_ORDER`; here `competitors` is present in both arms and `supplyShocks` only in realism. That asymmetry is driven by `catalogSystemOptions`' ruleset branch, not by the presence of an explicit standard flag.
-- Any fix to Stage 4 must preserve this: moving `rulesetId` off hashed state must not cause `endPhase`/`createSession` to lose the ruleset when selecting `catalogSystemOptions`.
+**Works:** system-set divergence fails loudly as documented (`lat.md/simulation.md#Tick ordering:19-23`). **Broken for an agent:** the order is not exposed in observation, so it cannot preflight a comparability assumption. **Fix:** add a read-only tool returning `systemOrder` and `expectedSet` for the current run, especially when realism is selected.

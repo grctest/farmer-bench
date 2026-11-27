@@ -1,34 +1,21 @@
-# Step 6 — Validation posture
+# Step 6 — Validation
 
-**Command-based validation was intentionally skipped per operator instruction.** No `bun`, `bun test`, `bun run api:check`, `bun run api:barrels`, `bun run unused-exports`, `bun run orphans`, `bun run check`, manifest generator, benchmark, or `lat check` was executed. No output from those commands is attached as evidence. All evidence in this folder is from Read/Grep/Glob and static comparison.
+Commands actually run (read-only):
 
-## 6.1 What was verified statically instead
-
-| Check (normally a command) | Static substitute performed | Result |
+| Command | Exit | Evidence |
 |---|---|---|
-| `api:check` (manifest vs `index.ts`) | Full barrel-to-manifest comparison (step 1b) | Consistent: 1007 names map in both directions; no gap or stale entry |
-| `api:barrels` (entry-point drift) | Read `check-api-barrels.ts:24-49` and verified preconditions from source | Engine entry points equal; ops-surface ⊆ root |
-| `unused-exports` / `orphans` | Read generator/gate source; Grep importer of `ops.ts` | No export removed; `ops.ts` intentionally unimported and documented |
-| Discriminated envelope tests | Read `dispatcher.ts:321-352` + re-export chain | Union, predicates, and typed failure data intact |
-| `lat check` | Read the four focus docs and cross-doc links | No `lat.md/` file edited; not run |
+| `bun run api:check` | 0 | `public API manifest matches 1008 exports` |
+| `bun run api:barrels` | 0 | `API barrel consistency passed` |
+| In-memory manifest regeneration vs checked-in file | — | `manifest identical: true`, 1,008 exports, fingerprint `f26148c93a1078292e5e2cc094985192623d04bbc98aef1472e126835c9f583b` |
+| `bun run types` | 0 | `gate-types.log` |
+| `bun run arch` | 0 | `gate-arch.log` |
+| `bun run unused-exports` | 0 | `gate-unused-exports.log` |
+| `bun run release-check` | 0 | `gate-release-check.log` |
+| `bun run check` | 1 | stops at `file-size`; unrelated audit-artifact misclassification + two one-line source growths |
+| `bun run cycles` | 1 | 71-module engine import cycle (run separately) |
+| `node_modules/.bin/lat check` | 0 | "All checks passed in 38.0s" |
+| `bun test` | terminated | SIGTERM at 600 s during `tests/unit/cli.test.ts` |
 
-The committed manifest fingerprint is `bd1cfa892b2c74e41917ae4475fcadcf417870c9254461f2056eade71731f2c6` (`api-manifest.json:1012`) over 1007 names (`:4-1010`); this was **not** recomputed by running `generate-api-manifest.ts`.
+## Verdict from validation
 
-## 6.2 Recommended validation for the implementation follow-up (not run here)
-
-When the proposed text-only changes in [`findings-and-fixes.md`](findings-and-fixes.md) are actually implemented, the operator should run, per the prompt §3.6 and `package.json:15`:
-
-1. `bun run api:manifest` then `bun run api:check` — regenerate/confirm the manifest if any runtime export changes.
-2. `bun run api:barrels` — confirm engine entry-point equality and ops subset.
-3. `bun run unused-exports`, `bun run orphans` — no newly dead or unwired module.
-4. `bun run check` — full gate chain.
-5. `lat check` — knowledge-graph validation (see out-of-scope blocker below).
-6. `bun run docs` (`package.json:29`) if the type surface or barrel layout changes, to refresh TypeDoc.
-
-## 6.3 Out-of-scope blockers
-
-- **Command validation intentionally skipped:** per the operator's hard resource rule, no command above was run; consistency is a static finding, not a command-verified one.
-- **Pre-existing `lat check` errors:** the prior audit reported 14 unrelated errors in `lat.md/agent-readiness.md`, `machinery-labor.md`, `tool-domains.md`, `weather.md`, and `tests/**`. These were not re-run or modified in this read-only pass and are outside the public-API focus docs.
-- **Environment blocker from prior audit:** `bun run check` previously failed at `file-size` on a git "dubious ownership" error (`scripts/check-file-length.ts:21`) — environment, not an API defect. Not re-attempted here.
-
-None of these blockers affect the runtime public surface, and none was changed as part of this audit.
+The public surface is internally consistent at this commit: root manifest, engine barrels, and ops-vs-root containment all pass. Docs are stale in three places and the ops gate is one-way; both are reviewability issues, not consumer-visible regressions. No source or generated file was edited to produce these results.

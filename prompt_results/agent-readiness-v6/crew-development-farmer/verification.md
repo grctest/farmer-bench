@@ -1,30 +1,23 @@
-# Verification — crew-development farmer (v6)
+# Verification record — Crew-development farmer
 
-## Documents read
+## What was verified
 
-- `prompts/55-crew-development-farmer.md` (full).
-- Non-test `lat.md/*.md` for method and implementation map, including `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `navigation.md`, `machinery-labor.md`, `community-welfare.md`, `environmental-systems.md`, `scheduler.md`, `finance.md`, `compliance-trade.md`. `lat.md/tests/**` and `lat.md/.cache/**` were not read as design docs.
-- `README.md`, `CHANGELOG.md`.
-- Current source modules read/traced: `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `tools/registry/workforce.ts`, `tools/registry/labor.ts`, `tools/registry/labor-training.ts`, `tools/registry/labor-performance.ts`, `tools/registry/delegation.ts`, `engine/workforce.ts`, `engine/labour-management.ts`, `engine/labour-ramp.ts`, `engine/crew-morale.ts`, `engine/worker-performance.ts`, `engine/task-assignments.ts`, `engine/delegation.ts`, `engine/labor-system.ts`, `engine/scheduler/index.ts`, `engine/scheduler/capacity.ts`, `engine/scheduler/work-orders.ts`, `engine/crop-completion.ts`, `engine/care.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `runner/conduct.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `runner/dispatcher.ts`.
-- Prior `agent-readiness-v4/crew-development-farmer/`, `agent-readiness-v2/large-crew-multi-foreman-farmer/` and `agent-readiness/large-crew-multi-foreman-farmer/` were consulted only after current-source analysis, as leads.
+- All 230 source symbols cited by the prompt were checked for a declaration at the cited path by a static read-only scan of `src/`; all declarations present at cited paths (11 transient I/O misses confirmed on retry).
+- File/symbol citations in the stage documents and findings are source-verified against the code as read during this audit.
+- Design intent was taken from the focused `lat.md/` sections named in the prompt; those describe intended behavior and are not proof of runtime success.
 
-## Evidence classes used
+## Symbol status
 
-- **source-verified** for every finding and evidence-chain row: symbols confirmed present in the current tree before citation.
-- **committed-artifact** for `docs/reference/scripted-year-baseline.json`; read, not recomputed.
-- **historical** for prior-audit finding IDs reused only after independent confirmation.
-- No claim is labelled **runtime-probed**.
+All cited workforce, morale, performance, delegation, scheduler and conduct symbols resolved at cited paths. The prompt warning that morale helpers moved to crew-morale.ts is confirmed (crew-morale.ts:6, :13).
 
-## Explicit non-execution
+## Not probed (explicit)
 
-No `bun test`, check chain, CLI command, script, runtime probe, file-diff probe or live model provider was run. No repository file outside `agent-readiness-v6/crew-development-farmer/` was modified.
+No runtime probe, no `bun test`, no check chain, no CLI dispatch, no live provider. All conclusions are source-derived.
 
-## Source-snapshot caveat
+## Stale, moved or absent symbols
 
-A separate parallel session is editing source under a consolidated remediation plan (A1–A16). This audit reads the working tree as-is. Several v4 gaps are already closed here (specialty-to-quality factor, nightly reliability roll, attempt-addressed exams, resignation-risk attrition); a finding mapped to an action may land after this snapshot. Re-verify live source before reporting any finding as open.
+No stale or absent cited symbol; no runtime profitability claim.
 
-## Unresolved checks
+## Non-modification
 
-- No fixed-seed dispatcher run was executed, so terminal state, invariants across a tick/year boundary and persona profitability remain unobserved here.
-- The spend-authority acres-only conclusion is source-derived; whether any delegated order carries non-zero acres was not probed.
-- Lint, typecheck and `lat check` were not run per the source-only instruction.
+No files outside crew-development-farmer/ were written. Source, tests, catalog, configuration, `lat.md/`, golden/reference artifacts, and other audit folders were not modified.

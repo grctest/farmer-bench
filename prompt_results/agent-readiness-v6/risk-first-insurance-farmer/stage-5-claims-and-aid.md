@@ -1,41 +1,48 @@
 # Stage 5 — Claims and aid
 
-Stage verdict: Partially functional — notice windows, state-derived non-crop loss, event-linked aid, dedupe keys, and prevented-planting Night settlement are wired, but crop-claim document completeness is caller-attested.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `claim_non_crop_loss`, `claim_disaster_aid`, `apply_grant`; event/policy/asset evidence, notice windows, documents, dedupe, denial codes, and the live prevented-planting caller.
+`report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `claim_non_crop_loss`, `claim_disaster_aid`, `apply_grant`.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries`, `src/farmbench/tools/registry/disaster-aid.ts#disasterAidToolEntries`, `src/farmbench/tools/registry/programs.ts#programsToolEntries` | source-verified |
-| Provider schema / fallback / aliases | `policyId`/`lossDay`/`reportedDay`/`documentsComplete`, `eventId`/`recordId` aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | `report_crop_loss` passes caller `documentsComplete` into `reportCropLossNotice`; non-crop handler calls `resolveNonCropLoss` (clamps caller hint to state evidence); appeal uses state field | source-verified |
-| Engine mutation | `src/farmbench/engine/insurance-engine.ts#reportCropLossNotice`, `#cropClaimReadiness`, `#insuranceAppealDecision`, `#settleDuePreventedPlanting`; `src/farmbench/engine/non-crop-insurance.ts#resolveNonCropLoss`, `#claimPayoutCents`; `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` calls `settleDuePreventedPlanting` (line 96), composed by `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified |
-| Persisted state / invariants | claim keys/dedupe in `state.insurance.policies` and `programsState.applications` | source-verified |
-| Observation | claim notices (`INSURANCE_CLAIM_FILED`/`INSURANCE_CLAIM_LATE`), denial/appeal codes | source-verified |
-| Ledger / NAV / scoring | indemnities/appeals/grants post cash or receivables once; `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Exposed | `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `claim_non_crop_loss`, `claim_disaster_aid`, `apply_grant`. | source-verified |
+| Reachable | Insurance/disaster-aid/programs tool groups registered once; result codes registered in `TOOL_RESULT_CODES`. | source-verified |
+| Executed | Handlers ignore caller loss/evidence labels; `claimDocumentsFiledForCrop` checks filed acreage and proof-of-loss markers. | source-verified |
+| Effective | `reportCropLossNotice`, `cropClaimReadiness`, `insuranceAppealDecision`, `resolveNonCropLoss` (hint clamped to documented loss), `evaluateDisasterAid`, `evaluateExtendedProgram`. | source-verified |
+| Observable/recoverable | Denial/late/missing-document codes are specific and non-destructive with enabling tools. | source-verified |
+| Settled/durable | Indemnities, appeal payments and grant receivables post once with a 45-day receivable lag where applicable. | source-verified |
+| Repeatable/economical | File documents, report a timely loss, appeal a denial with evidence, then claim prevented planting; assert one indemnity and one appeal payment. / Call `report_crop_loss` with `documentsComplete: true` and no filed document; assert `MISSING_DOCUMENT` and zero indemnity (prior F16-01 fix). | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `claim_non_crop_loss`, `claim_disaster_aid`, `apply_grant`.
+- **Registration and availability predicate:** Insurance/disaster-aid/programs tool groups registered once; result codes registered in `TOOL_RESULT_CODES`.
+- **Handler:** Handlers ignore caller loss/evidence labels; `claimDocumentsFiledForCrop` checks filed acreage and proof-of-loss markers.
+- **Engine mutation:** `reportCropLossNotice`, `cropClaimReadiness`, `insuranceAppealDecision`, `resolveNonCropLoss` (hint clamped to documented loss), `evaluateDisasterAid`, `evaluateExtendedProgram`.
+- **Scheduler / Night caller:** `settleDuePreventedPlanting` is called by `finance/lending-night.ts:112`; indemnities settle in `insuranceSettlementNight` (finance-system.ts:124).
+- **Persisted state and invariants:** Claim notices and dedupe keys persist; invariants bound insurance state.
+- **Observation / alert:** Denial/late/missing-document codes are specific and non-destructive with enabling tools.
+- **Ledger / NAV / settlement:** Indemnities, appeal payments and grant receivables post once with a 45-day receivable lag where applicable.
+
+Exact source symbols: src/farmbench/engine/insurance-engine.ts#reportCropLossNotice; src/farmbench/engine/insurance-engine.ts#cropClaimReadiness; src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting; src/farmbench/engine/non-crop-insurance.ts#resolveNonCropLoss; src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid; src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight.
 
 ## Positive path
 
-A timely, documented claim clears the adjuster hold and `cropClaimReadiness` reports `ready` at year end; prevented planting settles in `settlementSweepsNight`; non-crop loss is clamped to incident/event/book-value evidence and the policy limit; disaster aid requires an active event, timely notice, documents, and state-backed filing agreement.
+File documents, report a timely loss, appeal a denial with evidence, then claim prevented planting; assert one indemnity and one appeal payment.
 
 ## Negative / guard path
 
-`CLAIM_LATE`, `APPEAL_DENIED` (`no_denial`, `already_appealed`, `late`, `insufficient_evidence`), `NO_LOSS_RECORD`, `UNLINKED_EVENT`, `LATE_NOTICE`, `MISSING_DOCUMENT` reject with specific codes. The gap: `documentsComplete` is accepted from the caller with no state-backed check, so `cropClaimReadiness` can report `ready` without a filed proof of loss (F16-01).
+Call `report_crop_loss` with `documentsComplete: true` and no filed document; assert `MISSING_DOCUMENT` and zero indemnity (prior F16-01 fix).
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries`
-- `src/farmbench/engine/insurance-engine.ts#reportCropLossNotice`, `#cropClaimReadiness`, `#insuranceAppealDecision`, `#settleDuePreventedPlanting`
-- `src/farmbench/engine/non-crop-insurance.ts#resolveNonCropLoss`, `#claimPayoutCents`
-- `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid`
-- `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-- **F16-01 (High)** — `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` accepts caller `documentsComplete` for `report_crop_loss`; see findings-and-fixes.md.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

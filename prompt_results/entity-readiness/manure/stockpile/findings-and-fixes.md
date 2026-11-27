@@ -1,80 +1,45 @@
-# Findings and fixes — manure stockpile
+# Findings and fixes — Manure stockpile (`stockpile`)
 
-All findings source-verified; fixes are proposals only. No source file modified.
+Ranked by severity. Every finding carries an exact file/symbol fix and a positive and negative regression scenario. All findings are **source-verified** against current `src/`; no runtime success is claimed. Prior reports in this folder are **committed-artifact** (dated) and were used only to preserve IDs, not to establish status.
 
-## F-02 [Critical] Manure lot sale pays cash twice
+## High
 
-- Evidence: `engine/manure-storage.ts#haulManure:525-567` credits cash at sale and mints a lot valued at revenue; `tools/registry/manure.ts#sellBulkLot:104-116` posts a second uncosted `cash` credit.
-- Fix: post `valueRemoved` to inventory cost of sales in `sellBulkLot`, or mark lots `saleSettled` and return registered `ALREADY_SETTLED` on reuse.
-- Positive regression: haul-sell + one lot sale yields one net cash credit.
-- Negative regression: second lot sale returns `ALREADY_SETTLED`, cash unchanged.
+### M-01 — Construction-review penalty has no mapped enabling tool at observation time
+`sweepMmpDeadlines` (`src/farmbench/engine/compliance.ts:650-697`) emits `CONSTRUCTION_REVIEW_OVERDUE` with a 25,000¢ fine (`CONSTRUCTION_REVIEW_PENALTY_CENTS`, `:506`), but `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306` maps only `MANURE_OVERFLOW`, `MMP_ANNUAL_UPDATE_LATE`, `COLLECTION_MISSED`, `SPILL_PENALTY`, `NOTICE_FINE`, `WASTE_INSPECTION`. The dated notice therefore discloses the fine but not the next tool; `mmpCadenceView` does publish a separate `file_report` alert, so the gap is partial.
+**Fix:** add `CONSTRUCTION_REVIEW_OVERDUE` and `CONSTRUCTION_REVIEW_REQUIRED` to `NOTICE_TOOL_BY_CODE` in `src/farmbench/engine/observe-alerts.ts`, mapping to `file_report` (or add an `enablingTool` at emission in `compliance.ts#sweepMmpDeadlines`).
+**Positive regression:** at ≥1,000 filed AU with no review, observation shows the dated fine plus `file_report`.
+**Negative regression:** below 1,000 AU no review notice or enabling tool appears; a second night never double-posts the fine.
 
-## F-03 [High] Application double-debits facility mass
+## Medium
 
-- Evidence: `manure.ts#applyManure:612` calls `drawManureFromStorage`; `manure-storage.ts#appliedTodayKg:346-359` + `:377` debit the same records again at Night.
-- Fix: single drawdown owner (remove synchronous call or stop re-debiting flagged records).
-- Positive regression: 1,000 kg application reduces total `levelKg` by exactly 1,000 kg plus that night's generation.
-- Negative regression: zero-generation double application cannot produce negative level.
+### M-02 — MMP filing invariant can reject a lagoon-driven filing with no catalog facility instances
+`fileManureManagementPlan` (`src/farmbench/tools/registry/compliance.ts:169-172`) writes `facilityInstanceIds: status.facilities.map(...)`, which is empty when `compliance.manureFacilities` is an empty seam and no housing carries a `facilityId`. `manure-invariants.ts#assertManureManagementPlanState:203-215` requires `filing.facilityInstanceIds.length > 0` and `animalUnitCapacity > 500`; `animalUnitCapacity` can exceed 500 from `manureStorageAnimalUnits(state)` alone (`manure-management.ts:139-141`). The next `assertStateInvariants` then throws (source-verified conditional; the standard scenario supplies two starting facilities, so this is not claimed as a default-run failure).
+**Fix:** derive facilityInstanceIds from the same AU authority (include a synthetic `lagoon:<id>` row for storage-only capacity) or relax the invariant when storage AU is the sole contributor.
+**Positive regression:** a storage-only filing with >500 storage AU passes the invariant on the next tick.
+**Negative regression:** a sub-500 AU filing is still rejected with `PREREQUISITE` and no ledger posting.
 
-## F-01 [High] No stockpile-specific compliance binding
+### M-03 — Facility condition never decays; NAV carries full registration cost indefinitely
+`assertManureStorageState` and the Night sweep never write `facility.conditionPct`; `structuresWearNight` (`finance/household-night.ts`) only touches `state.structures`. `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) will therefore carry `cost × 100/100` for the whole horizon.
+**Fix:** add a bounded condition decay for `manureStorage.facilities` in a Night pass, or document the no-wear policy and lock the NAV basis explicitly.
+**Positive regression:** registration leaves NAV neutral at condition 100.
+**Negative regression:** after simulated wear, NAV basis falls with condition and never below zero.
 
-- Evidence: `registerManureFacility` (`manure-storage.ts:233-280`) writes only the storage seam; `manureManagementStatus` (`manure-management.ts:73-114`) and `WASTE_DUTY_REGULATIONS` (`waste-system.ts:439-491`) contain no stockpile entry; grep finds no tool keyed to stockpile.
-- Fix: add a facility-bound compliance record (setback class, freeboard, collection cadence) written at registration and read by the gate/sweep.
-- Positive regression: registering a stockpile publishes its compliance due dates and setback class.
-- Negative regression: unregistered spreading returns `PREREQUISITE` with the enabling registration tool.
+### M-04 — No scouting/status surface beyond `manage_manure action:status`
+No `scout*` tool reads `extendedSystems.manureStorage` (source-verified by search of `tools/`). The only facility read is `manage_manure action:status` (`registry/manure-storage.ts:70-103`).
+**Fix:** add facility fill/days-to-full to `scout_field` or document `manage_manure action:status` as the sole read in `lat.md/environmental-systems.md`.
+**Positive regression:** scouting a field near a full lagoon reports fill and the `manage_manure` next tool.
+**Negative regression:** a field with no facility yields empty data, not a fault.
 
-## F-04 [Medium] Winter/setback rules are advisory and caller-overridable
+## Low
 
-- Evidence: `manure.ts:397-540` never blocks; `emergencyDnrVariance`, `waterClass`, mitigation flags from args (`manure.ts:302-362`, `:417-427`).
-- Fix: state-issued variance and field-derived class/mitigation; echo ignored caller values.
-- Positive regression: recorded variance lifts the efficacy cut.
-- Negative regression: bare boolean variance is ignored and violation persists.
+### M-05 — Invariant hardcodes facility/windrow/haul caps
+`invariants-extra.ts#assertManureStorageState:1132-1137` uses literal `12`, `12`, `24` instead of `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS`, `MAX_MANURE_HAULS`, and does not reconcile windrow feedstock against facility level.
+**Fix:** import and use the named constants; add a bounded mass-reconciliation check.
+**Positive regression:** a legal facility/windrow set passes.
+**Negative regression:** a forged oversized windrow is rejected before persistence.
 
-## F-09 [Medium] Penalty notices have no enabling tool
-
-- Evidence: `manure-storage.ts#manureAlerts:717-754` fill/cured only; `observe-alerts.ts#NOTICE_TOOL_BY_CODE:1989-2080` lacks the manure/waste penalty codes.
-- Fix: surface fines/dues in `buildObservation` and map notice codes to enabling tools.
-- Positive regression: overflow observation shows fine and `manage_manure action:haul`.
-- Negative regression: no false overdue alert before overflow.
-
-## F-11 [Medium] No-caller helpers documented as live
-
-- Evidence: `manureReconciliation` (`manure-storage.ts:297-316`) no callers; `manureStorageSafe` (`waste-system.ts:266-282`) re-export only; `mmpCadenceView`/`mmpOverduePenaltyCents` (`manure-storage.ts:773-854`) mutually recursive only.
-- Fix: wire into status/observation or remove.
-- Positive regression: status publishes herd/storage/fill and overdue penalty.
-- Negative regression: forged last-herd snapshot cannot manufacture fill credit.
-
-## F-07 [Medium] Registration expensed, not capitalized
-
-- Evidence: `manure-storage.ts:261-267` debits `storage`; `scoring.ts#navCore:722-743` has no manure bucket.
-- Fix: add a capacity-cost NAV bucket with condition wear.
-- Positive regression: registration leaves NAV approximately unchanged.
-- Negative regression: unregistered run has zero facility bucket.
-
-## F-08 [Medium] Haul cap never resets
-
-- Evidence: `manure-storage.ts:439-450` retains `hauls`; `MAX_MANURE_HAULS = 24` at `:55`, `:500-502`.
-- Fix: year-boundary pruning or per-year cap.
-- Positive regression: season two can haul after 24 season-one hauls.
-- Negative regression: 25th haul in one season returns `RECORD_CAP_EXCEEDED`.
-
-## F-12 [Medium] Finished compost bypasses gates and fixes species
-
-- Evidence: `manure-storage.ts#applyFinishedCompost:664-714` uses `speciesId:'beef_cow_calf'` and no setback/winter check.
-- Fix: carry feedstock species and call the shared gate helper.
-- Positive regression: dairy compost uses dairy profile and respects winter window.
-- Negative regression: setback breach cuts efficacy and records violation.
-
-## F-16 [Low] Scouting exposes no stockpile
-
-- Evidence: `tools/registry/field-work.ts#scout_field:403`, `tools/registry/wildlife.ts#scout_wildlife:28` do not read `manureStorage`.
-- Fix: add facility data to scouting or document status as sole read.
-- Positive regression: scouting near a stockpile reports fill.
-- Negative regression: absent facility returns empty data.
-
-## F-10 [Low] Duplicate cap literals, no mass-balance invariant
-
-- Evidence: `state/invariants-extra.ts#assertManureStorageState:1067-1099` hardcodes 12/12/24 and skips feedstock-vs-facility mass.
-- Fix: import constants, add bounded reconciliation.
-- Positive regression: legal windrow passes.
-- Negative regression: oversized windrow fails before persistence.
+### M-06 — Prompt/document identity premise is stale
+`MANURE_PROFILE_BANDS` (`manure-application.ts:37-66`) has no `stockpile` key; `WASTE_DUTY_REGULATIONS` (`waste-system.ts:552-604`) has `manure_storage`, not `stockpile`. The prompt identity clause is only partly accurate (**source-verified**).
+**Fix:** in the audit prompt and any facing docs, name `MANURE_STORAGE_KINDS` as the sole pricing/capacity authority for this entity and `MANURE_PROFILE_BANDS`/`WASTE_DUTY_REGULATIONS` as separate species/duty tables.
+**Positive regression:** an agent queries `manage_manure action:status` for facility state, not a nonexistent profile band.
+**Negative regression:** a caller-supplied nutrient value is ignored by `apply_manure` (`registry/manure.ts:400-417`).

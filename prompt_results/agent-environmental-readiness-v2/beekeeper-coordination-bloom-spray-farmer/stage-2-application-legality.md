@@ -1,23 +1,9 @@
 # Stage 2 — Application legality (beekeeper coordination)
 
-**Status: working (warn, not hard block).** Pollinator restrictions are enforced by the label engine from live state but are advisory by design.
+**Intent.** Does the tool actually block or warn on spraying a blooming crop beside hives?
 
-## Design intent
+**Source-verified.** `apiary-quality.ts`-independent gate: `application-constraints.ts#pollinatorAllowed:270` returns `false` only when the product's `bloomRestricted === true` **and** `bloomActive && coloniesForaging`. `checkApplicationLabel` turns that into a `POLLINATOR` refusal (`:440-445`, code `LABEL_VIOLATION_CODE`). Drift is refused by `#driftOffTarget:285` when wind blows toward a sensitive target at ≥`DRIFT_MIN_WIND_MPH` (`:353`). These are engine authorities used by the label-check path, not agent-supplied booleans.
 
-`lat.md/compliance-trade.md#Application label checks` says `checkApplicationLabel` is the single gate and that pollinator/drift cuts are advisory/priced rather than hard refusals (`lat.md/tool-domains.md#Work-order tools`).
+**Caveat (source-verified).** The refusal is label-driven and conditional: a product without `bloomRestricted`, or a spray before bloom/without foraging colonies, is legal. The hazard path in `bees.ts` is separate (stage 4), so a legal application can still poison adjacent hives — the label gate is not a bee-safety guarantee.
 
-## What works
-
-- `pollinatorAllowed` (`src/farmbench/engine/application-constraints.ts:267-275`) returns false only when a bloom-restricted label is applied while `bloomActive && coloniesForaging`; `checkApplicationLabel` returns reason `POLLINATOR` (`:437-442`). `insecticide-generic` has `bloomRestricted: true` (`:545-559`).
-- `work-order-label-checks.ts:147-167` derives `bloomActive: stage === 'flowering'` and `coloniesForaging: state.apiary.length > 0 && stage === 'flowering'` from real state, and calls `checkApplicationLabel` plus the full reason scan.
-- The spray work-order gate (`tools/registry-work-orders.ts#createSprayWorkOrder`) consumes these checks; `BLOCKING_LABEL_REASONS` limits hard refusals to PHI/REI/PLANT_BACK/BUFFER (`lat.md/tool-domains.md:29`), so pollinator reasons warn/price rather than silently pass.
-- Result codes include `enablingTool` hints for changeover/notices (`tools/registry/sprayer-hygiene.ts:100-145`).
-
-## What is broken / missing
-
-- The agent can legally spray a blooming crop beside hives (warn-only). For this persona that is the intended hazard, not a bug — but the warning must be surfaced in the tool result, which depends on the caller reading `data`/notice volume.
-- `get_bee_treatment_guard` is unavailable (stage 1).
-
-## How to fix
-
-Optionally make `POLLINATOR` a hard block for `spray_adjacent` hives with a live notice absent; otherwise ensure the warning result carries `requires: 'manage_sprayer action=notify'` so the agent knows the coordinating tool.
+**Verdict:** blocking works as designed. **Fix suggestion (Low):** surface `bloomRestricted`/drift verdicts as an enabling tool hint on the spray work-order result so the agent can distinguish "legal" from "safe for bees".

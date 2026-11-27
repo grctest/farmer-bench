@@ -1,22 +1,11 @@
 # Stage 7 — Profit (honey-humidity-storage)
 
-**Status: partially working.** Storage quality has auditable NAV and cash channels, but no published fixed-seed season rewards good storage.
+**Intent.** A fixed-seed year should reward good storage and punish humid/crystallized honey.
 
-## Design intent
+**Source-verified.** `docs/reference/scripted-year-baseline.json:16-20` seeds 1–3 are unprofitable; `mechanicScenarios:47+` include `grade_moisture_settlement` (seed 1 `profitCents:-6309`) but no apiary storage scenario. `runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES:13-19` includes `honey_grade`, but `applyEnvironmentalLens` (`:88-103`) merely patches `honeyGrade` to A vs processing at NAV time — a static counterfactual, not a season in which storage humidity is managed. No paired cool-vs-humid apiary season is published.
 
-Prompt §3.7 asks whether a fixed-seed 365-day year rewards good storage and punishes humid/crystallized honey.
+**Runtime probe.** Only pure storage functions were probed (humid → processing/60 % loss; cool → A/0 %), confirming per-lot price sensitivity. No full season was run: Bun is unavailable in this shell and the catalog loader is Bun-dependent; no live provider was used.
 
-## What works / is consequential
+**Finding (High).** There is no published fixed-seed 365-day result showing careful storage beating humid/crystallized storage. **Fix:** add a `honey_storage` careful/control lens to `environmentalLensCounterfactual` (drive `storageTempC/HumidityPct/Days` through the live `apiaryStorageQuality` path) and publish NAV/profit deltas in the reference baseline.
 
-- `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown:343-360` books `honeyGradeCents = HONEY_GRADE_BOOK_CENTS × (factor-1)` per colony, so stored grade moves terminal NAV.
-- Lot `valueCents` and the sale grade multiplier move cash (`registry-livestock-bees-storage.ts:66-79`; `registry-livestock-sales.ts:316-346,704-710`).
-- The environmental driver's `honey_grade` lens (`runner/lifecycle-drivers-environmental.ts:11,66-80`) flips A vs processing to prove NAV sensitivity.
-
-## What is broken / missing
-
-- `docs/reference/scripted-year-baseline.json` seed 1 profit −470,673 cents, one crop lot, no apiary/storage `mechanicScenarios` entry.
-- The existing counterfactual changes grade by fiat rather than via storage conditions, so it does not prove that choosing cool/dry storage pays.
-
-## How to fix
-
-Add a storage-quality driver that sets cool/dry vs warm/humid storage through `manage_bees action=storage` and publishes NAV/profit for fixed seeds; keep grade state-derived rather than assigned.
+**Verdict:** mechanics are consequential; season-level profitability is unproven.

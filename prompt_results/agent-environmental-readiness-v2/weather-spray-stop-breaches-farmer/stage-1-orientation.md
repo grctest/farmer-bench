@@ -1,22 +1,17 @@
-# Stage 1 — Orientation (weather-spray-stop-breaches farmer)
+# Stage 1 — Orientation
 
-## Design intent
+**Verdict: Works.** The agent can see the spray ticket's stop rule, field wind/rain against that cutoff, and drift terms through observation tools.
 
-`lat.md/tool-catalog.md#Info, compliance, and systems` and `lat.md/compliance-trade.md#Documents and label constraints` require the agent to see the spray ticket, stop rules and drift terms before committing a job.
+**Design intent.** `lat.md/compliance-trade.md` expects stop rules and drift terms to be visible; `lat.md/tool-catalog.md` expects enabling schemas.
 
-## Exposed / reachable / functional
+**Source-verified trace (S).**
+- `tools/registry/observability.ts:2525-2527` computes `sprayStopBreach({effectData, weather: weatherForSprayStop({seed, fieldId, day})})` for the spray-stop status tool; `get_spray_stop_status` and `spray_field` are keys in `tools/input-schema-fallbacks.json`.
+- `spray-ticket-terms.ts#weatherForSprayStop` (`:226-238`) derives field conditions from `fieldWeather(dailyWeather(seed,day), seed, fieldId, day)` and returns wind in kph plus precip mm.
+- `weather.ts#fieldWeather` and `#fieldWeatherProfileForField` are the same basis settlement uses (`lat.md/weather.md#Field weather`), so observation and enforcement agree.
+- `engine/observe-alerts.ts` and `observe-views.ts` surface spray-related notices; `sprayTicketDriftMultiplier` is calculated from persisted `effectData` completeness in `crop-operations.ts:851-854`.
 
-- `get_spray_stop_status` (`src/farmbench/tools/registry/observability.ts#get_spray_stop_status:1327-1383`, read-only, phase `*`) returns `assessWorkWindow(...).spray` status/code/enablingTool plus a live `sprayStopBreach` result (`:1354-1364`) and a `formatSprayStopRule` string (`:1377`). It accepts `fieldId`/`field_id` and an optional `stopRule` with `windKphMax`/`rainRisk`.
-- Drift exposure is readable via `get_drift_risk` (`tools/registry/community.ts:739-766`), which returns continuous `driftComplaintRisk` from real wind and neighbour geometry plus neighbour report data.
-- Ticket fields are expressible: `input-schema-fallbacks.json tools.spray_field` includes `stopRule`, `stop_rule`, `bufferM`, `mapRef`, `rateCardId`, `readBack`, `driftOverride`, `sprayNowOverride` (the latter three from `COMMON_TOOL_ARG_KEYS`, `input-schema-fallbacks.ts:280-289,346-468`), and `stopRule` is typed (`TYPED_TOOL_ARGS:622-652`).
-- `get_work_orders` can return persisted work orders including their `effectData.stopRule`, so a ticket that was created can in principle be read back.
+**Runtime probe (R).** `sprayStopBreach({effectData:{stopRule:{windKphMax:10}},weather:{windKph:20,precipMm:0}})` → `{breached:true, reasons:['wind']}`; clean weather → `{breached:false}`.
 
-## Broken / missing for an AI agent
+**What works / gaps.** All orientation data are available from state/weather, not caller labels. Gap: the stop rule lives in the work order's `effectData`, so an agent must read its queued spray order to know the cutoff before booking completion.
 
-- `buildObservation` (`engine/observe-views.ts#buildObservationContext:909-944`) has no weather, stop-rule or drift view; `allAlerts` carries only a leaf-wetness hint to call `get_spray_stop_status` (`observe-alerts.ts:864-865`). There is no proactive alert telling the agent a cutoff is armed or currently breached.
-- The `get_spray_stop_status` tool **only evaluates the `stopRule` passed in the call** (`observability.ts:1341-1353`); it does not read the active spray ticket's `effectData.stopRule` from work orders. A caller that omits `stopRule` always gets `breached:false` (`:1354-1356`), so a naive agent sees a false all-clear.
-- `driftDepositionFactor`/`driftSetbackDistanceM` are published via the public engine barrel but there is no dedicated deposition readout in the day observation; drift risk requires the `get_drift_risk` call.
-
-## How to fix
-
-Add a `sprayStop` view to `buildObservationContext` sourced from active spray work orders' `effectData.stopRule`, current `weatherForSprayStop`, `assessWorkWindow`, and `driftComplaintRisk`, with `breached`, `reasons`, `deposition` and `enablingTool:'get_spray_stop_status'`. Make `get_spray_stop_status` default its `stopRule` from the matching work order when omitted.
+**Fix.** Include the active `stopRule` and a `breached` preview in the spray-stop status tool data (Low: `tools/registry/observability.ts:2525`).

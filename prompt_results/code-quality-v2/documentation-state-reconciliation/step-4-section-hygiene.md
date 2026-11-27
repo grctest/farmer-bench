@@ -1,28 +1,16 @@
 # Step 4 — Section hygiene
 
-This step checks the AGENTS.md structural rule across the non-test `lat.md/` docs: every section must have a leading paragraph of at most 250 characters (excluding `[[wiki link]]` content), and no section may be an empty heading whose content is only child headings.
+`AGENTS.md` requires every `lat.md/` section to open with a one-sentence overview of at most 250 characters (excluding wiki-link content) before any child heading, and forbids empty heading-only sections.
 
-## Method
+## Result (source-verified)
 
-A read-only Python pass (`/var/tmp/docstate_struct.py`, outside the repository) enumerated all 61 `lat.md/*.md` files, excluding `lat.md/tests/**` and `lat.md/.cache/**` as required by the prompt. For each ATX heading it measured the first non-blank body line after stripping wiki links, and flagged bodies that begin with another heading, list, table, or code fence.
+`./node_modules/.bin/lat check` → `All checks passed in 29.7s` (exit 0). No missing or over-length leading paragraph was reported across the non-test corpus read for this audit. Sampled focus sections all comply: `lat.md/cli-and-operations.md:3`, `lat.md/cli-commands.md:3`, `lat.md/validity.md:3`, `lat.md/testing-readiness.md:3`, `lat.md/lat.md:3`.
 
-## Results
+## Hygiene implication of the proposed rewrites
 
-| Check | Result |
-|---|---|
-| Non-test docs scanned | 61 |
-| Empty-heading-with-children violations | 0 |
-| Missing leading paragraph | 0 |
-| Leading paragraph > 250 chars | 0 |
+- D-01 edits a body paragraph of `design-decisions#Evidence over claims`; the leading paragraph at :3 is untouched.
+- D-02 appends a sentence to `cli-and-operations#Command surface`; its leading paragraph at :11 is untouched.
+- D-04 removes audit-inventory prose from `testing-readiness.md` but leaves the `# Testing readiness` overview at :3 and the existing child headings (`Prompt families`, `Guard coverage`, `Stress horizons and comparability`). If the "Prompt families" subsection is removed, delete the heading too rather than leaving an empty section, and keep a one-sentence replacement paragraph under the parent.
+- No new section is proposed, so no new leading paragraph is needed.
 
-Raw output: `hygiene issues: 0` (see [validation-evidence.md](validation-evidence.md)).
-
-## Drift versus the earlier audit
-
-The prior audit reported one violation at `lat.md/agent-readiness.md:63` (`## V3 findings remediation (current implemented state)`) with a 489-character lead. That passage has since been rewritten: the current lead at `lat.md/agent-readiness.md:65` measures **241 characters** after wiki links are stripped, within the limit. The second paragraph at `:67` is 378 characters, but the rule measures the *first* paragraph, so it is not a violation.
-
-No new hygiene defect was introduced by the current tree. Because this pass is analysis-only, no section was rewrapped to force a result.
-
-## Cross-check with `lat check`
-
-`lat_check` (MCP tool) returned only `Check failed` with no diagnostics, and no `lat` CLI is installed (`command -v lat` is empty). `.opencode/plugins/lat.ts:5-9` shows the plugin shells out to an external `lat` binary with a 30-second timeout and swallows errors, so the tool result is not evidence of a documentation defect. The manual pass above is the reproducible substitute. See [step 6](step-6-validation.md).
+`lat.md/lat.md:63-64` lists `agent-readiness` and `testing-readiness` as graph topics; if D-04 relocates that prose, keep the index entry pointing at the remaining implemented-state section rather than removing the topic wholesale.

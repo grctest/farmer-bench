@@ -1,28 +1,22 @@
-# Stage 11 — Profit, invariants and repeatability — ditch
+# Stage 11 — Profit, invariants and repeatability
 
-Gate classification: **Partially functional (state persists and invariants hold; economics not verifiable)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Partial — state durability source-verified; economics not probed.**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: asset state lives in `extendedSystems.infrastructure.assets` | `src/farmbench/engine/infrastructure-assets.ts:15-23,281-287` |
-| source-verified: `assertInfrastructureState` wired to hub and every tick | `src/farmbench/engine/state/invariants.ts:26,165; tick.ts:99-104` |
-| source-verified: registration/repair costs are engine-derived and cash-settled | `src/farmbench/engine/infrastructure-assets.ts#infrastructureRegistrationCostCents:238-246; tools/registry/infrastructure.ts:118-158` |
-| source-verified: no persisted benefit read for this kind outside generic gates | `grep of src/farmbench/engine and tools` |
-| source-verified: night overdue clock disagrees across year boundary for never-inspected assets | `src/farmbench/engine/infrastructure-assets.ts:1214-1217 vs 429-436` |
-| committed-artifact: published reference year is scripted-driver reproducibility, not entity profitability | `README.md; docs/reference/scripted-year-baseline.json` |
+| Claim | Source symbol | Current source behavior | Class |
+|---|---|---|---|
+| Registration/inspection/repair costs | `infrastructure.ts:124-165` (100,000¢ registration, 15% repair), `infrastructure-assets.ts:523-542` (repairs/cash), `crop-operations.ts:1211-1219` (construct work order) | Balanced postings; no double charge via construct idempotency | S |
+| Benefit prevented | `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay:178-196` (45% derate for failed ditch), `scheduler/index.ts` field block, `farm-security.ts#theftExposureFactor` (fence/gate only) | Real drainage/field-access consequence on tiled fields; no ditch-specific theft/power benefit | S |
+| Second year persists | `registeredYearIndex`/`lastInspectedYearIndex`, `infrastructure-service.ts#infrastructureOverdueDays:89-101` | Condition, due day and failure stamps persist and overdue accrues across year boundary | S |
+| Invariants | `assertStateInvariants:175` → `assertInfrastructureState:1293-1352` | Bounded, unique, dated assets on every validated tick | S |
+| Profitability | none computed for one ditch | No fixed-seed season; economic viability not claimed | S |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: whole-season run/advance tools; no entity-specific profit tool.
-Reachable/executed: a fixed seed, `standard` ruleset, an opening that must register `ditch` (no opening asset of this kind), and a 365-day horizon are required by the persona; this audit did not execute a run (no dispatcher probe, no bun test).
-Persisted/durable: asset records persist through `extendedSystems.infrastructure` across ticks and phase/year boundaries; `assertStateInvariants` validates bounds, field references, id uniqueness, inspection and failure stamps on every tick and snapshot read (invariants.ts:98-169; tick.ts:99-104). The night overdue formula undercounts a never-inspected asset in year 2 (finding F-05).
-Settled/economic: registration charges a published engine quote and repair charges the recorded cost; neither has an offsetting asset value or persisted service benefit in source, so a source-only audit cannot establish entity profitability. Technical support and economic viability are reported separately in README.md; neither generic reference profitability nor one seed establishes this entity's profitability.
-Evidence class: source-verified for persistence and costs; committed-artifact for the reference baseline; no runtime-probed evidence; economic viability not verifiable.
-
-## Entity-specific conclusion (ditch, due day 90)
-
-NO live consumer of the ditch condition for drainage service. Tile drainage reads `state.fields[*].drainage.waterwayCondition` inside `effectiveDrainageCoefficientMmPerDay` (src/farmbench/engine/tile-drainage.ts), which is a separate field seam with no link to `extendedSystems.infrastructure.assets`. The only live consequences of a failed ditch are the generic work-order block (`infrastructureBlocksField`) and the generic pasture gate (`housing.ts#canAssignPasture`). `ditch_mowing` is an advisory chore (task-assignments.ts#TASK_KIND_SPECS) with no condition read.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+- **Public tool → handler → engine**: stages 01–10.
+- **Scheduler / Night caller**: `automation.ts:383`, `events.ts:611-644`, `crop-operations.ts:1213`.
+- **Persistence / scoring**: `scoring.ts#computeDetailedNav:557-565`, `scoreFarmRun`.
+- **Technical support verdict**: **Partially functional** (INF-01…05).
+- **Economic viability verdict**: **Not verifiable (source-only)**.
+- **Evidence class**: S; R none.

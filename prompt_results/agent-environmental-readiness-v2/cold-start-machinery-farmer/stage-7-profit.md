@@ -4,21 +4,20 @@ Question: does a fixed-seed 365-day year reward cold readiness and punish ignore
 
 ## Design intent
 
-`README.md` and `lat.md/validity-evidence` define fixed-seed reference outcomes; the prompt asks whether failures are cosmetic.
+`lat.md/environmental-systems.md#Environmental readiness integration` promises careful-vs-neglect NAV counterfactuals on a fixed seed.
 
-## What works
+## What works (source-verified)
 
-- Ignored cold has real balance-sheet effects: cold-soak reduces machine `condition` and `resaleValueCents` (`machinery-system.ts:1101-1109`), and machine resale feeds `scoring.ts#collectRawSums` (`:385-386`), so NAV falls. Breakdowns pause work orders (`:261-274`) and cost downtime/parts, while refuel posts fuel cost.
-- `get_machinery_status` exposes `fullConditionValueCents` and `conditionAtResaleCents` (`tools/registry/machinery.ts:291-298`), so an agent can compare condition/resale outcomes.
+- Cold risk is monetized in-engine: breakdowns set `outOfService` with downtime (`machinery-system.ts:394-407`), nightly cold exposure reduces condition and resale (`:1691-1703`), and repair/fuel/lay-up cost real cash (stages 5–6).
+- `lifecycle-drivers-environmental.ts` has an id `cold-start-machinery-farmer` with arms `['warmed','cold-start']` (`:940-946`).
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- No fixed-seed cold-readiness driver or scenario exists; `src/farmbench/runner/scripted.ts` has no cold/fuel-grade step and `docs/reference/scripted-year-baseline.json` has no cold mechanic scenario. Seed 1 is −470,673 c.
-- `src/farmbench/runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES` (`:6-12`) has no cold/wear lens, so there is no careful-vs-neglect NAV counterfactual for the fleet.
-- Because the breakdown path is gated on fieldwork (stage 4), a fixed-seed year with no cold fieldwork may show zero cold-start failures even with summer fuel — the strategy cannot be proven consequential on that seed.
+- **High:** that entry is `machineLens(...)` (`:457-471`), which merely patches `machine.condition`/`resaleValueCents` to `SOUND`/`WORN` constants (`lifecycle-drivers-environmental.ts:674-685`). It never sets a winter/summer fuel grade, a freezing day, a breakdown roll or a lay-up. `scenario-library.ts#runLensCounterfactual` (`:788`) defaults to `days = 1` and `runAllLensCounterfactuals` (`:830-838`) uses the default. No 365-day season compares warmed vs exposed machinery.
+- No lifecycle driver exercises `createMachinerySystem` over freezing days with careful winter diesel/lay-up versus control summer diesel exposure.
+- The cited `COLD_START_UPSET_PCT` is absent (stage 3), so even a test cannot import the published magnitude.
 
 ## How to fix
 
-- Add a `cold_year` driver that forces winter work windows (or traffic override) and compares winter-fuel/lay-up vs summer-fuel arms on seeds 1-3; publish profit in the reference artifact.
-- Add a `cold_start` NAV lens varying machine condition/resale with and without mitigation and assert careful > control.
-- Make the nightly cold-soak path (which is unconditional for tanked machines) the primary scored consequence so every seed feels the freeze.
+- Add a 365-day `cold_start` driver with two arms (winter diesel + lay-up vs summer diesel + no cover) that runs the standard systems, and compare condition, breakdown downtime, repair cash and NAV.
+- Export `COLD_START_UPSET_PCT` and use it in both the driver and engine.

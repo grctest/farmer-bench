@@ -1,25 +1,18 @@
-# Stage 3 — Pricing and settlement math (term loan)
+# Stage 3 — Pricing and settlement math (`term loan`)
 
-Verdict: **pass** — principal, rate and repayment derive from persisted state in integer cents; no caller label reaches cash. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `request_credit`, `refinance_loan`, `repay_operating_line` (not term principal), `get_credit_status`. |
+| Handler | `baseRateBps = creditRateBps(product, rating, DEFAULT_PRIME_PCT)`; guarantee pricing engine-derived (`finance-credit.ts:308-325`); `refinance_loan` computes 1% fee and +100 bps step-up (`finance.ts:458-474`). |
+| Engine | `creditRatePct` (`:187-205`), `creditRateBps` (`:677-686`), `guaranteePricingCents` (`lender.ts:1007+`), `issueTermLoan` validates integer cents and dates (`finance.ts:374-389`). |
+| Scheduler/Night | `accrueTermLoanInterest` (daily `balance × bps / (10000×365)`, `finance.ts:424+`); `serviceDueTermLoans` (`:543+`); `settlementSweepsNight` chains due-payment helpers (`finance/lending-night.ts:105-144`). |
+| State/invariants | Money postings integer and balanced (`ledger.ts:141-168`); loan ids unique. |
+| Observation/alert | Quote publishes `rateBps`, `primePct`, `guaranteeFeeCents`, `guaranteedCents`, `cappedFromCents`. |
+| Ledger/NAV | Cash debit / term_loan credit on issuance; interest/postings balanced; debt counted as liability. |
+| Symbols | `credit.ts#creditRateBps`; `finance.ts#issueTermLoan/#accrueTermLoanInterest/#serviceDueTermLoans`; `lender.ts#REFINANCE_FEE_PCT`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `creditDecision` grants/denies from rating + prereqs | source-verified | `credit.ts:211-310` | pass |
-| `creditRateBps`/`DEFAULT_PRIME_PCT` drive rate | source-verified | `credit.ts:625,634`; `finance-credit.ts:288-305` | pass |
-| Term interest capitalized nightly in cents | source-verified | `engine/finance.ts#accrueTermLoanInterest:422` | pass |
-| Due loans draw line first, then pay once or mark default | source-verified | `engine/finance.ts#serviceDueTermLoans:541-619` | pass |
-| Refinance fee/rate are fixed published values (inline) | source-verified | `tools/registry/finance.ts:376,385` | **fail (F-10)** |
+**Evidence matrix:** principal/rate/repayment from persisted state — source-verified; no caller rate reaches the public path — source-verified.
 
-## Full trace
-
-- **Public tool/action + schema:** `request_credit`, `refinance_loan`, `repay_operating_line`, `get_lender_status`.
-- **Registration/availability:** three finance entries, no availability predicate.
-- **Handler:** `finance-credit.ts:288-309` computes `baseRateBps`, guarantee and `rateBps`; `finance.ts:376-388` computes refinance terms.
-- **Engine mutation:** `issueTermLoan`, `accrueTermLoanInterest`, `serviceDueTermLoans`, `postLedgerEntry` for refinance fee.
-- **Scheduler/Night:** `lending-night.ts#interestAccrualNight:85-89` calls accrue/service/disbursement in fixed order.
-- **Persisted state/invariants:** rate key `credit_disbursement_rate:<id>` in `programsState.funds`; term loan balance in `finance.termLoans`.
-- **Observation/alert:** `request_credit` reports rate/guarantee data; `get_lender_status` reports current balances.
-- **Ledger/NAV:** `term_loan`, `interest`, `cash` postings; NAV counts principal + accrued interest.
-- **Fix refs:** F-10 (promote 1%/100bps to named constants), F-13 (standing not applied to terms).
+**No new finding.** `refinance_loan` bypasses `issueTermLoan` validation and capitalizes the fee into the replacement balance without a cash posting (`finance.ts:465-489`) — documented behavior, recorded as TL-06 (Low).

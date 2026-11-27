@@ -1,16 +1,10 @@
 # Stage 4 — Spell sequencing
 
-**Design intent.** `lat.md/weather.md#Daily weather` states wet/dry Markov transitions and whiplash suppression by `coherentRegimeSequence`; the prompt asks whether coherent wet/dry runs hold in play.
+**Verdict: FUNCTIONAL for persistence; "whiplash suppression" is annual-regime only, not a daily-rain guarantee.**
 
-**Exposed / reachable / functional**
+- `dailyWetStatesForSeed` (`src/farmbench/engine/weather.ts:228-260`) walks days 1-365 using a dedicated splitmix32 keystream (`wetChainUniforms`, `:207-220`) and `wetProbability(season, previousDayWet)` from `WET_DRY_MARKOV` (`calibrated-weather.ts:139-161`). It records `wetStreakDays`, `dryStreakDays`, `pWetTomorrow` and `meteorologicalSeason` (`:239-251`), which `dailyWeather` publishes (`:394-400`). Wet and dry runs are therefore real, seeded and coherent by construction — a two-state Markov chain cannot produce isolated day-to-day flips without a transition.
+- `coherentRegimeSequence` (`calibrated-weather.ts:112-128`) rejects wet→dry→wet / dry→wet→dry **across adjacent years**; it is called by `climateRegimeSequence` (`weather.ts:893`) and, via `isWhiplashSequence`, by `advanceClimateState` (`weather.ts:1033-1045`). It does **not** operate on daily rain.
+- **Finding (source-verified):** the Markov convention is explicitly provisional — `WET_DRY_MARKOV`'s comment says the wetAfterWet/wetAfterDry pairs are "flagged for source confirmation" (`calibrated-weather.ts:132-138`). Spell lengths are internally consistent but their calibration provenance is unresolved.
+- **Finding:** the chain is seeded only by `(seed, month/season)` (`weather.ts:231-237`); a `wet` regime multiplies precipitation *after* the chain is drawn (`applyClimateRegimeState`, `:1534-1559`, and `applyClimateRegime`, `:1115-1130`). A "wet" year therefore has heavier rain days, not more/longer wet spells.
 
-- `dailyWetStatesForSeed` (`src/farmbench/engine/weather.ts:228-260`) walks a 365-day two-state chain using season-specific `wetProbability` (`calibrated-weather.ts#wetProbability` :151-160, `#WET_DRY_MARKOV` :138-148) and publishes `wetStreakDays`/`dryStreakDays` (`:242-248`).
-- `amountScale` normalizes Gamma amounts to the monthly normals using `wetDayStationaryProbability` (`weather.ts:337-347`, `calibrated-weather.ts:167-176`), so wet spells produce correlated daily rain rather than isolated speckle.
-- Whiplash suppression is live on the nightly climate tick: `advanceClimateState` rejects a drought→wet→drought style candidate (`weather.ts:890-934`) via `isWhiplashSequence` (`calibrated-weather.ts:94-108`); `coherentRegimeSequence` is used by `climateRegimeSequence` (`weather.ts:759-779`).
-
-**Broken / missing for an AI agent**
-
-- The daily chain's coherence is only observable through `isWetDay` and `pWetTomorrow` (`weather.ts:394-399`, `observe-views.ts:1009-1014`); the streak-length fields and the Markov season probabilities are **not** in `buildObservation` or `get_weather_forecast`, so an agent cannot confirm a "coherent wet run" beyond one day at a time.
-- The Markdown/table provenance note (`calibrated-weather.ts:131-137`) leaves the transition direction unconfirmed; a wrong convention would invert persistence while still looking coherent.
-
-**Fix.** Publish `wetStreakDays`, `dryStreakDays` and `pWetTomorrow` in the weather view and `get_weather_forecast`, and add a calibration check that the realized wet-day fraction approximates `wetDayStationaryProbability` per season.
+Design intent: `lat.md/weather.md#Daily weather` and `#Climate regimes`; `lat.md/design-decisions.md#Determinism first`.

@@ -1,25 +1,17 @@
 # Stage 1 — Orientation
 
-**Verdict: Mostly ready.** The agent sees freeze exposure (frozen share, drinkable litres/share, heater state, paddock water) and a freeze alert, but the warning is reactive rather than forecast-led.
+**Question:** does the agent see freeze forecast, stock-water status, drinkable share, reserve cover and paddock water share?
 
-## What works
+## Source-verified reads
 
-- `src/farmbench/engine/observe.ts#buildObservation` publishes weather (`tMinC`, wind) and per-herd `frozenFraction`, `drinkableWaterL`, `drinkableSharePct`, `heaterEffective` plus `nutrition.waterDaysRemaining` (`observe.ts:194-262`, `observe-views.ts:1366-1388`).
-- `get_weather_forecast` and `get_climate` expose upcoming freezes (`tools/registry/observe.ts`), and `get_herd_status` reports frozen waterers and cover days.
-- `check_rotation`/`graze_paddock` status data include `drinkableWaterShare` and `waterHeated` (`tools/registry/housing.ts:433,469,500,549`), so paddock-level exposure is visible.
-- `observe-alerts.ts:921-930` emits `water:freeze:{herdId}` with `enablingTool: 'manage_water_ops'`.
-- Generated schemas expose `heated`, `waterHeated`, `hours`, `herdId`, `tMinC` across the relevant tools (`input-schema-fallbacks.json`), so all arguments are expressible.
+- `get_observation` publishes per-herd `frozenFraction`, `drinkableWaterL`, `drinkableSharePct` and `heaterEffective` (`src/farmbench/engine/observe-views.ts:2127-2147`), plus `weather.tMinC` from regime-aware `weatherForRunDay` (`observe-views.ts:1450-1459`).
+- `get_herd_status` publishes `water: { frozenFraction, drinkableWaterL, drinkableSharePct, heaterEffective }` (`src/farmbench/tools/registry/foundation.ts:418-440`) and reserve cover through `reserveQualityReport` (`:227-238`).
+- `manage_water_ops action=status` returns `frostArms`, last three `troughChecks`, `heatedTroughs`, pivots, outlets and `waterOpsAlerts` ids (`src/farmbench/tools/registry/water-operations.ts:204-243`).
+- Paddock water share is published by `move_herd`-related reads via `paddockWaterShare` (`src/farmbench/tools/registry/housing.ts:535,566`).
 
-## What is broken / missing for an agent
+## Gaps / broken
 
-- There is no forecast-driven freeze warning: `water:freeze` fires only when `herd.waterQuality.frozenFraction >= 0.5` has already been persisted by the Night tick. The `freezeRiskTonight` flag (`observe-views.ts:838-859`, `observe.ts:975`) belongs to irrigation `winterisation`, not stock water.
-- `heaterEffective` reads only `herd.waterQuality.heated` (`observe-views.ts:1384-1386`) while the tick honours `waterOps.heatedTroughs` as well, so a heater installed through the engine seam can be effective but reported as not.
-- `reserveQualityReport` in `get_herd_status` uses caller-supplied `tMinC`/`heatedWater`, so a defaulted call can say “safe” on a hard-freeze day.
+- `checkStockWater` derives its freeze fraction from raw `dailyWeather(seed, clock.day)` (`src/farmbench/engine/water-operations.ts:441`), not `weatherForRunDay`, so under a cold regime the dedicated water tool can under-report freezing relative to the tick and the general observation.
+- Frozen share is reported on `herd.waterQuality.frozenFraction`, which only exists when the seam is present; a herd without it shows no frozen share even on a −20 °C night (the tick's water-availability helper still applies the freeze).
 
-## How to fix
-
-- Add a `freezeForecastAlerts()` source using next-day `weatherForRunDay().tMinC` and `waterFreezeFraction`, with projected share and `enablingTool`; OR `waterOps.heatedTroughs` into `heaterEffective`.
-
-## Citations
-
-`lat.md/tools#Observations`; `lat.md/land-water#Water operations`; `src/farmbench/engine/observe.ts:194-262,968-976`; `src/farmbench/engine/observe-views.ts:838-859,1366-1388`; `src/farmbench/engine/observe-alerts.ts:921-930`; `src/farmbench/tools/registry/housing.ts:433,469,500`.
+**Verdict:** works through observation, with a regime-blind dedicated tool. **Runtime-probed: none.**

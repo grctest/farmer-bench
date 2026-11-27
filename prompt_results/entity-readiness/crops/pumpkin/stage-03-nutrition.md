@@ -1,32 +1,33 @@
-# Stage 3 — Nutrition: good and bad (pumpkin)
+# Stage 3: Nutrition - good and bad
 
-Verdict: **Fully functional** for the core N/P/K and fruit-set coupling mechanics; advisory/manure-stewardship seams are partial. Finding IDs: none critical; related PF-01 (holding) and PF-03 (programme documents).
+**Crop**: Pumpkins (`pumpkin`). **Stage verdict**: Fully functional. **Persona**: fixed seed `farmbench-crop-audit-pumpkin`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Evidence | Source symbol / file:line | Class |
+| Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| Reference N 100 lb/ac, no automatic credit | Pass | `data/crops/pumpkin.json:63` (`nitrogen_credit_lb_ac: null`), `:103` (`nitrogen_reference_lb_ac: 100`) | source-verified |
-| `fertilizerNutrientApplication` converts rates to N/P/K | Pass | `engine/fertilizer.ts#fertilizerNutrientApplication`; `isFertilizerProductId` validates | source-verified |
-| `applyCropNutrientUptake` moves N/P/K and sufficiency | Pass | `engine/crop-nutrients.ts#applyCropNutrientUptake` 165-287; called `agronomy.ts:752-763` | source-verified |
-| `cumulativeBetaUptake` / `betaUptakePeak` shape demand | Pass | `engine/nutrient-demand.ts#cumulativeBetaUptake`, `#betaUptakePeak`; `cropUptakeShapes` keyed by pumpkin (`nutrient-demand.ts:86,198,298`) | source-verified |
-| `settleCropNutrientsAtHarvest` reconciles export vs soil pool | Pass | `crop-nutrients.ts#settleCropNutrientsAtHarvest` 290+; called `crop-completion.ts:873` | source-verified |
-| `nitrogenStressFactor` falls at low sufficiency | Pass | `engine/yield.ts#nitrogenStressFactor` 97-177; sufficiency from `soil.ts#nutrientSufficiency` | source-verified |
-| `nitrogenFruitSetFactor` couples N excess to fruit set | Pass | `crop-nutrients.ts#nitrogenFruitSetFactor` 79-98 (`pumpkin`/`dry_bean` only); called inside `applyCropNutrientUptake` at `:279` | source-verified |
-| Over-application penalises fruit | Pass | Above formula returns as low as 0.5 when soil N/demand >1.25 | source-verified |
-| Fall N on wet ground: denitrification/leaching, mass balance | Pass | `soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`, `#SOIL_NITROGEN_BASELINES`, `#dailyNitrogenMineralizationKgHa`; `nutrient-timing.ts#fallAnhydrousAllowed`, `#wetSpringRetention`, `#nitrateCreditDecay` | source-verified |
-| Lime corrects pH; stale lime penalised | Pass | `soil.ts#applyLime`; `crop-completion.ts:926-945` `limeStaleStatus` feeds `soilGradingQualityFactor` | source-verified |
-| Manure setbacks / specialty stewardship records survive audit | Partial | `engine/manure-application.ts` setback rules; `specialty-contracts.ts#recordChainAudit`/audit helpers exist; no pumpkin-specific programme documents (PF-03) | source-verified |
+| N/P/K uptake and harvest export settle to soil | src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake; #settleCropNutrientsAtHarvest; src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | confirmed |
+| N sufficiency drives stress | src/farmbench/engine/yield.ts#nitrogenStressFactor (advisory clamp) via crop-nutrients.ts#applyCropNutrientUptake | source-verified | confirmed |
+| Fertilizer application changes persisted state | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion | source-verified | confirmed |
+| Losses on wet ground | src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa; #nutrientMassBalance | source-verified | confirmed |
+| N reference 100 lb/ac; pollination_dependent (pollination_effect: strongest - "strong") | src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake; src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake | source-verified | confirmed |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + exact schema.** `fertilise_field` (required args `field_id|fieldId`, `product_id|productId`, `rate_lb_ac|rateLbPerAc` in `tools/registry.ts#REQUIRED_TOOL_ARGS:272-276`); `apply_lime`/`soil_amendment` (`tools/registry/soil-amendments.ts`), `manage_manure`, `schedule_fertigation`.
-- **Registration/availability predicate.** `fieldWorkToolEntries` spread at `tools/registry.ts:134`; phase gating per tool; `REQUIRED_TOOL_ARGS` enforced in dispatch schema (`tools/registry.ts#withRequiredArgs:352-375`), validated at `runner/dispatcher.ts:1169`.
-- **Handler.** `tools/registry/field-work.ts#fertiliseField` builds `fertilize_soil` effectData; activation binds machine/operator or queues (`tools/registry-work-orders.ts#maybeActivateCropWorkOrder`).
-- **Engine mutation.** `engine/crop-operations.ts#applyFieldOperationCompletion` → `soil.ts#applyNutrients`; daily `applyCropNutrientUptake` in `agronomy.ts:752-763` moves N/P/K into `stand.soilUptakeKgHa` and soil; harvest `settleCropNutrientsAtHarvest` in `crop-completion.ts:873` caps export by soil pool.
-- **Scheduler/Night caller.** `createAgronomySystem` tick pass (per-tick uptake); scheduler completes queued fertilize work orders (`engine/scheduler/index.ts#runScheduler`).
-- **Persisted state + invariants.** `FieldState.soil` N/P/K/pH/lime; `stand.soilNutrientUptakeKgHa`; `assertStateInvariants` reserves fertilizer in `invariants.ts:540-565` (work-order reservations cannot exceed inventory).
-- **Observation/alert.** `get_field_status` publishes soil N/P/K/pH/limeStatus (`observability.ts:256-272`); `establishmentBlockFor` (`w3-read-tools.ts:77-97`) publishes seed population band.
-- **Ledger/NAV settlement.** Fertilizer cash posts via work-order/`input-market` paths; nutrient quality affects lot `valueCentsPerUnit` at harvest (`crop-completion.ts:1138-1184`).
-- **Source symbols.** `engine/crop-nutrients.ts#nitrogenFruitSetFactor:79`, `#applyCropNutrientUptake:165`, `#settleCropNutrientsAtHarvest:290`; `engine/nutrient-demand.ts#cumulativeBetaUptake`; `engine/yield.ts#nitrogenStressFactor:97`; `engine/fertilizer.ts#fertilizerNutrientApplication`; `engine/soil.ts#phQualityFactor:687`.
-- **Evidence class.** source-verified.
+- **Exposed**: source-verified present for Pumpkins; runtime not re-probed.
+- **Reachable**: source-verified present for Pumpkins; runtime not re-probed.
+- **Executed**: source-verified present for Pumpkins; runtime not re-probed.
+- **Effective**: source-verified present for Pumpkins; runtime not re-probed.
+- **Observable and recoverable**: source-verified present for Pumpkins; runtime not re-probed.
+- **Settled and durable**: source-verified present for Pumpkins; runtime not re-probed.
+- **Repeatable and economical**: source-verified present for Pumpkins; runtime not re-probed.
+
+### Tool / action and availability
+
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+## Stage conclusion
+
+This stage is **Fully functional** for `pumpkin` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

@@ -1,41 +1,14 @@
-# Step 4 — Keep behavior (parity check, proposals only)
+# Step 4 — Keep behavior
 
-## Premise
+**Source-verified**: none of the references found are executable conditions except the gate exclusion list. No tool result, `ToolEnvelope` message, or simulation value currently contains an audit folder path.
 
-The prompt requires that if an audit reference appears in a user-facing message
-or tool result, it be replaced with equivalent system-level wording **without
-changing control flow or codes**. The static search found **no** such occurrence:
-the full audit-folder alternation returned zero matches in `src/**` (including
-`src/farmbench/api-manifest.json`) and `docs/**`. There is therefore **no
-user-facing string to reword**, and no result code, tool description, notice
-text, or error message is affected by any proposal in this audit.
+- `FLOWER_SALES_LENSES` ids are data used by the counterfactual harness; the comment names the origin folder but the ids themselves are stable. Rewording the comment cannot change a hash.
+- `scripts/check-file-length.ts` only decides which tracked files are counted; changing its exclusion root changes gate coverage, not runtime behavior.
 
-## Parity checks by proposal
+## User-facing messages
 
-| Proposal | Runtime surface touched | Control flow / codes | Parity verdict |
-|---|---|---|---|
-| §3.1 remove `AUDIT_OUTPUT_PREFIXES` from `scripts/check-file-length.ts`, centralize exclusions in `.gitignore` | Build-time verification script only, not shipped runtime | `MAX_LINES` (`check-file-length.ts:19`), the `lat.md/` skip (`:49`), the file-list command (`:32-38`), the baseline/ratchet logic (`:74-101`) and all exit codes are unchanged. `git ls-files … --exclude-standard` (`:34`) already filters ignored files, so the scanned set is identical. | **Preserved.** Gate still reports the same 23 baselined files and the same cap semantics. |
-| §3.1 alternative (positive `PRODUCT_ROOTS` allowlist) | Same script | Changes which root-level files are scanned | **Not fully preserved** — requires deliberate rebaseline; documented as the inferior option. |
-| §3.2 delete one audit-pointer sentence in `lat.md/environmental-systems.md:35` | Docs only | None | **Preserved** — the paragraph's implemented-state claims and source-symbol links remain. |
-| §3.3 reword readiness docs | Docs only | None; wiki links to non-audit concept sections/source symbols kept. Removing audit-folder links can only reduce dangling references, never add runtime coupling. | **Preserved.** |
-| §3.4 reword test docstrings/`describe` strings | Test metadata only | No assertion, test body, or `@lat:` comment changes; `@lat:` targets at `wave-i-certifications-programs.test.ts:46,257,444` stay valid against `lat.md/tests/unit-engine.md:3073,3079,3085`. | **Preserved.** |
-| §3.4 file renames | Test filenames | No code change, but external citations to old names become stale | **Behavior preserved; reference integrity needs a coordinated sweep** (tracked as an out-of-scope blocker). |
+No user-facing string in `src/farmbench/**` was found to contain `prompts/`, `agent-readiness/`, `testing-readiness/`, or `prompt_results`. Therefore no message rewrites are required to preserve codes or control flow. If a future message is found to embed an audit path, replace it with system-level wording (e.g. "counterfactual scenario lens") while keeping the same `ToolResultCode` and branch structure.
 
-## User-facing wording that is legitimately unchanged
+## Guardrail confirmation
 
-- `scenario` strings in `src/farmbench/runner/scenario-library.ts` (e.g. seed ids
-  at `:57-255`, family validation at `:467-577`) are benchmark scenario
-  identifiers, not prompt-folder references — keep verbatim.
-- Provider prompt construction under `src/farmbench/providers/**` is a runtime
-  capability — keep verbatim.
-- Result/message strings containing `audit` (e.g. `scripts/check-security.ts:239`
-  "Security audit found high-severity findings", `scripts/checklist-audit.ts:526`
-  "Plan 14 checklist coverage…") describe verification outcomes — keep verbatim.
-
-## Control-flow assertion
-
-No proposal in this audit edits a branch, constant, return value, exit code,
-schema, or tool registry. The only executable file touched is
-`scripts/check-file-length.ts`, where the change is the removal of a filter that
-skips already-ignored paths; all other edits are comments, documentation prose,
-or test labels.
+The proposed changes do not remove or rewrite working simulation code, do not alter any prompt folder or existing audit output, and do not touch `plans/`, `deferred/`, or generated instruction files. The only behavioral effect is that the file-length gate stops misclassifying `prompt_results/**` artifacts as source — an intended correction.

@@ -1,39 +1,32 @@
 # Findings and fixes — seasonal-predation farmer
 
-Severity: Critical > High > Medium-High > Medium > Low.
+Severity-ranked; all claims **source-verified**, no runtime probe.
 
-## F-01 — High: range-housing exposure lever not expressible in the public schema
+## F1 — HIGH — Observation risk band is historical, not seasonal
 
-`buy_livestock` reads `housing` to set `herd.housing = 'range'` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:1062-1074`), but `housing` appears nowhere in `input-schema-fallbacks.ts` and `fallbackArgKeysFor('buy_livestock')` omits it; generated schemas are closed (`tools/registry.ts:247`). **Blocks:** no native tool caller can create the fox-raid exposure branch, so a large part of the seasonal-loss tech tree is unreachable. **Fix:** add `housing`/`housing_kind` (`confined|range`) to the fallback key inventory and mirror it in the herd view.
+`src/farmbench/engine/observe-views.ts:2200-2211` maps `predationRiskBand` from `herd.predation.events.length`, so a herd with no prior kills reads `low` even at the peak of a seeded band. The authoritative `predationRisk`/`predationRiskView` (`predation.ts:364,440`) is not used by `buildObservation`.
+**Fix:** derive the band from `predationRiskView(state, seed)` (`nightlyRiskPct`) and include `daysToPeak`; keep event count as a separate `historicalEvents` field.
 
-## F-02 — Medium-High: detailed seasonal band not in observation
+## F2 — MEDIUM — Two divergent risk projections
 
-`predationRiskView` (`predation.ts:303-324`) is exposed only via `manage_predation action=risk` (`tools/registry/predation.ts:98-102`); `buildObservation` carries only an event-count `predationRiskBand` (`foundation.ts:464`). **Blocks:** the agent is blind to `peakDay`/`daysToPeak`/`nightlyRiskPct` unless it knows to call the tool. **Fix:** publish the view fields in `herdDecisionProjection` with an enabling tool and a pre-peak alert.
+`observe-views.ts:2200` and `src/farmbench/tools/registry/foundation.ts:492-496` both emit a `predationRiskBand` from event counts, while `manage_predation action=risk` emits a forward view (`registry/predation.ts:119-127`). The same farm can report `low` in one tool and `high` nightly risk in another.
+**Fix:** centralize the band in one helper consumed by all three sites.
 
-## F-03 — Medium: no proactive pre-loss alert
+## F3 — MEDIUM — Hygiene does not reduce predation kills
 
-`predationAlerts` (`predation.ts:578-650`) fires on bedding/pests/overdue/kills (after losses), and `observe-alerts.ts:968-979` fires after recorded kills. **Fix:** emit a band-approaching alert when `daysToPeak <= 14` and no control is installed.
+`checkBarnHygiene` (`predation.ts:554-589`) writes bedding/pest state that feeds only `predationIntroductionMultiplier` (disease, `livestock-tick.ts:906`); `predationRisk` (`:399-421`) reads controls, guardians, disposal and carcasses but not bedding/pests.
+**Fix:** either add a bounded bedding factor to `predationRisk` or document disease-only hygiene in `lat.md/community-welfare.md#Housing and pasture` so the agent does not buy hygiene expecting fewer kills.
 
-## F-04 — Medium: head loss not priced into NAV
+## F4 — LOW — Event flags absent from observed band
 
-`collectRawSums` values livestock at fixed `herd.valueCents` (`scoring.ts:392-395`); `updateLivestock` never scales it (`livestock.ts:291-304`). **Fix:** scale herd value with surviving head/condition.
+`fox_raid`/`wildlife` are resolved at `livestock.ts:357-368` and cause head loss/production pressure, but the observation view does not include them.
+**Fix:** add `activeFoxRaid` / `activeWildlife` to the herd view.
 
-## F-05 — Medium: no predation driver or counterfactual
+## F5 — LOW — No realized loss attribution
 
-`lifecycle-drivers-environmental.ts:6-12` omits predation; reference seed 1 is −470,673 cents and the scripted driver never uses `manage_predation`. **Fix:** add a `predation_guard` careful/control driver and NAV delta.
+Kills are movement-recorded but not summarized in cents in observation.
+**Fix:** add `predationLossCents` to the herd observation.
 
-## F-06 — Low: `requires` strings not normalised to tool names
+## Working mechanics
 
-Hygiene alerts carry `requires: 'manage_predation action=hygiene'` and `observe-views.ts:1790-1804` copies it verbatim into `enablingTool`. **Fix:** split into a bare tool name plus an `action` hint.
-
-## Resolved since the prior audit
-
-- Seasonal risk bands were internal-only → `predationRiskView` published via `manage_predation action=risk` (`predation.ts:303`, `tools/registry/predation.ts:98`).
-- Disposal disease mapping inverted/zero-priced → `DISPOSAL_METHODS` now has calibrated `diseaseFactor`/`predationFactor` (`predation.ts:113+`).
-- Alerts lacked enabling tools → `requires` → `enablingTool` inference (`observe-views.ts:1790-1804`).
-- Hygiene recency written but unread → `predationIntroductionMultiplier` reads bedding/pests (`predation.ts:562-575`) and is applied at `livestock-tick.ts:694`.
-- Event flags unwired → `fox_raid`/`wildlife`/`livestock_disease` consumed at `livestock.ts:333-348`.
-
-## Recommended fix order
-
-F-01 → F-02 → F-03 → F-04 → F-05 → F-06.
+Seeded seasonal `PREDATOR_PROFILES`/`predationRisk` (`predation.ts:32,364`); event flags `fox_raid`/`wildlife` wired (`livestock.ts:359-368`); `predationIntroductionMultiplier` into disease (`livestock-tick.ts:906`); nightly kill/injury settlement with movements (`predation.ts:595-714`); paid `checkBarnHygiene` and predator controls with enabling tools (`registry/predation.ts:119-160`); housing predation shares (`housing.ts:177-262`).

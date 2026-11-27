@@ -1,43 +1,55 @@
-# Stage 4 — Worst time to engage and window consequences
+# Stage 4: Worst time to engage
 
-**Bottom line:** Real consequences exist only after a package has been filed and a covenant actually breaches at/after day 306: a 25,000¢ per-breach waiver fee, a persisted +1 pt spread step-up, a cure-by-306 notice, a day-275 line freeze on failed rollover, and a default after day 306. Late filing is free, and — more seriously — filing **nothing** skips covenant checking and rollover refusal entirely. **Partially functional, with a material economic bypass.**
+Checks incomplete-package and breach penalties and that filing cannot be backdated.
 
-## Full trace
+## Complete trace
 
-| Trace element | Reality | Exact source symbols | Evidence class |
-|---|---|---|---|
-| Public tool / action + exact schema | `file_lender_package(documents)`; `get_lender_status(whatIf, day, filedDocuments, openBreaches, …)`; `pledge_collateral`, `release_lien`, `pay_off_lien` | `finance-credit.ts:437-479,528-796`; `tools/registry/finance.ts:875-1006` | SV |
-| Registration / availability predicate | M/A/E mutations; `get_lender_status` is phase `*` | `finance-credit.ts:437-441`; `finance.ts:877-881` | SV |
-| Handler | Package writes keys idempotently; `get_lender_status whatIf` can display an arbitrary `day`, `filedDocuments` and `openBreaches` but never mutates state | `finance-credit.ts:460-478`; `finance.ts:913-974` | SV |
-| Engine mutation | `checkLenderCovenants`: at `day >= 306`, clears current-year breach markers, posts waiver fee, adds `lender_cure_by:<year>:306`, adds `lender_spread_step_up_pts`, emits notice; past 306 adds `covenant_default:<year>` and may set `defaultedLoanId`. `rolloverOperatingLine` runs only on day 275 and freezes the line when rollover is refused | `lender.ts:689-804,811-847` | SV |
-| Scheduler / Night caller | Both functions are called from `covenantsNight` after settlement sweeps | `lending-night.ts:131-177`; `finance-system.ts:136-138` | SV |
-| Persisted state + invariants | Waiver/default/cure/breach markers and step-up funds key survive ticks; `defaultedLoanId` must name a live term loan | `lender.ts:741-754,774-786`; `invariants.ts:731-738` | SV |
-| Observation / alert | `COVENANT_WAIVER`, `COVENANT_DEFAULT`, `OPERATING_LINE_FROZEN` notices map to `get_lender_status`; day 275/306 deadlines published | `lender.ts:755-765,787-797,835-845`; `observe-alerts.ts:681-704,1510-1513` | SV |
-| Ledger / NAV settlement | Waiver posts `professional_fees` debit / `cash` credit; freeze changes `finance.operatingLineCents` only (no ledger posting); default changes no cash | `lender.ts:717-740,825-834` | SV |
-| No-package bypass | Both `checkLenderCovenants` and `rolloverOperatingLine` return state unchanged when `lenderFiledDocuments(...).length === 0`; `operatingLineRollover` would refuse an incomplete package, but is never reached without a filing | `lender.ts:694-696,818`; `operatingLineRollover` at 606-636 | SV |
-| Arithmetic | Waiver fee = 25,000¢ × breach count (`covenantRemedy`), step-up +1 pt per breach year, never decremented on cure | `lender.ts:338-356,750-753`; `lending-night.ts:66-74` | SV-arith |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
+| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
+| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
+| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
+| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
+| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
+| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
+| Exact source symbols | `lender.ts#operatingLineLimit#covenantRemedy#rolloverOperatingLine#file_lender_package` (finance-credit.ts) |
+
+## Stage-specific reality
+
+`operatingLineLimit` applies `INCOMPLETE_PACKAGE_LIMIT_PCT = 0.8` and `INCOMPLETE_PACKAGE_SPREAD_PTS = 1` (`lender.ts:41-44,239-266`); `covenantRemedy` charges `WAIVER_REQUEST_FEE_CENTS * breachCount` with `BREACH_RATE_STEP_UP_PTS = 1` and cureByDay 306 (`:47-50,401-420`). `rolloverOperatingLine` refuses rollover on an incomplete package or open breach (`lender.ts:927+`). Filing uses `state.clock` for review-window checks, and `file_lender_package` has no caller day argument.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| 25,000¢ waiver + 1 pt step-up + cure by 306 | SV | `lender.ts:338-356,716-754` |
-| Day-275 freeze on failed rollover | SV | `lender.ts:811-847` |
-| Rollover refuses incomplete package / open breach | SV — but only when a filing exists | `lender.ts:606-636,818-824` |
-| Late filing penalised | **Fails** | No day input in `file_lender_package` (`finance-credit.ts:443-479`) |
-| No caller can backdate | SV (safe) | No day argument; `whatIf.day` is read-only |
-| No filing avoids all consequences | SV | `lender.ts:694-696,818` |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| 80% limit and +1pt spread | lender.ts:41-44,239-266 | source-verified | full |
+| 25,000c waiver and step-up once per year | lender.ts:795-930 | source-verified | full |
+| No backdated filing | finance-credit.ts:486-545 | source-verified | full |
 
-## 7 gates
+## Gate assessment
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass | — |
-| Reachable | Pass | — |
-| Executed | Pass | Night functions run |
-| Effective | Partial | Real breach/freeze effects, but the no-package path is strictly better (FL-02) |
-| Observable/recoverable | Pass | Specific notices and status |
-| Settled/durable | Partial | Stale breach markers and step-up survive cure/year boundary (FL-10) |
-| Repeatable/economical | Fail | Late filing and no filing carry no cost |
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Related findings: **FL-02**, **FL-03**, **FL-10**.
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Penalty paths have defined costs and idempotency markers.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

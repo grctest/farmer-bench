@@ -1,61 +1,52 @@
 # Findings and fixes — Grape vineyard block (`grape`)
 
-All findings **source-verified**; no runtime success claimed. Fixes are exact file/symbol changes; no source was modified by this audit.
+Ranked by severity. Every finding carries an exact file/symbol fix and a positive and negative regression scenario. All findings are **source-verified** unless labelled **historical**/**committed-artifact**. No runtime success is claimed; the 2026-11-26 reports in this folder are dated artifacts used only to preserve IDs/suggest probes.
 
 ## Critical
 
-### P-01 — Fruit sale cannot settle: orchard ids routed through an unpriced spot path
-`src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot:544` calls `sellSpotLot`; `src/farmbench/engine/markets.ts#sellSpotLot:696–701` requires `spotQuoteForLot().priceCentsPerUnit > 0`, but `#spotQuoteForLot:599–613` returns 0 when `marketPrice()` is 0, and `grape` is absent from `#marketPrice:445`, `#DEFAULT_PRICE_PROFILES:184` and `catalog/data/markets/markets.json`. The thrown `ToolInputError UNPRICED_CROP` becomes `VALIDATION_ERROR` (`tool-codes.ts#classifyToolError:784`); no cash posts, contradicting the tool description at `registry/perennial-blocks.ts:189`.
-**Fix:** post directly in `#sellPerennialFruitLot` from `lot.valueCents` via `postLedgerEntry` + `consumeInventoryQuantity`, keeping `lienSaleGuard`; or add an `isPerennialCropId` `lot-value` branch to `#spotQuoteForLot`.
-**Positive:** harvest a bearing block → sell → cash once, lot removed, ledger balanced. **Negative:** caller price or annual-crop lot id rejected with no cash; lien-blocked lot → `SALE_REQUIRES_LIEN_RELEASE`; second sale → `NO_SUCH_LOT`.
+### P-01 — `record_block_yield` can persist a score >1 and crash the next tick
+`record_block_yield` (`src/farmbench/tools/registry/perennial-blocks.ts:383-399`) forwards any finite `yieldScore ≥ 0` to `recordBlockYield` (`src/farmbench/engine/perennial-blocks.ts:420-460`, which only rejects non-finite/negative at `:431`). The stored `score` (`round(yieldScore*100)/100`, `:453`) is checked by `assertCropAnimalCareState` (`src/farmbench/engine/state/invariants-extra.ts:456-460`) to be `≤ 1`, and that check is live in `assertStateInvariants` (`invariants.ts:118`). A provider call with `yieldScore: 5` therefore succeeds synchronously and makes the next `runTick` (`tick.ts:102-104`) throw — a caller-triggered harness crash.
+**Fix:** bound `yieldScore` to `[0, 1]` in `recordBlockYield` (return the unchanged state or a specific rejection code), and validate in the registry handler before the call.
+**Positive regression:** an advisory score of 0.4 on `grape` persists with `advisory: true` and the next tick passes invariants.
+**Negative regression:** a score of 5 returns a rejection with no state mutation and no invariant failure on the next tick.
 
 ## High
 
-### P-02 — Advisory yield record blocks the same year's harvest
-`src/farmbench/engine/perennial-blocks.ts#recordBlockYield:414` ignores `advisory`, and `#harvestBlock:451` reads `yieldHistory.at(-1)?.year`; the advisory tool at `registry/perennial-blocks.ts:218` therefore causes `ALREADY_HARVESTED` for the rest of the year.
-**Fix:** in `#harvestBlock`, check `yieldHistory.some(e => e.year === clock.yearIndex && e.advisory !== true)`.
-**Positive:** advisory record day 100, harvest day 200 → lot minted. **Negative:** two advisory records → second rejected, history unchanged; real harvest then blocks a second.
-
-### P-03 — Remove → re-establish → harvest duplicates the lot id
-`perennial-blocks.ts#removeBlock:593–598`, `#establishBlock:236`, `#harvestBlock:480`; `state/invariants.ts:1014–1017` enforces unique lot ids.
-**Fix:** reject in `#harvestBlock` when `state.inventory.some(l => l.id === lotId)` (`DUPLICATE_LOT`) or add a generation to the id.
-**Positive:** re-establish in a later year → unique lot. **Negative:** same-year path → explicit rejection, no inventory mutation.
-
-### P-04 — False age-based salvage claim and NAV/salvage mismatch
-`registry/perennial-blocks.ts:236` says "age-based salvage"; `perennial-blocks.ts#removeBlock:588–592` uses `#perennialBlockValueCents:174–187` with no age term. `finance/household-night.ts#structuresWearNight:14–31` + `machinery.ts#applyStructureConditionWrite:433–445` decay structure resale while `scoring.ts#structureWriteDownCents:282` carries it in NAV.
-**Fix:** correct the description; credit the structure's current `resaleValueCents` in `#removeBlock` or exempt `PERENNIAL-*` from wear.
-**Positive:** removal at condition 100 credits exactly the structure resale. **Negative:** after wear, salvage equals decayed resale, not full cost; no NAV-above-value cash surplus.
+### P-02 — Harvested quality factor can exceed the 1.0 invariant bound in later years
+`perennialBlockFactor` (`:713-745`) clamps to `[0.6, 1.2]`, and `harvestBlock:489/513` persists the unmodified factor via `recordBlockYield`. For `grape` (bearingAgeYears 3), an established block reaches base `0.25 + age/(bearingAgeYears×1.5) > 1` once age exceeds roughly 4; with noise up to ×1.03 the clamped result can be 1.2. `assertCropAnimalCareState` (`invariants-extra.ts:456-460`) requires every stored score ≤1, so a multi-year replay harvest at that age throws on the following tick (source-derived arithmetic; not runtime-probed).
+**Fix:** clamp the persisted annual score to `[0, 1]` in `recordBlockYield` while keeping the >1 quality multiplier in `harvestBlock` yield math, or raise the invariant bound with a documented rationale.
+**Positive regression:** a first-bearing harvest stores ≤1 and survives the tick.
+**Negative regression:** a later-age harvest stores a bounded score and never breaches the invariant.
 
 ## Medium
 
-### P-05 — Establishment accepts an occupied field
-`perennial-blocks.ts#establishBlock:220` only checks `field.perennialBlock`; `cropStand`, `enterpriseUse` or `energyUse` (`field-state.ts:218`) are ignored and `#perennialBlockFactor` double-applies via `agronomy.ts:1165`.
-**Fix:** reject those seams in `#establishBlock` with `FIELD_OCCUPIED`. **Positive:** bare field establishes; `plant_field` on block returns `BLOCK_FIELD_OCCUPIED`. **Negative:** cropped/easement/energy field returns rejection with no ledger/structure.
+### P-03 — Declared `establish_perennial_block` schema admits `crop_id` but the handler ignores it
+`tools/registry/perennial-blocks.ts:135` lists `crop_id` in `inputSchema.properties`, but the handler reads `stringArgAny(input, 'cropId', 'crop')` only (`:183`). A schema-valid call using `crop_id: 'grape'` is rejected `UNKNOWN_PRODUCT` before any work (Low–Medium schema/handler drift).
+**Fix:** add `'crop_id'` to the `stringArgAny` list at `:183`, or remove it from the declared schema.
+**Positive regression:** `crop_id: 'grape'` establishes a block.
+**Negative regression:** an unknown crop id returns `UNKNOWN_PRODUCT` with no ledger posting.
 
-### P-06 — `perennialBlockFactor` unreachable for a pure block field in agronomy
-`agronomy.ts:1165` calls it, but `registry/field-work.ts:116` prevents a stand on a block field; only `#harvestBlock:454` is live.
-**Fix:** document harvest as sole consumer or wire a dedicated perennial path. **Positive:** care/load change fruit grade. **Negative:** no block → factor 1.
-
-### P-07 — Paid perennial actions bypass scheduler capacity
-No work order or operator for establish/prune/thin/harvest/remove; `labor-system.ts#runNightDomainPasses:627` has no perennial pass.
-**Fix:** charge `planOperation` hours or route through work-order completion. **Positive:** qualified operator consumes hours. **Negative:** no crew → queued with `activate_work_order`, no debit.
-
-### P-08 — Compact observation omits block age/load
-`observe.ts#FieldObservation:674–740` has no perennial field; age/load only in `registry/perennial-blocks.ts:349–363`.
-**Fix:** add optional `perennialBlock` view populated in `observe-views.ts:2794`. **Positive:** observation shows `yearsToBearing: 2`, load 70. **Negative:** no block → no key.
+### P-04 — Owner-hour gate is a no-op without the `wellbeing` seam
+`perennialCapacityGate` (`tools/registry/perennial-blocks.ts:42-64`) returns `undefined` when `extendedSystems.wellbeing` is absent, so `establish`/`prune`/`thin`/`harvest`/`remove` charge cash and mutate state without any capacity check in runs lacking that optional seam. The advertised work constraint is therefore conditional.
+**Fix:** use a default owner-hour budget when the wellbeing seam is absent, or document the seam as a prerequisite in `get_perennial_profiles`.
+**Positive regression:** with the seam present, a sixth daily work action returns `OWNER_HOURS_EXCEEDED` with `enablingTool: end_day`.
+**Negative regression:** with no seam, behaviour is explicitly documented rather than silently uncapped.
 
 ## Low
 
-### P-09 — `record_block_yield` advisory-only nature undisclosed
-`registry/perennial-blocks.ts:218` always passes `advisory=true`; `perennial-blocks.ts:653` filters it from biennial mean.
-**Fix:** set `data.advisory: true` and say so in the description. **Positive:** caller score does not move factor. **Negative:** harvest score does.
+### P-05 — `blockStructureId` is module-private
+The prompt cites `perennial-blocks.ts#blockStructureId` as a symbol; source defines it as a non-exported function (`:179-181`). It is not reachable from the public API; the id is projected via `data.navAssetId` and `get_perennial_status` (`registry/perennial-blocks.ts:509`).
+**Fix:** export the helper if external verification is intended, or reference `data.navAssetId` in docs.
+**Positive regression:** a consumer can compute the id from a field id.
+**Negative regression:** no behaviour change; documentation drift removed.
 
-### P-10 — Schema alias/default drift
-`training_system` absent from `input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` and `registry-types.ts#TOOL_ARG_ALIASES`; `cropLoadPct` defaults to 0 (`registry/perennial-blocks.ts:140`).
-**Fix:** add the alias and a required-args entry in `registry.ts#REQUIRED_TOOL_ARGS`. **Positive:** provider sends the alias. **Negative:** omitted load → `VALIDATION_ERROR` before debit.
+### P-06 — Prompt's "age-based salvage" premise is stale
+Current `removeBlock` (`:668`) credits `structure.resaleValueCents` with `salvageBasis: 'structure-resale'` and the tool description says "(no age adjustment)" (`registry/perennial-blocks.ts:410`). There is no age term in source; current `lat.md/crops.md` agrees. The finding belongs to the prior **committed-artifact** (2026-11-26 P-04), not to current source.
+**Fix:** update the audit prompt to cite the current structure-resale basis; no code change needed.
+**Positive regression:** removal after wear credits the decayed resale, not establishment cost.
+**Negative regression:** no age-based formula is present anywhere in `perennial-blocks.ts`.
 
-### P-11 — Docs omit strawberry and the field invariant
-`lat.md/crops.md:61` lists four profiles; `lat.md/invariants.md:17` omits `invariants-extra.ts:382–399`. **Fix:** update docs. **Positive:** docs match source. **Negative:** no code change.
+## Economic / disclosure (not a defect)
 
-### P-12 — Provisional constant not catalog-registered
-`perennial-blocks.ts#FAST_BEARING_PERENNIAL_PROVISIONAL:119` has no entry in `catalog/provisional.ts#PROVISIONAL_REGISTER` or `catalog/source-register.ts`. **Fix:** register it with a plan-estimate source. **Positive:** coverage check includes it. **Negative:** no settlement treats it as calibrated.
+### P-07 — No in-horizon monetization for `grape`
+age = yearIndex - establishedYearIndex + 1; `harvestBlock` returns `NOT_BEARING` while age < 3 (`:476-477`). Single 365-day run cannot bear → `noMonetizationPath: true`, `yearsToBearing: 3` (`tools/registry/perennial-blocks.ts:462-463`). This is disclosed by `get_perennial_profiles` (`noMonetizationPath: true`) and `get_perennial_status` (`paybackBeyondHorizon`). The block is a capital/NAV play, not a 365-day profit source; no profitability claim is made from source alone.

@@ -1,24 +1,12 @@
 # Stage 1 — Orientation
 
-The agent needs engine hours, condition and full-condition value before a repair/sale decision. Current source exposes these through `get_machinery_status` and the `sales.assetSales` slice, though the base `infrastructureView` still carries only a subset.
+**Question.** Does `buildObservation` surface engine hours, condition and full-condition value before a decision? **Verdict: PARTIAL.**
 
-## What works
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- `get_machinery_status` (`src/farmbench/tools/registry/machinery.ts:239-300`) returns `condition`, `engineHours`, `hoursUntilService`, `resaleValueCents`, `fullConditionValueCents`, `bookValueCents`, `saleQuoteCents`, `estimatedAgeYears` and `conditionAtResaleCents` (`:242-299`).
-- `buildSalesObservationSlices` publishes `assetSales.machines` with `quoteCents = machineSaleQuoteCents(machine)` and `bookCents = machineBookValueCents(machine)` plus `enablingTool:'sell_machine'` (`src/farmbench/engine/observe-views.ts:810-822`), attached to `sales` (`observe.ts:1216,1249`).
-- `get_upkeep` and `get_machinery_status` also surface `dueInHours`/`maintenanceScheduled` (`:245-247`), so the agent can plan repairs.
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
-## What is broken or missing for an AI agent
+- `[SV]` `src/farmbench/engine/observe-views.ts:1144-1152` publishes `machineId`, `quoteCents: realisticResaleValueCents(machine, machine.condition, clock)`, `bookCents: machineBookValueCents(machine)` and `enablingTool:'sell_machine'`.
+- `[SV]` `quoteCents` embeds hours/age/condition math (via `realisticResaleValueCents`, `src/farmbench/engine/machinery.ts:477-491`), but the slice does not print `engineHours`, `condition`, `fullConditionValueCents` or `ageYears`. Those appear in the sale result (`registry/machinery.ts:1614-1620`) only after committing.
 
-- **`buildObservation.infrastructure.machines` is still thin**: only `machineId`, `coldStartRiskPct`, `laidUp`, `freezing`, `mudWorkHours` (`observe-views.ts:1075-1084`). An agent reading only the main observation cannot see hours/condition/full basis.
-- **No age-depreciation breakdown.** The status tool returns `estimatedAgeYears` but not the 4%/year factor or the `appraisalResaleCents` age/haircut terms, so the agent cannot see how age moves the quote.
-- **No valuation read tool.** There is no `get_machine_valuation`; the agent must call `get_machinery_status` or the asset-sales slice. [[lat.md/tool-catalog#Tool catalog#Machinery and labor]]
-
-## How to fix
-
-- Fold hours, condition, `resaleValueCents`, `fullConditionValueCents`, `estimatedAgeYears` and `saleQuoteCents` into `infrastructureView.machines` (`observe-views.ts:1075-1084`) so one observation read suffices.
-- Add an `ageDepreciationPct`/`wearCents` breakdown to `assetSales.machines` and a read-only `get_machine_valuation` tool with a `machineId` key.
-
-## Evidence
-
-Source-verified: `tools/registry/machinery.ts:239-300`; `observe-views.ts:810-822,1075-1084`; `observe.ts:1216,1249`. Runtime probe unavailable (F-08).
+**Finding (LOW).** An agent cannot read the depreciation inputs before deciding. **Fix:** add `condition`, `engineHours`, `fullConditionValueCents` and `ageYears: machineAgeYearsAt(machine, clock)` to `slices.assetSales.machines`.

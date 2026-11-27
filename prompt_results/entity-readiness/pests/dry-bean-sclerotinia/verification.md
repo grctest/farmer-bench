@@ -1,52 +1,28 @@
-# Verification record — `dry_bean_sclerotinia`
+# Verification — dry_bean_sclerotinia (pest-09-dry-bean-sclerotinia.md)
 
-## Execution limits honoured
+Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
 
-- No `bun test`, no full `bun run check` chain, no dispatcher probe, no live model provider. Runtime behaviour is **not re-probed**.
-- Design docs read directly: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`. `plans/` and `deferred/` were not used for status.
-- Work was source-first; no prior `agent-readiness*/`, `code-quality*/`, environmental or sales audit was consulted to establish status.
+## Symbol / claim checks performed
 
-## Persona / frame
+- **`PEST_PROFILES` key present with published bands:** `pests.ts#PEST_PROFILES` — present (README table) (**source-verified**).
+- **Single profile authority:** `pests.ts#profileForCropState` — present; excludes provisional, insertion-order tie-break (**source-verified**).
+- **Persisted settlement id writer:** `crop-completion.ts settledPestProfileId` — absent in `src/` (tests only) (**source-verified**).
+- **Weather pressure math:** `pests.ts#diseaseInfectionPressure / #leafWetnessHours / #pestDegreeDaysForDay` — present and bounded (**source-verified**).
+- **Advisory helper callers:** `pests.ts#pestDegreeDayPressure / #pestDailyGrowth` — zero callers (**source-verified**).
+- **Live resistance path:** `application-constraints.ts#resistanceFactorAfterSpray` — present; live at spatial-nutrients-spray-health.ts:861 (**source-verified**).
+- **Live settlement path:** `crop-completion.ts disease branches` — dry_bean present; potato provisional absent; sunflower absent (**source-verified**).
 
-- Fixed seed: **1001** (analytical frame only, not a published profitable seed). Ruleset: `standard`; realism_v1 seams are labelled separately. Opening: canonical standard opening. Horizon: 365 days / 1 year; a second season was assessed analytically for persistence only.
-- Evidence classes: **source-verified** (direct grep/read of current `src/`), **committed-artifact** (dated docs/reference and changelog), **historical** (prior audit IDs only, none used as proof), **runtime-probed** (none in this pack).
+## Evidence-class accounting
 
-## Symbol verification (grep)
-
-| Citation | Result | Verified location |
+| Class | Used here | Notes |
 |---|---|---|
-| `PEST_PROFILES` | present | src/farmbench/engine/pests.ts#PEST_PROFILES:95-249 |
-| `advancePestPressure` | present (defined here, imported by agronomy) | src/farmbench/engine/pests.ts#advancePestPressure:22-51 |
-| `pestDegreeDaysForDay` | present | src/farmbench/engine/pests.ts#pestDegreeDaysForDay:281-303 |
-| `leafWetnessHours` | present | src/farmbench/engine/pests.ts#leafWetnessHours:309-334 |
-| `diseaseInfectionPressure` | present | src/farmbench/engine/pests.ts#diseaseInfectionPressure:340-376 |
-| `sclerotiniaDiseasePressure` | present (defined in pests.ts, imported by crop-completion) | src/farmbench/engine/pests.ts#sclerotiniaDiseasePressure:257-278 |
-| `pestDegreeDayPressure` | present, zero production callers | src/farmbench/engine/pests.ts#pestDegreeDayPressure:379-400 |
-| `pestDailyGrowth` | present, zero production callers | src/farmbench/engine/pests.ts#pestDailyGrowth:518-567 |
-| `pestLossBand` | present, advisory caller only | src/farmbench/engine/pests.ts#pestLossBand:591-643 |
-| `projectResistanceTrajectory` | present, zero production callers | src/farmbench/engine/pests.ts#projectResistanceTrajectory:651-686 |
-| `pestTreatmentDecision` | present, advisory caller only | src/farmbench/engine/pests.ts#pestTreatmentDecision:419-475 |
-| `economicThresholdPressure` | present, live in wildlife.ts only | src/farmbench/engine/pests.ts#economicThresholdPressure:478-515 |
-| `resistanceFactorAfterSpray` | present | src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray:1432-1453 |
-| `weedToolDecision` / `WEED_TOOL_ECONOMICS` | present | src/farmbench/engine/application-constraints.ts#weedToolDecision:721; src/farmbench/engine/application-constraints.ts#WEED_TOOL_ECONOMICS:1333-1343 |
-| `beneficialSuppression` / `cropRelevantBeneficialSuppression` / `beneficialFieldFactor` | present | src/farmbench/engine/beneficials.ts#beneficialSuppression:192-218; src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression:177-189; src/farmbench/engine/beneficials.ts#beneficialFieldFactor:135-159 |
-| `wildlifeFieldFactor` | present | src/farmbench/engine/wildlife.ts#wildlifeFieldFactor:317-360 |
-| `runTick` / `buildObservation` / `scoreFarmRun` / `assertStateInvariants` | present | src/farmbench/engine/tick.ts#runTick:80-103; src/farmbench/engine/observe.ts#buildObservation:2170-2176; src/farmbench/engine/scoring.ts#scoreFarmRun:930; src/farmbench/engine/state/invariants.ts#assertStateInvariants:98 |
-| `mycotoxinRiskIndex` | present (storage model, not FHB settlement) | src/farmbench/engine/drying.ts#mycotoxinRiskIndex:741-780 |
-| `scout_field` / `spray_field` / `release_beneficials` / `activate_work_order` | present | src/farmbench/tools/registry/field-work.ts:400-643; src/farmbench/tools/registry/field-work.ts#spray_field:134-150; src/farmbench/tools/registry/field-work.ts#release_beneficials:1240-1290; field-work-resistance.ts:82-84 |
-| Absent symbols | none among prompt citations; location drift recorded as F-08 | grep over src/farmbench/**/*.ts |
+| source-verified | Yes | Direct reads of current `src/farmbench` and `lat.md/`; exact symbols and line numbers recorded in stage docs. |
+| committed-artifact | Context only | Checked-in tests/docs are dated evidence, never proof of today's runtime. |
+| runtime-probed | **No** | No `bun test`, no full check chain, no live provider and no fixed-seed dispatcher probe was run (no operator authorization). |
+| historical | Yes, explicitly labelled | Prior audit packs were read for finding-ID continuity only. |
 
-## Trace coverage
+## Constraints honoured
 
-- Each of the 11 stage documents records: public tool/action and schema, registration/availability, handler, engine mutation, scheduler/Night caller, persisted state/invariants, observation/alert, ledger/NAV, exact symbols and evidence class.
-- Caller search covered every named helper: `pestDegreeDayPressure`, `pestDailyGrowth`, `pestLossBand`, `projectResistanceTrajectory` (zero production callers), `pestTreatmentDecision` (`field-work-advisory.ts#pestEpidemiologyAdvice` only), `advancePestPressure` (`agronomy.ts:438`), `diseaseInfectionPressure` (`crop-zones.ts:1360`), `sclerotiniaDiseasePressure` (`crop-completion.ts:1794`, `observability.ts:456,2377`), `economicThresholdPressure` (`wildlife.ts:271,339`), `resistanceFactorAfterSpray` (`agronomy.ts:323`, `spatial-nutrients-spray-health.ts:861`).
-
-## Non-claims
-
-- No runtime success, profitable season or terminal-state completion is claimed. Source arithmetic is used only to identify defects or gaps.
-- The advisory helpers are reported as a documented gap, not credited as settlement. No claim that a dispatcher run reaches terminal state.
-- Committed artifacts (`README.md`, `CHANGELOG.md`, `docs/reference/scripted-year-baseline.json`) contain no pest-specific profitability evidence; generic reference profit does not establish this entity's economics.
-
-## Output scope
-
-- Files written only under `entity-readiness/pest/dry-bean-sclerotinia/`. No `src/`, `tests/`, catalog, config, `lat.md/` or `plan-prompt/` file was modified.
+- Wrote only to this prompt's Deliverables folder; no source, test, config, `lat.md/`, golden/reference artifact or other audit folder was modified.
+- No `plans/` or `deferred/` file was used to establish current status.
+- Arithmetic is source-derived only; no claim of runtime success is made.

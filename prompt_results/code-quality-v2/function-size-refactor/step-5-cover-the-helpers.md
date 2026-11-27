@@ -1,58 +1,26 @@
-# Step 5 — Cover the helpers (test plan, text only)
+# Step 5 — Cover the helpers
 
-No tests were added or modified. This step records the existing `// @lat:` spec backlinks that extracted helpers must keep and the gaps to close when implementation is authorized. `lat.md/testing.md#Test specifications` requires `require-code-mention: true`: each leaf spec needs exactly one code backlink, and duplicated refs or dangling links fail `lat check`.
+Prompt §3.5 asks for tests on extracted branches with existing `// @lat:` spec backlinks intact.
 
-## 5.1 Existing backlinks verified in current source
+## Current test references (source-verified)
 
-Source files (grep `@lat:`):
-
-| File | Count | Example |
-|---|---:|---|
-| `src/farmbench/tools/registry/storage.ts` | 1 | `:225` → `[[tool-catalog#Tool catalog#Markets and logistics]]` |
-| `src/farmbench/tools/registry-work-order-planting.ts` | 1 | `:187` → `[[tool-domains#Tool domains#Work-order tools]]` |
-| `src/farmbench/tools/registry-work-order-activation.ts` | 1 | `:58` → `[[tool-plumbing#Tool plumbing#Work-order variants]]` |
-| `src/farmbench/tools/livestock/registry-livestock-sales.ts` | 1 | — |
-| `src/farmbench/engine/bees.ts` | 1 | `:275` → `[[livestock#Livestock and apiary#Apiary]]` |
-| `src/farmbench/engine/agronomy.ts` | 2 | — |
-| `src/farmbench/engine/livestock-tick.ts` | 1 | `:490` → `[[livestock#Livestock and apiary#Herds]]` |
-| `src/farmbench/engine/observe-views.ts` | **0** | no source backlink; contract reached via `lat.md/design-decisions.md#Hash order` |
-| `src/farmbench/runner/scripted.ts` | 1 | `:122` → `[[runner-scripts#Scripted runs and runners#Scripted farm driver]]` |
-| `src/farmbench/providers/session.ts` | 3 | — |
-| `src/farmbench/persistence/run-store.ts` | 5 | — |
-| `src/farmbench/runner/dispatcher.ts` | 3 | `simulation.md#Phase clock` cites `#invokeToolCore` |
-
-Test files (grep `@lat:`):
-
-| Test | Backlink |
+| Symbol | Direct test references found |
 |---|---|
-| `tests/unit/engine/agronomy.test.ts:24` | `[[unit-engine#Engine unit tests#agronomy system]]` |
-| `tests/unit/engine/livestock.test.ts:11` | `[[unit-engine#Engine unit tests#livestock]]` |
-| `tests/unit/engine/bees.test.ts:25` | `[[unit-engine#Engine unit tests#pollination]]` |
-| `tests/unit/engine/tick.test.ts:15` | `[[unit-engine#Engine unit tests#tick orchestrator]]` |
-| `tests/unit/runner/dispatcher.test.ts:20` | `[[unit-runner#Runner unit tests#tool dispatcher]]` |
-| `tests/unit/runner/scripted.test.ts:9` | `[[unit-runner#Runner unit tests#scripted whole-farm run]]` |
-| `tests/unit/providers/session-day-loop.test.ts:29` | `[[unit-providers#Provider unit tests#provider session day loop]]` |
-| `tests/unit/persistence/run-store.test.ts:28` | `[[unit-persistence#Persistence unit tests#run store persistence]]` |
+| `engine/crop-completion.ts#applyHarvestCompletion` | **none** (`grep -rl` over `tests/` returned no file) |
+| `tools/registry/machinery.ts` `hire_contractor` handler | covered indirectly by machinery registry/entity-readiness suites; no direct symbol grep |
+| `tools/registry-work-order-activation.ts#activateOperationWorkOrder` | `tests/unit/engine/scheduler-cert-matrix.test.ts`, `tests/unit/engine/scheduler-gate.test.ts`, several `tests/unit/entity-readiness/*` files |
+| `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | `tests/unit/entity-readiness/contractors-custom-hauling.test.ts` and related sales suites |
+| `engine/bees.ts#createApiarySystem` | `tests/unit/engine/bees.test.ts` (backlink at :25) |
+| `runner/dispatcher.ts#invokeToolCore` | no direct reference; guarded indirectly by dispatcher suites |
 
-All of these must remain untouched by a future extraction; keep each `// @lat:` adjacent to the test it covers (not at file top).
+## Proposed coverage (text only; not applied)
 
-## 5.2 Gaps
+1. Add a dedicated leaf spec for `applyHarvestCompletion` under `lat.md/tests/unit-engine.md` with a one-sentence description and `require-code-mention: true`; add exactly one `// @lat:` comment in the new test at the case covering each extracted branch (cover termination, stone-damage draw, three-ledger posting order, compaction key presence).
+2. Extend `tests/unit/engine/bees.test.ts` with fixed-seed (`--seed 1`) assertions that the queen, spray-drift and winter-loss draws at :958/:1027/:1394 still consume the same addresses after `advanceOneColony` extraction; keep its existing backlink.
+3. Extend the activation work-order suite with guard-order cases for all ten early returns (:158-264), including `MACHINE_OUT_OF_SERVICE` and the roll window.
+4. For `invokeToolCore`, add guard-order tests if that function is ever split (out of scope for the 12 current violations, but the nearest dispatcher pressure point).
+5. Do not create a free-floating test file without its spec leaf; `lat check` fails on an unreferenced spec or a dangling code mention (`lat.md/testing.md#Test specifications`).
 
-1. **No storage unit test file exists.** Glob `tests/**/*storage*.ts` returned "No files found" (and `tests/unit/tools/storage.test.ts` does not exist). `storage.ts#invoke` is the closest function to the gate (9-line headroom) and has no dedicated backlinked suite to host helper tests. Proposed fix: add a leaf spec under `lat.md/tests/unit-tools.md` (or the existing tool spec file) with a leading sentence, then exactly one `// @lat:` comment per new test. Do not create free-floating tests.
-2. **No `check-function-length.ts` spec.** As the prior audit noted, `lat.md/tests/unit-scripts.md` has no spec for the gate; a repo-wide search finds the script only in `lat.md/scripts-and-tooling.md`, `lat.md/testing.md`, and caches. Proposed fix: add one leaf spec with a one-sentence description and one code mention if the gate's measurement rule is to be pinned.
-3. **Zero helper implementations means zero helper tests.** All 19 proposed helper names have 0 occurrences in `src/` (step 3.0). There is nothing to cover yet; the plan below is prospective.
-4. `observe-views.ts` has **no** `@lat:` comment; if helpers are extracted there, either attach backlinks to the new module-private helpers (one per spec) or keep coverage in existing observation suites — do not duplicate refs.
+## Blockers
 
-## 5.3 Proposed tests per extraction (one `@lat:` per test)
-
-- Storage helpers → result codes and guard ordering for `prep_bin`, `dry_batch`, `aerate`, `move`, and the default estimate key-presence contract (`grainHandlingProfile` / `cropFuelGallonsRange` absent or present, `wetHoldingWindow`).
-- Planting helpers → `UNKNOWN_FIELD`/`UNKNOWN_CROP`/`UNPRICED_CROP` early returns; transactional invariant that a rejected proposal leaks no `flagged` records (`planting.ts:852`).
-- Bees helpers → fixed-seed (`--seed 1`) assertions for queen failure at days 1/120/240, spray drift with siting, and winter survivors; assert identical terminal hash and `removedColonyIds`.
-- Livestock helper → fixed-seed mastitis/SCC equality with the draw at `:625-636`; assert notices and ledger posting order.
-- Agronomy helpers → standard-ruleset fixed-seed terminal hash unchanged; assert grid tail remains last (a regression test can assert the system order via `assertSameSystemSet`).
-- Dispatcher helper → each guard's error code and idempotency record; especially the new external-labor guard at `:967-979` and the 3-strike lock at `:940-963`.
-- Scripted helper → `--seed 1` whole-run result object and non-enumerable `finalState`.
-
-## 5.4 Constraint
-
-Per the prompt's scope guardrails, do not touch `prompts/`, `testing_prompts/`, `environmental-prompts/`, `sales-prompts/`, or `agent-*` outputs. All test additions would go under existing `tests/unit/**` suites with matching `lat.md/tests/**` specs.
+`bun test`, `bun run test:coverage` and `lat check` as invoked by the project could not be run as a post-change check (`bun` missing). The repository-local `lat check` passed on the untouched tree.

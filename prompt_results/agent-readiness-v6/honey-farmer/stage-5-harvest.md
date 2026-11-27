@@ -1,31 +1,41 @@
-# Stage 5 — Harvest (honey)
+# Stage 5 — Harvest
 
-**Stage verdict:** Partially functional.
+**Question:** Does Evening `manage_bees action:harvest` mint the saleable `honey_extracted` lb lot after capacity/contract/withdrawal/labor/grade/storage checks, distinct from advisory extraction/grade/storage/forage/standing actions?
 
-**Scope:** Evening `manage_bees harvest` mints `honey_extracted` lb lots after capacity/contract/withdrawal/labor/grade/storage checks; advisory `extraction`/`extraction_plan`, `grade`/`honey_grade`, `storage`/`dry_storage`, `forage`/`forage_report`, `standing`/`buyer_standing`.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney` | source-verified | Evening harvest registered. |
-| Provider schema / aliases | `src/farmbench/tools/livestock/bees.ts#beesToolEntries` | source-verified | Group registration. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Evening phase gate. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesExtraction` | source-verified | Advisory extraction path. |
-| Engine mutation | `src/farmbench/engine/apiary-quality.ts#harvestCapacity` (763), `#honeyGrade` (123), `#extractionLabour` (178) | source-verified | Grade/capacity/labor. |
-| Scheduler / Night caller | `src/farmbench/engine/bees.ts#createApiarySystem` | source-verified | Colony honey accrual. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | source-verified | Lot/contract bounds. |
-| Observation | `src/farmbench/engine/observe-views.ts` | source-verified | Grade/storage views. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Extraction labor posts. |
+| Harvest handler is Evening-gated and mints a lot | `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney` line 62; routed from `manageBees` at `registry-livestock-bees.ts:156` | source-verified | Pass |
+| Capacity, bloom, grade and storage helpers are live | `src/farmbench/engine/apiary-quality.ts#harvestCapacity`, `#honeyGrade`, `#extractionLabour` | source-verified | Pass |
+| Withdrawal hold checked before lot mint | `registry-apiary-harvest.ts:256` (`honeyLotHoldUntilTick`); `engine/food-safety.ts#honeyLotHoldUntilTick` line 384 | source-verified | Pass |
+| Rented-out colonies excluded | `lat.md/tool-plumbing.md:31`: Evening harvest excludes colonies rented for pollination | source-verified | Pass |
+| `extraction`/`extraction_plan` books labour and reduces colony honey but mints no lot | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesExtraction` | source-verified | Pass |
+| `grade`/`honey_grade` and `standing`/`buyer_standing` are state-derived reads | `registry-livestock-bees-actions.ts#manageBeesGrade`, `#manageBeesStanding` | source-verified | Pass |
+| `storage`/`dry_storage`, `forage`/`forage_report` mutate/observe distinct seams | `registry-livestock-bees-storage.ts#manageBeesStorage`; forage actions | source-verified | Pass |
 
-## Positive path
+## Trace
 
-Evening harvest checks capacity, contract, withdrawal, grade and storage and mints a graded `honey_extracted` lb lot with chain-audit rows and a posted extraction labor cost.
+- **Public tools/actions:** `manage_bees action:harvest` (Evening), `extraction`, `extraction_plan`, `grade`, `honey_grade`, `storage`, `dry_storage`, `forage`, `forage_report`, `standing`, `buyer_standing`, `clean_storage`.
+- **Handler:** `harvestApiaryHoney` checks phase, capacity, contracts, withdrawal, labor, grade and storage before creating an integer-lb `honey_extracted` lot with a unique id.
+- **Engine mutation:** inventory lot mint, colony honey decrement, storage occupancy, labor charge.
+- **Night caller:** storage revaluation/withdrawal clock in apiary/finance Night passes.
+- **Observation:** `get_inventory`, `get_food_safety_status`, lot hold until tick.
+- **Ledger/NAV:** labor and storage charges post; honey lot valued in NAV and at sale.
 
-## Negative / guard path
+## What works
 
-`extraction`/`extraction_plan` reduce colony honey and book labor but do not mint an inventory lot; only the harvest action creates a saleable lot. Grade and standing actions are state-derived reads. Caller-supplied moisture/purity values are source-verified to be present in the extraction path; no runtime claim about overriding grade is made here.
+The harvest seam is genuinely distinct from the advisory extraction planner: only `harvest` mints a saleable lot, and it enforces the full gate chain including withdrawal and rented-colony exclusion. Grade is state-derived, so a caller cannot upgrade a honey lot by label.
 
-## Findings
+## What is broken or missing
 
-- None stage-unique source-verified beyond HNY-03's downstream sale gate; see [findings-and-fixes.md](findings-and-fixes.md).
+`extraction`/`extraction_plan` accepts `quantityKg` and books labor while reducing colony honey, which an agent can easily mistake for harvest; no result field says `mintsLot: false`. `grade`/`honey_grade` and `standing`/`buyer_standing` aliases lack a dedicated status tool and may not echo ignored caller overrides. The Evening-only gate is not published in `manage_bees status`.
+
+## Fix
+
+Add `mintsLot: false` and `enablingTool: 'manage_bees action=harvest'` to extraction results, publish `gradeSource: 'state'` in grade results, and include `harvestPhase: 'evening'` in `get_apiary_quality`.
+
+## Regression scenarios
+
+- **Positive:** Evening harvest of a withdrawal-clear colony mints one integer-lb `honey_extracted` lot; morning harvest is refused with `PHASE_LOCKED`.
+- **Negative:** `extraction` reduces colony honey but leaves inventory unchanged and reports `mintsLot: false`.

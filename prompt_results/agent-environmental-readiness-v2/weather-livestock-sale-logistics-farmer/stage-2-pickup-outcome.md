@@ -1,11 +1,17 @@
 # Stage 2 — Pickup outcome
 
-**Design intent.** `lat.md/weather.md#Daily weather` supplies rain/heat; the persona expects heavy rain and extreme heat to cause missed processor pickups.
+**Question:** does weather actually drive missed processor pickups?
 
-**Exposed / reachable / functional.** `processorPickupOutcome` (`livestock-health.ts:279-345`) computes `precipExcess = max(0,(precipMm-8)/20)`, `heatExcess = max(0,(tMaxC-32)/8)`, `weatherSeverity = min(1, max(...))`; base miss probability 0.03 rises by 0.04 on low welfare and by `weatherSeverity*0.25`. A **forced miss** occurs when `precipMm >= 28 || tMaxC >= 38` (`:305-307`). The nightly livestock system calls it with real `weatherForRunDay` weather and herd-derived welfare (`livestock.ts:572-612`), and a miss cuts the receivable, reschedules, emits `PROCESSOR_PICKUP_MISSED` and docks processor reputation (`:613-659`).
+**Design intent:** `lat.md/events-markets.md#Events` and `lat.md/weather.md` make rain/heat the exogenous pressure; `lat.md/community-welfare.md#Counterparty reputation` notes processor standing gates admission.
 
-**Reachability probe (seed 1, 365 days, `dailyWeather`):** max precip 46 mm, 2 days ≥ 28 mm, max tMax 32.8 °C, 0 days ≥ 38 °C, 3 days ≥ 32 °C. So rain-forced misses are genuinely reachable; the heat-forced arm is **unreachable** on the specified seed even under the `heat` regime (+2.5 °C → ≈35.3 °C) or `drought` regime (+1.5 °C). The softer heat severity band (>32 °C) is reachable on 3 days.
+**Source-verified chain:**
+- `src/farmbench/engine/livestock.ts:381-386` resolves `runWx = weatherForRunDay({seed, climate, yearIndex, day})`; at Night `:613` passes `{precipMm: runWx.precipMm, tMaxC: runWx.tMaxC}` into `processorPickupOutcome` for each due `kind: 'processing'` item (`:616-643`).
+- `src/farmbench/engine/livestock-health.ts#processorPickupOutcome` (`:292-358`):
+  - `precipExcess = max(0, (precipMm-8)/20)`, `heatExcess = max(0, (tMaxC-32)/8)`, `weatherSeverity = min(1, max(...))`.
+  - `missProbability = 0.03 + (welfare<50 ? 0.04 : 0) + severity×0.25`; forced at `precipMm >= 28 || tMaxC >= 35` → `missProbability = 1`.
+  - Seeded `uniform(seed,'livestock',day,rngPhaseCoordinate(year,phase,'processing_pickup',itemId),0)` decides; returns `{missed, reason: OK|WELFARE_REFUSAL|WEATHER|CAPACITY, penaltyPct, weatherSeverity}`.
+- `:344-355` — penalty 15% for welfare refusal, otherwise `10 + round(severity×10)%`; reason precedence welfare > weather > capacity.
 
-**Broken / missing.** The forced-heat threshold (38 °C) is above any reachable air temperature under the shipped generator and climate offsets for seed 1, making half the documented weather trigger dead in practice. Weather severity also rises on any rain >8 mm, but the agent sees no indication that a given scheduled day is weather-exposed.
+**Assessment:** Fully live, seeded, and weather-driven — heavy rain and extreme heat truly force a miss, not just a notice. The source-derived thresholds are 8 mm onset / 28 mm forced and 32 °C onset / 35 °C forced, so mild rain only nudges probability.
 
-**Fix.** Recalibrate the forced-heat trigger to a reachable band (e.g. ≥35 °C with the existing +2.5 °C heat regime) or drive the forced miss from a catalog extreme (`heat_dome`/`heat_wave` event flag) instead of a bare `tMaxC` ceiling; publish the computed `weatherSeverity`/`forcedMiss` in observation.
+**No runtime probe was executed**; probabilities are read from source, not sampled.

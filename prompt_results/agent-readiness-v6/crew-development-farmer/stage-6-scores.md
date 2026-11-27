@@ -1,31 +1,41 @@
-# Stage 6 — Scores (crew-development)
+# Stage 6: Scores
 
-**Stage verdict:** Partially functional.
+## Verdict
 
-**Scope:** `get_worker_performance`, `coach_worker`, `warn_worker`, `set_autonomy_policy`, `verify_task`; rolling work quality, attendance reliability and review discipline kept separate, with `advanceWorkerPerformanceNight`, `rollWorkerReliabilityNight`, `advanceDelegationNight`, failed-review withholding and conduct reporting.
+**Partially functional.** Work quality, attendance reliability and review discipline are separate scores with distinct Night jobs; failed critical reviews withhold pay before payroll.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/labor-performance.ts#laborPerformanceToolEntries`, `src/farmbench/tools/registry/delegation.ts#delegationToolEntries` | source-verified | M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` (`workerId`, `autonomyPolicy`) | source-verified | Keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to handlers. |
-| Handler | `src/farmbench/tools/registry/labor-performance.ts`, `src/farmbench/tools/registry/delegation.ts` | source-verified | Coach/warn/verify handlers. |
-| Engine mutation | `src/farmbench/engine/worker-performance.ts#advanceWorkerPerformanceNight`, `#coachWorker`, `#warnWorker`, `#setAutonomyPolicy`, `src/farmbench/engine/task-assignments.ts#gradeTaskWork`, `#rollWorkerReliabilityNight` | source-verified | Three separate scores. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses`, `src/farmbench/engine/delegation.ts#advanceDelegationNight` | source-verified | Night rolls; failed reviews withheld. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Worker seams bounded. |
-| Observation | `src/farmbench/runner/conduct.ts#deriveConductProfile`, `CrewReadinessObservation` (308–325) | source-verified | Conduct profile; no specialty/reliability in readiness view. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Withheld pay posts. |
+- **Public tool / action:** get_worker_performance, coach_worker, warn_worker, set_autonomy_policy, verify_task (M/A/E for mutations)
+- **Exact schema / aliases:** workerId, taskId, score/review inputs; no caller-trusted final score accepted at settlement.
+- **Registration & availability predicate:** laborPerformanceToolEntries (registry/labor-performance.ts), laborTrainingToolEntries.
+- **Handler:** coachWorker/warnWorker/setAutonomyPolicy (worker-performance.ts), gradeTaskWork (task-assignments.ts:557).
+- **Engine mutation:** Rolling scores; instruction audits; withholding markers.
+- **Scheduler / Night caller:** advanceWorkerPerformanceNight (:232), rollWorkerReliabilityNight (:472), advanceDelegationNight.
+- **Persisted state & invariants:** worker seams, task-assignments seam; payroll withholding.
+- **Observation / alert:** performance view exposes all three scores; conduct profile derived at runner layer.
+- **Ledger / NAV settlement:** Failed critical review withholds pay before payroll.
 
-## Positive path
+## Gate matrix
 
-`advanceWorkerPerformanceNight`, `rollWorkerReliabilityNight` and `advanceDelegationNight` update work quality, reliability and review discipline separately; `verify_task` grades once and `advanceDelegationNight` withholds pay on critical unreviewed work, with `deriveConductProfile` reporting conduct.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Multiple entries (source-verified). |
+| Reachable | Worker/task ids (source-verified). |
+| Executed | Handlers live (source-verified). |
+| Effective | Scores feed capacity and pay (source-verified). |
+| Observable | Performance view (source-verified). |
+| Settled | Withholding before payroll (source-verified). |
+| Repeatable | No probe. |
 
-## Negative / guard path
+## Evidence matrix
 
-`CrewReadinessObservation` omits `specialty` and `reliabilityScore`, so reliability is only available through `get_worker_performance`/task reads; `get_worker_performance` reports performance and farm-wide delegation quality, not per-worker reliability in the readiness view (CD-04).
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| Three separate scores with distinct Night callers | source-verified | labor-system.ts:686-688 |
+| DEFAULT_RELIABILITY_SCORE and reliabilityScoreFor have live callers | source-verified | task-assignments.ts:409, :426 |
+| deriveConductProfile used by personas/season attempts | source-verified | runner/conduct.ts:391; season/attempt.ts:245 |
 
-## Findings
+## Notes
 
-- CD-04 (Low): scores absent from observation — [findings-and-fixes.md](findings-and-fixes.md).
+No additional stage-specific notes.

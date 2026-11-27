@@ -1,39 +1,31 @@
-# Stage 3 — Chore execution
+# Stage 3: Chore execution — species-chore steward farmer
 
-## Stage verdict
+Evidence class policy: every claim below is **source-verified** (traced in current `src/` on 2026-11-27) or **committed-artifact** (prior report, lead only). No fixed-seed dispatcher probe was authorized or run; runtime behavior is **not re-probed**. Seed/ruleset/opening scenario/horizon of the design are recorded where documented (365-day horizon, four-phase day), but no run evidence is claimed. No `bun test`/check chain/provider was run.
 
-Partially functional. All six named chores dispatch through one provider-visible tool with phase locks, species gating, cash checks, per-chore intervals and direct labor/cash postings; same-day `collect_eggs` repeats are guarded (source-verified; runtime not re-probed).
+## Verdict
+Technical support: **Partially functional** — all six handlers execute with cash/health posting, but the walk branch refreshes a control that the live risk product ignores (F1), and `collect_eggs` refuses rather than mints units (F3).
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Six chores routed | `isSpeciesChoreId` `:149-151`; handler switch `:216-330` | source-verified | pass |
+| `choreId`/`chore` schema parity | `REQUIRED_TOOL_ARGS.perform_species_chore=[['choreId','chore']]` `tools/registry.ts:343`; `stringArgAny(input,'choreId','chore')` `tools/registry/species-husbandry.ts:48` | source-verified | pass |
+| `herdId`/`herd_id` alias | handler `:47`; alias table `registry-types.ts:243` | source-verified | pass |
+| M/A/E phase lock | tool phase `M/A/E` `species-husbandry.ts:42`; dispatcher `PHASE_NOT_ALLOWED` `dispatcher.ts:1000-1014` | source-verified | pass |
+| Species compatibility | `kind !== profile.species → WRONG_SPECIES` `engine/species-husbandry.ts:190-193` | source-verified | pass |
+| Cash check / direct posting | `INSUFFICIENT_FUNDS` `:205-207`; `postLedgerEntry` labor debit/cash credit `:347-363`; `cashCents=accountBalanceCents(ledger,'cash')` `:370-373` | source-verified | pass |
+| Repeat-interval & same-tick guard | `lastChoreId/year/day/phase` guard `:197-204`; per-chore day guards `:234-239,264-275` | source-verified | pass; note interval enforcement is advisory via alerts/Night, not a hard gate on repeat earlier than interval |
+| Owner operator allowed | `stockOperatorQualified` owner/empty exemption `engine/routine-husbandry.ts:131-149` | source-verified | pass |
+| Walk refreshes guardian control efficacy | `species-husbandry.ts:299-329` writes `conditionPct:100` | source-verified | written, but consumed only by `guardianWalkReduction` for *assigned* dogs |
+| Walk reverts when dog dead | `herd.head<=0 → PRECONDITION_FAILED` `:287-296` | source-verified | pass |
 
-Trace `perform_species_chore` with `herdId` and `choreId`/`chore` for `check_brooder`, `manage_litter`, `collect_eggs`, `hoof_check`, `parasite_check`, `walk_guardian_dogs`: M/A/E locks, species compatibility, cash, repeat interval and direct postings.
-
-## Evidence chain
-
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `perform_species_chore` at `src/farmbench/tools/registry/species-husbandry.ts:35-57` (phase `M/A/E`). | source-verified |
-| Provider schema / fallback / aliases | Fallback admits `herdId`/`herd_id`, `choreId`/`chore`; `isSpeciesChoreId` validates the closed id set. | source-verified |
-| Dispatcher validation | `validateToolArgs`; invalid chore → `UNKNOWN_TASK`; phase lock via `isToolAvailableInPhase` (`registry-types.ts:118-126`). | source-verified |
-| Handler | `registry/species-husbandry.ts:44-55` resolves herd/chore and forwards `state.clock`. | source-verified |
-| Engine mutation | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` (:156-264): species gate, cash check, per-chore patch, care stamps via `recordCareTask` for `hoof_check`/`parasite_check`, egg product units, labor debit/cash credit via `postLedgerEntry`. | source-verified |
-| Scheduler / Night caller | Synchronous handler; intervals enforced on `last*Day` stamps (same-day eggs → `PRECONDITION_FAILED` at :197-202). | source-verified |
-| Persisted state / invariants | `speciesDetail` stamps, `productUnits`, `care` ledger; `invariants-extra.ts:439-453`. | source-verified |
-| Observation | `get_species_status`, `get_herd_status.care` and due alerts reflect the new stamps. | source-verified |
-| Ledger / NAV / scoring | Labor/cash posted once per chore; egg units become saleable after a `collect` lot is minted; herd health affects `livestockNavValueCents`. | source-verified |
-
-## Positive path
-
-A `manage_litter` call on a registered poultry herd charges 1,400 cents, raises litter condition by 20 points, stamps the day and +2 health.
-
-## Negative / guard path
-
-Wrong species → `WRONG_SPECIES`; low cash → `INSUFFICIENT_FUNDS`; repeat `collect_eggs` on the same day → `PRECONDITION_FAILED`; night phase hides the tool.
-
-## Citations
-
-`src/farmbench/tools/registry/species-husbandry.ts:35-57`; `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES` (:83-126), `#performSpeciesChore` (:156-264); `src/farmbench/engine/care.ts#recordCareTask`; `src/farmbench/tools/registry-types.ts#isToolAvailableInPhase`.
-
-## Stage findings
-
-- Other than intervals for `check_brooder`/`manage_litter`/`hoof_check`/`parasite_check`/`walk_guardian_dogs` (only eggs has an explicit same-day guard), no execution defect confirmed; Night lapse is stage 5.
+## Complete trace
+- **Tool/schema**: `perform_species_chore`, domain `livestock`, phase `M/A/E`, generated schema keys include `chore`,`choreId`,`herdId`,`herd_id`,`operatorId`,`operator_id` (`input-schema-fallbacks.json`).
+- **Availability**: qualified operator gate at handler (`OPERATOR_NOT_QUALIFIED`, `enablingTool:'manage_workforce'`) `tools/registry/species-husbandry.ts:50-63`.
+- **Handler**: validates operator id → chore id → engine call with `state.clock` `:45-71`.
+- **Engine mutation**: sets chore stamp, health `+healthDelta` (capped 100) `:345`, care task record via `recordCareTask` (bedding/foot_trim/deworm) `:232,282,286`, productUnits preserved `:344`.
+- **Night caller**: none (synchronous).
+- **Persisted state/invariants**: ledger balance recomputed from ledger (single authority); health clamped `[0,100]`.
+- **Observation/alert**: `speciesChoreAlerts` reflects new stamps on next read.
+- **Ledger/NAV**: direct labor expense and cash credit `:347-363`; NAV via `engine/scoring.ts`.
+- **Finding**: F1 (High), F3 (Medium), F6 (Low — interval not a hard gate).

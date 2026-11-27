@@ -1,37 +1,46 @@
-# Stage 2 — Scoring
+# Stage 2: Scoring — body-condition-reserve-farmer
 
-## Stage verdict: Partially functional
+## Stage verdict
 
-Weight-based BCS and health-derived BCS are both computed and bounded history is persisted and trended; the two bases are not unified into one species-specific score.
+Partially functional (source-verified).
 
 ## Scope
 
-Trace body-condition derivation and bounded history per species/detail level; verify the trend starts from real scores and updates on Night.
+Body-condition derivation and bounded history per species/detail level; trend starting from real scores and updating on Night.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `track_condition` animal-care `*`, `get_herd_status` foundation `*`, `get_welfare_report` animal-care `*` | source-verified |
-| Provider schema/fallback/aliases | `mode`, `herdId`/`herd_id`, pagination via common keys | source-verified |
-| Dispatcher validation | standard validation and phase gating | source-verified |
-| Handler | `get_welfare_report` returns `bcsTrend(seeded)` (animal-care.ts:614); `get_herd_status` returns `bcsTrend(herd.conditionScoreHistory)` (foundation.ts:288) | source-verified |
-| Engine | `bodyConditionScore(kgLive, kgTarget)` (livestock-depth.ts:10), `bcsTrend` (36), `conditionScoreFromHealth` (livestock-reserves.ts:124) | source-verified |
-| Night caller | `livestock-tick-helpers.ts:277-278` chooses health-derived for standard, weight-based for detail; history bounded by invariant | source-verified |
-| Persisted state/invariants | `herd.conditionScoreHistory` cap enforced by `assertLivestock`/advanced invariants | source-verified |
-| Observation | condition and falling trend in herd status and `domainObservationAlerts` | source-verified |
-| Ledger/NAV/scoring | condition reaches `livestockNavValueCents` through zone-observability rescaling | source-verified |
+| Weight-based BCS | `bodyConditionScore` and `bcsTrend` in `livestock-depth` | source-verified |
+| Health-derived BCS | `conditionScoreFromHealth(herd.healthPct)` used in herd status | source-verified |
+| Persistence | `conditionScoreHistory` is a bounded herd-state field | source-verified |
+| Trend | `bcsTrend(history)` published directly in `herdStatus` | source-verified |
+| Night update | `advanceHerdForTick` and `updateLivestock` advance condition from sufficiency | source-verified |
+| Species/detail split | Depth helpers are realism-oriented; standard status uses health-derived score | source-verified |
+| Invariants | Livestock invariants bound health and reserves | source-verified |
+| Ledger / NAV | No direct posting for a score | source-verified |
 
 ## Positive path
 
-A weighed individual gets a weight-based BCS, the trend is bounded and persisted, and a falling trend raises `reserve:condition` with a `get_herd_status` enabling tool.
+A tracked herd's Night pass appends a bounded condition score, and status reports a trend derived from those real scores.
 
-## Negative/guard path
+## Negative / guard path
 
-Standard herds without weight use health-derived BCS; a non-finite health percentage is clamped before scoring.
+A herd without tracking still gets a health-derived score; the two authorities are distinct but both published. No scoring defect found; the gap is visibility of tier detail (**BC-02**).
 
-## Findings
+## Exact source citations
 
-- No stage-specific defect independently confirmed. Weight-based vs health-derived selection is documented in `lat.md/nutrient-herd-detail.md#Body condition and hazards` and implemented in current source.
+- src/farmbench/engine/livestock-depth.ts#bodyConditionScore#bcsTrend
+- src/farmbench/engine/livestock-reserves.ts#conditionScoreFromHealth
+- src/farmbench/engine/livestock-tick.ts#advanceHerdForTick
+- src/farmbench/engine/livestock.ts#updateLivestock
+- src/farmbench/tools/registry/foundation.ts#herdStatus
 
-Source label: source-verified throughout. No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+None open at this stage.

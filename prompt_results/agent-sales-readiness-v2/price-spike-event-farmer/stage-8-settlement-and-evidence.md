@@ -1,23 +1,43 @@
-# Stage 8 — Settlement and evidence
+# Stage 8: Settlement and evidence
 
-A fixed-seed 365-day year must show the bumped price landing in cash/receivables/NAV/standing and a counterfactual proving the spike mattered.
+## Claim under audit
 
-## What works
+Does a fixed-seed 365-day year show bumped price landing in cash/receivables/NAV?
 
-- `sellSpotLot` (`markets.ts:567-681`) debits cash/receivables, credits `crop_sales`, consumes the lot and posts balanced entries; `recordSaleReputation` (`reputation.ts:154-161`) adjusts standing; NAV reads cash/receivables (`observe.ts:1273`, `scoring.ts#scoreFarmRun`). `[[lat.md/finance#Ledger]]`, `[[lat.md/scoring#NAV and outcomes]]`
-- The unit suite proves the price-level mechanic end-to-end at the system level (`tests/unit/engine/p0-markets-core-integrity.test.ts:337-382`), and the baseline verifies real sale cash flows with bidirectionally checked profit flags (`docs/reference/scripted-year-baseline.json:14-74`).
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Evidence chain | source-verified | spike → bumped `pricesCents` → engine quote → `sellSpotLot`/`settleLimitOrdersNight` → ledger + buyer standing. |
+| Committed artifact | committed-artifact | `lat.md/events-markets.md#Markets and risks#Markets and prices` documents event overlay on unshocked close. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- No `price_spike_response` driver, scenario or counterfactual exists; the scripted driver sells the first harvested lot without watching events (`runner/scripted.ts:685-733`). No published artifact shows the 1.32–1.5× bump reaching cash or NAV.
-- Seed 1 is still unprofitable (−470,673c) with one harvested lot (`scripted-year-baseline.json:14-24`); seeds 2–3 are profitable, so v1's blanket unprofitability no longer applies.
-- Because the bump is blanket across all crops and can be muted by lot book value (Stages 3, 6), even a correctly timed spike sale may not change NAV predictably.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Settlement | sale tools | registry gated | ledger + standing | markets Night | persist across tick/year | notices | cash + NAV + standing | `market-system.ts#settleLimitOrdersNight`, `scoreFarmRun` | source-verified |
 
-- Add a `price_spike_response` driver and a labeled counterfactual with a per-crop bump trace (bumped vs control sale price, cash and NAV); publish its seed-1 band, then enforce a calibrated profitability floor.
+## Verdict
 
-## Evidence
+**Technical support: functional.** **Economics: not verifiable** — no fixed-seed 365-day spike-timing probe was run, and whether seed 1 rolls a spike remains unprobed.
 
-- `markets.ts:567-681`; `reputation.ts:154-161`; `observe.ts:1273`; `runner/scripted.ts:685-733`; `docs/reference/scripted-year-baseline.json:14-74`; `tests/unit/engine/p0-markets-core-integrity.test.ts:337-382`.
-- `[[lat.md/validity-evidence#Baselines]]`; probe unrun (EIO on bun reading `cli/commands/verify-bundle.ts` / `catalog/loader.ts`).
+## Findings raised by this stage
+
+### PS-01 — Medium — `spikeMultiplier` is persisted but never read after the event
+
+`market-system.ts:275` writes `spikeMultiplier` onto `MarketState` (`markets.ts:57`), but repository search found no reader except its own construction and notice text (`:252,267,271,295`). After the event expires the next evening step recomputes prices from base/target, so the field is stale and cosmetic; an agent cannot query whether a spike is active from the market state alone.
+
+**Fix:** Either remove the field or add an `activeEventIds`/`spikeActiveUntil` field consumed by `get_market_prices` and `buildObservation` so the agent can see the event window.
+
+**Positive regression:** Observation during a spike reports an active `price_spike` and the multiplier used.
+
+**Negative regression:** A stale `spikeMultiplier` remains after expiry with no event row; test must fail after fix.
+
+## Regression scenarios
+
+Positive: a seeded year shows higher cash on a spike-day sale. Negative: spike events have no cash effect; test must fail after a probe is authorized.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

@@ -1,26 +1,10 @@
-# Stage 5 — Physics gating
+# 5 — Physics gating
 
-An explicit standard flag does **not** allocate rasters, create zones, or enable grid-tick physics. This half of the lens passes cleanly, including under hostile overrides.
+An explicit standard flag does not allocate rasters or enable zone/cell physics.
 
-## What actually gates realism physics
+- `[PROBE]` `gridTickEnabled(state)` returned `false` for implicit standard, explicit `STANDARD_SPATIAL`, and explicit standard `cellM:1`; all three opening states had `zones: null` and `gridRef: null` on the seeded field.
+- `[SOURCE]` `src/farmbench/engine/spatial/grid-tick.ts:287-292`: `gridTickEnabled` returns false immediately when `state.runConfig?.rulesetId === 'standard'`, otherwise requires both `gridRef` and `zones`. `applyGridTickToState:815` returns the state by reference when disabled.
+- `[SOURCE]` `resolveSpatialConfig('standard', …)` forces zones/grid off (`run-config.ts:153-155`); `buildStartingState` only attaches `gridRef`/zones for realism selection (`facade.ts:152-157` passes ruleset/cellM). `lat.md/spatial-realism.md:5` names this gate explicitly.
+- `[SOURCE]` `src/farmbench/engine/agronomy.ts:1652` invokes the grid tick at the tail of the agronomy system; with the gate false it is a no-op-by-reference, so no realism system enters the tick.
 
-- `gridTickEnabled` (`src/farmbench/engine/spatial/grid-tick.ts:217-222`) returns `false` when `state.runConfig?.rulesetId === 'standard'`, otherwise requires a field carrying both `gridRef` and `zones`. Its live caller is `applyGridTickToState` (`:670-679`), which returns the state unchanged when disabled; that is called by the agronomy tick (`src/farmbench/engine/agronomy.ts:1259`, imported at `:52`). `lat.md/spatial-realism.md#Grid truth` describes this gate.
-- `catalogSystemOptions` (`src/farmbench/engine/systems.ts:68-100`) returns only `climateCatalog` for a non-realism ruleset; realism additionally receives equipment, supply shocks and ecosystem programmes. No spatial flag participates.
-- `standardSystemNames`/`createStandardSystems` (`:124-200`) never register a grid/zones/cohort/individual tick system; those are data-driven paths inside agronomy/livestock, not named systems.
-
-## `--seed 1` probe results
-
-| Run | Field `gridRef` count | Field `zones` count | `gridTickEnabled` |
-|---|---|---|---|
-| implicit standard (opening and after 1460 ticks) | 0 | 0 | false |
-| explicit standard (opening and after 1460 ticks) | 0 | 0 | false |
-| `rulesetId:'realism_v1'` opening | 1 | 1 | true |
-
-- Edge probe with `spatial:{cellM:1, zonesEnabled:true, gridEnabled:true}` under `standard`: resolver forces zones/grid off, opening has 0 `gridRef`s / 0 zones and `gridTickEnabled:false`. The `--seed 1` persona probe after a full year again reported `gridRefsAfter: {implicit:0, explicit:0}` and `gridTickEnabledAfter: {implicit:false, explicit:false}`.
-- `standardIndividualDetail` edge probe recorded `livestock.detail:'individual'` in config but produced no realism structures (0 rasters/zones, grid tick off), consistent with the `run-config.ts:131-132` comment that PRE records non-herd detail without changing behaviour.
-
-## What works / what is broken
-
-- Works: data-presence gating plus the `rulesetId === 'standard'` short-circuit make realism-only physics unreachable from any standard flag combination. This directly answers stage 5's question in the negative for "does a flag enable realism physics?"
-- Caveat (not a physics defect): because `zonesEnabled`/`gridEnabled` are never read by an engine system (Stage 3), the standard flags are cosmetic *except* for their hash side effect. The worst outcome is achieved: no benefit, only comparability damage.
-- Fix: none needed for gating. Preserve the short-circuit when implementing the Stage 4 fix; if `runConfig` is removed from scored state, `gridTickEnabled` must keep reading ruleset from non-hashed run provenance (or from field data alone) so the gate cannot be lost.
+**Works:** physics gating is genuinely fail-closed; no raster allocation follows any standard flag. **Broken for an agent:** the only visible consequence of `cellM:1` is provenance/hash drift with no gameplay effect, which is a cosmetic seam. **Fix:** keep the gate, but stop stamping `cellM` when the grid is disabled (stage 4 fix) so the flag is a true no-op.

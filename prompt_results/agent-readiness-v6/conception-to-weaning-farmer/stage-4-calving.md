@@ -1,49 +1,25 @@
-# Stage 4 — Calving — conception-to-weaning
+# Stage 4: calving
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Dystocia risk | manage_livestock action=assist_birth | registry-livestock-husbandry.ts:758 | `dystociaAtCalving` -> `damSideDystociaRisk` + sire risk | `livestock-tick.ts` calls `dystociaAtCalving` | calf loss/dam health | assist-window alerts | vet fee via ledger | livestock-husbandry.ts:593, care.ts:630 | source-verified |
+| Assist methods and window | manage_livestock assist_birth methods jack\|vet\|section | Handler checks `daysBred >= window.gestationDays - 7` | Fee posting derives cash from fresh ledger | n/a | birth record | window code on early call | n/a | registry-livestock-husbandry.ts:776 | source-verified |
+| Unassisted calving | Night tick | Same persisted risk inputs | `advanceHerdGestation` rolls dystocia | Night | newborn record | alerts | n/a | livestock-breeding.ts, livestock-tick.ts | source-verified |
 
-Trace sire/dam dystocia risk, `assist_birth` methods `jack|vet|section`, final-week assist window, fees, calf loss, dam health, birth records and recovery; verify alerts arrive before the window closes.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `assist_birth` in `manageLivestockHusbandry` `registry-livestock-husbandry.ts`; `get_herd_status` | Exposed | source-verified |
-| Provider schema / fallback / aliases | `method`, `calfId`, `head` aliases admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs`, herd/species gate | Enforced | source-verified |
-| Handler | `dystociaAtCalving` `livestock-husbandry.ts:433`; `assistBirthLivestock` | Real handler | source-verified |
-| Engine mutation | calf loss/dam penalty/fees; colostrum reserve banked at birth | Mutates | source-verified |
-| Scheduler / Night caller | `livestock-tick.ts:579` Night calving roll | Runs | source-verified |
-| Persisted state / invariants | birth records, `assertLivestock` | Guarded | source-verified |
-| Observation | `damSideDystociaRisk` alert `foundation.ts:239` with `sireWeightKnown` | Observable | source-verified |
-| Ledger / NAV / scoring | vet fee posted from fresh ledger | Settled | source-verified |
-
-## Positive path
-
-`dystociaAtCalving` (`livestock-husbandry.ts:433`) uses `dystociaRisk` with sire/dam weights to decide calf loss, dam penalty and a notice; births bank a colostrum reserve (`COLOSTRUM_LITRES_PER_CALF`), and `damSideDystociaRisk` publishes a dam-side risk with reasons before the window.
-
-## Negative / guard path
-
-`dystociaAtCalving` returns a calm outcome whenever `herd.breedingInputs?.sireBirthWeightKg` is undefined (`livestock-husbandry.ts:447-448`), so a calving with unknown sire weight cannot express dystocia despite the dam-side alert. No runtime probe verified the final-week assist window or fee settlement.
-
-## Exact citations
-
-- `src/farmbench/engine/livestock-husbandry.ts#dystociaAtCalving` (`:433`)
-- `src/farmbench/engine/livestock-ration.ts#dystociaRisk` (`:477`)
-- `src/farmbench/engine/care.ts#damSideDystociaRisk` (`:473`)
-- `src/farmbench/tools/registry/foundation.ts` (`:239`)
-- `src/farmbench/engine/livestock-tick.ts` (`:579`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+Sire/dam dystocia inputs are persisted on the breeding seam and read by the same `dystociaAtCalving` helper on both the assisted tool path and the Night tick, so unassisted births use the same risk. `damSideDystociaRisk` is live in care.ts and livestock-tick.ts. The final-week assist window is checked at `window.gestationDays - 7`, and vet fees derive cash from the freshly posted ledger so the next tick's cash invariant holds (`lat.md/livestock-systems.md:71`).
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| CW-03 | High | Dystocia defaults to calm without a caller-supplied sire birth weight. |
+- No additional stage-specific finding beyond the ranked list.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

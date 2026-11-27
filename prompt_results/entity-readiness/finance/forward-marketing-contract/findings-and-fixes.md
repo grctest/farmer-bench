@@ -1,31 +1,47 @@
 # Findings and fixes — forward marketing contract
 
-## F-14 — Medium — `get_contract_settlement` advertises an unregistered enabling tool
+Severity scale: Critical / High / Medium / Low as defined in each prompt.
 
-`src/farmbench/tools/registry/quotes.ts#getContractSettlementTool:668` returns `enablingTool: 'settle_forward_contract'` for every settlement row. `grep -rnw settle_forward_contract src` finds only that literal; there is no `name: 'settle_forward_contract'` entry. Forward settlement is automatic via `settleDueForwardContracts` (`marketing-contracts.ts:944`, called from `market-system.ts:46`). Observation alerts are validated by `enabling-tool-integrity.ts#validateRegisteredToolReference`, but arbitrary tool-result strings are not, so the dead reference survives.
-**Fix:** replace `'settle_forward_contract'` in `src/farmbench/tools/registry/quotes.ts:668` with a registered tool (e.g. `'get_contract_terms'` or `'roll_forward_contract'`), or register a thin read/replay tool that routes to `settleDueForwardContracts`; ideally validate enabling tools in tool results with `validateRegisteredToolReference`.
-**Positive:** every `enablingTool` string in tool results resolves via `findTool`. **Negative:** a result naming an unregistered tool fails a registry-containment regression.
+## FWD-01 — Term readout prices every contract off the corn quote
 
-## F-07 — Low — cited math symbols live in different files
+**Severity: Medium.** **Class: source-verified.**
 
-`contractSettlementCents` is defined in `src/farmbench/engine/specialty-contracts.ts:168` (live caller `tools/registry/markets-specialty.ts:1177`), and `CONTRACT_FALLBACK_FACTOR = 0.8` in `src/farmbench/engine/timing-curves.ts:1013` (live callers `crop-completion.ts:1510`, `harvest.ts`). Both have 0 hits in `src/farmbench/engine/market-sale-paths.ts`, which the prompt cites.
-**Fix:** correct the citations; if consolidation is desired, re-export both symbols from `src/farmbench/engine/market-sale-paths.ts` with a live consumer so the cited path resolves.
-**Positive:** each cited path/symbol grep resolves. **Negative:** no duplicate divergent settlement factor.
+`tools/registry/quotes.ts#getContractTerms` sets `const spot = marketPrice(state.market, 'corn')` at `quotes.ts:659` and uses it for every row's `spotCents`, then calls `forwardOfferPriceCents(spot)` (`663`). A soybean, oats or flower forward contract therefore shows a corn-derived offer, which can materially mislead the sign/roll decision even though actual settlement uses the contract's own crop basis (`markets.ts:454-460`).
 
-## F-01 — High — generated provider schemas omit contract action arguments
+- **Exact fix**: inside the `contracts.map` at `quotes.ts:660`, resolve `marketPrice(state.market, contract.cropId)` (respecting `marketPriceUnit`) and compute `offerCents` per row; keep a single explicit `null`/zero fallback for unquoted crops and publish the crop id used.
+- **Positive regression**: sign a soybean contract; assert `get_contract_terms.spotCents === marketPrice(state.market,'soybean')`, not the corn quote.
+- **Negative regression**: an unquoted crop returns a clearly labelled zero/null spot and the contract price remains state-derived, never caller-supplied.
 
-`input-schema-fallbacks.ts` lacks `contractId`-adjacent keys for several actions (e.g. `settlementKind`, `pricingVariant` behavior is read-only here) and `tools/registry.ts#fallbackInputSchema` closes generated schemas. `get_contract_terms`/`get_contract_settlement` do carry `contractId`/`contract_id`, so this entity is less exposed than options/futures.
-**Fix:** extend `COMMON_TOOL_ARG_KEYS` in `src/farmbench/tools/input-schema-fallbacks.ts` for the contract mutation tools, or hand-write their schemas in `src/farmbench/tools/registry/advanced-systems.ts`/`markets.ts`.
-**Positive:** exported schemas contain every handler key. **Negative:** caller-supplied settlement prices remain ignored/clamped.
+## FWD-02 — Force-majeure claim readout is caller-labeled
 
-## F-09 — Medium — partial deadline coverage
+**Severity: Medium.** **Class: source-verified.**
 
-`src/farmbench/engine/observe-alerts.ts#namedDeadlines:399-421` publishes `contract_delivery` and `contract_payment`, but no `pending_payment` receivable aging or default-appeal deadline; `appeal_contract_default` exists with required-arg alternatives. Fix: add an `appeal` deadline when a default notice is open, enabling `appeal_contract_default`.
-**Positive:** a defaulted contract produces a dated appeal deadline. **Negative:** a settled contract produces none.
+`quotes.ts:667-671` passes `filed: input['filed'] === true`, `inspectorSignoff: ...`, `weatherRecord: ...` into `forceMajeureClaimStatus`. These are caller-supplied booleans in an otherwise state-derived read tool; an agent can make the readout claim a filed, signed-off claim without persisted evidence. Settlement itself enforces state evidence via `engine/marketing-contracts.ts#appealEvidenceSatisfied` (CA `marketing-channels.md`), so this is a disclosure defect, not a mint path.
 
-## Non-findings (verified)
+- **Exact fix**: replace the booleans with state lookups over `state.programsState.applications` and recorded notice stamps (the same authority `appealEvidenceSatisfied` reads), and echo caller flags in `ignoredArgs`.
+- **Positive regression**: a state-filed and signed claim yields `not_denied` in the readout.
+- **Negative regression**: caller booleans alone never change the readout; `ignoredArgs` lists them.
 
-- Statuses `open|pending_payment|settled|defaulted` exist in `markets.ts:126-130`.
-- `recordDefaultReputation` has a live caller here (`marketing-contracts.ts:941,1281`); buyer default is remembered.
-- `signForwardContract` clamps caller floors/basis to published bands; no unbounded payable price found.
-- No duplicate registrations for contract tools.
+## FWD-03 — Next-year contract delivery omitted from the deadline wall
+
+**Severity: Medium.** **Class: source-verified.**
+
+`tools/registry/finance.ts#namedDeadlines` at `220` skips contracts whose `deliveryYearIndex !== state.clock.yearIndex`. Cross-year delivery is representable in `ForwardMarketingContract` (`markets.ts:166-167`), so those contracts are invisible to `get_upcoming_obligations`/`buildObservation` until the year rolls over.
+
+- **Exact fix**: compare absolute day ordinals (`core/calendar.ts#absoluteRunDay`) against the current ordinal and the `horizonDays` window, mirroring the FUT-02 fix.
+- **Positive regression**: on day 350 sign a day-10 next-year delivery; by day 360 `contract_delivery` appears with `enablingTool:'get_contract_terms'`.
+- **Negative regression**: settled contracts (`finance.ts:221`) and deliveries beyond the horizon stay hidden.
+
+## FWD-04 — Prompt-cited settlement symbol belongs to specialty contracts
+
+**Severity: Low (informational).** **Class: source-verified.**
+
+`contractSettlementCents` is defined at `engine/specialty-contracts.ts:169-183` and its only live caller is specialty settlement (`tools/registry/markets-specialty.ts:1348`). Forward settlement is owned by `engine/marketing-contracts.ts` (`signForwardContract`, `settleDueCollections`). `CONTRACT_FALLBACK_FACTOR = 0.8` is defined at `engine/timing-curves.ts:1036` and re-exported at `market-sale-paths.ts:99`; `contractSettlementMode` is at `timing-curves.ts:1024-1062`. All cited symbols exist and are live; the prompt's attribution is stale, not the code.
+
+- **Exact fix**: none required; update audit citations to `marketing-contracts.ts` for forward settlement.
+- **Positive regression**: assert the fallback factor is exactly 0.8 and an unsigned contract mode resolves to `spot_fallback`.
+- **Negative regression**: a signed contract settles at contract terms, not the 0.8 fallback.
+
+## Verified capabilities (no finding)
+
+Four statuses (`markets.ts:149-153`), engine-set price with caller keys rejected (`markets.ts:435-445`), unique contract records with delivery/payment dates, delivery-miss penalty (`market-system.ts:721`), buyer default haircut and remembered reputation (`marketing-contracts.ts:941,1281`), appeal path, 16 lien guard call sites, day-306 covenants, and durable ledger/NAV. All **source-verified**; none runtime-probed.

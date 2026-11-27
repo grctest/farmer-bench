@@ -1,32 +1,19 @@
 # Stage 6 — Serialization
 
-## Question
+**Design claim.** `lat.md/state-model.md#Canonical envelopes`: state serializes through typed canonical envelopes; a serialized/reloaded snapshot contains ids, not embedded catalog objects.
 
-Does a serialized/reloaded snapshot contain ids, not embedded catalog objects, and does reload enforce catalog identity?
+**Source-verified chain.** `engine/facade.ts#restoreRun` (`:227-255`) does:
+1. `options.catalogHash !== catalog.hash` → throw (`:229-233`);
+2. `assertNoCatalogReferences(options.state, catalog)` **before** cloning (`:236`) — "structuredClone would detach shared catalog objects and hide an embedded-reference bug" (comment `:234-235`);
+3. `structuredClone(options.state)` (`:237`) and legacy soil migration (`:238-244`);
+4. `assertStateInvariants(state)` and `assertNoCatalogReferences(state, catalog)` (`:245-246`).
 
-## Intended contract (docs)
+Persistence serialization is canonical: `writeSnapshotImpl` uses `canonicalStringify(state)` once for JSON and SHA-256 (`snapshot-storage.ts:72-73`), and `parseSnapshotRow` re-parses and re-hashes (`:328-350`). Because `canonicalStringify` rejects circular refs, non-plain objects and accessor properties (`core/canonical.ts#encode:63-163`), a live catalog object graph could not be silently embedded in a persisted snapshot without either being cloned into plain data (then it is an id/value copy, not a live reference) or causing a hash/shape failure.
 
-`lat.md/state-model.md#Canonical envelopes:13-17` says state serializes through typed canonical envelopes with `toCanonical`/`hashCanonical` and `parseCanonicalEnvelope`. `lat.md/persistence-formats.md#Persisted JSON:19-23` says persisted payloads are parsed and validated before use. `lat.md/persistence.md#Run store:7-11` says snapshots are content-hashed so tampered state fails verification on read; `lat.md/persistence.md#Manifests and archives:13-16` says `verifyRunManifest` re-checks state and catalog hashes.
+**What works.** Serialization/reload is id-only by construction and verified by guards both before and after cloning.
 
-## What works
+**What is broken/missing.** `canonicalStringify` cannot distinguish a copied object that happens to equal a catalog row from a legitimate state record; identity is the only enforcement, so a cross-bundle object would serialize happily. No runtime round-trip probe was run.
 
-- A seed-1 mid-season snapshot JSON round-trips cleanly: `parsePersistedState(JSON.parse(json))` succeeds, `stateHash` is stable across the JSON round trip for a clean state, and `canonicalHash('farm-state', state)` produced `7ed8a8f4…`. The snapshot is 12,780 bytes and does not contain catalog definition names (`snapshotContainsCatalogDefinitionName: false`); the stored `cropId: 'corn'` survives.
-- JSON re-parsing happens to break the live alias: `sharedRefsInOriginalState: 1` (after the mutation probe) versus `sharedRefsInReparsedState: 0`, and `reparsed.events[0].affectedSystems !== catEvent.affected_systems`.
-- The manifest verifier exists and does compare `manifest.catalogHash` (`src/farmbench/persistence/run-manifest.ts:103`), but only when `verifyRunManifest` is explicitly invoked (e.g. CLI `verify-run`).
+**Fix.** Persist the bundle hash alongside each snapshot row and re-check it on read (currently the hash is checked in `restoreRun`/manifest, not in `parseSnapshotRow`).
 
-## What is broken or missing for an AI agent
-
-- **Serialization persists the mutated value.** After the stage-5 catalog edit, `snapshotContainsInjectedValue: true` — the catalog-injected string is written into the durable snapshot even though the runtime `stateHash` cache did not change. The snapshot is not a faithful record of the state the agent saw.
-- **Reload does not run the ban guard.** `src/farmbench/persistence/persisted-json.ts#parsePersistedState:76` validates shape only (clock, finance, ledger, collections) and has no catalog parameter; `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow:246` verifies the stored hash but not catalog references; `src/farmbench/persistence/run-store.ts#readLatestSnapshot:371-384` returns `meta.catalogHash` as metadata without comparing it to a loaded catalog. The only guard-aware entry point, `restoreRun` (`facade.ts:195-219`), has no production caller (stage 2).
-- **Consequence:** a session that resumes through the store path gets state with no catalog-reference check and no catalog-hash check; a session that resumes through `restoreRun` gets both checks but is never used in production.
-
-## Fix
-
-1. Add `assertNoCatalogReferences(state, catalog)` to `restoreRun` after `structuredClone` (`facade.ts:202-211`) and make the run store / `readSnapshotImpl` delegate snapshot materialization to `restoreRun` (or a shared helper) with the loaded catalog and stored `catalog_hash`.
-2. Extend `parsePersistedState` with an optional catalog argument and call the guard there, so every persistence read path is covered even when `restoreRun` is not used.
-3. Compute the snapshot's `state_hash` from a fresh `canonicalHash(state)` at write time (`session-commit.ts`/`snapshot-storage.ts#writeSnapshotImpl`) so an aliased in-place mutation cannot be recorded under a stale hash.
-4. Add a regression test that a persisted snapshot after a catalog edit either fails `verifyRunManifest` or contains no catalog-injected values.
-
-## Evidence citations
-
-`src/farmbench/engine/state/canonical.ts#toCanonical:17`, `#hashCanonical:30`, `#parseCanonicalEnvelope:35`; `src/farmbench/persistence/persisted-json.ts#parsePersistedState:76`; `src/farmbench/persistence/snapshot-storage.ts:246,269`; `src/farmbench/persistence/run-store.ts:371-384`; `src/farmbench/persistence/run-manifest.ts:103`; `--seed 1` probe fields `serialization.*`, `silentMutation.afterSerialize.*`.
+**Evidence class:** source-verified. No runtime probe run.

@@ -2,46 +2,45 @@
 
 ## Stage verdict
 
-Partially functional (source-verified)
+Partially functional (source-verified).
 
 ## Scope
 
-Grazed feed into `feedReserveKg`/`feedReserveValueCents`, manure into `manureKg` and field N, then through `allocateSequentialShares`, `reserveCoverageDays` and `advanceHerdForTick`; `manureHandlingEconomics` must have a live caller before being treated as settlement.
+Grazed feed into `feedReserveKg`/`feedReserveValueCents`, manure into `manureKg` and field N, then `allocateSequentialShares`, `reserveCoverageDays` and `advanceHerdForTick`; whether `manureHandlingEconomics` has a live caller.
 
 ## Evidence chain
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `graze_cover_crop` (`M/A/E`), `get_herd_status` (`*`); herd Night pass is internal | source-verified |
-| Provider schema / fallback / aliases | Herd id aliases `herdId`/`herd_id` exposed | source-verified |
-| Dispatcher validation | Domain prerequisite `livestock`, herd existence and species checks | source-verified |
-| Handler | `grazeCoverCrop` credits `feedReserveKg`, `feedReserveValueCents`, `manureKg` and field N | source-verified |
-| Engine mutation | `advanceHerdForTick` depletes reserves, updates condition/mortality using persisted quantities; `allocateSequentialShares`/`reserveCoverageDays` are live helpers within `livestock-reserves` | source-verified |
-| Scheduler / Night caller | `advanceHerdForTick` is called by `livestock.ts` each Night tick | source-verified |
-| Persisted state / invariants | Herd reserves and manure kg persist; `assertStateInvariants`/livestock invariants hold | source-verified |
-| Observation / alert | `get_herd_status` and reserve alerts expose coverage days and hunger tiers | source-verified |
-| Ledger / NAV / scoring | Feed value uses the nominal per-kg constant; herd assets enter NAV through livestock buckets; `manureHandlingEconomics` has no live caller (L-60-3) | source-verified |
+| Feed credit | `grazeCoverCrop` adds `consumedKgHa × acresToHectares(field.acres)` kg to `herd.feedReserveKg` and nominal value to `feedReserveValueCents` | source-verified |
+| Manure credit | `MANURE_KG_PER_HEAD_DAY = 12` × head × days to `herd.manureKg` and `manureKgHa × 0.02` N via `applyNutrients` | source-verified |
+| Reserve read | `reserveCoverageDays` derives cover from the persisted reserve and per-head needs | source-verified |
+| Allocation | `allocateSequentialShares` distributes feed/water shares deterministically per head | source-verified |
+| Night mutation | `advanceHerdForTick` consumes persisted reserve and settles condition/mortality | source-verified |
+| Shared units | `NOMINAL_FEED_VALUE_CENTS_PER_KG` is the single feed value authority used by both grazing and reserves | source-verified |
+| Handling cost | `manureHandlingEconomics` is exported from `grazing.ts` with no production caller found by caller search | source-verified |
+| Ledger / NAV | Grazing labour posts once; herd value changes are priced by the NAV herd bucket | source-verified |
+| Invariants | Reserve quantities and head are checked by livestock invariants | source-verified |
 
 ## Positive path
 
-Grazed feed raises herd reserves and is consumed by the Night herd pass with condition/mortality effects; manure N enters the field pool.
+A graze raises the herd's persisted feed reserve and manure N, which later Night passes consume as real feed and nutrient truth.
 
 ## Negative / guard path
 
-No caller invokes `manureHandlingEconomics`, so hauling/spreading labour and equipment costs are not settled for companion manure; reserve shortfalls surface through alerts rather than a forced mutation.
+A herd with no companion gets no credit. **L-60-3:** returned manure is not charged the published handling cost, so the account is incomplete but not corrupting.
 
 ## Exact source citations
 
-- src/farmbench/engine/intercropping.ts#grazeCoverCrop
-- src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares#reserveCoverageDays#publishedReserveStatus#NOMINAL_FEED_VALUE_CENTS_PER_KG
-- src/farmbench/engine/livestock-tick.ts#advanceHerdForTick
-- src/farmbench/engine/livestock.ts
+- src/farmbench/engine/intercropping.ts#grazeCoverCrop#MANURE_KG_PER_HEAD_DAY
 - src/farmbench/engine/grazing.ts#manureHandlingEconomics
+- src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays#allocateSequentialShares#NOMINAL_FEED_VALUE_CENTS_PER_KG
+- src/farmbench/engine/livestock-tick.ts#advanceHerdForTick
 
 ## Evidence labels
 
-**source-verified** for all traced rows. No **runtime-probed** claim.
+**source-verified** for all rows. No **runtime-probed** claim.
 
 ## Stage-specific findings
 
-- **L-60-3 (Low)** — `manureHandlingEconomics` has no live caller.
+- **L-60-3 (Low):** no live caller for manure handling economics.

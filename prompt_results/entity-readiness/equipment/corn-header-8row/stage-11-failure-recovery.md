@@ -1,47 +1,39 @@
 # Stage 11 — Failure modes and recovery
 
-This stage asks whether each distinct header failure has a specific non-destructive rejection and a recovery path, and whether invariants prevent a grounded header from work, a lost lot from double credit, or a sold header from remaining in NAV. Evidence is `source-verified`; runtime **not re-probed**.
+**Entity:** `corn_header_8row` · **Verdict: Mostly functional**
 
-## Seven gates
+## Persona basis
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | Rejection codes are produced by registered handlers; no placeholder path. |
-| Reachable | Pass | Guards execute at creation, activation, settlement and sale. |
-| Executed | Partial | Most rejections are specific; a header mismatch at activation is converted to `QUEUED` by the creation wrapper. |
-| Effective | Partial | Non-combine mount is not rejected; a grounded header machine is not checked when the combine is bound. |
-| Observable + recoverable | Pass | Codes carry enabling tools (`configure_machine`, `repair_machine`, `activate_work_order`, `release_lien`). |
-| Settled + durable | Pass | Rejections leave cash/inventory unchanged; `invokeBatch` rolls back. |
-| Repeatable + economical | Not verifiable | No fixed-seed probe. |
-
-## Evidence matrix
-
-| Failure | Public tool / exact schema | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state + invariants | Observation / alert | Ledger / NAV | Source symbols (file:line) | Class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Wrong header on soybean | `harvest_field headerId` | field-work entry | creation rejects `IMPLEMENT_INCOMPATIBLE`; activation verdict rejects | creation wrapper converts to `QUEUED` | scheduler rejects again | no lot created | `mismatchLossPct` in data only | none | `registry-work-order-harvest.ts:123-159`; `registry-work-orders.ts:1517-1529`; `machine-capability.ts:169-200` | source-verified |
-| Header on non-combine | `configure_machine` | machinery entry | no mount check | header stamped | activation repeats gap | `machine.headerId` | no specific code | none | `machinery.ts#checkMachineConfigure:463-524` | source-verified |
-| Missed switch window | `configure_machine` | same | switch hours only in data | no time charged | — | no switch stamp | `data.switchHours` | none | `machinery-configure.ts:416-417` | source-verified |
-| Rock / breakdown | `harvest_field`, `repair_machine` | entries | `rockIngestionOutcome`, `rollBreakdown` | downtime, `outOfService` | Night repair completion | `readyTick`, `outOfService` | `MACHINE_BREAKDOWN` → `repair_machine` | `repairs`/`cash` | `harvest.ts:343-354`; `machinery-system.ts:219-248` | source-verified |
-| Storm-damaged lay-up | `lay_up_machine` | machinery entry | no header storm damage | flood only | events Night | `floodSafe` | `FLOOD_ASSET_DAMAGE` | resale write-down | `infrastructure-assets.ts:343-537` | source-verified |
-| Sale of already-sold header | `sell_machine`, `settle_machine_auction` | entries | machine removed / listing closed | no second post | — | inventory filtered | `UNKNOWN_MACHINE`/`AUCTION_CLOSED` | no double credit | `registry/machinery.ts:520-525`; `machinery-auction.ts:128-147` | source-verified |
-| Grounded header used | `activate_work_order` | activation entry | checks bound machine only | — | scheduler verdict | `condition` | `MACHINE_OUT_OF_SERVICE` | none | `registry-work-order-activation.ts:113-128`; `machine-capability.ts:74-92` | source-verified |
-| Lost lot credited twice | `sell_spot` | markets entry | settles by lot id | lot consumed once | — | `inventory` | lot-not-found code | no double sale | `engine/markets.ts#sellSpotLot` | source-verified |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-1. **Public tool / schema.** All failures are reached through registered tools with closed schemas; rejection data carries `enablingTool`.
-2. **Registration / availability.** Uniqueness asserted at `registry.ts:432-441`; `providerVisibleTools` excludes placeholders only; `availableToolsForState` applies phase/domain.
-3. **Dispatcher.** `invokeToolCore` returns structured envelopes; three identical failing calls lock for the phase with `lockedUntilPhase` (`dispatcher.ts:936-964,1137-1152`).
-4. **Handler.** Guards above run before mutation; `maybeActivateCropWorkOrder` deliberately queues failed activations (`registry-work-orders.ts:1517-1522`).
-5. **Engine mutation.** Rejected calls return unchanged state; accepted repairs/sales mutate once; batch rollback via `session-snapshot.ts`.
-6. **Scheduler / Night.** Scheduler repeats capability verdict; Night completes repairs and lays up machines.
-7. **Persisted state + invariants.** `assertStateInvariants` enforces unique ids, bound machine/operator, ledger/cash equality and non-negative money (`state/invariants.ts:452-466,795-902`).
-8. **Observation / alert.** `buildObservation` publishes enabling tools for breakdown, weather pause, proposed orders.
-9. **Ledger / NAV.** No post on rejection; sold header removed from NAV machinery bucket.
-10. **Evidence class.** Source-verified; no runtime probe.
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
+| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
+| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Finding links
+## Evidence matrix
 
-F-04, F-05, F-07b, F-08a, F-08b, F-11. See `findings-and-fixes.md`.
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Wrong crop / non-combine rejected | `machine-capability.ts:696-724`; `machinery.ts:759-770` | source-verified | Executed | PASS |
+| Broken/double-sale guards | `scheduler/capacity.ts:149`; `machinery-repair.ts:60-71`; `invariants.ts:104` | source-verified | Settled | PASS |
+| Setting gate looser than window | `harvest.ts:309-325` vs `machinery.ts:1353-1359` | source-verified | Executed | PARTIAL |
 
-**Stage verdict: Partially functional.**
+## Gate summary
+Exposed PASS · Reachable PASS · Executed PARTIAL (CH-01) · Observable PASS · Settled PASS · Repeatable PARTIAL.
+
+## Findings
+
+- **CH-01 (Medium)** — Combine setting windows are a frozen constant and the live gate is looser. Exact fix and regression scenarios: `findings-and-fixes.md`.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

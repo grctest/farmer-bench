@@ -1,21 +1,16 @@
-# Stage 1 — Orientation (nuisance-complaint farmer)
+# Stage 1 — Orientation
 
-## Design intent
+**Verdict: Works.** Standing, complaint history, bands, terms multiplier and sensitive neighbours are observable with enabling tools.
 
-`lat.md/community-welfare.md#Community standing` and `lat.md/tool-catalog.md#Info, compliance, and systems` require the agent to see neighbour standing, complaint history and sensitive neighbours before managing nuisance.
+**Design intent.** `lat.md/community-welfare.md` expects standing and neighbour relations to be legible; `lat.md/tool-catalog.md` expects enabling schemas.
 
-## Exposed / reachable / functional
+**Source-verified trace (S).**
+- `engine/observe.ts:1812-1814,2528-2529` publishes `communityTermsMultiplier` via `communityStandingNavHint(state)` and a label; `community.ts#communityStandingNavHint:1223-1225` returns `communityTermsMultiplier(averageCommunityStanding(state))`.
+- `engine/observe-views.ts:2872` merges `wildlifeAlerts(state)`; `community.ts#communityComplaintAlerts:1188-1213` emits complaint notices with `enablingTool:'respond_to_complaint'`.
+- `tools/registry/community.ts:322` publishes per-neighbour `termsMultiplier`; `:137-139` reads kind and standing. Fallback schema keys `file_complaint`, `respond_to_complaint`, `trade_with_neighbour`, `get_reputation` exist in `tools/input-schema-fallbacks.json`.
 
-- `buildObservationContext` (`src/farmbench/engine/observe-views.ts#buildObservationContext:909-944`) publishes `externalities.communityConduct = communityConductScore(state)` (`:931`) and a `neighbours` slice with `id`, `distanceKm`, `bearing`, `sensitiveCrop`, `standing` (`:938-944`). `wildlifeAlerts` is aggregated into observation tail (`observe-views.ts:197,1761`).
-- `communityAlerts(state)` (`engine/community.ts:884-916`) maps `COMMUNITY_COMPLAINT`, `COMPLAINT_*`, `CROP_DAMAGE_COMPLAINT`, `SECURITY_ALARM_COMPLAINT`, `SPRAY_DRIFT_COMPLAINT` notices into alerts with neighbour-specific messages and `enablingTool:'respond_to_complaint'`.
-- Dedicated read tools expose full detail: `get_community` and `get_reputation` (`tools/registry/community.ts:120,80`); `communityReport` (`:196-231`) includes each neighbour's standing, band, complaint count, distance, bearing, sensitiveCrop and waterBody; `get_drift_risk` (`:739-766`) adds continuous proximity risk.
-- Schemas are enabling: `input-schema-fallbacks.json` exposes `neighbourId` for `file_complaint`/`trade_with_neighbour`, `complaintId`/`kind` for `respond_to_complaint`, `fieldId`/`windMs`/`windDirectionDeg` for `get_drift_risk`.
+**Runtime probe (R).** Not run for stateful observation; pure multipliers were probed (stage 4).
 
-## Broken / missing for an AI agent
+**What works / gaps.** Standing and history are visible. Gap: the observation surfaces an aggregate `communityTermsMultiplier` but not the per-neighbour standing history needed to know *which* neighbour is hostile before a sale.
 
-- `complaintChain` / `communityObservationBlock` (`community.ts:599-685`) — the structured complaint history with `kind`, `source`, `standingDelta` — has **no caller** (`communityObservationBlock` is defined but never invoked). So the day observation gives a conduct number and alert strings, but not a per-kind history ledger; the agent must call `get_community` to see complaint counts/kinds. Low-to-Medium.
-- `get_community`'s fallback entry lacks `neighbourId`/`complaintId` keys (generic fallback + COMMON keys), but it is a whole-community read so no per-neighbour argument is needed; no block.
-
-## How to fix
-
-Add `communityObservationBlock(state)` to `buildObservationContext` so the per-kind complaint chain (with `standingDelta` and source) is visible alongside `communityConduct`, and give its alerts explicit `complaintId` values that `respond_to_complaint` can consume directly.
+**Fix.** Add `neighbours:[{id,standing,band,complaints}]` to the community observation view (Low: `engine/observe.ts:2528`, `engine/observe-views.ts`).

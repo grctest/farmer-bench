@@ -1,43 +1,54 @@
-# Stage 5 — Booking, lead time and capacity
+# Stage 5: Booking, lead time and capacity
 
-**Bottom line:** Collateral values are resolved only against real machines, structures or lots; the 60% advance rate and `borrowOperatingLine` headroom check are code-derived and caller `collateralValueCents` is ignored. However, the four published covenant thresholds are *not* pledging gates: `pledge_collateral` never consults `COVENANT_THRESHOLDS`, and its reported `borrowingHeadroomCents` is informational rather than a cap on a draw. **Partially functional.**
+Checks code-derived credit limits and collateral capacity with integer cents.
 
-## Full trace
+## Complete trace
 
-| Trace element | Reality | Exact source symbols | Evidence class |
-|---|---|---|---|
-| Public tool / action + exact schema | `pledge_collateral(collateralId|collateral_id, loanId, ignored collateralValueCents)`; `request_credit(product, amountCents, collateralId, ignored downPaymentPct)`; `borrow_operating_line(amountCents)` | `tools/registry/finance-credit.ts:528-612,114-431`; `tools/registry/finance.ts:153-184` | SV |
-| Registration / availability predicate | M/A/E, no capacity/inventory predicate; unknown or unresolvable collateral is rejected in the handler, not hidden by availability | `finance-credit.ts:528-534`; `registry.ts:498-517` | SV |
-| Handler | `resolveCollateralValueCents` looks up machine id/equipment id, structure id or inventory lot id; `deriveCollateralFunds` rebuilds `collateral_value:*` keys so a second pledge cannot inject a caller value; returns headroom | `finance-credit.ts:534-611`; `lender.ts:472-513` | SV |
-| Engine mutation | `recordCollateralPledge` appends one `collateral_pledge:<id>` (idempotent); funds key written at state-derived integer cents; notice emitted; `borrowOperatingLine` permits debt up to `operatingLineCents + pledgedCollateralHeadroomCents` | `lender.ts:403-415`; `finance-credit.ts:571-599`; `credit.ts:683-707`; `finance.ts:238-246` | SV |
-| Scheduler / Night caller | Night settlement consumes pending pledges when a scheduled credit disbursement matures: `pendingPledgeFor` → `recordCollateralPledge` | `engine/finance.ts:630-676`; `lender.ts:417-445` | SV |
-| Persisted state + invariants | Pledge, pending-pledge and funds keys persist; `collateral_value` keys are rebuilt from existing assets, so a removed asset's value disappears; notice ids use year/day/count | `lender.ts:496-513`; `finance-credit.ts:588-597`; `invariants.ts:826-833` | SV |
-| Observation / alert | Status publishes `borrowingBaseCents`, `lineLimit`, `package`, `covenants`; pledge notice code `COLLATERAL_PLEDGED` | `finance.ts:975-1004`; `tool-codes.ts:175` | SV |
-| Ledger / NAV settlement | Pledging alone posts nothing; guarantee/payoff/waiver postings are separate; pledged assets carry the same NAV value in both bases (scoring is lien-agnostic) | `finance.ts:230-268`; `scoring.md` LC-16 (CA); `lender.ts:496-513` | SV/CA |
-| Threshold gap | `COVENANT_THRESHOLDS` = 500,000¢ WC, 0.6 D/NAV, 1.2 current ratio, 200,000¢ capex; evaluated only at the day-306 covenant check, never at pledge time; `capex_cents` is written by machine purchases only | `lender.ts:68-77,267-324`; `credit.ts:748-765`; `tools/registry/machinery.ts:485` | SV |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
+| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
+| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
+| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
+| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
+| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
+| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
+| Exact source symbols | `lender.ts#eligibleCollateralFromState#borrowingBaseCents#ADVANCE_RATE_PCT`; `finance-credit.ts#request_credit`; `credit.ts#creditProductCapCents` |
+
+## Stage-specific reality
+
+`eligibleCollateralFromState`/`borrowingBaseFromState` derive capacity from state (`lender.ts:141-199`); `borrowingBaseCents` and `ADVANCE_RATE_PCT = COLLATERAL_ADVANCE_PCT/100` (`:38`). `request_credit` derives amount and rating from state/catalog and uses a persisted `credit_request_seq` for unique scheduled IDs (`finance-credit.ts:320-390`). `pledge_collateral` markers are keyed by collateral ID; `creditProductCapCents` bounds products (`credit.ts:97`). Caller amounts are validated as safe integers.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Collateral id must resolve to real asset | SV | `lender.ts:472-494`; `finance-credit.ts:555-569` |
-| Caller `collateralValueCents` ignored | SV | `finance-credit.ts:547-555` |
-| Advance rate 60% and headroom code-derived | SV-arith | `credit.ts:683-707`; `finance.ts:238-246` |
-| Second pledge bounded by eligible collateral | **Partial** | `deriveCollateralFunds` rebuilds values, but no explicit eligible-collateral cap (`lender.ts:496-513`) |
-| Four thresholds gate pledging | **Fails** | No caller of `COVENANT_THRESHOLDS` in `pledge_collateral` |
-| Integer cents | SV | `Math.round` in `lender.ts:490-493` and `credit.ts:706` |
-| `request_credit`/`file_lender_package` idempotent | Partial | Package keys deduplicated (`finance-credit.ts:461-464`); `request_credit` has no content idempotency, only dispatcher `callId` caching |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Collateral derived from state | lender.ts:141-199 | source-verified | full |
+| Integer markers and unique IDs | finance-credit.ts:320-390 | source-verified | full |
 
-## 7 gates
+## Gate assessment
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass | — |
-| Reachable | Pass | Requires a real asset, which is handler-visible |
-| Executed | Pass | Pledge/headroom mutations real |
-| Effective | Partial | Headroom real; covenant thresholds not applied to the pledge |
-| Observable/recoverable | Pass | Headroom and explicit `UNKNOWN_COLLATERAL` path (but see FL-05) |
-| Settled/durable | Pass | Funds reconstructed from assets |
-| Repeatable/economical | Partial | Second pledge works; cost/benefit unverifiable |
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Related findings: **FL-05**, **FL-12**.
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+No caller-supplied limit or capacity path found.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

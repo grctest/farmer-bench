@@ -1,33 +1,31 @@
-# Sunlight / day-length farmer — agentic readiness (original v2 audit)
+# Sunlight / day-length farmer — agentic readiness (v2 re-audit)
 
-**Verdict: Partially ready.** Core gap: GDD accrual, stand staging, settlement and cash are live, but solar radiation still never reaches crop development, vernalization/photoperiod are single-crop proxies with no discrete gate or observation, and the only light-sensitive crop cannot mature inside the 365-day scored year.
+**Verdict: Partially ready.** GDD accumulation, stand staging, vernalization/photoperiod helpers, heat gates and harvest settlement are live and mutate state, but solar radiation never enters crop development, photoperiod is a one-way brake, and the only light/vernalization-sensitive crop cannot mature inside the scored year.
 
-Lens: solar radiation and day length as pacemakers of crop development — day length, GDD, photoperiod and vernalization deciding whether light/thermal time pace the season. Fixed seed `1` (analysis only; no live model provider). Runtime dispatcher probes were attempted but blocked by injected `EIO reading src/**` faults on all available Bun binaries; findings are source-verified plus the committed reference artifact.
+Lens: solar radiation and day length as pacemakers of crop development — day length, GDD, photoperiod and vernalization deciding whether light/thermal time pace the season. Persona: a fixed-seed (`"1"`) 365-day tool-call season, no live model provider. This is a **source-first re-audit**; every mechanic was opened in the current tree. Runtime probes were executed with Node 26 type-stripping (no `bun` binary is installed); see individual stages for `[runtime-probed]` evidence. No source, `lat.md/`, golden or reference artifacts were changed.
 
 ## Stage index
 
-- [stage-1-orientation.md](stage-1-orientation.md) — Exposed/reachable; partial function (weather and solar visible, thermal/light inputs not).
-- [stage-2-planting-for-thermal-time.md](stage-2-planting-for-thermal-time.md) — Exposed/reachable/functional settlement, but no forward sowing-date lever and the only light crop cannot finish.
-- [stage-3-gdd-accumulation.md](stage-3-gdd-accumulation.md) — Functional base/upper-cutoff GDD; solar still absent from development.
-- [stage-4-vernalization.md](stage-4-vernalization.md) — Wired for one crop, but a soft proxy with no gate or observation.
-- [stage-5-photoperiod.md](stage-5-photoperiod.md) — Wired as a one-way winter brake only; no acceleration, no short-day crops, no exposure.
-- [stage-6-development-pacing.md](stage-6-development-pacing.md) — Stage→quality→harvest consequences are real; the observed GDD number is the wrong accumulator.
-- [stage-7-profit.md](stage-7-profit.md) — Seed 1 unprofitable; no light scenario/counterfactual proves day length moves NAV.
+- [stage-1-orientation.md](stage-1-orientation.md) — Exposed/reachable; partial function for this lens.
+- [stage-2-planting-for-thermal-time.md](stage-2-planting-for-thermal-time.md) — Settlement real, but no forward sowing-date lever and winter wheat cannot finish in-year.
+- [stage-3-gdd-accumulation.md](stage-3-gdd-accumulation.md) — Base/upper-cutoff GDD live; solar still absent from development.
+- [stage-4-vernalization.md](stage-4-vernalization.md) — Persisted chill and a published progress read, but a continuous proxy with no hard gate.
+- [stage-5-photoperiod.md](stage-5-photoperiod.md) — One-way short-day brake; `<critical` only, no acceleration.
+- [stage-6-development-pacing.md](stage-6-development-pacing.md) — Stage→quality→harvest consequences real; observed GDD is the wrong accumulator.
+- [stage-7-profit.md](stage-7-profit.md) — All three reference seeds unprofitable; the lens counterfactual is a synthetic yield injection.
 
 ## Key design docs
 
-`lat.md/crops.md#Crop development`, `lat.md/weather.md#Daily weather`, `lat.md/season-workflows.md`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md#Observation and memory`, `lat.md/core-primitives.md#Units`, `lat.md/architecture.md#Run lifecycle`, `lat.md/scoring.md#NAV and outcomes`.
+`lat.md/crops.md#Crop development`, `lat.md/weather.md#Daily weather`, `lat.md/season-workflows.md`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md#Observation and memory`, `lat.md/validity.md#Calibration and performance`, root `README.md`.
 
 ## Key symbols
 
-`agronomy.ts#dayLengthHours`, `#quarterlyCropGdd`, `#createAgronomySystem`, `#chillingHoursSincePlanting`, `phenology.ts#gddForDay`, `#stageForGdd`, `#effectiveGddForDay`, `#photoperiodFactor`, `#vernalizationProgress`, `#predictedFloweringDayFor`, `weather.ts#dailyWeather`, `calibrated-weather.ts#AMES_ANCHOR`, `observe.ts#buildObservation`, `observe-views.ts#buildObservationContext`, `input-schema-fallbacks.*`.
+`agronomy.ts#dayLengthHours`, `#quarterlyCropGdd`, `#createAgronomySystem`, `#chillingHoursSincePlanting`, `#DAYLIGHT_LATITUDE_DEG`; `phenology.ts#gddForDay`, `#stageForGdd`, `#effectiveGddForDay`, `#photoperiodFactor`, `#vernalizationProgress`, `#vernalizationSatisfied`, `#predictedFloweringDayFor`; `weather.ts#dailyWeather`; `calibrated-weather.ts#AMES_ANCHOR`; `observe.ts#FieldObservation#buildObservation`; `observe-views.ts#projectFieldBlocks`; `input-schema-fallbacks.json`.
 
-## What works
+## What works (source-verified)
 
-Real per-tick thermal GDD with correct base/upper cutoff (`phenology.ts#gddForDay:253-274`); four-phase wired cadence (`agronomy.ts#quarterlyCropGdd:514-544`, `createAgronomySystem:653-662`); stand state and quality mutate per tick (`phenology.ts#advanceCropStandTick:317-408`); catalog GDD target and `vernalization_included` flow into stand creation (`crop-completion.ts:636-646`); solar is now seeded, cloud-attenuated and Ames-anchored (`weather.ts:309-364`) and surfaced as `solarMjToday` (`observe-views.ts:1229`); `get_field_status` is a registered tool (`registry/observability.ts:181-190`); flowering-day projection is published (`observe-views.ts:1295-1297`); harvest bushels reach lots, cash and dual-basis NAV (`crop-completion.ts:815-868`, `scoring.ts#scoreFarmRun:718`).
+Per-tick GDD from real tMin/tMax with base and upper cutoff (`phenology.ts#gddForDay:407-430`, `agronomy.ts#quarterlyCropGdd:687-725`); stand quality mutates nightly (`phenology.ts#advanceCropStandTick:557-670`); stranded chill credited at Night (`agronomy.ts:1494-1501`); solar is seeded, cloud-attenuated and Ames-anchored (`weather.ts#dailyWeather:319-364`) and observed as `solarMjToday` (`observe-views.ts:1845`); `get_field_status` is registered (`tools/registry/observability.ts:435`) and publishes `vernalizationProgress`/`vernalizationSatisfied` (`:890-928`); flowering day is projected and published (`phenology.ts:23-50`, `observe-views.ts:2023-2028`); harvest bushels reach lots, cash and NAV (`crop-completion.ts:1662-1666`, `:2203-2253`).
 
-## What is broken
+## What is broken (source-verified)
 
-Solar is consumed only by energy enterprises (`diversified-enterprises.ts:101-108`), not by crop GDD/quality; vernalization is `elapsedDays × current-soil-temp` (`agronomy.ts:485-507`) applied as a continuous multiplier with no `vernalized` gate; photoperiod is clamped `Math.min(1, …)` (`phenology.ts:706-733`) so long days cannot accelerate; day length uses hardcoded latitude 42 (`agronomy.ts:142,538`) rather than `AMES_ANCHOR.latitudeDeg = 42.03`; light/thermal inputs (day length, base/upper temp, GDD target/fraction, vernalization fraction, photoperiod factor) are absent from `FieldObservation` (`observe.ts:124-192`); `get_planting_thermal_advice` is advertised in `input-schema-fallbacks.json` but has no handler; observed `gddAccrued` is the bare-field accumulator (`observe-views.ts:1146`, `agronomy.ts:815`), not the stand's; winter wheat (1650 GDD, Aug–Oct window) cannot mature by day 365; no light scenario/driver or seed-1 counterfactual exists.
-
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list and fix order.
+Solar is read only by energy enterprises and observation, not by crop GDD/quality; `effectiveGddForDay` clamps `Math.min(1, photoperiodFactor(...))` so long days cannot accelerate; day length is hardcoded to latitude 42 (`agronomy.ts#DAYLIGHT_LATITUDE_DEG:182`) instead of `AMES_ANCHOR.latitudeDeg = 42.03`; light/thermal inputs (day length, base/upper temp, GDD target/fraction) are absent from `FieldObservation` (`observe.ts:702-824`); `get_planting_thermal_advice` is in the fallback JSON but has no registered handler; observed `gddAccrued` is the bare-field accumulator (`observe-views.ts:1619`). See [findings-and-fixes.md](findings-and-fixes.md).

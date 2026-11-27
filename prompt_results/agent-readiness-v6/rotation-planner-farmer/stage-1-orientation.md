@@ -1,49 +1,25 @@
-# Stage 1 — Orientation — rotation-planner
+# Stage 1: orientation
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| History and zone reads | get_field_status include_zones, get_zone_detail, get_crop_guide, get_observation | observabilityToolEntries; `*`; single registrations | `buildZoneAlerts` (zone-observability.ts:484) and `projectWeedSeedbank` read | None | field/zone history bounded to four seasons | alerts with enabling tools | n/a | observabilityToolEntries, buildZoneAlerts | source-verified |
+| Years-since history visible | get_field_status | `yearsSinceHistoryCrop` defined in field-history.ts:73, internal caller only | `rotationAcceptance` consumer in crop-zones.ts | n/a | no mutation | advisory acceptance readout | n/a | yearsSinceHistoryCrop, rotationAcceptance | source-verified |
+| Pagination | get_fields, get_zone_detail | observe group cursor/limit cap 200 | `paginate` helper | n/a | n/a | nextCursor | n/a | observeToolEntries | source-verified |
 
-Use `get_field_status` with `include_zones`, `get_zone_detail`, `get_crop_guide` and `get_observation` to discover field/zone crop history, years-since, current stands, soil constraints and planting prerequisites without pagination hiding fields.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | field/zones read tools in `fieldWorkToolEntries` and `observabilityToolEntries` | Exposed | source-verified |
-| Provider schema / fallback / aliases | `include_zones`, `zoneId` keys admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs`; `availableToolsForState` | Enforced | source-verified |
-| Handler | `buildObservation`, `buildZoneAlerts` `zone-observability.ts:484` | Real read | source-verified |
-| Engine mutation | None (read-only) | N/A | source-verified |
-| Scheduler / Night caller | Night agronomy pass | Runs | source-verified |
-| Persisted state / invariants | `assertFarmPlanState`, `assertTillageState` | Guarded | source-verified |
-| Observation | raw `fieldHistory`, no rotation acceptance/diversity fields | Partial | source-verified |
-| Ledger / NAV / scoring | none at orientation | N/A | source-verified |
-
-## Positive path
-
-`get_field_status` returns field history and zones; `buildZoneAlerts` surfaces zone-level alerts; `ROTATION_INTERVAL_YEARS` is used in `createPlantingWorkOrder` (`registry-work-order-planting.ts:108`) as a planning input.
-
-## Negative / guard path
-
-There is no `get_field_rotation` tool and no rotation acceptance/diversity field in `FieldObservation`. The agent cannot read `yearsSinceHistoryCrop` or `rotationDiversityIndex` before a tight rotation is planted; history is only raw rows.
-
-## Exact citations
-
-- `src/farmbench/engine/observe.ts#buildObservation`
-- `src/farmbench/engine/zone-observability.ts#buildZoneAlerts` (`:484`)
-- `src/farmbench/engine/field-history.ts#yearsSinceHistoryCrop` (`:40`)
-- `src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS` (`:470`)
-- `src/farmbench/tools/registry-work-order-planting.ts` (`:108`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+Field/zone history reads are live and bounded to the last four seasons (`lat.md/land-water.md:53`). `get_crop_guide` publishes stage aliases from the catalog. The history helpers are pure and advisory: `yearsSinceHistoryCrop` has only an internal caller and `rotationAcceptance` is a pure penalty readout with no planting gate (R-01). Pagination is capped at 200 by the observe group.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| R-01 | High | No rotation readout tool or observation fields; history is raw only. |
+- R-01: acceptance is not a gate.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

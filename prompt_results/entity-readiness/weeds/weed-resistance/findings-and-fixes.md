@@ -1,105 +1,42 @@
-# Findings and fixes — `weed-resistance`
+# Findings and fixes — Weed-tool ladder and resistance
 
-Severity-ranked from current `src/` only. No Critical finding: no state corruption, harness crash or money mint was found in source for this entity. Runtime is not re-probed.
+Audit date 2026-11-27. All findings are `source-verified` against current `src/`, catalog data and root docs; published baselines and prior reports are `committed-artifact` / `historical`. No `runtime-probed` claim is made.
 
-| Sev | ID | Finding |
-|---|---|---|
-| High | F-01 | `projectResistanceTrajectory` advisory-only with zero production callers |
-| High | F-02 | +0.05 tank-mix conflict increment dead in every live path |
-| High | F-03 | `RESISTANCE_UNDERDOSE_INCREMENT` live only in `realism_v1`; standard path hard-codes `underDosed:false` |
-| High | F-04 | Herbicide ladder tier unreachable; weed-pass charge tool diverges from completion tool |
-| High | F-05 | `field.sprayApplications` under-dose bump never reaches `fieldMoaResistance` despite comment |
-| Medium | F-06 | No resistance alert in daily observation |
-| Medium | F-07 | `sprayThresholdBlock` passes without fresh scouting |
-| Medium | F-08 | No resistance invariant, NAV bucket or economic evidence |
-| Low | F-09 | `scoutingVisibleResistance` and `weedLadderCostOrdering` have zero callers |
+| Critical | High | Medium | Low | Verdict-level |
+|---:|---:|---:|---:|---:|
+| 0 | 0 | 2 | 2 | 1 |
 
-## F-01 (High) — `projectResistanceTrajectory` advisory-only
+## WFD-01 — Medium: `projectResistanceTrajectory` is no longer advisory-only: it seeds settled resistance
 
-**Evidence.** grep over `src/farmbench/**/*.ts` finds only the definition at `src/farmbench/engine/pests.ts#projectResistanceTrajectory:651-686`; no tool, handler or barrel re-exports it, and `src/farmbench/engine/scoring.ts#scoreFarmRun:930` has no resistance bucket. The live trajectory is `src/farmbench/engine/agronomy.ts#fieldMoaResistance:287-335`.
+- **Why / evidence:** `engine/pests.ts:815` defines `projectResistanceTrajectory`. `engine/agronomy.ts#fieldMoaResistance:333-338` calls it for prior-year same-mode uses; that function is consumed at settlement (`agronomy.ts:1164`, cap 0.5 yield penalty), by the spray gate (`tools/registry/field-work-resistance.ts:31`, `RESISTANCE_LIMIT` at `:203-214`), by observation (`engine/observe-alerts.ts:1515`) and by invariants (`engine/state/invariants.ts:500`). `lat.md/plan-prompts.md:51-53` and the audit prompt still call it advisory with 'no daily tick calls'. `source-verified`; that premise is `historical`.
+- **Exact fix:** Update `lat.md/plan-prompts.md:51-53` and the weed-resistance prompt to record the live caller chain; keep `pests.ts#projectResistanceTrajectory` as the single cross-season authority so the projection and settled factor cannot diverge.
+- **Positive regression:** A prior-year 3-pass same-mode history raises the season-opening factor and the next spray is refused at the 0.9 gate with `RESISTANCE_LIMIT`.
+- **Negative regression:** A field with no prior spray history opens at resistance 0 and a legal spray passes the gate.
 
-**Exact fix.** Expose the projection as a clearly-labelled advisory read tool, or seed the season-opening resistance from the prior year's persisted work orders so the projection equals settlement. Do not credit it without a caller.
+## WFD-02 — Medium: Herbicide carryover now reaches settlement, but still has no hard plant-back refusal
 
-**Regression — positive.** Call the chosen surface and assert the trajectory equals repeated `resistanceFactorAfterSpray` for identical inputs.
+- **Why / evidence:** `engine/soil.ts#decayHerbicideCarryover:1209-1225` (`daily = min(0.5,0.02+OM%*0.006)`, `current*(1-daily)^days`) is live at `engine/agronomy.ts:991`. The prompt's 'no planting gate consumes the residue' claim is partly stale: `engine/crop-completion.ts:764` multiplies planting fitness by `1 - 0.15*clamp(carryover)` and `engine/yield.ts:362` applies `1 - 0.1*clamp(carryover)`, so the residue changes settled yield. `tools/registry/observability.ts:409-415` publishes `HERBICIDE_CARRYOVER_HIGH` with `enablingTool: get_crop_guide`. No tool returns a typed `PLANT_BACK_BLOCKED` refusal. `source-verified`.
+- **Exact fix:** Add an explicit, state-derived plant-back gate at the planting work-order activation path that refuses (or requires an override for) a sensitive next crop when `field.herbicideCarryover` exceeds the published threshold, carrying `enablingTool: get_crop_guide`, and keep the existing yield multiplier as the graded consequence.
+- **Positive regression:** A field with carryover 0.8 planted to a sensitive crop is refused with a named code; an override is recorded and the yield multiplier still applies.
+- **Negative regression:** Carryover 0 with the same crop plants normally and no penalty is booked.
 
-**Regression — negative.** Assert no ledger posting or NAV delta is attributed to the projection alone.
+## WFD-03 — Low: `projectWeedSeedbank` now has a live read caller but still never reaches settlement
 
-## F-02 (High) — +0.05 tank-mix increment dead
+- **Why / evidence:** `engine/soil.ts#projectWeedSeedbank:1158-1206` is called by `tools/registry/observability.ts#weedRiskView:421-426` (three-season, no-control projection on `get_field_status`), so the prompt's 'no production caller' premise is stale. The helper writes no seedbank and posts no settlement: the live tick writer is `engine/agronomy.ts:979` calling `advanceWeedSeedbank`. The read tool is explicitly `advisory:true` (`observability.ts:379,428`). `source-verified`.
+- **Exact fix:** Record the helper as a live advisory reader with an exact call site, not as dead code; keep it out of settlement accounting and assert that it writes no state.
+- **Positive regression:** `get_field_status` publishes a three-season projection plus `WEED_SEEDBANK_HIGH` with `enablingTool: scout_field`.
+- **Negative regression:** Calling `projectWeedSeedbank` leaves `field.weedSeedbank` and the ledger byte-identical.
 
-**Evidence.** `src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray:1451` adds 0.05 when `tankMixConflict` is true. Every live caller passes false: `src/farmbench/engine/agronomy.ts:326` and `src/farmbench/engine/spatial-nutrients-spray-health.ts:864`. `spray_field` accepts `tankMixIds` and rejects incompatible mixes at `src/farmbench/tools/registry-work-orders.ts:1481-1491`, but no code derives a conflict flag from them. grep over `src/farmbench/**/*.ts` shows no `tankMixConflict: true`.
+## WFD-04 — Low: Weed-ladder costs are engine constants, not catalog-backed rows
 
-**Exact fix.** Derive `tankMixConflict` from `effectData.tankMixIds` in `fieldMoaResistance` (standard) and from the zone mix in `sprayOutcomeForCell` (realism_v1), using the same incompatibility predicate as `createSprayWorkOrder`.
+- **Why / evidence:** `engine/application-constraints.ts#WEED_TOOL_ECONOMICS:1428-1438` hardcodes 800/1,400/2,800 cents per acre with 0.4/0.6/0.1 hours; `weedPassChargeCents:1446-1451` and `engine/agronomy.ts#weedCompletionCharges:435` derive the bill from it. `scout_field` publishes the same numbers (`tools/registry/field-work.ts:583-590`). No catalog row or `provenance` entry backs them, so advice and settlement agree but the published price has no catalog authority. `source-verified`.
+- **Exact fix:** Move the ladder into a validated catalog row (e.g. `catalog/data/realism/labels.json` or a dedicated weed-tools file) and have both `weedToolEconomics` and `scout_field` read it, retaining the engine constants only as a documented fallback.
+- **Positive regression:** A catalog tariff edit changes both the scouting ladder and the posted weed charge identically.
+- **Negative regression:** A missing catalog row falls back to the published constants without crashing or silently repricing.
 
-**Regression — positive.** Book two antagonist mixes in the same mode and assert resistance rises by 0.05 per conflict beyond the streak increment.
+## WFD-05 — Verdict-level: Economic viability is not verifiable without an authorized fixed-seed dispatcher probe
 
-**Regression — negative.** Rotate mode with a compatible full-rate mix and assert resistance stays at the streak floor.
-
-## F-03 (High) — Under-dose increment confined to realism_v1
-
-**Evidence.** `RESISTANCE_UNDERDOSE_INCREMENT = 0.15` at `src/farmbench/engine/application-constraints.ts:1424`. `src/farmbench/engine/agronomy.ts:324` hard-codes `underDosed:false`, so the standard whole-field path cannot trigger it; only `src/farmbench/engine/spatial-nutrients-spray-health.ts:857-865` derives it from `subLabelRateOutcome`. The prompt advertises the increment unconditionally.
-
-**Exact fix.** In `fieldMoaResistance`, derive `underDosed` from each completed spray's applied rate versus the catalog label max rate, matching `sprayOutcomeForCell`.
-
-**Regression — positive.** Complete two under-rate same-mode sprays under `standard` and assert resistance rises by 0.15 + streak increment.
-
-**Regression — negative.** Complete a full-label-rate rotated spray and assert resistance stays at 0.
-
-## F-04 (High) — Herbicide tier unreachable / charge divergence
-
-**Evidence.** `src/farmbench/engine/application-constraints.ts#weedToolForOrder:807-832` returns only `weeder`/`hoe`; `WEED_TOOL_ECONOMICS.herbicide` (2,800¢/ac, :1338-1342) is never selected. `src/farmbench/engine/agronomy.ts#weedCompletionCharges:357-362` charges from raw `configuredAttachmentId` while completion uses `weedToolForOrder` at `src/farmbench/engine/crop-operations.ts:1281-1284`. Chemical passes price from catalog product × caller rate (`src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder:1348-1383,1493`).
-
-**Exact fix.** Make `weedCompletionCharges` call `weedToolForOrder(state, order)` and derive chemical cost from the published herbicide tier where the ladder is advertised.
-
-**Regression — positive.** Bind a row hoe via `attachmentEquipmentId` and assert a 1,400¢/ac charge matching the completion efficacy tier.
-
-**Regression — negative.** Submit a caller tool string naming no owned machine and assert the charge stays at the owned-implement tier.
-
-## F-05 (High) — Under-dose `sprayApplications` bump never reaches resistance
-
-**Evidence.** `src/farmbench/engine/crop-operations.ts:735-763` computes `resistanceBump` from `subLabel.resistanceIncrement` and adds it to `field.sprayApplications`, with a comment claiming it feeds "the resistance model in agronomy (sprayApplications * 0.05, cap 0.5)". `src/farmbench/engine/agronomy.ts#fieldMoaResistance:287-335` reads only work orders; grep shows `field.sprayApplications` is read only by `src/farmbench/tools/registry/observability.ts:671` and zone logic. The bump is inert for standard resistance.
-
-**Exact fix.** Either include `field.sprayApplications` as a resistance term in `fieldMoaResistance` (with the documented cap) or delete the misleading bump and derive resistance solely from work orders.
-
-**Regression — positive.** Under-dose a spray and assert the standard field factor rises by the documented 0.05-per-extra-pass amount.
-
-**Regression — negative.** Assert a full-rate spray produces no `sprayApplications`-driven resistance delta.
-
-## F-06 (Medium) — No resistance alert
-
-**Evidence.** grep over `src/farmbench/engine/observe-alerts.ts` finds no resistance kind; `src/farmbench/engine/observe.ts#buildObservation:2170` has no resistance field. Only `scout_field` advice (field-work.ts:630-640) and a rejected spray disclose it.
-
-**Exact fix.** Add a `resistance_limit` alert in `observe-alerts.ts` sourced from `sprayResistanceDecision` with `enablingTool: 'scout_field'`, and feed it through `buildObservation`.
-
-**Regression — positive.** Seed repeated same-mode sprays and assert the observation carries a resistance alert.
-
-**Regression — negative.** Assert a rotated full-rate program emits no resistance alert.
-
-## F-07 (Medium) — Scout threshold gate bypassable
-
-**Evidence.** `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock:95-127` evaluates only an existing fresh scout record; `src/farmbench/tools/registry/field-work.ts:140-149` still books the spray with none.
-
-**Exact fix.** Require fresh scouting or compute the threshold inline; return `SCOUT_REQUIRED` with `enablingTool: 'scout_field'` when absent.
-
-**Regression — positive.** Attempt an unscouted spray and assert `SCOUT_REQUIRED` with unchanged state.
-
-**Regression — negative.** Scout below threshold and assert `BELOW_ACTION_THRESHOLD`; re-scout above and assert booking proceeds.
-
-## F-08 (Medium) — No invariant, NAV bucket or economic evidence
-
-**Evidence.** `src/farmbench/engine/state/invariants.ts#assertStateInvariants:98` has no resistance check (the helper clamps internally); `src/farmbench/engine/scoring.ts#scoreFarmRun:930` has no resistance bucket; the committed reference (`README.md:3-5`, `docs/reference/scripted-year-baseline.json`) has no resistance lane.
-
-**Exact fix.** Add a bounded resistance assertion in the field invariant pass and a resistance lens in `COUNTERFACTUAL_LENSES` with a careful/control NAV delta.
-
-**Regression — positive.** On a profitable seed, assert the rotated-mode arm outranks the repeated-mode arm.
-
-**Regression — negative.** Assert a no-spray path stays byte-identical to the current baseline hash.
-
-## F-09 (Low) — Dead helpers
-
-**Evidence.** `src/farmbench/engine/application-constraints.ts#scoutingVisibleResistance:1456` and `#weedLadderCostOrdering:1359` have zero production callers (grep: definitions only).
-
-**Exact fix.** Call them from scouting advice or remove them.
-
-**Regression — positive.** Scout a high-resistance weedy field and assert the advice names the ladder and the visible resistance band.
-
-**Regression — negative.** Assert no ladder or resistance band is published when no crop stand exists.
+- **Why / evidence:** No dispatcher probe, `bun test`, check chain or model provider was run. The whole-farm scripted-year baseline (`README.md:3-5`, `CHANGELOG.md:5`) is a `committed-artifact`, not a per-entity weed margin. Source reads establish the dynamics, gates and charge authorities but cannot prove a 365-day season pays.
+- **Exact fix:** With authorization, run fixed-seed (seed 3) 365-day dispatcher seasons per weed entity, before and after fixes, recording tool cost, yield/grade preserved, seedbank/carryover/resistance deltas and NAV; repeat a second season to prove persistence.
+- **Positive regression:** A reproducible season shows a measurable weed-attributable yield/NAV delta and balanced postings.
+- **Negative regression:** An identical seed diverges, or a disallowed tool/dead projection produces a defect-driven margin.

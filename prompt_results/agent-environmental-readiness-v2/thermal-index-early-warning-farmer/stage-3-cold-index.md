@@ -1,9 +1,13 @@
 # Stage 3 — Cold index
 
-**Design intent.** `COLD_DANGER_WINDCHILL_C = -12` and `coldStressIndex(tempC, windMps)` (`livestock-depth.ts:245, 267`) should flag dangerous wind chill before cold losses land.
+**Question:** how is the wind-chill danger band computed, and is it live in the tick?
 
-**Exposed / reachable / functional.** `coldStressIndex` uses the NWS formula with `CALM_WIND_MPS = 1.34` (`:247, 267-274`), and `stressIsDangerous(index,'cold')` returns `index <= -12` (`:277-283`). Probe of seed 1: minimum wind chill −19 °C, **57 cold-danger days**, max wind 11.9 m/s — so the threshold is genuinely reachable with real wind, not forced. Crucially, the index is **consumed by the live tick**: `thermalReserveForHerd` calls `coldStressIndex(tMinC, runWx.windMs)` and `stressIsDangerous(windChillC,'cold')` (`livestock-tick.ts:180-181`); when `coldDanger && windChillC < tMinC`, it adds health penalty `(tMinC - windChillC) * 0.05 * windCut` and mortality `min(0.01, addedPenalty*0.0005)` (`:182-196`), with `windCut` 0.1/0.35/0.6/1 for barn/shelter/windbreak/open. It also emits `COLD_STRESS_DANGER` and `THERMAL_SHELTERED` notices (`:205-224`). The index is delivered in observation (`observe-views.ts:1354`) and tools (`foundation.ts:380`).
+**Source-verified (`src/farmbench/engine/livestock-depth.ts`):**
+- `:289-296` — `coldStressIndex(tempC, windMps)` converts wind to km/h, returns air temperature below `CALM_WIND_MPS`, else NWS wind-chill `13.12 + 0.6215T - 11.37·v^0.16 + 0.3965·T·v^0.16`, rounded.
+- `:299-305` — `stressIsDangerous(index, 'cold')` returns `index <= COLD_DANGER_WINDCHILL_C` (-12 °C per `lat.md/nutrient-herd-detail.md:53`).
+- **Live tick caller:** `src/farmbench/engine/livestock-tick.ts:205-220` computes `windChillC = coldStressIndex(tMinC, runWx.windMs ?? 0)` and `coldDanger = stressIsDangerous(windChillC, 'cold')`; when dangerous and wind-chill is below air temperature, it adds `addedPenalty = (tMinC - windChillC) × 0.05 × windCut × 100/100` with windCut by `shelterKind` (barn 0.1, shelter 0.35, windbreak 0.6, none 1) plus mortality up to 0.01.
+- Observation caller: `observe-views.ts:2109-2120` publishes `windChillC` and `coldDanger` to the agent.
 
-**Broken / missing.** The added penalty is small (a 6–8 °C wind-chill deficit adds ~0.3–0.4 health/night for an open herd, mortality ≤0.01), and the baseline cold band in `thermalBandsForDay` (`livestock-ration.ts:805-810`) is humidity/wind-blind (`tMinC <= -15/-20`), which seed 1 never reaches (min −10.9 °C). Cold consequence therefore depends entirely on the wind-chill overlay, and no alert proactively names it before the Night pass.
+**Assessment:** The cold index is not merely advisory — it directly changes nightly health and mortality in the same code that publishes it. This is the strongest confirmation that the prompt's "dead helper" concern does not apply.
 
-**Fix.** Publish a cold-danger alert with `enablingTool: 'manage_livestock'`, and publish the projected `windChillC`/`addedPenalty` in the herd view so the agent can weigh shelter cost against the night's load.
+**Fix:** none.

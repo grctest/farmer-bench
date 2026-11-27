@@ -1,61 +1,39 @@
-# Findings and fixes — `fertilizer-n`
+# Findings and fixes — fertilizer-n
 
-Severity-ranked from current `src/` only. No Critical finding: no state corruption, harness crash or money-mint path found in source for this entity. Runtime is not re-probed.
+All findings **source-verified**; none runtime-probed. Overall: 0 Critical, 1 High, 3 Medium, 1 Low.
 
-| Sev | ID | Finding |
-|---|---|---|
-| Medium | F-01 | No dedicated N deficiency/burn/leach alert in daily observation |
-| Medium | F-02 | Small-grain N rate is advisory-only (engine band echoed, not enforced) |
-| Low | F-03 | Tool is spelled `fertilise_field`; prompts/catalog prose say `fertilize_field` |
-| Low | F-04 | Purchase is prepaid at order time; inventory arrives next morning (lead time not surfaced as an alert) |
-| Low | F-05 | `fertilizer-n` provenance is low-confidence estimate with no entity-specific counterfactual |
+## F-I1 [High] Product expiry is a caller-supplied label with an override
 
-## F-01 (Medium) — No dedicated N alert in daily observation
+**Evidence (source-verified).** `isFertilizerProductExpired` (nutrient-timing.ts:340-353) derives `expired` from `expiredStock`/`expiryDay` work-order args, and `expiredOverride:true` clears the block. `createFertilizerWorkOrder` passes these caller values (registry-work-orders.ts:1036-1065). Persisted inventory lots are not consulted for an expiry stamp.
 
-**Evidence.** `src/farmbench/engine/observe.ts#buildObservation:2170` and `src/farmbench/engine/observe-alerts.ts` emit no nitrogen-deficiency/burn/leach alert kind; the only N feedback is in status reads and order `warnings`.
+**Fix (exact file/symbol).** Add an engine-owned expiry field to `InventoryLotState` written by `placeInputOrder`/delivery; in `createFertilizerWorkOrder` derive expiry from the reserved lot(s) and remove or gate `expiredOverride` behind a paid, state-recorded action.
 
-**Exact fix.** Add an `nutrient_status` alert kind in `observe-alerts.ts` sourced from `field.soil.nitrogenKgHa` vs `cropUptakeShapes` demand with `enablingTool: 'fertilise_field'`, and feed it through `buildObservation`.
+**Regression scenarios.** Positive: an expired lot is refused with `EXPIRED_PRODUCT` naming the lot. Negative: a fresh lot never fires the block; a second identical order cannot consume the same lot twice.
 
-**Regression — positive.** Seed a low-N corn stand and assert the observation includes an N alert naming `fertilise_field`.
+## F-I2 [Medium] No hard upper bound on application rate
 
-**Regression — negative.** Assert a sufficiency-balanced field emits no N alert and the alert slice is byte-identical for that field.
+**Evidence (source-verified).** `createFertilizerWorkOrder` accepts any positive finite `rateLbPerAcre` (registry-work-orders.ts:940-948,967-985); over-application is priced only through extra inventory consumption and downstream penalties, not a published maximum.
 
-## F-02 (Medium) — Small-grain N rate advisory only
+**Fix (exact file/symbol).** Add a published per-product/per-crop maximum rate in the nutrient recommendation table and enforce it in `createFertilizerWorkOrder` with a specific `RATE_ABOVE_MAX` code.
 
-**Evidence.** `src/farmbench/tools/registry-work-orders.ts:1062-1083` computes `smallGrainIgnoredArgs` and only echoes the engine band when caller rate differs; the caller rate still settles (`crop-operations.ts:259`), with burn accruing later.
+**Regression scenarios.** Positive: a rate above the published ceiling is refused with the ceiling disclosed. Negative: a recommended rate dispatches normally.
 
-**Exact fix.** Either enforce the catalog band at order creation with a `RATE_OUT_OF_BAND` code and `acceptedBand` in data, or rename the field to `engineBandNotice` so the advisory nature is unambiguous.
+## F-I3 [Medium] `nitrogenRetentionFactor` has no tool-level binding
 
-**Regression — positive.** Order a small-grain N rate inside the band and assert no notice.
+**Evidence (source-verified).** `fertilizerNutrientApplication` accepts `nitrogenRetentionFactor = 1` (fertilizer.ts:32-61) and the live completion passes only three arguments (crop-operations.ts:259-262). The efficacy factors are applied separately in `applyFieldOperationCompletion` (:251-268), so the parameter is currently neutral rather than exploitable, but it is an ungated engine knob.
 
-**Regression — negative.** Order 3× the band and assert either a rejection or an explicit advisory notice carrying the band.
+**Fix (exact file/symbol).** Make retention a state-derived argument from the live split/incorporation efficacy in `applyFieldOperationCompletion` and remove the caller-facing default.
 
-## F-03 (Low) — `fertilise_field` spelling drift
+**Regression scenarios.** Positive: unincorporated urea reduces N delivered exactly by the published efficacy. Negative: incorporated applicator keeps factor 1.
 
-**Evidence.** Registration is `src/farmbench/tools/registry/field-work.ts:364` (`fertilise_field`); prompt/prose uses `fertilize_field`. Dispatcher requires exact registered names.
+## F-I4 [Low] Fallback schemas over-advertise ignored arguments
 
-**Exact fix.** Keep the canonical name `fertilise_field` (changing it breaks callers); update docs/prompts to cite it, or register an alias through the existing alias normalizer, not a second tool.
+**Evidence (source-verified).** `input-schema-fallbacks.json#tools.order_input` lists many generic properties not consumed for fertilizer/lime orders; `hold_flowers` has no hand-written schema. Caller-supplied price keys are ignored by handlers.
 
-**Regression — positive.** `exportToolSchemas()` lists exactly one fertilizer tool named `fertilise_field`.
+**Fix (exact file/symbol).** Publish per-action schemas in `tools/registry/inputs.ts` and mark ignored keys read-only in the fallback table.
 
-**Regression — negative.** Invoking `fertilize_field` yields an explicit unknown-tool code, never a silent no-op.
+**Regression scenarios.** Positive: provider schema rejects a caller `priceCents` override. Negative: a valid catalog `product` + integer `quantity` dispatches.
 
-## F-04 (Low) — Prepaid purchase vs next-morning delivery
+## F-I5 [Medium] Economic viability not established
 
-**Evidence.** `placeInputOrder` debits `cash` at order time (`input-market.ts:800-812`) but mints inventory in `deliverDueInputOrders:912`; a next-morning order cannot be applied on the same day.
-
-**Exact fix.** Surface `etaTick`/`dueDay` in `apply_fertilizer` rejection data when inventory is pending, with `enablingTool: 'get_input_market'`.
-
-**Regression — positive.** Order N in the morning and assert `fertilise_field` on the same day returns `INSUFFICIENT_INVENTORY` with an ETA hint.
-
-**Regression — negative.** After the delivery tick, assert the same call succeeds.
-
-## F-05 (Low) — Low-confidence provenance and no N counterfactual
-
-**Evidence.** `fertilizer.json#fertilizer-n` provenance confidence `low`; `docs/reference/scripted-year-baseline.json` contains no `fertilizer-n`-specific lens.
-
-**Exact fix.** Add a paired careful/control N lens in the scripted harness and a source register entry with a calibrated price anchor.
-
-**Regression — positive.** A fixed-seed lens shows positive N marginal value on a responsive corn field.
-
-**Regression — negative.** An over-application lens shows lower NAV, proving the burn/leach path is priced.
+**Evidence (source-verified).** Purchase price, application cost and the yield/quality channel are source-verified, but no fixed-seed season was run and no entity-level margin was computed. **Fix:** add a seeded 365-day scenario that books purchase, application and harvest and reports the input's marginal contribution. **Regression:** positive — margin reconciles to the ledger; negative — omitting the input yields the documented lower sufficiency/quality.

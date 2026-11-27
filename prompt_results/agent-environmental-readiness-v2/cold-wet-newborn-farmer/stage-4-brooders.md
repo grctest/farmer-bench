@@ -1,23 +1,16 @@
 # Stage 4 — Brooders
 
-**Verdict: Partially ready.** `assessBrooder` is live and its outcomes settle real health/head loss, but the “brooder” is a declared thermostat number with no ambient coupling and no published target.
+**Question:** does `assessBrooder` coverage reduce losses, and does placement actually mutate herd state?
 
-## What works
+## Source-verified mechanics
 
-- `src/farmbench/engine/livestock-ration.ts#assessBrooder` (`:530-558`) compares `brooderTempC` to an age-easing target (`max(24, 33 - floor(age/7)*3)`) and returns COLD/HOT penalties and mortality rates.
-- Live call: `herdDiscipline` (`:285-297`) runs it for broiler/layer herds with `brooderTempC` set, applying health penalty, mortality rate and `headLost` to settlement.
-- `manage_livestock action=microclimate` writes `brooderTempC` (and `creepZoneWarmed`, `predatorProofed`) through a real mutation with validation (`registry-livestock-husbandry.ts#microclimateLivestock:1120-1213`); `brooderTempC` is present in the generated schema.
+- `assessBrooder(brooderTempC, ageDays)` (`src/farmbench/engine/livestock-ration.ts:582-610`) targets `max(24, 33 - floor(age/7)*3) °C`; below target−3 → `BROODER_COLD` (2% mortality, 3 health), above target+4 → `BROODER_HOT` (0.8%, 2 health), else `BROODER_OK`.
+- `herdDiscipline` invokes it only when the herd is `broiler` or `layer` **and** `brooderTempC !== undefined || daysSinceBirth <= 21`, with a drifted default `brooderTempC = weather.tMaxC - BROODER_AMBIENT_DRIFT_C_PER_TICK * min(4, daysSinceBirth)` (`livestock-husbandry.ts:447-464`). Penalties add to health/mortality and `headLost += ceil(head * mortalityRate)` (`:457-463`).
+- `manage_livestock action=microclimate` writes `brooderTempC` to the herd seam (`livestock.ts:90`; `input-schema-fallbacks` lists `brooderTempC`), so placement is a persisted, priced mutation read by the next tick.
 
-## What is broken / missing for an agent
+## Gaps / broken
 
-- The temperature is a static asserted number: no heater/fuel cost, no drift toward `weatherForRunDay().tMinC`, and no explicit `heat_brooder` action. Paying $30 to assert 32 °C is the whole mechanic (prior audit F-05 residual).
-- The age target is hidden inside the helper: `get_herd_status`/observation expose `brooderTempC`? — `HerdObservation` does **not** include `brooderTempC`, so an agent cannot verify the setting or see the target; the one-time setting eventually flips to `BROODER_HOT` as chicks age with no warning.
-- Species gate is limited to `broiler`/`layer`, so newly hatched chicks of other species get no brooder effect.
+- The brooder leg is **species-gated to poultry**. Calves/lambs/piglets never get a brooder assessment even if an agent sets `brooderTempC`; the persona's "young stock" beyond chicks is not covered here.
+- The default `brooderTempC` drifts from regional tMax, not from a brooder asset's thermostat; without an explicit tool write, a cold snap can silently move the flock into `BROODER_COLD`.
 
-## How to fix
-
-- Model temperature as drifting toward ambient and raised by a priced `heat_brooder` action; publish `brooderTempC`, target and assessment code in `HerdObservation`/`get_herd_status`; add a no-arg microclimate status read.
-
-## Citations
-
-`lat.md/livestock-systems#Species-specific husbandry`; `src/farmbench/engine/livestock-ration.ts:530-558`; `src/farmbench/engine/livestock-husbandry.ts:285-297`; `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1120-1213`; `src/farmbench/engine/observe.ts:194-262`.
+**Verdict:** works for poultry with real state mutation; species coverage is narrow. **Runtime-probed: none.**

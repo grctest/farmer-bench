@@ -1,79 +1,52 @@
 # Stage 3 — Work enabled and compatibility
 
-The persona must be able to bind the mulcher (75 hp tractor, 4.6 m header) to a
-real `mulch` or `terminate_cover` work order, pay 0.5 h attach and 8 kph travel,
-and be refused when the power unit, operator or machine state is wrong. This is
-the weakest stage: three wiring defects are source-verified.
+**Scope:** the single `mulcher` machine (`Mulcher`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `mulch` and `terminate_cover` are real work-order operations | `engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` (16-39) | source-verified | Exposed |
-| `terminate_cover` reached via `terminate_crop` tool (phase M/A/E) | `tools/registry/field-work.ts:334-344`; `tools/registry-work-orders.ts#createTerminateWorkOrder` (1412-1447) | source-verified | Exposed / Reachable |
-| `mulch` reachable only through generic `start_work_order operation=mulch` | `tools/registry/scheduler.ts#start_work_order` (269-285) | source-verified | Reachable |
-| Capability gate checks **fleet-wide** capability, not the bound machine's own capability for mulch/terminate | `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (107-140) | source-verified | Effective — **MUL-001** |
-| Power/capability configure gate only active when caller passes `attachmentId` | `engine/machinery.ts#checkMachineConfigure` (463-524); `tools/registry-work-order-activation.ts#resolveMachineBinding` (852-862) | source-verified | Effective — **MUL-002** |
-| Attach 0.5 h and travel 8 kph computed, but only distance accrues | `machinery.ts#ATTACH_SWITCH_HOURS/#SWITCH_TRAVEL_KMH` (431,436); `machinery-configure.ts:366-390`; activation `643-652` | source-verified | Effective — **MUL-007** |
-| Capacity uses `machineWorkRateFactor(condition)` | `engine/scheduler/index.ts:594-602` | source-verified | Effective |
-| Width/speed are caller arguments (defaults 6 m / 6 kph), not catalog 4.6 m / 8 ac/h | `tools/registry-work-orders.ts:316-320` | source-verified | Effective — **MUL-003** |
-| Grounding and delivery gate binding | `machine-capability.ts:74-104`; `capacity.ts:87-93` | source-verified | Reachable |
-| Operator skill/specialty gate (`mulch: machine_operator`) | `scheduler/index.ts:SPECIALTY_FOR_OPERATION` (209-228), `operatorQualifiedForOperation` (239-264) | source-verified | Reachable |
-| Double-booking prevented via `boundMachineIds` | `engine/scheduler/work-orders.ts#boundMachineIds`; used at `machinery.ts:541, auction.ts:51` | source-verified | Settled |
+| mulcher catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema.**
-  - `start_work_order` (`domain: scheduler`, `action: start`, phase `M/A/E`),
-    generated closed schema includes `operation`, `implementWidthM`, `speedKmh`,
-    `fieldId`, `machineId`, `attachmentId`.
-  - `terminate_crop` (`domain: field_work`, `action: terminate`, phase `M/A/E`),
-    requires a standing crop; creates `terminate_cover` with
-    `effectData: {kind:'terminate_crop'}`.
-  - `activate_work_order` (`tools/registry/scheduler.ts:289-...`) binds machine
-    and operator; `configure_machine` (`machinery-configure.ts:19-425`) can
-    pre-stamp the attachment.
-- **Registration / availability predicate.** All entries are in
-  `TOOL_REGISTRY` once (`registry.ts:169`, name index 432-441); `get_action_capacity`
-  and `start_work_order` are phase-gated `M/A/E`, so availability requires an
-  interactive phase. No hidden opening-state flag is required.
-- **Handler.** `createOperationWorkOrder` (`registry-work-orders.ts:184-...`)
-  validates field, acreage, geometry; `machineCapabilityVerdict` runs at
-  activation and auto-dispatch; `resolveMachineBinding` validates an explicitly
-  supplied attachment/header; `configure_machine.invoke` stamps the pairing.
-- **Engine mutation.** Work order stored with `areaRateAcH` from the caller's
-  geometry (`work-orders.ts:445`); scheduler advances it with
-  `productiveHours = hours * machineWorkRateFactor(condition) * (1 - slip) *
-  ownerFactor` (`scheduler/index.ts:594-602`); costs posted at
-  `scheduler/index.ts:1579-1585` and wear at 1597-1600.
-- **Scheduler / Night caller.** `createSchedulerSystem#runScheduler`
-  (`scheduler/index.ts`) dispatches queued orders each interactive phase; the
-  machinery Night pass handles breakdown and service (stage 7). Zoned
-  `mulch`/`terminate_cover` completions are committed per zone and the
-  whole-field completion is skipped to avoid double-counting
-  (`scheduler/index.ts:1611-1629`).
-- **Persisted state + invariants.** `WorkOrderState.machineId/operatorId` must
-  both be set (`invariants.ts:462-465`); bound machine ids are unique
-  (`invariants.ts:842`). Machine `attachmentId`/`configure.attachmentId` is
-  persisted but **not** consulted for mulch/terminate capability.
-- **Observation / alert.** `get_action_capacity` reports bound vs schedulable
-  machines (`tools/registry/scheduler.ts:245-251`); observations surface
-  `paused_operator`/`paused_weather` orders with enabling tools
-  (`observe.ts#buildObservation`, `observe-alerts.ts:1499-1517`).
-- **Ledger / NAV settlement.** Fuel and wear costs post through
-  `postWorkOrderCosts` (`scheduler/index.ts:1579`); no sale at this stage.
-- **Exact symbols:** `WORK_ORDER_OPERATIONS`, `createOperationWorkOrder`,
-  `createTerminateWorkOrder`, `start_work_order`, `activate_work_order`,
-  `checkMachineConfigure`, `resolveMachineBinding`, `machineCapabilityVerdict`,
-  `operatorQualifiedForOperation`, `machineWorkRateFactor`, `boundMachineIds`.
-- **Evidence class:** source-verified throughout.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gate results
+## Stage notes
 
-Exposed PASS · Reachable PASS (with operator/ground gates) · Executed **FAIL for
-machine identity** (MUL-001/002) · Effective **FAIL for capacity** (MUL-003) ·
-Observable PARTIAL (MUL-007 uncharged time) · Settled PASS for costs · Repeatable
-PARTIAL.
+- `checkMachineConfigure` and `machineCapabilityVerdict` enforce the 75 hp floor and bound implement (`src/farmbench/tools/registry/machinery-configure.ts:226-256`, `src/farmbench/engine/scheduler/machine-capability.ts:552-585`).
+- `terminate_cover` work orders come from `terminate_crop` with a `terminate_crop` effect (`src/farmbench/tools/registry-work-orders.ts:2052-2057`); `terminate_intercrop` requires an active bound order and names its enabling tool (`src/farmbench/tools/registry/intercropping.ts:89-120`).
+- 0.5 h attach and 8 kph travel accrue (`src/farmbench/engine/machinery.ts:634,639`).
 
-**Stage verdict: partially functional.** Findings MUL-001, MUL-002, MUL-003,
-MUL-007.
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

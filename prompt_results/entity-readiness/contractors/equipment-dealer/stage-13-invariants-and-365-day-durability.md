@@ -1,36 +1,54 @@
-# Stage 13 — Invariants, guard paths and 365-day durability
+# Stage 13: Invariants, guard paths and 365-day durability
 
-**Verdict: Partially functional.** Invariants hold on normal advice/quote/order/delivery/loan paths across ticks and the year boundary, but the guard path for a repeated financed purchase after a sale is a harness fault, not a safe rejection.
+Checks machine/loan state survives advice, purchase, delivery and tick.
 
-## Gate assessment
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | All dealer tools registered with phase/domain correctness. |
-| Reachable | Pass | Guard paths return specific codes without hidden state. |
-| Executed | Pass (source-verified) | `runTick` runs canonical systems then `assertStateInvariants`. |
-| Effective | Pass | Machine/loan/ledger state changes once per successful call. |
-| Observable + recoverable | Partial | ED-01 returns `HARNESS_ERROR` rather than a recoverable domain code. |
-| Settled + durable | Pass on normal paths | Ledger/loan reconciliation checked every tick. |
-| Repeatable + economical | Fail on the ED-01 path; otherwise pass | No runtime 365-day dealer run was performed. |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (order in `infoAdviceToolEntries`, domain `info`, phase M/A/E) with `sourceId: 'equipment_dealer'`, `topic: 'equipment'`; purchase via `buy_machine`, `lease_machine`, configure/repair/auction tools in machinery domain. |
+| Exported schema | `get_advice` has a hand-written schema admitting sourceId, topic, signalRef/adviceReadId; `buy_machine` fallback admits machineId/equipmentId, used, financed, recommendationId, options/optionIds (`input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS#DEALER_HANDLER_ARG_KEYS`). |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; `equipment_dealer` appears only in `PUBLISHED_ADVICE_SOURCES`, not as a separate provider identity. |
+| Handler | `tools/registry/info-advice.ts#infoAdviceToolEntries` → `dealerEquipmentRecommendation`; `tools/registry/machinery.ts#buy_machine` consumes `recommendationId`; repair quote `machinery.ts#dealerRepairQuoteCents`; financing `dealerFinancingTerms`. |
+| Engine mutation | Advice read is persisted on `extendedSystems.infoNetwork.adviceReads` with a recommendation; `buy_machine` appends a machine with a delivery day and posts purchase/loan ledger entries; options and kits mutate machine configuration. |
+| Scheduler / Night caller | Lead-time delivery is resolved by clock day/dayOrdinal checks in `buy_machine` and machinery Night passes (`machinery-system.ts#createMachinerySystem`); no dedicated dealer Night queue. |
+| Persisted state / invariants | `state.machinery.machines`, `finance.termLoans`, `extendedSystems.infoNetwork.adviceReads`, `programsState.applications` funding keys; validated by `assertMachinery`/`assertAdviceState` and financial invariants via `assertStateInvariants`. |
+| Observation / alert | `get_advice` reports source accuracy/bias/fee/lag/ownerHours and seller conflict; `get_machine_status`/`get_quote`-family reads publish delivery day, condition and options. |
+| Ledger / NAV settlement | `postLedgerEntry` posts purchase cost, loan disbursement, repair quote, auction/relist fees (`AUCTION_RELIST_COST_CENTS = 7_500`) and financing fees; cash recomputed from ledger; `scoreFarmRun` counts machine assets and term-loan liabilities. |
+| Exact source symbols | `invariants.ts#assertStateInvariants`; `tick.ts#runTick`; `machinery.ts#buy_machine`; `credit.ts#creditDisbursementRateKey`; `machinery-system.ts#createMachinerySystem` |
+
+## Stage-specific reality
+
+`assertMachinery`/financial and advice invariant delegates run from `assertStateInvariants` (`invariants.ts`), and `runTick` validates after each tick (`tick.ts:80-105`). `buy_machine` checks duplicate machine loan ids and loan caps before posting; `credit.ts` uses persisted sequence ids rather than array length. `machinery-system.ts#createMachinerySystem` advances wear in canonical tick order. Late-order, insufficient-cash, duplicate-order and wrong-phase paths reject before mutation. No 365-day run was executed.
 
 ## Evidence matrix
 
-| Element | Current reality | Source symbol (file:line) | Evidence class |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Public tool / action + schema | `get_advice`, `buy_machine`, `repair_machine`, auction tools, `calibrate_equipment` | `src/farmbench/tools/registry/info-advice.ts:44`; `src/farmbench/tools/registry/machinery.ts:180`; `machinery-auction.ts:24`; `machinery-logistics.ts:41` | source-verified |
-| Registration / availability | Single canonical registry; uniqueness asserted; duplicate names throw at load | `src/farmbench/tools/registry.ts:380-441` | source-verified |
-| Handler | Guard codes: `INSUFFICIENT_FUNDS`, `NO_OPERATOR`, `UNKNOWN_ID`, `DUPLICATE_MACHINE`, `INSUFFICIENT_CASH`, `LOAN_LIMIT_EXCEEDED`, `USED_UNAVAILABLE`, `NEEDS_RELIST`, `AUCTION_STATE` | `info-advice.ts:107-141`; `machinery.ts:321-424`; `machinery-auction.ts:128-173, 334-362` | source-verified |
-| Engine mutation | Single posting per success; failure returns original state | `machinery.ts:409-483`; `src/farmbench/engine/effects.ts:104-139` | source-verified |
-| Scheduler / Night caller | `runTick` → clock → systems (incl. machinery Night delivery notice, finance Night) → invariants | `src/farmbench/engine/tick.ts:26-43, 80-105`; `src/farmbench/engine/machinery-system.ts:313`; `src/farmbench/engine/finance-system.ts` | source-verified |
-| Persisted state + invariants | Ledger balanced; cash match; term_loan match; machine ids unique; safe integers; optional dates valid | `src/farmbench/engine/state/invariants.ts:89, 696-710, 795-799, 896-905`; `src/farmbench/engine/state/invariants-foundation.ts:300-306` | source-verified |
-| Observation / alert | `MACHINE_DELIVERED` once per machine at Night; status exposes available dates | `src/farmbench/engine/machinery-system.ts:843-860`; `machinery.ts:239-300` | source-verified |
-| Ledger / NAV settlement | No second charge on delivery; NAV counts machine/loan once; accrued interest terminal-only | `src/farmbench/engine/scoring.ts:461-464, 501-505, 1065-1073` | source-verified |
-| Year boundary | Lead-time and loan maturities use absolute-day arithmetic with `yearIndex*365+day` normalisation | `machinery.ts:367-376, 400-405, 425-429` | source-verified |
-| Harness fault path | `issueTermLoan` throws `TypeError` on duplicate id → `HARNESS_ERROR`, recorded as harness fault | `src/farmbench/engine/finance.ts:388-390`; `src/farmbench/tools/tool-codes.ts:667-681`; `src/farmbench/runner/dispatcher.ts:1390-1406` | source-verified |
+| Invariant coverage on every tick | invariants.ts; tick.ts:80-105 | source-verified | full |
+| Fixed-seed 365-day run | not executed | runtime-probed | not performed |
 
-## Full trace
+## Gate assessment
 
-`runTick` advances the clock, runs the canonical 16-system order, and calls `assertStateInvariants(current)` (`tick.ts:95-105`), so normal dealer state (machine with `availableYearIndex/availableDay`, term loan, ledger postings) is checked every phase and across the year boundary. `assertFinance` validates every term loan (`invariants.ts:715-730`), `assertLedger` reconciles cash and term_loan to the ledger (`:696-710`), and `assertUnique` rejects duplicate machine ids among live machines (`:795-799`). Guard paths for late order (available ordinal beyond horizon → undeliverable), insufficient cash (`:418-424`), wrong phase (`isToolAvailableInPhase`, `registry-types.ts:118-126`) and unknown equipment fail safely by returning the original state.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-The one non-safe guard is ED-01: `nextMachineId` derives from currently live machines (`machinery.ts:82-90`; `core/ids.ts:117-131`), while a term loan id `equipment-loan-<machineId>` survives a sale (`equipment-acquisition.ts:47-68`). A second financed purchase that recycles the id throws at `finance.ts:388-390`, classified `HARNESS_ERROR` (`tool-codes.ts:680`) and recorded by the dispatcher (`dispatcher.ts:1391-1405`) — an attempt-level harness fault rather than a recoverable domain rejection. No 365-day dealer run was executed, so terminal-state durability is source-reasoned only.
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Structural durability is source-verified; terminal-state reachability is not runtime-proven.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

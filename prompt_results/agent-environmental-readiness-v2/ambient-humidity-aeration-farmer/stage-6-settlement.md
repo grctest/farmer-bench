@@ -1,23 +1,16 @@
-# Stage 6 — Settlement (ambient-humidity aeration farmer)
+# Stage 6 — Settlement
 
-## Design intent
+**Verdict: Works.** Final moisture, lot grade, quantity, fan/dryer cash and heat damage all reach delivered bushels and revenue.
 
-`lat.md/marketing-channels.md#Elevator and freight` and `lat.md/scoring.md#NAV and outcomes` require final moisture and quality to reach delivered bushels, revenue and NAV rather than remain cosmetic lot fields.
+**Design intent.** `lat.md/crops.md` expects moisture to affect elevator delivery; `lat.md/compliance-trade.md` expects grade discounts at sale.
 
-## Exposed / reachable / functional — wired and working (mostly)
+**Source-verified trace (S).**
+- `aerateGrainLot` (`drying.ts:1285-1340`) updates `moisturePct`, `quantity` (dry-matter conserved), `grade` and `valueCents`, posts `utilities`/`cash` fan cost, and recomputes finance cash from the ledger. `aerateStorage` adds `withAerationMetadata` and `airSource` (`tools/registry/storage.ts:996-1022`).
+- Dry-batch posts `storage`/`cash` and separate fuel ledger entries, merges overflow, then stamps grade and heat damage (`tools/registry/storage.ts:871-935`).
+- Sale outlets price from lot grade/quantity: `effectiveGradeForLot` (`drying.ts#effectiveGradeForLot:803`) is called in `markets.ts:742,853`, `markets-tool-sell-spot.ts:518`, `logistics.ts:1611`, `market-channels.ts:129`; `grade-discounts.ts#GRADE_DISCOUNTS` supplies the multipliers, including `heat_damaged: 0.3` and `smoke_damaged: 0.35`.
 
-- Both mutation paths write lot-level state that sale settles from: `dryGrainLot` reduces quantity by dry-matter shrink and reprices `valueCents` (`drying.ts:351-366`); `aerateGrainLot` writes new moisture/grade/quantity/value with a grade-retention ratio (`drying.ts:928-967`); hot drying writes a `heat_damaged` grade and reduced value (`storage.ts:459-469`).
-- `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents:109-184`) uses the lot's own value per unit as the authoritative settled price, capped/floored by the grade-adjusted market quote; grade is read from the lot (`market-sale-paths.ts:112-115`, `:164-184`). Thus moisture/grade changes do reach sale revenue.
-- Mycotoxin dockage is live: `mycotoxinRiskIndex` (`drying.ts:539-559`) is consumed at sale/logistics gates with a configured grain-temperature readout, and `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD = 50` forces `sample` grade (`grainStorageRiskReadout`, `drying.ts:647-701`; `GRADE_DISCOUNTS.sample = 0.15`, `market-sale-paths.ts:36`).
-- NAV includes inventory lots directly: `collectRawSums` sums `lot.valueCents` (`src/farmbench/engine/scoring.ts:376-379`), so any repricing of an aerated/dried lot also moves book NAV even before sale.
+**Runtime probe (R).** No full sale invocation; discount table keys/values read from source and moisture helpers probed in stages 2–5.
 
-## Broken / missing for an AI agent
+**What works / gaps.** End-to-end settlement with a single grade authority. Gap: `spoilageAvoidedBu` reported by aeration (`drying.ts:1312-1319`) is informational — the avoided spoilage is realized through the lower moisture clearing `clearWetClockIfDry`, not through a separate credit, which is correct but worth stating.
 
-- `storageValueCents` is dead (stage 5), so shrink/damage/storage cost are not settled through the dedicated valuation model; settlement relies on the lot's carried `valueCents`.
-- The heat-damaged sale haircut uses the generic default (stage 5), weakening the price signal.
-- Mycotoxin risk at sale uses a fixed grain temperature (`grainStorageRiskReadout` default 25 °C, `drying.ts:656`) rather than the persisted `grainTemperatureC` from aeration metadata (`storage-logistics.ts:48`), so a cool-aerated lot is priced as if warm unless a tool supplies the override (Low).
-- `buildObservation` surfaces moisture in inventory slices (stage 1) but not the settled-value delta of a drying/aeration decision, so the agent cannot directly see the revenue consequence of a moisture action before selling.
-
-## How to fix
-
-Route heat damage and storage cost through `storageValueCents` at settlement; use the persisted lot `grainTemperatureC` at the sale gates; add a `settledValueDelta` readout to `get_storage_status` comparing current lot value with the un-aerated/un-dried counterfactual.
+**Fix.** None required for agentic readiness.

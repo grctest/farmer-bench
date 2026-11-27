@@ -1,19 +1,27 @@
 # Stage 1 — Orientation
 
-See [README.md](README.md). This stage asks whether the agent sees humidity, rainfall, and leaf-wetness/infection-pressure indicators.
+**Verdict: Exposed and reachable.** Daily humidity and rain, leaf-wetness hours and infection pressure all reach `get_field_status`; the gap is timing, not availability.
 
-## What works
+## Design intent
 
-- `Observation.weather.relativeHumidityPct` and `precipMm` are published at `src/farmbench/engine/observe-views.ts:1007-1011`; `get_weather_forecast` returns humidity point/confidence (`src/farmbench/tools/registry/observe.ts:427-500`). [[lat.md/weather#Daily weather]]
-- `get_field_status` returns `leafWetnessHours` and `infectionPressure` on each field row (`src/farmbench/tools/registry/observability.ts:~300`), backed by `FieldObservation` declarations at `src/farmbench/engine/observe.ts:170-171` and projection at `src/farmbench/engine/observe-views.ts:1280-1285`.
-- `observe-alerts.ts:859-865` emits a leaf-wetness disease alert (`crop:disease:<field>`) with `enablingTool:'get_spray_stop_status'` when `infectionPressure ≥ 0.5`; alert-named tools are promoted into the prompt slice (`src/farmbench/providers/prompt.ts:282-293`).
-- `get_field_microclimate` exposes local rain/humidity context (`registry/observability.ts:980-1050`).
+`lat.md/weather#Daily weather` expects humidity in the daily record; `lat.md/precision-agronomy#Pest pressure` expects scouting to be driven by pressure; `lat.md/tool-catalog#Observation and memory` expects observation to ground decisions.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. `weatherView` carries `isWetDay`/`pWetTomorrow` only when present (`observe-views.ts:1009-1014`); there is no dedicated `leafWetnessHours`/`infectionPressure` section beyond the per-field projection, so the agent must read each field row.
-2. `get_climate` (`src/farmbench/tools/registry/advanced-systems.ts`) exposes regime/history only, not crop disease pressure.
+`get_field_status` → `tools/registry/observability.ts:435` → `observe.ts#buildObservation` → `observe-views.ts#projectWeatherView:1458-1459` (`relativeHumidityPct`) and `projectFieldBlocks` stand fields (`leafWetnessHours`, `infectionPressure` at `:2011-2018`); engine source is `agronomy.ts:1105-1114,1471-1473`.
+
+## What works (source-verified)
+
+- `FieldObservation` carries `leafWetnessHours` and `infectionPressure` (`observe.ts:792-793`), plus `precipMm` and `relativeHumidityPct` in the weather view (`observe-views.ts:1453,1458-1459`).
+- Weather view also publishes `isWetDay`, `pWetTomorrow`, `wetStreakDays` and `meteorologicalSeason` (`:1460-1468`), a forward rain signal.
+- `[runtime-probed]` Seed `"1"` RH spans 46.6–86.8% and leaf wetness reaches 24 h (mean 8.2 h), so both signals vary materially.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- `infectionPressure` is written to the stand only when `> 0` (`agronomy.ts:1471-1473`), i.e. after the disease profile and wetness gate have already applied a quality debit that night; there is no `predictedInfectionPressure` for the next night.
+- No `leafWetnessHours` forecast or `riskBand` on the observation; an agent cannot tell whether today's 8 h is above a crop's 12/15/16 h threshold from the read alone.
+- `get_climate` is registered but absent from `input-schema-fallbacks.json#tools`.
 
 ## How to fix
 
-Optionally add a compact `diseasePressure` summary to `Observation.weather` (max/mean across fields) and an alert that names both `scout_field` and `manage_greenhouse` where applicable; current per-field exposure is otherwise sufficient for the 7-stage loop.
+Add `leafWetnessHoursForecast`, `cropLeafWetnessThresholdHours` and `infectionPressureRiskBand` to `FieldObservation`, derived from `forecastWeatherWithConfidence` and the crop's `PEST_PROFILES` entry, with `enablingTool: 'scout_field'`. Add `get_climate` to the fallback JSON.

@@ -1,31 +1,42 @@
-# Stage 2 — Booking (herd-work day)
+# Stage 2: Booking
 
-**Stage verdict:** Partially functional.
+## Verdict
 
-**Scope:** `manage_herd_work action=schedule` with `herdId`/`herd_id`, `kind` and optional `day`; `trim` → `hoof_trim` alias, closed kinds `hoof_trim`/`weigh`/`drench`, price/due-day validation, session identity, and whether booking creates a scheduler order or only a muster record.
+**Partially functional.** Booking charges and persists a muster record; it does not create a scheduler work order, so the agent must complete sessions explicitly.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries` | source-verified | M/A/E, livestock-only gate. |
-| Provider schema / aliases | `src/farmbench/tools/registry/herd-work.ts` (`trim`→`hoof_trim`, `sessionId`/`session_id`), `src/farmbench/tools/input-schema-fallbacks.ts` | source-verified | Aliases handled. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to schedule handler. |
-| Handler | `src/farmbench/tools/registry/herd-work.ts` (17) | source-verified | Calls `scheduleHerdWorkDay`. |
-| Engine mutation | `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay` (139–200), `#HERD_WORK_KINDS` (33–35) | source-verified | Prices, day 1..365 check, session id, ledger posting. |
-| Scheduler / Night caller | `src/farmbench/engine/herd-work.ts#herdWorkCompletionGate` (126–137), `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity` | source-verified | Capacity checked at completion, not booking. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts` | source-verified | 24-session cap. |
-| Observation | `src/farmbench/engine/herd-work.ts#herdWorkAlerts` | source-verified | Due-session notices. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Booking debits `labor`, credits `cash`. |
+- **Public tool / action:** manage_herd_work action=schedule with herdId/herd_id, kind, optional day
+- **Exact schema / aliases:** kind closed set hoof_trim/weigh/drench; trim aliases to hoof_trim; day finite 1..365.
+- **Registration & availability predicate:** herdWorkToolEntries; operator qualification required for mutating actions (registry/herd-work.ts:110-126).
+- **Handler:** schedule case (registry/herd-work.ts:130-152) -> scheduleHerdWorkDay.
+- **Engine mutation:** scheduleHerdWorkDay (herd-work.ts:141) posts labor debit/cash credit and appends session with costCents.
+- **Scheduler / Night caller:** No scheduler order; completion is a separate tool call.
+- **Persisted state & invariants:** extendedSystems.herdWork.sessions; ledger.
+- **Observation / alert:** ALREADY_CONTAINED on duplicate completion; alerts for due sessions.
+- **Ledger / NAV settlement:** postLedgerEntry (ledger.ts:141) once at booking.
 
-## Positive path
+## Gate matrix
 
-`scheduleHerdWorkDay` validates kind/day/cash and the 24-session cap, debits the priced labor cost through `postLedgerEntry`, and writes a unique `HERDWORK-*` session with `scheduledDay`/`scheduledYearIndex` (herd-work.ts:139–200); `trim` normalizes to `hoof_trim`.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | One entry (source-verified). |
+| Reachable | Qualified operator and cash required (source-verified). |
+| Executed | Handler live (source-verified). |
+| Effective | Mustered record and cost persist (source-verified). |
+| Observable | Due-session alerts (source-verified). |
+| Settled | Ledger once (source-verified). |
+| Repeatable | Cap MAX_HERD_SESSIONS (source-verified). |
 
-## Negative / guard path
+## Evidence matrix
 
-Booking writes only a muster record in `extendedSystems.herdWork.sessions`; no scheduler work order is created and no Night path auto-activates the session at its due day. Completion remains a separate direct `manage_herd_work action=weigh/drench/trim` call (gated by `herdWorkCompletionGate`), so a correct agent must remember to trigger it.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| Booking cost posted to ledger at schedule time | source-verified | herd-work.ts:177-205 |
+| trim alias to hoof_trim; closed kinds | source-verified | tools/registry/herd-work.ts:133-135 |
+| Operator qualification gate with enablingTool manage_workforce | source-verified | tools/registry/herd-work.ts:110-125 |
+| No scheduler order created by booking | source-verified | no call to work-order APIs in schedule case |
 
-## Findings
+## Notes
 
-- HW-01 (Medium): booking does not queue a scheduler order — [findings-and-fixes.md](findings-and-fixes.md).
+No additional stage-specific notes.

@@ -1,27 +1,23 @@
-# Stage 5 — Settlement
+# Stage 5: Settlement
 
-The programme premium and premium-vs-feed price must post real cash or receivables and be reconcilable by the agent. Current source posts balanced cash and uses the engine quote; buyer standing and receivables remain untouched.
+Does `identityPreservedSettlementCents` post the programme premium to cash or a receivable?
 
-## What works
+## Design intent
 
-- `identityPreservedSettlementCents` (`src/farmbench/engine/specialty-contracts.ts:318-337`) returns `quantity × commodityPrice + ipPremiumCents(...)` when `passedSpec`, otherwise `quantity × failedLotPriceCents(price)` at the published 40¢ discount (`:290,293-307`). Its live caller is `markets-specialty.ts:1088-1095` with the engine-derived premium.
-- `postSpecialtySettlement` (`markets-specialty.ts:1367-1402`) posts a balanced `cash` debit / `crop_sales` credit and rebuilds `finance.cashCents`; NAV counts cash (`src/farmbench/engine/scoring.ts:404,490-511`). The payable is `max(amount, ipSettlementCents) − oversupplyDiscount` (`:1101-1105`), so the higher premium-bearing figure is actually paid.
-- Malting settlement also posts through `postSpecialtySettlement` (`:1231-1245,1264+`) using `maltingBarleySettlementCents` (`specialty-contracts.ts:458-480`). [[lat.md/marketing-channels#Marketing channels#Specialty contracts]]
-- `contractSettlementCents` clamps discounts internally (`specialty-contracts.ts:164-178`), so the ledger cannot be inflated by a negative caller discount.
+lat.md/marketing-channels#Specialty contracts: conforming lot gets premium, failed lot gets commodity less 40c discount.
 
-## What is broken or missing for an AI agent
+## Source-verified evidence
 
-- `postSpecialtySettlement` has no `recordSaleReputation` call (grep across `markets-specialty.ts` finds none) and does not pass `counterpartyScore` into `settledLotPriceCents` (`:1012-1035` omits it). Buyer standing stays neutral, unlike spot (`markets.ts`) and elevator (`logistics.ts:1205`) sales. [[lat.md/community-welfare#Community and welfare#Counterparty reputation]]
-- Slot bookings in `postSpecialtySettlement` (`:1415-1436`) write `directSales` counters and a `slotWalkIn` flag with no cash penalty or receivable for a missed window; the v1 "walk-in costs nothing" gap persists.
-- The result reports `ipSettlementCents` and `payableCents` but no reconciliation to the actual `cashCents` delta, so an agent cannot falsify a settlement bug by comparing them.
-- No receivable is created for deferred specialty payment; all premium lands immediately in cash.
+- `identityPreservedSettlementCents` (`specialty-contracts.ts:323-342`) is called at `markets-specialty.ts:1380-1385` with state-derived `passedSpec` and capped premium (`MAX_IP_PREMIUM_CENTS_PER_BU`, applied at `:1360-1364`).
+- `ipPayableCents` combines the IP settlement, persisted honey oversupply discount and state-derived shortfall charge, then `postSpecialtySettlement` posts the cash/inventory change (`:1386-1410`, `:1548-1564`).
+- Failed lots are priced via `failedLotPriceCents` (−40c/bu, `specialty-contracts.ts:295-313`) and a canola feed diversion outlet settles at that price (`:1197-1245`).
 
-## How to fix
+## Verdict
 
-1. Call `recordSaleReputation(state, buyer, payableCents)` when `buyer` is present and pass the score into the quote via `counterpartyScore`.
-2. Price missed slots/walk-ins through the existing delivery-window standing/penalty helper and post a payable/receivable where applicable.
-3. Echo `cashBeforeCents`/`cashAfterCents` in settlement data and assert equality with `payableCents` in a seeded test. [[lat.md/finance#Ledger]]
+WORKS — premium and failed-lot discount reach real cash; caller prices ignored.
 
-## Evidence
+No stage-specific defect found; see `findings-and-fixes.md` for cross-cutting gaps.
 
-`specialty-contracts.ts:290-337,458-480`; `markets-specialty.ts:1012-1035,1088-1105,1231-1245,1367-1436`; `scoring.ts:404,490-511`; `logistics.ts:1205`; `tests/unit/tools/wave-b-premiums.test.ts`. Source-verified; probe unavailable. [[lat.md/marketing-channels#Marketing channels#Specialty contracts]]
+---
+
+Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)

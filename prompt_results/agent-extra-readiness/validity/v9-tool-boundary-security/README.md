@@ -1,42 +1,41 @@
-# V9 tool-boundary security farmer — audit index
+# V9 tool-boundary security farmer — readiness audit index
 
-This folder records one FarmBench audit prompt executed against the current tree: **does the V9 evidence record come from tool-boundary and seed-disclosure checks that can actually fail a release?** The persona is an agent running a full 365-day season through the public dispatcher with `--seed 1`, treating every documented guarantee as suspect until a live caller and an observable effect exist.
+Scope: **the V9 evidence record is genuinely produced by tool-boundary and seed-disclosure checks that can fail a release.** Persona: an agent running `--self-check` and `--collect`, inspecting V9, then supplying a stub `declaredToolsOnly:true` with a real secret in a public payload. Verdict: **PARTIAL — the V9 gate in the automated evidence path measures the tool boundary, but secret scanning is never fed real secrets and the disclosure/parity helpers have no release caller.**
 
-Scope is narrow: validity/security evidence, the tool boundary, the four-phase clock, and the public tool surface. Farm profitability, home life, succession, nutrient tech trees, marketing, and livestock systems are out of scope except where a boundary or disclosure rule changes them.
+Evidence legend: **[S]** source-verified; **[R]** runtime-probed (`/tmp/opencode/fb023/{probe.out,selfcheck.json,collect.json}`). No source edited, no live model provider used.
 
-## Documents
+## Probe results (runtime-probed)
 
-| File | Stage | Question |
+| Probe | Call | Observed |
 |---|---|---|
-| [01-orientation.md](01-orientation.md) | 1 — Orientation | Do the docs tell the agent what V9 must prove? |
-| [02-declared-surface.md](02-declared-surface.md) | 2 — Declared surface | What do `providerVisibleTools()` and `exportToolSchemas()` really expose? |
-| [03-boundary-measurement.md](03-boundary-measurement.md) | 3 — Boundary measurement | Can `measureToolBoundary` detect an undeclared tool? |
-| [04-secret-scan.md](04-secret-scan.md) | 4 — Secret scan | Does `secretExposureScan` find a real credential in a public payload? |
-| [05-v9-record.md](05-v9-record.md) | 5 — V9 record | Is the record measured or stub-sourced? |
-| [06-seed-disclosure.md](06-seed-disclosure.md) | 6 — Seed disclosure | Do disclosure/parity helpers gate any release path? |
-| [07-gate-evaluation.md](07-gate-evaluation.md) | 7 — Gate evaluation | Does V9 fail closed on bad security evidence? |
-| [08-evidence-settlement.md](08-evidence-settlement.md) | 8 — Evidence and settlement | Can a stub record be published? |
-| [findings-and-fixes.md](findings-and-fixes.md) | All | Severity-ranked findings with exact file/symbol fixes |
+| Stub report | `capabilityEnforcementReport({declaredToolsOnly:true})` | `{declaredToolsOnly:true, forbiddenCapabilities:[], exposedSecrets:[], pass:true}` |
+| Measured boundary | `capabilityEnforcementReport({declaredTools:['a'],exposedTools:['a','evil']})` | `declaredToolsOnly:false`, `pass:false` |
+| Secret scan | `secretExposureScan([{note:'sk-live-123'}], ['sk-live-123'])` | `['sk-live-123']` |
+| Secret in report | `capabilityEnforcementReport({declaredToolsOnly:true, publicPayloads:[...], secrets:['sk-live-123']})` | `exposedSecrets:['sk-live-123']`, `pass:false` |
+| Gate trusts boolean | `evaluateValidityGates({v9:{declaredToolsOnly:true,forbiddenCapabilities:[],exposedSecrets:[]}})` | `V9.pass:true` |
+| Automated evidence | `collectAutomatedValidityEvidence().v9` | `declaredToolsOnly:true`, `exposedSecrets:[]` — no secrets supplied by any production caller |
+| Self-check output | `--self-check` `capabilities` field | stub-shaped: `declaredToolsOnly:true`, empty arrays (the `release.v9` path is measured) |
+| Disclosure helpers | `promptParityGate([],[])` | `compared:0`, `pass:true`; `assertSeedDisclosure` callers: tests only |
 
-## Grounding documents (read-only for this audit)
+## Stage documents
 
-`README.md`; `lat.md/validity.md#Independent verifiers`, `lat.md/validity-evidence.md#Capabilities and disclosure`, `lat.md/public-api.md#Tool envelopes`, `lat.md/design-decisions.md#Gameability resistance`; plus the rest of the non-test `lat.md/` docs. Key architectural claims:
+1. [Orientation](01-orientation.md) — what V9 must prove.
+2. [Declared surface](02-declared-surface.md) — `providerVisibleTools()` / `exportToolSchemas()`.
+3. [Boundary measurement](03-boundary-measurement.md) — `measureToolBoundary`.
+4. [Secret scan](04-secret-scan.md) — `secretExposureScan` with real values.
+5. [V9 record](05-v9-record.md) — `capabilityEnforcementReport` sources.
+6. [Seed disclosure](06-seed-disclosure.md) — `assertSeedDisclosure` / `promptParityGate` reachability.
+7. [Gate evaluation](07-gate-evaluation.md) — `ValidityGateId` V9 fail-closed behavior.
+8. [Evidence and settlement](08-evidence-and-settlement.md) — concrete block vs cosmetic record.
 
-- Gates must *recompute* evidence, not trust supplied booleans (`lat.md/validity.md#Independent verifiers`).
-- Publication requires collected artifacts, not prose (`lat.md/design-decisions.md#Evidence over claims`).
-- The tool boundary is the declared/exposed tool list (`lat.md/public-api.md#Tool envelopes`, `lat.md/tools.md#Tool registry`).
-- Tool responses are discriminated envelopes `ok`/`code`/`data` (`lat.md/public-api.md#Tool envelopes`).
+## Ranked findings
 
-## Probe log (all executed, none fabricated)
+See [findings-and-fixes.md](findings-and-fixes.md). Top three:
 
-All probes were run with Bun 1.4.4 through the public tool surface / scripts on the current tree. The filesystem was intermittently flaky; probes were retried until the runtime completed. Raw outputs are summarized here and cited by ID throughout the docs.
+1. **High [S/R]** — no production caller supplies `secrets`/`publicPayloads` to `collectAutomatedValidityEvidence`, so `secretExposureScan` always scans an empty list and V9 can never fail on a real exposed secret.
+2. **High [S]** — `assertSeedDisclosure` and `promptParityGate` have zero production callers (tests only); empty-parity probe passes.
+3. **Medium [S/R]** — `evaluateSecurity` trusts the three supplied booleans/arrays; the self-check's printed `capabilities` object is a stub even though `release.v9` is measured.
 
-- **P0 — `bun run scripts/validity-gates.ts --self-check --pretty`** → exit 0; `pass: true`; `capabilities: {declaredToolsOnly:true, forbiddenCapabilities:[], exposedSecrets:[], pass:true}`; `release.publishable: false`; failing gates V1,V2,V3,V4,V5,V8; V9 pass=true with evidence `declaredToolsOnly=true; forbidden=none; secrets=none`.
-- **P1 — `bun run scripts/validity-gates.ts --collect --pretty`** → exit 1; `missing: [V1,V2,V3,V4,V5,V8]`; `v9: {declaredToolsOnly:true, forbiddenCapabilities:[], exposedSecrets:[], pass:true}`; V9 pass=true.
-- **P2 — seed-1 dispatcher probe** (`createRun({seed:'1'})` → `createSession` → `invokeTool`, 365-day loop, plus direct calls to the named helpers). Observed: 403 provider-visible tools, 403 exported schemas, 0 placeholders, declared==exposed; `measureToolBoundary` detects an injected `__undeclared_probe_tool__` but the real lists are identical; a real secret `sk-probe-REAL-SECRET-9f3a21c7bb` in a public payload is **not** found when `secrets` is omitted (`pass:true`) and **is** found when supplied (`exposedSecrets:[…], pass:false`); a stub V9 record lets V9 pass even with that secret sitting in an unscanned payload; `assertSeedDisclosure`, `buildSeedDisclosure`, and `promptParityGate` all work when called directly; the season completed **1460 ticks / 1464 tool calls / 0 rejected calls**, final NAV 21,175,513 cents, cash 4,590,845 cents, no bankruptcy, and an undeclared tool call was rejected with `UNKNOWN_TOOL`.
-- **P3 — CLI stub-evidence probe**: an evidence JSON whose only V9 content is `{declaredToolsOnly:true, forbiddenCapabilities:[], exposedSecrets:[]}` plus a `publicPayloadNote` containing the real secret string → `V9 pass=true`, `publishable=false`.
-- **P4 — phase diagnostic**: `end_phase` ×3 advances `day 1 → day 2 morning/reflection`; `end_day` clears reflection; a 4th `end_phase` in reflection is rejected `PHASE_NOT_ALLOWED`. Confirms the four-phase clock and phase-gated dispatcher are live.
+## Documentation grounding
 
-## Headline result
-
-The 365-day tool loop works (P2/P4). The V9 security record does **not** prove what the docs claim: the self-check headline uses a bare `declaredToolsOnly: true` stub (P0), secret scanning is never given real values or public payloads in any production caller (P2 stage 5), the declared/exposed comparison is a tautology because both lists derive from `providerVisibleTools()` (P2 stages 2–3), the seed-disclosure and prompt-parity helpers have no release caller, and the release workflow never runs the validity gates at all. See [findings-and-fixes.md](findings-and-fixes.md).
+Read all non-test `lat.md/*.md` plus root `README.md`. Anchors: `lat.md/validity.md#Independent verifiers:43-47`, `lat.md/design-decisions#Gameability resistance:59-65`, `lat.md/public-api.md#Tool envelopes:17-23`, `lat.md/validity-evidence#Capabilities and disclosure:21-25`, `#Automated evidence assembly:51-55`.

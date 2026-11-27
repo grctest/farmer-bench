@@ -1,29 +1,41 @@
-# Verification — flower-zone specialist farmer (v6)
+# Verification — The flower-zone specialist farmer (per-zone cuts and lot integrity)
 
-## Documents read
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-- `prompts/96-flower-zone-specialist-farmer.md` (full).
-- All non-test `lat.md/*.md` (excluding tests/cache), notably `spatial-realism.md`, `spatial-internals.md`, `crops.md`, `crop-operations.md`, `scheduler.md`, `invariants.md`, `state-seams.md`, `scoring.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `finance.md`, `navigation.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`.
-- `README.md`, `CHANGELOG.md`.
-- Current source traced: `tools/registry.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `catalog/schemas.ts`, `engine/field-zones.ts`, `engine/crop-zones.ts`, `engine/zone-fanout.ts`, `engine/zone-observability.ts`, `engine/phenology.ts`, `engine/yield.ts`, `engine/postharvest.ts`, `engine/value-added-processing.ts`, `engine/storage-logistics.ts`, `engine/market-sale-paths.ts`, `engine/crop-completion.ts`, `engine/labor-system.ts`, `engine/scheduler/index.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/nav.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `engine/state/storage-state.ts`, plus registry entry files `advanced-systems.ts`, `observability.ts`, `markets.ts`, `market-channels.ts`, `crop-animal-expansion.ts`, `registry-work-order-zones.ts`, `registry-work-order-harvest.ts`, `field-work.ts`.
+## Evidence labels actually used
 
-## Evidence classes used
+- **source-verified** — symbol read and traced in the current working tree during this audit.
+- **committed-artifact** — dated repository artifact read (`README.md:3` reference-year figures, `CHANGELOG.md:7` flower-enterprise entry).
+- **historical** — prior `agent-readiness-v6` report used only as a lead, never as current status.
+- **runtime-probed** — **none**. No dispatcher probe, CLI run, `bun test`, check chain or model provider was run.
 
-- **source-verified** for all evidence rows/findings, each with a current `file#symbol:line`.
-- **committed-artifact** for the scripted-year baseline (`README.md:3`): seed 1 −2,103,118, seed 2 −2,968,792, seed 3 +431,722 cents — whole-farm, not a per-zone flower comparator.
-- **historical** for reused prior IDs after independent confirmation.
-- **source-derived arithmetic** used only to establish absence (e.g. one crop id at rollup, no cut-number key), never to assert runtime success. **Nothing runtime-probed.**
+## Claim verification
 
-## Explicit non-execution
+| Claim | Label | Basis |
+|---|---|---|
+| Zone flower cutting state per zone | source-verified | engine/crop-zones.ts:482-510,916-1070 |
+| Shared readiness gate whole-field/zoned | source-verified | engine/phenology.ts:313; crop-zones.ts:652-668 |
+| Zones require realism_v1 | committed-artifact | README.md:14 |
+| No flower zone alert line | source-verified | engine/zone-observability.ts |
+| Per-zone repeat parity at runtime | not runtime-probed | no realism_v1 dispatcher run |
+| Published reference profitability | committed-artifact | README.md:3 |
+| Old audit finding set | historical | superseded by current source |
 
-No `bun test`, check chain, CLI command, script, fixed-seed dispatcher probe, or live provider was run; no probe authorization was given. No repository file outside `agent-readiness-v6/flower-zone-specialist-farmer/` was modified. Source, tests, `lat.md/`, `AGENTS.md`, prompts, the v6 README index and all other folders are untouched.
+## Stage coverage
 
-## Source-snapshot caveat
+1. Orientation — stage document with evidence matrix written.
+2. Zone setup — stage document with evidence matrix written.
+3. Per-zone planting — stage document with evidence matrix written.
+4. Per-zone cut counts — stage document with evidence matrix written.
+5. Units and quality per zone — stage document with evidence matrix written.
+6. Lot IDs and no bushel fallback — stage document with evidence matrix written.
+7. Repeat-cut parity — stage document with evidence matrix written.
+8. Observation, durability, and profit — stage document with evidence matrix written.
 
-Findings reflect the working tree at read time; older postharvest defects are closed (`postharvest.ts#lotQuantityKg:166`, `#pruneProcessedDays:235`) and not reopened.
+## Not proven by this audit
 
-## Unresolved checks
+No claim of runtime success, dispatcher path completion, 365-day terminal state, persona profitability, grade-price realization under a fixed seed, or year-boundary survival is made. Source-derived arithmetic (for example, catalog cut-window and GDD relationships) can show tightness or absence of a symbol but cannot establish that a dispatcher call succeeds.
 
-- No fixed-seed zoned flower run executed; no flower id, stem unit, cut counter, or per-zone provenance exists to run one.
-- Per-zone repeat-cut parity, cross-zone NAV allocation, and year-boundary invariants are unobserved.
-- Lint, typecheck and `lat check` were not run per the source-only instruction.
+## No modifications
+
+No source, test, config, `lat.md/`, benchmark golden/reference artifact or other audit folder was modified. Deliverables were written only to this scenario folder.

@@ -1,27 +1,22 @@
-# Stage 06 — Interaction with the enterprise it serves — culvert
+# Stage 06 — Interaction with the enterprise it serves
 
-Gate classification: **Not functional (no live service consumer)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Partial — drainage derate 0.55 live on tiled fields only (CUL-03).**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: `structureProvidesService` live callers are barn and shed only | `src/farmbench/tools/registry/housing.ts:185; tools/registry/machinery-logistics.ts:1109` |
-| source-verified: `failedStorageSpoilageFactor` live callers are storage and market only | `src/farmbench/tools/registry/storage.ts:1446; engine/market-system.ts:380` |
-| source-verified: `failedInfrastructureCount` live kinds are barn/grain_bin/silo | `src/farmbench/tools/registry/housing.ts:325-326; infrastructure-assets.ts:625-628` |
-| source-verified: entity-specific service consumer status | `grep of src/farmbench/engine and src/farmbench/tools` |
-| committed-artifact: design intent claims per-kind service | `lat.md/land-water.md#Farm utilities` |
+| Claim | Source symbol | Current source behavior | Class |
+|---|---|---|---|
+| Live consumer of culvert condition | `infrastructure-service.ts#drainageAssetServiceFactor:197-210` → `applyInfrastructureServiceDerates:219-235` → `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay:178-196` | Failed culvert derates tile drainage to `INFRASTRUCTURE_SERVICE_DERATES.culvert = 0.55` (`infrastructure-service.ts:151`) | S |
+| `structureProvidesService` only barn/shed | `infrastructure-assets.ts:684-688`; callers `housing.ts:185`, `machinery-logistics.ts:1109` | No culvert consumer | S |
+| `failedStorageSpoilageFactor` only bin/silo | `infrastructure-assets.ts:700-719` | No culvert consumer | S |
+| Notice-only failure? | No — persisted `assetServiceFactor` changes drainage mm/day | Real service state | S |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: none dedicated; the service claim is tested through dependent engine reads.
-Registration/availability: the generic field gate is live (stage 04); it does not encode a per-kind service.
-Executed/effective: NO live consumer of the culvert condition for water-crossing service. Nothing outside infrastructure-assets.ts reads a `culvert` asset for hydrology, lane capacity or machinery movement; `lane_culvert_check` is an advisory chore only. The live consequences are the generic work-order block and the generic pasture gate.
-Dependent reads and settlement consume persisted truth where a consumer exists; for this asset there is no persisted service value that changes with condition, so the advertised interaction is a notice-only/generic-gate effect at best (finding F-04).
-Evidence class: source-verified for absence of consumers (grep across src); no runtime probe.
-
-## Entity-specific conclusion (culvert, due day 120)
-
-NO live consumer of the culvert condition for water-crossing service. Nothing outside infrastructure-assets.ts reads a `culvert` asset for hydrology, lane capacity or machinery movement; `lane_culvert_check` is an advisory chore only. The live consequences are the generic work-order block and the generic pasture gate.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+- **Handler / mutation**: every asset mutation calls `applyInfrastructureServiceDerates`.
+- **Night caller**: `agronomy-field-weather.ts` consumes drainage daily.
+- **Observation / alert**: `get_drainage_status.infrastructureServiceFactor` (`infrastructure.ts:864`), `get_infrastructure_status.serviceFactor`.
+- **Finding CUL-03**: `applyInfrastructureServiceDerates` skips fields with `field.drainage === undefined` (`infrastructure-service.ts:224-226`) → no persisted service consequence from a failed culvert on an untitled field. Fix: general `field.infrastructureServiceFactor` seam or require tiled field at registration.
+- **Positive regression**: failed culvert on tiled field → 55% drainage coefficient; repair restores 100%.
+- **Negative regression**: unrelated fields keep factor 1.
+- **Evidence class**: S; no runtime probe.

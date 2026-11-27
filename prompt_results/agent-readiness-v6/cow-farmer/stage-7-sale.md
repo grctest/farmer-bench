@@ -1,32 +1,40 @@
-# Stage 7 — Sale (cow)
+# Stage 7 — Sale
 
-**Stage verdict:** Partially functional.
+**Question:** Do milk lots via `sell_product`, `process_livestock` products, `send_to_processing`, live sale/auction/processor delivery use the same gates and post cash or receivables once?
 
-**Scope:** Milk lots via `sell_product`; `process_livestock` for `beef-calf`/`cull-cow`/`graded-carcass`; `send_to_processing`, `manage_livestock sell/auction/processor_delivery`, processor capacity, auction fees/reserves, movement certificates, standstills and one-time cash/receivable posting.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`, `src/farmbench/tools/registry/markets.ts#marketsToolEntries`, `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` | source-verified | All sale outlets registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts:479-511` | source-verified | Livestock domain gate. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Phase gate. |
-| Handler | `src/farmbench/tools/registry/markets.ts:1133-1137` | source-verified | Head reduced, value retained. |
-| Engine mutation | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `src/farmbench/engine/dairy-operations.ts#milkComponentPricing` | source-verified | Shared gates; quality at settlement. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (`advanceProcessingNight`) | source-verified | Receivables settle. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` | source-verified | Lot/head bounds. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Lot/receivable views. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | One posting per sale. |
+| Milk component pricing is applied at sale | `src/farmbench/tools/livestock/registry-livestock-sales.ts:947` calls `milkComponentPricing` (`engine/dairy-operations.ts:727`) | source-verified | Pass |
+| `process_livestock` mints beef-calf/cull-cow/graded-carcass lots | `src/farmbench/tools/registry/animal-care.ts:1020`; product mapping `engine/animal-enterprises.ts#CULL_PRODUCT_BY_SPECIES` line 129 | source-verified | Pass |
+| `send_to_processing` / processor queue uses receivables | `tools/livestock/registry-livestock-depth.ts#manageProcessorQueue` | source-verified | Pass |
+| Single sale gate across outlets | `engine/livestock-sale-gate.ts#livestockSaleGate` line 274; `lat.md/v6-remediation.md` states parity across all outlets | source-verified | Pass |
+| Unique head/value write-down across outlets | `engine/livestock-value.ts#removeHeadAndValue` line 129, `#processedLotProvenance` line 204 | source-verified | Pass |
+| Caller price keys ignored | `PRODUCT_PRICE_ARGS` and `ignoredArgs` in `sellLivestockProduct` (`lat.md/tool-plumbing.md`) | source-verified | Pass |
+| Auction reserve/shrink are engine-derived | `AUCTION_RESERVE_FRACTION = 0.85`, `AUCTION_SHRINK_PCT = 2.5` in `registry-livestock-depth.ts` | source-verified | Pass |
 
-## Positive path
+## Trace
 
-Milk and cattle product lots sell through `sell_product` at engine-quoted prices; the unified gate enforces arrival standstill, quarantine, withdrawal and movement certificates across outlets.
+- **Tools:** `sell_product`, `process_livestock`, `send_to_processing`, `manage_livestock sell|auction|processor_delivery`, `manage_markets weight`.
+- **Handler:** `sellLivestockProduct` (`registry-livestock-sales.ts:356`) resolves species via `speciesForLivestockProduct` (`:104`), applies grade/quality and the shared gate, posts once; caller price keys are echoed as ignored.
+- **Engine mutation:** inventory decrement, cash/receivable post, proportional head/value write-down via `removeHeadAndValue`.
+- **Observation:** sale result data plus `get_inventory`/`get_nav_breakdown`; deduction of movement certificate or standstill gates with enabling tools.
+- **Ledger/NAV:** cash or receivable once; herd value write-down reconciles with the sale.
 
-## Negative / guard path
+## What works
 
-Partial `send_to_processing` leaves the remaining herd at full `valueCents` while a receivable is booked, double-counting value in NAV. `updateLivestock` similarly retains value after head loss, so cull/mortality paths overstate herd assets.
+Milk price is derived from persisted components/SCC rather than a caller label, finished-good lots are minted with catalog prices, and one gate/one write-down enforce parity across spot, auction, processor and cull outlets. Auction reserve/shrink and processor capacity are engine-owned, so a caller cannot quote a better auction price.
 
-## Findings
+## What is broken or missing
 
-- COW-03 (High): partial processor value corruption — [findings-and-fixes.md](findings-and-fixes.md).
-- COW-04 (Medium): retained value after head loss — [findings-and-fixes.md](findings-and-fixes.md).
+`send_to_processing` produces a receivable whose settlement day is not surfaced in the sale result, so an agent may mistake it for cash. Milk is sold as a product lot while live cattle sales are head-based; the two units can be conflated in `sell_product` argument naming. No runtime probe confirmed one-time posting across all outlets for a cattle-only season.
+
+## Fix
+
+Add `settlementKind: 'cash' | 'receivable'` and `dueDay` to all sale results, and document the head-vs-lb unit on the `sell_product` schema description.
+
+## Regression scenarios
+
+- **Positive:** sell a graded-carcass lot once → exact inventory decrement, one cash posting, one head write-down with preserved value.
+- **Negative:** sell a cull cow inside a movement standstill → identical refusal code at `sell_product`, auction and processor delivery, with no cash or inventory mutation.

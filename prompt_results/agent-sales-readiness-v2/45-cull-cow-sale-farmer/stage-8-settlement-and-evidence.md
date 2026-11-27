@@ -1,25 +1,13 @@
 # Stage 8 — Settlement and evidence
 
-The final question is whether cull-to-cash value flow is reachable and evidenced over a season. Cash posting and book-value removal are real, and a committed cull mechanic scenario now exists — but it exercises the other cull outlet, so the persona's `sellLivestock` path has no season evidence.
+**Question.** Does a fixed-seed 365-day year show value landing in cash/receivables/NAV/standing? **Verdict: SOURCE-VERIFIED; NO RUNTIME PROBE.**
 
-## What works
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- `sellLivestock` posts cash, consumes head, removes book value and records reputation (`src/farmbench/tools/livestock/registry-livestock.ts:1492-1540`), all of which reach NAV through `src/farmbench/engine/scoring.ts#scoreFarmRun`.
-- `docs/reference/scripted-year-baseline.json:211-218` now includes a `livestock_cull_auction` mechanic scenario (seed 1, `profitCents:-684`, `targetValueFlowCents:116`, `ledgerBalanced:true`, `toolCodes:[{tool:'cull_livestock',code:'OK'}]`), corresponding to `src/farmbench/runner/scripted.ts:1127-1137`. This closes the v1 "no cull season evidence" gap for that outlet. [[lat.md/validity-evidence#Baselines]]
-- Four phases × 365 days run 1460 ticks (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`). [[lat.md/simulation#Phase clock]]
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
-## What is broken or missing for an AI agent
+- `[SV]` Chain `registry-livestock.ts:2332-2340` -> `:2344-2363` (ledger) -> `:2390` (cash) -> `:2364-2371` (herd value) -> `:2384-2396` (standing), all in one returned state.
+- `[SV]` `docs/reference/scripted-year-baseline.json:211-224` has a `livestock_cull_auction` scenario invoking `cull_livestock`; `:1304-1310` carries a `45-cull-cow-sale-farmer` counterfactual lens (`deltaCents: 418333`, `pass: true`). These are committed artifacts, not a probe run here.
+- `[SV]` Lens 45 and 46 entries (`:1304-1319`) are identical in delta and hashes, so the artifact does not distinguish this lens.
 
-- The committed scenario calls `cull_livestock`, which prices at `defaultCullPriceCentsPerHead` only (`src/farmbench/tools/registry/animal-care.ts:749`), bypasses the state-derived `cullClassForHerd`/`cullPriceCurve` and makes no reputation call. The persona's `sellLivestock` path therefore has no published cash/NAV band.
-- No cull-specific calibration band exists in `src/farmbench/validity/calibration.ts`, so the 116c value flow is provisional rather than validated. [[lat.md/validity#Calibration and performance]]
-- `lat.md/validity-evidence.md:11` still describes an older baseline (seeds 2–3 profitable, seed 1 −478,835c), while the current artifact records −470,673 / +883,993 / +1,511,275c; the prose is stale relative to the committed file.
-
-## How to fix
-
-- Add a `sell_livestock cull` mechanic scenario that waits out standstill, uses the state-derived class curve, verifies `ΔNAV == cash − bookValueRemoved − fines` and publishes score/NAV bands for seeds 1–3.
-- Reconcile the two outlets through one pricing/settlement helper and add a cull-price calibration band; update the validity prose to match the artifact.
-
-## Evidence
-
-- `docs/reference/scripted-year-baseline.json:1-45,211-218`; `src/farmbench/runner/scripted.ts:1127-1137`; `src/farmbench/tools/registry/animal-care.ts:749,789-812`; `src/farmbench/tools/livestock/registry-livestock.ts:1492-1540`; `lat.md/validity-evidence.md:11`. [[lat.md/validity-evidence#Baselines]]
-- Probe availability: `--seed 1` blocked by EIO; season claims rest on the committed artifact.
+`[RP]` **Not run:** no `--seed 1` dispatcher year and no cash/NAV delta measured; `bun` absent, `node_modules/.bin` unreadable, CLI modules return injected EIO. No probe result claimed. **Fix:** on a healthy host run `bun run farmbench smoke --seed 1` and diff cash/livestock_sales/herd value/standing.

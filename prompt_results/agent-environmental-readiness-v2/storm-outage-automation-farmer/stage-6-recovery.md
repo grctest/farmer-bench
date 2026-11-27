@@ -4,22 +4,21 @@ Question: does power restore and automation resume after the outage ends, with f
 
 ## Design intent
 
-`lat.md/land-water.md#Farm utilities`: outage lasts a bounded number of nights and stops automation until supply returns.
+`lat.md/land-water.md#Farm utilities` says outages are bounded and last until supply returns; `lat.md/cli-and-operations.md` describes replay-based verification of such transitions.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/engine/power-system.ts#advancePowerNight:202-210` sets `gridUp = remaining === 0`, clears `cause` when the outage ends (`withoutCause` at `:181`, `:203`), and keeps the fuel deduction and ledger posting from `:185-201`. Recovery is therefore mechanical, deterministic and cash-accounted.
-- Automation resumes on the next Night because `runNightAutomations` re-evaluates `powerAvailable` each tick (`automation.ts:194`, `:289`, `:332`) — no latch or manual resume is required.
-- `settlePowerExport` (`:358-439`) reconciles the meter after power returns with `lastExportYearIndex`/`lastExportDay` stamps, so generation credits are not double-settled.
+- `src/farmbench/engine/power-system.ts#advancePowerNight` (`:232-281`) decrements `outageDaysRemaining` each night, sets `gridUp: true` and clears `cause` when it reaches zero (`:263-266`), so `powerAvailable` becomes true again on the following night's rule evaluation (automation evaluates before `advancePowerNight`, `automation.ts:638`).
+- Fuel burned during the outage is deducted and posted once per carried night (`:243-262`), with a one-litre floor and on-hand cap (`:218-225`). The same helper feeds the `lowGeneratorReserveAlert` reported by `get_power_status` (`operations.ts:1034`).
+- Incident side: `respondToIncident` for `power_outage` has `start_generator` and `check_cold_chain` actions (`emergency-response.ts:77-93`) that post repair costs and mark cold-chain structures (`emergency-response.ts:196-205`); `advanceIncidentsNight` posts one unmitigated loss per overdue open incident (`:411-467`).
+- `observe.ts` publishes outage state and `powerContinuityCents` so an agent can verify recovery in the briefing (`observe.ts:1964-1969,1986-1993`).
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- No explicit **recovery notice/event** is emitted when the grid comes back; the agent sees the absence of an outage alert rather than a positive "power restored" signal, and no fuel-reconciliation summary (litres burned, cost, nights carried) is published.
-- If the generator ran dry mid-outage, `advancePowerNight` continues the countdown and restores power at zero regardless — there is no "blackout until repaired/refuelled" persistence, so a fuel-less generator is indistinguishable from a carried one at recovery time.
-- `advancePowerNight` shortens an existing outage when a new weaker storm reports fewer days (stage 2 finding), which can affect recovery timing.
+- If fuel runs out mid-outage, `generatorUsable` flips false and remaining nights are carried with zero fuel burn and no explicit `OUTAGE_FUEL_EXHAUSTED` notice; the agent sees `generatorFuelL: 0` but no enabling-tool hint beyond the generic low-reserve alert.
+- `reportGridOutage` can be called again while an outage is active, overwriting `outageDaysRemaining` (`:184-192`) without an `ALREADY_OUT` guard, so a repeated tool call can silently extend an outage.
 
 ## How to fix
 
-- Emit a `POWER_RESTORED` notice with `litresBurned`, `costCents` and `nightsCarried` on the transition to `gridUp`.
-- Keep the grid down while `generatorUsable` is false and fuel is needed for critical loads, or at least stamp `recoveryCause` so an agent can see an unserved outage.
-- Take `Math.max` of overlapping outage lengths (stage 2 fix).
+- Emit a distinct notice when an outage night is carried with no usable fuel; point to `refuel_generator`.
+- Reject or idempotently handle `report_grid_outage` when `gridUp === false`.

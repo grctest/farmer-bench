@@ -1,10 +1,10 @@
 # Audit: irrigation-winterisation farmer (v2)
 
-**Verdict: Partially ready.** The deadline, status, close-out action, cold-snap trigger, $650 settlement and observation are all live and mostly well exposed. The core gap is stage 6: `applyBurstToField` is never called, so no field ever gets a `burstUntilDay` stamp — the physical irrigation gate and `repair_burst_pipe` tool are dead code, and a burst remains a notice plus a fee.
+**Verdict: Ready end-to-end, with naming and evidence caveats.** The deadline, status, priced close-out, deterministic cold-snap burst, 65,000-cent settlement, physical irrigation lock, repair and observation are all live and wired in current source. The prompt's named close-out `servicePivot` is *not* winterisation (it only raises pivot uniformity); the real action is the `winterise_irrigation` work-order tool. There is no direct winterisation counterfactual — the published lens uses a soil-moisture proxy.
 
-**Lens:** irrigation winterisation and frozen pipes; the edge is closing out before the deadline so a cold snap cannot burst pipes. Scope excludes water-rights allocation, crop irrigation scheduling and marketing.
+**Lens:** irrigation winterisation and frozen pipes; the edge is closing out before day 280 so a cold snap cannot burst pipes. Scope excludes water-rights allocation, crop irrigation scheduling and marketing.
 
-**Method:** original source re-analysis; non-test `lat.md/*.md` + root `README.md` for intent. No source/lat.md changes, no live model provider. `bun` unavailable, so claims are source-verified; profit evidence is the committed reference artifact.
+**Method:** source-first. Intent from non-test `lat.md/*.md` + root `README.md`; behavior from direct reads of `src/farmbench/**` and a Node 26 `--experimental-strip-types` runtime probe of pure helpers (no file writes, no live model provider). Claims tagged **S** (source-verified) or **R** (runtime-probed). The deterministic CLI requires `bun`, which is not installed here, so no full 365-day run was executed; profit evidence is the committed reference artifact.
 
 ## Stage documents
 
@@ -18,18 +18,17 @@
 
 ## Key design docs
 
-- `lat.md/land-water.md#Irrigation hazards and frost` — winterisation deadline, burst outcome and the physical irrigation gate.
-- `lat.md/weather.md#Daily weather`, `#Field weather` — cold snaps and freezing conditions.
-- `lat.md/machinery-labor.md#Inputs and upkeep`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md`.
+- `lat.md/land-water.md#Irrigation hazards and frost` — deadline, burst consequence, physical gate, asymmetric pricing.
+- `lat.md/weather.md#Field weather` — night burst decision bridge at `agronomy-field-weather.ts#settleFieldWeatherAndSoil`.
+- `lat.md/crop-operations.md#Agronomy charge settlement` — burst ledger posting.
+- `lat.md/machinery-labor.md`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md` — service/upkeep and tool surface.
 
 ## Key source symbols
 
-`water-rights.ts#WINTERISATION_DEADLINE_DAY` (`src/farmbench/engine/water-rights.ts:561`), `#winterisationStatus` (:582), `#burstPipeOutcome` (:614), `#applyBurstToField` (:646, unwired), `#pipeBurstIrrigationGate` (:694), `#hasIrrigationSystem` (:715); `agronomy-field-weather.ts` cold-snap block (:158-199); `registry-work-orders.ts#createWinteriseIrrigationWorkOrder` (:1308+); `registry/infrastructure.ts#repair_burst_pipe` (:364).
+`src/farmbench/engine/water-rights.ts#WINTERISATION_DEADLINE_DAY` (`:645`), `#winterisationStatus` (`:677`), `#burstPipeOutcome` (`:709`), `#applyBurstToField` (`:741`), `#burstActive` (`:753`), `#clearBurstFromField` (`:769`), `#pipeBurstIrrigationGate` (`:795`), `#hasIrrigationSystem` (`:816`), `#applyWinteriseCompletion` (`:841`); `agronomy-field-weather.ts` burst block (`:199-248`); `agronomy.ts` Night stamping (`:1583-1596`); `agronomy-charges.ts#settleAgronomyCharges` (`:11`); `water-operations.ts#servicePivot` (`:504`); `tools/registry/field-work.ts#winterise_irrigation` (`:221`); `tools/registry/infrastructure.ts#get_winterisation_status` / `#repair_burst_pipe` (`:482`, `:542`).
 
 ## Bottom line
 
-**Works:** real year-scoped deadline/status; `winterise_irrigation` tool with no-machine auto-complete and machine/operator work-order path; deterministic cold-snap burst with a once-per-field-year notice; $650 balanced ledger posting and cash debit; deadline/status/freeze-risk fields in `buildObservation` plus `get_winterisation_status` and `repair_burst_pipe` tools; single price authority via `totalBurstRepairCostCents`.
+**Works:** real year-scoped deadline/status (R: `overdue@281=true`, winterised@281=false overdue); `winterise_irrigation` enforces system presence, charges 6,000 cents once and stamps the field (queued or no-machine path); deterministic Night burst charges 65,000 cents via a balanced ledger and stamps a 21-day lock; `PIPE_BURST_ACTIVE` blocks both feasibility and work-order irrigation until repair; repair clears the stamp without double-charging; status and freeze-risk fields are in `buildObservation` and three enabling tools are registered.
 
-**Broken for an agent:** `applyBurstToField` is never called, so irrigation is never physically gated and `repair_burst_pipe` always returns `NO_IRRIGATION_NEEDED`; `servicePivot` (named in the prompt as the close-out) is only uniformity maintenance and actually increases visibility to the burst check; no winterisation counterfactual.
-
-See [findings-and-fixes.md](findings-and-fixes.md) for the ranked list and fix order.
+**Broken/missing for an agent:** `servicePivot` cannot winterise and is the wrong mental model; no direct winterisation-vs-burst counterfactual (proxy only); the committed reference year is unprofitable on all seeds, so "rewarded" is unproven at season scale.

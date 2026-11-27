@@ -1,31 +1,40 @@
-# Stage 1 — Orientation (chicken)
+# Stage 1 — Orientation
 
-**Stage verdict:** Partially functional.
+**Question:** Can the agent discover the poultry seam, care-due reasons, housing limits and the next enabling tool before buying birds?
 
-**Scope:** `get_herd_status`, `manage_poultry status`, `get_profit_levers`, `get_observation` before buying birds: poultry seam discovery, housing limits, care-due reasons and next enabling tool.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/poultry.ts#poultryToolEntries` (phase `M/A/E`, domain `livestock`) | source-verified | One `manage_poultry` entry; `status` action is read-only. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | source-verified | Generated schema, no action enum (CHK-08). |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Standard phase/round validation. |
-| Handler | `src/farmbench/tools/registry/poultry.ts:108-135` (`status`) | source-verified | Projects batches, `layMultiplier`, alert ids. |
-| Engine mutation | `src/farmbench/engine/poultry.ts#poultryAlerts` | source-verified | Read-only projection; no state write. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | `advanceHatcheryNight`/`advanceLayerProgramNight` called at 556–557. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertPoultryState` | source-verified | Per-herd cycle invariants. |
-| Observation | `src/farmbench/engine/observe-views.ts:1779` (`poultryAlerts`) | source-verified | Alerts reach `get_observation`. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | No orientation posting. |
+| `get_herd_status` exists as a paginated read in the foundation group | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` (`name: 'get_herd_status'`) | source-verified | Pass |
+| `manage_poultry status` exists in the single poultry registration | `src/farmbench/tools/registry/poultry.ts#poultryToolEntries` lines 23–35, schema enum line ~37 | source-verified | Pass |
+| Herd care reasons and readiness are published in observation | `src/farmbench/engine/observe.ts#HerdCareObservation` (line 1154) and `buildObservation` (line 2280) | source-verified | Pass |
+| Housing limits are observable through a dedicated status tool | `get_housing_status` / housing entries in `src/farmbench/tools/registry/housing.ts#housingToolEntries`; `engine/housing.ts#checkHousingCapacity` line 500 | source-verified | Pass |
+| Poultry opportunity names the enabling tool | `src/farmbench/engine/profit-opportunities.ts` line 172 (`tool: 'manage_poultry'`); `visibleProfitOpportunities` line 771 | source-verified | Pass |
+| `get_profit_levers` advertises levers with prerequisites | `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries` line 16 | source-verified | Pass |
+| Provider prompt front-loads enabling tools | `src/farmbench/providers/prompt.ts` line 123 (`manage_poultry: ['action','herdId','eggs','batchId']`) | source-verified | Pass |
 
-## Positive path
+## Trace
 
-`manage_poultry status` returns registered herds, batch phases, photoperiod, shell quality and per-batch lay multiplier; `poultryAlerts` publishes housing, placement, hatch, molt, shell and light notices into `get_observation`.
+- **Public tools:** `get_herd_status` (foundation, phase `*`), `manage_poultry` (`livestock`, `M/A/E`, order 94.93), `get_observation`, `get_profit_levers`, housing status.
+- **Schema:** `manage_poultry.inputSchema` is closed (`additionalProperties: false`) with `action` enum `register|set_eggs|place|light|molt|status`, aliases `herdId`/`herd_id`, `batchId`/`batch_id`, `eggs`, `hours`, `dry_run`, and `required: ['action']` with `anyOf` alternatives for each action.
+- **Handler:** `poultryToolEntries` invokes the action router in `registry/poultry.ts`; `status` is read-only.
+- **Observation:** `buildObservation` publishes `herds`, care-due reasons, work orders with `activate_work_order` hints, and up to four `opportunities` with `tool`/`requires`.
+- **Settlement:** none.
 
-## Negative / guard path
+## What works
 
-A herd with no coop produces `poultry:housing:<id>` with `enablingTool:'create_housing'` (`poultry.ts:493-499`). The placement, light, shell and molt alerts at `poultry.ts:509-548` carry **no** `enablingTool`, so a text-only agent can see the condition but not the named next action.
+The agent can discover both the generic herd surface and the dedicated poultry seam. The provider prompt explicitly knows `manage_poultry`'s arguments, so a text-only agent sees the right keys. Care-due reasons and enabling tools are not hidden state.
 
-## Findings
+## What is broken or missing
 
-- CHK-08 (Low): `manage_poultry` schema is generated, not action-enumerated — [findings-and-fixes.md](findings-and-fixes.md).
+Discovery is split across two tool names: egg/milk collection and most health actions live on `manage_livestock`, while incubation/placement/lighting live on `manage_poultry`. The observation layer names both, but an agent that only searches for `manage_poultry` will miss feed/water/collect and the hatchery's capacity alert. The `get_profit_levers` catalogue is advisory; no persona-specific margin is attached to a particular fixed seed.
+
+## Fix
+
+Add a `poultryNextActions` block to `buildObservation` that names, in one place, `manage_poultry action:set_eggs/place/light` and `manage_livestock action:feed/water/collect` with the current care-due reasons and housing headroom. Keep `get_profit_levers` but label its levers as catalog estimates, not persona profitability.
+
+## Regression scenarios
+
+- **Positive:** a fresh layer herd yields an observation naming `manage_poultry action:set_eggs` or `manage_livestock action:feed` with the relevant herd id.
+- **Negative:** an empty farm returns no poultry opportunities and no phantom herd id.

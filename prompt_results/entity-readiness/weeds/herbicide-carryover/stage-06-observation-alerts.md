@@ -1,34 +1,29 @@
-# Stage 6 — Observation and alerts — `herbicide-carryover`
+# Stage 06 — Observation and alerts
 
-The only agent-facing disclosure of carryover is the raw `get_field_status` readout. `buildObservation`/`observe-views.ts` carries no carryover field, `scout_field` does not report it, and `observe-alerts.ts` has no carryover or plant-back-residue alert kind.
+**Gate bottom line:** PASS.
+
+Read the whole loop as: carryover decays at Night, is observable, and penalizes follow-on yield — but is not a hard plant-back refusal.
+
+## Trace
+
+- **Exposed** — `scout_field` (`field-work.ts:356`) and `get_field_status` (`observability.ts:435`) are single registrations.
+- **Reachable** — Scouting produces a noisy observation and appends a scouting record used by the spray gate (`field-work-resistance.ts:118-172`).
+- **Executed** — `scout_field` computes seedbank stage, `weedLadderCostOrdering` and `scoutingVisibleResistance` (`field-work.ts:423,583-590`).
+- **Effective** — Alerts carry `enablingTool` values (`scout_field`, `get_crop_guide`) and resistance blocks are machine-readable (`observability.ts:389-415`).
+- **Observable** — Hidden soil moisture is never revealed; `sensorIrrigationAdvice` noise applies only to irrigation advice.
+- **Settled** — Scouting itself charges no weed-tool cost (`field-work.ts:589-590`).
+- **Repeatable** — No dispatcher season was run.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `get_field_status` publishes raw `herbicideCarryover` | source-verified | PASS | src/farmbench/tools/registry/observability.ts:670 |
-| `buildObservation` has no carryover readout | source-verified | FINDING (Medium) | grep over observe.ts/observe-views.ts: no `herbicideCarryover` |
-| `scout_field` output omits carryover | source-verified | FINDING (Medium) | src/farmbench/tools/registry/field-work.ts:605-641 |
-| No carryover/plant-back-residue alert | source-verified | FINDING (Medium) | grep over src/farmbench/engine/observe-alerts.ts: zero matches |
-| Plant-back gate is disclosed in planning tools, not tied to residue | source-verified | PARTIAL | src/farmbench/tools/registry-work-order-planning.ts:398 |
+| Scouting discloses ladder and thresholds | `field-work.ts:583-590` | source-verified | PASS |
+| Alerts carry enabling tools | `observability.ts:389-415` | source-verified | PASS |
 
-## Full trace
+## Findings raised in this stage
 
-- **Public tool/action + exact schema.** `get_field_status` (field_work, `*`) with `fieldId`/`field_id`; `scout_field` (field_work, `*`) with optional `zoneId`.
-- **Registration and availability predicate.** Both single, provider-visible, no carryover prerequisite.
-- **Handler.** `getFieldStatus` copies `field.herbicideCarryover ?? null` (observability.ts:670); scouting computes pest pressure but never reads carryover.
-- **Engine mutation.** Read-only; scouting writes `scoutingHistory` only.
-- **Scheduler/Night caller.** `buildObservation` (observe.ts:2170) runs after tick systems; carryover decayed value is not projected into it.
-- **Persisted state and invariants.** No mutation; residue persists untouched by observation.
-- **Observation/alert.** Raw status only. No threshold, no next enabling tool, no alert for a high-residue field.
-- **Ledger/NAV settlement.** No disclosure-linked posting.
-- **Exact source symbols.** observability.ts:317, :670; field-work.ts#scout_field:403-643, :605-641; observe.ts#buildObservation:2170; observe-views.ts (no carryover); observe-alerts.ts (no carryover kind).
-- **Evidence class.** source-verified; runtime not re-probed.
+- **WFD-03 (Low)** — `projectWeedSeedbank` now has a live read caller but still never reaches settlement See [findings-and-fixes.md](findings-and-fixes.md).
+- **WFD-05 (Verdict-level)** — Economic viability is not verifiable without an authorized fixed-seed dispatcher probe See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Gate notes
-
-Exposed PARTIAL. Reachable PASS. Executed PASS. Effective PARTIAL. Observable PARTIAL. Settled n/a. Repeatable PASS.
-
-## Stage verdict
-
-**Partially functional** — an agent must explicitly call `get_field_status` to learn residue; the daily observation gives no warning.
+No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

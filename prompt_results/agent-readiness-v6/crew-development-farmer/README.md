@@ -2,34 +2,34 @@
 
 ## Overall verdict
 
-**Partially functional.** Specialty skill factors, seed-addressed certification exams, spend limits, standing duties, performance/reliability rolls and pay withholding are live through current source; the v4 specialty, reliability and exam findings are closed here. Spend authority only prices `acres`, duty attendance has no direct payroll/morale consequence, and several scores remain unobservable; no crew-specific profitability band is published. No runtime success is claimed; this is a source-only snapshot.
+**Partially functional.** The worker-record loop is largely live: specialty floors, paid training/certification, spend authority at delegation and activation, standing duties and three separate rolling scores all have production callers and Night jobs. Coverage gaps remain (certification gate on dangerous work, owner-only duty execution detail) and no season was run.
 
-- **Technical support:** Partial. `manage_workforce`, `train_worker`, `delegate_work_order`, `verify_task` and the Night labour/delegation passes have live handlers and callers, but the spend-cap and duty-attendance mechanics are incomplete.
-- **Economic viability:** Not demonstrated. The committed reference leaves seed 1 unprofitable and no crew band exists.
+- **Technical support:** Partial-to-strong. Every cited workforce, performance, delegation and scheduler helper resolves to a live mutation/Night/capacity caller; scores are separated and invariants assert standing duties.
+- **Economic viability:** Not demonstrated. Hiring, training, certification, wages, withholding and work-quality effects are modeled, but no fixed-seed profitability result was probed. Technical support and economic viability are reported separately.
 
 ## Scope
 
-`prompts/55-crew-development-farmer.md` §3 stages 1–7: orientation, specialties, certification/training, spend authority, rosters, scores, profit. Fixed seed (`--seed 1`), `standard` ruleset, opening labour/worker state, 365-day horizon.
+`prompts/scenario-prompts/55-crew-development-farmer.md` §3 stages 1–7: orientation, specialties, certification and training, spend authority, rosters, scores, profit. Fixed seed `--seed 1 (proposed, not executed)`, `standard` ruleset, standard config hired hands present; worker seams absent, 365-day season horizon.
 
 ## Method and evidence labels
 
-- Read the prompt in full, all non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md`, then current `src/`. Prior `agent-readiness-v1/v2/v4` folders were consulted only after current-source analysis and as leads.
-- Evidence labels: **source-verified**, **committed-artifact**, **historical**. Nothing is labelled runtime-probed.
-- No `bun test`, check chain, CLI command, script, runtime probe or live provider was run. No source, test, catalog, config or `lat.md/` file was modified.
+- Worked source-first: the prompt was read in full and current `src/` was read before findings were formed. Design intent was then cross-checked against the focused non-test `lat.md/*.md` docs and root `README.md`/`CHANGELOG.md`. A prior v6 folder README was viewed only for output format and as a lead; current status was re-derived from source and is not inherited from it.
+- Evidence labels: **source-verified** (current code read), **committed-artifact** (dated committed evidence), **historical** (prior report), **runtime-probed** (none — no probe was run).
+- No operator authorization was given for a public-dispatcher probe; no live model provider, `bun test`, check chain, CLI dispatch, script, or runtime probe was executed. No source, test, catalog, config, or `lat.md/` file was modified.
 
 ## Severity counts
 
 | Critical | High | Medium | Low |
-|---:|---:|---:|---:|
-| 0 | 1 | 2 | 3 |
+| --- | --- | --- | --- |
+| 0 | 0 | 2 | 2 |
 
 ## Stage documents
 
 | Stage | Verdict | Document |
-|---|---|---|
+| --- | --- | --- |
 | 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Specialties | Fully functional | [stage-2-specialties.md](stage-2-specialties.md) |
-| 3 Certification and training | Fully functional | [stage-3-certification-and-training.md](stage-3-certification-and-training.md) |
+| 2 Specialties | Partially functional | [stage-2-specialties.md](stage-2-specialties.md) |
+| 3 Certification and training | Partially functional | [stage-3-certification-and-training.md](stage-3-certification-and-training.md) |
 | 4 Spend authority | Partially functional | [stage-4-spend-authority.md](stage-4-spend-authority.md) |
 | 5 Rosters | Partially functional | [stage-5-rosters.md](stage-5-rosters.md) |
 | 6 Scores | Partially functional | [stage-6-scores.md](stage-6-scores.md) |
@@ -37,9 +37,9 @@
 
 ## Top open issues
 
-1. CD-01 — spend authority prices only `acres × 1800¢`, so non-acre delegated orders bypass the cap.
-2. CD-02 — duty `no_show`/`late` has no direct incident/wage/morale consequence beyond the reliability score.
-3. CD-03 — `manage_workforce` does not enumerate valid duty tasks.
-4. CD-04 — specialty/reliability absent from `CrewReadinessObservation`.
+1. CW-01 — setSpendLimit accepts any finite non-negative limit with no bound or owner check
+2. CW-02 — Certification is not the only credential path; specialty floors can be met by training alone
+3. CW-03 — Duty completion ids have no explicit duplicate-completion guard in the tool response
+4. CW-04 — hireMarketPoolSize/hireSurgeMultiplier are deterministic but not exposed as a single advertise-and-hire loop
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

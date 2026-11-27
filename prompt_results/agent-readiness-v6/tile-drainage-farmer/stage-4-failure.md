@@ -1,37 +1,47 @@
-# Stage 4 — Failure
+# Stage 4: Failure — tile-drainage-farmer
 
-## Stage verdict: Partially functional
+## Stage verdict
 
-Storms roll real blowouts and queue repair work, and the direct `repair_tile` tool posts an engine-derived cost, but the auto-created repair order has no bound resources or dedicated activation path.
+Partially functional (source-verified).
 
 ## Scope
 
-Trace storm blowout probability, automatic repair-order creation, `repair_tile`, activation/recovery, engine-derived repair cost and duplicate-repair prevention.
+Storm blowout probability, automatic repair-order creation, `repair_tile`, activation/recovery, engine-derived repair cost and duplicate-repair prevention.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `get_drainage_status` operations `*` and `repair_tile` operations `M/A/E` (infrastructure.ts:561, 627-630) | source-verified |
-| Provider schema/fallback/aliases | `repair_tile` fallback keys `fieldId`/`field_id`, `machine_id`, `operator`, `repairCostCents`; handler ignores caller repair cost | source-verified |
-| Dispatcher validation | normal validation and night mutation lock (dispatcher.ts:1014-1035) | source-verified |
-| Handler | `repair_tile` rejects missing drainage (`NOT_FOUND`) and no blowout (`NO_BLOWOUT`), checks cash, posts `structures`/`cash`, calls `repairTileBlowout`, sets cash from `accountBalanceCents` (infrastructure.ts:633-684) | source-verified |
-| Engine mutation | `stormTileBlowoutProbability` multiplies base blowout rate by storm intensity (tile-drainage.ts:406-445); `applyTileBlowout` sets `tileBlowout`, degrades condition and returns the bill (tile-drainage.ts:458-474); `repairTileBlowout` clears blowout/outlet and restores condition (tile-drainage.ts:477-485) | source-verified |
-| Scheduler/Night caller | `settleFieldWeatherAndSoil` rolls `uniform(seed,'weather',...)` and pushes a `createWorkOrder` with `effectData.kind:'repair_tile'` (agronomy-field-weather.ts:88-159); `applyFieldOperationCompletion` calls `applyTileRepairCompletion` (crop-operations.ts:1010-1011) | source-verified |
-| Persisted state/invariants | work-order `effectData.kind` is coupled to operation in `assertStateInvariants`/foundation checks; notices deduplicated by id | source-verified |
-| Observation | `get_drainage_status` sets `enablingTool:'repair_tile'`; `observe-alerts.ts:761` publishes a high-severity blowout alert naming `repair_tile` | source-verified |
-| Ledger/NAV/scoring | direct repair posts real cash; work-order path settles through `applyTileRepairCompletion` using engine-derived `repairCostCents` | source-verified |
+| Seeded probability | `stormTileBlowoutProbability` uses weather rain/wind, slope, condition and outlet-blocked state; draw from the `weather` RNG stream | source-verified |
+| Night application | `settleFieldWeatherAndSoil` applies `applyTileBlowout` once per field/day | source-verified |
+| Notification | Unique `NOTICE-TILE-BLOWOUT-<field>-<year>-<day>` notice; alert names `repair_tile` | source-verified |
+| Auto work order | `createWorkOrder` pushes a `construct` order with `effectData.kind:'repair_tile'` and engine-derived cost, but no machine/operator binding | source-verified |
+| Duplicate guard | Existing open `repair_tile` work orders suppress new blowout rolls and notices | source-verified |
+| Direct repair | `repair_tile` (`operations`, `M/A/E`) returns `NO_BLOWOUT` when none, charges `tileBlowoutRepairCostCents` and calls `repairTileBlowout` | source-verified |
+| Completion path | `crop-completion` consumes `effectData.kind === 'repair_tile'` when an order runs | source-verified |
+| Activation alias | No `repair_tile` operation/activation alias was found in work-order registration; `activate_work_order` needs a bound machine/operator the auto order lacks | source-verified |
+| Ledger / NAV | Repair posts `structures`/cash once; drainage condition restored | source-verified |
 
 ## Positive path
 
-A storm roll below `stormTileBlowoutProbability` sets `tileBlowout`, emits `NOTICE-TILE-BLOWOUT`, queues a repair order, and the agent calls `repair_tile` to restore flow and pay the 8%-of-install bill.
+A storm blows out tile, a notice and alert name `repair_tile`, and the direct tool restores drainage with one engine-derived charge.
 
-## Negative/guard path
+## Negative / guard path
 
-`repair_tile` on an un-blown field returns `NO_BLOWOUT`; insufficient cash returns `INSUFFICIENT_CASH`; pending repair orders suppress duplicate blowout rolls (agronomy-field-weather.ts:93-100).
+**M-63-1:** the auto-queued repair order cannot be activated by the agent because it has no bound resources and no alias; only the direct tool is actionable. A pending order also suppresses further blowout rolls, so relying on the queue leaves the field throttled.
 
-## Findings
+## Exact source citations
 
-- **TD-02 (Medium):** the auto-created repair work order has no machine/operator binding and no work-order activation alias for `repair_tile` (no `repair_tile` reference in `registry-work-orders.ts`, `registry-work-order-activation.ts`, or `scheduler/index.ts`). Fix: bind a state-derived machine/owner in `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` when pushing the repair order, or add a `repair_tile` activation alias in `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder`.
+- src/farmbench/engine/tile-drainage.ts#stormTileBlowoutProbability#applyTileBlowout#tileBlowoutRepairCostCents#repairTileBlowout
+- src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil
+- src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries (repair_tile)
+- src/farmbench/engine/crop-completion.ts
+- src/farmbench/engine/observe-alerts.ts
 
-Source label: source-verified throughout. No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows; prior TD-02 lead **historical**. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+- **M-63-1 (Medium):** auto repair order is not agent-actionable.

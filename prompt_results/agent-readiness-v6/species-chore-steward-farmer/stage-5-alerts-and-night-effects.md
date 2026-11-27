@@ -1,39 +1,25 @@
-# Stage 5 — Alerts and Night effects
+# Stage 5: Alerts and Night effects — species-chore steward farmer
 
-## Stage verdict
+Evidence class policy: every claim below is **source-verified** (traced in current `src/` on 2026-11-27) or **committed-artifact** (prior report, lead only). No fixed-seed dispatcher probe was authorized or run; runtime behavior is **not re-probed**. Seed/ruleset/opening scenario/horizon of the design are recorded where documented (365-day horizon, four-phase day), but no run evidence is claimed. No `bun test`/check chain/provider was run.
 
-Partially functional. `speciesChoreAlerts` reach `get_species_status` and `get_observation`, but `advanceSpeciesChoresNight` — which owns litter decay, brooder expiry, missed-chore notices and health penalties — has no caller in any Night system, owner-only or hired-crew (source-verified; runtime not re-probed).
+## Verdict
+Technical support: **Partially functional** — the Night pass has live callers on owner-only and hired-crew farms; missed-chore notices are emitted but have no named consumer beyond generic notices.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Alerts vs status vs observation agree on due chores | `speciesChoreAlerts` `engine/species-husbandry.ts:450-510`; `observe-views.ts:2880`; status count `tools/registry/species-husbandry.ts:95` | source-verified | partial (count vs full alerts) |
+| Night caller exists | `runNightDomainPasses` `engine/labor-system.ts:678-710` calls `advanceSpeciesChoresNight(next,clock)` `:701` | source-verified | pass |
+| Both farm shapes run pass | owner-only `labor-system.ts:757-785` (`runNightDomainPasses` `:767`); crew path `:1256` | source-verified | pass |
+| Litter decay / brooder expiry / health penalties at Night | `species-husbandry.ts:548-575` | source-verified | pass |
+| Missed-chore notices | `uniqueNoticeId('NOTICE-SPECIES-MISSED-...')` `:587-597` | source-verified | emitted |
+| Notice consumer | `SPECIES_CHORE_MISSED` only appears at `:595` (no dedicated alert projection) | source-verified | gap (Low) |
+| Guard paths | `clock.phase!=='night' → state unchanged` `:539`; no-chore-herd unchanged `:545,603` | source-verified | pass |
 
-Compare `speciesChoreAlerts`, `get_species_status` and `get_observation`; then trace `advanceSpeciesChoresNight` and search every caller. Verify litter decay, brooder expiry, missed-chore notices and neglect penalties actually run on owner-only and hired-crew farms.
-
-## Evidence chain
-
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `get_species_status` phase `*`; alerts exposed read-only via `observe-views.ts:1779`. | source-verified |
-| Provider schema / fallback / aliases | No Night arguments; read-only. | source-verified |
-| Dispatcher validation | `validateToolArgs`; no mutation on reads. | source-verified |
-| Handler | `speciesChoreAlerts` derives due work from `last*Day` stamps with interval, cost, `+health` and `enablingTool` (:267-304). | source-verified |
-| Engine mutation | `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight` (:329-403) would decay litter 2/night, expire an unchecked brooder, post `SPECIES_CHORE_MISSED` notices and cut health for low litter/out-of-band brooder. | source-verified |
-| Scheduler / Night caller | Grep across `src/farmbench` finds only the definition; `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (:542-565) calls reproduction/processing/forage/hatchery/layer/predation/work-window/greenhouse/water-ops/herd-work/compliance passes but **not** species chores; owner-only path :603 and hired path :993 both share it. | source-verified |
-| Persisted state / invariants | `speciesDetail` persists but is not mutated at Night; `uniqueNoticeId` used only inside the dead helper. | source-verified |
-| Observation | Due alerts visible; `SPECIES_CHORE_MISSED` notices never appear. | source-verified |
-| Ledger / NAV / scoring | Chore fees still post when the agent acts; no Night health decay reaches NAV. | source-verified |
-
-## Positive path
-
-An agent answers a due-chore alert, pays the fee and stamps the chore; `get_species_status` stops reporting it as due.
-
-## Negative / guard path
-
-Ignoring a chore produces no missed-chore notice and no health penalty (SC-01); on both owner-only and hired-crew farms the Night pass list is identical and omits species chores.
-
-## Citations
-
-`src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight` (:329-403), `#speciesChoreAlerts` (:267-304); `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (:542-565), `:603,993`; `src/farmbench/engine/observe-views.ts:1779`; `src/farmbench/tools/registry/species-husbandry.ts:58-83`.
-
-## Stage findings
-
-- **SC-01 — High:** `advanceSpeciesChoresNight` is unwired; add `next = advanceSpeciesChoresNight(next, clock)` to `runNightDomainPasses` after `advanceHerdWorkNight`, which covers both owner-only and hired-crew Night paths.
+## Complete trace
+- **Tool/observation**: `get_observation` includes full chores alerts (`observe-views.ts:2880`) plus generic notices.
+- **Night scheduling**: `createLaborSystem` `engine/labor-system.ts:719-1288` runs `runNightDomainPasses` only when `clock.phase==='night'` (`:727,766,1256`).
+- **Engine mutation**: litter, brooder temp removal, health delta, bounded notices with unique IDs.
+- **Persistence**: notices on `state.notices`; invariant checks in `engine/state/invariants.ts`.
+- **Ledger/NAV**: no posting at Night (penalties are health/condition only) — verified from full body of `advanceSpeciesChoresNight`.
+- **Finding**: F2 (Medium), F4 (Low).

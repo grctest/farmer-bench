@@ -1,39 +1,28 @@
-# Stage 3 — Replacement sourcing
+# Stage 3 — Replacement sourcing (partially functional)
 
-## Stage verdict
+Purchases respect catalog identity, head caps, housing headroom and cash, but a caller can choose lactation state at a flat catalog price.
 
-Partially functional. `buyLivestock` uses catalog purchase price, housing caps and starter reserves, but caller-declared age and `daysBred` can falsely make young stock mature or near calving; genetics records and unique herd ids are written (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `buyLivestock` `tools/livestock/registry-livestock-sales.ts:1403` |
+| Reachable | Pass | source-verified | livestock domain; `availableToolsForState` |
+| Executed | Pass | source-verified | catalog animal required; safe-integer `head>0`; `BATCH_BELOW_MINIMUM`; species cap then housing headroom (`checkHousingCapacity`) |
+| Effective | Partial | source-verified | `pricePerHead = catalog.purchase_price_cents_per_head ?? 10000`; caller `lactating`/`lactationDay`/`daysBred` set production seam via `purchaseLactationDay` |
+| Observable | Pass | source-verified | `ignoredPurchaseArgs` reports `ageDays`, `adult`, `bred`, etc. as ignored |
+| Settled | Pass | source-verified | balanced cost posting; cash check before mutation |
+| Repeatable | Pass | source-verified | deterministic |
 
-Trace `buy_livestock` and reared replacements through honest age/weight/performance baselines, housing caps, cash, genetics records and productive head.
+## Trace
 
-## Evidence chain
+Age is engine-derived from catalog `purchase_age_days`, `adult` or the published growth curve — never from caller `ageDays` (`registry-livestock-sales.ts:1527-1547`). But `lactationDay` is numberArg-driven and `lactating:true` is a caller flag; `purchaseLactationDay` clamps the day to [0,305] and returns 0 for an open purchase, so the value is bounded but caller-chosen. The price is unchanged. A buyer can therefore acquire a day-100 lactating dairy cow for the same price as an open heifer.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `buy_livestock` via `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (:1034-1286), spread through `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` into `TOOL_REGISTRY` (:176). | source-verified |
-| Provider schema / fallback / aliases | Fallback admits `species`/`speciesId`, `head`/`headCount`, `ageDays`, `adult`, `bred`, `daysBred`, `housing`, `counterpartyId`. | source-verified |
-| Dispatcher validation | `validateToolArgs`; integer positive head, known species and cash checks. | source-verified |
-| Handler | `#buyLivestock` (:1034-1233): catalog species/price lookup, housing cap, age default, bred flag, cash gate, movement append, genetics record. | source-verified |
-| Engine mutation | `src/farmbench/engine/livestock-cohorts.ts#purchaseBirthDate`, `#appendGeneticsRecord`; `src/farmbench/engine/housing.ts#checkHousingCapacity`; `src/farmbench/engine/livestock-movements.ts#appendHerdMovement`; `src/farmbench/engine/ledger.ts#postLedgerEntry` (livestock debit/cash credit). | source-verified |
-| Scheduler / Night caller | New herd enters `livestock-tick.ts#advanceHerdForTick` on the next tick. | source-verified |
-| Persisted state / invariants | Unique herd id via `createId('herd', nextSequenceNumber(...))`; `assertStateInvariants` id uniqueness and `assertLivestock` herd shape. | source-verified |
-| Observation | `get_herd_status` shows new head, `daysSinceBirth`, `weightEstimated`, `standstill`. | source-verified |
-| Ledger / NAV / scoring | Purchase posts once; herd `valueCents` enters `livestockNavValueCents`. | source-verified |
+| Species/housing caps authoritative | source-verified | `registry-livestock-sales.ts:1458-1500`, `housing.ts#checkHousingCapacity` |
+| Caller lactation chosen at flat price | source-verified | `registry-livestock-sales.ts:1562-1576`; `dairy-operations.ts#purchaseLactationDay` :214 |
 
-## Positive path
-
-Buying 20 mature dairy cows with an assigned structure debits catalog price, appends a purchase movement, writes genetics records and respects the housing cap.
-
-## Negative / guard path
-
-Unknown species → `UNKNOWN_SPECIES`; non-integer head → `VALIDATION_ERROR`; over-capacity → `HOUSING_CAP_EXCEEDED`/`HOUSING_FULL`; low cash → `INSUFFICIENT_FUNDS`.
-
-## Citations
-
-`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (:1034-1233); `src/farmbench/engine/livestock-cohorts.ts#purchaseBirthDate`; `src/farmbench/engine/housing.ts#checkHousingCapacity`; `src/farmbench/engine/livestock-breeding.ts#BREEDING_WINDOWS`.
-
-## Stage findings
-
-- **DC-02 — High:** `ageDays` is taken verbatim when provided (:1119-1129) and `daysBred` can set `breeding.status='bred'` (:1130-1136, :1224-1232), so a caller can buy cheap young stock declared mature/pregnant; neither value is derived from the catalog purchase contract.
+Finding: DC-01. No runtime probe.

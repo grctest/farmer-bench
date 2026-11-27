@@ -1,41 +1,39 @@
-# Honey farmer (apiary only) — agentic readiness audit (v6)
+# Honey farmer (apiary only) — audit index
 
-## Overall verdict
+**Persona:** AI agent running bees and apiary products only: establish colonies, place/split hives, feed/water/treat/requeen, manage Varroa and winter losses, accept pollination contracts, extract and grade honey, manage storage/carryover/oversupply, and sell honey through buyer channels. No crop-for-sale, cattle, poultry or greenhouse enterprise.
+**Verdict:** Partially functional. The apiary loop is source-verified with one `manage_bees` registration, live pollination/oversupply helper callers, Evening lot-minting harvest, and shared withdrawal holds at every sale outlet. Economic viability for an apiary-only persona is not verified; no runtime probe was authorized.
 
-**Partially functional.** The apiary loop is exposed and reaches real state: establishment, placement, chores, contracts, Evening harvest and `sell_product` all have live handlers and Night callers. Two source-verified id-collision crashes and a withdrawal sale escape break integrity and food-safety parity. No runtime success is claimed.
+## Evidence posture
 
-- **Technical support:** Partial. Core apiary actions mutate persisted state, but colony ids are derived from array length and hive-move notice ids omit a unique component.
-- **Economic viability:** Not demonstrated. Committed whole-farm artifacts show a seed-1 loss; no apiary-pure profitable reference exists.
-
-## Scope
-
-`prompts/06-honey-farmer.md` §3 stages 1–6: orientation, establishment, colony management, pollination, harvest and sale/profit for an apiary-only enterprise; crop fields only where a pollination contract or bloom seam requires them.
-
-## Method and evidence labels
-
-Read the prompt in full, all non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md`, then current `src/`. Prior audits consulted only after current-source analysis, as leads. Labels: **source-verified**, **committed-artifact**, **historical**; nothing runtime-probed. No tests, CLI commands, scripts, runtime probes or live providers were run.
-
-## Severity counts
-
-| Critical | High | Medium | Low |
-|---:|---:|---:|---:|
-| 2 | 2 | 0 | 0 |
+- Source-verified by direct reads of non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, and current `src/` files. No `bun test`, full check chain, live model provider or dispatcher probe was run (no explicit operator authorization). Runtime: **not re-probed**.
+- Recorded persona parameters (no evidence derived from them): `--seed 1`, ruleset `standard`, default opening scenario, horizon 365 days.
+- `lat.md/navigation.md` was unreadable (filesystem I/O error); see `verification.md`.
 
 ## Stage documents
 
-| Stage | Verdict | Document |
+1. [Orientation](stage-1-orientation.md) — quality, treatment guard, inspect, observation, profit levers.
+2. [Establishment](stage-2-establishment.md) — establish/place/plan_move and helper boundaries.
+3. [Colony management](stage-3-colony-management.md) — feed/water/treat/requeen/split/reposition/upkeep.
+4. [Pollination](stage-4-pollination.md) — offers, contracts, hive counts, standing effects.
+5. [Harvest](stage-5-harvest.md) — Evening lot mint vs advisory extraction/grade/storage/forage/standing.
+6. [Sale and profit](stage-6-sale-and-profit.md) — channels, holds, caller-price rejection, 365-day reconciliation.
+
+## Cross-cutting
+
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
+
+## Overall verdict detail
+
+| Dimension | Result |
+|---|---|
+| Technical support | Partially functional — one registration, distinct contract/harvest/upkeep mutations, shared sale gate; advisory-only helpers remain. |
+| Economic viability | Not proven for an apiary-only persona; no seed-specific margin published. |
+
+## Top findings
+
+| ID | Severity | Finding |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Establishment | Partially functional | [stage-2-establishment.md](stage-2-establishment.md) |
-| 3 Colony management | Partially functional | [stage-3-colony-management.md](stage-3-colony-management.md) |
-| 4 Pollination | Partially functional | [stage-4-pollination.md](stage-4-pollination.md) |
-| 5 Harvest | Partially functional | [stage-5-harvest.md](stage-5-harvest.md) |
-| 6 Sale and profit | Partially functional | [stage-6-sale-and-profit.md](stage-6-sale-and-profit.md) |
-
-## Top open issues
-
-1. HNY-01 — `establish` reuses a colony id after any colony removal; the next tick throws duplicate colony ids.
-2. HNY-02 — same-day hive moves emit duplicate notice ids; the next tick throws duplicate notices.
-3. HNY-03 — `trade_with_neighbour` sells honey during withdrawal without the apiary sale gate.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| HNY-01 | High | Apiary-only economics unverified; no fixed-seed persona margin. |
+| HNY-02 | Medium | `extraction`/`extraction_plan` with `quantityKg` books labor and reduces colony honey but mints no inventory lot — easily mistaken for `harvest`. |
+| HNY-03 | Medium | `grade`/`honey_grade` and `standing`/`buyer_standing` are state-derived reads with no dedicated public aliases; caller overrides are ignored but not always echoed. |

@@ -1,34 +1,66 @@
-# FarmBench individual-entity audit — `herbicide-carryover`
-
-**Target.** One entity: `herbicide carryover` (a soil residue written by a labelled spray, decaying by organic matter). Scope excludes crops, sprayers and weather except where a carryover action directly depends on them.
-
-**Bottom line.** The residue is written on spray completion, exposed raw in `get_field_status`, decayed every agronomy tick and priced into planting fitness and yield. But the decay caller passes no `days` argument while agronomy runs four ticks/day, so residue clears about four times faster than the stated daily rate, and no planting-decision gate consumes the residue — the plant-back gate is a separate label interval.
-
-## Persona / evidence policy
-
-- Fixed seed **1001** (analytical frame only, not a runtime result). Ruleset `standard`; `realism_v1` seams labelled separately. Opening: canonical standard opening. Horizon: 365 days / 1 crop year; second season assessed analytically.
-- Source-first: all findings re-derived from current `src/farmbench` by direct grep/read. Design docs: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`. `plans/` and `deferred/` were not used for status.
-- Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical** (prior packs consulted for document structure only).
-- No `bun test`, full check chain, dispatcher probe or live provider was run. No runtime success is claimed.
+# Herbicide carryover — agentic-readiness audit
 
 ## Verdicts
 
-- **Overall: Partially functional.** Write, decay, exposure and yield settlement are wired; the decay cadence and the missing planting gate are material gaps.
-- **Technical support: partial.** `decayHerbicideCarryover` is live in `agronomy.ts` but invoked 4×/day with `days` defaulting to 1; carryover never gates planting.
-- **Economic results: not verifiable (source-only).** No carryover-specific counterfactual in the committed reference artifact.
+| Dimension | Verdict |
+|---|---|
+| **Overall** | **Partially functional** |
+| Technical support | **Partially functional** — seedbank/carryover dynamics, the priced tool ladder and resistance are wired to live state and settlement; the remaining gaps are stale advisory-only premises, a missing hard plant-back refusal and un-backed cost provenance. |
+| Economic viability | **Not verifiable** — no fixed-seed public-dispatcher probe was authorized; the published whole-farm scripted-year result is a `committed-artifact`, not a per-entity margin. |
 
-## Stage index
+Method: read-only, source-first. Focused direct reads plus keyword sweeps of non-test `lat.md/*.md` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), with root `README.md` and `CHANGELOG.md`, established intent; findings were then formed from current `src/` and catalog data before any prior audit pack was consulted. No `bun test`, full check chain, dispatcher probe or live model provider was run.
 
-| Stage | Document | Bottom line |
+## Entity under audit
+
+one soil residue that decays daily by organic matter and now changes settled yield. Read the whole loop as: carryover decays at Night, is observable, and penalizes follow-on yield — but is not a hard plant-back refusal.
+
+## Persona (recorded, not executed)
+
+- **Seed:** 3 (the only profitable published `committed-artifact` seed); **not re-probed**.
+- **Ruleset:** `standard` (`README.md:13`). **Opening scenario:** canonical standard farm.
+- **Horizon:** 365 days across the four phase clocks (`engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `engine/clock.ts`).
+- **Posture:** source-first, read-only. No `bun test`, no full `bun run check` chain, no dispatcher probe, no live model provider. Runtime behavior is explicitly **not re-probed**.
+
+## Evidence labels
+
+| Label | Meaning |
+|---|---|
+| `source-verified` | Direct read of current `src/` or catalog data on 2026-11-27 with exact file/symbol and, where known, line number. |
+| `committed-artifact` | Dated prose/JSON in `lat.md/`, `README.md`, `CHANGELOG.md` or prior audit packs; intent/dated evidence, not proof of today's runtime. |
+| `runtime-probed` | Fixed-seed public-dispatcher execution. **None in this audit** — no operator authorization was given. |
+| `historical` | Prior-report claim retained only for finding-ID traceability; never used to establish current status. |
+
+Source-derived arithmetic is used to prove mechanics and impossibilities only; it
+never asserts that a 365-day dispatcher run succeeded.
+
+## Severity counts
+
+| Critical | High | Medium | Low | Verdict-level |
+|---:|---:|---:|---:|---:|
+| 0 | 0 | 2 | 2 | 1 |
+
+## Top issues
+
+| ID | Sev | One-line finding |
 |---|---|---|
-| 1 Identity and state | [stage-01-identity-state.md](stage-01-identity-state.md) | optional field seam, raw status readout, scattered literal default |
-| 2 Dynamics and live callers | [stage-02-dynamics-live-callers.md](stage-02-dynamics-live-callers.md) | decay live but 4 ticks/day with no `days` scaling |
-| 3 Advisory separation | [stage-03-advisory-separation.md](stage-03-advisory-separation.md) | live decay exists; no planting-decision gate consumes residue |
-| 4 Control decision and economics | [stage-04-control-economics.md](stage-04-control-economics.md) | spray writes residue; shared weed ladder pricing has gaps |
-| 5 Cross-season persistence | [stage-05-cross-season-persistence.md](stage-05-cross-season-persistence.md) | residue survives tick/phase/year and changes next-year fitness |
-| 6 Observation and alerts | [stage-06-observation-alerts.md](stage-06-observation-alerts.md) | status exposes residue; observation and scouting do not |
-| 7 Failure modes and recovery | [stage-07-failure-recovery.md](stage-07-failure-recovery.md) | specific spray gates; threshold gate bypassable |
-| 8 Profit, invariants and repeatability | [stage-08-profit-invariants-repeatability.md](stage-08-profit-invariants-repeatability.md) | two live yield seats; no invariant bound or NAV bucket |
+| WFD-02 | Medium | Herbicide carryover now reaches settlement, but still has no hard plant-back refusal |
+| WFD-04 | Low | Weed-ladder costs are engine constants, not catalog-backed rows |
+| WFD-05 | Verdict-level | Economic viability is not verifiable without an authorized fixed-seed dispatcher probe |
+
+## Stage documents
+
+| Stage | Focus | Gate bottom line |
+|---|---|---|
+| [stage-01-identity-state.md](stage-01-identity-state.md) | Identity and state | PASS |
+| [stage-02-dynamics-live-callers.md](stage-02-dynamics-live-callers.md) | Dynamics and live callers | PASS |
+| [stage-03-advisory-separation.md](stage-03-advisory-separation.md) | Advisory separation | FAIL on two stale premises |
+| [stage-04-control-decision-economics.md](stage-04-control-decision-economics.md) | Control decision and economics | PASS with provenance caveat |
+| [stage-05-cross-season-persistence.md](stage-05-cross-season-persistence.md) | Cross-season persistence | PASS |
+| [stage-06-observation-alerts.md](stage-06-observation-alerts.md) | Observation and alerts | PASS |
+| [stage-07-failure-modes-recovery.md](stage-07-failure-modes-recovery.md) | Failure modes and recovery | PASS |
+| [stage-08-profit-invariants-repeatability.md](stage-08-profit-invariants-repeatability.md) | Profit, invariants and repeatability | NOT VERIFIABLE (technical support partly proven) |
+
+## Supporting documents
 
 - [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes and positive/negative regressions.
-- [verification.md](verification.md) — symbol grep table, evidence classes, execution limits and non-claims.
+- [verification.md](verification.md) — documents read, trace chain, caller searches, evidence classes and what was not probed.

@@ -1,50 +1,26 @@
-# Stage 7 — Profit — rotation-planner
+# Stage 7: profit
 
-## Stage verdict
+**Verdict:** Not verifiable.
 
-Not verifiable.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Work-order costs | plant_field, harvest | createPlantingWorkOrder, harvest work orders | `postWorkOrderCosts` via scheduler | `runScheduler` | ledger postings | n/a | balanced cash | scheduler/index.ts:1691 | source-verified |
+| Quality/yield to lot value | harvest completion | `settledLotPriceCents` | `harvestToInventory` -> graded lots | Completion | lot grade/value | n/a | dual-basis NAV | market-sale-paths.ts:205, scoring.ts:968 | source-verified |
+| Four-season history and year boundary | end_day / year rollover | clock tools | `assertHistoryAndGradedLots`, `assertFarmPlanState` | fixed system order | bounded history | n/a | scoreFarmRun | invariants-extra.ts:1668,1750 | source-verified |
+| Persona A/B | n/a | No diverse-vs-tight rotation A/B | n/a | n/a | n/a | n/a | committed reference unprofitable seeds 1–3 | README.md:3, v6-remediation.md:17 | committed-artifact |
 
-Compare diverse versus tight sequences under a fixed seed through work-order costs, crop quality/yield, graded lot settlement and dual-basis NAV; verify a second season, four-season history bounds, year-boundary persistence and terminal settlement.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | plant/harvest/sale tools M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | crop/quantity aliases admitted | Admits keys | source-verified |
-| Dispatcher validation | `invokeTool`, `settledLotPriceCents` engine-derived price | Enforced | source-verified |
-| Handler | `createPlantingWorkOrder`, `applyCropWorkOrderCompletion`, `harvestToInventory` | Real handler | source-verified |
-| Engine mutation | quality/yield/history/lot writes | Mutates | source-verified |
-| Scheduler / Night caller | `runScheduler` `scheduler/index.ts:343` | Runs | source-verified |
-| Persisted state / invariants | `assertFarmPlanState`, `assertTillageState`, `assertStateInvariants` | Guarded | source-verified |
-| Observation | field/zone alerts | Observable | source-verified |
-| Ledger / NAV / scoring | `postLedgerEntry`, `scoreFarmRun`; reference artifact | Settled | committed-artifact |
-
-## Positive path
-
-Tight rotations degrade applied daily quality and continuous-corn yield, which propagates into graded lots and engine-derived settlement through `settledLotPriceCents` (`market-sale-paths.ts:108`), so a diverse sequence can settle at a higher grade under the same seed.
-
-## Negative / guard path
-
-No fixed-seed diverse-versus-tight A/B was executed. `withPlantingHistoryQuality` is dead, so a harvested crop's history does not feed the next planting quality; one season is effectively cosmetic across a rotation. The reference is negative on seed 1.
-
-## Exact citations
-
-- `src/farmbench/engine/field-history.ts#withPlantingHistoryQuality` (`:465`)
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (`:108`)
-- `src/farmbench/engine/scheduler/index.ts#runScheduler` (`:343`)
-- `src/farmbench/engine/state/invariants-extra.ts#assertFarmPlanState` (`:1324`)
-- `docs/reference/scripted-year-baseline.json`
-
-## Evidence labels
-
-committed-artifact; source-verified; no runtime probe.
+Tight rotations change daily quality and (through field history) graded lot value; a second season is reachable and four-season history bounds are enforced. But diversity has no cash path of its own, the continuous-corn ceiling is unpriced at harvest, and no fixed-seed diverse-versus-tight A/B is published. Profitability for this persona is therefore not verifiable.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| R-02 | High | `withPlantingHistoryQuality` dead; harvest history never feeds next planting quality. |
-| R-03 | High | No diverse-versus-tight counterfactual; seed 1 negative. |
+- R-02/R-03: unpriced ceiling and advisory diversity; no persona A/B.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

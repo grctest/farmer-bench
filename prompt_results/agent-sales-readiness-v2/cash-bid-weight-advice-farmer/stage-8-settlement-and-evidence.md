@@ -1,23 +1,43 @@
-# Stage 8 — Settlement and evidence
+# Stage 8: Settlement and evidence
 
-A fixed-seed 365-day year must show signal-driven decisions landing in cash, receivables, NAV or standing, with a counterfactual proving the signal edge.
+## Claim under audit
 
-## What works
+Does a fixed-seed 365-day year show bid-driven value landing in cash/receivables/NAV?
 
-- Real settlement mechanics: `sell_spot` → `sellSpotLot` cash/receivables + `crop_sales` ledger (`markets.ts:567-681`) → `recordSaleReputation` (`reputation.ts:154-161`) → NAV (`observe.ts:1273`; `scoring.ts#scoreFarmRun`). `[[lat.md/finance#Ledger]]`, `[[lat.md/scoring#NAV and outcomes]]`
-- The limit-order Night executor posts real cash on a fill (unit test `tests/unit/engine/p0-markets-core-integrity.test.ts:285-335`), and the committed baseline verifies sale mechanic cash flows and bidirectionally checked profitability flags (`docs/reference/scripted-year-baseline.json:47-74,14-44`).
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Settlement chain | source-verified | bids/weight advice are read-only; actual cash flows come from `sell_spot`, `sell_direct`, `settleLimitOrdersNight` and their ledger/standing effects. |
+| Committed artifact | committed-artifact | `CHANGELOG.md:5` records solver remediation; dated evidence only. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- No signal-driven driver/counterfactual exists: the scripted driver sells unconditionally (`runner/scripted.ts:685-733`) and never calls `manage_markets`, so no artifact shows bid/advice timing beating a naive seller.
-- `docs/reference/scripted-year-baseline.json:75-93` still records `limit_order_fill` as `NOT_SIMULATED`/0 cash, and seed 1 is unprofitable (−470,673c) with one harvested lot (`:14-24`).
-- Because neither signal has a sale consumer (Stages 2–4), even a perfect interpretation produces the same cash/NAV/standing as ignoring them.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Evidence | sale tools + Night executor | registry gated | ledger/standing | markets Night | persist | notices | cash + NAV + standing | `market-system.ts#settleLimitOrdersNight`, `scoreFarmRun` | source-verified |
 
-- Add a `cash_bid_weight_advice` driver that reads both signals each morning and sells on a declared rule, publish its NAV band and a seeded counterfactual vs naive harvest sale; update the limit-order artifact once a saleable lot is bound.
+## Verdict
 
-## Evidence
+**Technical support: partially functional** — sale settlement is live, but the bid/advice signal layer is cosmetic (CB-01). **Economics: not verifiable** — no fixed-seed 365-day probe was run.
 
-- `markets.ts:567-681`; `reputation.ts:154-161`; `observe.ts:1273`; `runner/scripted.ts:685-733,1029-1037`; `docs/reference/scripted-year-baseline.json:14-24,47-93`; `tests/unit/engine/p0-markets-core-integrity.test.ts:285-335`.
-- Probe unrun (EIO on bun reading `cli/commands/verify-bundle.ts` / `catalog/loader.ts`); no runtime signal observation claimed.
+## Findings raised by this stage
+
+### CB-01 — High — Cash-bid and weight-class advice have no live sale consumer
+
+`cashBidCents` and `weightClassAdvice` are defined only in `market-rhythm.ts:137-167` and are called only by `tools/registry/market-rhythm.ts:55-96` (`manage_markets action=bid/weight`), which returns read-only data with unchanged state. Repository search found no other caller, so no accepted bid ever becomes cash, a receivable or a standing change. The signal layer is advisory-only by construction.
+
+**Fix:** Add an executable sale route that consumes a `signalRef` from `manage_markets action=bid` (or park a limit order at the quoted bid) and settle through `sellSpotLot`/`settleLimitOrdersNight`.
+
+**Positive regression:** A `bid` signal followed by a sell action produces cash and a standing credit at the engine close.
+
+**Negative regression:** A `bid` signal followed by any action leaves cash unchanged; test must fail after fix.
+
+## Regression scenarios
+
+Positive: a bid-informed sale realizes cash at the engine quote. Negative: the signal layer alone changes no cash today.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

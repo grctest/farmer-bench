@@ -1,38 +1,24 @@
-# Stage 02 — Daily generation and storage dynamics — compost windrow
+# Daily generation and storage dynamics — Compost windrow (`compost`)
 
-Gate classification: **Executed Pass; Effective Partial (F-18, F-08)**.
+Evidence matrix (stage 2 of 9). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Daily estimator live in Night fill | dailyManureKg :413; advanceManureStorageNight :444-455 | source-verified | advisory only |
+| Overflow fine state-derived | MANURE_STORAGE_KINDS[kind].overflowFineCents :466 (n/a (windrow, not a facility kind)) | source-verified | present |
+| Persistence across tick/year | manureStorageLastHerdKg :539-542; invariants-extra :1129 | source-verified | present |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: generation feeds host facility, not windrow | `manure-storage.ts#advanceManureStorageNight:367-410` |
-| source-verified: windrow temperature from seeded roll | `manure-storage.ts:411-430` (`bernoulli`, `uniform`, stream `manure.compost`) |
-| source-verified: cure requires 3 turns and 60 days | `manure-storage.ts:435-436` with `#COMPOST_TURNS_REQUIRED:50`, `#COMPOST_CURE_DAYS:51` |
-| source-verified: turn spacing ≥7 days | `manure-storage.ts#turnCompost:640-644` |
-| source-verified: Night caller | `finance-system.ts:147` |
-| source-verified: host facility level clamped after overflow | `manure-storage.ts:409` |
+- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
+- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
+- **Engine mutation:** entity Compost windrow (`compost`): `MANURE_STORAGE_KINDS` (`manure-storage.ts:78-82`) lists only pit, lagoon, stockpile — **no** `compost windrow`. A windrow is produced by `buildCompostPile` (`:685-740`) from a registered facility's feedstock and bounded by `MAX_COMPOST_WINDROWS = 12` (`:96`, enforced `:706`). Turn/cure labour constants are `COMPOST_TURN_LABOUR_HOURS = 1.5` and `COMPOST_CURE_LABOUR_HOURS = 2` (`:92-94`).
+- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
+- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
+- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
+- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
+- **Evidence class:** source-verified throughout; no runtime probe run.
 
-## Full implementation trace
-
-Public tool/action: `manage_manure action:turn` turns a windrow; no tool mutation for temperature/cure.
-
-Schema/registration: `windrowId`/`windrow_id` admitted by closed schema.
-
-Availability: windrow must exist and not be cured; ≥7 days since last turn (`PREREQUISITE` registered code).
-
-Handler → engine mutation: `turnCompost` increments `turnCount`, stamps `lastTurnDay`/`lastTurnYearIndex`, cost 0. Night computes seeded temperature 52–64 °C on the hot roll, 38–48 °C otherwise, computes age in absolute days, sets `cured` when `turnCount ≥ 3 && age ≥ 60`.
-
-Scheduler/Night: `tick.ts#runTick:99-105` → `finance-system.ts:147`.
-
-Observation/alert: status temperature/turn/cured; cured alert.
-
-Ledger/NAV/settlement: no postings; no NAV value for windrows or feedstock beyond the host facility drawdown.
-
-Invariants: temperature 0–100 °C, positive feedstock, facility reference checked each tick.
-
-Evidence class: source-verified; no runtime probe.
-
-## Conclusion
-
-Cure is live and reachable inside 365 days (turns at ~day 0/7/14, cure at day 60). Feedstock mass leaves the host facility at build, and the Night pass tracks temperature/cure but not mass shrink of the windrow itself.
+## Stage-specific trace — daily generation/storage
+- `dailyManureKg` (`:413-421`) sums `manureForDays(calibratedSpecies(herd.speciesId), herd.head, 1)`; it is **not** the night fill authority. `advanceManureStorageNight` (`:444-544`) uses `manureReconciliation(state).fillKg / facilityCount` where `fillKg = max(0, herdKg - manureStorageLastHerdKg)` (`:355-374`), stamps `manureStorageLastHerdKg = herdKg` at `:539-542`. Both estimators are published separately in `manage_manure action:status` (`:78-81`).
+- Overflow: when `after > capacityKg`, `pay(..., MANURE_STORAGE_KINDS[kind].overflowFineCents, "fines")` and a dated `MANURE_OVERFLOW` notice are posted once per facility per over-capacity night (`:461-487`); level is clamped to capacity (`:488`). For this entity the fine is **n/a (windrow, not a facility kind)** cents/night where a facility kind exists.
+- Persistence: facility `levelKg` survives the tick and year boundary (stored in `manureStorage`); no source decay of `conditionPct` for facilities (only `structuresWearNight` acts on `state.structures`).

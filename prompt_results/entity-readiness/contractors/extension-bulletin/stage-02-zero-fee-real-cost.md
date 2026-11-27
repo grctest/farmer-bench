@@ -1,44 +1,32 @@
-# Stage 2 — Zero-fee access and real cost
+# Stage 5: Zero-fee access and real cost — extension bulletin
 
-## Stage verdict
+**Stage verdict: Fully functional.** The 0¢ cash gate is real but 0.25 owner-hours and the published lag are still charged from state.
 
-**Partially functional.** The 0¢ fee and absence of a subscription gate are real; the 0.25 owner-hours are charged into a live capacity/fatigue seam, but the free read is still blocked at negative cash and duplicate non-market reads are not deduped.
-
-## Persona question
-
-Does a 'free' source actually cost nothing, or does it spend owner-hours and lag? Can an agent with no subscription and zero cash read it, and is the charge observable and consequential?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Trace element | Evidence (exact symbol, file:line) | Evidence class |
-|---|---|---|
-| Public tool / action + schema | `get_advice source=extension_bulletin`; `phase:'*'`, `readOnly:false` `info-advice.ts:205-212` | source-verified |
-| Registration / availability predicate | no `available`/`prerequisite`; `availableToolsForState` `registry.ts:519-538` | source-verified |
-| Handler | cash gate `:350-359`; hour gate `:360-371`; `advisedVisitCostCents` `:334-339`; `chargeAdviceHours` `:514-524` | source-verified |
-| Engine mutation | `chargeAdviceHours` `market-advice.ts:142-166` → `wellbeing.workedHoursToday` + `adviceOwnerHoursToday` | source-verified |
-| Scheduler / Night caller | `LaborSystem` consumes hours `labor-system.ts:363-371,485-489`; `ownerHoursForState` `scheduler/capacity.ts:344-357` | source-verified |
-| Persisted state + invariants | `adviceOwnerHoursToday` invariant `invariants-extra.ts:1186-1192` | source-verified |
-| Observation / alert | `get_owner_status` via `ownerStatusPayload` `wellbeing-system.ts:433-490` | source-verified |
-| Ledger / NAV settlement | no posting when `visitCostCents <= 0` `info-advice.ts:481-484` | source-verified |
-| Exact source symbols | `advisedVisitCostCents`, `advisedLagDays`, `adviceSubscriptionMultiplier`, `chargeAdviceHours`, `adviceOwnerHoursToday` | source-verified |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| Idempotency | src/farmbench/tools/registry/info-advice.ts:367-376; src/farmbench/engine/market-advice.ts:137-143 | source-verified | DUPLICATE_ADVICE_REQUEST before any ledger write |
+| Owner hours | src/farmbench/tools/registry/info-advice.ts:387-398,544-555; src/farmbench/engine/market-advice.ts:153-177 | source-verified | 0.25 hours charged; 16-hour cap returns NO_OPERATOR |
 
-## Full trace
+## Complete end-to-end trace
 
-**Cash gate.** `advisedVisitCostCents(source.id, 0, subscriptions, current)` (`info-advice.ts:334-339`) returns `sourceCostCents` unless a subscription covers the id; `SUBSCRIPTION_CATALOG` covers only `market_analyst`, `paid_weather_service`, `crop_consultant`, `farm_lender`, `equipment_dealer` (`info-subscriptions.ts:32-85,165-175`), never `extension_bulletin`. So required cash is 0 and no subscription is needed. **But** `if (state.finance.cashCents < visitCostCents)` (`:350`) rejects when cash is negative even though the fee is zero; a negative-cash farm cannot take a free read. This is EB-09 (Low) — a free source should bypass the cash gate when `visitCostCents === 0`.
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- `addInfoDays` wraps on 365-day algebra; `advanceAdviceNight` delivers due requests once and removes them from pending (`src/farmbench/engine/market-advice.ts:367-396`).
+- No capacity resource is consulted by `get_advice`.
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-**Real cost.** The 16-hour operator gate uses `adviceOwnerHoursToday(state)` (`:360-371`, helper `market-advice.ts:135-139`). `chargeAdviceHours(state, 0.25)` (`info-advice.ts:514-524`; `market-advice.ts:142-166`) increments `extendedSystems.wellbeing.workedHoursToday` when that seam exists and always increments `infoNetwork.adviceOwnerHoursToday`. The opening `scripted_farm_year` state includes `wellbeing` with `workedHoursToday:0` (`scenario.ts:563-570`), so the charge is real. `chargeAdviceHours` rejects non-finite/negative hours (`:143-145`); the handler passes only the state-derived `source.ownerHours`, so a caller-forged negative charge is impossible.
+## Findings at this stage
 
-**Consequence.** `workedHoursToday` is consumed by the nightly labor pass (`labor-system.ts:363-371` → fatigue/injury roll → `workedHoursToday:0` reset at `:485-489`) and by `ownerHoursForState` (`scheduler/capacity.ts:344-357`) for scheduler capacity. So the 0.25 h genuinely spends capacity/fatigue, not just a label.
+No stage-specific defect found; every applicable gate is source-verified as passing.
 
-**Lag.** `advisedLagDays(3, subscriptions, current, source.id)` (`info-advice.ts:397-402`; `info-subscriptions.ts:183-197`) returns 3 because no subscription covers this source. The 3-day value is real for the pending decision signal (stage 4); the `advisory` subscription kind exists but covers only `farm_lender`/`equipment_dealer` (`info-subscriptions.ts:73-84`).
-
-**Settlement.** With `visitCostCents <= 0`, the ledger is untouched (`:481-484`); no fee is minted or double-posted. Owner-hours do not post cash/NAV entries and there is no advice NAV bucket.
-
-## Positive and negative regression scenarios
-
-- **Positive:** From a zero-cash opening state, `get_advice source=extension_bulletin` returns `OK`, `costCents:0`, `ownerHours:0.25`, `lagDays:3`; assert `wellbeing.workedHoursToday` increases by exactly 0.25 and the next night's fatigue/capacity read reflects it.
-- **Negative:** With `cashCents=-1`, the current code returns `INSUFFICIENT_FUNDS` for a 0¢ read — after the fix it must return `OK` and charge only hours; with a caller-supplied `ownerHours:-5`, assert the published charge stays 0.25 and `chargeAdviceHours` never sees a negative value.
-
-## Stage findings
-
-EB-09 (Low — free source gated by negative cash). Owner-hours charge itself is source-verified and functional.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

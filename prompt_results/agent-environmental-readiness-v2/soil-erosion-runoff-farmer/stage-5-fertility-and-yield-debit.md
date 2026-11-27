@@ -1,16 +1,10 @@
 # Stage 5 — Fertility and yield debit
 
-**Design intent.** `lat.md/crops.md#Soil` says lost topsoil and nutrients reduce pools and settled yield; `lat.md/scoring.md#NAV and outcomes` defines how quality reaches the score.
+**Verdict: FUNCTIONAL — lost topsoil and nutrients reach pools and settled yield.**
 
-**Exposed / reachable / functional**
+- Pool debit: `applyNightlyErosionLoss` (`src/farmbench/engine/agronomy.ts:728-747`) scales N, P, K and organic matter by `lossFraction = min(0.002, nightlySoilLossKgHa/100000)` (`:1032`) and calls `soil.ts#applyNutrientFlux` (`:700-741`), a real pool mutation. Runoff separately debits P/K (`agronomy-field-weather.ts:310-317`).
+- Yield: `src/farmbench/engine/yield.ts#soilMemoryYieldFactor` (`:358-`) applies `1 − min(0.15, erosionLossKgHa / 20000)` (`:365`) and is called from `agronomy.ts:1261-1264` into `physicalQuality`, which folds into `cumulativeQuality` and hence harvest value (`crop-completion.ts:2160-2171`).
+- Harvest stone/grading overlay also charges `soilLostKgHa` through `crop-completion.ts` (`:2315-2317`) and the field view (`observe-views.ts:1794-1797`).
+- **Caveat:** the daily `lossFraction` is tiny (capped at 0.2% per night), so a single-year erosion penalty on N/P/K is small even though the externality is live and compounding.
 
-- P/K runoff is subtracted from soil via `applyNutrientFlux` (`agronomy-field-weather.ts:226-233`), so `soil.phosphorusKgHa`/`potassiumKgHa` really fall; `get_field_status` and `get_nutrient_status` publish those pools (`observability.ts:258-265`, `:1171`).
-- Erosion loss is written to `field.erosionLossKgHa` and fed into `soilMemoryYieldFactor` (`src/farmbench/engine/agronomy.ts:984-993`), which multiplies `physicalQuality` → `cumulativeQuality` → settled biological yield (`agronomy.ts:1190-1233`). A nightly topsoil fraction is removed by `applyNightlyErosionLoss` (`agronomy.ts:784-792`).
-- `environmentalQualityBreakdown` prices soil N/P/K sufficiency per acre (`src/farmbench/engine/scoring.ts:285-328`, `SOIL_QUALITY_CENTS_PER_ACRE = 8_000` at `:216`) and neighbour standing (`:330-341`); it is added to NAV at `:438`.
-
-**Broken / missing for an AI agent**
-
-- The erosion debit enters yield through the generic `soilMemoryYieldFactor` alongside weed/herbicide carryover; there is no standalone "erosion yield debit" line in `buildObservation` or `get_nav_breakdown`, so the agent cannot attribute a yield change to erosion versus other memory factors.
-- `environmentalQualityBreakdown` does **not** price `erosionLossKgHa` directly; it prices P/K pools and standing, so a bare topsoil loss with unchanged P/K has no NAV line.
-
-**Fix.** Add an `erosionYieldFactor` and an `erosionCents` component to `get_nav_breakdown`/`environmentalQualityBreakdown`, and expose both in `get_erosion_status`.
+Design intent: `lat.md/crops.md#Soil`, `#Yield and harvest`; `lat.md/enterprise-economics.md#Varieties and soil grading`.

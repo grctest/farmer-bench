@@ -1,48 +1,26 @@
-# Stage 4 — Drift terms — spray-ticket writer
+# Stage 4: drift terms
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Wind-scaled setback | spray_field + get_drift_risk | `driftSetbackDistanceM` (weather.ts:1373) | Callers in crop-interventions.ts and crop-operations.ts | Completion | drift exposure on spray effect | get_drift_risk (community.ts:1629) | priced complaint risk | weather.ts:1340,1373 | source-verified |
+| Downwind deposition | n/a | `driftDepositionFactor` (weather.ts:1340) | Callers in crop-interventions/crop-operations | Completion | n/a | n/a | standing/complaint effect | weather.ts:1340 | source-verified |
+| Ticket buffer reduces exposure | spray_field ticket | `bufferM` parsed into effect data | `applySprayTicketDriftTerm` within spray-ticket-terms.ts | Completion | effect data | n/a | drift factor 0.5 when complete | spray-ticket-terms.ts:167 | source-verified |
+| Neighbour complaint routing | n/a | `recordNeighbourComplaint` (community.ts:516) | `applySprayDriftComplaints` (crop-interventions.ts:242) | `applyCommunityComplaintEvents` from lifecycle-night | standing/complaints | alerts | standing multiplier | community.ts:571,516 | source-verified |
 
-Trace `get_spray_stop_status` and completed-order settlement through field weather, wind-scaled setback, downwind deposition, ticket buffer, read-back and neighbour complaints.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `get_spray_stop_status` `observability.ts:1327`; `spray_field` ticket keys | Exposed | source-verified |
-| Provider schema / fallback / aliases | `bufferM`, `readBack`, `stopRule` alias keys | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs` | Enforced | source-verified |
-| Handler | `observability.ts:1357`; `crop-operations.ts:780` | Real handler | source-verified |
-| Engine mutation | `applySprayDriftComplaints` `crop-interventions.ts:216`; `driftDepositionFactor` `weather.ts:1219` | Mutates standing | source-verified |
-| Scheduler / Night caller | Night community complaint pass | Runs | source-verified |
-| Persisted state / invariants | neighbour standing, complaints | Guarded | source-verified |
-| Observation | drift exposure in `observe.ts` optional field | Partial | source-verified |
-| Ledger / NAV / scoring | complaint affects standing; no direct ticket-buffer settlement | Partial | source-verified |
-
-## Positive path
-
-`driftSetbackDistanceM`/`driftDepositionFactor` compute wind-scaled setback and downwind deposition (`crop-operations.ts:587-603`); `applySprayDriftComplaints` routes a realized complaint to `recordNeighbourComplaint` (`crop-interventions.ts:293`) and standing. Complete tickets lower complaint odds via the live multiplier.
-
-## Negative / guard path
-
-Both geometry callers use the label buffer, not the ticket: `crop-operations.ts:588` passes `baseBufferM: label?.bufferM ?? 0` and `crop-interventions.ts:240` uses `CROP_PROTECTION_LABELS[productId]?.bufferM ?? 0`. A wider ticket `bufferM` therefore changes completeness/odds but not the physical setback or deposition target. `readBack` identity/day is parsed but does not gate geometry.
-
-## Exact citations
-
-- `src/farmbench/engine/crop-operations.ts` (`:587`, `:588`, `:603`)
-- `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints` (`:216`)
-- `src/farmbench/engine/weather.ts#driftDepositionFactor` (`:1219`)
-- `src/farmbench/tools/registry/observability.ts` (`:1357`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+`get_spray_stop_status` is a read of `weatherForSprayStop`/`sprayStopBreach`; `driftSetbackDistanceM` and `driftDepositionFactor` have live callers in both crop-interventions and crop-operations. A complete ticket earns the published 0.5 factor through `sprayTicketDriftMultiplier`, while a vague ticket earns 0.75 and a blank ticket no reduction. Complaints are recorded through the shared `recordNeighbourComplaint` and settled once by `applyCommunityComplaintEvents` from Night. The exposure math is state-derived; the fairness gap is T-04, where the stated buffer can disagree with the legal buffer.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| S-03 | Medium | Ticket `bufferM` does not widen drift setback/deposition; label buffer used at both sites. |
+- T-04: ticket buffer and gate buffer can diverge.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

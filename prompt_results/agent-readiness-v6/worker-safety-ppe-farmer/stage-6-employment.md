@@ -1,39 +1,21 @@
-# Stage 6 — Employment
+# Stage 6 — Employment (worker-safety and PPE farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** Filing ids/deadlines, lateness penalties, payroll timing, workers-comp premiums/claims and once-only postings are all live through registered tools and Night passes. No runtime probe; source-verified.
 
-Partially functional. Filing, payroll and workers-comp postings are wired with deadlines and premiums, but the safety-inspection schedule/complete engine helpers have no public tool caller (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `file_labour_compliance`, `pay_payroll` and `get_labour_compliance_status`: filing IDs/deadlines, lateness and follow-up penalties, payroll deadlines, workers-comp premiums/claims, coverage and once-only postings.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `file_labour_compliance` | filing id, kind | `complianceToolEntries` `src/farmbench/tools/registry/compliance.ts` | `fileLabourFiling` (`src/farmbench/engine/labour-compliance.ts:234`) validates id/deadline and posts fee | `advanceLabourComplianceNight` (:342) applies lateness/follow-up penalties once | status tool shows due filings | source-verified |
+| `pay_payroll` | worker id / all | `laborPayrollToolEntries` `src/farmbench/tools/registry/labor-payroll.ts:19` | debits cash, credits wages, updates `payrollPaidDay` | Night payroll pass checks deadline and penalty | enabling tool on deadline | source-verified |
+| `workersCompPremiumCents`, `workersCompClaimCents` | engine helpers | `src/farmbench/engine/labour-management.ts:792,804` | payroll-based premium and claim amount | consumed by payroll/Night | coverage status | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `file_labour_compliance` in `src/farmbench/tools/registry/compliance.ts#complianceToolEntries`; `pay_payroll` in `labor-payroll.ts`; no tool for safety inspections. | source-verified |
-| Provider schema / fallback / aliases | `filingId`, `deadlineDay` keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `complianceToolEntries` filing invoke; payroll invoke. | source-verified |
-| Engine mutation | `src/farmbench/engine/labour-compliance.ts#fileLabourFiling`, `#advanceLabourComplianceNight`; `src/farmbench/engine/labour-management.ts#workersCompPremiumCents`, `#workersCompClaimCents`; `src/farmbench/engine/safety.ts#scheduleSafetyInspection` (:225), `#completeSafetyInspection` (:260) — no tool caller. | source-verified |
-| Scheduler / Night caller | `runNightDomainPasses` applies late filing/payroll penalties; safety-inspection helpers unwired. | source-verified |
-| Persisted state / invariants | Filing markers, claims, inspection state; `assertStateInvariants`. | source-verified |
-| Observation | Labour-filing deadline in `observe-alerts.ts`, safety-inspection deadline at :539. | source-verified |
-| Ledger / NAV / scoring | Premiums/penalties/claims via `postLedgerEntry`; `scoreFarmRun`. | source-verified |
+Filing and payroll handlers return typed domain rejections for unknown ids, late filing or insufficient cash, so a bad call never partially posts. Once-per-file markers prevent duplicate charges. Night passes are the authoritative source of lateness and claim penalties; `get_labour_compliance_status` reads the same persisted state, so observation and settlement agree. `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts`) checks balanced cash/ledger rows at commit boundaries.
 
-## Positive path
+## Findings raised in this stage
 
-The agent files compliance documents and payroll on time; workers-comp premiums and claims post once.
-
-## Negative / guard path
-
-Late filing and payroll penalties apply via Night; a safety-inspection deadline is visible but cannot be scheduled/completed through the public surface (WSP-2).
-
-## Citations
-
-`src/farmbench/engine/labour-compliance.ts#fileLabourFiling`, `#advanceLabourComplianceNight`; `src/farmbench/engine/labour-management.ts#workersCompPremiumCents`, `#workersCompClaimCents`; `src/farmbench/engine/safety.ts#scheduleSafetyInspection` (:225), `#completeSafetyInspection` (:260); `src/farmbench/engine/observe-alerts.ts:539`.
-
-## Stage findings
-
-- **WSP-2 — Medium — still-open:** inspection helpers have no public tool; see findings-and-fixes.md.
+- None.

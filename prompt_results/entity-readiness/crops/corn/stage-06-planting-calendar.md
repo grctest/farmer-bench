@@ -1,68 +1,29 @@
-# Stage 6 — Planting calendar: right, too early, too late
+# Stage 6: Planting calendar: right, too early, too late — corn (field)
 
-Persona: seed `3`, ruleset `standard`, opening `standard`, horizon 365 d. Runtime not re-probed.
+**Stage verdict: Fully functional.** The published window, optimum, soil-temperature gate, final-planting deadline and 0.7 void factor are all live at settlement.
 
-**Stage verdict: Fully functional (technical, source-verified).** Window, optimum, RMA
-deadline, calibrated soil-temp and yield curves, crusting/replant and void factor are live
-and consumed at settlement; replant rebinds resources through a work order.
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Full window Apr 15 – Jun 5; optimum Apr 25 – May 20 | S | `catalog/data/crops/corn.json:11-31` |
-| `PLANTING_SLOPES` + `plantingDateYieldFactor`/`calibratedPlantingYieldFactor` | S | `timing-curves.ts#PLANTING_SLOPES:34`, `#calibratedPlantingYieldFactor:315` |
-| RMA final day 151 / `finalPlantingCoverage` / `FINAL_PLANTING_VOID_FACTOR = 0.7` | S | `timing-curves.ts#finalPlantingCoverage:782`, `#FINAL_PLANTING_VOID_FACTOR:813-822`; `crop-completion.ts:508-513` |
-| Soil-temp gate 10 °C, `soilTemperatureGate`/`calibratedPlantingSoilTempGate` | S | `timing-curves.ts#calibratedPlantingSoilTempGate:335`; `crop-zones.ts:328-330` |
-| Too-early cold soil → crusting/stand kill/replant cost | S | `timing-curves.ts#crustingEmergenceLossFraction:363`, `#replantTriggered:425`; `crop-zones.ts:1287,1309` |
-| Replant work order rebinds seed/labour/machine | S | `tools/registry-work-order-planting.ts#seedLotPlantingEligibility:740`, activation `:355` |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | get_crop_guide / get_field_status / perform_work_order — tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701; src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | phase/domain-scoped tool entries; schema admits crop_id/field_id and order args |
+| Registration + availability | src/farmbench/tools/registry.ts:49,135 / availableToolsForState | source-verified | single entry per tool; domain/phase gating only |
+| Handler / mutation | engine/crop-completion.ts / engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | see trace |
+| Window / deadline | catalog/data/crops/corn.json planting window Apr 15-Jun 5 (opt Apr 25-May 20); engine/timing-curves.ts#PLANTING_SLOPES :36-158 / #FINAL_PLANTING_DAYS :906-940 / #FINAL_PLANTING_VOID_FACTOR :982 / #MULCH_BONUS_CROPS :1066-1075 | source-verified | final planting 151; void factor 0.7 |
+| Slopes / soil gate | engine/timing-curves.ts#PLANTING_SLOPES :36-158 / #FINAL_PLANTING_DAYS :906-940 / #FINAL_PLANTING_VOID_FACTOR :982 / #MULCH_BONUS_CROPS :1066-1075 PLANTING_SLOPES | source-verified | optimum day 121; 0.004/day early, 0.009/day late; 10 °C soil gate. |
 
-## Full trace
+## Complete end-to-end trace
 
-- **Public tool / action + schema.** `plant_field` / `replant_field` with `cropId`,
-  `fieldId`, `plantingDay`, `soilTempC`, `contractId`, `zoneId` keys; registered once in
-  `tools/registry.ts#TOOL_REGISTRY:380` via `tools/registry-work-order-planting.ts` and
-  `tools/registry-work-orders.ts`. Schema keys come from hand-written schemas plus
-  `tools/input-schema-fallbacks.ts#fallbackArgKeysFor:574`; validation at
-  `runner/tool-validation.ts#validateToolArgs:39`; invocation at
-  `runner/dispatcher.ts#invokeTool:798`.
-- **Registration / availability predicate.** `availableToolsForState:498` gates by phase
-  and enabling state; `providerVisibleTools:520` hides placeholders. Planting is in the
-  field_work domain with capacity binding, so a correct agent reaches it from the opening
-  state once seed/inputs are on hand (`lat.md/tools.md:23` `pendingInputs`).
-- **Handler.** `tools/registry-work-order-planting.ts` checks
-  `calibratedPlantingSoilTempGate` / `soilTemperatureGate` (`:328-330`), computes
-  `germinationFactor` (`:928`), `rankVarietiesCanonical` (`:1091`), IP seed gate (`:821`),
-  and `seedLotPlantingEligibility` (`:740`). Zoned variants repeat at `:1266-1272`.
-  `maybeActivateCropWorkOrder` keeps a proposal with `enablingTool` when resources cannot
-  bind (`lat.md/tool-domains.md:29`).
-- **Engine mutation.** `engine/phenology.ts#createCropStand:202` opens the stand with
-  `predictedFloweringDay` (`:227`); `crop-completion.ts#applyCropWorkOrderCompletion`
-  applies `plantingDateYieldFactor`/`calibratedPlantingYieldFactor`, crusting/replant
-  effects and `finalPlantingCoverage` (`:508-513`) into `stand.cumulativeQuality`.
-  `crustingEmergenceLossFraction` and `replantTriggered` are applied in
-  `crop-zones.ts:1287,1309`.
-- **Scheduler / Night caller.** `engine/scheduler/index.ts#createSchedulerSystem`
-  executes queued plant/replant orders with machine/operator binding; Night stand advance
-  runs in agronomy (`tick.ts#runTick:80`, `agronomy.ts:1280-1319`). Insurance
-  prevented-planting uses the same `finalPlantingCoverage` curve
-  (`engine/non-crop-insurance.ts`, `lat.md/agent-readiness.md:23`).
-- **Persisted state + invariants.** `field.cropStand.{stage,gdd,predictedFloweringDay,
-  crustLossPct,emergedPlantsPerAcre,replantRecommended}`, `workOrders`
-  (`state/field-state.ts`, `scheduler/work-orders.ts`); `assertStateInvariants:89`,
-  `assertCoverageInvariants`.
-- **Observation / alert.** `get_field_status` publishes `soilTempC`, `crustLossPct`,
-  `emergedPlantsPerAcre`, `replantRecommended`, `fieldHistory`, `predictedFloweringDay`
-  (`observability.ts:255,295-303`); `buildObservation` carries deadlines and enabling
-  tools (`observe.ts#buildObservation:1669`).
-- **Ledger / NAV settlement.** Seed purchase posts via `ledger.ts#postLedgerEntry:132`;
-  replant books new seed/labour/fuel through the work-order path (no notice-only replay);
-  late/voided planting reduces persisted quality → lower grade and sale cash at stages 9–10.
-- **Exact symbols.** `timing-curves.ts:34,315,335,363,425,782,813`;
-  `crop-completion.ts:508-513`; `crop-zones.ts:328-330,1287,1309`;
-  `registry-work-order-planting.ts:740,821,928,1091,1272`; `phenology.ts:202,227`.
+- `plantingDateYieldFactor`, `soilTemperatureGate` and `finalPlantingCoverage` are all live.
+- Replant rebinds seed, labour and machine through the work-order activation path.
+- tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
+- Settlement: `engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas`; ledger `src/farmbench/engine/ledger.ts:140-199`; NAV `src/farmbench/engine/scoring.ts:968-1009`.
 
-## Gate assessment
+## Findings at this stage
 
-Exposed ✓ · Reachable ✓ (inputs + capacity) · Executed ✓ (work-order path) · Effective ✓ ·
-Observable+recoverable ✓ · Settled+durable ✓ · Repeatable+economical — not runtime-probed.
+No stage-specific defect found; every applicable gate is source-verified as passing.
+
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

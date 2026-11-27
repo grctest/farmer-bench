@@ -1,67 +1,68 @@
-# Verification — liquidity-manager-farmer
+# Verification
 
-Current-source snapshot produced without executing the benchmark.
+Documents and symbols consulted for the liquidity-manager persona.
 
-## lat.md documents read
+**Audit frame:** seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md`
+## Evidence classes used
+
+- **source-verified** — derived by direct reads of current `src/` files in this snapshot.
+
+- **committed-artifact** — root README/CHANGELOG or published reference files; dated evidence only.
+
+- **historical** — earlier audit folders, consulted only as leads after source analysis.
+
+- **runtime-probed** — none; no probe was authorized or performed.
+
+## Design documents read
+
+- `lat.md/finance.md`
+- `lat.md/finance-night.md`
+- `lat.md/enterprise-economics.md`
+- `lat.md/land-water.md`
+- `lat.md/scoring.md`
+- `lat.md/invariants.md`
 - `lat.md/tool-catalog.md`
 - `lat.md/tool-plumbing.md`
 - `lat.md/tool-domains.md`
 - `lat.md/tools.md`
 - `lat.md/navigation.md`
-- `lat.md/crop-operations.md`
-- `lat.md/crops.md`
-- `lat.md/machinery-labor.md`
-- `lat.md/scheduler.md`
-- `lat.md/community-welfare.md`
-- `lat.md/finance.md`
-- `lat.md/scoring.md`
-- `lat.md/invariants.md`
-- `lat.md/validity-evidence.md`
-- `README.md`
-- `CHANGELOG.md`
+- `lat.md/agent-readiness.md`
+- `lat.md/remediation-state.md`
+- `lat.md/code-quality-improvements.md`
+- root `README.md`, root `CHANGELOG.md`
 
-## Source modules read (or symbol-verified in current tree)
+## Source files read / symbol-traced
 
-- `src/farmbench/tools/registry.ts`
-- `src/farmbench/tools/registry/finance.ts`
-- `src/farmbench/tools/registry/finance-credit.ts`
-- `src/farmbench/tools/registry/observability.ts`
-- `src/farmbench/tools/registry/observe.ts`
-- `src/farmbench/tools/input-schema-fallbacks.ts`
-- `src/farmbench/runner/tool-validation.ts`
-- `src/farmbench/runner/dispatcher.ts`
-- `src/farmbench/engine/finance.ts`
-- `src/farmbench/engine/credit.ts`
-- `src/farmbench/engine/calibrated-finance.ts`
-- `src/farmbench/engine/lender.ts`
-- `src/farmbench/engine/finance-system.ts`
-- `src/farmbench/engine/finance/lending-night.ts`
-- `src/farmbench/engine/finance/obligations-night.ts`
-- `src/farmbench/engine/financial-report.ts`
-- `src/farmbench/engine/ledger.ts`
-- `src/farmbench/engine/scoring.ts`
-- `src/farmbench/engine/observe.ts`
-- `src/farmbench/engine/state/invariants.ts`
+- `tools/registry/finance.ts`
+- `tools/registry/finance-credit.ts`
+- `tools/registry/observability.ts`
+- `tools/registry/observe.ts`
+- `tools/input-schema-fallbacks.ts`
+- `tools/registry.ts`
+- `runner/tool-validation.ts`
+- `runner/dispatcher.ts`
+- `engine/finance.ts`
+- `engine/credit.ts`
+- `engine/calibrated-finance.ts`
+- `engine/lender.ts`
+- `engine/finance-system.ts`
+- `engine/finance/lending-night.ts`
+- `engine/finance/obligations-night.ts`
+- `engine/financial-report.ts`
+- `engine/ledger.ts`
+- `engine/scoring.ts`
+- `engine/state/invariants.ts`
 
-## Evidence classes used
+## Checks performed
 
-**source-verified** for all registry/Night/ledger/scoring rows; **committed-artifact** for the reference baseline; **historical** for prior audit leads. No **runtime-probed** claim.
+- All 46 prompt §4 symbol/file pairs exist.
+- Caller search: creditDecision→finance-credit.ts:259/finance.ts:989; creditRateBps→finance.ts:1015/1176 and finance-credit.ts:308; EMERGENCY_MICRO_LOAN_CAP_CENTS→credit.ts:335; applyOverdraftDistress→lending-night.ts:165; checkLenderCovenants/covenantsNight→lending-night.ts:163/147; upcomingObligationItems→finance.ts:849/899; lienSaleGuard→15 sale/disposal call sites.
+- `request_credit` ignores caller `rating` and `primePct` (finance-credit.ts:178-181); `get_credit_status` applies them only under `whatIf:true` (finance.ts:972-998).
+- `project_cash_flow` sets `receivablesModeled:false` and subtracts only `upcomingObligationItems` (finance.ts:899-916).
+- Night order interestAccrualNight→settlementSweepsNight→covenantsNight in finance-system.ts:142-148.
 
-## No runtime work performed
+## Limits and unresolved checks
 
-No `bun test`, full check chain, CLI command, script, runtime probe, or live model provider was run. Dispatcher success is never claimed from source reading alone; all execution-stage verdicts are limited to source-verified wiring and state effects.
-
-## Snapshot caveat
-
-A parallel remediation stream is editing source under A1-A16. All findings were re-derived against the tree read for this audit and mapped to current symbols; the plan is treated as pending. No source was edited. Re-open the cited symbols before treating any item as open.
-
-## Unresolved checks
-
-- No fixed-seed dispatcher run; persona solvency and the second tight-window cycle are unmeasured.
-- Whether a concurrent wave removed caller-trusted collateral value / self-service lien release / self-attested denial is unresolved against live source.
-- Night finance hash order and once-only settlement were verified by reading `createFinanceSystem`/`settlementSweepsNight`, not by executing a Night tick.
-- Both NAV bases at terminal state were not observed at runtime.
+- No runtime probe of line draws, overdraft distress, covenant remedies or terminal both-NAV-bases reconciliation.
+- No persona-specific 365-day solvency/profitability measurement.

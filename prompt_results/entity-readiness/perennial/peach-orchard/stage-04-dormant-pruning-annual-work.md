@@ -1,18 +1,22 @@
-# Stage 4 — Dormant pruning and annual work (`peach`)
+# Dormant pruning and annual work — Peach orchard block (`peach`)
 
-**Verdict: Partially functional.** Window, annual guard, payment and ×0.85 penalty live; capacity bypassed.
+Evidence matrix (stage 4 of 12). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
-
-| Claim | Class | Source | Result |
+| Claim | Source symbol / location | Evidence class | Result |
 |---|---|---|---|
-| Dormant window 350–60 wrap | S | `perennial-blocks.ts:62–63`, `#inWindow:201–203`, `pruneBlock:289` | pass |
-| Once-per-year `lastPruneYearIndex` | S | `perennial-blocks.ts:292–294` | pass |
-| `acres × 22,000¢` via `applyBlockWork` | S | `perennial-blocks.ts:295–314`, `:364–397` | pass |
-| Unpruned ×0.85 reaches harvest | S | `perennial-blocks.ts:648`, `:454` | pass |
-| Prune alert with enabling tool, severity high when >30 days late | S | `perennial-blocks.ts#perennialBlockAlerts:711–725`; `observe-views.ts:2794` | pass |
-| Crew capacity charged | S | no scheduler caller | fail P-07 |
+| Dormant window + once/year | :309-314 | source-verified | wrap window, annual guard |
+| Unpruned ×0.85 at harvest | :724 | source-verified | present |
 
-## Trace
+- **Public tool/action + schema:** `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `record_block_yield`, `remove_perennial_block`, `get_perennial_profiles`, `get_perennial_status` — all in `tools/registry/perennial-blocks.ts#perennialBlockToolEntries:117-555`, registered once via `TOOL_REGISTRY` (`tools/registry.ts:151`). Establish and thin carry declared `inputSchema` (`:127-179`, `:261-288`); others use generated schemas from `input-schema-fallbacks.json`. Provider-visible (no `placeholder`) and exported via `exportToolSchemas()` (`tools/registry.ts:736-738`, `:802-859`).
+- **Registration/availability:** orders 147–150.85, domain `field_work`, phase `M/A/E` (`*` for the two read tools); `availableToolsForState` phase filter at `tools/registry.ts:714-733`. No hidden prerequisite gates the tools.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates/normalizes (`runner/dispatcher.ts:1218`, `:1436`) → registry invoke → engine function.
+- **Engine mutation:** `PERENNIAL_PROFILES.peach` (`perennial-blocks.ts:69-84`): chillHours 800, dormant 350-60, thin 90-150, bearingAgeYears **3**, biennialStrength **0.12**, targetCropLoadPct 60, establishment 1,500,000¢/acre, prune 22,000¢/acre, thin 30,000¢/acre, 15,000 lb/acre at bearing, 50¢/lb.
+- **Scheduler/Night:** paid actions are synchronous, with `perennialCapacityGate`/`chargePerennialHours` using `PERENNIAL_OWNER_HOURS` and `OWNER_OPERATOR_BANDS.maxHoursPerDay` (`tools/registry/perennial-blocks.ts:31-87`); the gate is a no-op when `extendedSystems.wellbeing` is absent. Night `structuresWearNight` decays `PERENNIAL-*` structures (`finance/household-night.ts`).
+- **Persisted state/invariants:** `field.perennialBlock` (cropId, trainingSystem, establishedYearIndex/Day, cropLoadPct, yieldHistory ≤`MAX_BLOCK_YIELD_HISTORY=4`, lastPrune/lastThinYearIndex), `structures` entry `PERENNIAL-<fieldId>`, `inventory` lot `FRUIT-<fieldId>-<year>`. `assertCropAnimalCareState` (`invariants-extra.ts#assertCropAnimalCareState:382-464`, called `invariants.ts:118`) enforces crop id/training system, `establishedDay 1..365`, `cropLoadPct 0..100`, `yieldHistory.length ≤ 4` and **every `score ≤ 1`** (`:456-460`).
+- **Observation/alert:** `perennialBlockAlerts` (`perennial-blocks.ts:818-880`) joined at `observe-views.ts:2876`; `perennialBlockView` + `perennialQualityFactorForField` on compact field status (`tools/registry/observability.ts:504-516`); `perennialPaybackAlerts` at `observe-views.ts:2877`.
+- **Ledger/NAV settlement:** `establishBlock` debits `equipment`/credits `cash` once (`perennial-blocks.ts:259-271`); work debits `labor` (`:396-403`); sale debits `cash`/credits `crop_sales` (`:602-614`); removal debits `cash`/credits `equipment` at structure resale (`:675-687`). Structure basis enters `computeNav` via `structures` bucket (`scoring.ts:559-565`, `:276-282`).
+- **Evidence class:** source-verified; no runtime probe run.
 
-`prune_perennial_block` (order 148) → handler `registry/perennial-blocks.ts:108–125` echoes window → `pruneBlock` → `applyBlockWork` patches stamps, posts one `labor`/`cash` pair → no work order or Night pass (`labor-system.ts#runNightDomainPasses:627`) → alert reaches `buildObservation` → ledger balanced, NAV unchanged → `invariants-extra.ts:382–399`. Rejections (`PRECONDITION_FAILED`, `INSUFFICIENT_FUNDS`, etc.) preserve state; retry in next window.
+## Stage-specific — dormant pruning
+- `pruneBlock` (`:297-335`) enforces `inWindow(day, dormantStartDay, dormantEndDay)` with wrap-around (`inWindow`, `:210-213`) and `lastPruneYearIndex !== yearIndex`; cost `acres × pruneCostCentsPerAcre` posted once through `applyBlockWork` (`:384-417`) to `labor`.
+- Unpruned blocks are penalised at harvest by `perennialBlockFactor` `×0.85` when `lastPruneYearIndex !== yearIndex` (`:724`) — a real settlement effect, not just a notice. Care windows are disclosed in successes and rejections via `careWindowData` (`registry/perennial-blocks.ts:89-114`).

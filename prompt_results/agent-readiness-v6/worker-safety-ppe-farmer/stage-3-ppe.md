@@ -1,39 +1,20 @@
-# Stage 3 — PPE
+# Stage 3 — PPE (worker-safety and PPE farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** PPE items are catalog-authoritative, quantities are safe integers, cost/line caps and cash gates are enforced, and the strongest usable stock sets the hazard factor consumed by worker and owner Night injury rolls. No runtime probe; source-verified.
 
-Partially functional. `buy_ppe` enforces item authority, integer stock, cost and line caps, and the strongest-stock hazard factor feeds worker/owner Night injury rolls; no runtime replay of stock exhaustion was executed (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `buy_ppe ppeId=... quantity=...`: item authority, integer stock, cost, line caps, strongest-stock hazard factor and measurable effects on worker and owner Night injury rolls.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `buy_ppe ppeId=... quantity=...` | `ppeId`/`ppe_id`, `quantity` (default 1) | `complianceToolEntries`, handler `src/farmbench/tools/registry/compliance.ts:850-862` | `buyPPE` (`src/farmbench/engine/labour-compliance.ts:441`) validates profile, `Number.isSafeInteger`, `MAX_PPE_LINES`, cash, then writes stock and posts a ledger pair | Night rolls read stock | `VALIDATION_ERROR`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` | source-verified |
+| `ppeHazardFactor` | engine helper | `labour-compliance.ts:168` | `usablePPEQuantity` caps stock at eligible workers; takes strongest profile hazardFactor | consumed by `rollInjury` (`labor-system.ts:197`), owner roll (:360) and `machinery-system.ts:368` | status readout shows factor | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `buy_ppe` in `src/farmbench/tools/registry/compliance.ts#complianceToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `ppeId`, `quantity` keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `complianceToolEntries` buy invoke. | source-verified |
-| Engine mutation | `src/farmbench/engine/labour-compliance.ts#buyPPE`, `#ppeHazardFactor`; `src/farmbench/engine/safety-system.ts#safetyIncidentRate`. | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#rollInjury` passes `ppeFactor` into `safetyIncidentRate`. | source-verified |
-| Persisted state / invariants | PPE stock counts; `assertStateInvariants`. | source-verified |
-| Observation | PPE stock not summarized in `get_safety_status` (WSP-6). | source-verified |
-| Ledger / NAV / scoring | PPE cost via `postLedgerEntry`; `scoreFarmRun`. | source-verified |
+`buyPPE` returns a typed result with `costCents` and `usefulQuantity`, so a caller cannot declare a protection level; only real stock counts. `ppeHazardFactor` iterates stock lines and selects the minimum published `hazardFactor` among lines with at least one usable unit, preventing quantity from multiplying protection beyond the strongest item. The same factor reaches worker strain/incident rolls, the owner injury roll and the machinery breakdown hazard, so a single purchase is reflected across the safety surface. WSP-4's "PPE does not reduce strain" is closed.
 
-## Positive path
+## Findings raised in this stage
 
-The agent buys PPE; the strongest applicable stock reduces the Night injury rate for both workers and the owner.
-
-## Negative / guard path
-
-Unknown ppe id or non-integer quantity is rejected; exhausted stock restores the base hazard. No new defect confirmed.
-
-## Citations
-
-`src/farmbench/tools/registry/compliance.ts#complianceToolEntries`; `src/farmbench/engine/labour-compliance.ts#buyPPE`, `#ppeHazardFactor`; `src/farmbench/engine/safety-system.ts#safetyIncidentRate`; `src/farmbench/engine/labor-system.ts#rollInjury`.
-
-## Stage findings
-
-No stage-specific defect confirmed (source-verified); owner heat factor is now applied at `labor-system.ts:714`.
+- None.

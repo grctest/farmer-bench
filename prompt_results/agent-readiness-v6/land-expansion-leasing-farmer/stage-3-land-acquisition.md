@@ -1,39 +1,19 @@
 # Stage 3 — Land acquisition
 
-Stage verdict: Fully supported by source — auction and direct purchase use engine reserves/fees and catalog prices, create unique plantable fields, and block duplicate ownership.
+Verdict: **Fully supported by source** (runtime not re-probed).
 
-## Scope
+## Evidence matrix
 
-`get_land_auctions`/`bid_on_land_auction`, `buy_land`, `sell_land`; windows, reserves, competitor bids, closing costs, basis/capital gain, liens, unique ids, and plantable fields.
-
-## Evidence chain
-
-| Gate | Evidence | Label |
+| Gate | Status | Evidence |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries` (`get_land_auctions`, `bid_on_land_auction`); `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`buy_land`, `sell_land`) | source-verified |
-| Provider schema / fallback / aliases | `parcelId`/`parcel_id`, `bidCents` via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; closed schemas via `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | `bid_on_land_auction` checks reserve then calls `settleLeaseAuction` with neighbour bids; `buy_land` uses catalog per-acre price + closing costs | source-verified |
-| Engine mutation | `src/farmbench/engine/parcel-transfers.ts#parcelClosingCostsCents`, `#parcelCapitalGainCents`, `#parcelSaleQuoteCents`; `src/farmbench/engine/leases.ts`-adjacent `settleLeaseAuction` in `src/farmbench/tools/registry/land-auctions.ts:352` | source-verified |
-| Scheduler / Night caller | auction settlement is synchronous in the handler; `settleLeaseAuction` is an internal helper, not a public tool | source-verified |
-| Persisted state / invariants | `land.parcels` unique `parcelId`; `ALREADY_HELD` guard in `buy_land`; field materialization | source-verified |
-| Observation | `get_land_auctions` reports current bid/closing windows | source-verified |
-| Ledger / NAV / scoring | cash, `land`, `capital_gains` account, `professional_fees` via `postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Exposed | Pass | `get_land_auctions`/`bid_on_land_auction` (`land-auctions.ts`), `buy_land`/`sell_land` (`leases.ts`) — one entry each (source-verified) |
+| Reachable | Pass | Auction open/close windows, catalog parcels, cash, no prior holding (source-verified) |
+| Executed | Pass | `bid_on_land_auction` derives engine reserve and competitor bids; `buy_land` posts cash and materializes parcel/field (source-verified) |
+| Effective | Pass | `parcelClosingCostsCents`, `parcelCapitalGainCents`, `parcelSaleQuoteCents` engine-derived; caller sale-price args ignored (`leases.ts` sell_land `ignoredArgs`) (source-verified) |
+| Observable/recoverable | Pass | `AUCTION_CLOSED`, `ALREADY_HELD`, `CROP_STAND_BLOCKS_SALE`, `SALE_REQUIRES_LIEN_RELEASE` with enabling tools (source-verified) |
+| Settled/durable | Pass | `assertLand` (`invariants.ts:1363`) checks parcel ids/acres; `computeDetailedNav` land bucket (source-verified) |
+| Repeatable/economical | Pass | A sold parcel can be re-bought at auction only if it re-enters the catalog cycle (source-verified) |
 
-## Positive path
+## Trace
 
-`buy_land` adds an owned parcel and a new field that `plant_field` can target; `bid_on_land_auction` can win against neighbour bids and materialize a lease/parcel. `sell_land` uses state-held `marketValueCents`/catalog basis for a one-time cash and capital-gain posting.
-
-## Negative / guard path
-
-`UNKNOWN_PARCEL`, `NOT_FOR_SALE`, `ALREADY_HELD`, `INSUFFICIENT_FUNDS`, `AUCTION_BELOW_RESERVE`, and `AUCTION_*` (outbid) reject without mutation; clearing a planted parcel requires `terminate_crop` or `harvest_field` first; lien sale guard blocks pledged parcels.
-
-## Source citations
-
-- `src/farmbench/engine/parcel-transfers.ts#parcelClosingCostsCents`, `#parcelCapitalGainCents`, `#parcelSaleQuoteCents`, `#parcelSaleNetCashCents`
-- `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries`, `src/farmbench/tools/registry/leases.ts#leasesToolEntries`
-- `src/farmbench/engine/lender.ts#lienSaleGuard`
-
-## Findings
-
-No stage-specific finding.
+`bid_on_land_auction` (`tools/registry/land-auctions.ts`) rejects caller `priceCents`/`purchasePriceCents`/`salePriceCents` as `ignoredArgs`, computes `engineReserveCentsPerAcre` and deterministic neighbour bids, and on a win adds a lease/parcel/field (rent) or buys the parcel for cash. `buy_land` materializes a plantable field and supports a one-time starting-lease buyout. `sell_land` uses `held.marketValueCents` state basis, posts `debit cash + professional_fees / credit land + other_income` (balanced), and blocks on a growing crop or live lien. The internal `settleLeaseAuction` helper is not a public tool. No runtime probe was run.

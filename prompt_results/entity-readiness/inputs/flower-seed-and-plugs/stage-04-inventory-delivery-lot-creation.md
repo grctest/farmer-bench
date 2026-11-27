@@ -1,35 +1,33 @@
-# Stage 4 — Inventory, delivery and lot creation
+# Stage 4 — Inventory, delivery and lot creation — `flower_seed_and_plugs`
 
-**Gate result:** Exposed ✓ (generic delivery) · Reachable ✗ · Executed ✗ · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional** (SEED-01, SEED-03).
-
-## Persona
-
-Seed `1`, `standard`, default opening, 365-day horizon. **source-verified** current code; **committed-artifact** intent from `lat.md/events-markets.md#Input orders`. Runtime not re-probed.
+Delivery mints one uniquely identified lot carrying crop identity via productId `seed-<crop>` and a `seedLot` record; cancellation rolls back without minting.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| `mintOrderedSeedLot` creates a named lot with germination/vigor/purity/certified/trait state | `input-market.ts#mintOrderedSeedLot:475-529` | source-verified | Executed ✓ (generic seed) |
-| Mint is called only for seed-category orders | `input-market.ts:793` | source-verified | Reachable ✗ (plugs, SEED-03) |
-| Delivery posts ledger inventory/cash and rejects duplicate lot ids | `input-market.ts#deliverDueInputOrders:976-1010` | source-verified | Settled ✓ (generic) |
-| `inputOrdersInTransitCents` reconciles prepaid cash | `input-market.ts#inputOrdersInTransitCents:1068` | source-verified | Observable ✓ (generic) |
-| `cancelInputOrder` refunds/forfeits deposit without minting inventory | `input-market.ts#cancelInputOrder:334-447` | source-verified | Recoverable ✓ (generic) |
-| Seed lot carries crop identity via `productId:'seed-${cropId}'` | `input-market.ts:1255-1257`; `harvest.ts`/`inventory` lot state | source-verified | Effective ✗ (flower lot absent) |
-| No flower lot can be minted | `catalog/data/products/`; `seedProductIdForCrop:1255` | source-verified | **Executed ✗** (SEED-01) |
+| `mintOrderedSeedLot` unique lotKey = orderId | source-verified | PASS | input-market.ts:475-531 |
+| One lot on delivery; duplicate throws | source-verified | PASS | input-market.ts:976-1066 |
+| In-transit reconciliation | source-verified | PASS | input-market.ts:1068 |
+| `cancelInputOrder` rollback | source-verified | PASS | input-market.ts:334 |
 
-## Full trace
+## Trace
 
-- **Public tool / action + schema.** `get_observation`/`get_field_status` for inventory; `order_input`/`cancel_input_order` in `tools/registry/inputs.ts`. Schemas at `tools/registry.ts:802`.
-- **Registration / availability predicate.** `registry.ts:714`; delivery requires a scheduled `input_delivery` row with a lot id; no flower order schedules one.
-- **Handler.** `deliverDueInputOrders:976` filters due orders, checks completeness, throws on duplicate lot id, posts `Receive input order …` ledger entries; `mintOrderedSeedLot:475` supplies the seed lot at `:793`.
-- **Engine mutation.** Inventory lot is appended; cash/prepaid adjusted; no flower lot.
-- **Scheduler / Night caller.** Morning tick calls `deliverDueInputOrders`; `tick.ts:26-43`.
-- **Persisted state and invariants.** `state.inventory` lot ids unique (`:971-980`); `assertStateInvariants:102` validates lots.
-- **Observation / alert.** `inputOrdersInTransitCents:1068`; `buildObservation:2280` for known lots.
-- **Ledger / NAV settlement.** `postLedgerEntry:141` posts once; inventory value enters `computeNav:757`.
-- **Exact symbols.** `input-market.ts:334,475,793,938,976,1068,1255`; `ledger.ts:141`; `scoring.ts:757`; `tick.ts:26`.
+- **Tool/action + schema.** `order_input` (product, quantity, supplier, variety, seed-lot options) and `plant_field` (field_id, crop, seed_units, seedLotId); closed schemas with required groups at registry.ts:271-415.
+- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
+- **Handler.** inputs.ts:148-470 validates catalog product, variety crop match, refuge and COD before placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
+- **Engine mutation.** placeInputOrder (input-market.ts:532) posts deposit/prepaid once; deliverDueInputOrders (976) mints one inventory lot with seedLot identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
+- **Scheduler/Night caller.** inputDeliveryEtaTick (954) and market-system.ts:715 deliver at Morning; runTick (tick.ts:19); crop-completion.ts:1012 creates the stand.
+- **Persisted state/invariants.** `state.inventory` lots keyed `seed-<crop>`; `inputMarketSeedConsumption.workOrderIds` dedupes; assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), shortage alerts (1421), REFUGE_ENABLING_TOOL (1084).
+- **Ledger/NAV.** Deposit/prepaid at order, inventory debit at delivery, seed expense at planting; seedCostCentsPerAcre (economics.ts:76) and scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `loadProductCatalog`, `CROP_IDS`, `FLOWER_CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`, `relicenseSeedLot`, `buildObservation`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Defects
+## Gates
 
-SEED-01 (Critical): no flower lot. SEED-03 (High): plug lots never minted because the SKU is not seed-classified.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
+
+## Verdict
+
+**Fully functional** — lot identity and single-posting are source-backed.

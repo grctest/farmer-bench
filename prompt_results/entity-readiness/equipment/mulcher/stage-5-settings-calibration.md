@@ -1,61 +1,52 @@
-# Stage 5 — Settings, calibration and tolerances
+# Stage 5 — Settings, calibration: best and worst
 
-A mulcher is not a planter, sprayer or combine; the design intent is that no
-fake per-machine calibration debt is manufactured, while genuinely exposed
-settings (tyres) still bite. This stage is largely clean; one minor drift is
-recorded.
+**Scope:** the single `mulcher` machine (`Mulcher`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `CALIBRATION_KINDS` = planter, sprayer, combine, tyres — no mulcher kind | `engine/calibration.ts#CALIBRATION_KINDS` (35-40) | source-verified | Exposed |
-| Intervals planter 365, sprayer 180, combine 365, tyres 365 | `calibration.ts#CALIBRATION_INTERVAL_DAYS` (56-63) | source-verified | Exposed |
-| `calibrationOverdue` treats missing record as overdue; tyres uplift applies to any active order | `calibration.ts:202-230`, `machinery-system.ts#regimeFuelUplift` (465-490) | source-verified | Effective |
-| Consequences only debit spray over-application, planter population and tyre notice | `machinery-system.ts#applyCalibrationConsequences` (620-716) | source-verified | Effective |
-| `calibrate_equipment kind=tyres` stamps the debt and consumes 0.5 worker-hours | `tools/registry/machinery-logistics.ts#calibrateToolEntry` (41-179) | source-verified | Executed / Recoverable |
-| No cutting-height / residue-spread setting is exposed for the mulcher | No schema key or handler reads such a setting for `mulch` | source-verified | Exposed (informational) |
-| Combine settings are checked only for `harvest` orders | `machinery-system.ts#applyCombineLoss` (736-824) | source-verified | Exposed |
+| mulcher catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema.** `calibrate_equipment` (`domain:
-  machinery`, `action: calibrate`, phase `M/A/E`) has a generated closed schema
-  with `machineId`, `kind`, `workerId`. `configure_machine` accepts
-  `tyrePressureKpa`, `ballastKg`, `implementWeightKg` with bounded validation
-  (`machinery-configure.ts:280-313`). There is no mulcher-specific setting key.
-- **Registration / availability predicate.** `calibrateToolEntry` is spread into
-  `machineryToolEntries` (`tools/registry/machinery.ts:841`), `configureMachineToolEntry`
-  at 679; both are in `TOOL_REGISTRY` once, phase `M/A/E`.
-- **Handler.** `calibrateToolEntry.invoke` validates `kind` against
-  `CALIBRATION_KINDS`, fails closed on unknown machine/worker, stamps
-  `calibrationDays[kind] = dayOrdinal(...)` (machinery-logistics.ts:143-149).
-- **Engine mutation.** `calibrationDays` is persisted on `MachineState`; worker
-  fatigue/pay accrue through `updateWorkerDay` when a hired hand is named. No
-  state mutation occurs for a `mulch` order from `applyCalibrationConsequences`
-  (it has no spray/planter/tyres-debt branch that moves state for mulch beyond a
-  notice when `calibrationDays` exists).
-- **Scheduler / Night caller.** `regimeFuelUplift` is called by both the
-  machinery Night pass (`machinery-system.ts:192-202`) and the scheduler's
-  `workOrderFuelBurnL` (`432-455`), so tyre debt changes live fuel burn.
-- **Persisted state + invariants.** `MachineState.calibrationDays` bounds are
-  validated in the state/foundation invariant modules.
-- **Observation / alert.** `TYRES_UNCALIBRATED` notice
-  (`machinery-system.ts:703-713`), `CALIBRATION_STATUS` nightly notice (335-353),
-  `get_machinery_status.calibrationDays` (`machinery.ts:288`).
-- **Ledger / NAV settlement.** Worker pay through the labour seam; no direct
-  mulcher calibration ledger posting.
-- **Exact symbols:** `CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS`,
-  `calibrationOverdue`, `applyCalibrationConsequences`, `regimeFuelUplift`,
-  `calibrateToolEntry`, `applyCombineLoss`.
-- **Evidence class:** source-verified.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gate results
+## Stage notes
 
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS (no fabricated
-mulcher calibration) · Observable PASS · Settled PASS · Repeatable PASS.
+- `CALIBRATION_KINDS` contains no `mulcher` alias of planter/sprayer/combine; `calibrationKindsForMachine` gives this machine only the generic `mulcher` routine (`src/farmbench/engine/calibration.ts:45-58`, `src/farmbench/tools/registry/machinery-logistics.ts:64-103`). The prompt's resource-scope note is source-verified.
+- `mulcherCalibrationLossPct` is defined with a 5% residue-incorporation cap (`src/farmbench/engine/calibration.ts:158-163`) but has no live caller — finding M-01.
+- There is no fake roller/planter/sprayer overdue stamp for this implement.
 
-**Stage verdict: fully functional.** One informational note, not a finding:
-a never-calibrated mulcher carries the default tyres-overdue fuel uplift (8%),
-but this is a generic tractor/tyre debt that the agent can clear with
-`calibrate_equipment kind=tyres`, not a fake mulcher debt.
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

@@ -1,46 +1,41 @@
-# Stage 6 — Sale
+# Stage 6: Sale
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Compare settle_elevator and sell_spot for identical severe-moisture rejection, drying/shrink, grade/mycotoxin, lien, delivery and caller-price gates; trace ELEVATOR_REJECTED to dry_batch.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`settle_elevator` (logistics.ts M/A/E), `sell_spot` (sell-spot.ts E); `elevatorMoistureDisposition` (elevator.ts:362 → sell-spot.ts:415).
 
-Compare settle_elevator (M/A/E) and sell_spot (E) for severe-moisture rejection, drying/shrink, grade/mycotoxin, lien, delivery and caller-price gates; trace ELEVATOR_REJECTED to dry_batch, paid vs gross bushels, ticket reconciliation and inventory/NAV.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/logistics.ts#settle_elevator; src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot` | both sale entries registered once | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#settle_elevator / #sell_spot` | lotId/quantityBu/quantity/scheduleHaul keys admitted; price keys filtered | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated closed validation | source-verified |
-| Handler | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot` | severe moisture gate returns ELEVATOR_REJECTED with dry enabling tool | source-verified |
-| Engine mutation | `src/farmbench/engine/elevator.ts#elevatorMoistureDisposition / #buildSettlementTicket; src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | shrink/drying/grade value from persisted lot | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/market-system.ts#settleLimitOrdersNight` | unguarded Night fill path | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/lender.ts#lienSaleGuard` | tool handlers check lien | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | sale notices and lot state surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | cash/crop_sales posting and NAV cash | source-verified |
+| Exposed | logistics.ts#settle_elevator; sellSpotToolEntries | source-verified | Pass |
+| Executed | elevator.ts#elevatorMoistureDisposition:362 | source-verified | Pass — shared by both outlets |
+| Caller-price integrity | logistics.ts:1951-1955 | source-verified | Pass |
+| Lien gate | lender.ts#lienSaleGuard:661 → logistics.ts:1370 / sell-spot.ts:175 | source-verified | Pass |
+| Observable | ticket reconciliation | source-verified | Pass |
+| Settled/durable | one cash posting | source-verified | Pass |
+| Preview-only seam | harvest.ts#moistureDiscountCents:193 → observability.ts:1771 | source-verified | V31-02 |
 
-## Positive path
+## Complete trace
 
-A rejected wet lot returns ELEVATOR_REJECTED with its gate and enabling tool; an accepted lot reconciles ticket lines to paid bushels and one cash posting.
+- **Public tool/action and schema:** `settle_elevator` (M/A/E), `sell_spot` (E); compare specialty/direct outlets for gate parity.
+- **Registration and availability predicate:** Require lot at elevator; lien release enforced.
+- **Handler / dispatcher validation & normalization:** Caller price/basis ignored for lot sales; severe moisture disposition shared across outlets.
+- **Engine mutation:** Shrink, dockage and mycotoxin applied to the ticket.
+- **Scheduler / Night caller:** No sale re-post at Night.
+- **Persisted state and invariants:** Paid bushels and remaining lot quantity reconciled to the ticket.
+- **Observation / alert / recovery:** `ELEVATOR_REJECTED` returns `dry_batch` enabling tool.
+- **Ledger / NAV settlement:** One cash posting; preview discount never posts.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-A Night limit-order fill sells the same wet lot without the severe-moisture gate (V31-02); no runtime parity proof.
+- V31-02 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`
-- `src/farmbench/tools/registry/logistics.ts#settle_elevator`
-- `src/farmbench/engine/elevator.ts#elevatorMoistureDisposition`
-- `src/farmbench/engine/market-system.ts#settleLimitOrdersNight`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V31-02 | Medium | wet-lot Night sale bypass. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

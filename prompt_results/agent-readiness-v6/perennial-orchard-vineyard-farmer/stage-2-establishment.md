@@ -1,34 +1,48 @@
 # Stage 2 — Establishment
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`establish_perennial_block` on an eligible empty field: catalog exclusion, training-system validation, capital posting, block/structure IDs, NAV effect, and refusal of annual `plant_field` on the occupied field.
+`establish_perennial_block`; eligible field, catalog exclusion, training-system validation, capital, block/structure ids, NAV, refusal of annual `plant_field`.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` order 147 | `field_work`, `M/A/E`, one registration |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `#COMMON_TOOL_ARG_KEYS`, `src/farmbench/tools/registry.ts#exportToolSchemas` | `fieldId/field_id`, `cropId/crop`, `trainingSystem/training_system` admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | broad generated schema rejects malformed keys only |
-| Handler | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` establish invoke | validates `isPerennialCropId` and `isTrainingSystem` before engine call |
-| Engine mutation | `src/farmbench/engine/perennial-blocks.ts#establishBlock`, `#perennialBlockValueCents` | writes `PerennialBlockState`, appends structure `PERENNIAL-<fieldId>`, posts ledger |
-| Scheduler / Night caller | none (synchronous) | capital posts immediately |
-| Persisted state / invariants | `src/farmbench/engine/state/field-state.ts#PerennialBlockState`, `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` | block fields validated |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | structure and block visible after commit |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`, `src/farmbench/engine/scoring.ts#computeDetailedNav` | equipment debit / cash credit; structure enters NAV |
-| Occupancy guard | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | annual planting path rejects an occupied field |
+| Exposed | `establish_perennial_block`; eligible field, catalog exclusion, training-system validation, capital, block/structure ids, NAV, refusal of annual `plant_field`. | source-verified |
+| Reachable | `establish_perennial_block` (perennial-blocks.ts registry:126, field_work domain), `plant_field` (field-work.ts). | source-verified |
+| Executed | Registered once; `TRAINING_SYSTEM_FACTORS` validates the training system and aliases normalize `training_system`. | source-verified |
+| Effective | `establishBlock` posts capital, creates a field-local `PerennialBlockState` and a NAV structure id, and refuses duplicate establishment. | source-verified |
+| Observable/recoverable | Field status reports the block and years-to-bearing; annual planting sees an occupied field. | source-verified |
+| Settled/durable | Capital debits cash/credits structures once; structure enters NAV basis. | source-verified |
+| Repeatable/economical | Establish a priced block on an eligible field with a valid training system; assert capital posting, structure id and `plant_field` refusal. / Establish twice on one field or with an invalid training system; assert `PRECONDITION_FAILED`/`VALIDATION_ERROR` with unchanged cash. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `establish_perennial_block`; eligible field, catalog exclusion, training-system validation, capital, block/structure ids, NAV, refusal of annual `plant_field`.
+- **Registration and availability predicate:** `establish_perennial_block` (perennial-blocks.ts registry:126, field_work domain), `plant_field` (field-work.ts).
+- **Handler:** Registered once; `TRAINING_SYSTEM_FACTORS` validates the training system and aliases normalize `training_system`.
+- **Engine mutation:** `establishBlock` posts capital, creates a field-local `PerennialBlockState` and a NAV structure id, and refuses duplicate establishment.
+- **Scheduler / Night caller:** No Night dependency for establishment; care windows are day-of-year arithmetic at the tool call.
+- **Persisted state and invariants:** Block record and structure id persist; `assertExpansionState` validates field occupancy.
+- **Observation / alert:** Field status reports the block and years-to-bearing; annual planting sees an occupied field.
+- **Ledger / NAV / settlement:** Capital debits cash/credits structures once; structure enters NAV basis.
+
+Exact source symbols: src/farmbench/engine/perennial-blocks.ts#establishBlock; src/farmbench/engine/perennial-blocks.ts#TRAINING_SYSTEM_FACTORS; src/farmbench/engine/state/field-state.ts#PerennialBlockState; src/farmbench/engine/state/invariants-extra.ts#assertExpansionState.
 
 ## Positive path
 
-`establishBlock` checks field existence, profile validity, `field.perennialBlock === undefined`, and cash ≥ `perennialBlockValueCents`; it writes `establishedYearIndex`, `establishedDay`, target `cropLoadPct`, empty `yieldHistory`, appends a `capacityUnit: 'ac'` structure with `resaleValueCents`, and returns `data.navAssetId`. `careWindowData` and `get_perennial_status` then expose the block.
+Establish a priced block on an eligible field with a valid training system; assert capital posting, structure id and `plant_field` refusal.
 
 ## Negative / guard path
 
-`UNKNOWN_FIELD`, `UNKNOWN_PRODUCT` (also from the handler for invalid crop/training), `PRECONDITION_FAILED` when a block already exists, and `INSUFFICIENT_FUNDS` when cash is short. Orchard crop ids are not in the annual crop catalog, so `plant_field` cannot target the block as a row crop.
+Establish twice on one field or with an invalid training system; assert `PRECONDITION_FAILED`/`VALIDATION_ERROR` with unchanged cash.
 
-## Findings
+## Findings raised in this stage
 
-No stage-specific finding.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+
+## Evidence caveat
+
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

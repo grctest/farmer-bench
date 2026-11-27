@@ -1,56 +1,43 @@
-# FarmBench individual-entity audit — `lawyer` paid specialist
+# Lawyer — FarmBench entity audit
 
-Read-only, source-first audit executed under `plan-prompt/contractors-14-lawyer.md`.
+Entity: the single paid `lawyer` specialist ("Lawyer") — not the whole consultation system.
 
-## Verdicts
+Verdict: **Partially functional** — technical support **Partially functional**, economic viability **Not verifiable**.
 
-- **Overall: Partially functional** — the lawyer booking, 30,000¢ fee, 6-day lag, Night reply resolution, observation and invariant/settlement plumbing are wired in current source, but the legal advice the fee buys is never consumed by any contract, dispute, negotiation, counterparty or lien gate. The loop books and settles; it does not change an outcome.
-- **Technical support: Partially functional** — Exposed / Reachable / Executed / Observable / Settled / Invariants / Repeatable pass; **Effective fails** (the dominant defect). Cancel/failure and discoverability seams are absent or partial.
-- **Economic viability: Not functional** — source proves a pure 30,000¢ debit with no outcome-writing consumer, so no fixed seed can make a lawyer engagement pay for itself. No dispatcher probe was authorized; runtime success is not claimed.
+Identity: `lawyer` is the `contract`-topic specialist (Lawyer, 30000¢, 6-day lag, 0.84/0.03, conflict=false).
 
-## Persona / analysis frame (source-only; runtime not re-probed)
+Persona adopted (not probed): fixed seed `farmbench` (the handler fallback when no run seed is supplied), ruleset `standard`, shipped opening farm with at least one non-energy field and cash, horizon 365 days / 4 phases. No dispatcher probe was run and no model provider was called; every material claim is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`. Runtime success is never claimed from source-only analysis.
 
-| Field | Value |
-|---|---|
-| Seed | 7 (adopted fixed seed; **not** treated as proof of lawyer profitability, and not probed) |
-| Ruleset | `standard` (leaderboard default; no lawyer path requires `realism_v1`) |
-| Opening scenario | `standard` canonical opening (`src/farmbench/engine/state/opening-scenarios.ts:23`); agent books one `contract` consult with `lawyer`, waits 6 nights, reads the reply, reconciles cash/NAV |
-| Horizon | 365 days / 4 phases (1,460 ticks) |
-| Runtime | **not re-probed** — no dispatcher probe, no `bun test`, no full check chain, no live provider |
+## Findings summary
 
-## Evidence labels used throughout
+Medium 5. See [findings-and-fixes.md](findings-and-fixes.md) for exact fixes and regression scenarios.
 
-- **source-verified** — derived by direct reads of current `src/`. This audit is predominantly source-verified.
-- **committed-artifact** — dated repository artifact (`README.md`, `CHANGELOG.md`, `lat.md/*.md`, `src/farmbench/tools/input-schema-fallbacks.json`); the JSON is imported by live source and is therefore source-verified as well as committed.
-- **historical** — prior audit folders consulted only for ID/probe preservation; no current status taken from them.
-- **runtime-probed** — none in this audit.
+## Stage index (§3)
 
-## Documents
+| Stage | Document | Stage verdict | Findings |
+|---|---|---|---|
+| 1 Identity, service ID and discovery | [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | Partially functional | S-01 |
+| 2 What it does vs what it only records | [stage-02-real-vs-recorded.md](stage-02-real-vs-recorded.md) | Partially functional | — |
+| 3 Best/worst time: lag windows | [stage-03-lag-windows.md](stage-03-lag-windows.md) | Partially functional | S-01 |
+| 4 Booking, lead time and capacity | [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | Partially functional | S-01, S-02, S-04 |
+| 5 Pricing, accuracy, bias and reputation | [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | Partially functional | — |
+| 6 Quality of service and enabling-tool gates | [stage-06-enabling-gates.md](stage-06-enabling-gates.md) | Partially functional | — |
+| 7 Cancellation, penalties and failure modes | [stage-07-cancellation-failures.md](stage-07-cancellation-failures.md) | Partially functional | S-02, S-04 |
+| 8 Interaction with fields, herds, machines and staff | [stage-08-cross-domain.md](stage-08-cross-domain.md) | Partially functional | — |
+| 9 Settlement and ledger/NAV | [stage-09-settlement-nav.md](stage-09-settlement-nav.md) | Partially functional | S-04 |
+| 10 Standing and reputation consequences | [stage-10-standing.md](stage-10-standing.md) | Partially functional | S-02 |
+| 11 Observation and the next enabling tool | [stage-11-observation.md](stage-11-observation.md) | Partially functional | S-03 |
+| 12 Profit and repeatability | [stage-12-profit-repeatability-verdict.md](stage-12-profit-repeatability-verdict.md) | Not verifiable (economic); source-only technical | LAW-05 |
+| 13 Invariants, guard paths and 365-day durability | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) | Not verifiable (economic); source-only technical | S-02, S-04 |
 
-| Stage | Topic | Verdict |
-|---|---|---|
-| [stage-1-identity-discovery.md](stage-1-identity-discovery.md) | Identity, service ID, discovery, schema export | Fully functional |
-| [stage-2-advice-vs-record.md](stage-2-advice-vs-record.md) | Real contract/dispute/negotiation change vs record only | Not functional |
-| [stage-3-best-time-to-engage.md](stage-3-best-time-to-engage.md) | 6-day lag, planning, freshness | Partially functional |
-| [stage-4-worst-time-lag.md](stage-4-worst-time-lag.md) | Late/early requests, backdating, phase locks | Partially functional |
-| [stage-5-booking-capacity.md](stage-5-booking-capacity.md) | Booking, IDs, caps, integer day arithmetic | Fully functional |
-| [stage-6-pricing-reputation.md](stage-6-pricing-reputation.md) | 30,000¢ fee, 0.84/0.03, no-conflict | Partially functional |
-| [stage-7-service-quality-gates.md](stage-7-service-quality-gates.md) | Draw → real gate (`COUNTERPARTY`/`lienSaleGuard`) | Not functional |
-| [stage-8-cancellation-failures.md](stage-8-cancellation-failures.md) | Cancel, expiry, rejection codes, refund | Partially functional |
-| [stage-9-interactions.md](stage-9-interactions.md) | Fields, herds, machines, staff; no hidden dependency | Fully functional |
-| [stage-10-settlement-nav.md](stage-10-settlement-nav.md) | Ledger, once-only debit, cash/NAV, scoring | Fully functional |
-| [stage-11-standing-reputation.md](stage-11-standing-reputation.md) | Buyer/lender standing and reputation neutrality | Fully functional (standing-neutral) |
-| [stage-12-profit-repeatability.md](stage-12-profit-repeatability.md) | 30,000¢ vs value, second engagement | Not functional |
-| [stage-13-invariants-365d.md](stage-13-invariants-365d.md) | Invariants, guard paths, 365-day durability | Partially functional |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings, exact fixes, regressions | — |
-| [verification.md](verification.md) | Method, scope guardrails, trace inventory, limits | — |
+## Cross-cutting documents
 
-## Severity summary
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fix symbols, positive and negative regression scenarios.
+- [verification.md](verification.md) — evidence labels, what was and was not probed, gate-by-gate rationale.
 
-| Critical | High | Medium | Low |
-|---:|---:|---:|---:|
-| 0 | 1 | 3 | 3 |
+## Headline source facts
 
-Top findings: `LAW-01` (High — legal advice has no live consumer), `LAW-02` (Medium — fee/lag/quality not discoverable before booking), `LAW-03` (Medium — no cancellation/refund/failure outcome), `LAW-04` (Medium — no freshness/staleness), `LAW-05` (Low — duplicate requests double-bill across rounds).
-
-Runtime: **not re-probed** in any stage.
+- Profile `lawyer`: 30000¢, 6 days, 0.84/0.03, conflict false, `contract` (`consultation.ts:63-70`) — **source-verified**.
+- `contractReviewBlock` changes a real sale outcome in market channels (`market-channels.ts:371-383`) — **source-verified**.
+- Lawyer standing is neutral at request and reply (`consultation.ts:389-396,646-658`) — **source-verified**.
+- Lawyer cancellation is not refundable (`consultation.ts:1312-1315`) — **source-verified**.

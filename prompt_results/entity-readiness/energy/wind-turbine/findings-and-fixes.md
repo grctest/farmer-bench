@@ -1,73 +1,33 @@
-# Findings and fixes — wind turbine site
+# Findings and fixes — Wind turbine site (wind)
 
-Every finding is source-verified; fixes are prose-only proposals. No source was modified.
+Severity scale: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/doc/helper drift).
 
-## F-01 [High] Provider schema cannot express `technology`
+## WI-01 — Decommission liability has no discharge or execution seam (Medium)
 
-- Evidence: `diversification.ts#convert_field_to_energy` reads `technology`, but `input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS`/`#TOOL_ARG_KEYS_BY_NAME` contain no `technology`; `registry.ts#fallbackInputSchema` is closed and `exportToolSchemas` publishes it.
-- Fix: add `technology` to `COMMON_TOOL_ARG_KEYS`, or give `convert_field_to_energy` a hand-written enum schema over `ENERGY_TECHNOLOGIES`.
-- Positive regression: native call `{technology:'wind',fieldId:'F-001',acres:1}` creates a wind site with 6 kW/acre and PR 0.35.
-- Negative regression: `technology:'solar'` on a wind-only test path or an unknown technology is rejected with no ledger posting.
+**Evidence:** Same source evidence as SO-01: `diversified-enterprises.ts:604-632` books the 10% liability; no consumer discharges it (`:227,401,642,699-703`, invariants `:261`, observation `diversification.ts:610,683`). Source-verified absence.
 
-## F-02 [High] Outage reporting erases the export meter
+**Exact fix:** Add `decommission_energy_site` to `src/farmbench/engine/diversified-enterprises.ts` with a single ledger discharge and expose it in `src/farmbench/tools/registry/diversification.ts`.
 
-- Evidence: `power-system.ts#reportGridOutage` rebuilds `PowerState` without `exportMeterKwh`, `exportedKwh`, `exportCredit*`, `lastExportYearIndex/Day`; reached from `events.ts#createEventSystem` and `operations.ts#report_grid_outage`.
-- Fix: preserve all meter fields by spreading `prior` in `reportGridOutage` as `installGenerator`/`creditPowerExportMeter` do.
-- Positive regression: credited 1,000 kWh survives a storm outage and still quotes 8,000¢.
-- Negative regression: storm outage changes only `gridUp`, `outageDaysRemaining` and `cause`; cumulative export totals are unchanged.
+**Positive regression scenario:** Decommissioning a wind site clears the field `energyUse`, removes the structure and releases the payable once.
 
-## F-03 [High] Export settles while the grid is down
+**Negative regression scenario:** A second decommission call returns a specific non-destructive code and posts no cash.
 
-- Evidence: `power-system.ts#settlePowerExport:442-466` has no `powerAvailable`/`gridUp` check; `sell_power_export`/`settle_power_export` call it unconditionally.
-- Fix: gate settlement on `powerAvailable(state)` and return `GRID_DOWN` with `enablingTool: 'get_power_status'`, preserving the meter.
-- Positive regression: grid-up wind export pays once at 8¢/kWh.
-- Negative regression: grid-down wind export returns `GRID_DOWN` and posts no cash.
+## WI-02 — Published regime wind multipliers reach settlement only indirectly (Medium)
 
-## F-04 [High] Export payout ignores lien release
+**Evidence:** `REGIME_SOLAR_WIND` lists wind multipliers drought 1.05 / wet 1.2 / heat 0.9 / cool 1.15 (`weather.ts:1625-1638`), applied to daily `windMs` at `:1566`. Settlement instead computes `windResourceMultiplier(windSeasonMeanMs(...))` (`diversification.ts:218-227`; helpers at `diversified-enterprises.ts:143-162`), i.e. mean daily wind divided by `ENERGY_WIND_REFERENCE_MS` and clamped to [0.4,1.6]. The effect is close but the literal constants are not directly applied at settlement and are not separately observable. Source-verified.
 
-- Evidence: `lienSaleGuard`/`SALE_REQUIRES_LIEN_RELEASE` are live across market tools but absent from `diversification.ts` and `power-system.ts`.
-- Fix: call `lienSaleGuard(state.programsState?.applications ?? [], site.id)` in both export handlers before settlement.
-- Positive regression: released lien settles export cash normally.
-- Negative regression: pledged wind site without release returns `SALE_REQUIRES_LIEN_RELEASE` with no cash or meter change.
+**Exact fix:** Expose the settlement wind multiplier and reference speed in `get_enterprise_status` alongside `lastSettledWindMultiplier`, and add a regression that forces drought/wet/cool regimes and asserts the ordered generation response; alternatively pass the published regime multiplier directly into `settleEnergyContracts` for wind.
 
-## F-06 [Medium] Wind and solar use incomparable generation windows
+**Positive regression scenario:** A wet regime yields strictly more wind kWh than neutral and a heat regime strictly less, with the applied multiplier visible in observation.
 
-- Evidence: `diversified-enterprises.ts#settleEnergyContracts:769-772` uses `8760 × windMultiplier` for wind but `energyKwhForDay(seasonSolarMj, …)` for solar; `diversification.ts#settle_energy_contracts:139-148` sums solar only through `clock.day`.
-- Fix: use a shared annual weather basis (365-day integral or explicit 8760-equivalent) for both technologies and publish `generationBasis` in tool data.
-- Positive regression: day-100 and day-365 settlement of the same wind seed produce identical kWh; solar is documented as annualized.
-- Negative regression: settlement timing cannot be used to select the more favourable generation formula.
+**Negative regression scenario:** Missing daily wind readings fall back to the reference multiplier of 1 and must not mint generation.
 
-## F-07 [Medium] `solarMjToday` is not the regime-adjusted signal
+## WI-03 — Cited symbol paths are partly stale (Low)
 
-- Evidence: `observe-views.ts#buildObservationContext:2295-2303` uses `dailyWeather`, while settlement uses `weatherForRunDay`; wind multipliers (drought 1.05, wet 1.2, heat 0.9, cool 1.15 in `weather.ts#REGIME_SOLAR_WIND`) move cash but not the field readout.
-- Fix: project observation weather through `weatherForRunDay` with the run seed and persisted climate.
-- Positive regression: wet-regime observed wind/solar values match settlement input within rounding.
-- Negative regression: neutral vs wet regimes show the published multiplier ratio in observation.
+**Evidence:** `ENERGY_CONTRACTED_FLOOR_SHARE` is exported (`diversified-enterprises.ts:105`); `solarMjToday` lives in `observe-views.ts:1845`. `energyKwhForDay` exists but is the solar helper and, correctly, is not called for wind settlement (`settleEnergyContracts:797-800`). Source-verified doc drift.
 
-## F-08 [Medium] Duplicate export tools and misleading opportunity
+**Exact fix:** Correct the prompt's symbol table and state explicitly that `energyKwhForDay` must remain solar-only.
 
-- Evidence: `diversification.ts#sell_power_export:168-210` and `#settle_power_export:211-244` call the same `settlePowerExport`; `profit-opportunities.ts#sell_power_export:351` advertises `settle_energy_contracts`.
-- Fix: keep one public settlement tool and alias the other with a deprecation note; point the opportunity at the actual settlement tool and add a separate `settle_energy_contracts` opportunity when sites are unsettled.
-- Positive regression: an agent with a meter sees exactly one advertised enabling tool that settles it.
-- Negative regression: selecting the advertised tool posts the 8¢ credit once; a second call returns `NOTHING_TO_SETTLE`.
+**Positive regression scenario:** A reader navigates to the live symbols and sees the wind branch at diversified-enterprises.ts:797-800.
 
-## F-09 [Medium] Status tools omit decision-critical wind fields
-
-- Evidence: `diversification.ts#get_enterprise_status:360-404` returns raw sites/economics but no condition, floor share, export share or due day; `buildObservation` returns counts only.
-- Fix: add per-site `condition`, `capacityKw`, `performanceRatio`, floor/export shares, `settlementDueDay` and `enablingTool`.
-- Positive regression: after conversion all wind decision fields are readable from one status call.
-- Negative regression: after settlement the tool reports `lastSettledYearIndex` and the export enabling tool with no cash change.
-
-## F-10 [Low] Invariants omit meter and digester seams
-
-- Evidence: `invariants-extra.ts#assertDiversifiedState:230-264` checks site cap/revenue/liability only; `#assertLeverageState:283-295` checks outage/generator but not meter fields.
-- Fix: validate non-negative integer/safe meter fields and unique site ids in the hub delegates.
-- Positive regression: credited meter passes `runTick`.
-- Negative regression: negative `exportMeterKwh` fails with a domain-labelled invariant error.
-
-## F-11 [Low] Fallback solar curve is not anchor-normalized
-
-- Evidence: `diversified-enterprises.ts#energySeasonSolarMjTotal:705-718` uses `8 + 12 sin`, while `weather.ts#clearSkySolarMj:310` normalizes to `AMES_ANCHOR`.
-- Fix: reuse the normalized helper in the fallback path.
-- Positive regression: fallback total matches the normalized clear-sky total within 1%.
-- Negative regression: an absent weather source cannot inflate wind/solar settlement inputs.
+**Negative regression scenario:** No behavioural change; documentation-only regression.

@@ -1,43 +1,25 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (price-forecast marketer farmer)
 
-## Stage verdict
+**Stage verdict: Not verifiable.** Technical support for the sale and timing mechanics is source-verified. Persona-specific economics are not: no fixed-seed run was executed, and the committed lens is an explicit price proxy.
 
-Not verifiable. Information spend, sale price, freight/queue/dockage, receivables, cash and NAV reconcile in current source, but forecast accuracy and plan coherence never reach settlement, so no accurate-vs-inaccurate-vs-no-information economics can be demonstrated without a runtime run.
+**Recorded context (not probed):** seed example `1`, ruleset `standard`, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Reconcile information spend, forecast/plan records, actual sale price, freight/queue/dockage, receivables, cash and NAV across accurate, inaccurate and no-information controls; separate timing support from persona economics.
+| Question | Evidence source | Evidence class | Result |
+|---|---|---|---|
+| Does forecast accuracy change cash or NAV? | `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport`; consumers in `info-value.ts`/`info-economy.ts` only | source-verified | No; advisory only |
+| Does a report day move prices? | `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight`, live at `finance-system.ts:148` | source-verified | Yes, once per report/year when opted in |
+| Does a price signal move a sale? | `src/farmbench/engine/market-advice.ts#adviceSalePriceMultiplier`, live at `markets-tool-sell-spot.ts:570` | source-verified | Yes, capped at `ADVICE_SALE_PRICE_CAP_BPS`=100 (1%) |
+| Does the persona have a persona-specific counterfactual? | `src/farmbench/runner/lifecycle-drivers-environmental.ts:1069` `marketLens('price-forecast-farmer', ... 530, 315, ...)`; `docs/reference/scripted-year-baseline.json` | committed-artifact | Only a proxy that sets corn price and reads cash; accuracy is not exercised |
+| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Reference seed 1 unprofitable; seeds 2–3 profitable; not persona-specific |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | Info/market/logistics tool entries. | source-verified |
-| Provider schema / fallback / aliases | Fallback schemas for info/market args. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | Info/market invokes. | source-verified |
-| Engine mutation | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/marketing-plan.ts#evaluateMarketingPlan`; `#forecastCalibrationReport`. | source-verified |
-| Scheduler / Night caller | Night rhythm/settlement passes. | source-verified |
-| Persisted state / invariants | Ledger, receivables, inventory; `assertStateInvariants`. | source-verified |
-| Observation | `get_value_of_information`, `get_forecast_calibration`. | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun` — no calibration/coherence consumer. | source-verified |
+`scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) computes holding and forced-liquidation NAV at opening and terminal from ledger, inventory, herds, machinery and state seams. It does not read forecast submissions, calibration reports or marketing-plan coherence. Cash and receivables from `sell_spot`, elevator settlement and forward contracts post through `postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) once per settlement marker; NAV therefore reflects realized sales but not the accuracy of the prediction preceding them.
 
-## Positive path
+No accurate-vs-inaccurate-vs-no-information control was run, so the economic separation requested in stage 7 cannot be reported. The honest conclusion is: timing support is technically live, forecast-driven persona profitability is **not established**.
 
-A well-timed sale captures a report-day price move into cash and NAV; information costs are posted once.
+## Findings raised in this stage
 
-## Negative / guard path
-
-Forecast accuracy does not change the quote or settlement, so an inaccurate forecaster is not penalized by the model; no runtime control comparison exists.
-
-## Evidence labels
-
-Committed artifacts report seed 1 unprofitable with flagged seeds verified bidirectionally; no timing-specific band (committed-artifact / historical).
-
-## Citations
-
-`src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/marketing-plan.ts#evaluateMarketingPlan`, `#forecastCalibrationReport`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`.
-
-## Stage findings
-
-- **PFM-08 — High (design) — not verifiable:** persona profitability cannot be established in a source-only audit.
+- **PFM-08 (High, design):** missing persona-specific counterfactual; see [findings-and-fixes.md](findings-and-fixes.md).

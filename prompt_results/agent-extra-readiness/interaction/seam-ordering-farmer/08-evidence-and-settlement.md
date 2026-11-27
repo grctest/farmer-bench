@@ -1,42 +1,26 @@
 # Stage 8 — Evidence and settlement
 
-## Question
+Persona step: decide whether a fixed-seed year produces observable evidence that producers precede consumers, or whether ordering is cosmetic.
 
-Does a fixed-seed 365-day year produce observable evidence that producers precede consumers, or is the ordering cosmetic?
+## Observed evidence
 
-## Observed 365-day evidence (all `--seed 1`)
+**Runtime-probed (seed 1, Node 26 type-stripping + Bun I/O shim; no Bun binary available):**
+- `CANONICAL_SYSTEM_ORDER` printed as `clock,climate,events,scheduler,agronomy,livestock,apiary,aquaculture,machinery,labor,markets,supplyShocks,competitors,finance,scoring,observation` — scheduler index 3, agronomy index 4.
+- `createRun({seed:'1'})` opening clock `{yearIndex:0, day:1, phase:'morning', ticks:0}`; `get_fields` reported `F-001 trafficable:true, waterMm:140`; after three `end_phase` calls, `trafficable:true, waterMm:138.7`.
+- `get_observation` after the transitions reported `phase:'morning'`, `noticeCount:6`, visible notices 6, `domains:[farm,livestock,machinery,storage]`.
 
-| Observable | Value | Source |
-|---|---|---|
-| Smoke phases advanced | 4, `ticks: 4` | `bun run farmbench smoke --seed 1` |
-| Ticks in no-op year | 1460 (365 × 4) | `bun run farmbench run --seed 1` (`steps`) |
-| Terminal NAV | 20,052,656 cents | same run, both replays |
-| Terminal no-op hash (stable window) | `5be0f980e8e0ecbefa2941d9593bd600d82b64c43999657100ffaf1e6ca979fa` | two consecutive CLI replays |
-| Engine instrumented hash | `8276a8c9…` (both in-process replays) | `probe-seam.ts` |
-| Same-tick consumer/producer divergence | 9 of 1460 ticks | instrumented `runTick` replay |
-| Flood-case work order (canonical) | `complete` on stale `trafficable: true` | `probe-seam.ts.sameTickCase` |
-| Flood-case work order (agronomy first) | `paused_weather`, `field not trafficable` | same probe counterfactual |
-| Scripted reference year | exit 1, `Canonical JSON does not allow values of type undefined` | `bun run farmbench run --seed 1 --driver scripted_farm_year` ×2 |
-| Baseline `bun run check` | exit 1, 111 errors / 288 warnings, no fixes applied | concurrent-edit tree state, unrelated to audit |
+**Source-verified:**
+- Producer write: `agronomy.ts#createAgronomySystem:1058`.
+- Consumer reads: `scheduler/index.ts#runScheduler:827,1072,1432,1490`.
+- Order enforcement: `tick.ts#runTick:99-101`, `tick.ts#validateSystemOrder:130-149`.
+- Agent visibility: `tools/registry/observe.ts#observeToolEntries` (`get_fields`, `get_observation`).
 
-## What works
+## Settlement assessment
 
-- The 365-day year is real: 1460 phase ticks, deterministic NAV, observable `fields[].trafficable` before and after each `endPhase`, and real work-order progress/pause settlements.
-- The engine-level probe gives direct, reproducible evidence that ordering changes a decision (flood case) and that 9 seed-1 ticks have stale-vs-fresh disagreement. Ordering is therefore *observable* even though it is wrong — it is not purely cosmetic.
-- Fresh trafficability is exposed by `get_fields`, `get_field_status`, and `get_observation` through the dispatcher, so the agent can orient and act each phase.
-
-## What is broken or missing for an AI agent
-
-- **No settled evidence bundle records which trafficability vintage was consumed.** The 1460-tick run produces state hashes and NAV, but no ledger/notice/work-order field says "scheduler acted on `trafficable@tick N` while agronomy wrote `trafficable@tick N+1`". The divergence count exists only in an external probe, not in run artifacts.
-- **The scripted reference driver cannot close a year.** `runner/scripted.ts#runScriptedFarmYears:782` calls `snapshot(session.run)` after scoring, and canonical encoding throws at `core/canonical.ts#encode:90` because some settled state value is `undefined`. The documented published baseline (`root README.md:5`) therefore cannot be regenerated in this tree, blocking the evidence chain that would otherwise carry same-tick metrics.
-- **The observable effect is confined to work orders.** No score, NAV, or publication gate changes when producer/consumer order is corrected; without the probe an agent would see only a slightly different work-order outcome and no explicit explanation.
+The ordering is **not cosmetic in its effects** — it changes which tick's trafficability gates real work orders and real pauses (`pauseWorkOrder` at `scheduler/index.ts:832-840`, with `paused_weather` status and an enabling notice). It is **cosmetic with respect to the stated guarantee**: no state, notice, ledger entry or observation discloses that the consumer used a prior-tick value, so a fixed-seed year looks healthy while the seam is violated. A 365-day probe would show ordinary pauses/resumes without attributing them to the lag.
 
 ## Fix
 
-1. Emit a `sameTickOrdering` section in the `--seed 1` run result / snapshot containing the divergence count and first-N examples (producer value, consumer value, tick, phase), derived from a reusable instrumented tick wrapper rather than a one-off probe.
-2. Fix the scripted year's `undefined` state value at `runner/scripted.ts#runScriptedFarmYears:782` before `snapshot` (omit undefined via conditional spread at its producer), then regenerate `docs/reference/scripted-year-baseline.json` and verify with `bun run reference:check`.
-3. Make producer-before-consumer a scored comparability invariant: add the stage-6 flood case to the golden/property suite so reordering fails `bun run check` rather than silently changing hashes.
-
-## Evidence citations
-
-`src/farmbench/runner/scripted.ts#runScriptedFarmYears:782`, `#runScriptedFarmYear:811`; `src/farmbench/engine/facade.ts#snapshot:292-330`; `src/farmbench/core/canonical.ts#encode:90`; `src/farmbench/engine/observe.ts#buildObservation:667`; probes `probe-seam.ts.out.yearReplay/.sameTickCase`, `probe-scripted.ts.out`, `bun run farmbench run --seed 1` ×2, `bun run check`; `README.md:5`, `lat.md/testing.md#Golden runs:19-23`.
+1. Make the consumer compute fresh trafficability via the shared helper (stages 4–5), so a work order paused/resumed reflects the current tick's soil truth.
+2. Add `trafficableAsOfTick` to `FieldObservation` (`observe.ts`) so the agent can audit freshness after settlement.
+3. In `lat.md/simulation.md#Tick ordering`, either state the one-tick lag explicitly or document the helper-based fix; do not leave "producer-before-consumer" implied.

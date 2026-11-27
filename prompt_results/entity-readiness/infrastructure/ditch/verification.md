@@ -1,83 +1,36 @@
-# Verification — ditch
+# Verification record — ditch
 
-## Scope confirmation
+## Scope performed
 
-Work was confined to `/workspace/farmer-bench`. Output files were written only to `entity-readiness/infrastructure/ditch/`. No file under `src/`, `tests/`, `catalogs/`, `config`, `lat.md/` or `plan-prompt/` was modified.
+- Read all non-test `lat.md/*.md` plus root `README.md`/`CHANGELOG.md`; focus docs `land-water.md`, `scoring.md`, `finance-night.md`, `environmental-systems.md`, `machinery-labor.md`, `tool-catalog.md`, `state-model.md`, `invariants.md`, `simulation.md`, `tools.md`, `tool-plumbing.md`, `tool-domains.md`.
+- Source verified: `engine/infrastructure-assets.ts` (full), `engine/infrastructure-service.ts` (full), `engine/scoring-nav-helpers.ts`, `engine/tile-drainage.ts`, `engine/automation.ts`, `engine/events.ts`, `engine/housing.ts`, `engine/farm-security.ts`, `engine/power-system.ts`, `engine/scheduler/index.ts`, `engine/crop-operations.ts`, `engine/agronomy-field-weather.ts`, `engine/scoring.ts`, `engine/observe-alerts.ts`, `engine/state/invariants.ts`, `tools/registry/infrastructure.ts` (full), `tools/registry/field-work-irrigation-gates.ts`, `tools/registry/machinery-logistics.ts`, `tools/input-schema-fallbacks.ts`.
 
-## Commands and evidence used
+## Not performed
 
-- Direct reads of the entity prompt, `plan-prompt/README.md`, the focused non-test design docs under `lat.md/`, root `README.md` and `CHANGELOG.md`; content search over the full non-test `lat.md/*.md` set for infrastructure-related design intent.
-- Content search (`grep`) over `src/farmbench/**/*.ts` for every cited symbol, tool name and consumer; symbol table below.
-- Direct reads of the core source files: `engine/infrastructure-assets.ts`, `engine/power-system.ts`, `engine/automation.ts`, `engine/events.ts`, `engine/crop-operations.ts`, `engine/tick.ts`, `engine/scoring.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/housing.ts`, `engine/scheduler/index.ts`, `engine/state/invariants.ts`, `engine/scenario.ts`, `tools/registry/infrastructure.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `tools/input-schema-fallbacks.json`, `runner/dispatcher.ts`, `runner/tool-validation.ts`.
-- Semantic search via the Lat tool returned no results (no embedding key configured); `lat check` reported failure with no detail and the `lat` CLI is not installed. No lat.md files were changed by this audit.
+- No `bun test`, no full check chain, no live provider, no dispatcher probe, no `lat` semantic search. All claims S/CA, none R.
 
-## Explicitly not run
+## Evidence ledger
 
-`bun test`, `bun run check` (full check chain), any public-dispatcher probe, and any live model provider. Therefore no stage is marked runtime-probed and no runtime success is claimed.
-
-## Symbol verification
-
-| Symbol / tool | Status | Location |
-|---|---|---|
-| `INFRASTRUCTURE_ASSET_KINDS` | found | `src/farmbench/engine/infrastructure-assets.ts:99` |
-| `infrastructureDueDay` | found | `src/farmbench/engine/infrastructure-assets.ts:202` |
-| `infrastructureRegistrationCostCents` | found | `src/farmbench/engine/infrastructure-assets.ts:238` |
-| `addInfrastructureAsset` | found | `src/farmbench/engine/infrastructure-assets.ts:249` |
-| `assertInfrastructureState` | found | `src/farmbench/engine/infrastructure-assets.ts:1100` |
-| `inspectInfrastructureAsset` | found | `src/farmbench/engine/infrastructure-assets.ts:416` |
-| `advanceInfrastructureNight` | found | `src/farmbench/engine/infrastructure-assets.ts:1201` |
-| `repairInfrastructureAsset` | found | `src/farmbench/engine/infrastructure-assets.ts:511` |
-| `clearLinkedStorageFailure` | found | `src/farmbench/engine/infrastructure-assets.ts:483` |
-| `infrastructureBlocksField` | found | `src/farmbench/engine/infrastructure-assets.ts:645` |
-| `failedInfrastructureKinds` | found | `src/farmbench/engine/infrastructure-assets.ts:632` |
-| `failedInfrastructureCount` | found | `src/farmbench/engine/infrastructure-assets.ts:565` |
-| `structureProvidesService` | found | `src/farmbench/engine/infrastructure-assets.ts:594` |
-| `failedStorageSpoilageFactor` | found | `src/farmbench/engine/infrastructure-assets.ts:610` |
-| `barnCapacityLossHead` | found | `src/farmbench/engine/infrastructure-assets.ts:585` |
-| `applyStructureWeatherDamage` | found | `src/farmbench/engine/infrastructure-assets.ts:661` |
-| `applyStructureConstruction` | found | `src/farmbench/engine/infrastructure-assets.ts:813` |
-| `applyFloodAssetExposure` | found | `src/farmbench/engine/infrastructure-assets.ts:989` |
-| `CONSTRUCT_CONDITION_GAIN_PCT` | found | `src/farmbench/engine/infrastructure-assets.ts:46` |
-| `FAILED_BIN_SPOILAGE_STEP` | found | `src/farmbench/engine/infrastructure-assets.ts:601` |
-| `STRUCTURE_DAMAGE_EVENT_IDS` | found | `src/farmbench/engine/infrastructure-assets.ts:49` |
-| `powerAvailable` | found | `src/farmbench/engine/power-system.ts:125` |
-| `generatorUsable` | found | `src/farmbench/engine/power-system.ts:83` |
-| `advancePowerNight` | found | `src/farmbench/engine/power-system.ts:200` |
-| `lowGeneratorReserveAlert` | found | `src/farmbench/engine/power-system.ts:523` |
-| `theftDeterrenceFactor` | found | `src/farmbench/engine/farm-security.ts:382` |
-| `runTick` | found | `src/farmbench/engine/tick.ts:80` |
-| `buildObservation` | found | `src/farmbench/engine/observe.ts` |
-| `computeNav` | found | `src/farmbench/engine/scoring.ts` |
-| `computeDetailedNav` | found | `src/farmbench/engine/scoring.ts` |
-| `assertStateInvariants` | found | `src/farmbench/engine/state/invariants.ts:98` |
-| `TOOL_REGISTRY` | found | `src/farmbench/tools/registry.ts:401` |
-| `providerVisibleTools` | found | `src/farmbench/tools/registry.ts:541` |
-| `exportToolSchemas` | found | `src/farmbench/tools/registry.ts:607` |
-| `availableToolsForState` | found | `src/farmbench/tools/registry.ts:519` |
-| `validateToolArgs` | found | `src/farmbench/runner/tool-validation.ts:39` |
-| `normalizeToolArgKeys` | found | `src/farmbench/tools/registry-types.ts:311` |
-| `invokeTool` | found | `src/farmbench/runner/dispatcher.ts:805` |
-| `register_infrastructure_asset` | found | `src/farmbench/tools/registry/infrastructure.ts:99` |
-| `inspect_infrastructure_asset` | found | `src/farmbench/tools/registry/infrastructure.ts:184` |
-| `repair_infrastructure_asset` | found | `src/farmbench/tools/registry/infrastructure.ts:224` |
-| `get_infrastructure_status` | found | `src/farmbench/tools/registry/infrastructure.ts:270` |
-| `refuel_generator` | found | `src/farmbench/tools/registry/infrastructure.ts:536` |
-| `projectInfrastructureView` | found | `src/farmbench/engine/observe-views.ts:1440` |
-| `noticeEnablingTool` | found | `src/farmbench/engine/observe-alerts.ts:2083` |
-
-## Absent symbols / missing live consumers (reported, not silently dropped)
-
-| Missing item | Evidence |
+| Class | Use |
 |---|---|
-| `STRUCTURE_DAMAGE_EVENT_IDS` live consumer | defined only at infrastructure-assets.ts:49-55; no caller found |
-| `lowGeneratorReserveAlert` live caller | defined only at power-system.ts:523; no caller found |
-| `INFRASTRUCTURE_INSPECTION_DUE` enabling-tool mapping | absent from `NOTICE_TOOL_BY_CODE` at observe-alerts.ts:1989-2080 |
-| infrastructure-asset NAV bucket | absent in scoring.ts#collectRawSums / environmentalQualityBreakdown |
-| storm/flood mutation of infrastructure assets | absent in applyStructureWeatherDamage / applyFloodAssetExposure |
+| S | All 11 stage traces and INF-01…05 |
+| CA | Design-doc context for Night ordering, NAV buckets, tool registry contract |
+| R | 0 |
+| H | 0 |
 
-## Label ledger
+## Symbol status (prompt-cited)
 
-- **source-verified**: every claim in the stage documents, drawn from the current files above.
-- **committed-artifact**: `lat.md/*.md` design intent, root `README.md`, `CHANGELOG.md`, and the published reference baseline noted in stage 11.
-- **runtime-probed**: none.
-- **historical**: none relied upon; prior audit folders were not read to establish current status.
+| Symbol | Status |
+|---|---|
+| `INFRASTRUCTURE_ASSET_KINDS`, `infrastructureDueDay`, `addInfrastructureAsset`, `assertInfrastructureState` | `infrastructure-assets.ts:134, infrastructure-service.ts:36, infrastructure-assets.ts:242,1293` (S) |
+| `inspectInfrastructureAsset`, `advanceInfrastructureNight`, `repairInfrastructureAsset`, `clearLinkedStorageFailure`, `applyStructureConstruction` | `410,1394,498,470,940` (S) |
+| `infrastructureBlocksField`, `failedInfrastructureKinds`, `structureProvidesService`, `failedStorageSpoilageFactor`, `applyStructureWeatherDamage` | `735,722,684,700,751` (S) |
+| `CONSTRUCT_CONDITION_GAIN_PCT = 10` | `infrastructure-assets.ts:89` live at `crop-operations.ts:1215` (S) |
+| `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40`, `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15`, `STRUCTURE_DAMAGE_EVENT_IDS` | `101,104,92` — caps live; published event-id set has no caller (INF-01) |
+| `FAILED_BIN_SPOILAGE_STEP = 0.25` | `infrastructure-assets.ts:691`, bin/silo only (S) |
+| `powerAvailable`, `generatorUsable`, `advancePowerNight`, `theftDeterrenceFactor` | present/live; no ditch-specific consumer (S) |
+| `runTick`, `buildObservation`, `computeNav`, `assertStateInvariants` | present/live (S) |
+
+## Conclusion
+
+Technical support: **Partially functional**. Economic viability: **Not verifiable (source-only)**. INF-01 and INF-02 are source-proven wiring gaps for this asset kind; INF-03/04/05 are partial mechanics/drift. No runtime success claimed.

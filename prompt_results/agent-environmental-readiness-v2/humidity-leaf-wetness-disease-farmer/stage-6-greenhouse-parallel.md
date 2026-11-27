@@ -1,20 +1,27 @@
 # Stage 6 — Greenhouse parallel
 
-See [README.md](README.md). This stage asks whether greenhouse humidity drives a real disease factor for covered crops.
+**Verdict: Functional and weather-coupled.** Covered-crop humidity is blended with outside RH by mode, is agent-settable, and reaches crop quality at settlement; the prior "mode-driven only" gap is resolved.
 
-## What works
+## Design intent
 
-- `greenhouse-climate.ts#greenhouseDiseaseFactor` (`:109-121`) returns ≥1 above `MOLD_HUMIDITY_THRESHOLD`, scaled by humidity excess and reduced by beneficial releases. It is **live** in `fieldPestQuality` via `agronomy.ts:915-918` and divides quality, so under-cover humidity really lowers yield; `advanceGreenhouseNight` runs on owner-only farms through the shared night pass ([[lat.md/crops#Crops and soil#Greenhouse climate and IPM]]).
-- `manage_greenhouse` status publishes `humidityPct` and `diseaseFactor` (`src/farmbench/tools/registry/greenhouse.ts:116-140`), and `greenhouseAlerts` reaches `buildObservation` (`observe.ts`).
-- `setGreenhouseClimate` (`:87-106`) lets the agent choose `vent/heat/closed`, which indirectly moves humidity.
+`lat.md/crops#Greenhouse climate and IPM` says `greenhouseDiseaseFactor` raises pressure above a humidity threshold and the settlement helper carries warm degree-hours into quality.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. **Humidity drift ignores outside weather.** `advanceGreenhouseNight` (`:165-168`) uses `clamp(40,98, humidityPct + (mode === 'vent' ? -6 : +5))` — a closed house always ramps to 98% in ~6 nights regardless of a humid or dry spell outside. A rainy, high-RH week is indistinguishable from a dry one under cover.
-2. **No direct humidity control.** `setGreenhouseClimate(state, fieldId, mode, setpointC)` (`:87-106`) has no humidity parameter; the `targetHumidityPct` key exists in `input-schema-fallbacks.ts:99,578` but is not consumed. The agent can only pick a mode and wait for the deterministic ramp.
-3. [[lat.md/crops#Crops and soil#Greenhouse climate and IPM]] now correctly states the factor reaches settlement, but the weather-coupling claim is absent — doc note is no longer stale on that point.
+`enableGreenhouseClimate`/`setGreenhouseClimate` (`greenhouse-climate.ts:153-193`, tool `manage_greenhouse`) → `greenhouseDiseaseFactorForDay(seed, day, climate)` (`:215-235`, blends inside humidity with `dailyWeather(...).relativeHumidityPct` at exchange 0.35 vent / 0.12 otherwise) → `greenhouseSettlementDiseaseFactor(seed, day, climate)` (`:246-270`, adds a bounded heat-mode degree-hour term) → `agronomy.ts:1172-1178` → `fieldPestQuality` disease factor.
+
+## What works (source-verified)
+
+- `greenhouseDiseaseFactor` raises pressure above `MOLD_HUMIDITY_THRESHOLD = 78%` by up to 1.0, reduced 0.15 per beneficial release (capped 0.5) (`greenhouse-climate.ts:196-208`).
+- `targetHumidityPct` is a persisted, validated field setting (`greenhouse-climate.ts:153-193`; `observe.ts:862`, `observe-views.ts:1894-1895`) and is expressible in the generated schema (`input-schema-fallbacks.json#tools.manage_greenhouse` includes `targetHumidityPct`), so an agent can control it.
+- `greenhouseSettlementDiseaseFactor` is actually called by the live agronomy tick (`agronomy.ts:1174-1178`), so covered-crop humidity is consequential, not cosmetic.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- The weather used for the greenhouse blend is raw `dailyWeather` (`greenhouse-climate.ts:224`), not the regime-aware `weatherForRunDay`, so a climate regime's humidity shift is invisible inside the cover.
+- The outside exchange rate is a fixed 0.35/0.12 by mode; there is no agent control over ventilation rate beyond the three modes, so fine humidity management is coarse.
+- No greenhouse-specific `infectionPressure`/`diseaseRisk` in `FieldObservation` beyond the generic stand fields; `targetHumidityPct` is observed, but the resulting pressure is not forecast.
 
 ## How to fix
 
-- Couple seam humidity to outside RH with a bounded infiltration term in `advanceGreenhouseNight` (e.g. `humidity += k × (outsideRH - humidity)` before the mode delta) so weather drives covered disease.
-- Add `targetHumidityPct` to `setGreenhouseClimate` and the `manage_greenhouse` fallback handler; add a two-house divergence test (one vented, one closed under the same rainy spell).
+Use `weatherForRunDay` for the greenhouse outside RH, publish a `greenhouseDiseaseRisk` forecast, and add a bounded continuous vent-rate argument if finer control is intended.

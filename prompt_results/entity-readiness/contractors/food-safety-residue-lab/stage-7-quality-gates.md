@@ -1,30 +1,54 @@
-# Stage 7 — Service quality and gates
+# Stage 7: Service quality and gates
 
-**Stage verdict: Partially functional.** `residueTestOutcome` consumes persisted treatment/withdrawal and lineage, `herdWithdrawalActive` is honoured in the authoritative livestock gate, and `apiarySaleBlocked` hard-blocks honey. But lineage is a probabilistic risk for raw products (not a hard gate), and the chemical-residue flag does not trigger the apiary block.
+Checks outcome reads treatment records, withdrawal, lineage and apiary state.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `src/farmbench/tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries`: `run_residue_test` (order 63.71), `cancel_residue_test` (63.72), `clear_honey_residue`; read surface `get_food_safety_status` in `w3-read-tools.ts`. |
+| Exported schema | `run_residue_test` has a hand-written closed schema: `lotId` (minLength 1), `testKind` enum ['antibiotic-screen','foreign-matter'], optional `productId`, `sampleId`; required lotId+testKind. Caller result/fee/fine keys are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry registered once; `TOOL_BY_NAME` duplicate guard; domain `observe`, phase M/A/E. |
+| Handler | `run_residue_test` calls `residueTestRequired`, `matchingWithdrawalActive`, `traceabilityComplete`, `residueTestOutcome`, `withPersistedResidueResults` and `postLedgerEntry`; sale-side gates call `residueTestAcrossLots`, `lotConsumptionBlock` and `apiarySaleBlocked`. |
+| Engine mutation | Persists `residueTestResult` on the lot, posts a 1,500c `professional_fees`/`cash` pair, and recomputes cash. Sale paths persist `residueFinePosted`, violation and standing hits. |
+| Scheduler / Night caller | Withdrawal clocks advance via tick-based arithmetic (`withdrawalTicks` converted from catalog days) in livestock treatment paths; no separate Night lab queue. |
+| Persisted state / invariants | Lot `residueTestResult`, `apiaryResidueViolation`/honey hold, `extendedSystems.marketSalePaths.residueFinePosted`; `assertFoodSafetyState` and `assertApiaryContracts` validate seams from `assertStateInvariants`. |
+| Observation / alert | `get_food_safety_status` publishes residueRequired, withdrawalActive, lot hold and apiary block (`w3-read-tools.ts:420-476`); rejection codes carry enabling tools. |
+| Ledger / NAV settlement | Fee posts at test time; 30,000c fine posts at a failed livestock sale (`registry-livestock-sales.ts:639-666`) with buyer standing -10; honey holds clear through `clearApiaryResidueViolation`. |
+| Exact source symbols | `food-safety.ts#residueTestOutcome#traceabilityComplete#matchingWithdrawalActive#apiarySaleBlocked#clearApiaryResidueViolation`; `food-safety-residue-lab.ts#sourceHerdIdsOf` |
+
+## Stage-specific reality
+
+`residueTestOutcome` draws on stable `events` stream coordinates keyed by product+lot (`food-safety.ts:160-200`) and reads `withdrawalActive` and `traceable` from callers that derive them from state. `traceabilityComplete` checks lot lineage (`food-safety.ts:310-341`); `matchingWithdrawalActive` scopes source herds for processed goods (`:70-95`); `apiarySaleBlocked` fires for honey with unresolved violation or active withdrawal hold (`:516-536`); `clearApiaryResidueViolation` is the recovery path (`:539+`).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Outcome reads real treatment/withdrawal records | source-verified | `matchingWithdrawalActive` (`food-safety.ts:70-90`), `livestock-sale-gate.ts:122-127`, `herdWithdrawalActive` (`:54-62`) | PASS |
-| `herdWithdrawalActive` honoured at every livestock outlet | source-verified | `livestock-sale-gate.ts:292-310`; all outlets call it via `livestockProductGateBlock` (`registry-livestock-sales.ts:220`) or `manage_livestock`/`animal-care`/`foundation` gate readouts | PASS |
-| `traceabilityComplete` checked at every sale | source-verified | Raw products: only feeds `traceable` risk (`food-safety.ts:247`, `:143-146`); finished goods hard-block (`finishedGoodSaleBlock:329-339`); honey neighbour trade hard-block (`community.ts:229-234`) | **FAIL (FSL-07)** |
-| `apiarySaleBlocked` fires on unresolved residue issue | source-verified | Reads only `honeyWithdrawalUntilTick` (`food-safety.ts:397-411`); `chemicalResidueViolation` not consulted | **FAIL (FSL-06)** |
-| Gate turns on persisted state, not a notice | source-verified | lot holds derived from `honeyWithdrawalUntilTick` via `honeyLotHoldUntilTick`/`lotHoldActive` (`food-safety.ts:367-383`); apiary withdrawal from `state.apiary` | PASS |
+| Outcome reads persisted treatment/lineage | food-safety.ts:70-200; food-safety-residue-lab.ts:36-44 | source-verified | full |
+| Honey block live at sale | food-safety.ts:516-536; markets.ts:727 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `sell_product`, `sell_spot`, `sell_to_neighbour`, `sell_direct`, `send_to_processing`, `extract_honey`/`harvest honey`, `record_chain_audit`. Generated schemas admit `productId`/`lotId`/`contractId`; no caller flag for `withdrawalActive`/`traceable`/`apiaryBlocked`.
-- **Registration / availability predicate.** `marketChannelsToolEntries` (`registry.ts:152`), `communityToolEntries` (`:182`), `apiaryToolEntries` (`:183`), `valueAddedToolEntries` (`:143` for processed goods).
-- **Handler.** `honeyTradeBlocked` (`registry-apiary-harvest.ts:35-51`), `neighbourSaleBlock` (`community.ts:214-249`), `finishedGoodSaleBlock` (`food-safety.ts:329`), `livestockProductGateBlock` (`registry-livestock-sales.ts:214`), `value-added-processing.ts:269` (traceability gate on finished-good batches).
-- **Engine mutation.** Gates read-only; mutations occur only on the success path (inventory/cash/ledger). `chemicalResidueViolation` is set by forced apiary treatment (`registry-livestock-bees-actions.ts:578-580`) and consumed for grade/standing (`apiary-quality.ts:611`, `registry-apiary-harvest.ts:280,299`).
-- **Scheduler/Night caller.** No lab system; `runTick` (`tick.ts:80-105`) advances the withdrawal clock only. `assertApiaryContracts` runs in Night apiary pass.
-- **Persisted state + invariants.** `state.apiary[].honeyWithdrawalUntilTick` checked safe-integer (`invariants-livestock.ts:324-326`); chain-audit stage enum includes `residue_test` (`:395`); `residueTestResult` unvalidated (FSL-09).
-- **Observation/alert.** `get_food_safety_status` shows `saleBlock`/`holdActive`/`withdrawalActive` (`w3-read-tools.ts:409-435`); `get_apiary_quality` shows `honeySaleBlocked` (`observe-views.ts:703-706`).
-- **Ledger/NAV settlement.** Only successful, ungated sales settle; blocked lots do not produce receivables. No test-specific NAV (FSL-10).
-- **Evidence class:** all **source-verified**; no runtime probe.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **FSL-06 (Medium)** — apiary block ignores chemical residue violation.
-- **FSL-07 (Medium)** — raw-product lineage is probabilistic, not a hard gate on every sale.
+none recorded for this stage
+
+## Stage verdict
+
+Quality gates are live; no advisory-only lot gate found.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

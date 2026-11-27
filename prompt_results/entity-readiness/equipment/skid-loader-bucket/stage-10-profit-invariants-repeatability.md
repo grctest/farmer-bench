@@ -1,28 +1,25 @@
 # Stage 10 — Profit, invariants and repeatability (`skid_loader_bucket`)
 
-**Stage verdict:** Partially functional / economic results **not verifiable** from a source-only audit. Generic machinery invariants and scoring persist across ticks and a second cycle is structurally possible; no fixed-seed dispatcher season was executed, and the source-derived buy/sell arithmetic shows a steep haircut. Evidence `source-verified` for mechanics, `not re-probed` for runtime.
+**Stage verdict: Not verifiable for economics; technical support partially functional (source-verified).**
+
+## Trace
+
+| Gate | Evidence |
+|---|---|
+| Cash-flow coverage (source) | Purchase/lease price from catalog (`registry/machinery.ts:923-925,1736-1765`); configure switch time only (no cash); fuel burn 5 L/h from bucket's stamped 70 L tank via `FALLBACK_BURN_L_PER_H` (`machinery-system.ts:100-106`); service fee via `runScheduledMaintenance`; repair via `repairQuoteCents`; resale via `machineSaleQuoteCents` less 3% commission and 15,000¢ transport. |
+| Construction value (source) | One completed construct order raises a structure by `CONSTRUCT_CONDITION_GAIN_PCT = 10` (`infrastructure-assets.ts:89,940-1008`); structure resale/condition is priced into NAV by scoring's structure bucket. No per-attachment revenue rate exists. |
+| Invariants | `assertStateInvariants` runs on validated ticks and persisted reads (`invariants.ts:1084,1271-1279`); ledger postings must balance (`ledger.ts:141-168`). |
+| Persistence across tick/year | Condition, hours, fuel, `laidUp`, `lastConstructWorkOrderId` are persisted machine/structure fields; no year-reset of engine hours exists in source. Second-cycle persistence is therefore source-plausible. |
+| Repeatability | No harness fault was observed because **no run was executed**. Source shows no attachment-specific crash path. |
+| Economic evidence | Root `README.md:3-5` describes the published scripted-year baseline as reproducibility evidence and explicitly says FarmBench is a partial benchmark, not a playability proof. The baseline covers the scripted crop-and-layer driver, not a skid-loader-bucket strategy. No per-attachment profit number is published. |
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| Machine ids unique; money non-negative; work orders bound | `engine/state/invariants.ts#assertStateInvariants:1003,1074,1190-1200` | source-verified | Durable | Pass |
-| Ledger balanced; NAV reconciles | `engine/ledger.ts#assertLedgerBalanced`; `engine/scoring.ts#reconcileNavBreakdown` | source-verified | Settled | Pass |
-| Machine state survives tick/year boundary | `engine/facade.ts#endPhase`, `engine/tick.ts#runTick`, `engine/scoring.ts#computeDetailedNav:546-548` | source-verified | Durable | Pass |
-| Second season path (hours/condition persist) | `applyMachineWear` accumulates `engineHours`; service resets only on due maintenance | source-verified | Repeatable | Pass structurally |
-| Fixed-seed 365-day run reaches terminal state without harness faults | no dispatcher probe run | not re-probed | Repeatable | Not verifiable |
+| Claim | Evidence class | Result |
+|---|---|---|
+| Full cost stack is state-derived | source-verified | All prices/rates traced above; no caller price key is consumed. |
+| Second year carries hours/condition | source-derived (not probed) | Persisted fields survive ticks; no reset path located. |
+| Fixed-seed 365-day profit for this entity | **not verifiable** | No entity-specific lifecycle driver, lens or committed artifact; no dispatcher probe authorized. |
+| Guard paths fail safely | source-verified for codes; runtime not re-probed | Stage 9 matrix. |
 
-## Source-derived (not runtime) economics
-
-| Path | New | Used | Lease 12 mo |
-|---|---|---|---|
-| Cash out at acquisition | 150,000¢ | 75,000¢ | 48,000¢ (month 1 now + 11 scheduled) |
-| Resale basis at zero wear | 112,500¢ | 16,312¢ (58 cond / 2000 h / 2 yr / 25% haircut) | 0 (leased kit carries no equity) |
-| Net after 3% commission + 15,000¢ transport | 94,125¢ | 823¢ | n/a |
-| Construct value delivered | 10 condition pts per completed order (`CONSTRUCT_CONDITION_GAIN_PCT`), no entity-specific rate (SLB-007) | same | same |
-
-These figures are arithmetic from published constants (`engine/machinery.ts`, `engine/transaction-friction.ts#appraisalResaleCents`, `engine/machinery.ts#auctionSettlement`), **not** a realised P&L. Construction revenue is not entity-priced, so profitability for `skid_loader_bucket` is **not verifiable**; generic reference-year profitability (seed 3 in `docs/reference/scripted-year-baseline.json`, a committed artifact) does not establish it. Runtime success is not claimed.
-
-## Finding references
-
-- SLB-001 (High), SLB-002 (High), SLB-007 (Low); economic verdict not verifiable.
+**Findings:** SLB-03 (Medium — missing economic evidence for the entity). **Regressions:** positive — add a fixed-seed driver that buys a bucket, completes one construct order and resells it, then assert positive entity margin and hours/condition continuity in year 2; negative — a caller-supplied `priceCents`/`conditionGain` must not alter the margin.

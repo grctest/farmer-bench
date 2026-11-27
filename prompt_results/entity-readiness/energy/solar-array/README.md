@@ -1,47 +1,42 @@
-# Entity readiness audit — solar array (`solar-array`, energy)
+# Solar array (solar) — individual-entity agentic-readiness audit
 
-## Overall verdict
+**Overall verdict:** Partially functional
 
-**Partially functional.** Technical support: **Partially functional** (conversion, metered settlement, export and NAV are real state mutations; native schema, weather observation and outage/settlement guards are defective). Economic viability: **Not profitable within one 365-day horizon** by source-derived arithmetic; no runtime season was probed.
+**Technical support:** the metered loop is wired end-to-end. `solar` is a bounded technology, conversion posts capital plus a 10% decommission payable and creates a structure, settlement derives all 365 days of weather from state (no caller seed/price), pays once per year with a 40% floor at 8c/kWh, credits a 50% export meter, and observation exposes condition, meter and enabling tools. Gaps: no decommission discharge seam; condition derate reaches NAV through a different helper than the prompt claims.
 
-## Persona and evidence basis
+**Economic viability:** not established. 900,000c/acre capital, 120,000c/acre revenue and 12 kW/acre PR 0.8 are catalog constants; no fixed-seed 365-day settlement or second-year run was executed, so no realised margin is claimed.
 
-Adopted persona: one field-converted `solar` site, staged at 1 acre. Fixed seed: published run seed via `createRun`/`publishWeatherSeed`, fallback `energyWeatherSeedForState`; no dispatcher probe executed. Ruleset: `standard`. Opening scenario: canonical opening (`scenario.ts`, 10,000,000¢ cash, 40-acre F-001, 60-head layer herd). Horizon: 365 days / 4 phases. All claims are **source-verified** unless labelled **committed-artifact** (dated lat.md docs, CHANGELOG) or **historical** (prior audit reports). No claim is **runtime-probed**.
+## Audit posture
 
-## Stage index
+Persona recorded: proposed fixed seed 'farmbench-audit-solar', ruleset standard, opening scenario empty field with sufficient cash, horizon 365 days and a second year for durability. Source-first; no runtime probe and no prior report used as evidence.
 
-1. [Stage 01 — Identity and economics](stage-01-identity-economics.md)
-2. [Stage 02 — Field conversion and structure](stage-02-field-conversion-structure.md)
-3. [Stage 03 — Generation physics](stage-03-generation-physics.md)
-4. [Stage 04 — Weather dependence](stage-04-weather-dependence.md)
-5. [Stage 05 — Contract settlement](stage-05-contract-settlement.md)
-6. [Stage 06 — Export meter and power](stage-06-export-meter-power.md)
-7. [Stage 07 — NAV, decommission and resale](stage-07-nav-decommission-resale.md)
-8. [Stage 08 — Observation and alerts](stage-08-observation-alerts.md)
-9. [Stage 09 — Failure modes and recovery](stage-09-failure-modes-recovery.md)
-10. [Stage 10 — Profit, invariants and repeatability](stage-10-profit-invariants-repeatability.md)
+Evidence labels: **source-verified** = read from current source at the cited file/symbol; **committed-artifact** = prior report or dated artifact; **runtime-probed** = actually executed (none in this audit); **historical** = stale premise from the prompt or an older report.
 
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
+## Stage verdicts
 
-## Results by gate
+| # | Stage | Verdict | Doc |
+|---|---|---|---|
+| 1 | Identity and economics | Fully functional (source) | [stage-01-identity-economics.md](stage-01-identity-economics.md) |
+| 2 | Field conversion and structure | Fully functional (source) | [stage-02-field-conversion-structure.md](stage-02-field-conversion-structure.md) |
+| 3 | Generation physics | Fully functional (source) | [stage-03-generation-physics.md](stage-03-generation-physics.md) |
+| 4 | Weather dependence | Fully functional (source) | [stage-04-weather-dependence.md](stage-04-weather-dependence.md) |
+| 5 | Contract settlement | Fully functional (source) | [stage-05-contract-settlement.md](stage-05-contract-settlement.md) |
+| 6 | Export meter and power | Fully functional (source) | [stage-06-export-meter-power.md](stage-06-export-meter-power.md) |
+| 7 | NAV, decommission and resale | Partially functional | [stage-07-nav-decommission-resale.md](stage-07-nav-decommission-resale.md) |
+| 8 | Observation and alerts | Fully functional (source) | [stage-08-observation-alerts.md](stage-08-observation-alerts.md) |
+| 9 | Failure modes and recovery | Partially functional | [stage-09-failure-modes-recovery.md](stage-09-failure-modes-recovery.md) |
+| 10 | Profit, invariants and repeatability | Not verifiable (runtime) | [stage-10-profit-invariants-repeatability.md](stage-10-profit-invariants-repeatability.md) |
 
-| Gate | Result | Basis |
+## Findings summary
+
+| ID | Severity | Finding |
 |---|---|---|
-| Exposed | Partial | one entry per tool name, but provider schema omits `technology` (F-01) |
-| Reachable | Partial | M/A/E phase, cash gate, staged acres reachable in text mode; native call blocked |
-| Executed | Pass | dispatcher validation/normalization/idempotency → real handlers |
-| Effective | Partial | solar kWh/floor/export post cash, but season-to-date solar undercounts (F-06) |
-| Observable and recoverable | Partial | raw status + meter quote; no due day, floor, condition, raw `solarMjToday` (F-07, F-09) |
-| Settled and durable | Partial | ledger/NAV once, but outage resets meter (F-02) and export is unguarded (F-03, F-04) |
-| Repeatable and economical | Partial | year bound works; 7.5-year payback exceeds 365-day horizon |
+| SO-01 | Medium | Decommission liability has no discharge or execution seam |
+| SO-02 | Medium | Energy structure condition derate reaches NAV via a different helper than cited |
+| SO-03 | Low | Cited symbol paths are partly stale |
 
-## Top findings
+## Scope and limits
 
-- **F-01 [High]** `input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` omits `technology`.
-- **F-02 [High]** `power-system.ts#reportGridOutage` drops the export meter state.
-- **F-03 [High]** `power-system.ts#settlePowerExport` settles while the grid is down.
-- **F-06 [Medium]** `diversification.ts#settle_energy_contracts` sums solar only to the current day while wind uses 8760 h.
-- **F-07 [Medium]** `observe-views.ts#buildObservationContext` publishes unadjusted `dailyWeather` as `solarMjToday`.
+Single `solar` site and its meter/power state. Fields, storms, lenders and the grid are audited only where an energy action depends on them. The advisory power-continuity NAV bucket is confirmed neutral (no producer).
 
-Solar and wind use different settlement paths: solar uses `energyKwhForDay(seasonSolarMj, …)`, wind uses `capacityKw × performanceRatio × 8760 × windMultiplier`. No runtime success is claimed.
+Runtime behaviour was **not re-probed** (no explicit operator authorization; prompts forbid `bun test`, the full check chain and live model providers). Source-only reasoning can prove an impossibility or a dead helper but cannot prove a dispatcher call succeeds.

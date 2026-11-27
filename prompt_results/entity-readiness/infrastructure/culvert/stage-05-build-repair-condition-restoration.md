@@ -1,29 +1,22 @@
-# Stage 05 — Build, repair and condition restoration — culvert
+# Stage 05 — Build, repair and condition restoration
 
-Gate classification: **Partially functional (direct repair live; construct route unreachable for this asset)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: `repairInfrastructureAsset` sets condition 100 and failed false | `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset:510-561` |
-| source-verified: `clearLinkedStorageFailure` restores a linked asset | `src/farmbench/engine/infrastructure-assets.ts#clearLinkedStorageFailure:483-508` |
-| source-verified: `CONSTRUCT_CONDITION_GAIN_PCT = 10` | `src/farmbench/engine/infrastructure-assets.ts:46` |
-| source-verified: `applyStructureConstruction` is idempotent on `lastConstructWorkOrderId` but acts on `state.structures` | `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction:813-934` |
-| source-verified: construct completion only forwards `construct_structure` structureId | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion:1211-1219` |
-| source-verified: repair tool has no NO_REPAIR_NEEDED guard | `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries:230-265` |
+| Claim | Source symbol | Current source behavior | Class |
+|---|---|---|---|
+| `repairInfrastructureAsset` → condition 100, `failed:false` | `infrastructure-assets.ts:498-555` | Stamps at `510-520`; optional work-order/machine ids | S |
+| `clearLinkedStorageFailure` for linked asset | `infrastructure-assets.ts:470-495` | bin/silo only; no second repair charge | S |
+| `CONSTRUCT_CONDITION_GAIN_PCT = 10`, `applyStructureConstruction` idempotent | `infrastructure-assets.ts:89,940-1061`; caller `crop-operations.ts:1211-1219` | Gain clamped, one work-order stamp, resale recomputed from stable basis | S |
+| Asset construct path | `applyInfrastructureConstruction:565-651`; handler `infrastructure.ts:245-295` | Requires completed `construct` order; +10 condition; no second cash post | S |
+| Failed job grants no free condition | `infrastructure.ts:253-263` | `PRECONDITION_FAILED` with `start_work_order` hint | S |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: `repair_infrastructure_asset` / `repair_infrastructure` (phase `M/A/E`); `repair_structure` and a `construct` work order are the advertised alternative.
-Schema/registration: one repair tool entry (infrastructure.ts:224-265); fallback schema admits `assetId`. Dispatcher validation and idempotency apply (dispatcher.ts:805-875,1191-1201,1407-1411).
-Handler -> engine mutation: handler checks existence and cash (`INSUFFICIENT_CASH`), then `repairInfrastructureAsset` writes `conditionPct=100`, `failed=false`, fresh inspection stamps, posts a `repairs` debit / `cash` credit and recomputes cash (infrastructure-assets.ts:519-560). A failed job/zero cash is rejected before mutation; no free condition is granted (source-verified).
-Work orders: `applyStructureConstruction` is reached only through `crop-operations.ts#applyFieldOperationCompletion` with `effectData.kind === 'construct_structure'` and a `structureId` that must exist in `state.structures`; registering `culvert` creates no such row, so a construct work order cannot restore this asset (finding F-01). Its asset-clearing branch (:883-902) also requires an asset id equal to/containing the structure id.
-Observation/ledger: tool data reports `repaired: true` and `costCents`; no second authority posts the repair.
-Evidence class: source-verified; no runtime probe.
-
-## Entity-specific conclusion (culvert, due day 120)
-
-NO live consumer of the culvert condition for water-crossing service. Nothing outside infrastructure-assets.ts reads a `culvert` asset for hydrology, lane capacity or machinery movement; `lane_culvert_check` is an advisory chore only. The live consequences are the generic work-order block and the generic pasture gate.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+- **Handler**: cash path checks `NO_REPAIR_NEEDED` / `INSUFFICIENT_CASH` (`297-310`); construct path calls `applyInfrastructureConstruction`.
+- **Engine mutation**: `repairs`/`cash` posting at recorded cost (`infrastructure-assets.ts:523-542`) on cash path only.
+- **Night / scheduler caller**: `crop-operations.ts#applyFieldOperationCompletion`.
+- **Observation / alert**: `INFRASTRUCTURE_CONSTRUCTED` notice (`infrastructure-assets.ts:632-645`).
+- **Ledger / NAV**: single repair posting; condition-scaled NAV restored.
+- **Evidence class**: S; no runtime probe.

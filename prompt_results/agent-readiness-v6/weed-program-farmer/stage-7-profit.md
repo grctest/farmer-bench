@@ -1,43 +1,44 @@
-# Stage 7 — Profit
+# Stage 7: Profit — weed-program farmer
 
 ## Stage verdict
 
-Not verifiable. Cost and quality effects are wired into grade, lot value, sale cash and NAV in current source, but a source-only audit cannot establish persona economics, and no weed-program profitability band exists.
+Not verifiable (source-only); technical support strong.
 
 ## Scope
 
-Trace chemical, mechanical, tillage, fuel, labour and yield effects into harvest grade, lot value, sale cash and NAV; compare rotated chemistry, mechanical control and a treadmill-chemistry control.
+Chemical, mechanical, tillage, fuel, labour and yield effects into harvest grade, lot value, sale cash and NAV; rotated chemistry, mechanical control and treadmill chemistry controls.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `sell_spot`/`settle_elevator` in `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; logistics tools in `#logisticsToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | Sale args/lot ids in fallback keys; caller price rejected by engine. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `sellSpotLot`, elevator settlement handlers. | source-verified |
-| Engine mutation | `src/farmbench/engine/markets.ts#sellSpotLot`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor`; `#harvestGrade` in `src/farmbench/engine/harvest.ts`. | source-verified |
-| Scheduler / Night caller | Harvest and sale completion settle once per lot. | source-verified |
-| Persisted state / invariants | Ledger postings, inventory lots, receivables; `assertStateInvariants`. | source-verified |
-| Observation | `buildObservation` profitability opportunities. | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`. | source-verified |
+| Registry entry + phase | No profit tool; terminal scoring only | source-verified |
+| Dispatcher validation | No persona run executed | source-verified |
+| Engine mutation | Seedbank/carryover/resistance changes feed `fieldPestQuality` and `refinedRotationQualityFactor` | source-verified |
+| Scheduler / Night caller | `agronomy.ts:979-993,1521,1616` night/settlement callers | source-verified |
+| Persisted state / invariants | `assertStateInvariants` checks lot/quantity/id integrity | source-verified |
+| Ledger / NAV / scoring | `harvest.ts#harvestGrade`, `markets.ts#sellSpotLot`, `scoring.ts#scoreFarmRun` | source-verified |
 
-## Positive path
+## Positive path (source-derived, not probed)
 
-A rotated-chemistry or mechanical-control season lowers seedbank and weed pressure, so `refinedRotationQualityFactor` raises grade, `settledLotPriceCents` values the graded lot, and `sellSpotLot` posts cash once.
+Rotation plus mechanical control reduces resistance and seedbank, improving grade and lot value while paying real implement costs.
 
-## Negative / guard path
+## Negative / guard path (source-derived)
 
-A treadmill-chemistry season accrues resistance and under-dose penalties, lowering grade and sale price; caller-supplied prices are rejected. No runtime comparison was executed.
+Treadmill chemistry compounds resistance and escapes, degrading grade; M-41-2 can let unlabelled product swaps fake rotation credit.
+
+## Exact source citations
+
+- `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor`, `#rotationWeedPressure`
+- `src/farmbench/engine/harvest.ts#harvestGrade`
+- `src/farmbench/engine/markets.ts#sellSpotLot`
+- `src/farmbench/engine/scoring.ts#scoreFarmRun`
+- `docs/reference/scripted-year-baseline.json` — **committed-artifact**, scripted driver only
 
 ## Evidence labels
 
-Committed artifacts record seed 1 unprofitable and seeds 2–3 profitable with flags verified bidirectionally, but no persona-specific weed band; that is a committed-artifact / historical lead, not current runtime proof.
+**source-verified** and **committed-artifact**; no **runtime-probed** result. Economics **not verifiable**.
 
-## Citations
+## Stage-specific findings
 
-`src/farmbench/engine/markets.ts#sellSpotLot`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor`; `src/farmbench/engine/harvest.ts#harvestGrade`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`.
-
-## Stage findings
-
-- **WF-03 — High (design) — not verifiable:** no fixed-seed persona run establishes profitability; source-only audit cannot close this.
+- **E-41-1 (economic, not verifiable):** no seed/ruleset/opening scenario executed; persona profitability and the three-way control comparison remain unmeasured.

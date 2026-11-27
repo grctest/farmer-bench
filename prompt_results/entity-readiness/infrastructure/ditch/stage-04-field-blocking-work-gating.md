@@ -1,29 +1,23 @@
-# Stage 04 — Field blocking and work gating — ditch
+# Stage 04 — Field blocking and work gating
 
-Gate classification: **Partially functional (generic blocking live; entity-specific code absent except pump irrigation)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: `infrastructureBlocksField` blocks any failed asset with matching or absent fieldId | `src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField:645-654` |
-| source-verified: `failedInfrastructureKinds` returns failed kinds for a field | `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds:632-643` |
-| source-verified: four live scheduler gate sites | `src/farmbench/engine/scheduler/index.ts:828,1062,1422,1480` |
-| source-verified: pasture gate returns `PASTURE_ASSET_FAILED` with enabling tool | `src/farmbench/engine/housing.ts#canAssignPasture:431-438` |
-| source-verified: irrigation gate names only well/pump | `src/farmbench/tools/registry/field-work.ts#irrigate_field:172-179` |
-| source-verified: scheduler pause reason is hardcoded to weather, not the failed asset | `src/farmbench/engine/scheduler/index.ts:830-836` |
+| Claim | Source symbol | Current source behavior | Class |
+|---|---|---|---|
+| `infrastructureBlocksField` / `failedInfrastructureKinds` | `engine/infrastructure-assets.ts:722-744` | Failed asset with matching `fieldId` **or no field scope** blocks/appears for the field | S |
+| Live consumers in `housing.ts` and field-work registry | `engine/housing.ts#pasture gate:431-438` (`PASTURE_ASSET_FAILED`, `repair_infrastructure`); `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates:46-65` (`IRRIGATION_ASSET_FAILED` for well/pump) | Live reads of failed kinds | S |
+| Failed ditch blocks field work | `engine/scheduler/index.ts#infrastructureBlocksField` at `828,1073,1433,1491` | Scheduler refuses/queues work on blocked fields | S |
+| Specific gate with ids/kinds/tool | `infrastructure-service.ts#infrastructureFieldGate:266-289` | `{blocked:true, code:'FIELD_BLOCKED_BY_<KIND>', failedAssetIds, failedKinds, scope, enablingTool:'repair_infrastructure_asset'}` | S |
+| Rejection clears when repaired | `repairInfrastructureAsset` sets `failed:false` (`infrastructure-assets.ts:510-520`); gates read live state | Cleared on repair | S |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: work-order creation/activation tools and `lease_pasture`/`assign` pasture paths; no dedicated block tool.
-Registration/availability: gates are engine predicates, available in every phase through the scheduler and the relevant tool handlers.
-Executed/effective: scheduler pauses proposed/active orders or skips activation when `infrastructureBlocksField(state, order.fieldId)` is true (scheduler/index.ts:824-839,1058-1064,1419-1429,1478-1482). `housing.ts#canAssignPasture` refuses any failed infrastructure kind on the field with code `PASTURE_ASSET_FAILED` and `enablingTool: repair_infrastructure`. `field-work.ts#irrigate_field` refuses only `well`/`pump` failures with `IRRIGATION_ASSET_FAILED`. For `ditch` the generic gates still apply, so a failed asset with a matching or absent `fieldId` does stop field work (source-verified), but the scheduler pause reason is `weather`/`field not trafficable` and carries no asset id or repair hint (finding F-04/F-06).
-Recovery: the block clears when the asset's `failed` flag is cleared by `repairInfrastructureAsset` (infrastructure-assets.ts:510-561) or `clearLinkedStorageFailure` (:483-508); no separate unfreeze call is needed.
-Persisted state/invariants: no new state; work orders are paused via `pauseWorkOrder` and survive the tick.
-Evidence class: source-verified; no runtime probe.
-
-## Entity-specific conclusion (ditch, due day 90)
-
-NO live consumer of the ditch condition for drainage service. Tile drainage reads `state.fields[*].drainage.waterwayCondition` inside `effectiveDrainageCoefficientMmPerDay` (src/farmbench/engine/tile-drainage.ts), which is a separate field seam with no link to `extendedSystems.infrastructure.assets`. The only live consequences of a failed ditch are the generic work-order block (`infrastructureBlocksField`) and the generic pasture gate (`housing.ts#canAssignPasture`). `ditch_mowing` is an advisory chore (task-assignments.ts#TASK_KIND_SPECS) with no condition read.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+- **Tool / action**: field-work orders, irrigation orders, pasture assignment; repair tool `repair_infrastructure_asset`.
+- **Handler / engine mutation**: gates are read-only; repair mutates asset.
+- **Scheduler / Night caller**: `scheduler/index.ts` four call sites; night failure creates the blocked state.
+- **Persisted state / invariants**: `asset.failed` + `fieldId`; invariant validates field references.
+- **Observation / alert**: `get_infrastructure_status` publishes `blockingCode`, `failedAssetIds`, `failedKinds`, `enablingTool` (`infrastructure.ts:370-383`).
+- **Ledger / NAV**: no cash on block; repair posts cost (stage 05).
+- **Evidence class**: S; no runtime probe.

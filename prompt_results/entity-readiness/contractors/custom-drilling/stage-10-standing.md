@@ -1,51 +1,50 @@
-# Stage 10 — Standing and reputation consequences
+# Stage 10: Standing and reputation consequences — Custom drilling
 
-**Stage verdict: Partially functional.** Persistence and the 0.8/1.0/1.2
-mapping are correct, and cancellation's −3 is live. The advertised +2 for
-honouring is unreachable for `drill`, so the relationship is one-directional.
+Verdict: **Fully functional** (source-only). Scope: the single hireable `drill` custom-hire service.
 
-## Persona anchors
++2 via `adjustReputation(COUNTERPARTY.contractor, 2, ...)` on immediate hire (`machinery.ts:2997-3011`) and on Night honour (`coop-system.ts:1171-1198`); -3 on forfeiture (`coop-system.ts:553-557`); `reputationAdjustedContractorCapacityPct` reads the stored score next booking.
 
-Seed `1`, `standard`, day 1–365. The persona expects standing 50 → 52 after a
-clean drill job and 50 → 47 after a cancellation, and expects the next quote's
-capacity factor to follow.
+
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol (file:line) | Result |
-|---|---|---|---|
-| +2 for honouring | source-verified | `machinery.ts:1391-1406` | present **only** in immediate-use branch, unreachable for drill (CD-02) |
-| −3 for cancellation | source-verified | `machinery.ts:1489-1491` | pass |
-| `reputationAdjustedContractorCapacityPct` reads updated score next booking | source-verified | `machinery.ts#contractorContext` :121-130 → `contractor-capacity.ts:327-340` → `:385-400` | pass |
-| 0/50/100 → 0.8/1.0/1.2 | source-verified | `contractor-capacity.ts:392-398` | `0.8 + score/250` exact |
-| Score persisted | source-verified | `reputation.ts#adjustReputation` :119-151, `state.reputation.counterparties` | pass |
-| Score surfaced in observation/status | source-verified | `observe-views.ts:2360-2369` reputation records; `get_contractor_market` :877-879 | pass |
-| Standing moves are applied once | source-verified | single `adjustReputation` call per immediate job / cancellation; none at Night settlement | CD-02 |
+| Claim | Source symbol / line | Evidence class |
+|---|---|---|
+| Service IDs include `till`/`plant`/`drill` exactly once | `src/farmbench/engine/contractor-capacity.ts#ContractorService, #CONTRACTOR_SERVICE_IDS (20-42)` | source-verified |
+| Display names; engine label `Custom tillage`/`Custom planting`/`Custom drilling` | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_SERVICE_LABELS (44-57)` | source-verified |
+| Base rates 2500/3200/2800 cents per acre | `src/farmbench/engine/contractor-capacity.ts#BASE_RATE_CENTS (60-70)` | source-verified |
+| Peak weeks 5 (till), 6 (plant), 6 (drill) | `src/farmbench/engine/contractor-capacity.ts#PEAK_WEEK (73-83)` | source-verified |
+| Season spread 3 weeks | `src/farmbench/engine/contractor-capacity.ts#SEASON_SPREAD_WEEKS (86)` | source-verified |
+| Base pools 30 / 30 / 20 crew-days | `src/farmbench/engine/contractor-capacity.ts#BASE_POOL_CREW_DAYS (89-99)` | source-verified |
+| Weekly pool = base × (0.85 + 0.3 × seeded draw) | `src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays (121-142)` | source-verified |
+| Booked share = gaussian around peak × (0.55 + 0.45 × noise) | `src/farmbench/engine/contractor-capacity.ts#contractorBookedShare (150-175)` | source-verified |
+| Rate curve base × (1 + 1.5 × booked²), cap 2.5× | `src/farmbench/engine/commercial-helpers.ts#contractorRate, #CONTRACTOR_RATE_CEILING_MULTIPLE (13,16-29)` | source-verified |
+| Quote path delegates to `contractorRate` | `src/farmbench/engine/contractor-capacity.ts#contractorQuotedRateCents (192-197)` | source-verified |
+| Reputation factor 0.8 + score/250 capped at physically free crew-days | `src/farmbench/engine/contractor-capacity.ts#reputationAdjustedContractorCapacityPct (483-498); #bookContractor (372-379)` | source-verified |
+| 25% cancellation penalty from locked rate × crew-days | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT (102); #cancellationPenaltyCents (440-451)` | source-verified |
+| Single `hire_contractor` registry entry, generated closed schema | `src/farmbench/tools/registry/machinery.ts:2003-2012,3116-3119; src/farmbench/tools/registry.ts#TOOL_REGISTRY (578-632), #REQUIRED_TOOL_ARGS:292-295` | source-verified |
+| `hire_contractor` hidden when external labour disallowed | `src/farmbench/tools/registry.ts#availableToolsForState (714-733)` | source-verified |
+| Night booking settlement +2 / forfeiture -3 | `src/farmbench/engine/coop-system.ts#settleBookingForfeiture (501-559); settlement (1158-1198)` | source-verified |
+| Ledger debit once, cash re-derived from ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry (141-196); machinery.ts:2942-2954; coop-system.ts:1158-1178` | source-verified |
+| Tick invariants called after every tick | `src/farmbench/engine/tick.ts#runTick (70-104); src/farmbench/engine/state/invariants.ts#assertStateInvariants (104-161)` | source-verified |
 
-## Full trace
+## Complete trace
 
-| Trace element | Detail |
+| Layer | Current-source trace |
 |---|---|
-| Public tool/action + exact schema | `get_reputation`/`get_contractor_market` expose the contractor score; `hire_contractor`/`cancel_contractor_booking` mutate it. |
-| Registration / availability predicate | As stages 1, 4, 7. |
-| Handler | `reputation.ts#adjustReputation` :119-151; `machinery.ts:1392-1406`, `:1477-1492`. |
-| Engine mutation | `state.reputation.counterparties.contractor` with `score`, `violations`, `lastReason`, update ticks :134-141. |
-| Scheduler/Night caller | `settleDueContractorBookings` does not touch reputation (CD-02); Night passes otherwise run via `labor-system.ts:606-611`. |
-| Persisted state + invariants | reputation seam; `tick.ts:102-103`. |
-| Observation / alert | `observe-views.ts:2360-2369` per-counterparty score/band; `get_contractor_market` `contractorScore` :877-879. |
-| Ledger / NAV settlement | reputation changes are non-financial; no ledger leg. |
-| Exact source symbols | `reputation.ts#adjustReputation#getCounterpartyReputation#COUNTERPARTY`, `contractor-capacity.ts#reputationAdjustedContractorCapacityPct#contractorAdjustedRemainingPct`, `machinery.ts#contractorContext`, `observe-views.ts#reputation`. |
-| Evidence class | source-verified. |
+| Public tool / schema | `hire_contractor` (domain `machinery`, action `hire_contractor`, phase `M/A/E`) at `src/farmbench/tools/registry/machinery.ts:2003-2012`; closed generated schema from `src/farmbench/tools/registry.ts#TOOL_REGISTRY:578-632`, required alternatives `service|operation` and `fieldId|field_id` at `:292-295`. |
+| Registration / availability | Single entry; name uniqueness asserted at `src/farmbench/tools/registry.ts:634-644`; `availableToolsForState` hides `hire_contractor` when `externalLaborAllowed(state)` is false (`:726-728`); provider view at `:735-738`, schema export `:801-860`. |
+| Handler / engine mutation | `hire_contractor.invoke` at `machinery.ts:2012-3050`: service/field/acres validation, `bookContractor` capacity check, state-derived quote, optional `contractor_booking` scheduled item, immediate effect or Night path. |
+| Scheduler / Night caller | `src/farmbench/engine/coop-system.ts#contractorBookingFieldEffect:731-801` and Night settlement `:1158-1198`; `src/farmbench/engine/tick.ts#runTick:70-104` runs the canonical system order. |
+| Persisted state / invariants | `state.scheduled` booking item (`machinery.ts:2404-2437`), `state.ledger` + `state.finance.cashCents`, `state.workOrders`, `state.reputation` via `COUNTERPARTY.contractor`; `assertStateInvariants` at `src/farmbench/engine/state/invariants.ts:104-161`. |
+| Observation / alert | `src/farmbench/engine/observe-views.ts:3284-3354` publishes contractor bookings/quotes/score; `src/farmbench/engine/observe-alerts.ts:2210-2213` maps `CONTRACTOR_UNAVAILABLE`/`CONTRACTOR_BOOKING_SETTLED` to `get_contractor_market`. |
+| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry:141-196` posts balanced debit `contractor_expense` + credit `cash`; `src/farmbench/engine/scoring.ts#scoreFarmRun:968-998` derives NAV from ledger cash. |
 
-## Gate disposition
+## Findings touching this stage
 
-- **Exposed / Reachable:** pass.
-- **Executed:** partial — negative path executes; positive honour path absent for drill.
-- **Effective:** partial — capacity factor is real and reads persisted state, but only degrades.
-- **Observable/recoverable:** pass for visibility; a damaged relationship is visible and planning around it is possible.
-- **Settled/durable:** pass — score survives ticks and year boundaries.
-- **Repeatable/economical:** not verifiable.
+None specific to this stage.
 
-## Related findings
+## Regression expectation (source-derived, not probed)
 
-CD-02 (High).
+- Positive: a correctly-formed call with the documented service/specialist, real field/herd, adequate capacity/cash and a valid enabling path is structurally routed to the named handler and mutation in the trace above.
+- Negative: the guard paths named in the trace reject with the cited codes before any money or field state moves. Neither outcome was executed in this audit.

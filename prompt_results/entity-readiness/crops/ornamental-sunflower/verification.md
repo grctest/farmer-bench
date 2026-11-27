@@ -1,57 +1,27 @@
-# Verification — `sunflower_flowers` entity audit
+# Verification — Ornamental sunflower (sunflower_flowers)
 
-## What was performed
+All checks below are **source-verified** direct reads of the current repository. No runtime probe was run, so no success path is claimed.
 
-1. Read the full prompt `plan-prompt/crops-17-ornamental-sunflower.md`.
-2. Read root `README.md`/`CHANGELOG.md` and the §1 current-map docs (`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`).
-3. Read the focused design docs: `crops.md`, `crop-operations.md`, `catalog.md`, `catalog-domains.md`, `land-water.md`, `weather.md`, `nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `enterprise-economics.md`, `tool-domains.md`, `plan-prompts.md`. `plans/` and `deferred/` were not used for status.
-4. Used direct reads and symbol/`grep` lookups rather than relying on semantic search. A full-text grep for flower/stem/florist terms in all non-test `lat.md/*.md` plus root docs returned zero hits (SF-13).
-5. **SOURCE-FIRST:** findings were derived from current `src/farmbench/**` before consulting any prior audit folder.
-6. Traced `TOOL_REGISTRY:578` → `providerVisibleTools:736` / `exportToolSchemas:802` → `availableToolsForState:714` → `validateToolArgs:39` / `normalizeToolArgKeys:325` → `invokeTool:832` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants for all 13 stages.
-7. Searched for callers of every §3/§4 symbol; all named helpers are present but **unreachable for `sunflower_flowers`**. Specifically checked alias-capable seams for any flower → oilseed route.
-8. Wrote deliverables only to `entity-readiness/crops/ornamental-sunflower/`. No source, test, catalog, config, `lat.md/` or sibling folder was modified.
+## Symbols verified present and wired
 
-## What was NOT performed (explicit)
+- `catalog/schemas.ts:43-68` CROP_IDS has 17 ids incl. sunflower_flowers; FLOWER_CROP_IDS is exactly [cut_flowers, sunflower_flowers].
+- `catalog/data/crops/sunflower_flowers.json:2-61` distinct name, 3 cuts Jul-Sep, 6.7/38 C 720 per-cut C-days, 18,000 seeds/ac, 0.86 stand, 5,400 bunch/ac, 900c/bunch, fs25_boosted pollination, ornamental flag.
+- `catalog/seed-populations.ts:89-98` SEED_BUSHEL_CROP excludes sunflower_flowers and cut_flowers; `:173-177` its own population band; `:207` seeds/ac rate resolves without a lb/bu alias.
+- `catalog/data/grain-handling.json:316-337` ornamental handling profile for sunflower_flowers with no test weight, elevator moisture or shrink gates.
+- `engine/bees.ts:526-539` fs25_boosted and light sensitivities are assigned to the two flower ids; `agronomy.ts:899-909,1537` canonicalPollinationFactor feeds stand quality at flowering.
+- `engine/crop-completion.ts:1250-1430` applyFlowerHarvestCompletion gates on flowerStandHarvestReady, bunch unit, flower quality overlay and cut window, resets stand between cuts.
+- `engine/grade-discounts.ts:61-64` florist_a/b/c/cull ladder; `market-sale-paths.ts#settledLotPriceCents:205-290` caps at graded quote and ignores caller price.
+- `engine/crop-quality.ts#advanceStoredCropQuality:1019-1079` flower nightly decay; `agronomy.ts:1597-1603` Night caller.
 
-- No dispatcher probe, seed run, `bun test`, check chain or live provider call.
-- No claim of runtime success; all execution statements are source-verified wiring or a source-verified absence.
-- Economic viability is **Not verifiable**: there is no bunch enterprise and no fixed-seed ornamental NAV. The oilseed 25¢/lb reference (`catalog/data/crops/sunflower.json`) is a source-verified value for the **other** crop and is reported as a mispricing trap, not a flower price.
+## Stale, absent or mis-cited symbols
 
-## Evidence-class accounting
+- STALE: prompt says `sunflower_flowers` is absent; source has 17 crop ids and a complete flower row (OS-01).
+- STALE: prompt expects no stem/bunch unit; source has `bunch/ac` yield and `bunch` price with ornamental handling.
+- ROTATION_PATHOGEN_HOST_GROUPS lacks sunflower_flowers (OS-02).
+- No alias into oilseed bushel/test-weight/self-heating logic was found; that part of the prompt's concern is not borne out.
 
-| Class | Used for |
-|---|---|
-| source-verified (S) | All 13 stage traces and findings SF-01…SF-12 |
-| committed-artifact (CA) | Design-intent prose and SF-13 |
-| runtime-probed (R) | none |
-| historical (H) | none used to establish status |
+## Not verified
 
-## Alias audit (explicit §5 requirement)
-
-| Seam | Current key | Flower-id behavior |
-|---|---|---|
-| `catalog/schemas.ts#CROP_IDS:43-59` | `sunflower` only | `sunflower_flowers` rejected by `CropIdSchema:70` |
-| `catalog/seed-populations.ts#SEED_BUSHEL_CROP:89-98` | no sunflower entry | no bushel bridge for either sunflower id |
-| `engine/yield.ts#waterStressCropIdFor:209-229` | no sunflower entry | returns `undefined` for flower ids |
-| `engine/timing-curves.ts#floweringHeatYieldFactor:638` / `crop-zones.ts#floweringHeatGroup:1201` | oilseed crop groups | no flower group; grain-fill path would be wrong to reuse |
-| `engine/bees.ts#POLLINATION_CROP_HIVES:508-513` | `sunflower: [0.5, fs25_boosted]` | no flower entry → no pollination response (SF-06) |
-| `engine/markets.ts#marketCrop:535-539` | aliases `corn_early→corn`, `winter_wheat→wheat` | no flower alias today; must never gain `sunflower_flowers→sunflower` (SF-09) |
-| `engine/markets.ts#BASE_PRICES_CENTS:181` / oilseed `sunflower.json:base_price` | oilseed 25¢/lb | must not price stems (SF-07) |
-| `catalog/crops.ts#SPECIALTY_CROP_IDS:157-166` | `sunflower` | no flower membership |
-
-Conclusion: **no silent alias exists today** because the flower id does not exist; **no guard exists** to prevent one after implementation (SF-09, High).
-
-## Helper caller audit
-
-Live for existing crops but unreachable for flowers: `pollinationFactor`, `POLLINATION_CROP_HIVES`, `settledLotPriceCents`, `GRADE_DISCOUNTS`, `qualityAdjustedPriceCents`, `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR`, `advanceStoredCropQuality`, `produceHoldingLoss`, `storageCapacityAvailable`, `gddForDay`, `stageForGdd`, `predictedFloweringDayFor`, `PLANTING_SLOPES`, `finalPlantingCoverage`, `WATER_STRESS_KY`, `waterStressCropIdFor`, `floweringHeatYieldFactor`, `nitrogenStressFactor`, `applyCropNutrientUptake`, `rotationPathogenPressure`, `phQualityFactor`, `isTrafficable`, `buildObservation`, `postLedgerEntry`, `computeNav`, `scoreFarmRun`, `assertStateInvariants`, `lienSaleGuard`, `runTick`, `siloHeatingRisk`.
-
-## Integrity checks performed
-
-- Catalog counts verified from source; two sunflower ids are not present.
-- Oilseed reference values read from `catalog/data/crops/sunflower.json` (2,200 lb/ac, 25¢/lb, season basis) and explicitly excluded from flower scope.
-- Tool uniqueness (`TOOL_BY_NAME:635`), phase visibility (`availableToolsForState:714`), caller-proof economics (`settledLotPriceCents:123`), units/integers (`harvestToInventory:538`), phase/horizon and tick persistence (`runTick:80-106`) checked as generic invariants; none has a flower path.
-- Scope guardrails: managed bees, greenhouse, orchard, processing and the oilseed enterprise were excluded except as the pollination capacity input and the alias seam the prompt requires.
-
-## Bottom line
-
-Overall **Not functional**; technical support **Not functional** (entity absent, oilseed alias risk unguarded); economic viability **Not verifiable**. Findings: Critical 4 / High 5 / Medium 3 / Low 1. No dispatcher success is claimed.
+- No fixed-seed dispatcher run, no Night/tick execution, no live model provider.
+- No claim that a ledger/NAV posting succeeds at runtime; only that callers and invariants exist in source.
+- `lat check` was not used to validate this audit's claims; `lat.md/` was read but not modified.

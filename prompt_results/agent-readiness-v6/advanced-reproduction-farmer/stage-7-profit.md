@@ -1,39 +1,28 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (not verifiable)
 
-## Stage verdict
+Fees and probability bounds are source-derivable; an assisted-vs-omitted 365-day profit comparison was not run.
 
-Not verifiable. Source shows real fee postings, head-gain paths and a live gestation/birth chain, but no fixed-seed 365-day assisted-reproduction run was executed and committed artifacts carry no assisted-reproduction profitability band; no source-only claim of persona profitability is admissible.
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | protocol costs :40; transfer cost :65 |
+| Reachable | Partial | source-verified | schema omission (AR-01) blocks typed callers; permissive dispatcher path still reachable |
+| Executed | Pass | source-verified | Night AI and transfer handlers |
+| Effective | Pass | source-verified | conception raises `bred`→calving→productive head; fees post once |
+| Observable | Pass | source-verified | alerts and status |
+| Settled | Pass | source-verified | balanced fees, NAV via `scoreFarmRun` |
+| Repeatable | Not verifiable | — | no authorized 365-day run; committed reference seeds 1–3 unprofitable (committed-artifact) |
 
-Compare assisted, failed, repeated and omitted protocols through conceptions, births, productive head, fees, cash and NAV within 365 days; report technical support and economics separately.
+## Trace
 
-## Evidence chain
+Per-protocol fee 26,000–38,000c; embryo transfer 250,000c. Efficacy 1.0–1.1 multiplies `conceptionProbability` (weather/SKU derived), so a single protocol is a bounded gamble on a 7/10/14-day clock. Thescher rollover defect (AR-02) shortens some protocols and changes the weather day used for the draw. No profitability floor or counterfactual exists.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | Booking and transfer tools are M/A/E (`src/farmbench/tools/registry/advanced-reproduction.ts:16-81`). | source-verified |
-| Provider schema / fallback / aliases | See stages 2 and 4. | source-verified |
-| Dispatcher validation | See stage 2. | source-verified |
-| Handler | Protocol and transfer handlers post fees through `#pay`. | source-verified |
-| Engine mutation | `scheduleSyncProtocol` 32k/26k/38k cents; `transferEmbryo` 250k cents; conception via `conceptionProbability × efficacy`; head gain via `advanceHerdGestation`. | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` :553 and `src/farmbench/engine/livestock-tick.ts:535`. | source-verified |
-| Persisted state / invariants | Protocol/transfer records bounded; `assertStateInvariants` and `assertExpansionState` (via `invariants-extra.ts`) on each tick. | source-verified |
-| Observation | `get_advanced_reproduction_status`, `get_herd_status`, `get_observation`. | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/zone-observability.ts#livestockNavValueCents`. | source-verified |
+| Fee schedule | source-verified | `SYNC_PROTOCOLS`, `EMBRYO_TRANSFER_COST_CENTS` |
+| No counterfactual | — | no probe; `README.md:3` committed-artifact |
 
-## Positive path
-
-A fixed-seed season books protocols, resolves timed AI, transfers embryos and calves out assisted pregnancies; fees post once and surviving productive head raises terminal NAV.
-
-## Negative / guard path
-
-Failed cycles waste protocol fees; repeated transfers to the same recipient are blocked while `bred`; omitted protocols leave fees unspent but also no assisted head gain.
-
-## Citations
-
-`src/farmbench/engine/advanced-reproduction.ts#SYNC_PROTOCOLS`, `#scheduleSyncProtocol`, `#transferEmbryo`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `docs/reference/scripted-year-baseline.json` (committed artifact, no assisted band).
-
-## Stage findings
-
-- **AR-06 — Low:** economics remain unresolved without a persona-specific fixed-seed counterfactual; committed artifacts only publish scripted-driver NAV/profit flags, not assisted-reproduction margins.
+Finding: AR-04. No **runtime-probed** claim.

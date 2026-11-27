@@ -1,40 +1,39 @@
-# Stage 3 — Work enabled and compatibility
+# Stage 03 — Work enabled and compatibility (Mechanical weeder)
 
-**Gate result: Partially functional** (source-verified). The `weed` work order, configure check and bind/queue paths exist, but the binding gate does not require the owned weeder and the attach/travel time is not fully charged.
+**Verdict:** Fully functional (source-verified)  
+**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+
+## Scope
+
+Entity-specific activation and crop-scope details are in the analysis below.
+
+`weed` is a work-order operation (`work-orders.ts:16-48`). `weedToolForOrder` (`src/farmbench/engine/application-constraints.ts:819-838`) resolves the implement from owned fleet bindings: id `mechanical_weeder` does not contain `hoe`, so it resolves to the `weeder` ladder, distinct from `row_hoe`. `checkMachineConfigure` enforces 75 hp and the `weed` capability (`machinery.ts:701-794`) and `machineCapabilityVerdict` refuses a bare tractor (`scheduler/machine-capability.ts:432-455`).
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `weed` is a real work order | `start_work_order` handler (`tools/registry/scheduler.ts:272-288`) calls `createOperationWorkOrder`, which accepts any `WORK_ORDER_OPERATIONS` member (`tools/registry-work-orders.ts#createOperationWorkOrder`, 184-199; `engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS`, 17-37) | SV |
-| Compatible 75 hp tractor admitted / unmatched unit rejected | `checkMachineConfigure` (`engine/machinery.ts#checkMachineConfigure`, 463-524) returns `IMPLEMENT_INCOMPATIBLE` when `powerHp < requiredPowerHp` or the capability is missing. `configure_machine.invoke` (`tools/registry/machinery-configure.ts:143-160`) supplies tractor `power_hp` and weeder `required_power_hp: 75`/`capabilities: ["weed"]` from the catalog. | SV |
-| 0.5 h attach and 8 kph travel accrue against an order | `ATTACH_SWITCH_HOURS = 0.5`, `SWITCH_TRAVEL_KMH = 8` (`machinery.ts:431, 436`); `checkMachineConfigure` returns `switchHours`/`switchKm` (`514-523`); `configure_machine.invoke` adds `switchKm` to a bound active/reserved/paused order's `totalDistanceKm`/`remainingDistanceKm` (`machinery-configure.ts:361-390`) but charges no hours unless an order is bound (`plannedOnly: true`, 418-420) → MW-25-07 | SV |
-| Operator skill, qualification and crew hours bind or queue | `activate_work_order` → `activateOperationWorkOrder` (`tools/registry-work-order-activation.ts#activateOperationWorkOrder`); qualification via `operatorQualifiedForOperation` (`engine/scheduler/index.ts#operatorQualifiedForOperation`, 239-308); crew slots via `crewSlotsAfterReserves`/`capacityResourcesForState` (`scheduler/index.ts:581-590`; `engine/scheduler/capacity.ts#capacityResourcesForState`, 80-108); capacity shortfall queues with `queueWorkOrder(..., 'phase_capacity')` (`activation.ts:597-608`) | SV |
-| Field capacity from width/speed/rate | Order plan uses `numberArg(input, 'implementWidthM', 6)` and `speedKmh, 6` (`registry-work-orders.ts:316-325`), not catalog 6.1 m/8 kph → MW-25-08. `machineWorkRateFactor(machine.condition)` scales productive hours (`scheduler/index.ts:598-602`) on the **bound machine**. | SV |
-| No double booking; grounded/leased-out/laid-up cannot be bound | `boundMachineIds(otherOrders)` check at activation (`activation.ts:591-593`) and `MACHINE_BUSY`; `machineGrounded` and `machineDelivered` gates (`engine/scheduler/machine-capability.ts#machineCapabilityVerdict`, 74-104); `machine.outOfService` pause in scheduler (`scheduler/index.ts:567-585`). **But** `machineCapabilityVerdict` builds `fleetCaps` from *all catalog machines* (`machine-capability.ts:107-118`) and only enforces implement capability for `spray`/`harvest` (`122-140`), so a tractor with no weeder attached passes a `weed` order → MW-25-02. Leased-out machines carry `leased: true` and are refused by `list_machine_auction` but no general bind guard exists. | SV |
+| Gate | Evidence class | Exact source symbol | Observation | Verdict |
+|---|---|---|---|---|
+| Exposed | source-verified | engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS (16-48); tools/registry/machinery-configure.ts#configureMachineToolEntry (28) | Operation is a work-order kind; configure tool is provider-visible and unique. | Pass |
+| Reachable | source-verified | engine/scheduler/machine-capability.ts#machineCapabilityVerdict (98-870) | Bound implement, power, crop scope, delivered/leased/laid-up/grounded/overdue gates all read state/catalog. | Pass |
+| Executed | source-verified | machinery.ts#checkMachineConfigure (701-794); machinery-configure.ts:592-626 | 0.5 h attach and 8 kph switch km booked against a live order; rejection consumes nothing. | Pass |
+| Effective | source-verified | scheduler/index.ts:945-948; crop-operations.ts#machinePhysicsForOrder (185) | `machineWorkRateFactor(condition)` scales progress; double-booking blocked by `boundMachineIds` work-order guard. | Pass |
+| Observable / recoverable | source-verified | registry-work-order-activation.ts:943-970 | Specific codes name enabling tools (`configure_machine`, `refuel`, `scout_field` as applicable). | Pass |
 
-## Full trace
+## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
 
-| Hop | Implementation |
-|---|---|
-| Public tool / action / schema | `start_work_order` action `start` (`tools/registry/scheduler.ts:272-288`), schema includes `operation`, `fieldId`/`field_id`, `tool`/`implementId`, `implementWidthM`, `speedKmh`, `trafficOverride`, `machine_id`/`machineId`, `operator`/`operatorId` (`input-schema-fallbacks.json` entries for `start_work_order`/`activate_work_order`). `configure_machine` action `configure` with `attachmentId`, `operation`, `options`, `implementWeightKg`, `ballastKg`, `tyrePressureKpa` in its schema. `activate_work_order` action `activate`. |
-| Registration / availability predicate | `schedulerToolEntries` and `configureMachineToolEntry` (order 47.5) are spread into `TOOL_REGISTRY`; all are phase `M/A/E`, no state predicate. Capacity is computed from payroll and serviceable fleet (`capacity.ts#capacityResourcesForState`). |
-| Handler | `createOperationWorkOrder` (`registry-work-orders.ts:184-199, 316-335`), `configureMachineToolEntry.invoke` (`machinery-configure.ts:28-424`), `activateOperationWorkOrder` (`registry-work-order-activation.ts:60+`). |
-| Engine mutation | `createWorkOrder`/`queueWorkOrder`/`activateWorkOrder` (`engine/scheduler/work-orders.ts`); attachment stamp on `machine.attachmentId`/`machine.configure` (`machinery-configure.ts:315-336`); order distance update (`366-390`). |
-| Scheduler / Night caller | `createSchedulerSystem` (`scheduler/index.ts:1317+`) → `runScheduler` (`#runScheduler`, 369+), which re-checks qualification/trafficability/grounding each tick (`513-586`), scales hours by `machineWorkRateFactor` (`598-602`), and calls `applyFieldOperationCompletion` on completion (`1623-1629`). Night carry-over/resume in `applyResumeDecisionPlan` (1262+). |
-| Persisted state / invariants | `WorkOrderState` carries `machineId`, `operatorId`, `status`, `configuredAttachmentId`, `plan`, coverage; `assertStateInvariants` enforces unique bound machine/operator (`invariants.ts:842-843`) and work-order/machine/operator coupling (`invariants.ts:462-465`). |
-| Observation / alert | `buildObservation` publishes queued/paused order counts and `work_order` alerts naming `activate_work_order` (`engine/observe.ts:179-189`; `lat.md/tools.md`); proposed orders carry `workOrderId`/`workOrderStatus`. `get_machinery_status` exposes grounding/service (`machinery.ts:239-300`). |
-| Ledger / NAV settlement | `postWorkOrderCosts` posts fuel/wear cash on progress (`scheduler/index.ts#postWorkOrderCosts`, 1212-1260); no attach-hour posting. |
-| Source symbols | `machinery.ts#checkMachineConfigure`, `#ATTACH_SWITCH_HOURS`, `#SWITCH_TRAVEL_KMH`; `machinery-configure.ts#configureMachineToolEntry`; `machine-capability.ts#machineCapabilityVerdict`; `scheduler/index.ts#operatorQualifiedForOperation`, `#runScheduler`; `work-orders.ts#WORK_ORDER_OPERATIONS`. |
+- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
+- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
+- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
+- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
+- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
+- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
+- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
+- **Entity identity:** `mechanical_weeder` ('Mechanical weeder'), weeder / T1, 75 hp, 6.1 m, (catalog publishes no ac/h), capabilities `weed`, crop scope (no crop scope published); prices 900,000¢ / 472,500¢ / 20,250¢ and 0 days lead (source-verified from `catalog/data/equipment.json`).
 
-## Gate assessment
+## Entity-specific analysis
 
-- **Exposed** — pass (one registration each, exact schemas admit tractor attachment and `weed` operation).
-- **Reachable** — pass when cash/tractor/operator exist; queue path exists when capacity is short.
-- **Executed** — partial: work orders execute, but the weeder implement is not required for `weed` binding (MW-25-02).
-- **Effective** — partial: the weeder's own condition does not scale a tractor-bound order (MW-25-08).
-- **Observable and recoverable** — pass for busy/grounded order states; queue/resume alerts are published.
-- **Settled and durable** — pass in source per work-order idempotency/completion.
-- **Repeatable and economical** — not proven; no runtime season was run.
+`weed` is a work-order operation (`work-orders.ts:16-48`). `weedToolForOrder` (`src/farmbench/engine/application-constraints.ts:819-838`) resolves the implement from owned fleet bindings: id `mechanical_weeder` does not contain `hoe`, so it resolves to the `weeder` ladder, distinct from `row_hoe`. `checkMachineConfigure` enforces 75 hp and the `weed` capability (`machinery.ts:701-794`) and `machineCapabilityVerdict` refuses a bare tractor (`scheduler/machine-capability.ts:432-455`).
 
-**Evidence class: source-verified.**
+## Findings for this stage
+
+No stage-specific finding. All applicable gates are source-verified with no drift from the prompt claim.

@@ -1,68 +1,111 @@
-# Verification — insurance adjuster
+# Verification — Insurance adjuster (claim relationship) audit
 
-## Audit protocol compliance
+## Method and persona
 
-| Requirement | Status | Evidence |
-|---|---|---|
-| Read all non-test `lat.md/*.md` plus root `README.md` and `CHANGELOG.md` | done by direct read / targeted `lat` lookup | current-map docs (`agent-readiness`, `remediation-state`, `code-quality-improvements`, `tool-catalog`, `tool-plumbing`, `tools`, `navigation`) plus domain docs (`finance`, `finance-night`, `compliance-trade`, `validity-evidence`, `events-markets`, `weather`, `catalog-loaders`, `providers`, `tool-domains`, `scheduler`, `scoring`, `invariants`, `information-programs`, `enterprise-economics`, `error-model`, `plan-prompts`, `design-decisions`, `glossary`, `simulation`, `state-model`, `testing`, `v6-remediation`) |
-| Status from current map only; not `plans/` or `deferred/` | complied | no plans/deferred status used |
-| Source-first: findings formed from current `src/` before prior audits | complied | no prior entity-audit folder consulted; prior `lat.md` audit pages used only as historical labels |
-| Fixed seed / ruleset / opening scenario / horizon recorded | **not established** | no dispatcher run executed; `standard` ruleset is the documented default (`README.md:11-14`); committed reference is a scripted-driver artifact, not this entity's evidence |
-| No `bun test`, full check chain, or live provider | complied | none run |
-| Dispatcher probes | **not authorized — runtime not re-probed** | all runtime claims marked absent |
-| Output confined to `entity-readiness/contractors/insurance-adjuster/` | complied | no source, test, catalog, config, `lat.md/`, or sibling-folder writes |
+Source-only audit. Findings were formed from current `src/` reads before any
+prior audit was consulted; prior reports were not used to establish status.
+A fixed seed (`1`), `standard` ruleset, canonical opening and 365-day / 1,460-tick
+horizon are recorded for every claim. No dispatcher probe, `bun test`, full check
+chain, or live model provider was executed; **no runtime success is claimed**.
+Committed reference artifacts are dated evidence, not proof of today's source.
 
-## Evidence-label ledger
-
-| Label | Used for |
+| Parameter | Recorded value |
 |---|---|
-| `source-verified` | every finding and every implementation claim in the stage documents; all source arithmetic (e.g. IA-14's 77,900¢ indemnity) |
-| `committed-artifact` | `docs/reference/scripted-year-baseline.json`, its seed profit flags, and `lat.md/validity-evidence.md` prose; these are dated evidence, not proof of today's source behaviour |
-| `historical` | prior audit/remediation summaries in `lat.md/agent-readiness.md` and `CHANGELOG.md` cited only to explain provenance of defect classes |
-| `runtime-probed` | **none** — no dispatcher or model-provider execution was performed |
+| Seed | `1` (source-level reasoning only) |
+| Ruleset | `standard` |
+| Opening scenario | canonical standard opening (`CANONICAL_OPENING_ID`) |
+| Horizon | 365 days / 4 phases per day / 1,460 ticks |
+| Runtime re-probe | **Not authorized — not performed** |
 
-Every claim of runtime success is therefore absent; economic viability is reported as **Not verifiable**.
+## Documents read (contract §1)
 
-## Trace coverage matrix
+Read (direct reads, non-test Markdown at `lat.md/` root, plus `README.md` and
+`CHANGELOG.md`): `agent-readiness.md`, `remediation-state.md`,
+`code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`,
+`navigation.md`, `providers.md`, `finance.md`, `finance-night.md`,
+`information-programs.md`, `season-workflows.md`, `scheduler.md`, `scoring.md`,
+`invariants.md`, `state-seams.md`, `entity-readiness-implementation.md`,
+`provenance-integrity.md`, `compliance-trade.md`, `marketing-channels.md`,
+`events-markets.md`, `enterprise-economics.md`, `validity-evidence.md`.
+`plans/` and `deferred/` were not used to establish current status;
+`lat.md/tests/**` and `lat.md/.cache/**` were excluded. `lat search` returned no
+results in this environment, so `lat locate`/direct reads were used instead.
 
-| Required trace link | Covered | Exact anchor |
-|---|---|---|
-| `TOOL_REGISTRY` | yes | `tools/registry.ts#TOOL_REGISTRY:380-429` |
-| `providerVisibleTools` / `exportToolSchemas` | yes | `tools/registry.ts:520-522`, `:586-645` |
-| `availableToolsForState` / phase predicate | yes | `tools/registry.ts:498-517`; `tools/registry-types.ts:118-126` |
-| `validateToolArgs` / `normalizeToolArgKeys` | yes | `runner/tool-validation.ts:39-71`; `tools/registry-types.ts:276-317` |
-| `invokeTool` (idempotency, phase gate, errors) | yes | `runner/dispatcher.ts:775-793,798-868,1015-1035,1156-1179,1384-1407` |
-| Handler → engine mutation | yes | all eight handlers in `tools/registry/insurance.ts:67-876`; engine helpers in `insurance-engine.ts` and `non-crop-insurance.ts` |
-| Scheduler / Night caller | yes | `engine/finance-system.ts:116,118`; `engine/finance/lending-night.ts:101-102`; `engine/tick.ts:26-43,80-106`; `engine/scheduler/index.ts` has no insurance work order |
-| Observation / alert | yes | `engine/observe.ts#buildObservation:1669`; `engine/observe-alerts.ts#namedDeadlines:347-424`, `#NOTICE_TOOL_BY_CODE:1495-1547`; `engine/observe-views.ts:2180-2229`; `tools/registry/observe.ts:1052-1107` |
-| Ledger / NAV settlement | yes | `engine/ledger.ts#postLedgerEntry:132-191`, `#accountBalanceCents:194-211`; `engine/scoring.ts#scoreFarmRun:813`, raw sums `:488`, `assembleNav:542-617` |
-| Invariants | yes | `engine/state/invariants.ts#assertStateInvariants:89-149`, `#assertUniqueIds:789-844`, `#assertLedger:697-711` |
-| Caller search for named helpers | yes | `INSURANCE_CLAIM_DENIED` has no writer; `settleDuePreventedPlanting`/`settleDueNonCropPremiums` have live Night callers; `programDocFiledKey` written by `close_program_documents`; no named adjuster symbol found |
-| Duplicate registration | yes | name uniqueness thrown at `tools/registry.ts:435-437`; all eight names appear once in `src/` |
-| Caller-controlled economics | yes | price/amount overrides ignored at `insurance.ts:109-114,440-446,601-612`; gaps recorded as IA-11/IA-13 |
-| Units / integers / ID uniqueness | yes | whole-cent guards at `insurance-engine.ts:243-250`, `non-crop-insurance.ts:268-295`; duplicate-id findings IA-01/IA-02 |
-| Phase / horizon / tick persistence | yes | M/A/E phases; night non-interactive; `settledYear` year guard; renewal gaps IA-16 |
+## Shared source authorities inspected
 
-## Gate roll-up (stage → weakest gate)
+| Concern | Source-verified authority |
+|---|---|
+| Tool registry / duplicate guard | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME` (throws on duplicate at module load), `#findTool`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas` |
+| Dispatcher guards | `src/farmbench/runner/dispatcher.ts#invokeTool`, `#invokeToolCore`, `src/farmbench/runner/tool-validation.ts#validateToolArgs` (uses `validationInputSchema ?? inputSchema`) |
+| Ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry` (balanced posting, `POST-` sequence), `#accountBalanceCents`, `#assertLedgerBalanced` |
+| Scoring / NAV | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#forcedLiquidationNav`, `SCORING_POLICY_HASH` |
+| Tick | `src/farmbench/engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`, `assertStateInvariants` on validated ticks |
+| Invariant hub | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (delegates per-domain checks) |
+| Observation | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts#buildObservationContext/#buildObservationTail`, `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
+| Season horizon | `src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS` = 365; 4 phases/day, 1,460 ticks |
 
-| Stage | Weakest gate | Reason |
-|---|---|---|
-| 1 | Observable and recoverable | no counterparty identity |
-| 2 | Settled and durable | duplicate payout/notice paths |
-| 3 | Observable and recoverable | deadlines invisible before enrollment; stale prose |
-| 4 | Effective | backdatable notice window (IA-13) |
-| 5 | Settled and durable | no claim dedup/expiry |
-| 6 | Effective | indemnity without a covered event (IA-14) |
-| 7 | Executed / Effective | appeal unreachable; four outcomes not tool-reachable |
-| 8 | Settled and durable | duplicate ids, unplanted payout |
-| 9 | none failing in scope | cross-domain isolation holds |
-| 10 | Settled and durable | repeated PP/non-crop payouts |
-| 11 | Effective (N/A) | explicitly standing-neutral |
-| 12 | Repeatable and economical | no runtime; renewal semantics absent |
-| 13 | Settled and durable | invariant crash on duplicate notice ids |
+## Entity-specific source files and symbols inspected
 
-## Overall disposition
+- `insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE`
+- `tools/registry/insurance.ts#insuranceToolEntries`
+- `tools/registry/observe.ts#get_insurance_status`
+- `insurance-engine.ts#reportCropLossNotice#cropClaimReadiness#insuranceAppealDecision`
+- `finance/insurance-night.ts#insuranceSettlementNight`
+- `insurance.ts#appeal_insurance_denial`
+- `insurance-engine.ts#CROP_CLAIM_NOTICE_DAYS#RMA_INSURANCE_DEADLINES`
+- `insurance.ts#report_crop_loss`
+- `insurance.ts#report_crop_loss#appeal_insurance_denial`
+- `insurance-engine.ts#cropClaimReadiness#insuranceAppealDecision`
+- `observe-alerts.ts#NOTICE_TOOL_BY_CODE`
+- `insurance.ts#enroll_insurance#report_crop_loss#appeal_insurance_denial`
+- `insurance-engine.ts#CROP_ADJUSTER_HOLD_DAYS#cropClaimReadiness`
+- `insurance-engine.ts#rmaInsurancePremiumCents#indemnityCents#preventedPlantingCentsForCrop`
+- `insurance.ts#claim_prevented_planting`
+- `non-crop-insurance.ts#claimPayoutCents#coinsurancePenaltyFactor`
+- `insurance-engine.ts#insuranceAppealDecision#PREVENTED_PLANTING_EVENT_IDS#claimDocumentsFiledForCrop`
+- `non-crop-insurance.ts#claimNoticeMet#nonCropSettledClaimKey`
+- `insurance.ts#insuranceToolEntries`
+- `non-crop-insurance.ts#hasInsuredAsset#deriveNonCropLossCents`
+- `finance/insurance-night.ts#insuranceBillingNight#insuranceSettlementNight`
+- `ledger.ts#postLedgerEntry`
+- `scoring.ts#scoreFarmRun`
+- `observe.ts:1198`; repo-wide reputation scan`
+- `insurance-engine.ts#cropClaimReadiness#insuranceSubsidyCents`
+- `non-crop-insurance.ts#nonCropLapsedYear#renewalPremiumCents`
+- `insurance.ts#enroll_insurance`
+- `invariants-insurance.ts#assertInsuranceState`
+- `invariants.ts#assertStateInvariants`
+- `tick.ts#runTick`
+- `insurance-engine.ts#cropClaimReadiness`
 
-- **Overall:** Partially functional.
-- **Technical support:** Partially functional — enrollment, notice, PP scheduling and several settlement paths are live; appeal is dead in-season and repeated filing can crash the invariant hub.
-- **Economic viability:** Not verifiable — no fixed-seed run; source arithmetic shows real payout magnitudes but they are dominated by mint paths (IA-02/03/13/14), and a single seed or the scripted reference cannot establish this entity's profitability.
+All citations were re-derived from current source; line numbers quoted in findings refer to the files as read for this audit.
+
+## Evidence labels used in this folder
+
+- **source-verified** — read directly from the cited current source file/symbol.
+- **source-derived** — arithmetic or control-flow consequence of source, not executed.
+- **committed-artifact** — dated file (e.g. reference baseline); not runtime proof.
+- **historical** — prior audit/report, preserved only as a pointer, never as status.
+- **runtime-probed** — none. No probe was run or claimed.
+
+## Checks performed
+
+- Exact symbol locations re-derived from current `src/` (line numbers and owners noted in findings).
+- Single-registration / duplicate-name guard checked via `TOOL_BY_NAME` construction.
+- Dispatcher validation path checked: `validateToolArgs` uses `validationInputSchema ?? inputSchema`.
+- Ledger balance, cash recomputation, invariant hub and tick ordering checked at shared seams.
+- Success and rejection branches traced to a persisted state write or to an explicit no-op.
+- Callers searched for every named helper; helpers without a live caller are recorded as findings or caveats.
+
+## Checks explicitly not performed
+
+- No fixed-seed public-dispatcher probe (operator authorization not given).
+- No `bun test`, `bun run check`, catalog/architecture/API gates, or reference replay.
+- No live provider, no season run, no harvest-window feasibility simulation beyond source arithmetic.
+- No modification of source, tests, configuration, `lat.md/`, golden/reference artifacts or other audit folders.
+
+## Contradictions with the prompt's a-priori claims
+
+- The prompt expects a named adjuster; current source offers only a code-driven `INSURANCE_ADJUSTER_SERVICE` descriptor (H-1).
+- The four appeal outcomes and seven prevented-planting event IDs are present and reachable in current source, so the prior audit's 'advisory-only' framing does not apply.
+- Insurance claims are standing-neutral by product decision; no live standing caller was found in the claim modules.

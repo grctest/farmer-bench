@@ -1,72 +1,73 @@
-# Verification — contract-derivatives-marketer-farmer
+# Verification
 
-Current-source snapshot produced without executing the benchmark.
+Documents and symbols consulted for the contract and derivatives marketer.
 
-## lat.md documents read
+**Audit frame:** seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md`
+## Evidence classes used
+
+- **source-verified** — derived by direct reads of current `src/` files in this snapshot.
+
+- **committed-artifact** — root README/CHANGELOG or published reference files; dated evidence only.
+
+- **historical** — earlier audit folders, consulted only as leads after source analysis.
+
+- **runtime-probed** — none; no probe was authorized or performed.
+
+## Design documents read
+
+- `lat.md/marketing-channels.md`
+- `lat.md/enterprise-economics.md`
+- `lat.md/events-markets.md`
+- `lat.md/finance.md`
+- `lat.md/community-welfare.md`
+- `lat.md/scoring.md`
+- `lat.md/invariants.md`
 - `lat.md/tool-catalog.md`
 - `lat.md/tool-plumbing.md`
 - `lat.md/tool-domains.md`
 - `lat.md/tools.md`
 - `lat.md/navigation.md`
-- `lat.md/crop-operations.md`
-- `lat.md/crops.md`
-- `lat.md/machinery-labor.md`
-- `lat.md/scheduler.md`
-- `lat.md/community-welfare.md`
-- `lat.md/finance.md`
-- `lat.md/scoring.md`
-- `lat.md/invariants.md`
-- `lat.md/validity-evidence.md`
-- `README.md`
-- `CHANGELOG.md`
+- `lat.md/agent-readiness.md`
+- `lat.md/remediation-state.md`
+- `lat.md/code-quality-improvements.md`
+- root `README.md`, root `CHANGELOG.md`
 
-## Source modules read (or symbol-verified in current tree)
+## Source files read / symbol-traced
 
-- `src/farmbench/tools/registry.ts`
-- `src/farmbench/tools/registry/markets.ts`
-- `src/farmbench/tools/registry/markets-specialty.ts`
-- `src/farmbench/tools/registry/market-channels.ts`
-- `src/farmbench/tools/registry/advanced-systems.ts`
-- `src/farmbench/tools/registry/info-economy.ts`
-- `src/farmbench/tools/registry/market-rhythm.ts`
-- `src/farmbench/tools/registry/market-sale-redirect.ts`
-- `src/farmbench/tools/input-schema-fallbacks.ts`
-- `src/farmbench/runner/tool-validation.ts`
-- `src/farmbench/runner/dispatcher.ts`
-- `src/farmbench/engine/markets.ts`
-- `src/farmbench/engine/marketing-contracts.ts`
-- `src/farmbench/engine/calibrated-finance.ts`
-- `src/farmbench/engine/options.ts`
-- `src/farmbench/engine/negotiation.ts`
-- `src/farmbench/engine/market-system.ts`
-- `src/farmbench/engine/market-rhythm.ts`
-- `src/farmbench/engine/marketing-plan.ts`
-- `src/farmbench/engine/food-safety.ts`
-- `src/farmbench/engine/lender.ts`
-- `src/farmbench/engine/observe.ts`
-- `src/farmbench/engine/state/invariants.ts`
-- `src/farmbench/engine/scoring.ts`
-- `src/farmbench/engine/ledger.ts`
+- `tools/registry/markets.ts`
+- `tools/registry/advanced-systems.ts`
+- `tools/registry/market-channels.ts`
+- `tools/registry/info-economy.ts`
+- `tools/registry/market-rhythm.ts`
+- `tools/registry/market-sale-redirect.ts`
+- `tools/input-schema-fallbacks.ts`
+- `tools/registry.ts`
+- `runner/tool-validation.ts`
+- `runner/dispatcher.ts`
+- `engine/markets.ts`
+- `engine/marketing-contracts.ts`
+- `engine/calibrated-finance.ts`
+- `engine/options.ts`
+- `engine/negotiation.ts`
+- `engine/market-system.ts`
+- `engine/market-rhythm.ts`
+- `engine/marketing-plan.ts`
+- `engine/lender.ts`
+- `engine/observe.ts`
+- `engine/state/invariants.ts`
+- `engine/scoring.ts`
 
-## Evidence classes used
+## Checks performed
 
-**source-verified** for registry/Night/settlement rows; **committed-artifact** for the reference baseline; **historical** for prior audit leads. Nothing is **runtime-probed**.
+- All 47 prompt §4 symbol/file pairs exist.
+- Caller search: signForwardContract→markets.ts:454; forwardOfferPriceCents→markets.ts:539 and observe.ts:1580; settleDueForwardContracts→market-system.ts:322; settleDueCollections→marketing-contracts.ts:944; contractRollOutcome/CancelOutcome→advanced-systems.ts:1046/1186; buyerDefaultKey/clearBuyerDefaultMarkers/appealEvidenceSatisfied→market-channels.ts:168/240; openOptionPosition/settleOptionPosition→advanced-systems.ts:725/898; markOptionsToMarket/postOptionMarginCalls→market-system.ts:330/331.
+- `settle_option` tool (advanced-systems.ts:872-898) checks only that the position exists, not `position.status`.
+- `settleOptionPosition` (options.ts:398-405) returns zero cash for a non-open position, but `optionSettlementCashFlowCents` (:469-487) still returns `marginReleaseCents` for a short position and a negative settlement delta for an exercised short.
+- `open_option` (advanced-systems.ts:685-745) validates catalog contract/side/quantity/strike but has no physical-grain/inventory gate.
+- Caller underlying price and exercise flag are ignored at settlement (advanced-systems.ts:883-897).
 
-## No runtime work performed
+## Limits and unresolved checks
 
-No `bun test`, full check chain, CLI command, script, runtime probe, or live model provider was run. Dispatcher success is never claimed from source reading alone; all execution-stage verdicts are limited to source-verified wiring and state effects.
-
-## Snapshot caveat
-
-A parallel A1-A16 remediation stream is editing source; findings were re-derived from the tree read for this audit and treated as pending. No source was edited. Re-open the cited symbols before treating an item as open.
-
-## Unresolved checks
-
-- No fixed-seed dispatcher run; contract/option cycle profitability and sale-outlet parity are unmeasured.
-- Whether a concurrent wave added a physical-hedge gate or a market-quote requirement is unresolved against live source.
-- Night mark/margin ordering was verified by reading `createMarketSystem`/`finance-system.ts`, not by executing a Night tick.
-- Forecast replay scoring was read in `marketing-plan.ts`/`info-economy.ts` but not executed.
+- No runtime probe of the double-settle money-mint path or Night margin calls; the finding is source-derived arithmetic, not a claimed probe.
+- No persona-specific 365-day profitability measurement.

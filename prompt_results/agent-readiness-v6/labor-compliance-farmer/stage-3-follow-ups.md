@@ -1,43 +1,19 @@
-# Stage 3 — Follow-ups (labour-compliance farmer)
+# Stage 3: Follow-ups — labour-compliance farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Partially functional.** The bounded once-per-year follow-up is night-only, uses a fixed capped amount and persists `penalizedYears`; it stacks with the immediate filing fine without disclosure.
+## Verdict
+Technical support: **Not functional** for unfiled duties — the same obligation is charged twice by two Night passes.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Bounded once-per-year follow-up on late filings | `advanceLabourComplianceNight` `labour-compliance.ts:353-377`, `penalizedYears` guard `:360` | source-verified | pass |
+| `penalizedYears` persistence | stored on filing record `:375` | source-verified | pass |
+| Night caller | `labor-system.ts#runNightDomainPasses:678` calls `advanceLabourComplianceNight` `:708`; both farm shapes `:767,1256` | source-verified | pass |
+| No duplicate daily charges (late filing) | penalty = follow-up minus already charged `:366-369` | source-verified | pass |
+| Unfiled obligation double charge | `advanceLabourComplianceNight` charges full `compliancePenaltyCents` + obligation `:396-411` **and** `payrollPenaltyNight` charges `labourFollowUpPenaltyCents` for the same requirement/year using a different dedup key `labour_filing_unfiled:${year}:${id}` `finance/payroll-night.ts:33-70` | source-verified | **fail (F1)** |
 
-`advanceLabourComplianceNight`; bounded once-per-year follow-up on late records, `penalizedYears` persistence, Night caller and absence of duplicate daily charges.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | No separate tool; Night-only engine pass | source-verified |
-| Provider schema / aliases | n/a | source-verified |
-| Dispatcher validation | n/a | source-verified |
-| Handler | `src/farmbench/engine/labour-compliance.ts#advanceLabourComplianceNight:225-271` | source-verified |
-| Engine mutation | For each late record not yet penalized this year, posts `labourFollowUpPenaltyCents` (2 × daily capped) and appends the year to `penalizedYears` | source-verified |
-| Scheduler / Night caller | Single caller `src/farmbench/engine/labor-system.ts#runNightDomainPasses:563`, reached for owner-only and hired-crew farms | source-verified |
-| Persisted state / invariants | `LabourFilingRecord.penalizedYears`; `assertStateInvariants` | source-verified |
-| Observation | Filings status exposes `penaltyCents` from filing time, not the follow-up total | source-verified |
-| Ledger / NAV / scoring | Balanced `fines`/`cash` posting; `scoreFarmRun` reads cash | source-verified |
-
-## Positive path
-
-On-time filings are skipped (`filedDay <= dueDay`). A late filing is charged once in the first Night after filing; subsequent nights and subsequent calls in the same year see `penalizedYears` and skip.
-
-## Negative / guard path
-
-No per-night duplicate charge occurs within a year. A late filing can cost the immediate capped penalty plus the follow-up in the same year; neither the tool description nor status discloses the total liability.
-
-## Citations
-
-`src/farmbench/engine/labour-compliance.ts#advanceLabourComplianceNight`, `src/farmbench/engine/labour-compliance.ts#labourFollowUpPenaltyCents`, `src/farmbench/engine/labor-system.ts#runNightDomainPasses`, `src/farmbench/tools/registry/compliance.ts#complianceToolEntries`, `src/farmbench/engine/ledger.ts#postLedgerEntry`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-- LC-83-2 — Medium — disclose both charges in `get_labour_compliance_status`/tool description, or make the follow-up a top-up against one capped annual liability.
+## Complete trace
+- **Night systems ordering**: `labor-system.ts` (workspace domain) and `finance-system.ts:123` (payroll penalty) both run in the same Night; no shared dedup authority.
+- **Ledger**: two `fines` debits / `cash` credits for one missed filing; NAV obligations include one of them.

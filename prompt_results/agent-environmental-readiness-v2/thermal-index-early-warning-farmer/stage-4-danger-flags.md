@@ -1,9 +1,13 @@
 # Stage 4 — Danger flags
 
-**Design intent.** `stressIsDangerous` should fire warnings at threshold crossings in time to act.
+**Question:** when do warnings fire, and do they agree with the loss bands?
 
-**Exposed / reachable / functional.** `stressIsDangerous` (`livestock-depth.ts:277-283`) is called at `livestock-tick.ts:181` (cold, driving the added penalty), `observe-views.ts:1361-1362` (both flags in observation) and `foundation.ts:387-388` (both flags in `get_herd_status`). Probe: 37 heat-danger days and 57 cold-danger days on seed 1 — both flags fire with real weather. The cold flag is aligned with a real consequence; the heat flag is not (stage 2).
+**Source-verified thresholds:**
+- `src/farmbench/engine/livestock-depth.ts:299-305` — `stressIsDangerous(index, 'heat')` uses fixed `HEAT_DANGER_THI = 80`; `stressIsDangerous(index, 'cold')` uses `COLD_DANGER_WINDCHILL_C = -12`.
+- `:279-282` — `heatStressDanger(tMax, rh)` uses the humidity-aligned threshold `heatStressThresholdForHumidity(rh)` (32 °C equivalent), **not** the fixed 80.
+- `observe-views.ts:2114-2123` publishes all three: `heatDanger` ( humidity-aligned), `coldDanger` (fixed −12), `thermalThreshold` (humidity-adjusted THI).
+- Settlement bands: `livestock-tick.ts:230-249` applies heat mitigation when `tMaxC >= 32` and a thermal health penalty exists; `thermalBandsForDay` (`livestock-tick.ts:197-201`) supplies `thermalHealthPenalty`/`thermalMortality`.
 
-**Broken / missing.** Only the cold branch emits a notice (`COLD_STRESS_DANGER`, `livestock-tick.ts:215-224`) and it is emitted at Night when the penalty is applied — it is confirmation, not early warning. There is **no heat-danger notice or alert anywhere**, and neither `COLD_STRESS_DANGER` nor `THERMAL_SHELTERED` nor `HUSBANDRY_DISCIPLINE` is in `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts:1407-1432`), so surfaced notices carry no enabling tool. `COLD_STRESS_DANGER` understates the risk: it fires on `coldDanger` even when `windChillC >= tMinC` (no added penalty), so some cold flags are also non-consequential.
+**Assessment:** Both flags are live and sourced from the same weather truth as losses. There is a **presentation mismatch** (LOW): the observation carries a fixed `heatDanger` from `heatStressDanger` and a `thermalThreshold` from the humidity-aligned function, while `stressIsDangerous(..., 'heat')` (exported at `livestock.ts:725`) uses 80 — an agent may see `heatDanger: true` while a fixed-80 check says false in a humid 30 °C day.
 
-**Fix.** Emit both flags as pre-loss alerts with enabling tools; add all thermal notice codes to `NOTICE_TOOL_BY_CODE`; gate the cold notice on `coldDanger && windChillC < tMinC` so warnings match consequences.
+**Fix:** in `observe-views.ts`, set `heatDanger = stressIsDangerous(thi, 'heat') || heatStressDanger(tMax, rh)` with an explicit `basis` string, or publish both flags with distinct names.

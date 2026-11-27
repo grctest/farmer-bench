@@ -1,42 +1,40 @@
-# Solo do-it-yourself farmer — agentic readiness audit (v6)
+# Solo do-it-yourself farmer — audit index
 
-## Overall verdict
+**Persona:** AI agent that never hires a worker, never uses `assign_task`, and never delegates a work order; the owner is the entire crew. The strictest test of phase clock, owner work capacity and single-crew scheduler capacity.
+**Verdict:** Partially functional. The owner-only capacity/injury/capability-block and carry-over seams are wired in current source, including `rest_until_fit` and `advance_one_day`; a profitable no-hire season is not verified and no runtime probe was authorized.
 
-**Partially functional.** The owner-only loop is exposed: work orders, owner binding, fatigue/injury gates, day stepping, Night settlement and sale all have live handlers. Source-verified gaps remain in owner-hour accounting and value integrity, and no solo-pure profitable reference exists. No runtime success is claimed.
+## Evidence posture
 
-- **Technical support:** Partial. `activate_work_order` checks owner unavailability/fatigue, and horizon guards exist in the dispatcher; however direct chores do not consume owner hours and shared free-feed value paths inflate NAV.
-- **Economic viability:** Not demonstrated. Committed whole-farm artifacts show a seed-1 loss; the scripted reference is not a no-hire pure baseline.
-
-## Scope
-
-`prompts/04-solo-diy-farmer.md` §3 stages 1–7: orientation, acquisition, work execution, daily life, rest/resume, production/sale and profit for a single owner who never hires or delegates.
-
-## Method and evidence labels
-
-Read the prompt in full, all non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md`, then current `src/`. Prior audits consulted only after current-source analysis, as leads. Labels: **source-verified**, **committed-artifact**, **historical**; nothing runtime-probed. No tests, CLI commands, scripts, runtime probes or live providers were run.
-
-## Severity counts
-
-| Critical | High | Medium | Low |
-|---:|---:|---:|---:|
-| 0 | 1 | 2 | 0 |
+- Source-verified by direct reads of non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, and current `src/` files. No `bun test`, full check chain, live model provider or dispatcher probe was run (no explicit operator authorization). Runtime: **not re-probed**.
+- Recorded persona parameters (no evidence derived from them): `--seed 1`, ruleset `standard`, default opening scenario, horizon 365 days.
+- `lat.md/navigation.md` was unreadable (filesystem I/O error); see `verification.md`.
 
 ## Stage documents
 
-| Stage | Verdict | Document |
+1. [Orientation](stage-1-orientation.md) — observation, capacity, owner status, work orders, profit levers.
+2. [Acquisition](stage-2-acquisition.md) — inputs, machine buy/lease, contractor boundary.
+3. [Work execution](stage-3-work-execution.md) — owner-only binding, clock phases, `advance_one_day`, `reflect`, round budgets.
+4. [Daily life loop](stage-4-daily-life-loop.md) — fatigue, injury, capability blocks, `rest_until_fit`.
+5. [Rest and resume](stage-5-rest-and-resume.md) — Night settlement, carry-over, auto-resume, repair/weather recovery.
+6. [Production and sale](stage-6-production-and-sale.md) — a sellable lot to cash/receivable/NAV with all gates.
+7. [Profit](stage-7-profit.md) — fixed-seed solo reconciliation, invariants, terminal state.
+
+## Cross-cutting
+
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
+
+## Overall verdict detail
+
+| Dimension | Result |
+|---|---|
+| Technical support | Partially functional — owner capacity and capability blocks are live; no-hire recovery exists but is dispatcher-owned and not runtime-verified. |
+| Economic viability | Not proven for a no-hire persona; the scripted year is a committed artifact, not solo evidence. |
+
+## Top findings
+
+| ID | Severity | Finding |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Acquisition | Partially functional | [stage-2-acquisition.md](stage-2-acquisition.md) |
-| 3 Work execution | Partially functional | [stage-3-work-execution.md](stage-3-work-execution.md) |
-| 4 Daily life loop | Partially functional | [stage-4-daily-life-loop.md](stage-4-daily-life-loop.md) |
-| 5 Rest and resume | Partially functional | [stage-5-rest-and-resume.md](stage-5-rest-and-resume.md) |
-| 6 Production and sale | Partially functional | [stage-6-production-and-sale.md](stage-6-production-and-sale.md) |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
-
-## Top open issues
-
-1. SOL-01 — no solo-pure profitable reference; committed seed-1 artifact is a loss.
-2. SOL-02 — direct chores pay cash but never consume owner hours, understating single-crew capacity use.
-3. SOL-03 — shared free feed reserve value inflates NAV on owner-fed runs.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| SOLO-01 | High | No-hire persona profitability unverified; no published seed-specific solo margin. |
+| SOLO-02 | Medium | `rest_until_fit` is dispatcher-owned and hides behind an advertised `crewHint`; the tool exists but the recovery path is not observable as a single action. |
+| SOLO-03 | Medium | Owner capability map lives in `engine/owner-exposure.ts`, not the dispatcher; a stale `OWNER_CAPABILITY_TOOLS` entry would block a tool silently. |

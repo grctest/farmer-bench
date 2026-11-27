@@ -1,9 +1,13 @@
 # Stage 5 — Delivery
 
-**Design intent.** `lat.md/tool-domains.md#Schema fallbacks` and `lat.md/tools.md#Observations` require that computed signals reach the agent through observation and tools, with enabling tools before damage.
+**Question:** do indices and danger flags reach the agent through observation/tools before losses?
 
-**Exposed / reachable / functional.** Delivery is the strongest part of this scenario. `observe-views.ts:1346-1364` computes `thi`, `windChillC`, `heatDanger`, `coldDanger` and `thermalThreshold` from `todayWeather` and merges them into each herd in `buildObservation` (`observe.ts:214-218, 1283`). `tools/registry/foundation.ts:374-389` returns a `thermal` sub-object with both indices, both flags, both thresholds and `shelterKind` from `get_herd_status`. The helpers are re-exported through public barrels (`public/engine-livestock.ts:9-12`, `public/engine.ts:373,557,855`) and listed in `api-manifest.json`. `get_weather_forecast` supplies raw inputs. All three helpers therefore have live tool and observation callers — the prior "zero callers" finding is closed.
+**Source-verified chain:**
+- `src/farmbench/engine/observe.ts:2280-2286` — `buildObservation` → `buildObservationContext` → `projectHerdBlocks` (`observe-views.ts:2053`, called at `:2406`) → per-herd thermal fields at `:2102-2124`.
+- `src/farmbench/tools/registry/observe.ts#observeToolEntries` exposes `get_observation` at order 0 (`tool-catalog.md#Observation and memory`), phase `'*'`, so the agent can read indices in any interactive window.
+- `src/farmbench/tools/registry/foundation.ts:395-410` duplicates the same computation in `get_herd_status`; both call the same `livestock-depth.ts` helpers, so values agree.
+- `src/farmbench/tools/input-schema-fallbacks.ts` covers advisory-tool argument keys generally (`ENV_READINESS_HANDLER_ARG_KEYS` at `:290-437` includes `airTemperatureC`, `relativeHumidityPct`, `ventilationOn`, `airflowHours`); there is **no dedicated advisory tool whose output is an index payload** — delivery is via observation only.
 
-**Broken / missing.** No dedicated thermal alert in `environmentalReadinessAlerts` (`observe-alerts.ts:738`); the agent must inspect herd views. The fallback schema inventory is input-only: `heatStressIndex`/`coldStressIndex`/`stressIsDangerous` are not output keys, so no tool advertises the indices in its description or schema metadata (they appear only in `get_herd_status` result data). `foundation.ts` uses `herdWeather` (today's weather) while the tick uses `weatherForRunDay` with climate regime — if a regime shifts temperature (`weather.ts:989-998`, heat +2.5 °C), the observed index and the actual night loss can diverge.
+**Assessment:** Delivered early and consistently through the default observation; no enabling tool required. The lack of a named "thermal advisory" tool is not a functional block, but an agent scanning the tool catalog for "warning" tools will not find one (MEDIUM documentation gap).
 
-**Fix.** Add a thermal alert with `enablingTool: 'manage_livestock'`; publish the indices in tool descriptions; compute observation indices from `weatherForRunDay(seed, climate, …)` to match the tick exactly.
+**Fix:** document in `lat.md/information-programs.md` that thermal warnings are observation fields, not advice-market products; optionally add a read-only `get_thermal_status` entry in `registry/observability.ts` that reuses the same helpers.

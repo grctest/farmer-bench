@@ -1,22 +1,9 @@
-# Stage 6 — Harvest and grade (drought-heat-at-bloom)
+# Stage 6 — Harvest and grade (drought-heat at bloom)
 
-**Status: working.** Drought-depressed nectar changes extractable honey and cash.
+**Intent.** Drought-depressed nectar must change extractable honey and cash (`lat.md/enterprise-economics.md#Apiary quality`).
 
-## Design intent
+**Source-verified chain.** `tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney:62` runs only in the evening phase (`:68`), excludes rented colonies (`:75-82`), sums `colony.honeyKg` (depressed by the drought-scaled `forageIndex` in earlier stages) and gates it with `apiary-quality.ts#harvestCapacity:817` (default 200 kg extraction / 500 kg storage). Runtime probe: 1000 kg honey → 200 kg harvestable, both capacities binding. Extraction labour is `extractionLabour:178` at 200 kg/worker-day (`HONEY_EXTRACTION_KG_PER_WORKER_DAY:12`). Grade uses persisted `honeyMoisturePct`/`honeyFloralPurityPct`, smoke taint and crystallization (`apiary-quality.ts#honeyGrade:123`, `apiaryStorageQuality:299`), and the lot's payable value is `baseValueCents * lotGradeMultiplier` (`:253`), posted to inventory/livestock_sales (`:317-331`). **Caller-supplied grade args are ignored** and reported via `ignoredArgs` (`:207-215, 383-385`).
 
-`lat.md/enterprise-economics.md#Apiary quality` and prompt §3.6 require drought-depressed nectar to change extractable honey, grade and settlement.
+**Finding (Low/Medium) — stale observation fields.** `observe.ts:533-546` grades honey from `view.moisturePct`/`view.floralPurityPct`/`view.smokeTaintPct`, but `ApiaryState` stores `honeyMoisturePct`/`honeyFloralPurityPct` (`bees.ts:197-198`). The food-safety honey view therefore reports default 18 %/90 %/0 rather than persisted state, hiding drought/taint effects in that readout. **Fix:** read the `honey*` field names in `observe.ts:533-546`.
 
-## What works
-
-- Daily honey gain reduced by drought desiccation accumulates on the colony (`src/farmbench/engine/bees.ts:949-974`); `harvestApiaryHoney` computes harvestable kg through `harvestCapacity` (`apiary-quality.ts:763-795`) and posts extraction labour via `extractionLabour` (`:178-200`).
-- The lot's `valueCents` is `base × lotGradeMultiplier` (`registry-apiary-harvest.ts:214-234, 317-329`), with grade from moisture/purity/residue/smoke and storage quality. Sale applies grade + buyer standing to cash (`registry-livestock-sales.ts:316-346, 573-665`).
-- Honey grade contributes a signed NAV adjustment (`scoring.ts:343-360`).
-
-## What is broken / missing
-
-- Drought only *scales* honey through the forage index; there is no drought-specific lot attribute or grade effect (e.g. concentrated nectar changing moisture), so the grade channel is unaffected by drought except through volume.
-- `harvestApiaryHoney` returns `CAPACITY_EXCEEDED` while still minting the lot, which can confuse a drought-season agent reading only the result code.
-
-## How to fix
-
-Document that drought acts through volume, not grade; make partial-harvest result codes explicit; optionally model drought-concentrated nectar moisture in `honeyFloralPurityPct`/`honeyMoisturePct` (`bees-winter-storage.ts:112-116`).
+**Verdict:** extraction, storage and grade settlement are real and cash-bearing; the grade-readout field mismatch is a perception defect, not a settlement one.

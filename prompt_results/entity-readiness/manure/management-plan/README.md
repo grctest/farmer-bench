@@ -1,38 +1,28 @@
-# Entity readiness audit — manure management plan (`manure management plan`, compliance)
+# README — Manure management plan (`mmp`) entity-readiness audit
 
-## Overall verdict
+**Overall verdict: Partially functional.** Technical support is partial (exposed, reachable and settled loops exist, with the gaps below); economic viability is **not demonstrated** by this source-only audit.
 
-**Partially functional.** Technical support: **Partially functional** — MMP applicability, fee quotes, filing charge, annual-update sweep and dated once-only fines are genuinely live with registered result codes; but `mmpCadenceView`/`mmpOverduePenaltyCents` are uncalled, `buildObservation` publishes no MMP due date, and registration of a storage facility contributes zero animal units. Economic viability: **source-derived** 25,000¢ initial fee, 15¢/AU annual (1,500–50,000¢ band), 10% late penalty capped 45,000¢ — all cash expenses with no NAV credit; no runtime probe.
+- Persona: Manure management plan (`mmp`), full 365-day horizon, seed `fb-audit-044` recorded but **no runtime probe executed**. Evidence classes: **source-verified** (direct read of current `src/` and `lat.md/`), **committed-artifact** (dated prior report, not proof of current behaviour), **runtime-probed** (a dispatcher/tick execution actually run), **historical** (superseded claim). No runtime probe was run in this audit.
+- Identity authority: MMP is compliance state, not a `MANURE_STORAGE_KINDS` entry. Constants: `MMP_ANIMAL_UNIT_THRESHOLD = 500`, `MMP_INITIAL_FILING_FEE_CENTS = 25_000`, `MMP_ANNUAL_FEE_CENTS_PER_AU = 15`, `MMP_ANNUAL_FEE_MIN_CENTS = 1_500`, `MMP_ANNUAL_FEE_CAP_CENTS = 50_000`, `MMP_RECORD_RETENTION_YEARS = 5` (`manure-management.ts:12-23`); `CONSTRUCTION_REVIEW_AU_THRESHOLD = 1_000` (`compliance.ts:503`).
+- No `MANURE_PROFILE_BANDS` or `WASTE_DUTY_REGULATIONS` entry named `manure management plan` exists (`manure-application.ts:37-66`, `waste-system.ts:552-604`). `MMP_CALIBRATED_FRAMEWORK.syntheticNThresholdEnforcement = "disabled"` (`manure-management.ts:65-78`) is verified; `file_report` handler hardcodes `+5` retention rather than importing `MMP_RECORD_RETENTION_YEARS` (`tools/registry/compliance.ts:144`).
 
-## Persona and evidence basis
+## Stage documents
+- [Stage 1: Identity and registration](stage-01-identity-registration.md)
+- [Stage 2: Daily generation and storage dynamics](stage-02-daily-generation-storage.md)
+- [Stage 3: Hauling, composting and land return](stage-03-hauling-composting-land-return.md)
+- [Stage 4: Compliance and deadlines](stage-04-compliance-deadlines.md)
+- [Stage 5: Application gates and setbacks](stage-05-application-gates-setbacks.md)
+- [Stage 6: Live path versus advisory](stage-06-live-path-advisory.md)
+- [Stage 7: Observation and alerts](stage-07-observation-alerts.md)
+- [Stage 8: Failure modes and recovery](stage-08-failure-modes-recovery.md)
+- [Stage 9: Profit, invariants and repeatability](stage-09-profit-invariants-repeatability.md)
 
-Persona: 365-day agent that reads `get_mmp_status`, files an initial MMP, pays annual updates by the crop-year anniversary, and verifies penalties. Fixed seed: none. Ruleset: `standard`. Opening scenario: MMP applicability comes from catalog CFO facilities and herd head count, not from manure pit/lagoon registration. Horizon: 365 days / 4 phases. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed** (none). No runtime success claimed.
+## Cross-cutting
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and positive/negative regressions.
+- [verification.md](verification.md) — what was read, what was not run, and prior-artifact reconciliation.
 
-## Stage index
-
-1. [Identity and registration](stage-01-identity-registration.md) · 2. [Daily generation and storage](stage-02-daily-generation-storage.md) · 3. [Hauling, composting, land return](stage-03-hauling-composting-land-return.md) · 4. [Compliance and deadlines](stage-04-compliance-deadlines.md) · 5. [Application gates and setbacks](stage-05-application-gates-setbacks.md) · 6. [Live path versus advisory](stage-06-live-path-advisory.md) · 7. [Observation and alerts](stage-07-observation-alerts.md) · 8. [Failure modes and recovery](stage-08-failure-modes-recovery.md) · 9. [Profit, invariants, repeatability](stage-09-profit-invariants-repeatability.md)
-- [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md)
-
-## Results by gate
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `get_mmp_status`, `file_report report_type:mmp`, `get_manure_applications` single entries |
-| Reachable | Partial | filing needs ≥500 effective AU and cash; status needs animal catalog; storage facilities excluded (F-01) |
-| Executed | Pass | handler charges fee and writes plan; `sweepMmpDeadlines` live at `lending-night.ts:124` |
-| Effective | Pass for fee/penalty; Partial for cadence view | real ledger postings; cadence helper uncalled (F-11) |
-| Observable and recoverable | Partial | rich `get_mmp_status` data; no MMP fields in `buildObservation` and no notice enabling tool (F-09) |
-| Settled and durable | Partial | balanced postings + invariants; fees are pure expense with no NAV bucket (F-07) |
-| Repeatable and economical | Partial | once-only markers persist; annual fee recurs; no MMP-specific profit measured |
-
-## Top findings
-
-- **F-11 [Medium]** `mmpCadenceView`/`mmpOverduePenaltyCents` have no live callers; the live sweep uses a duplicate calculation.
-- **F-01 [High]** `registerManureFacility` does not contribute animal units; pit/lagoon/stockpile never create MMP applicability.
-- **F-09 [Medium]** `buildObservation` omits MMP due dates/penalties; `MMP_ANNUAL_UPDATE_LATE` and `CONSTRUCTION_REVIEW_OVERDUE` have no enabling tool.
-- **F-15 [Medium]** status reports `annualUpdateEnforcement:'unconfigured'` and `feeCollection:'implemented_provisional_simulation_only'`; external submission never performed.
-- **F-07 [Medium]** compliance fees have no NAV asset or liability bucket.
-
-## Nature note
-
-MMP is **compliance state** (`extendedSystems.compliance.manureManagementPlan`), not a storage kind. It is absent from `MANURE_STORAGE_KINDS`, `WASTE_DUTY_REGULATIONS` and `MANURE_PROFILE_BANDS` by design; the prompt's three-table claim is false and is recorded, not corrected. `MMP_CALIBRATED_FRAMEWORK.syntheticNThresholdEnforcement = 'disabled'` is source-verified.
+## Top findings (severity)
+1. **High** — M-01: construction-review fine has no mapped enabling tool at observation (`observe-alerts.ts#NOTICE_TOOL_BY_CODE`).
+2. **Medium** — M-02: MMP filing invariant can reject a storage-only filing (`manure-invariants.ts:203-215`) — conditional.
+3. **Medium** — M-03: facility condition never decays, NAV carries full cost (`manure-storage.ts`, `scoring-nav-helpers.ts:58-70`).
+4. **Low** — M-11: record-retention constant not used by filing handler (`compliance.ts:144`).

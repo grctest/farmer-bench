@@ -1,64 +1,36 @@
-# Step 4 — Add type guards (proposed only, not applied)
+# Step 4 — Add type guards
 
-This document implements prompt §3.4. Per `lat.md/testing.md:37-40`, every suite ends with a top-level `Compile-time type contracts` block using `expect-type`; guards are statements, not `describe` blocks, so they add no spec surface. Existing blocks must be preserved; below are the additions proposed for each target file.
+`lat.md/testing.md#Type-level contracts` requires each test file to end with a `Compile-time type contracts` block of top-level `expectTypeOf(...)` statements — not test cases, so they add no spec surface. Existing examples: `tests/unit/core/errors.test.ts:97-104`, `tests/unit/core/rng.test.ts:113`, `tests/unit/engine/tick-completeness.test.ts:120-124`, `tests/unit/tools/boundary.test.ts:388-395`.
 
-## `tests/unit/core/first.test.ts` (new file)
+## Proposed guards for the new tests
 
-```ts
-expectTypeOf(first<string>).returns.toEqualTypeOf<string | undefined>();
-expectTypeOf(firstOrThrow<string>).returns.toBeString();
-expectTypeOf(firstOrThrow).parameter(1).toEqualTypeOf<string>();
+`tests/unit/cli/run-command.test.ts` (or the extended existing CLI file):
+```
+import { expectTypeOf } from 'expect-type';
+import { runRunCommand } from '../../../src/farmbench/cli/commands/run.ts';
+// ...
+// Compile-time type contracts
+expectTypeOf(runRunCommand).not.toBeAny();
+expectTypeOf(runRunCommand).returns.toEqualTypeOf<Promise<number>>();
 ```
 
-## `tests/unit/core/money.test.ts` (existing block, `money.test.ts:62-75`)
+`tests/unit/engine/crop-completion.test.ts`:
+```
+import { expectTypeOf } from 'expect-type';
+// Compile-time type contracts
+expectTypeOf(applyHarvestCompletion).not.toBeAny();
+expectTypeOf(applyHarvestCompletion).returns.toEqualTypeOf<FarmState>();
+```
+(`applyHarvestCompletion` is module-private; if it is not exported for tests, guard the public completion entry point instead and assert branch behavior through it — do not export a symbol solely for a type guard.)
 
-```ts
-expectTypeOf(roundHalfEvenRatio(1n, 2n)).toEqualTypeOf<bigint>();
-expectTypeOf(roundHalfEvenRatio).parameter(0).toEqualTypeOf<bigint>();
+`tests/unit/runner/dispatcher-guard-order.test.ts`:
+```
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(isSuccessfulEnvelope).not.toBeAny();
 ```
 
-(`roundHalfEvenRatio` is already declared `not.toBeAny()`; the two lines above pin its parameter/return types against the new non-tie tests.)
+## Rules
 
-## `tests/unit/core/canonical.test.ts` (existing block, `canonical.test.ts:68-71`)
-
-```ts
-expectTypeOf(canonicalStringify).parameter(0).toEqualTypeOf<unknown>();
-expectTypeOf(canonicalStringify).returns.toBeString();
-```
-
-## `tests/unit/tools/boundary.test.ts` (existing block, `boundary.test.ts:375-404`)
-
-```ts
-expectTypeOf(blockedAlternatives).not.toBeAny();
-expectTypeOf(blockedAlternatives).returns.toEqualTypeOf<readonly string[]>();
-```
-
-## `tests/unit/providers/p0-prompt-pipeline.test.ts` (verify/extend existing block)
-
-```ts
-expectTypeOf(buildDayPrompt).not.toBeAny();
-// Pin the degradation surface the new trims assert:
-expectTypeOf(buildDayPrompt).returns.toHaveProperty('window.trimmedSections');
-```
-
-If `toHaveProperty` is not supported by the pinned `expect-type` version, use a captured value instead:
-
-```ts
-const built = buildDayPrompt(session, 0, 1_200);
-expectTypeOf(built.window.trimmedSections).toEqualTypeOf<readonly string[] | undefined>();
-```
-
-## `tests/unit/core/calendar.test.ts` (existing block, `calendar.test.ts:100-113`)
-
-```ts
-expectTypeOf(absoluteRunDay).not.toBeAny();
-expectTypeOf(absoluteRunDay).returns.toBeNumber();
-```
-
-## Property suites (F-06)
-
-No new type guards are required: adding `{ seed: 1, numRuns: 100 }` does not change the imported symbols or their types. Keep each file's existing `Compile-time type contracts` block intact.
-
-## Validation
-
-`bun run types` (i.e. `tsc --noEmit`) must stay green. Baseline recorded in [validation-evidence.md](validation-evidence.md): `$ tsc --noEmit`, `EXIT_TYPES=0`.
+- Guards are top-level statements, not `describe` blocks, so `require-code-mention: true` spec leaves remain one-per-test.
+- `tsc --noEmit` checks them; `bun test` erases them. `tsc --noEmit` passed on the untouched tree, but the new guards could not be compiled here (no test was added).
+- Do not add `expectTypeOf(...).toBeAny()` or omit the `not.toBeAny()` clause — the pattern is part of the project's contract (`lat.md/testing.md:49-50`).

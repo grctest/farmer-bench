@@ -1,26 +1,22 @@
-# Audit pack — field zones (`land/field-zones`)
-
-This pack audits one FarmBench entity end to end against current source. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
+# Audit pack — field zones
+Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
 ## Overall verdict
 
-**Partially functional**.
-
+**Partially functional**
 ## Technical support
 
-Zones are committed at opening by scenario.ts#buildSingleZoneForField/#buildCloneHalfZonesForField, validated by assertFieldZones, observed by get_zone_detail/get_field_status and valued by zoneCropValues in NAV. Zone-targeted spray blocks are live under realism_v1. Agent-side sampling/planning/commit is dead and createFieldZones does not exist.
-
+Zones are bounded, committed, plant-time effective and observable under realism_v1; work-order slicing and spray blocks are live. The advertised roll-up into field yield/NAV is read-side only (F-05). Standard runs stay bit-identical when zone keys are absent.
 ## Economic results
 
-Not established. Zone stands contribute to growing-crop NAV without double count; no runtime zone-season was probed.
+Not established. Per-zone yield potential reaches stands via validateZonePlant; the roll-up factor itself does not move NAV. No fixed-seed zoned season was probed.
+## Persona / frame
 
+AI agent under realism_v1 with --cellM 1|5|10 managing one field as up to six zones; samples/plans zones, reads a briefing, commits zone slices. Seed/cell size not probed.
 ## Entity identity
 
-Per-field zones state: 1-6 zones with soils and yieldPotentialPct; realism_v1 only, standard omits zone keys.
-
+per-field `zones` state (1-6 management zones)
 ## Stage index
-
-- [Stage 01 — Identity, catalog and discovery](stage-01-identity-catalog-discovery.md)
+- [Stage 01 — Identity, catalog and zone creation](stage-01-identity-catalog-and-zone-creation.md)
 - [Stage 02 — Zone commit and rollback](stage-02-zone-commit-and-rollback.md)
 - [Stage 03 — Lease terms and renewal](stage-03-lease-terms-and-renewal.md)
 - [Stage 04 — Soil state and quality](stage-04-soil-state-and-quality.md)
@@ -32,18 +28,12 @@ Per-field zones state: 1-6 zones with soils and yieldPotentialPct; realism_v1 on
 - [Stage 10 — Observation and alerts](stage-10-observation-and-alerts.md)
 - [Stage 11 — Zonal settlement and NAV](stage-11-zonal-settlement-and-nav.md)
 - [Stage 12 — Profit, invariants and repeatability](stage-12-profit-invariants-and-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
+- [findings-and-fixes.md](findings-and-fixes.md)- [verification.md](verification.md)
 ## Findings summary
-
-- **F-05** [High] — Zone builders and createFieldZones are absent or caller-free
-- **F-13** [High] — Documented land-rights and lease advisory helpers have no live caller
-- **F-06** [Medium] — Prompt-note defects are stale in current source
-- **F-12** [Medium] — Missed-notice renegotiation expiry uses pending status (verified live)
-- **F-08** [Medium] — History helpers are caller-free and invariants do not guard history
-- **F-10** [Medium] — Observation does not expose parcel-level features or auction soil class
+- **F-05** [Medium] — Zone roll-up factor is published in a read view but is not itself a settlement input
+- **F-04** [Medium] — Rotation-quality helper chain has no live caller
+- **F-10** [Low] — Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
 
 ## Trace convention
 
-Every stage document carries an evidence matrix and the full trace: TOOL_REGISTRY → exported schema → `availableToolsForState` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`. Advisory-only helpers with no live caller are reported as findings. No runtime success is claimed.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.

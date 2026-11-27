@@ -1,25 +1,15 @@
-# Stage 9 — Profit, invariants and repeatability (option position)
+# Stage 9 — Profit, invariants and repeatability (`option position`)
 
-Verdict: **partial** — invariants and single-settlement are source-wired; no fixed-seed profit/second-year run executed. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Not verifiable for economics; technical support partially functional.**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Cash flows (source) | Long premium debit at open (`advanced-systems.ts:773-792`), short premium credit + margin debit (`:793-829`), exercise/expiry settlement (`:905-964`), Night auto-settlement/margin calls (`financial-lifecycle.ts:77-206`). |
+| Invariants | `assertAdvancedSystemsState` bounds positions; ledger requires positive integer amounts and balance (`ledger.ts:141-168`). |
+| Year-2 continuity | Position status, premium, expiry stamps and margin records are persisted with no year reset found — source-plausible, not probed. |
+| Harness faults | None observed; no run executed. |
+| Economic evidence | `README.md:3-5` limits scripted-year artifact to reproducibility evidence; no option-specific driver or published net premium/exercise figure. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `runTick` validates each tick | source-verified | `engine/tick.ts:80-103` | pass |
-| Option state validated by dedicated invariant module | source-verified | `state/invariants-advanced-systems.ts` | pass |
-| `optionSettlementCashFlowCents` posts once | source-verified | `financial-lifecycle.ts:93-131`, `advanced-systems.ts:890` | pass |
-| Second-year position persistence | not re-probed | no run executed | unverified |
-| Entity-specific 365-day profitability | not re-probed | generic reference artifact (committed-artifact) | not established |
+**Evidence matrix:** state-derived cash stack — source-verified; continuity — source-derived, not probed; entity profit — **not verifiable**; guard codes — source-verified only.
 
-## Full trace
-
-- **Public tool/action + schema:** `open_option`, `settle_option`, `get_options`, `advance_one_day`/`run`.
-- **Registration/availability:** normal phase gating; option tools phase `*`.
-- **Handler:** `scoreFarmRun`, `computeNav`; realized option cash lands in marketing/cash.
-- **Engine mutation:** as traced in stages 2–4.
-- **Scheduler/Night:** 1460 ticks/year; nightly mark + expiry settle.
-- **Persisted state/invariants:** `assertStateInvariants` on ticks/reads.
-- **Observation/alert:** partial (F-09).
-- **Ledger/NAV:** double-entry; no mint on expiry.
-- **Fix refs:** F-01, F-09; economics **not verifiable**.
+**Finding OP-05 (Medium):** add a seed-1 option driver/lens publishing recomputed premium-minus-payout cash and two-year position/standing continuity. **Regressions:** positive — recomputed cash matches ledger; negative — forged mark cannot alter it.

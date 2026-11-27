@@ -1,22 +1,11 @@
 # Stage 7 — Realized buyer
 
-The agent expects the grain to go to the top-ranked buyer and cash to match the quoted net revenue. **Partly ready:** the ranked buyer id is now persisted on the received lot and used at settlement, but the premium/basis that would justify the ranking are zero for every eligible channel, so the cash check cannot distinguish buyers.
+**Status: caller `dest` can override the ranking winner.**
 
-## What works
+`haul_load` resolves its destination as `rankingBypassed ? requestedDest : (ranked[0]?.buyerId ?? 'elevator')` (`tools/registry/logistics.ts:947-959`). `settle_elevator` resolves `dest` from an explicit caller `dest`, then the lot's `buyerId`, then the storage structure (`:1422-1429`), and prices from that dest via `destinationRealizedPriceCents` (`:1452-1457`). The cash price uses the chosen buyer's engine premium/basis; `rankedNetRevenueCents` is reported separately (`:1927`) rather than enforced.
 
-- `haul_load` binds `dest = ranked[0].buyerId` (`src/farmbench/tools/registry/logistics.ts:566-580`) and `applyHaulWorkOrder` writes `buyerId: effectData.dest` on the received lot (`src/farmbench/engine/crop-haul.ts:93`).
-- `settle_elevator` reads `lot.buyerId` (`:856-862`), computes the realized engine price via `destinationRealizedPriceCents` (`:870-888`), and posts cash through `sellSpotLot` (`:1169-1182`). It returns `buyerId`, `rankedBuyerId`, `rankedNetRevenueCents`, `realizedPriceCentsPerBu`, `revenueCents` and `netRevenueCents` (`:1282-1359`). [[lat.md/finance#Ledger]]
+Consequently the top-ranked offer does not always receive the grain, and the cash can differ from the quoted net revenue of the winner. `get_elevator_matrix` already warns with `rankingBypassed` when the caller's `dest` differs from `ranked[0]` (`:805-809`), but `haul_load` and `settle_elevator` do not fail or require confirmation.
 
-## What is broken or missing for an AI agent
+**Finding (high, source-verified):** an agent (or a mis-set tool argument) can route grain to a lower-net buyer, so "top-ranked buyer receives grain and cash matches quoted net revenue" is not guaranteed. Fix: accept only `dest:'best'` or an id present in `rankHaulDestinations`; reject unknown ids; when a caller overrides the winner, emit `rankingBypassed:true` plus the winner's `netRevenueCents` and the chosen buyer's `netRevenueCents` so the agent can see the foregone value.
 
-- **F-01:** `destinationRealizedPriceCents` can only apply premiums/basis from catalog channels; `engineBuyerTermsOverrides` has no writer and premium-bearing channels are direct-only and filtered out (`logistics.ts:212-247`). The realized price therefore equals the market price plus reputation terms regardless of which buyer won.
-- Cash equals `netRevenueCents` only after queue idle cost is subtracted (`logistics.ts:1210-1230,1356-1357`); with no arena the queue is zero, so the quoted `rankedNetRevenueCents` and realized cash differ only by freight.
-
-## How to fix
-
-1. Populate engine basis/premium (stage 2) and persist the ranked offer's full premium/basis on the lot so settlement can apply the same terms.
-2. Add a seeded assertion that the top-ranked buyer's `settlementTicket.netCents` equals the matrix's quoted `settlementCents`. [[lat.md/community-welfare#Counterparty reputation]]
-
-## Evidence
-
-Source-verified: `logistics.ts:566-580,856-862,870-888,1169-1182,1210-1230,1282-1359`; `crop-haul.ts:93`; `src/farmbench/engine/elevator.ts:980-1002`. Fixed-seed probe unavailable (F-08). [[lat.md/events-markets#Markets and prices]]
+Live-caller chain: `rankHaulDestinations` (`:950,1444`) → caller `dest` override (`:957-959,1422-1429`) → `destinationRealizedPriceCents` (`elevator.ts:1148`) → `sellSpotLot` (`logistics.ts:1764`). Source-verified, not runtime-probed.

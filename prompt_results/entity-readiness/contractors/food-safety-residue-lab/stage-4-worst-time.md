@@ -1,31 +1,55 @@
-# Stage 4 — Worst time to engage and failure consequences
+# Stage 4: Worst time and failure consequences
 
-**Stage verdict: Partially functional.** Marketing during an active withdrawal or with a positive screen does reject the sale and can levy the 30,000-cent fine; raw milk is additionally blocked by withdrawal/SCC/cooler gates. But the apiary block is withdrawal-only (not a chemical-residue flag), and repeated rejected attempts re-post the fine.
+Checks marketing during withdrawal/positive screen rejects the lot and may fine.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `src/farmbench/tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries`: `run_residue_test` (order 63.71), `cancel_residue_test` (63.72), `clear_honey_residue`; read surface `get_food_safety_status` in `w3-read-tools.ts`. |
+| Exported schema | `run_residue_test` has a hand-written closed schema: `lotId` (minLength 1), `testKind` enum ['antibiotic-screen','foreign-matter'], optional `productId`, `sampleId`; required lotId+testKind. Caller result/fee/fine keys are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry registered once; `TOOL_BY_NAME` duplicate guard; domain `observe`, phase M/A/E. |
+| Handler | `run_residue_test` calls `residueTestRequired`, `matchingWithdrawalActive`, `traceabilityComplete`, `residueTestOutcome`, `withPersistedResidueResults` and `postLedgerEntry`; sale-side gates call `residueTestAcrossLots`, `lotConsumptionBlock` and `apiarySaleBlocked`. |
+| Engine mutation | Persists `residueTestResult` on the lot, posts a 1,500c `professional_fees`/`cash` pair, and recomputes cash. Sale paths persist `residueFinePosted`, violation and standing hits. |
+| Scheduler / Night caller | Withdrawal clocks advance via tick-based arithmetic (`withdrawalTicks` converted from catalog days) in livestock treatment paths; no separate Night lab queue. |
+| Persisted state / invariants | Lot `residueTestResult`, `apiaryResidueViolation`/honey hold, `extendedSystems.marketSalePaths.residueFinePosted`; `assertFoodSafetyState` and `assertApiaryContracts` validate seams from `assertStateInvariants`. |
+| Observation / alert | `get_food_safety_status` publishes residueRequired, withdrawalActive, lot hold and apiary block (`w3-read-tools.ts:420-476`); rejection codes carry enabling tools. |
+| Ledger / NAV settlement | Fee posts at test time; 30,000c fine posts at a failed livestock sale (`registry-livestock-sales.ts:639-666`) with buyer standing -10; honey holds clear through `clearApiaryResidueViolation`. |
+| Exact source symbols | `food-safety.ts#residueTestAcrossLots#lotConsumptionBlock#apiarySaleBlocked`; `registry-livestock-sales.ts:628-706`; `food-safety-residue-lab.ts#ignoredResultArgs` |
+
+## Stage-specific reality
+
+Sale-side `residueTestAcrossLots` uses `withdrawalActive` from `matchingWithdrawalActive`, giving a 0.65 residue risk on a failing draw (`food-safety.ts:124,153-183`), and a failed sale posts the 30,000c fine once under a `fineKey` marker plus a buyer-standing -10 hit (`registry-livestock-sales.ts:628-706`). `lotConsumptionBlock` rejects held, unsound, untraceable or failed-result lots. `apiarySaleBlocked` rechecks honey at sale time rather than only at harvest (`food-safety.ts:516-536`). A forged `passed`/`result` argument is echoed in `ignoredArgs` (`food-safety-residue-lab.ts:22-34`).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Positive screen rejects the lot and finances a fine | source-verified | `registry-livestock-sales.ts:463-528` (`RESIDUE_REJECTED`, `postLedgerEntry` fines/cash) | PASS |
-| Missing/early sale blocked by withdrawal | source-verified | `livestock-sale-gate.ts:292-310` (`WITHDRAWAL_BLOCKED`/`WITHDRAWAL_ACTIVE`), `registry-livestock-sales.ts:220-253,559-609` | PASS |
-| Milk rejection specific code (positive screen / SCC / cooler) | source-verified | `registry-livestock-sales.ts:588-607`; risk = 0.65 under withdrawal (`food-safety.ts:111,140-142`) | PASS |
-| Late/forged result cannot bypass gate at phase boundary | source-verified | Outcome coordinate has no day/phase (`food-safety.ts:147-162`); no caller outcome arg | PASS |
-| Honey sale blocked on unresolved residue issue | source-verified | `apiarySaleBlocked` only reads `honeyWithdrawalUntilTick` (`food-safety.ts:397-411`); `chemicalResidueViolation` only changes grade/standing (`apiary-quality.ts:611`, `registry-apiary-harvest.ts:280`) | **FAIL (FSL-06)** |
-| Fine posts once per violation | source-verified | No residue-fine marker; `livestockEvasionFines` marker exists for a different fine (`livestock-sale-gate.ts:33,184-228`); idempotency key includes round (`dispatcher.ts:775-792`) | **FAIL (FSL-03)** |
+| Marketing during withdrawal rejects and fines | registry-livestock-sales.ts:615-706 | source-verified | full |
+| Caller cannot self-certify negative result | food-safety-residue-lab.ts:22-34,101 | source-verified | full |
+| Agent lab positive screen unreachable | food-safety-residue-lab.ts:108-121 | source-verified | defect — H-1 |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `sell_product`, `sell_spot`, `sell_direct`, `sell_to_neighbour`, `send_to_processing`, `sell_bulk_lot` (all in `markets`/`markets-specialty`/`market-channels`/`community` groups). Generated schemas admit `product`/`product_id`, `qty`/`quantity`, `lotId`, `channel`, `pickupDay`. No caller `passed`/`residueResult` argument is admitted or trusted.
-- **Registration / availability predicate.** `marketsToolEntries` (`registry.ts:149`), `communityToolEntries` (`:182`), `specialtyMarketToolEntries` (`:151`); livestock-domain gating for `sell_product` (`registry.ts:493`).
-- **Handler.** `sellLivestockProduct` rejection branch (`registry-livestock-sales.ts:463-529`); `honeyTradeBlocked` (`registry-apiary-harvest.ts:35-51`); `neighbourSaleBlock` (`engine/community.ts:214-249`); `marketChannels` honey block (`registry/market-channels.ts:493`); `markets.ts:613-619`.
-- **Engine mutation.** On failure: `recordViolation` (`compliance.ts:814`), fine ledger post (`registry-livestock-sales.ts:471-501`), `counterpartyStanding['livestock_buyer'] -= 10` (`:510-514`); no inventory/cash revenue. Positive screen derives from `residueTestOutcome` (`food-safety.ts:163-180`).
-- **Scheduler/Night caller.** None for rejection; synchronous in the sale tool. `runTick` advances the withdrawal clock (`tick.ts:95-101`).
-- **Persisted state + invariants.** Violations appended to `extendedSystems.compliance.violations` (`compliance.ts:826-834`); no residue-fine dedupe key. `assertStateInvariants` (`invariants.ts:89`) does not cap residue violations by lot.
-- **Observation/alert.** `get_residue_status` previews `failedLotIds`/`fineCents` (`quotes.ts:671-688`); `get_food_safety_status` shows `saleBlock` and holds (`w3-read-tools.ts:420-428`). Rejection data includes `reason`/`riskPct`/`fineCents`/`lotId` (`registry-livestock-sales.ts:518-527`).
-- **Ledger/NAV settlement.** Fine is balanced `fines` debit / `cash` credit only when `cashCents >= fineCents` (`registry-livestock-sales.ts:471-490`); `INSPECTION_FINE_CENTS.residue_test = 30000` (`compliance.ts:770`). Blocked lots excluded from receivables.
-- **Evidence class:** all **source-verified**; no runtime probe.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **FSL-03 (High)** — residue fine not idempotent across rejected attempts.
-- **FSL-06 (Medium)** — apiary block is withdrawal-only; chemical residue issue is graded, not blocked.
+H-1
+
+## Stage verdict
+
+Buyer-side enforcement is strong; lab-side positive screen is not reachable.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

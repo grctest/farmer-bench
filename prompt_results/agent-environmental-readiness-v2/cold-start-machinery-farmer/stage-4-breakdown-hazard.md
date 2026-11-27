@@ -4,21 +4,22 @@ Question: does cold-start risk convert into actual breakdowns?
 
 ## Design intent
 
-`lat.md/machinery-labor.md#Machinery wear`: `breakdownHazard`, `rollBreakdown` and `repairMachine` model failures; `lat.md/tool-domains.md#Work-order tools` describes paused work orders and recovery alerts.
+`lat.md/machinery-labor.md#Machinery wear` says `breakdownHazard` and `rollBreakdown` model failures and `createMachinerySystem` runs the Night fleet pass.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/engine/machinery-system.ts:203-216` starts from `breakdownHazard(machine, hours)`, adds neglect uplift and then `probability += coldRisk` (`:214`), capped at 0.6. `rollBreakdown` (`:219-227`) uses the same seeded stream, so a +0.25 cold risk materially raises failure odds.
-- A triggered breakdown sets `outOfService: true`, `readyTick`, `partsStatus`, `workshopJobId`, applies 2x wear and records `coldStartRiskPct` (`:230-246`).
-- Active/reserved work orders bound to the broken machine are paused with reason `machine breakdown` (`:261-274`), and `buildObservation` surfaces a paused order alert naming `repair_machine` and `activate_work_order`.
-- `repair_machine`/`complete_repair_job` return the machine to service with real downtime/parts costs (`machinery.ts#repairMachine`, `shop.ts#completeRepairJob`).
+- `src/farmbench/engine/machinery.ts#breakdownHazard` (`:266-276`) returns `min(0.25, 0.01 + 0.15 * conditionFactor * hoursFactor)` with hours capped at 10; `#rollBreakdown` (`:340-357`) draws on the seeded `machinery` stream keyed by year/day/phase/machine id.
+- `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (`:217+`) computes `probability = breakdownHazard(machine, hours) * ppeHazardFactor(next)` (`:367-368`), adds the neglect uplift (`:369-378`), adds `coldRisk` (`:379`), caps at **0.6** (`:380`) and rolls it (`:383-392`). A hit sets `outOfService: true`, `readyTick` 2–5 days out, `partsStatus`, `workshopJobId` and stamps `coldStartRiskPct` (`:394-407`).
+- `src/farmbench/engine/machinery.ts#repairMachine` (`:360-369`) and `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` provide the repair path; grounding is published as `grounded`/`available` in observation (`observe.ts:1942-1954`).
+- `applyMachineColdExposure` (`:1647-1719`) is a separate nightly condition/resale loss path, shared with lay-up; both are real mutations.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- The hazard is gated on `operatingOrder.lastProgressHours > 0` and `!machine.outOfService` (`machinery-system.ts:160-166`). Frozen soil blocks most field work (`lat.md/weather.md#Work windows`, `soil.ts#isTrafficable` frozen gate), so the very weather that creates cold-start risk usually prevents the work needed for the risk to bite. Only `trafficOverride` work orders (`:167-172`) reliably exercise it.
-- With no work order, the 0.25 risk is visible in observation but never rolls; the dominant realized consequence becomes overnight cold-soak (stage 5), not a cold-start breakdown.
+- The cold uplift applies only when `machine.fuelTankL > 0` (`machinery-system.ts:317-320`); machines that never entered the fuel regime have `coldRisk = 0` in the breakdown roll even on a freezing day, so a sprayed implement relies on exposure loss alone.
+- `breakdownHazard`'s standalone cap (0.25) and the system cap (0.6) are different layers documented only in a comment (`machinery.ts:261-265`); an agent computing expected failures from the tool-visible `coldStartRiskPct` will understate the combined probability.
+- `COLD_START_UPSET_PCT` (stage 3) is absent as an exported constant, so no caller can reference the published magnitude directly.
 
 ## How to fix
 
-- Roll a small cold-start failure even for an idling machine with a tank on a freezing night, while keeping the work-time hazard for load-induced failures.
-- Publish a traffic-override advisory so an agent can deliberately start a machine in the cold when testing the path.
+- Apply the cold risk to `winterExposureEligible` machines as well as fueled machines.
+- Publish the combined capped probability in status and export the named upset constant.

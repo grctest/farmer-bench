@@ -1,27 +1,17 @@
-# Stage 8 — Failure modes and recovery (term loan)
+# Stage 8 — Failure modes and recovery (`term loan`)
 
-Verdict: **pass** — each enumerated failure is specific, non-destructive and has an enabling path; no mint found. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional (source-verified).**
 
-## Evidence matrix
+| Failure | Code/source | Non-destructive | Recovery | Evidence |
+|---|---|---|---|---|
+| Insufficient cash / ineligible collateral | `INSUFFICIENT_FUNDS`, `CREDIT_DENIED` (`finance-credit.ts:274-358`) | Yes | `pledge_collateral`, `file_lender_package` | source-verified |
+| Missed notice / covenant breach | `checkLenderCovenants` + `covenantRemedy` (`lender.ts:795+,401`) | Yes — priced | named remedy | source-verified |
+| Caller-forged rate | `rating`/`primePct`/`premiumRate` ignored (`finance-credit.ts:180-195`); status flags not ignored (TL-01) | Yes | `whatIf` for status | source-verified |
+| Duplicate settlement | `issueTermLoan` duplicate-id throw (`finance.ts:390-392`), unique scheduled ids; refinance id suffix (TL-06) | Yes | new id | source-verified |
+| Blocked sale | `SALE_REQUIRES_LIEN_RELEASE` (`lender.ts:661-691`) | Yes | `release_lien` | source-verified |
+| Fractional amount on shared finance tools | ledger integer guard → `HARNESS_ERROR` (TL-03 shared surface) | State unchanged, misclassified | typed validation | source-verified |
+| Late disbursement beyond horizon | no guard (TL-04) | Yes but unrealisable | reorder earlier | source-verified |
 
-| Failure | Class | Source symbol | Result |
-|---|---|---|---|
-| Insufficient cash at opening fee | source-verified | `finance-credit.ts:330-338` (`INSUFFICIENT_FUNDS` + enabling tool) | pass |
-| Ineligible collateral | source-verified | `finance-credit.ts:667-682` (`UNKNOWN_COLLATERAL`) | pass |
-| Missed notice/deadline | source-verified | `insurance.ts:DEADLINE_PASSED`; `lender.ts:876-906` | pass |
-| Covenant breach | source-verified | `lender.ts#checkLenderCovenants:781` | pass |
-| Caller-forged price/rate | source-verified | `finance-credit.ts:160-175` (`ignoredArgs`) | pass |
-| Duplicate settlement | source-verified | unique loan id, `issueTermLoan` duplicate guard, refi replacement id | pass |
-| Blocked sale | source-verified | `lienSaleGuard` + `release_lien` enabling code | pass |
+No runtime retry executed; invariant survival is source-derived.
 
-## Full trace
-
-- **Public tool/action + schema:** `request_credit`, `refinance_loan`, `release_lien`, `pay_off_lien`, sale tools, `repay_operating_line`.
-- **Registration/availability:** single registrations.
-- **Handler:** all rejections return unchanged state or only an explicit denial/marker.
-- **Engine mutation:** balanced postings only; `postLedgerEntry` rejects unbalanced input.
-- **Scheduler/Night:** each subsystem returns a whole new state; no partial writes.
-- **Persisted state/invariants:** `uniqueId`/`uniqueNoticeId`; invariant hub validates loans/default.
-- **Observation/alert:** codes in canonical vocabulary with `enablingTool`.
-- **Ledger/NAV:** no negative or duplicate cash on rejected paths.
-- **Fix refs:** F-10 (documented terms are inline, not exploitable).
+**Findings:** TL-01, TL-02, TL-03, TL-04, TL-06. **Regressions:** positive — each domain rejection returns unchanged state with an enabling tool; negative — forged rate cannot mint debt.

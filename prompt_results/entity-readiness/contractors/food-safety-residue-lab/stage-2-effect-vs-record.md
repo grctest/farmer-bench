@@ -1,30 +1,55 @@
-# Stage 2 — What it actually does versus what it only records
+# Stage 2: What it does vs what it only records
 
-**Stage verdict: Partially functional.** The residue outcome does gate real sales (cash/inventory do not move on a failed screen), and `withPersistedResidueResults` writes a stable per-lot result. But the *sale* gate ignores that persisted result and re-derives a single-lot draw, so the persisted record is observation-only and a multi-lot sale can bypass the aggregate result.
+Checks that a test result changes sale eligibility and that a positive screen is reachable.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `src/farmbench/tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries`: `run_residue_test` (order 63.71), `cancel_residue_test` (63.72), `clear_honey_residue`; read surface `get_food_safety_status` in `w3-read-tools.ts`. |
+| Exported schema | `run_residue_test` has a hand-written closed schema: `lotId` (minLength 1), `testKind` enum ['antibiotic-screen','foreign-matter'], optional `productId`, `sampleId`; required lotId+testKind. Caller result/fee/fine keys are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry registered once; `TOOL_BY_NAME` duplicate guard; domain `observe`, phase M/A/E. |
+| Handler | `run_residue_test` calls `residueTestRequired`, `matchingWithdrawalActive`, `traceabilityComplete`, `residueTestOutcome`, `withPersistedResidueResults` and `postLedgerEntry`; sale-side gates call `residueTestAcrossLots`, `lotConsumptionBlock` and `apiarySaleBlocked`. |
+| Engine mutation | Persists `residueTestResult` on the lot, posts a 1,500c `professional_fees`/`cash` pair, and recomputes cash. Sale paths persist `residueFinePosted`, violation and standing hits. |
+| Scheduler / Night caller | Withdrawal clocks advance via tick-based arithmetic (`withdrawalTicks` converted from catalog days) in livestock treatment paths; no separate Night lab queue. |
+| Persisted state / invariants | Lot `residueTestResult`, `apiaryResidueViolation`/honey hold, `extendedSystems.marketSalePaths.residueFinePosted`; `assertFoodSafetyState` and `assertApiaryContracts` validate seams from `assertStateInvariants`. |
+| Observation / alert | `get_food_safety_status` publishes residueRequired, withdrawalActive, lot hold and apiary block (`w3-read-tools.ts:420-476`); rejection codes carry enabling tools. |
+| Ledger / NAV settlement | Fee posts at test time; 30,000c fine posts at a failed livestock sale (`registry-livestock-sales.ts:639-666`) with buyer standing -10; honey holds clear through `clearApiaryResidueViolation`. |
+| Exact source symbols | `food-safety.ts#residueTestOutcome#lotConsumptionBlock#RESIDUE_TESTED_PRODUCTS`; `food-safety-residue-lab.ts#run_residue_test`; `registry-livestock-sales.ts:615-670` |
+
+## Stage-specific reality
+
+`withPersistedResidueResults` stamps the lot; `lotConsumptionBlock` (`food-safety.ts:437-499`) returns `RESIDUE_HOLD_ACTIVE` for a persisted failed result or active lot hold, and livestock sale paths call `residueTestAcrossLots` with `withdrawalActive` from state (`registry-livestock-sales.ts:615-670`). However `run_residue_test` refuses to test while withdrawal is active (`food-safety-residue-lab.ts:108-121`) and `residueTestOutcome` gives baseline residue risk 0 when no withdrawal (`food-safety.ts:123,153-155`), so a positive antibiotic screen cannot be produced by the lab tool (H-1). Its persisted `fineCents` is forced to 0 (`food-safety-residue-lab.ts:156`).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Outcome is consumed by live sale handlers and blocks settlement | source-verified | `tools/livestock/registry-livestock-sales.ts:457-528` (`RESIDUE_REJECTED`, fine + standing hit, no revenue); `tools/registry/markets.ts:637-656` | PASS |
-| Result consumed by persisted state | source-verified | `food-safety.ts:271-290` (`withPersistedResidueResults`) writes `residueTestResult` on lots | PASS (write) |
-| Sale gate reads persisted truth, not a caller label | source-verified | `livestock-sale-gate.ts:109-129` (`livestockResidueTest`) calls `residueTestOutcome` **without** `persisted`; `registry-livestock-sales.ts:457-462` | **FAIL (FSL-02)** |
-| Every saleable lot is tested | source-verified | `food-safety.ts:220-269` (`residueTestAcrossLots` tests all `quantity>0` lots) vs `livestock-sale-gate.ts:115-116` (single lot) | **FAIL (FSL-02)** |
-| Failed screen rejects milk/lot with specific code | source-verified | `registry-livestock-sales.ts:517` (`RESIDUE_REJECTED`), milk block `:588-607` (`WITHDRAWAL_BLOCKED`/`SCC_DUMPED`/`COOLER_FAILURE`) | PASS |
-| No self-certified negative bypass | source-verified | `residueTestOutcome` seed/product/lot coordinate (`food-safety.ts:147-162`) independent of caller flags | PASS |
+| Result gates every sale outlet | food-safety.ts:437-499; sale caller scan | source-verified | full |
+| Positive screen reachable through lab tool | food-safety.ts:123,153-155; food-safety-residue-lab.ts:108-121 | source-verified | not reachable — H-1 |
+| Lab result carries published fine | food-safety-residue-lab.ts:156 | source-verified | not wired — H-1 |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `sell_product` (domain `markets`, action `sell_product`, phase `M/A/E`; generated schema admits `product`/`product_id`, `qty`/`quantity`, `lotId`, `channel`, `schedulePickup`, `pickupDay`, per `input-schema-fallbacks.json`), `sell_direct`/`sell_spot`, and `sell_product` routed through `sellLivestockProduct` (`tools/registry/markets.ts`, `tools/livestock/registry-livestock-sales.ts:258`). No action/NOT_FOUND shadow tool for residue.
-- **Registration / availability predicate.** `marketsToolEntries` at `tools/registry.ts:149`; `sell_product` is in `LIVESTOCK_ONLY_TOOLS` (`registry.ts:493`), so `availableToolsForState` (`registry.ts:498-517`) hides it until `hasDomain(state,'livestock')`.
-- **Handler.** `sellLivestockProduct` (`registry-livestock-sales.ts:258-1416`): structural gates (`livestockProductGateBlock:214`), residue test (`:457`), rejection path (`:463-529`), milk block (`:559-609`), inventory deduction across all lots (`:819+`). `markets.ts` `sell_product` invokes `residueTestAcrossLots` and persists results (`:631-648`) before delegating.
-- **Engine mutation.** On failure: `recordViolation(state,{kind:'residue_test'})` (`registry-livestock-sales.ts:467`, `engine/compliance.ts:814`), optional fine posting (`:471-501`), standing decrement (`:510-514`). On success: cash via `postLedgerEntry`, inventory removal (`:819+`). Persistence: `withPersistedResidueResults` (`food-safety.ts:272`).
-- **Scheduler/Night caller.** Sale handlers run synchronously in dispatcher rounds; no Night lab system. `runTick` (`engine/tick.ts:80-105`) only advances the clock that withdrawal clocks read.
-- **Persisted state + invariants.** `residueTestResult` written through a cast (`food-safety.ts:102-104,287`), undeclared in `InventoryLotState` (`state/storage-state.ts:27-59`), unvalidated (`invariants.ts:89`, `invariants-livestock.ts`). `lotHoldUntilTick` declared (`storage-state.ts:58`) but unbounded by invariants.
-- **Observation/alert.** `get_residue_status` (`quotes.ts:671-688`) previews `residueTestAcrossLots`; `get_food_safety_status` (`w3-read-tools.ts:375-429`) shows lot lineage/holds. `milk_test` advertises residue but returns none (FSL-05).
-- **Ledger/NAV settlement.** Failed screen posts no sale revenue; fine (if cash covers it) posts `fines` debit / `cash` credit (`registry-livestock-sales.ts:473-489`). Blocked lots never enter receivables. `scoreFarmRun` (`engine/scoring.ts`) reads cash from ledger.
-- **Evidence class:** all **source-verified**; no runtime probe.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | partial |
+| Repeatable | source-only |
 
 ## Findings
 
-- **FSL-02 (High)** — sale gate tests one lot while multi-lot sales deduct all; persisted aggregate result ignored. See `findings-and-fixes.md`.
+H-1
+
+## Stage verdict
+
+Sale-side enforcement is real; the advertised positive-screen/fine path is not reachable from the lab service itself.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

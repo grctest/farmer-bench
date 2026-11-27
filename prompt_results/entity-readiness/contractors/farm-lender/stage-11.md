@@ -1,41 +1,54 @@
-# Stage 11 — Standing and reputation
+# Stage 11: Standing and reputation
 
-**Bottom line:** The four bands STRONG/STABLE/WATCH/RESTRICTED are derived from real events (open breaches, package completeness, credit rating) and are observable in `get_lender_status`, but no engine or tool consumes the band: it never changes limits, spreads, fees, guarantee coverage or sale eligibility. Rating events (returned payment) do change real underwriting; the band itself is cosmetic. **Partially functional as an observation; not functional as an economic signal.**
+Checks the four bands respond to package/covenant/payment events.
 
-## Full trace
+## Complete trace
 
-| Trace element | Reality | Exact source symbols | Evidence class |
-|---|---|---|---|
-| Public tool / action + exact schema | `get_lender_status(whatIf, rating, openBreaches, filedDocuments, …)`; `record_returned_payment(supplierId)`; `record_credit_denial(product)` | `finance.ts:875-1006`; `finance-credit.ts:802-875,485-521` | SV |
-| Registration / availability predicate | Read tool phase `*`; mutation tools M/A/E with no standing predicate | `finance.ts:877-881`; `finance-credit.ts:802-805` | SV |
-| Handler | `lenderReadoutExtras` normalises rating to A–D, then `lenderStandingBand`; `whatIf` caller values affect only the response | `lender.ts:936-971`; `finance.ts:913-974` | SV |
-| Engine mutation | Returned payment downgrades `credit_rating:*` and adds a supplier hold; denial writes only an unverified claim marker | `finance-credit.ts:826-839,491-514` | SV |
-| Scheduler / Night caller | Rating is read by `interestAccrualNight` and by `request_credit` underwriting; standing band is never read by either | `lending-night.ts:63-74`; `finance-credit.ts:145,210-238`; grep of `lenderStandingBand` callers | SV |
-| Persisted state + invariants | Rating/hold markers persist in `programsState`; no persisted standing-band field exists | `finance-credit.ts:833-839`; `lender.ts:849-865` | SV |
-| Observation / alert | Band and rating returned in status; `COVENANT_*`/`RETURNED_PAYMENT` notices have enabling tools | `finance.ts:989-990`; `observe-alerts.ts:1510-1534` | SV |
-| Ledger / NAV settlement | No band-driven price or fee; a letter/denial has no live standing effect (`record_credit_denial` is provenance-only and faults) | `finance-credit.ts:491-521`; `lender.ts:849-865` | SV |
-| Band transitions | RESTRICTED if any open breach; WATCH if package incomplete; STRONG for A/B with complete package and no breaches; STABLE otherwise | `lender.ts:853-865` | SV-arith |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
+| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
+| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
+| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
+| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
+| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
+| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
+| Exact source symbols | `lender.ts#lenderStandingBand#LENDER_BAND_TERMS#operatingLineLimit`; `finance-credit.ts:572`; `credit.ts#recordLoanDefaultConsequences` |
+
+## Stage-specific reality
+
+`lenderStandingBand` maps open breaches → RESTRICTED, incomplete package → WATCH, A/B rating → STRONG, otherwise STABLE (`lender.ts:968-982`). It is called by `get_credit_status`/`get_lender_status` (`finance-credit.ts:572`, `finance.ts:1100`) and feeds `operatingLineLimit` band terms when a real filing prices terms (`finance-credit.ts:320+`). Loan defaults move reputation via `recordLoanDefaultConsequences` (`credit.ts`).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Bands respond to package/breach/rating | SV | `lender.ts:853-865` |
-| Bands move price/terms | **Fails** | No consumer outside `lenderReadoutExtras` (FL-09) |
-| Denial/letter has live standing effect | **Fails** | `record_credit_denial` writes an unverified marker and returns `ADVISORY_ONLY` (FL-01) |
-| Returned payment changes real underwriting | SV | `finance-credit.ts:826-839`; `creditRatingFromApplications` |
-| No cosmetic band drifts from real state | SV | Band is recomputed from current markers on every status call |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Bands derived from persisted events | lender.ts:968-982 | source-verified | full |
+| Band reaches priced terms | lender.ts:239-266; finance-credit.ts:320+ | source-verified | full |
 
-## 7 gates
+## Gate assessment
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass | — |
-| Reachable | Pass | — |
-| Executed | Pass | Status computes band |
-| Effective | Fail | Band never prices anything (FL-09) |
-| Observable/recoverable | Pass | Band visible |
-| Settled/durable | Pass | No band state to desync |
-| Repeatable/economical | Fail | Reputation strategy has no economic payoff |
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Related findings: **FL-01**, **FL-09**.
+## Findings
+
+L-3
+
+## Stage verdict
+
+Standing bands are live, not cosmetic.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

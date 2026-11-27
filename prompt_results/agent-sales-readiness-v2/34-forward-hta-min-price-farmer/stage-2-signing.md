@@ -1,22 +1,9 @@
 # Stage 2 — Signing
 
-The agent signs one of each contract variant and expects dispatcher-reachable state mutation with caller prices rejected. **Ready:** all five types validate and persist, HTA/basis/min-price keep a state-valid `pricingVariant`, and caller `price`/`priceCents` are rejected at the tool boundary.
+**Status: works; all four variants persist.**
 
-## What works
+`signForwardContract` (`src/farmbench/engine/marketing-contracts.ts:398-694`) validates `type ∈ {forward, deferred_pay, hta, basis, min_price}` at `:406-433`, enforces capacity and moisture-spec bounds (`:434-478`), resolves the engine spot/offers (`:520-577`), and stores a `ForwardMarketingContract` at `:632-675`. HTA/basis/min-price keep `type:'forward'` with `pricingVariant` set (`:635-642`), which preserves the contract invariant while `contractPricingType` (`engine/markets.ts:142-146`) resolves the effective variant.
 
-- `sign_marketing_contract` (`src/farmbench/tools/registry/markets.ts:275-407`) validates the channel, delivery slot and type, rejects `price`/`priceCents` (`:345-363`), and forwards floor/basis as `Math.trunc` (`:364-405`).
-- `signForwardContract` (`src/farmbench/engine/marketing-contracts.ts:357-653`) validates terms, capacity and moisture spec (`:365-430`), checks the blacklist (`:432-444`), clamps caller floor/basis (`:499-533`) and persists `pricingVariant` for HTA/basis/min-price while keeping `type:'forward'` in state (`:594-601`). `contractPricingType` (`src/farmbench/engine/markets.ts:115-119`) reads the variant. [[lat.md/events-markets#Contracts and futures]]
+Live caller: `sign_marketing_contract` (`tools/registry/markets.ts:361,454`), registered through the global tool list (`tools/registry.ts:161`). A caller price is not authoritative: contract price comes from `offerPriceCents`/`spotPrice` (`:539-576`), with caller floor clamped to `FORWARD_TERM_BANDS.floorBandBps` (`:555-563`) and caller basis clamped to `±basisMaxAbsCentsPerBu` (`:567-574`), both reported in `ignoredArgs` (`:564-573,682`).
 
-## What is broken or missing for an AI agent
-
-- No driver or committed artifact signs each variant; stage 8 (F-04).
-- The tool requires `deliverySlot` to be `morning` or `afternoon` (`markets.ts:318-343`) while the engine's default is `evening` (`marketing-contracts.ts:449`); an agent omitting the slot gets a channel-derived value, which is fine, but the divergence is undocumented.
-
-## How to fix
-
-1. Add a contract-variants driver that signs one of each type and records the persisted `pricingVariant`, fee and notional (F-04).
-2. Document the delivery-slot default in the tool description.
-
-## Evidence
-
-Source-verified: `markets.ts:275-407,318-363`; `marketing-contracts.ts:357-653,449,594-601`; `markets.ts:115-119`. Fixed-seed probe unavailable (F-07). [[lat.md/marketing-channels#Forward contracts and collections]]
+**No finding for variant persistence.** Live-caller chain: `sign_marketing_contract` (`markets.ts:454`) → `signForwardContract` (`marketing-contracts.ts:398`) → `market.contracts` (`:675`). Source-verified, not runtime-probed.

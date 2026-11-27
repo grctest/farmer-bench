@@ -2,32 +2,19 @@
 
 ## Question
 
-Does `soilTestResultAvailable` withhold the result, and does it gate every credit consumer?
+Does `soilTestResultAvailable` withhold the result until the availability day, for both reads and the credit consumer?
 
-## Intended contract (docs)
+## Intended contract
 
-`lat.md/precision-agronomy.md#Soil testing:17` says `soilTestResultAvailable` "gates results" and `soilTestNitrateCredit` "converts results into nutrient credit". The natural reading is that nothing derived from the lab result — display *or* state effect — is usable before `availableAt`.
+`lat.md/precision-agronomy.md#Soil testing:17-24`: the lab result arrives only after turnaround. `lat.md/information-programs.md#Information dating:47-54`: staleness is explicit in the artifact.
 
-## What works
+## Evidence
 
-- `soilTestResultAvailable` (`src/farmbench/engine/soil-test.ts:422-430`) compares absolute run day against `availableAt` and is live in the observation path.
-- `get_soil_report` (`src/farmbench/tools/registry/observe.ts#…:758-928`) uses it at `:800-803` to set `status:'complete'|'pending'` (`:833`) and before releasing `composites` (`:884-917`), `nitrateCredit` (`:805-811, 894-914`), and the IDW surface (`:812-830`). `P1`: day 1–2 `pending` with no composites/credit; day 3 `complete` with both.
-- `get_soil_status` is a live alias: `src/farmbench/tools/registry/observability.ts#getSoilStatus:1216-1234` delegates to the registered `get_soil_report` tool. `P1`: `invokeTool(session,'get_soil_status',…)` → `ok:true`, identical pending/complete history.
-- `get_corn_mrtn_n_rate_band` also gates: `observe.ts:628-644` filters tests by `soilTestResultAvailable` before computing the credit. `P1`: `nitrateCredit.available:false` before day 3, `true` after.
+- **Source-verified:** `src/farmbench/engine/soil-test.ts#soilTestResultAvailable:430-438` compares absolute run days of the clock and `record.availableAt` (`toAbsoluteRunDay`).
+- **Live callers traced:** `src/farmbench/tools/registry/observe.ts#get_soil_report:888` (report status + credit), `:1036` (latest-test filter); `src/farmbench/tools/registry/observe.ts#get_corn_mrtn_n_rate_band:717` (filters completed tests before crediting); `src/farmbench/tools/registry/field-work.ts#soil_test:777` (credit gate on submission). `get_soil_status` delegates to the same report (`observability.ts#getSoilStatus:2092-2109`).
+- **Runtime-probed:** submit on day 1 → `resultAvailable:false`, `appliedNitrateCreditKgHa:0`, report `status:'pending'` with no `composites` and no `nitrateCredit`; after advancing to day 3 → `status:'complete'`, composites present, `nitrateCredit.available:true` (`measuredKgHa:47.5875`, `ageDays:2`).
+- **Stale-claim check:** an older audit folder in this tree claimed the credit was applied at submission (`soil N 35→65.375`). Current `field-work.ts:777-789` gates it with `replay || !resultsAvailable ? null : soilTestNitrateCredit(...)`; probe soil N was `95→95` at submission. **That early-credit seam is fixed in current source and is NOT reported as a finding.**
 
-## What is broken or missing for an AI agent
+## Verdict
 
-- **The gate does not cover the credit's real state effect.** `soil_test` (`field-work.ts:790-823`) calls `soilTestNitrateCredit` and applies `applyNutrientFlux` in the same handler invocation, with no `soilTestResultAvailable` check. `P1`: at day 1, with the report still `pending` and no composites published, soil nitrate was already mutated 35 → 65.375 and the result data reported `appliedNitrateCreditKgHa:30.375`.
-- Therefore the agent can capture the value of the lab result at submission without ever waiting for or polling the delayed result; the `availableAt`/`status` machinery governs only the read surface. This is the exact suspected seam in the audit prompt.
-- `get_soil_status` depends on a module-level `soilReportTool` resolved by `findTool` (`observability.ts:51`); if registration order changes it degrades to `TOOL_NOT_AVAILABLE` rather than a self-contained read. It works today (`P1`) but is fragile.
-
-## Fix
-
-1. Remove the immediate `applyNutrientFlux` from `soil_test` (`field-work.ts:817-822`); store the computed credit on the `SoilTestRecord` instead (a new optional `nitrateCreditKgHa` field validated by `assertSoilTestRecord`).
-2. Apply that stored credit once in a Night settlement pass (or an explicit tool) whose precondition is `soilTestResultAvailable(test, clock)` and which stamps the test id as consumed so replays cannot double-credit.
-3. Make `get_soil_status` call the `get_soil_report` handler directly (shared pure function) instead of a module-level resolved tool reference.
-4. Add a seed-1 regression test asserting soil N is unchanged while `get_soil_report` returns `pending`, and changes exactly once on/after `availableAt`.
-
-## Evidence citations
-
-`src/farmbench/engine/soil-test.ts#soilTestResultAvailable:421-430`; `src/farmbench/tools/registry/observe.ts:628-644, 758-928`; `src/farmbench/tools/registry/observability.ts#getSoilStatus:1216-1234`; `src/farmbench/tools/registry/field-work.ts#soil_test:790-823, 850`; `P1` fields `status`, `hasComposites`, `hasCredit`, `nitrateBefore`, `nitrateAfter`, `availableAt`.
+**Works** for reads and for the immediate application path. The remaining gap is that no *later* settlement consumes the available result (Stage 5/8), so the gate protects display rather than value capture.

@@ -1,36 +1,52 @@
 # Stage 4 — Settings, depth and calibration
 
-**Stage verdict: Not functional as the advertised loop.** A `till` order carries no working-depth or pass-count setting, `applyFieldOperationCompletion` applies a fixed 10% weed reduction and residue/compaction change regardless of any setting, there is no seedbed state, and the published calibration kinds have no cultivation/depth seam. Runtime not re-probed.
+**Scope:** the single `field_cultivator_15ft` machine (`Field cultivator (15 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-## Persona trace
+**Stage verdict:** Partially functional — see notes and evidence matrix
 
-The agent chooses a pass depth and pass count that prepare a seedbed and flush weeds, and expects a shallow/invalid pass not to silently do full work and a depth-gauge/tyre calibration consequence to matter.
+## Gate matrix
 
-### Evidence matrix
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
-| Trace element | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| Public tool / action + schema | `start_work_order` schema (`input-schema-fallbacks.json:start_work_order`) admits `implementWidthM`, `speedKmh`, `attachmentId`, but **no tillage `depth`/`depthCm`/`passCount` key**; `calibrate_equipment` schema `kind` restricted to `planter/sprayer/combine/tyres` (`machinery-logistics.ts:76-90`) | source-verified | Exposed | Fail (FC-02) |
-| Registration / availability predicate | `calibrate_equipment` (`machinery-logistics.ts:41-179`), `start_work_order` (`scheduler.ts:269-287`) registered once | source-verified | Exposed | Pass |
-| Handler | `createOperationWorkOrder` (`registry-work-orders.ts:184-420`) creates a till order with no effectData (unlike irrigate/plant/spray which require one at `:236-265`); `applyFieldOperationCompletion` (`crop-operations.ts:1000-1181`) handles `till` at `:1091-1181` | source-verified | Executed | Pass (handler runs) |
-| Engine mutation | `WorkOrderEffectData` (`work-orders.ts:86-216`) has **no `till_soil` variant**; till completion sets `residueKgHa *= policy.residueRetention`, `weedSeedbank *= 0.9`, `compaction` relief, `lastTillageYearIndex/Day`, pending-lime incorporation (`crop-operations.ts:1091-1181`) — all setting-independent; no seedbed field is written | source-verified | Effective | Fail (FC-02, FC-09) |
-| Scheduler / Night caller | `createSchedulerSystem.run` calls `applyFieldOperationCompletion` for completed orders (`scheduler/index.ts:1611-1629`); `tillagePolicyFor` scales fuel/wear at `:1553-1576` | source-verified | Executed | Pass |
-| Persisted state + invariants | `FieldState` has `lastTillageYearIndex/Day`, `compaction`, `residueKgHa`, `weedSeedbank`; **no `seedbedPrepared`/depth field** (`state/field-state.ts`); `calibrationDays` keyed only by `CALIBRATION_KINDS` (`calibration.ts:35-40`) | source-verified | Settled | Fail (FC-02) |
-| Observation / alert | `get_field_status` discloses `compaction`, `residueKgHa`, `weedSeedbank`, `tillageSystem` but no seedbed/depth readout (`observability.ts:290-319`); `CALIBRATION_STATUS` notice (`machinery-system.ts:334-353`) | source-verified | Observable | Fail (FC-02) |
-| Ledger / NAV settlement | Till completion posts no seedbed premium; fuel/wear costs post at `scheduler/index.ts:1577-1585`; calibration consequences only affect spray over-application, planter seed error, tyre notice (`machinery-system.ts:620-716`) | source-verified | Settled | Fail (FC-02) |
-| Exact helper truth | `CALIBRATION_KINDS = ['planter','sprayer','combine','tyres']` and intervals 365/180/365/365 (`calibration.ts:35-63`); `applyCalibrationConsequences` (`machinery-system.ts:620-716`) has no till branch | source-verified | Effective | Pass (as published) / Fail (as cultivator seam) |
+## Evidence matrix
 
-## Full trace
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| field_cultivator_15ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-1. **Public tool/action + schema**: `start_work_order` admits geometry but no depth or pass count; `calibrate_equipment` admits only the four published kinds. An agent cannot express a cultivation depth.
-2. **Registration/availability**: both tools are exposed and reachable; the gap is in what their schemas admit.
-3. **Handler → engine mutation**: `applyFieldOperationCompletion` is the real consume site for till — but it reads no settings and writes no seedbed flag. A "shallow pass" is indistinguishable from a full pass.
-4. **Scheduler/Night caller**: completion is invoked on the tick the order completes; tillage policy affects fuel/wear, not pass quality.
-5. **Persisted state/invariants**: compaction/residue/weed changes persist; no depth/seedbed field exists to validate against.
-6. **Observation/alert**: no seedbed readout; weed pressure is observable via `get_field_status.weedSeedbank`, but the till effect is a flat ×0.9 rather than a timed flush.
-7. **Ledger/NAV**: no settlement consequence tied to pass depth; calibration debits exist for other machines only.
-8. **Evidence class**: all `source-verified`. A depth gauge or tyre-calibration consequence for this implement is an **unwired helper/constant**, not a loop — reported as FC-02 rather than treated as implemented.
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-## Gate assessment
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-Exposed **Fail** (schema omits depth/pass), Reachable Pass, Executed Pass, Effective **Fail**, Observable **Fail**, Settled **Fail**, Repeatable not verifiable. The core statement in the prompt — "an agent must not be able to label a pass seedbed ready while soil and weed state stay unchanged" — is moot in the current API: there is no label to set, and soil/weed *do* change, but not as a function of any pass setting.
+## Stage notes
+
+- `CALIBRATION_KINDS` has no implement-specific kind for this machine beyond the catalog-applicable routines in `src/farmbench/tools/registry/machinery-logistics.ts:64-103`.
+- `applyCalibrationConsequences` emits `CULTIVATOR_DEPTH_UNCALIBRATED` for `till` orders and `regimeFuelUplift` adds the published 3% depth-gauge fuel uplift (`src/farmbench/engine/machinery-system.ts:766-795,1066-1076`, `src/farmbench/engine/calibration.ts:371-397`).
+- The notice claims the seedbed is coarsened, but `applyFieldOperationCompletion` till settlement never reads `calibrationDays` (`src/farmbench/engine/crop-operations.ts:1336-1515`) — finding T-01.
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

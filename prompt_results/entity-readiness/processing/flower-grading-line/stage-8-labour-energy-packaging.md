@@ -1,41 +1,27 @@
-# Stage 8 — Labour, energy and packaging costs
+# Stage 8 — Labour, energy and packaging costs (`flower_grading_line`)
 
-Verdict: **Not functional** for flowers. Generic batch labour and energy bands are live; no flower-specific rates or packaging consumable cost exists, and no flower batch cost reaches `scoreFarmRun`.
-
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No flower cost-rate argument |
-| Reachable | Fail | No flower batch |
-| Executed | Fail | No cost posting for flowers |
-| Effective | Fail | No net-margin effect |
-| Observable and recoverable | Fail | No cost readout |
-| Settled and durable | Fail | No ledger entry |
-| Repeatable and economical | Fail | No second cost cycle |
+Verdict: **partially functional**. Evidence class: **source-verified**.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Batch labour rate is published | `src/farmbench/engine/value-added-processing.ts#VALUE_ADDED_LABOUR_CENTS_PER_MINUTE:217` | Charged by `processValueAddedBatch:503` for known lines | source-verified |
-| Line profiles carry energy | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES:38` | `energyCentsPerKg` per known line | source-verified |
-| Ledger is authority | `src/farmbench/engine/ledger.ts#postLedgerEntry:141` | Balanced posting; no flower batch cost | source-verified |
-| Scoring reads costs | `src/farmbench/engine/scoring.ts#scoreFarmRun:968` | Whole-farm margin; no flower line cost | source-verified |
-| Design intent requires rates | `lat.md/enterprise-economics.md:5`, `lat.md/crop-operations.md:58` | Batch cost documented generically | committed-artifact |
+| Gate | Evidence | Source symbol |
+|---|---|---|
+| Labour rate | `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE = 25`, per-batch cost from profile minutes × kg | `engine/value-added-processing.ts:292, 665–670` |
+| Energy | Profile `energyCentsPerKg` (bouquet 60¢/kg) | `value-added-processing.ts:151, 671` |
+| Posting | One `postLedgerEntry` debits inventory and credits cash by `totalCostCents` | `value-added-processing.ts:729–748` |
+| Cash guard | `INSUFFICIENT_FUNDS` before the posting | `value-added-processing.ts:673–675` |
+| Postharvest alternative | `POSTHARVEST_LABOUR_CENTS_PER_MINUTE = 30` and energy per kg | `engine/postharvest.ts:162, 444–451` |
+| Packaging gap | No packaging/consumable rate exists in either profile table or ledger posting | source-verified |
+| Scoring | NAV inventory and structures buckets include the capital and batch cost | `engine/scoring.ts#computeNav` |
 
-## Full trace
+## Complete trace
 
-1. **Public tool/action + schema.** No flower cost action.
-2. **Registration / availability.** Generic registry only.
-3. **Handler.** No flower batch handler charges labour/energy/packaging.
-4. **Engine mutation.** No flower cost stamp.
-5. **Scheduler / Night caller.** No flower Night charge.
-6. **Persisted state + invariants.** No flower cost field.
-7. **Observation / alert.** No cost disclosure.
-8. **Ledger / NAV settlement.** `postLedgerEntry:141` untouched for flowers.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc rows **committed-artifact**.
-
-## Findings
-
-FGRD-08 (Medium). Fix: add published flower labour/energy/packaging rates to the line profile and post them once per batch from persisted batch size through `postLedgerEntry:141`, with a caller-proof no-zero-cost rule. See `findings-and-fixes.md`.
+- **Tool/schema**: costs are not caller arguments; ignored price/value keys are echoed in `ignoredArgs`.
+- **Reachable/executed**: cost computed from consumed kg after capacity guard; zero-cost labels cannot be supplied.
+- **Scheduler/Night**: no recurring line charge beyond per-batch and nightly spoilage.
+- **Persisted state/invariants**: ledger, cash, lot value; invariants check value consistency.
+- **Observation**: `get_value_added_status` returns batch `costCents` data.
+- **Ledger/NAV**: cost posted once per batch.
+- **Exact fix**: add `packagingCentsPerKg` and `coolingEnergyCentsPerKg` to the new line profile and include them in `processValueAddedBatch`'s `totalCostCents` and ledger memo; expose them in `get_value_added_status`.
+- **Positive regression**: a 100 kg graded bunch batch posts labour + cooling + packaging from persisted rates; buyer cash falls exactly once.
+- **Negative regression**: an over-capacity or insufficient-cash batch posts nothing.

@@ -1,21 +1,16 @@
-# Stage 4 — Drying (ambient-humidity aeration farmer)
+# Stage 4 — Drying
 
-## Design intent
+**Verdict: Works.** The agent can burn fuel to hit a target moisture; drying mutates moisture/quantity/grade and posts cost, with a real fuel gate.
 
-`lat.md/marketing-channels.md#Elevator and freight` and `lat.md/crops.md#Yield and harvest` treat drying as a real dryer operation: shrink, fuel use, cost and grade are settled. The persona burns dryer fuel only when aeration cannot reach safe moisture.
+**Design intent.** `lat.md/crops.md` expects drying to be a priced decision, not free.
 
-## Exposed / reachable / functional
+**Source-verified trace (S).**
+- `drying.ts#estimateDrying` (`:132-190`) computes hours from `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR = 500` (`:55`), `MAX_DRYER_BUSHELS_PER_CALL = 5000` (`:62`) and `dryerBatchFuelGallons` (`:538-560`) with `DRYER_FUEL_GALLONS_PER_BU_PER_POINT` (`:71`).
+- `dryGrainLot` (`:436-493`) applies the estimate to a lot; `planDryerBatch` (`:590`) and `registry/storage.ts` dry-batch dispatch (`:707`, `:790-935`) cap throughput, debit `storage` and credit `cash` for drying cost, separately post `dryerFuelLedgerLines(fuelCostCents)` (`:891-898`), and refuse `NO_DRYER_FUEL` with `enablingTool:'refuel_generator'` when persisted `fuelGallonsAvailable` is short (`:843-856`).
+- Forged dryer args are ignored; result reports `dryingTempSource:'persisted_dryer_state'` and `ignoredArgs` (`:817-825`, `:824`).
 
-- `manage_storage action=dry_batch|dry` (`src/farmbench/tools/registry/storage.ts#manage_storage:227`, branch at `:395-628`) is registered in the storage domain and reachable from M/A/E phases.
-- It uses `resolveDryer` (`storage.ts:123-152`) and `planDryerBatch` (`drying.ts:448-486`) for a capacity-limited window (`PROVISIONAL_DRYER_AVAILABLE_HOURS = 10`, `storage.ts:51`), then `dryGrainLot` (`drying.ts:331-372`) to conserve dry matter and reprice. It posts a real `storage`/`cash` ledger entry (`:483-502` or `:559-578`), debits cash, and returns `CAPACITY_EXCEEDED` with a merged partial-dry lot when overflow remains (`:531-627`).
-- `estimateDrying` is wired: called inside `dryGrainLot` (`drying.ts:345`) and echoed in the `estimate` spread of the tool result (`storage.ts:520`, `:616`); it is also exposed via `get_storage_status`-adjacent estimate branch (`storage.ts:900`).
-- Schema exposure is complete: `input-schema-fallbacks.json tools.manage_storage` includes `targetMoisturePct`, `rateCentsPerBu`, `availableHours`, `capacityBuPerHour`, `fuelLitresPerBu`, `dryingTempC`, `exposureHours`, `lotId`; numeric typing is in `NUMERIC_TOOL_ARGS` (`input-schema-fallbacks.ts:573-577`).
+**Runtime probe (R).** Not run for stateful drying (requires `bun`/fixture); formula constants read from source. Heat-damage helper was probed (stage 5).
 
-## Broken / missing for an AI agent
+**What works / gaps.** Real fuel and cash settlement, capacity and fuel gates, and anti-forgery. Gap: `NO_DRYER_FUEL` only applies when a persisted dryer exists; without one, `fuelCostCents = 0` (`:859`) so a no-dryer farm gets a free dry-down — a possible economy seam worth noting.
 
-- **Dead helper:** `dryerBatchFuelGallons` (`drying.ts#dryerBatchFuelGallons:398-417`) and its alias `batchDryingFuelGallons` (`:422`) have **no production caller** (grep across `src/` finds only definitions/exports/API barrel). The `fuelGallons` reported by `estimateDrying` uses a different constant (`PROVISIONAL_FUEL_GALLONS_PER_BU_PER_POINT = 0.02`, `drying.ts:46,100-104`), while `planDryerBatch` uses `PROVISIONAL_DRYER_FUEL_LITRES_PER_BU = 0.02` (`storage.ts:116,484`) and `automation-effects.ts` uses a third 1¢/bu-point basis. No fuel inventory, propane or utilities quantity is debited by `dry_batch`; only a flat `rateCentsPerBu` storage fee is charged. The persona's "burn fuel only when needed" edge has no physical consequence and three disagreeing estimates (Medium-High).
-- `dryingHours`/`fuelGallons` in the result are advisory numbers, not balanced against any fuel asset or price feed; a caller-supplied `rateCentsPerBu` (default 8) sets the entire cost, so a call that removes zero moisture points still returns zero cost even when the fan/dryer ran (High-adjacent; see findings).
-
-## How to fix
-
-Consolidate on one catalog-backed fuel rate and call `dryerBatchFuelGallons` from `estimateDrying`/`planDryerBatch`; debit fuel inventory (or a metered `utilities` expense) alongside cash on each `dry_batch` using the actual moisture points removed, echo `fuelGallons` and `fuelCents` in result data, and delete the duplicate provisional constants. Add a seeded test that a hot/wet lot consumes strictly more fuel/cash than an aerated-then-dried lot.
+**Fix.** If dryers are meant to be required, return `NO_DRYER` when `persistedDryer === undefined` instead of treating fuel as free (`tools/registry/storage.ts#dryBatch`, around `:859`).

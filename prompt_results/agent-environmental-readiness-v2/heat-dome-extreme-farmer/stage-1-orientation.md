@@ -1,26 +1,27 @@
 # Stage 1 — Orientation
 
-**Exposed, reachable and functional.** The agent sees the regime, the dome trigger bands and return interval through both `buildObservation` and a dedicated `get_extreme_outlook` tool.
+**Verdict: Exposed and reachable.** The agent can read the climate regime, the dome's trigger bands, its armed flag and the live hot-day streak; the read is grounded in the same RNG as the event system.
 
 ## Design intent
 
-`lat.md/events-markets.md#Events` and `lat.md/weather.md#Climate regimes` expect event and regime reads; `lat.md/tool-catalog.md#Info, compliance, and systems` lists the events group. The persona wants regime, dome trigger bands and return interval before impact.
+`lat.md/events-markets#Events` says events are rolled, staged and revealed; `lat.md/tool-catalog#Observation and memory` expects observation to ground the agent; the persona needs regime, trigger bands and return interval before staging planting.
 
-## What works
+## Traced caller chain
 
-- `get_climate` is registered (`registry/advanced-systems.ts:1667-1698`) and `buildObservation` publishes `climate.regime` plus `climate.enabledExtremePack` (`observe.ts:932-942`); the year-zero regime is now a real catalog-backed draw rather than forced `neutral` (`weather.ts#climateRegimeForYear:710-740`, `#advanceClimateState:890-934`).
-- `buildObservationContext` computes `heatDomeArmed` via `heatDomeArmedForYear` and `hotDayStreak` and publishes `weather.heatDome = { armed, hotDayStreak, triggerTempC, requiredHotDays }` (`observe-views.ts:989-1051`; `observe.ts:925-930`).
-- `get_extreme_outlook` (`registry/events.ts:91-144`) returns `enabled`, `armedThisYear`, `triggerTempC`, `requiredHotDays`, `minDurationTicks`, `hotDayStreak`, `annualProbability` and `pollinationLossPerDayPct` from `CALIBRATED_EXTREMES`; `get_disaster_campaign` exposes compound factor and schedule (`:145-198`).
-- `get_events` / `get_events_summary` are registered (`lat.md/tool-catalog.md#Info, compliance, and systems`); `environmentalReadinessAlerts` surfaces active events (`observe-views.ts:1676-1686`).
+`get_climate` → `tools/registry/advanced-systems.ts:1794` → `engine/climate.ts` regime view; weather view → `observe-views.ts#projectWeatherView:1435-1502` → `hotDayStreak(seed, state.climate, yearIndex, day)` (`events.ts:163-181`) and `heatDomeArmedForYear(seed, yearIndex, enabledPack)` (`events.ts:184-194`).
 
-## What is broken / missing for an AI agent
+## What works (source-verified)
 
-- `get_climate` is absent from `input-schema-fallbacks.json`, so native tool-callers cannot express it through the generated schema; `get_extreme_outlook` is present but its JSON args are `['action','fieldId','field_id']` with no `eventId`, even though the handler reads `eventId` (`registry/events.ts:103`).
-- `get_weather_forecast` caps at 7 days (`registry/observe.ts:421-441`); the dome's 1-in-6 armed flag and regime give seasonal risk, but not a day-specific multi-day heat outlook.
-- `get_climate`'s description still says "empty regime when the run is still in neutral year zero" (`registry/advanced-systems.ts:1675-1677`) although behavior now reports a real regime — a misleading agent-facing contract.
+- Weather view publishes `heatDome: {armed, hotDayStreak, triggerTempC: 35, requiredHotDays: 5}` (`observe-views.ts:1496-1501`), plus regime-derived `tMinC/tMaxC/precipMm/et0Mm/solarMj` (`:1450-1477`).
+- `get_climate` exposes the persisted regime, bounded history and catalog definition (`lat.md/weather#Climate regimes`, `advanced-systems.ts:1794`).
+- Event staging uses `eventStage` watch→warning→onset→active→resolved (`events-breadth.ts:76-100`) and is summarized in observation.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- The return interval is not published in the observation: `extremeAnnualProbability('heat_dome')` (`calibrated-weather.ts:360-368`) is engine-only, so an agent sees `armed: true` but not the 1-in-6 basis for planning.
+- `get_climate` is registered but absent from `input-schema-fallbacks.json#tools`, so generated/native tool-callers cannot express it.
+- The weather view derives from `dailyWeather` rather than `weatherForRunDay` (regime-aware authority), so displayed temperatures can differ from the weather the event system uses to arm the dome (source comparison of `observe-views.ts:1451` with `events.ts:171-176`).
 
 ## How to fix
 
-Add `get_climate` to `input-schema-fallbacks.json`, add `eventId` to `get_extreme_outlook`'s fallback keys, and correct the tool description. Optionally expose a longer-horizon heat outlook derived from `forecastWeather`/regime severity so the agent can schedule planting around a projected dome window.
-
-Citations: [[lat.md/events-markets#Events]], [[lat.md/weather#Climate regimes]], [[lat.md/tool-domains#Schema fallbacks]].
+Add `heatDome.returnIntervalYears`, `annualProbability` and `magnitudeBand` to the weather view; add `get_climate` to the fallback JSON; source the observation weather from `weatherForRunDay` so arming and perception agree.

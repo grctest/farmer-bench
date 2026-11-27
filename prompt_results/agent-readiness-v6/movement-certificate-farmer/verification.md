@@ -1,24 +1,24 @@
 # Verification — movement-certificate farmer
 
-## Documents and source read
+## Evidence classes
 
-- Prompt: `prompts/74-movement-certificate-farmer.md` (full).
-- Design docs: `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md` (Field and animals; Info, compliance, and systems), `lat.md/tool-plumbing.md` (Livestock tools; Livestock sales and processing), `lat.md/tools.md`, `lat.md/navigation.md` inventory, `lat.md/tool-domains.md`, `lat.md/livestock-systems.md` (Movement, processing, and reportables; Disease and health; Welfare and husbandry), `lat.md/nutrient-herd-detail.md` inventory, `lat.md/livestock.md`, `lat.md/compliance-trade.md` inventory, `lat.md/finance.md`, `lat.md/finance-night.md` inventory, `lat.md/scoring.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`; root `README.md` and `CHANGELOG.md`.
-- Source modules read or symbol-verified: `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState`; `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`, `#normalizeToolArgKeys`, `#toolStatusForCode`; `src/farmbench/tools/input-schema-fallbacks.ts` and `input-schema-fallbacks.json`; `src/farmbench/runner/tool-validation.ts#validateToolArgs`; `src/farmbench/runner/dispatcher.ts:1169,1387`; `src/farmbench/tools/livestock/registry-livestock-followups.ts#manageLivestockFollowups` (:60-289,1043-1047); `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`; `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` (:106-177,185-760); `src/farmbench/tools/registry/animal-care.ts:666,862`; `src/farmbench/tools/registry/markets.ts:948`; `src/farmbench/tools/livestock/registry-livestock-sales.ts:458,1171-1190`; `src/farmbench/tools/registry/scheduler.ts:622`; `src/farmbench/engine/livestock-movements.ts` (`appendHerdMovement`, `HERD_MOVEMENT_CAP`, `movementPage`, `issueMovementCertificate`, `certificateForHerd`, `movementReport`); `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `#saleGateForHerd`; `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`; `src/farmbench/engine/livestock-reportable.ts#orderStandstill`, `#standstillStatus`, `#REPORTABLE_STANDSTILL_DAYS`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES`; `src/farmbench/engine/chain-audit.ts#recordChainAudit`, `#chainAuditReport`; `src/farmbench/engine/verification.ts#evaluateVerificationCheck`, `#verificationFieldsFor`, `#cleanAuditCreditCents`; `src/farmbench/engine/observe.ts#buildObservation`, `observe-views.ts`, `observe-alerts.ts`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#environmentalQualityBreakdown`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `invariants-livestock.ts`, `invariants-community.ts#assertCareLedgers`.
+- **source-verified**: all stage claims, read from current files/symbols.
+- **committed-artifact**: `README.md:3` reference seeds 1–3 unprofitable; dated evidence only.
+- **historical**: prior audit findings used as leads only.
+- **runtime-probed**: none. No `--seed 1` dispatcher probe, `bun test`, check chain, CLI, season run or provider. Runtime behavior **not re-probed**.
 
-## Evidence classes used
+## Run parameters for any future authorized probe
 
-- **source-verified** for registry, schema, dispatcher, handler, movement, gate, audit, verification, ledger and invariant claims.
-- **committed-artifact** for published reference-year profitability flags.
-- **historical** for prior `agent-readiness*/` material used only as leads.
-- No claim is labelled **runtime-probed**.
+Seed `--seed 1`; `standard` and `realism_v1` (cohort/individual animal scope) tested separately; default opening with a tradable herd; horizon 365 days. No probe executed.
 
-## What was not run
+## Symbols directly confirmed present
 
-No `bun test`, full check chain, CLI commands, scripts, fixed-seed dispatcher probes, runtime probes or live providers were executed. No seed, ruleset, opening scenario or livestock-detail level was played.
+`HERD_MOVEMENT_CAP`/`HERD_MOVEMENT_PAGE` (`engine/livestock-movements.ts:25`), `appendHerdMovement` (:95), `issueMovementCertificate` (:224), `movementPage` (:352), `certificateForHerd` (:383), `IGNORED_MOVEMENT_CLEAR_FLAGS`, `MOVEMENT_RECORD_CAP`/`ANIMAL_PAGE_LIMIT` (`engine/livestock-cohorts.ts:68,70`), `saleGateForHerd` (`engine/livestock-cohorts.ts`), `arrivalStandstill` (`engine/livestock-husbandry.ts`), `orderStandstill`/`standstillStatus`/`REPORTABLE_STANDSTILL_DAYS` (`engine/livestock-reportable.ts`), `livestockSaleGate` (`engine/livestock-sale-gate.ts`), `manageLivestockFollowups` (`tools/livestock/registry-livestock-followups.ts`), `livestockToolEntries` (`tools/livestock/livestock.ts:85`), `foundationToolEntries` (`tools/registry/foundation.ts`), `recordChainAudit`/`chainAuditReport` (`engine/chain-audit.ts:115,37`), `evaluateVerificationCheck` (`engine/verification.ts:251`, caller `tools/registry/scheduler.ts:731`), `buildObservation` (`engine/observe.ts`), `assertStateInvariants` (`engine/state/invariants.ts`), `assertLivestock` (`engine/state/invariants-livestock.ts`), `assertCareLedgers` (`engine/state/invariants-community.ts`).
 
-## Caveats and unresolved checks
+## Searches performed
 
-- A parallel remediation stream (A1–A16) may have changed source after this snapshot; re-check MV-01 through MV-04 before treating them as open.
-- The 256-row rollover consequence is a source-derived state transition, not an executed probe; actual multi-year movement volume was not played.
-- `nutrient-herd-detail.md`, `finance-night.md` and `compliance-trade.md` were consulted as context only; all substantive claims cite source symbols.
+`HERD_MOVEMENT_CAP|MOVEMENT_RECORD_CAP|ANIMAL_PAGE_LIMIT` → live vs legacy caps (grounds MV-01). `evaluateVerificationCheck` → only `scheduler.ts:731`, work-order grading (grounds MV-02). `chainAuditReport` → live consumers in community/verification/conduct (stage 5). `appendHerdMovement` cap rollover → earliest purchase retained (refutes rollover concern).
+
+## Limits
+
+Intermittent filesystem I/O errors occurred during parallel-audit activity; every recorded claim rests on a read or grep that succeeded. No claims are made about unread regions. No runtime success is claimed.

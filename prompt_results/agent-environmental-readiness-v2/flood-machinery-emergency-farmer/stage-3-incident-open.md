@@ -1,20 +1,23 @@
 # Stage 3 — Incident open
 
-**Question:** does a flood open a real incident automatically (`openIncident`, `INCIDENT_PLAYBOOKS`)?
+Question: does a flood open a real incident automatically?
 
-## What works
+## Design intent
 
-- `openIncident` (`src/farmbench/engine/emergency-response.ts:265-315`) writes a real `IncidentState` to `extendedSystems.incidents` plus a `INCIDENT_FLOOD` notice, and returns `remainingActions`, `deadlineDay`, `lossPerDayCents` and `enablingTool: 'respond_to_incident'`.
-- The event system now calls it on onset: `events.ts:474-503` maps `eventId === 'flood'` to incident kind `flood`, deduplicates by a per-day handoff notice id, and emits an explicit `INCIDENT_FLOOD_OPENED` notice naming `respond_to_incident`. Power-outage storms get the same handoff. This directly fixes the prior audit's top finding.
-- The `open_incident` tool is registered and schema-exposed (`tools/registry/emergency-response.ts:18-41`); the incident seam is bounded (`MAX_INCIDENTS = 12`, `emergency-response.ts:150`) and invariant-checked.
+`lat.md/environmental-systems.md#Waste handling` / `lat.md/compliance-trade.md` treat incidents as reportable obligations; `lat.md/events-markets.md#Events` wires events to the tick.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- Manual `open_incident flood` is **not gated on an actual flood** (`registry/emergency-response.ts:28-40` calls `openIncident` with no precondition). An agent can fabricate an incident, and because nightly asset exposure requires an *active* flood plus an open incident (`events.ts:540-553`), a fabricated incident during a real flood is harmless but a fabricated one outside a flood only creates a notice and an eventual flat loss — reporting fidelity is not enforced.
-- The handoff is deduped by day (`NOTICE-INCIDENT-FLOOD-<year>-<day>`, `events.ts:483`), so two floods opening on the same day share one incident; acceptable but not documented.
+- `src/farmbench/engine/events.ts#createEventSystem` maps a triggered `flood` to incident kind `flood` (`:553-560`), dedupes a `NOTICE-INCIDENT-FLOOD_OPENED-<year>-<day>` (`:561-565`) and calls `openIncident(base, 'flood', clock, seed)` (`:565-580`). The notice names `respond_to_incident` as the action.
+- `src/farmbench/engine/emergency-response.ts#openIncident` (`:265-315`) creates an `IncidentState` with status `open`, empty `actions`, `lossPosted: false`, a deterministic id from the seeded draw, a high-severity `INCIDENT_FLOOD` notice, and result data with `remainingActions`, `deadlineDay = clock.day + 2`, `lossPerDayCents = 22_000` and `enablingTool: 'respond_to_incident'` (`:306-313`).
+- `MAX_INCIDENTS` and `MAX_INCIDENT_ACTIONS` bound records (`:274-276`, `:339-341`); idempotency is by the notice id (`:562-564`).
+- `get_incident_status` is registered (`tools/registry/emergency-response.ts:84`), so the agent can read the opened incident.
+
+## What is broken / missing for an AI agent
+
+- `INCIDENT_FLOOD` and `INCIDENT_FLOOD_OPENED` are two separate notices for one open (`emergency-response.ts:288-295`; `events.ts:568-579`), so the briefing shows a duplicate-looking pair without a shared id.
+- `openIncident` records no location: a flood incident has no `fieldId`, so an agent cannot tell which field or structure is at risk from the incident itself (only `applyFloodAssetExposure` touches all unprotected assets at night).
 
 ## How to fix
 
-Reject manual `open_incident` for hazard kinds when no matching event is active/recent, with a domain `PRECONDITION_FAILED` carrying `enablingTool: 'get_incident_status'`; keep auto-open as the authoritative path. Add a seeded assertion that exactly one flood incident exists after flood onset on seed 1.
-
-**Docs:** `lat.md/runner-scripts#Emergency response playbooks`, `lat.md/events-markets.md#Events`.
+- Use one notice with a `source: 'event'` field and add an optional `atRiskFieldIds` / `atRiskAssetIds` to `IncidentState` and its result data.

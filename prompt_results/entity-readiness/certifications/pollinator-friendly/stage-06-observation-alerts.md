@@ -1,37 +1,26 @@
-# Stage 06 — Observation and alerts
+# Stage 6 — Observation and alerts (`pollinator_friendly`)
 
-Entity: **`pollinator_friendly` certification**. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: C-06.
+**Evidence frame:** seed `farmbench`, ruleset `standard`, 365-day horizon. Source-only; no runtime probe.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | `buildObservation` credentials slice discloses certification status and record count | `engine/observe-views.ts#buildObservationTail` | source-verified | PASS |
-| 2 | Deadlines and enabling tools are published by `programAlerts` and `get_certifications` | `engine/observe-alerts.ts#programAlerts; tools/registry/certification.ts#get_certifications` | source-verified | PASS |
-| 3 | Single registry entry, provider-visible, no placeholder/shadow | `tools/registry.ts#TOOL_REGISTRY#providerVisibleTools#TOOL_BY_NAME` | source-verified | PASS |
-| 4 | Fees and fines post once through `postLedgerEntry` | `engine/certifications.ts#settleCertificationFraudFines; engine/ledger.ts#postLedgerEntry` | source-verified | PASS |
-| 5 | Gate failures recorded for this stage: Observation discloses status but not due dates, eligible crops or next enabling tool | `findings-and-fixes.md#C-06` | source-verified | FAIL — C-06 |
+| Disclosure | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Status, transition remaining, records complete, next tool | `tools/registry/certification.ts#get_certifications:371-435` | source-verified | Present |
+| Per-program audit probability, record requirement, eligible crops, fee, premium, reachability | `certification.ts:356-370` | source-verified | Present |
+| Certification block in `buildObservation` | `engine/observe.ts#buildObservation:2420-2460` (domains/capacity/notices/opportunities; `allowExternalLabor`) | source-verified | Partial |
+| Withheld-premium alert | `certifications.ts#resolveCertificationSale:1014-1029` (`CERTIFICATION_PREMIUM_WITHHELD`) | source-verified | Present, unreachable in-year |
+| Payment day | — | source-verified | Not applicable: premium is applied at sale, not on a calendar payment day |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Complete trace
 
-1. TOOL_REGISTRY: `tools/registry.ts#TOOL_REGISTRY` (line 401) merges `certificationToolEntries` once; `apply_certification` (order 75), `log_certification_record` (76), `get_certifications` (77); `TOOL_BY_NAME` throws on a duplicate name.
-2. Schema: generated closed `inputSchema` from `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`; `exportToolSchemas` publishes provider-visible entries; dispatcher uses the broader `tools/registry.ts#validationSchemaFor` through `runner/tool-validation.ts#validateToolArgs` (see finding C-05).
-3. Availability: `tools/registry.ts#availableToolsForState` filters phase `M/A/E` or `*` and domain prerequisites; these entries declare no `available` predicate, so cash/acres are checked in the handler, not by availability.
-4. Handler: `tools/registry/certification.ts#apply_certification` / `#log_certification_record` / `#get_certifications`; `runner/dispatcher.ts#invokeToolCore` validates and `normalizeToolArgKeys` mirrors snake_case ids before invocation.
-5. Engine mutation: `engine/certifications.ts#createCertificationApplication`, `#recordCertificationPractice`, `#resolveCertificationSale`, `#suspendCertification`, plus `engine/ledger.ts#postLedgerEntry` for fees and fines.
-6. Scheduler/Night: `engine/finance/lending-night.ts#settlementSweepsNight` calls `#auditCertificationsNight` (marker `certificationNightAuditKey`) from `engine/finance-system.ts#advanceFinanceSystem`; sales call `#resolveCertificationSale` synchronously.
-7. Observation: `engine/observe-views.ts#buildObservationTail` credentials slice; `engine/observe-alerts.ts#programAlerts` reinstatement/expiry/transition deadlines; `tools/registry/certification.ts#get_certifications`.
-8. Ledger/NAV: application fee posts `marketing` debit / `cash` credit; fraud fine posts `fines` debit and `cash`/`accounts_payable` credit; `engine/scoring.ts#computeNav` adds `application.feeCents` when `certificationStatusFromState` is certified and subtracts it when suspended.
-9. Invariants: `engine/state/invariants.ts#assertStateInvariants` calls `engine/state/invariants-extra.ts#assertCertifications` (unique ids, dated records, bounded arrays) on every tick and snapshot read.
+- **Exposed / reachable:** `get_certifications` is a `phase:'*'` read-only tool (`certification.ts:343-344`), so status is observable in every phase. It requires no domain prerequisite.
+- **Executed:** the handler joins persisted applications (`extendedSystems.certifications`) with catalog definitions and emits `status` from `certificationStatus`, `daysRemaining` from `certificationDaysRemaining`, `expectedRecords`, `recordsComplete`, `lastAuditYearIndex`, `lastAuditPassed`, `lastAuditSkipped` and `enablingTool` (`certification.ts:381-428`).
+- **Effective:** an enrolled-but-incomplete certified claim names `log_certification_record`; otherwise the hint is `get_certifications` (`418-427`). A missed nightly audit is disclosed via a `cert_audit_skipped:` marker filtered against the current year (`413-417`).
+- **Gap (Low):** the compact `buildObservation` surface (`observe.ts:2420-2460`) publishes opportunities, notices and domain/capacity blocks but does not itself render certification status, eligible acres/crops or a due date; those live in the separate `get_certifications` read. An agent restricted to the compact observation must call the certification tool to see the next enabling step. This is friction, not hidden state.
+- **Due dates / payment day:** `daysRemaining` is derived from `startedAt + transition_years*365` (`certifications.ts:132-145`); for this entity it stays ~730 and never reaches zero in-year. There is no scheduled payment day in source; the 6% is a sale-time price adjustment (`certifications.ts:945-975`).
+- **Recovery disclosure:** a withheld premium names the incomplete application ids in `CERTIFICATION_PREMIUM_WITHHELD` (`certifications.ts:1022-1026`) — specific and non-destructive. It cannot occur for this entity in-year.
 
-## Entity-specific notes
+## Verdict
 
-Stage 06 focuses on observation and alerts for `pollinator_friendly` — Pollinator Friendly, 6% premium, 1,000c/acre, 1 record, 15% audit, 2-year transition.
-
-## Stage findings
-
-- **C-06** (Medium) — Observation discloses status but not due dates, eligible crops or next enabling tool
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Partially functional.** The dedicated tool discloses status, prerequisites and next tool; the compact observation requires a second read. Payment-day disclosure is not applicable to the implemented sale-time premium model.

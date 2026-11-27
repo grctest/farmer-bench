@@ -1,25 +1,21 @@
-# High-input premium flower farmer (protected, irrigated, contracted stems) — agentic readiness audit (v6)
+# The high-input premium flower farmer (protected, irrigated, contracted stems) — agentic-readiness audit (v6, current source)
 
 ## Overall verdict
 
-**Not functional.** Capital, climate, irrigation/fertigation, transplants, postharvest lines and specialty contracts are live generic seams, but there is no flower crop id, no flower transplant entry, no premium flower grade table, no flower pollination contract, and no florist contract program. Every paid input reaches real state only for catalog crops; a premium-flower trace stops at a generic crop, greenhouse or apiary path. No runtime success or payback is claimed.
+**Partially functional.**
 
-- **Technical support:** Not functional. No flower-specific compatibility, grade, cooler, pollination seam, contract program, or NAV bucket; see Critical HF-01…HF-06.
-- **Economic viability:** Not verifiable. No fixed-seed premium flower run; the committed whole-farm baseline is not a protected-flower payback reference and loses money on seed 1 (`README.md:3`, committed-artifact).
+- **Technical support:** Partially functional — protected structures, greenhouse climate, irrigation/fertigation work orders, generic pollination factors, premium grading, cold holding and a bunch-denominated florist contract are live. The advertised plug/transplant establishment is dead for flowers and no flower-specific pollination/cooler contract exists; no paid input was proven to reach settlement at runtime.
+- **Economic viability:** Not verifiable — structure capital, nightly energy, plugs, pollination and cooling payback were not measured in a fixed-seed run.
 
-## Scope
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-`prompts/94-high-input-flower-farmer.md` §3 stages 1–8: orientation, transplants, protection and climate, irrigation and fertility, bloom pollination, premium cutting and grading, cooling and florist contracts, profit and payback. Dairy/beef/honey/grain excluded except as paid inputs or apiary placements serving the flower enterprise. Seed 1 (header only, **not executed**), `standard` ruleset (`README.md:13`), default opening (protected/irrigation/apiary seams opt-in), 365-day horizon.
+## Method and evidence
 
-## Method and evidence labels
+`TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`).
 
-Prompt read in full; all non-test `lat.md/*.md`, `README.md`, `CHANGELOG.md` read before current `src/`; prior audits consulted afterwards as leads only. Chain: `TOOL_REGISTRY` → schemas/aliases → `availableToolsForState` → validation/normalization → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/NAV → invariants, searching for live callers of every named factor. Labels: **source-verified**, **committed-artifact**, **historical**. **Nothing runtime-probed**; no authorized probe.
+Source-first: current `src/` was traced before consulting prior `agent-readiness*/` reports; those reports are **historical** leads only. No `bun test`, full check chain, CLI command, script, dispatcher probe or live model provider was run.
 
-## Severity counts
-
-| Critical | High | Medium | Low |
-|---:|---:|---:|---:|
-| 6 | 1 | 1 | 0 |
+## Severity counts — Critical 0, High 2, Medium 3, Low 0
 
 ## Stage documents
 
@@ -29,18 +25,15 @@ Prompt read in full; all non-test `lat.md/*.md`, `README.md`, `CHANGELOG.md` rea
 | 2 Transplants | Not functional | [stage-2-transplants.md](stage-2-transplants.md) |
 | 3 Protection and climate | Partially functional | [stage-3-protection-and-climate.md](stage-3-protection-and-climate.md) |
 | 4 Irrigation and fertility | Partially functional | [stage-4-irrigation-and-fertility.md](stage-4-irrigation-and-fertility.md) |
-| 5 Bloom pollination | Not functional | [stage-5-bloom-pollination.md](stage-5-bloom-pollination.md) |
-| 6 Premium cutting and grading | Not functional | [stage-6-premium-cutting-and-grading.md](stage-6-premium-cutting-and-grading.md) |
-| 7 Cooling and florist contracts | Not functional | [stage-7-cooling-and-florist-contracts.md](stage-7-cooling-and-florist-contracts.md) |
+| 5 Bloom pollination | Partially functional | [stage-5-bloom-pollination.md](stage-5-bloom-pollination.md) |
+| 6 Premium cutting and grading | Partially functional | [stage-6-premium-cutting-and-grading.md](stage-6-premium-cutting-and-grading.md) |
+| 7 Cooling and florist contracts | Partially functional | [stage-7-cooling-and-florist-contracts.md](stage-7-cooling-and-florist-contracts.md) |
 | 8 Profit and payback | Not verifiable | [stage-8-profit-and-payback.md](stage-8-profit-and-payback.md) |
 
 ## Top open issues
 
-1. **HF-01 (Critical):** no flower crop id (`schemas.ts#CROP_IDS:43`).
-2. **HF-02 (Critical):** `TRANSPLANT_CROPS` has only pumpkin/dry_bean/potato/sugar_beet (`transplants.ts:15-45`).
-3. **HF-03 (Critical):** no flower pollination seam — `CROP_POLLINATION` has no flower (`bees.ts:509-525`).
-4. **HF-04 (Critical):** no premium flower grade table (`postharvest.ts#POSTHARVEST_LINES:29`).
-5. **HF-05 (Critical):** no florist contract program (`specialtyMarketToolEntries:368`, `markets.json:3`).
-6. **HF-06 (Critical):** no flower cooler asset or premium-cut action.
+1. **HI-04 (High):** no flower transplant crop — paid plugs cannot establish a stand
+2. **AUD-01 (High):** stale premise denies implemented flower enterprise
+3. **AUD-02 (Medium):** floweringHeatGroup undefined for flowers
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

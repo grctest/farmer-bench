@@ -1,31 +1,20 @@
-# Step 6 — Validation
+# Step 6 — Validation evidence
 
-Validation contract for a future implementation. Current-tree evidence is recorded in [validation-evidence.md](validation-evidence.md).
+## Run (read-only)
 
-## 6.1 Zero-behavior-change contract
-
-A completed split must satisfy all of the following:
-
-1. **Golden identity.** `bun run golden` (5 golden no-op files) passes with unchanged hashes. Any hash change means physics/order drift.
-2. **Reference year.** `bun run reference:check` reports `Reference year verified (3 seeds, 1 fields, 12 scenarios)` with unchanged NAVs, lot counts, profitability flags and hashes.
-3. **Public API.** `bun run api:check` and `bun run api:barrels` pass; `src/farmbench/api-manifest.json` still lists 1,007 names; `public/ops-runner.ts:51-63` unchanged.
-4. **Reachability.** All symbols in step 3 are reachable from both their old hub path and any new leaf; `bun run orphans` and `bun run unused-exports` pass.
-5. **Structure.** `bun run arch`, `bun run cycles`, `bun run function-size`, `bun run file-size` pass; `file-size --update` committed once with a smaller baseline.
-6. **Docs.** `lat check` passes after the link/backlink migration in step 4 §4.3; every touched section keeps a ≤250-character leading paragraph.
-7. **Full chain.** `bun run check` completes end-to-end, including catalog, realities, checklist, security, methodology, release and tests.
-
-## 6.2 Current baseline status (unchanged tree)
-
-| Check | Status |
+| Command | Result |
 |---|---|
-| Static gates: `function-size`, `orphans`, `unused-exports`, `cycles`, `arch` | PASS (run against a faithful read-only snapshot; see evidence doc) |
-| `bun run file-size` | BLOCKED — git dubious ownership + EIO while enumerating files; independent count matches baseline exactly |
-| `bun run api:barrels`, `bun run reference:check`, `bun run check`, `bun run golden`, `bun test` | BLOCKED — intermittent EIO reading scripts/packages in this sandbox; no reliable clean run obtained |
-| `lat check` | BLOCKED — `lat` CLI not installed; tool returns `Check failed` with no diagnostics |
-| Prior-audit cross-check (not reused as evidence) | Reports gates green and one pre-existing exploit-probe fixture failure; line counts stale |
+| `./node_modules/.bin/lat check` | `All checks passed in 29.7s` (exit 0) |
+| `./node_modules/.bin/tsc --noEmit` | exit 0, no output |
+| `./node_modules/.bin/biome check src tests scripts` | exit 0 with 464 non-fatal warnings |
+| Node reimplementation of `scripts/check-file-length.ts` | **2 new oversized files + 2 files grown past baseline** → gate would exit 1 |
 
-## 6.3 Discipline
+## Not run
 
-- Fixed seed `--seed 1` for any run reproduction; no live model provider.
-- Never change repo state to make a check pass (no `git config` writes, no `--update` invocations, no baseline edits during this audit).
-- Compare golden/reference artifacts by hash before and after each proposed move; a diff is a rejected split.
+`bun run file-size`, `bun run orphans`, `bun run unused-exports`, `bun run cycles`, `bun run arch`, `bun run api:barrels`, `bun run check`, `bun run golden`, `bun run reference:check` — `bun` is not installed. `tsc --noEmit` and `lat check` are not substitutes for the graph gates: a cycle, an orphan module or an upward import can pass both.
+
+Golden fixtures and `docs/reference/scripted-year-baseline.json` were not recomputed. No claim of unchanged behavior or hashes is based on a runtime probe; the expectation follows from the move-verbatim + re-export plan in [step-4-apply-and-reexport.md](step-4-apply-and-reexport.md).
+
+## Interpretation
+
+The file-size gate is red today for three independent reasons (two generated audit-output files excluded by no prefix, two source files one line over baseline), before any modularization work begins. The planned splits reduce the largest source modules but must be paired with an audit-output prefix fix and a deliberate rebaseline/shrink of the two source files. No file was split in this audit; the ledger above is the baseline.

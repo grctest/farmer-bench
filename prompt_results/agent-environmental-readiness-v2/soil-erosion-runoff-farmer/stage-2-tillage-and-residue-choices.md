@@ -1,16 +1,10 @@
 # Stage 2 — Tillage and residue choices
 
-**Design intent.** `lat.md/crops.md#Tillage strategy and field plans` says whole-field tillage strategy and residue set the erosion baseline and are agent-authored; the prompt asks whether the options are reachable through work orders.
+**Verdict: EXPOSED, REACHABLE, FUNCTIONAL.**
 
-**Exposed / reachable / functional**
+- `TILLAGE_POLICIES` (`src/farmbench/engine/tillage-policy.ts:23-60`) publishes fuel, erosion, residue-retention and compaction multipliers for conventional/reduced/strip_till/no_till/ridge; no-till has the lowest erosion multiplier (0.25) and highest residue retention (0.9).
+- Reachability: `set_tillage_system` is a registered public tool (`src/farmbench/tools/registry/field-work.ts:1177`); the generated schema fallback table contains the tool key (`tools/input-schema-fallbacks.json`). `tillagePolicyFor` (`:68-72`) reads `field.tillageSystem` and defaults to conventional, so a standard run without a system is byte-identical.
+- Real effects: `agronomy.ts:1006-1012` multiplies computed erosion by `tillagePolicyFor(field).erosionMultiplier`; `tillagePolicySettlement` (`:144-168`) decays residue and eases compaction each tick; `TILLAGE_FORBIDDEN_OPERATIONS` (`:75-83`) makes no-till refuse `till`/`plow` via `assertTillageSystem` (`:106-114`).
+- Residue also feeds cover: `src/farmbench/engine/agronomy-field-weather.ts:249-251` sets `coverPct = 0.1 (bare) or 0.6 (crop) + min(0.2, residue/20000)`, which lowers runoff transport and erosion protection.
 
-- `set_tillage_system` (`src/farmbench/tools/registry/field-work.ts:1127`) is phase-gated M/A/E and writes `field.tillageSystem` as a real state mutation; generated schema exposes `tillageSystem`/`system` and `fieldId`.
-- `src/farmbench/engine/tillage-policy.ts#TILLAGE_POLICIES` (`:23`) publishes per-system `erosionMultiplier`, residue and compaction bands; `tillagePolicyFor` (`:64-71`) defaults to conventional.
-- The live tick applies the multiplier: `erosionRateKgHa = erosionLossKgHaPerYear(...) * tillagePolicyFor(field).erosionMultiplier` (`src/farmbench/engine/agronomy.ts:762-769`), and `tillagePolicySettlement` supplies residue used in `coverPct` (`agronomy-field-weather.ts:78`, `:200-202`). A `till` order on a no-till field is refused (`lat.md/crops.md:47`).
-
-**Broken / missing for an AI agent**
-
-- The tool is a **record-only** action: it is not a work order and consumes no machine/operator time, so an agent cannot budget the transition or compare cost through `create_work_order` (the design explicitly says tillage strategy is additive and never decides work for the agent — but the agent has no priced lever for residue retention beyond `till` passes).
-- `get_field_status` shows `tillageSystem` but not the policy's `erosionMultiplier`; the agent cannot quantify the choice without reading source.
-
-**Fix.** Publish `erosionMultiplier`/residue/compaction bands in `set_tillage_system`'s result and `get_field_status`, and add a priced transition work-order option if the lever should carry capacity cost.
+Design intent: `lat.md/crops.md#Tillage strategy and field plans` — "additive to existing per-pass physics and never decide field work for the agent."

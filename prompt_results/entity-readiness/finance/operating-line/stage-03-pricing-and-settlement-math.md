@@ -1,26 +1,18 @@
-# Stage 3 — Pricing and settlement math (operating line)
+# Stage 3 — Pricing and settlement math (`operating line`)
 
-Verdict: **pass** — all price/math inputs come from persisted state; no caller label reaches cash. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `borrow_operating_line`, `repay_operating_line`, `request_emergency_micro`, `get_credit_status`. |
+| Handler | Credit request derives rating from `creditRatingFromApplications`, ignores caller `rating`/`primePct`/`promotionalRateOffered`, caps amount by `creditProductCapCents`, computes `creditDecision`, `creditRateBps`, guarantee pricing from state (`finance-credit.ts:163-325`). |
+| Engine | `creditDecision` (`credit.ts:215-273`), `creditRateBps` (`:677-686`), `emergencyMicroLoanDrawCents` (`:331-337`), `EMERGENCY_MICRO_PERIOD_PCT = 0.08` (`:116`). |
+| Scheduler/Night | `interestAccrualNight` accrues line interest from published rate and sweeps negative cash into the line (`finance/lending-night.ts:78-100`); `settleDueCreditDisbursements` issues approved term loans (`:89`). |
+| State/invariants | Integer-cent postings enforced by `postLedgerEntry` (`ledger.ts:141-168`); `finance.debtCents` reconciled by `syncDebt`. |
+| Observation/alert | Response reports `rateBps`, `primePct`, `lagDays`, capped amounts, `ignoredArgs`. |
+| Ledger/NAV | Draw/repayment/interest post balanced cash/loan legs; debt counted as liability in scoring. |
+| Symbols | `credit.ts#creditDecision/#creditRateBps/#emergencyMicroLoanDrawCents`; `finance.ts#borrowOperatingLine/#requestEmergencyMicro`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `creditDecision` gates applications from stored rating + prerequisites | source-verified | `engine/credit.ts:211-310` | pass |
-| Rate = prime + rating spread, integer bps | source-verified | `credit.ts#creditRateBps:625`, `#creditRatePct:183` | pass |
-| Night line rate adds persisted spread/step-up | source-verified | `lending-night.ts:69-85` | pass |
-| Interest posted in integer cents, 365-day basis | source-verified | `engine/finance.ts#accrueInterest:322-365` | pass |
-| Micro draw capped at 500,000¢, flat 8%/10 days | source-verified | `credit.ts:313-332`, `finance.ts:475-540` | pass |
-| Repayment clamps to debt and cash, posts once | source-verified | `engine/finance.ts#repayOperatingLine:276-319` | pass |
+**Evidence matrix:** pricing from persisted prime/standing — source-verified; bounded integer cents — source-verified for engine paths (the tool-level fractional gap is OL-03, stage 2).
 
-## Full trace
-
-- **Public tool/action + schema:** `borrow_operating_line`, `repay_operating_line`, `request_emergency_micro`, `request_credit` (`product:'equipment_term'|...`); generated schemas carry `amountCents` but not `primePct`/`rating`/`consent` (F-01).
-- **Registration/availability:** four entries in `financeToolEntries`/`financeCreditToolEntries`, each registered exactly once (grep verified).
-- **Handler:** `tools/registry/finance.ts:171-345`, `tools/registry/finance-credit.ts:127-460`; `ignoredArgs` records `primePct`, `rating`, filing flags.
-- **Engine mutation:** `borrowOperatingLine`/`repayOperatingLine`/`issueTermLoan`/`accrueInterest`/`accrueEmergencyMicroInterest` in `engine/finance.ts`.
-- **Scheduler/Night:** `lending-night.ts#interestAccrualNight:64-102` calls all accrual/settlement helpers in fixed order.
-- **Persisted state/invariants:** `programsState.funds` holds `credit_disbursement_rate` keys; `finance.debtCents` mirrors `operating_loan` ledger balance.
-- **Observation/alert:** `request_credit` result reports `rateBps`, `primePct`, `ignoredArgs`, `cappedFromCents`.
-- **Ledger/NAV:** `interest`/`accrued_interest` and cash/loan postings; NAV counts debt and accrued interest (`scoring.ts:1199-1210`).
-- **Fix refs:** F-01, F-03.
+**No new finding.** **Regressions:** positive — a draw at rating C prices at prime + published spread; negative — a caller `primePct` override is echoed as ignored and cannot change the posted interest.

@@ -1,50 +1,27 @@
-# Stage 6 — Execution — spray-ticket writer
+# Stage 6: execution
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Activation and qualification | activate_work_order | registry-work-order-activation.ts:129 | Re-derives capacity; checks machine capability and operator | `runScheduler` | order status/assigned hand | activation hints | fuel/wear posted once | activateOperationWorkOrder, operatorQualifiedForOperation | source-verified |
+| Spray settlement | spray_field completion | `applySprayWorkOrder` (crop-operations.ts:965) | Caller in crop-completion.ts | scheduler completion gate | field chemical state | n/a | costs + efficacy | crop-operations.ts, crop-completion.ts | source-verified |
+| Coverage check and spray card | verify_field checkKind=coverage_check\|spray_card | schedulerToolEntries | `evaluateVerificationCheck` (verification.ts:251) | scheduler.ts caller | verification outcomes | findings/rework | `priceMissingRecord` | verification.ts:33, scheduler-verification.ts:23 | source-verified |
+| Applicator skill | n/a | `workerSkillFactor` (workforce.ts:1114) has 3 callers incl. crop-completion | Harvest/field paths, not spray-specific | n/a | worker record | n/a | quality/price effect | workforce.ts, crop-completion.ts | source-verified |
+| Sprayer prerequisites | manage_sprayer | sprayerHygieneToolEntries | `changeoverReason` gate in createSprayWorkOrder | n/a | hygiene seam, invariant | `manage_sprayer register` hint | n/a | sprayer-hygiene.ts, invariants-extra.ts:1485 | source-verified |
 
-Follow activation through `runScheduler`, operator qualification, machine wear/fuel, coverage/zone commits, `applySprayWorkOrder`, agronomy efficacy and Night complaint/inspection passes; exercise `verify_field` with `coverage_check`/`spray_card`, pause/resume/cancel and `manage_sprayer` prerequisites.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `activate_work_order`, `verify_field` in `schedulerToolEntries` `registry/scheduler.ts:161`; M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | `checkKind` values incl. `coverage_check`, `spray_card` | Admits alternatives | source-verified |
-| Dispatcher validation | `validateToolArgs`, phase gating | Enforced | source-verified |
-| Handler | `activateOperationWorkOrder` `registry-work-order-activation.ts:60`; `evaluateVerificationCheck` `scheduler.ts:622` | Real handler | source-verified |
-| Engine mutation | `applySprayWorkOrder` `crop-operations.ts:867`; `sprayCoverageEfficacy` `:629` | Mutates | source-verified |
-| Scheduler / Night caller | `runScheduler` `scheduler/index.ts:343`; `operatorQualifiedForOperation` `:218` | Runs | source-verified |
-| Persisted state / invariants | `assertSprayerHygieneState` `invariants-extra.ts:1141`; `assertStateInvariants` | Guarded | source-verified |
-| Observation | coverage/zone alerts | Observable | source-verified |
-| Ledger / NAV / scoring | fuel, wear and ticket costs via `postWorkOrderCosts` | Settled | source-verified |
-
-## Positive path
-
-Activation binds a serviceable machine and a `sprayer_applicator`-qualified operator; `runScheduler` posts fuel/wear and completes through `applySprayWorkOrder`. `verify_field` with `coverage_check` or `spray_card` uses `evaluateVerificationCheck` and records an outcome. Sprayer hygiene is guarded by `assertSprayerHygieneState` at commit.
-
-## Negative / guard path
-
-`workerSkillFactor` (`workforce.ts:534`) is called at `crop-completion.ts:1130` and `registry/labor.ts:800`, but `applySprayWorkOrderCore` never reads it: `sprayCoverageEfficacy` (`crop-interventions.ts:188`) receives stock efficacy, setup, drift, scouting and sub-label factors, not operator skill. A qualified low-skill applicator executes with the same efficacy as a high-skill one.
-
-## Exact citations
-
-- `src/farmbench/engine/scheduler/index.ts#runScheduler` (`:343`)
-- `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` (`:218`)
-- `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` (`:867`)
-- `src/farmbench/engine/crop-interventions.ts#sprayCoverageEfficacy` (`:188`)
-- `src/farmbench/engine/workforce.ts#workerSkillFactor` (`:534`)
-- `src/farmbench/engine/state/invariants-extra.ts#assertSprayerHygieneState` (`:1141`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+Activation is a real capacity/qualification gate (`activateOperationWorkOrder` at registry-work-order-activation.ts:129), and the scheduler owns progress, fuel and wear. `verify_field` admits all eight checkKind values; `VERIFY_CHECK_OPERATIONS` maps six of them to field operations while `feed_audit` and `calibration_check` are standalone audits evaluated in `verification.ts` (source comment at :30-31). `workerSkillFactor` is live in harvest/field paths but is not a spray-specific caller, so the prompt's caution is correct: do not attribute spray efficacy to a harvest skill factor. Sprayer hygiene blockers are enforced at creation via `changeoverReason`.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| S-02 | High | Applicator skill does not feed spray efficacy despite `workerSkillFactor` being live elsewhere. |
+- No additional stage-specific finding beyond the ranked list.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

@@ -1,49 +1,26 @@
-# Stage 7 — Profit — conception-to-weaning
+# Stage 7: profit
 
-## Stage verdict
+**Verdict:** Not verifiable.
 
-Not verifiable.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Service/assist/neonatal costs | manage_livestock actions | vet/cash ledger postings | `postLedgerEntry` | n/a | balanced ledger | n/a | cash once | ledger.ts:141 | source-verified |
+| Surviving head to NAV | sell_product, herd reads | `livestockNavValueCents` | `scoreFarmRun` | n/a | herd value bucket | n/a | dual-basis NAV | zone-observability.ts:304, scoring.ts:968 | source-verified |
+| Second cycle and year boundary | end_day / year rollover | clock tools | `assertLivestock`, `assertStateInvariants` | fixed system order | births/pedigree survive | n/a | scoreFarmRun | invariants-livestock.ts:299 | source-verified |
+| Persona A/B | n/a | No managed-vs-neglected reproduction A/B | n/a | n/a | n/a | n/a | committed reference unprofitable seeds 1–3 | README.md:3 | committed-artifact |
 
-Compare managed versus neglected reproduction under a fixed seed through service/assist/neonatal costs, surviving head, growth, sale receipts, herd NAV and forced-liquidation value; verify a second cycle where the horizon permits and terminal settlement.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | breeding/neonatal/sale tools M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | reproduction keys admitted | Admits keys | source-verified |
-| Dispatcher validation | `invokeTool` idempotency/cash gate | Enforced | source-verified |
-| Handler | breed/assist/colostrum/sell handlers | Real handler | source-verified |
-| Engine mutation | fees, reserve consumption, mortality, sales | Mutates | source-verified |
-| Scheduler / Night caller | Night reproduction + livestock tick | Runs | source-verified |
-| Persisted state / invariants | `assertLivestock`, `assertStateInvariants` | Guarded | source-verified |
-| Observation | herd/growth/window readouts | Observable | source-verified |
-| Ledger / NAV / scoring | `livestockNavValueCents` `zone-observability.ts:304` in `scoring.ts:390`; reference artifact | Settled | committed-artifact |
-
-## Positive path
-
-Managed colostrum changes neonatal survival through `colostrumMortalityInputs`, surviving head carry herd value into `livestockNavValueCents`, and sales settle once through the authoritative gate. Birth/death movement rows and vet fees post to cash.
-
-## Negative / guard path
-
-No fixed-seed managed-versus-neglected calf-crop A/B was executed, no calf-crop NAV bucket exists, and there is no weaned-head revenue (CW-01). The reference is negative on seed 1.
-
-## Exact citations
-
-- `src/farmbench/engine/zone-observability.ts#livestockNavValueCents` (`:304`)
-- `src/farmbench/engine/scoring.ts` (`:390`)
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-- `docs/reference/scripted-year-baseline.json`
-
-## Evidence labels
-
-committed-artifact; source-verified; no runtime probe.
+Managed reproduction changes head count, herd value and vet/cash postings, and a second cycle is possible when the species window fits inside 365 days (e.g. ewe 147 days). Year-boundary births are structurally checked. No managed-versus-neglected A/B is published, so profitability for this narrow chain is not verifiable from source.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| CW-06 | High | No managed-versus-neglected calf-crop counterfactual or calf-crop NAV bucket; seed 1 negative. |
+- No finding ID: persona profitability unproven.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

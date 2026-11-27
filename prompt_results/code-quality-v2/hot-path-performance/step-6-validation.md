@@ -1,60 +1,32 @@
-# Step 6 — Validation (planned, intentionally not executed)
+# Step 6 — Validation (baseline, analysis-only)
 
-## Operator constraint
+Commands actually run, with exit codes and captured logs:
 
-**Command-based validation was intentionally skipped per operator instruction.** No `bun`,
-`bun test`, benchmark, golden/determinism/reference-year check, or `lat check` was run. This audit
-used only `Read`, `Grep`, `Glob`, and the fast `lat_*` lookup tools. No repository file was changed;
-the only writes are the documents in `code-quality-v2/hot-path-performance/`.
+| Command | Exit | Evidence |
+|---|---|---|
+| `bun run bench:tick` | 0 | `/tmp/opencode/farm-audit/bench-tick.log` |
+| `bun run check` | 1 | `check.log` — stops at `file-size` (audit artifacts under `prompt_results/` + two unrelated one-line source growths) |
+| `bun run lint` | 0 | `gate-lint.log` (warnings only) |
+| `bun run types` | 0 | `gate-types.log` |
+| `bun run arch` | 0 | `gate-arch.log` |
+| `bun run api:check` | 0 | `api-check.log` — 1,008 exports match |
+| `bun run api:barrels` | 0 | `gate-api-barrels.log` |
+| `bun run catalog` | 0 | `catalog.log` — catalog hash `e0adb84b…` |
+| `bun run cycles` | 1 | `gate-cycles.log` — 71-module engine import cycle |
+| `bun run reference:check` | 0 | `reference-check.log` |
+| `node_modules/.bin/lat check` | 0 | "All checks passed in 38.0s" |
+| `bun test` | terminated | SIGTERM at 600 s during `tests/unit/cli.test.ts`; no failure observed before termination |
 
-Consequently there is **no attached benchmark, golden, determinism, or reference-year output** and
-no measured before/after numbers. The projections in [step 4](step-4-equivalence-proof.md) are
-clearly labelled hypothetical and must not be reported as measured results.
+## Golden / determinism tests
 
-## Evidence actually available (source-only)
+Not run to completion in this pass (harness timeout). The relevant suites are `tests/golden`, `tests/unit/parallel-determinism.test.ts`, `tests/unit/parallel-rollup-cache.test.ts`, `tests/unit/zz-todo-v3-contracts.test.ts`; they are listed as the required equivalence gate in `step-4-equivalence-proof.md`. No test result is claimed here that was not observed.
 
-- Exact `file:line` citations for every finding in [findings-and-fixes.md](findings-and-fixes.md).
-- File/directory existence checks: no `realism/` directory exists; bench scripts' default paths
-  (`tick-bench.ts:218`, `check-budgets.ts:18,28`, `parallel-bench.ts:401-405`, `year-proof.ts:236`)
-  therefore have no fixtures in this checkout.
-- Repo-wide call-site searches confirming: only `runner/reflection.ts:52` uses
-  `canonicalStringifyCached`; only `providers/prompt.ts:372` uses `cachedObservation`; `cachedFieldRollup`
-  has only test callers; `executeCommand` has only test callers in `src/`.
-- Design-doc cross-checks against `lat.md/design-decisions#Resource discipline`,
-  `simulation#Tick ordering`, `validity#Calibration and performance`, `testing#Determinism and
-  parallelism`, `provenance-integrity#Canonical hashing`, and `remediation-state#Canonical state
-  and persistence`.
+## Source-anchored behavior probes
 
-## Validation plan for a later implementer (not run here)
+- `canonicalHashCached` is a pass-through (source read, lines 53-55) — no after-benefit can be claimed.
+- `get_observation` calls `buildObservation` directly at `tools/registry/observe.ts:310` — cache bypass confirmed in source.
+- `createSession` mutates `run.state.extendedSystems` in place at `runner/dispatcher.ts:374-385` — precondition blocker for O1 confirmed in source.
 
-Execute at fixed seed 1, in this order, capturing artifacts:
+## Blockers
 
-1. **Baseline first (HP-03).** Commit a reviewed `realism/baseline/2026-11-11/baseline.perf.json`,
-   make `tick-bench.ts:216-228` and `check-budgets.ts:58-75` fail closed, then run
-   `bun run bench:tick --seed 1 --budget` and `bun scripts/bench/check-budgets.ts`.
-2. **Unit / determinism gates.**
-   - `bun test tests/unit/rng-isolation.test.ts`
-   - `bun test tests/unit/parallel-determinism.test.ts`
-   - `bun test tests/unit/parallel-pool-persistent.test.ts`
-   - `bun test tests/unit/parallel-rollup-cache.test.ts`
-   - `bun test tests/unit/engine/canonical-omission.test.ts` and the state-immutability suite.
-3. **Golden.** `bun test tests/golden/noop-run.test.ts` (all 1,460 hashes and dated occurrences
-   unchanged; no fixture edit).
-4. **Reference year.** `bun run reference:check` (NAVs, lot counts, profitability flags, hashes;
-   `docs/reference/scripted-year-baseline.json` frozen).
-5. **Full gate.** `bun run check` (lint, size, types, architecture, cycle/orphan checks, catalog,
-   security, methodology, API, reference check, tests).
-6. **Performance.** Re-measure tick/observation/dispatch/scoring against
-   `validity/performance.ts#PERFORMANCE_BUDGETS:33-48` and the frozen baseline ×1.1 gate.
-
-## Acceptance rules
-
-- Every hash comparison in [step 4](step-4-equivalence-proof.md) must be exact; "close enough" is a
-  failure because comparability depends on bit identity.
-- No change to a value, draw, system order, RNG stream, canonical key order, golden fixture, or
-  reference baseline is allowed as a way to make a check pass.
-- If a proposed optimization cannot be proven bit-identical, it must be dropped, not altered to
-  hide the difference.
-- Re-run `lat check` after the later implementation so documentation (`lat.md/provenance-integrity.md:11`,
-  `lat.md/core-primitives.md:41`, `lat.md/code-quality-improvements.md:40`) matches the restored
-  behavior; it was not run in this analysis pass.
+Full `bun run check` and full `bun test` could not complete. These are environment/parallel-work issues, not caused by this read-only audit. No repository file was modified to make any gate pass.

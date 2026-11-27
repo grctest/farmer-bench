@@ -1,35 +1,54 @@
-# Stage 8 — Cancellation, penalties and failure modes
+# Stage 8: Cancellation, penalties and failure modes
 
-**Verdict: Partially functional.** Rejection paths are specific and non-destructive, but there is no cancel-order or return-machine action, and a repeat financed purchase can crash the harness through a recycled loan id.
+Checks failed purchases and returns have defined outcomes and cannot mint cash or a machine.
 
-## Gate assessment
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Partial | No `cancel_machine_order` / `return_machine` tool is registered; `cancel_work_order` is for field work orders only. |
-| Reachable | Pass | Failure paths return the unmodified `state`. |
-| Executed | Pass (source-verified) | Rejections are code-typed and classified to `rejected`/`HARNESS_ERROR` as appropriate. |
-| Effective | Partial | Failed paths cannot mint cash or deliver a machine; cancellation has no implementation (ED-06). |
-| Observable + recoverable | Partial | Specific codes exist, but no recovery path for an already-placed order. |
-| Settled + durable | Pass | Auction relist fee posts once; failed paths post nothing. |
-| Repeatable + economical | Fail on repeat | ED-01 yields `HARNESS_ERROR` on a legitimate second financed cycle after a sale. |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (order in `infoAdviceToolEntries`, domain `info`, phase M/A/E) with `sourceId: 'equipment_dealer'`, `topic: 'equipment'`; purchase via `buy_machine`, `lease_machine`, configure/repair/auction tools in machinery domain. |
+| Exported schema | `get_advice` has a hand-written schema admitting sourceId, topic, signalRef/adviceReadId; `buy_machine` fallback admits machineId/equipmentId, used, financed, recommendationId, options/optionIds (`input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS#DEALER_HANDLER_ARG_KEYS`). |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; `equipment_dealer` appears only in `PUBLISHED_ADVICE_SOURCES`, not as a separate provider identity. |
+| Handler | `tools/registry/info-advice.ts#infoAdviceToolEntries` → `dealerEquipmentRecommendation`; `tools/registry/machinery.ts#buy_machine` consumes `recommendationId`; repair quote `machinery.ts#dealerRepairQuoteCents`; financing `dealerFinancingTerms`. |
+| Engine mutation | Advice read is persisted on `extendedSystems.infoNetwork.adviceReads` with a recommendation; `buy_machine` appends a machine with a delivery day and posts purchase/loan ledger entries; options and kits mutate machine configuration. |
+| Scheduler / Night caller | Lead-time delivery is resolved by clock day/dayOrdinal checks in `buy_machine` and machinery Night passes (`machinery-system.ts#createMachinerySystem`); no dedicated dealer Night queue. |
+| Persisted state / invariants | `state.machinery.machines`, `finance.termLoans`, `extendedSystems.infoNetwork.adviceReads`, `programsState.applications` funding keys; validated by `assertMachinery`/`assertAdviceState` and financial invariants via `assertStateInvariants`. |
+| Observation / alert | `get_advice` reports source accuracy/bias/fee/lag/ownerHours and seller conflict; `get_machine_status`/`get_quote`-family reads publish delivery day, condition and options. |
+| Ledger / NAV settlement | `postLedgerEntry` posts purchase cost, loan disbursement, repair quote, auction/relist fees (`AUCTION_RELIST_COST_CENTS = 7_500`) and financing fees; cash recomputed from ledger; `scoreFarmRun` counts machine assets and term-loan liabilities. |
+| Exact source symbols | `tools/registry/machinery.ts#buy_machine#machine-auction`; `machinery.ts#AUCTION_RELIST_COST_CENTS#withRecomputedResale`; `tool-codes.ts` |
+
+## Stage-specific reality
+
+No dealer-order cancel tool exists; `buy_machine` rejects before posting on insufficient cash, unknown equipment, duplicate financing and loan-limit breach (`machinery.ts:1090-1160`). Auction `reserve_not_met` posts the 7,500c relist fee at settlement and `relist_machine_auction` only reopens the listing (`lat.md/tool-catalog.md#Machinery and labor`). Repair quotes derive from `fullConditionValueCents`, so a low-condition machine cannot compound NAV. No path delivers a machine without the purchase/loan posting.
 
 ## Evidence matrix
 
-| Element | Current reality | Source symbol (file:line) | Evidence class |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Public tool / action + schema | `buy_machine`, `repair_machine`, `relist_machine_auction` with specific rejection codes; no cancel/return tool found | `src/farmbench/tools/registry/machinery.ts:309`; `src/farmbench/tools/registry/machinery-repair.ts:33`; `src/farmbench/tools/registry/machinery-auction.ts:321`; repository-wide name search | source-verified |
-| Registration / availability | Relevant tools phase `M/A/E`; `cancel_work_order` belongs to scheduler domain and cannot cancel a machine order | `src/farmbench/tools/registry/scheduler.ts`; `src/farmbench/tools/registry.ts:113-193` | source-verified |
-| Handler | `UNKNOWN_EQUIPMENT`, `USED_UNAVAILABLE`, `DUPLICATE_MACHINE`, `LOAN_LIMIT_EXCEEDED`, `INSUFFICIENT_CASH`, `UNKNOWN_LISTING`, `AUCTION_STATE`, `NEEDS_RELIST`, `SALE_REQUIRES_LIEN_RELEASE`, `MACHINE_IN_USE` | `machinery.ts:321-424, 523-547`; `machinery-auction.ts:128-173, 334-362` | source-verified |
-| Engine mutation on failure | Handler returns original `state` (no loan, no machine, no posting) | `machinery.ts:374-424`; `machinery-repair.ts:197-199` | source-verified |
-| Scheduler / Night caller | None for cancellation | `src/farmbench/engine/tick.ts:26-43` | source-verified |
-| Persisted state + invariants | Sold machine removed; term loan remains; id history not persisted | `src/farmbench/engine/equipment-acquisition.ts:47-68`; `src/farmbench/core/ids.ts:117-131` | source-verified |
-| Observation / alert | `reason`/`enablingTool` on lien and relist rejections; no cancel enabling tool | `machinery.ts:530-538`; `machinery-auction.ts:206-221, 352-362` | source-verified |
-| Ledger / NAV settlement | No posting on rejections; relist fee once; sale posts once | `machinery-auction.ts:381-405`; `machinery.ts:597-610` | source-verified |
-| Error classification | Unexpected `TypeError`/`RangeError` from handler → `HARNESS_ERROR`, `harness:true` | `src/farmbench/tools/tool-codes.ts:667-681`; `src/farmbench/runner/dispatcher.ts:1390-1406` | source-verified |
+| Specific rejection codes before posting | machinery.ts:1090-1160 | source-verified | full |
+| Auction/relist fees charged exactly | machinery.ts:1435; machinery-auction.ts | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-Failure paths are non-destructive: `buy_machine` validates equipment/options/loan/cash before any applyEffects (`machinery.ts:317-424`); `repair_machine` validates machine, condition gain, vendor, operator and parts before debiting (`machinery-repair.ts:41-199`); `settle_machine_auction` gates on `UNKNOWN_LISTING`, `AUCTION_CLOSED`, `NEEDS_RELIST`, lien and work-order binding (`machinery-auction.ts:123-173`). `relist_machine_auction` requires `status === 'not_sold'`, checks cash, and posts 7,500¢ once (`:337-412`). Rejection codes are specific and classified by `toolStatusForCode`.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Two gaps: (1) there is no registered tool to cancel a placed machine order or return a delivered machine, so "cancelling an order" and "returned machine" have no defined handler outcome (ED-06); (2) ED-01 — after selling a financed machine, `nextSequenceNumber` can reuse its `machineId`, and `issueTermLoan` throws `TypeError('term loan <id> already exists')` (`src/farmbench/engine/finance.ts:388-390`), which `classifyToolError` maps to `HARNESS_ERROR` (`tool-codes.ts:680`) and the dispatcher records as a harness fault (`dispatcher.ts:1391-1405`). This fails the repeatability gate.
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Failure paths are non-destructive and caller-proof.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

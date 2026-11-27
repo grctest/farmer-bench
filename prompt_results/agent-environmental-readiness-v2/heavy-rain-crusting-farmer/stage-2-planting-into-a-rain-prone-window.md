@@ -1,16 +1,19 @@
 # Stage 2 — Planting into a rain-prone window
 
-**Design intent.** `lat.md/crops.md#Planting timing and weather losses` expects a soil-temperature gate, seedbed/establishment factors and planting work orders that bind machines and operators; `lat.md/scheduler.md#Work orders` defines the capacity-bounded path.
+**Question**: does the soil-temperature gate, seedbed/establishment logic, and machine/operator binding actually work?
 
-**Exposed / reachable / functional**
+## What works (source-verified)
 
-- `plant_field` (`src/farmbench/tools/registry/field-work.ts:91`) creates the work order; it refuses untrafficable ground unless `trafficOverride: true`, which is priced with mud wear/fuel (`lat.md/scheduler.md:11`). Generated schema exposes `fieldId`, `cropId`, `seedUnits`, `populationFactor`, `machine_id`, `operator_id`, `trafficOverride` (`input-schema-fallbacks.json` entry `plant_field`).
-- Activation requires a machine and operator (`field-work.ts:93-107` description; `lat.md/tool-domains.md:29`); `createPlantingWorkOrder` computes a cold-seedbed warning and a real `germinationFactor` from the legacy `PLANTING_SLOPES` gate (`src/farmbench/tools/registry-work-order-planting.ts:736-752`, `src/farmbench/engine/timing-curves.ts:33`, `:178`). Settled seed/population factors are written by `applyPlantCompletion` (`src/farmbench/engine/crop-completion.ts:435-475`).
-- Realism zone planting uses the calibrated gate `calibratedPlantingSoilTempGate` (`src/farmbench/engine/crop-zones.ts:325`, `timing-curves.ts:334`) as a warn-only advisory.
+- `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES` (line 36) holds per-crop early/late yield slopes and soil gates; `#calibratedPlantingSoilTempGate` (lines 424-436) requires `soilTempC >= window.minSoilTempC`. `lat.md/crops.md:35,37` documents corn at day 121 with a 10 °C gate, soybean day 148 at 10 °C, potato 7.2 °C.
+- The gate is **live**, not dead code: `crop-zones.ts:349` calls `calibratedPlantingSoilTempGate(calibratedCrop, input.soilTempC)` and marks a planting insufficient when it fails.
+- Post-rain field access is real: field-level `plant` returns `FIELD_NOT_TRAFFICABLE` (`tools/registry-work-order-planting.ts:666`), zone-level `plant` at line 1363, and `harvest` at lines 148/587. `engine/coop-system.ts:789,1019-1020` and `engine/machinery-system.ts:153,261` also gate on trafficability.
+- Trafficability is grounded in water state (`soil.ts#plantAvailableWaterFraction`, `fieldWaterFilledPoreSpace`), so a saturated post-rain field genuinely blocks work.
 
-**Broken / missing for an AI agent**
+## What is broken / missing
 
-- The **calibrated** soil-temperature gate (`timing-curves.ts#calibratedPlantingSoilTempGate`, 10 °C corn/soy, 3 °C spring grain) is only called from `validateZonePlant` (`crop-zones.ts:325`). Whole-field planting uses the legacy `PLANTING_SLOPES` `minSoilTempC` and a warn-only `cold_seedbed` string (`registry-work-order-planting.ts:743-746`); an agent cannot choose the calibrated window through the standard field tool.
-- Cold seedbed is advisory: `COLD_SEEDBED_ZERO_YIELD` only triggers at a computed `predictedSeedQuality <= 0` (`registry-work-order-planting.ts:748-759`), so planting into a rain-prone cold window is booked, not gated.
+- The field-level planting path accepts a `trafficOverride`? Source shows zone-level `trafficOverride` at line 1355; field-level also uses trafficability at 666 but the override details differ between the two paths — an operator can bypass a saturated-field gate in at least the zone path. Confirm policy with `lat.md/land-water.md#Tile drainage…` before treating this as a defect; recorded as an observation, not a confirmed exploit.
+- No tool publishes the *soil-temperature gate result* before planting; the agent sees `soilTempC` via field status but must know the published minima from docs/catalog.
 
-**Fix.** Route whole-field `createPlantingWorkOrder` through `calibratedPlantingCropForCrop` + `calibratedPlantingSoilTempGate` and publish the calibrated optimum/late tiers in the `plant_field` result, while keeping the explicit override path for deliberate early planting.
+## Fix
+
+Publish the gate result (`soilTempOk`, `minSoilTempC`) on the field status/planting advisory so an agent can decide without external tables. No physics change required.

@@ -1,35 +1,32 @@
-# Stage 1 — Identity and catalog — `mycorrhizal_inoculant / seed_treatment`
+# Stage 1 — Identity and catalog — `mycorrhizal_inoculant / seed_treatment (Biologicals, 2,600¢ / 1,500¢ per acre)`
 
-`AMENDMENT_PROFILES` carries both biological profiles. Neither has a catalog SKU; `soil_amendment.json` contains only `lime`. The `seed_treatment` profile has no seed-lot or planting caller — it is reachable only as a field amendment id.
+`AMENDMENT_PROFILES` entry `mycorrhizal_inoculant / seed_treatment` resolves with 2,600¢/acre uptake 1.12 (120 d) and 1,500¢/acre uptake 1.05 (60 d); current source also ships a validated catalog product in `soil_amendment.json` — the engine-only premise in the prompt is stale.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| `mycorrhizal_inoculant`: 2600¢/ac, 1.12 uptake, 120 d | source-verified | PASS | src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES:33-41 |
-| `seed_treatment`: 1500¢/ac, 1.05 uptake, 60 d | source-verified | PASS | src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES:42-50 |
-| Catalog has no biological SKUs | source-verified | PASS | src/farmbench/catalog/data/products/soil_amendment.json:4-21 |
-| `isAmendmentId` admits both ids | source-verified | PASS | src/farmbench/engine/soil-amendments.ts#isAmendmentId:63 |
-| `seed_treatment` referenced only in AMENDMENT_PROFILES (no seed-lot caller) | source-verified | FINDING (High) | grep: src/farmbench/engine/soil-amendments.ts:42-43 only |
-| One `apply_soil_amendment` tool, provider-visible | source-verified | PASS | src/farmbench/tools/registry/soil-amendments.ts:21; registry.ts:541 |
+| Engine profile values | source-verified | PASS | soil-amendments.ts:25-62 |
+| Catalog product with integer cents + unit + provenance | source-verified | PASS | catalog/data/products/soil_amendment.json; products.ts:73-103,177-193 |
+| Price authority duplicated (engine const vs catalog) | source-verified | FINDING | soil-amendments.ts:29-61 vs soil_amendment.json |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `apply_soil_amendment` (field_work, M/A/E) with `fieldId`/`field_id`, `amendmentId`/`amendment_id`; `get_amendment_status` read tool.
-- **Registration/availability.** `TOOL_REGISTRY:401`, `TOOL_BY_NAME:453`, `providerVisibleTools:541`, `exportToolSchemas:607`, `availableToolsForState:519`.
-- **Handler.** `invokeTool` (`dispatcher.ts:805`) → validate/normalize → `soil-amendments.ts#apply_soil_amendment:27-43`.
-- **Engine mutation.** `applySoilAmendment:99` stores record; ledger posted.
-- **Scheduler/Night caller.** Night agronomy reads records (`agronomy.ts:1164`).
-- **Persisted state/invariants.** `field.amendments`, ledger, cash; caps 6 records / 1.2 uptake; both profiles fit under 1.2 when stacked (1.12 × 1.05 = 1.176).
-- **Observation/alert.** `get_amendment_status`, `Observation.amendmentCount`.
-- **Ledger/NAV.** One `fertilizer`/`cash` posting; no inventory.
-- **Exact source symbols.** `soil-amendments.ts#AMENDMENT_PROFILES:33-50`, `#isAmendmentId:63`, `#applySoilAmendment:99`; `tools/registry/soil-amendments.ts:21,49`.
-- **Evidence class.** Source-verified; runtime not re-probed.
+- **Tool/action + schema.** `apply_soil_amendment` (fieldId/field_id, amendmentId/amendment_id); rate is profile × acres, never caller-supplied.
+- **Registration/availability.** `soilAmendmentToolEntries` merged once into `TOOL_REGISTRY` (registry.ts:149,578-644); duplicate names throw; `providerVisibleTools` hides placeholders only (736-738); `availableToolsForState` applies phase/domain gates (714-733).
+- **Handler.** `isAmendmentId` gate; catalog product not referenced by the application handler.
+- **Engine mutation.** Profile constant is sole price authority (soil-amendments.ts:183-185).
+- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → agronomy completion pass (agronomy.ts:917,1271,1506).
+- **Persisted state/invariants.** `field.amendments` with absolute ordinal window (soil-amendments.ts:100-130); `assertStateInvariants` (state/invariants.ts:104).
+- **Observation/alert.** `get_amendment_status` (registry/soil-amendments.ts:49-74) + `amendmentAlerts` wired at observe-views.ts:269.
+- **Ledger/NAV.** One posting at application; value realised via crop quality at sale; `scoreFarmRun` (scoring.ts:968).
+- **Exact symbols.** `AMENDMENT_PROFILES`, `applySoilAmendment`, `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendmentNitrogenCreditPerTick`, `postLedgerEntry`.
+- **Evidence class.** source-verified; runtime not probed (no dispatcher probe authorized).
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled/durable PASS. Repeatable PASS. Finding: seed-treatment identity has no seed caller.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled PASS. Repeatable PASS.
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — engine identity live; seed-treatment identity mislabeled.
+**Partially functional** — identity is live; duplicated price authority and catalog SKU without consumer are recorded (F-01/F-02).

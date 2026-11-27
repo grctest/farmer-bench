@@ -1,47 +1,20 @@
 # Stage 6 — Per-domain seam matrix
 
-## Question
+Persona step: for each real optional domain, record validator, opportunity and night-effect coverage. Evidence is source-verified unless noted.
 
-For farm, livestock, apiary, bees, machinery, storage, manure and aquaculture, which domains have a validator, a visible opportunity and a night effect on the live path?
+| Domain | Activation source | Validator in `assertStateInvariants` | Opportunity lever(s) | Night effect |
+|---|---|---|---|---|
+| farm | always (`active-domains.ts:12`) | `assertSoils`, `assertCropStands`, `assertFieldChemicalState`, `assertLand` | `crop`, `forage`, `perennial`, `soil_test` | `createAgronomySystem` every tick; `irrigation_timer` in `runNightAutomations` proposes `irrigate_run` |
+| livestock | `state.livestock.length > 0` | `assertLivestock`, `assertPoultry`, `assertPredation`, `assertHerdWorkState`, `assertCareLedgers` | `herd`, `dairy`, `poultry`, `livestock_processing`, `sell_cull` | `createLivestockSystem` (`systems.ts:192-194`); no `runNightAutomations` domain branch |
+| apiary | `state.apiary.length > 0` | `assertApiaryContracts` + apiary checks in `assertLivestock` | `bees`, `pollination_contract` | `createApiarySystem` (`systems.ts:195-197`); no `runNightAutomations` domain branch |
+| bees | same as apiary (`:17`) | none named `assertBees`; covered via apiary checks | `bees` (same lever) | same as apiary; no distinct capability row |
+| machinery | `state.machinery.machines.length > 0` | `assertMachineInstallSeam`, `assertShopState`, `assertNonNegative` | `bootstrap_machine` (gated only on cash>0, bug) | `createMachinerySystem` (`systems.ts:199-202`), wear/breakdown/lay-up/notice passes |
+| storage | `state.structures.length > 0` | `assertStorageAssignments`, `assertStructureReferences`, `assertBinEntryState` | `storage` | `advancePostharvestNight`, storage spoilage/quality ticks; no `runNightAutomations` branch |
+| manure | MMP `initialFiledAt` | `assertManureStorageState`, `assertComplianceState` | `digester` (gated on herd/fields, not actual digester) | manure night passes in `manure-management`/`manure-storage`; no `runNightAutomations` branch |
+| aquaculture | pond count | pond checks inline in `assertExpansionState:194-228` | `pond` (gated on fields+cash, not ponds) | `advanceAquacultureNight` (`systems.ts:122-132,198`) |
 
-## Intended contract (docs)
+Runtime-probed (seed 1): only farm, livestock, apiary, bees, machinery and storage were active in the pivot probe; their `activeDomains` and observation slices matched. Manure/aquaculture rows are source-verified only — those domains were not activated in a probe.
 
-`lat.md/state-model.md#Active domains`, `lat.md/invariants.md#Invariant hub`, `lat.md/tools.md#Observations` and `lat.md/scheduler.md#Standing night automations` jointly promise that a real optional domain is covered by the hub, discoverable through observations and acted on by the clock. This stage records the observed matrix.
+## Interpretation
 
-## Matrix
-
-Legend: **Yes** = live path exists and the seed-1 probe observed it; **Partial** = exists but only via a generic/advisory/asset-gated path; **No** = no live path found.
-
-| Domain | Validator (`assertStateInvariants` chain) | Opportunity (`visibleProfitOpportunities`) | Night effect (`runNightAutomations`) |
-|---|---|---|---|
-| farm | **Yes** — `assertSoils`/`assertCropStands` (invariants.ts:128–129) | **Yes** — `crop`, relevance 30, always in top 8 | **Partial** — `irrigation_timer` rule proposes `irrigate_run` WO; `irrigation_controller` tunes pivot. Both require a separately created rule/asset; default executions `[]` |
-| livestock | **Yes** — `assertLivestock`/`assertPoultryState` (116–117), plus `assertApiaryContracts` (119) | **Yes** — `herd`, `health`, `dairy`, `poultry`, `wool`, `bootstrap_herd` | **Partial** — `auto_feeder`, `robotic_milker`, `egg_collector`, `auto_scraper`, `ventilation_controller` assets execute on Nights, but only when bought; no domain-default effect |
-| apiary | **Yes** — `assertApiaryContracts` (119) | **Yes** — `bees`, relevance 35 when `state.apiary.length > 0` | **No** — no asset kind or rule kind touches colonies/honey |
-| bees | **Yes** — same apiary seam | **Yes** — same `bees` lever (domains `apiary`,`bees` are emitted together) | **No** — same as apiary |
-| machinery | **Yes** — `assertMachineSeams` via `assertFoundationSeams` (144) + unique-id/non-negative sweeps | **Partial** — `bootstrap_machine` is availability-only (`cashCents > 0`) with relevance 0; never enters the top-8 observation | **No** — no asset/rule kind targets machinery |
-| storage | **Yes** — `assertStorageAssignments` (122) + `assertBinPrepRecord` (342–366) | **Partial** — `storage` lever has default availability `true` and relevance 0; never surfaces even after adding a structure | **Partial** — `grain_dryer_controller` dries wet lots, but only if bought and powered; probe could not buy it at seed 1 after other assets |
-| manure | **Yes** — `assertComplianceState` → `assertManureManagementPlanState`/`assertManureApplicationRecords` (124, 291–318) + `assertManureStorageState` (134) | **No** — no `manure` id in `PROFIT_OPPORTUNITIES` (47 ids) | **Partial** — `auto_scraper` mutates `herd.manureKg` (livestock seam), not the MMP/manure facility; active manure domain produced `nightExecutions: []` |
-| aquaculture | **Yes** — `assertExpansionState` pond checks (`invariants-extra.ts:164-178`) | **Yes** — `pond`, relevance 25 when `ponds.length > 0`; observed entering top 8 | **No** — no asset/rule kind targets ponds |
-
-## What works
-
-- All eight real domains have validator coverage and none of the hub validators are skipped on activation (stage 3).
-- Three domains (farm, livestock, aquaculture) plus apiary/bees have a genuinely domain-conditional opportunity that rotates into the observation on activation.
-- The two tool-activatable new domains in the probe (apiary/bees, aquaculture) both gained a visible opportunity, so opportunity coverage is live for them.
-
-## What is broken or missing for an AI agent
-
-- Two domains (apiary/bees, machinery, aquaculture counted as three logical domains) have **no night effect at all** — stored in `activeDomains`, shown in `domains`, but invisible to `runNightAutomations`.
-- One domain (manure) has **no opportunity at all** and cannot even be activated through tools at seed 1.
-- Two domains (machinery, storage) have only **advisory levers** that the ranked observation never shows.
-- No domain has a night effect by default; coverage depends on an unhinted capital purchase.
-
-## Fix
-
-1. Apply the targeted fixes in stages 4 and 5 so every real domain has all three seams.
-2. Turn this matrix into a live contract: add a `DOMAIN_SEAM_COVERAGE` map in `src/farmbench/engine/active-domains.ts` (or a new `domain-coverage.ts`) that declares validator/opportunity/night-effect symbols per domain, and add a unit test asserting every `activeDomains` entry appears in that map with all three seams non-empty.
-3. Publish the map through the stage-1 `domainCoverage` observation view so the agent sees the matrix rather than a bare domain list.
-
-## Evidence citations
-
-Per-cell source symbols are cited in stages 3–5; aggregate probe evidence: `probe-activation.json` (`snapshots`, `leverIds`), `probe-night.json` (`assetKinds`, `ruleKinds`, `noSetupExecutions`, `withAssetsExecutions`), `probe-manure-observe.json` (`injectedDomains`, `nightExecutions`, `injectedHasManureOpportunity`). Documentation anchors: `lat.md/state-model.md#Active domains`, `lat.md/invariants.md#Invariant hub`, `lat.md/tools.md#Observations`, `lat.md/scheduler.md#Standing night automations`, `lat.md/environmental-systems.md#Manure management`, `lat.md/livestock-systems.md#Routine procedures` (aquaculture).
+Every real domain has at least one validator and at least one opportunity lever, and most have a night effect from *some* tick system. The gap is that `runNightAutomations` itself is rule/asset-driven, so "standing night automation coverage" is not conditional on domain activation, and three domains (bees, machinery, manure/aquaculture opportunity gating) have label/gating defects. No domain is completely "stored but invisible" in the sense of having zero validator/opportunity/night effect.

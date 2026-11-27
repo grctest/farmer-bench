@@ -1,105 +1,81 @@
-# Findings and fixes — `waterhemp`
+# Findings and fixes — waterhemp (pest-08-waterhemp.md)
 
-Severity-ranked from current `src/` only. No Critical finding is recorded: no state corruption, harness crash or money mint was found in source for this entity. Runtime is not re-probed.
+**Verdict:** Partially functional. Technical support: Partial — generic weed pressure, seedbank and resistance machinery are live, but none of them is waterhemp-specific; the profile's 1,800¢ cost / 0.85 efficacy / 0.30 max loss are not charged or settled. Economic result: Not demonstrated (no runtime probe); source shows weed-pass charges of 800/1,400/2,800¢/acre from `WEED_TOOL_ECONOMICS`, not the advertised 1,800¢/acre.
 
-| Sev | ID | Finding |
-|---|---|---|
-| High | F-01 | Profile economics never reach settlement |
-| High | F-02 | Live pest pressure is profile-agnostic |
-| High | F-03 | Profile selection diverges between scouting and settlement (first-match shadowing) |
-| High | F-04 | Beneficial suppression is inert for single-guild releases |
-| High | F-09 | Waterhemp economics bypass the weed ladder |
-| Medium | F-05 | Under-dose and tank-mix resistance increments are ruleset-limited |
-| Medium | F-06 | No pest observation alert |
-| Medium | F-07 | Economic threshold gate is bypassable and not a settlement authority |
-| Low | F-08 | Citation-location drift for pest symbols |
+Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
 
-## F-01 (High) — Profile economics never reach settlement
+## Ranked findings
 
-**Evidence.** For every audited entity, `PEST_PROFILES[*].treatmentCostCentsPerAcre` and `treatmentEfficacy` are consumed only by advisory helpers (`src/farmbench/engine/pests.ts#pestTreatmentDecision:419-475`, `src/farmbench/engine/pests.ts#pestLossBand:591-643`) and, for dry-bean sclerotinia only, the efficacy field in `src/farmbench/engine/crop-completion.ts:1789-1807`. `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder:1337-1504` prices the pass from `context.catalog.products` and a caller-supplied rate; `src/farmbench/engine/agronomy.ts:1033-1079` derives efficacy from product/hygiene/setup. A scout card can quote the profile cost and efficacy while the ledger posts a product-derived cost and efficacy that need not match.
+### PF1 — High — No engine writer for `field.cropQuality.settledPestProfileId`
 
-**Exact fix.** In `createSprayWorkOrder`, derive the booked cost/efficacy from the selected `PEST_PROFILES` entry (or make `pestTreatmentDecision` read the same authoritative product price) so the advisory quote and posted charge reconcile; add a state-derived `profileId` on `effectData`.
+**Evidence (src/farmbench/engine/crop-completion.ts:147,2190-2192 (read); no assignment anywhere in `src/` (only hand-built tests at tests/unit/engine/finaleng-pest-economics.test.ts:188 and final-pest-economy.test.ts:143)):** The doc `lat.md/precision-agronomy.md:49` says settlement books the state-derived `settledPestProfileId`, but no engine code ever sets it. The override can therefore never select a provisional or advisory-named profile in a real run; the re-selection at harvest uses insertion-order tie-break.
 
-**Regression — positive.** Scout a corn field with rootworm pressure, book the recommended spray, assert posted crop_protection debit equals the profile cost × acres.
+**Fix:** Add a writer in the nightly pest/telemetry path (`src/farmbench/engine/agronomy.ts#advanceAgronomy`/`cropWeatherStress` result patch) that records the profile id chosen by `profileForCropState` alongside persisted infection pressure, and have `crop-completion.ts:2190` consume it.
 
-**Regression — negative.** Submit a cheap product/rate that undercuts the profile cost and assert the gate rejects or records the variance instead of silently posting it.
+**Positive regression:** build a field with `cropQuality.settledPestProfileId='dry_bean_sclerotinia'` and confirm `pestSettlementEconomics` books that profile's 3,200¢/0.60/0.25.
 
-## F-02 (High) — Live pest pressure is profile-agnostic
+**Negative regression:** run a season with no writer and assert the field is `undefined` (current defect) so settlement falls back to re-selection.
 
-**Evidence.** `src/farmbench/engine/agronomy.ts#pestPressureComponents:421-461` seeds pressure from a `seed:field:crop` hash into the generic `src/farmbench/engine/pests.ts#advancePestPressure:22-51` call; `src/farmbench/engine/agronomy.ts#fieldPestQuality:464-529` and `src/farmbench/engine/agronomy.ts:1033-1079` never consult `PEST_PROFILES`. Corn rootworm, soybean aphid and waterhemp therefore have no entity-specific live pressure band at all, and the first-match disease profile is the only per-entity signal for diseases.
+### PF7 — High — Waterhemp's published economics are advisory-only; live weed control uses a different ladder
 
-**Exact fix.** Thread the crop's `PEST_PROFILES` entry into `pestPressureComponents`/`fieldPestQuality` (e.g. an optional `profile` argument derived from `cropId`), and gate susceptible stages from `profile.susceptibleStages` instead of ignoring them.
+**Evidence (src/farmbench/engine/pests.ts#PEST_PROFILES.waterhemp:223-236 (1,800¢/0.85/0.30); src/farmbench/engine/application-constraints.ts#WEED_TOOL_ECONOMICS:1428-1438 (800/1,400/2,800¢), #BLOCKING_WEED_SPECIES:1463-1469, #weedSeedBankEntryAfterControl:1496 (no production caller); src/farmbench/engine/soil.ts#advanceWeedSeedbank:1134 (species-agnostic)):** A spray/herbicide or mechanical weed pass charges the ladder price, never 1,800¢/acre, and `advancePestPressure`'s efficacy is a caller-supplied constant 0 in `pestPressureComponents`. The waterhemp-aware seed-return helper is test-only, so the species has no distinctive live effect on seedbank or yield.
 
-**Regression — positive.** Run identical seed/field with rootworm and with gray_leaf_spot profiles and assert different insects/disease quality deltas.
+**Fix:** Thread the species id from field scouting into `advanceWeedSeedbank`/`weedSeedBankEntryAfterControl` and charge the profile cost through the weed tool handler when the chosen guild is waterhemp.
 
-**Regression — negative.** Assert a profile with `susceptibleStages` outside the current stage contributes zero pressure while the generic path still functions.
+**Positive regression:** a waterhemp pass on corn charges 1,800¢/acre and uses 0.85 efficacy in the persisted seedbank return.
 
-## F-03 (High) — Profile selection diverges between scouting and settlement (first-match shadowing)
+**Negative regression:** today a herbicide pass charges 2,800¢ and `weedSeedbank` growth is identical for waterhemp and any cosmetic weed (current defect).
 
-**Evidence.** `src/farmbench/tools/registry/field-work-advisory.ts#pestProfileForCrop:84-107` sorts candidates by pressure component then ascending id: corn/soybean resolve to `waterhemp`, potato resolves to `potato_blackleg`, and `potato_pvy` is never surfaced. `src/farmbench/engine/crop-zones.ts#cropWeatherStress:1346-1355` and `src/farmbench/engine/crop-completion.ts:1770-1807` instead use insertion-order `.find`, so potato resolves to `potato_late_blight`. The agent is advised about one profile while settlement uses another.
+### PF10 — Medium — Ratios used to price settlement are fixed at 100,000¢/acre, not per-crop value
 
-**Exact fix.** Introduce one `profileForCropState(cropId, stage, components)` authority used by `pestProfileForCrop`, `cropWeatherStress` and `crop-completion`, with an explicit deterministic tie-break rule and provisional profiles excluded from settlement.
+**Evidence (src/farmbench/engine/pests.ts#PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE:343; src/farmbench/engine/crop-completion.ts:2201):** `pestSettlementEconomics` books preventable loss against a single fixed crop value, so the 'economic' figure attached to a harvested lot is a published band rather than the lot's own value. This is honest as provisional economics but must not be reported as realised per-acre profit.
 
-**Regression — positive.** Scout and harvest the same potato field and assert both name `potato_late_blight`.
+**Fix:** Pass the lot's settled crop value (`crop.base_price * yield`) into `pestSettlementEconomics` at harvest, or label the booked figure explicitly as a provisional band.
 
-**Regression — negative.** Assert no run can surface `potato_pvy` as the settled profile, and that an out-of-stage profile never gates a spray.
+**Positive regression:** two lots of different realised value price the same pressure differently.
 
-## F-04 (High) — Beneficial suppression is inert for single-guild releases
+**Negative regression:** today both price identically at 100,000¢/acre.
 
-**Evidence.** `src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression:177-189` takes `Math.min` of `beneficialSuppression` across every pest id for the crop. Corn has [corn_rootworm, gray_leaf_spot, waterhemp] and soybean has [soybean_aphid, white_mould, waterhemp], so a lacewing/lady-beetle release leaves at least one guild at factor 1 and the whole crop factor at 1. `src/farmbench/tools/registry/field-work.ts:471-475` uses the targeted `src/farmbench/engine/beneficials.ts#beneficialFieldFactor:135-159` instead, so scouting and settlement disagree.
+### PF3 — Medium — `pestDegreeDayPressure` and `pestDailyGrowth` have no callers anywhere
 
-**Exact fix.** Compute crop suppression from the released beneficials' target guilds against the active pressure components (weighted or max), not from a min over all published crop pest ids; use the same helper in `fieldPestSuppression` and scouting.
+**Evidence (src/farmbench/engine/pests.ts#pestDegreeDayPressure:543, #pestDailyGrowth:682; zero references outside their definitions (grep over `src/` and `tests/`)):** The design doc `lat.md/precision-agronomy.md:45-47` correctly calls these advisory, but they are exported with no tool, no live caller and no test caller. `pestLossBand` is likewise not directly called outside `pests.ts` (it is reached transitively through `pestSettlementEconomics` and `pestTreatmentDecision`).
 
-**Regression — positive.** Release lady beetles on an aphid-outbreak soybean field and assert live `fieldPestSuppression < 1` and higher harvested value.
+**Fix:** Either expose them through `field-work-advisory.ts#pestEpidemiologyAdvice` with an explicit advisory label, or delete the dead exports and update the doc so the advisory surface is honest.
 
-**Regression — negative.** Release a beneficial with no matching target and assert the factor stays exactly 1 and cash is the only change.
+**Positive regression:** an advisory tool returns a degree-day pressure and daily-growth band labelled `advisoryOnly:true`.
 
-## F-09 (High) — Waterhemp economics bypass the weed ladder
+**Negative regression:** assert no production module imports either symbol (current state) and that no settlement path prices them.
 
-**Evidence.** `src/farmbench/engine/pests.ts#PEST_PROFILES:218-231` advertises 1,800¢ and 0.85 efficacy, but `src/farmbench/engine/application-constraints.ts#WEED_TOOL_ECONOMICS:1333-1343` charges 800/1,400/2,800¢ and `src/farmbench/engine/soil.ts#advanceWeedSeedbank:1131-1148` has no species argument. `BLOCKING_WEED_SPECIES` uses a bare string.
+### PF5 — Medium — No beneficial organism targets the audited pest guilds
 
-**Exact fix.** Resolve the weed tool from `PEST_PROFILES.waterhemp` economics and pass the species id into `advanceWeedSeedbank` so blocking species bank at the profile's loss rate.
+**Evidence (src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES:24-57 (targets only soybean_aphid, corn_rootworm, gray_leaf_spot), #beneficialSuppression:345-368, #cropRelevantBeneficialSuppression:320-342, #beneficialTargetsCrop:304-311; src/farmbench/tools/registry/field-work.ts:424):** `beneficialSuppression` and `cropRelevantBeneficialSuppression` are live and feed `fieldPestQuality`, but for these entities no profile lists their ids, so the factor is exactly 1 and `release_beneficials` refuses the crop before any charge. The scouting 'spray or beneficial release' enabling hint is therefore one-sided.
 
-**Regression — positive.** A waterhemp escape raises seedbank by the profile-specific return and a herbicide pass charges the advertised cost; negative: a cosmetic weed species keeps the lower return.
+**Fix:** Add target ids to `BENEFICIAL_PROFILES` where biologically defensible, or stop advertising `release_beneficials` as an enabling tool for crops with no targeted guild.
 
-**Regression — negative.** See positive case; assert the neutral/unaffected path stays byte-identical.
+**Positive regression:** a release whose `targetPestIds` includes the entity id reduces `beneficialSuppression` below 1 and the settled quality rises.
 
-## F-05 (Medium) — Under-dose and tank-mix resistance increments are ruleset-limited
+**Negative regression:** today a paid release on these crops is refused with `INCOMPATIBLE_BENEFICIAL` before any ledger post.
 
-**Evidence.** `src/farmbench/engine/agronomy.ts#fieldMoaResistance:318-328` hard-codes `underDosed:false` and `tankMixConflict:false`, so the standard whole-field path only compounds same-mode streaks. The real increments live in `src/farmbench/engine/spatial-nutrients-spray-health.ts#sprayOutcomeForCell:857-865` (realism_v1 zones). `RESISTANCE_UNDERDOSE_INCREMENT` and the +0.05 conflict are advertised unconditionally.
+### PF4 — Low — Advisory-only claim is stale for `projectResistanceTrajectory` and `pestLossBand`
 
-**Exact fix.** Derive `underDosed` from the completed spray's applied rate versus catalog label max rate in `fieldMoaResistance`, and derive `tankMixConflict` from `effectData.tankMixIds`, matching `sprayOutcomeForCell`.
+**Evidence (src/farmbench/engine/agronomy.ts#fieldMoaResistance:333-337 (live via observe-alerts.ts:1515 and invariants.ts:500); src/farmbench/engine/pests.ts#pestSettlementEconomics:428 -> src/farmbench/engine/crop-completion.ts:2198):** The prompt's 'these helpers have no production callers' statement is no longer true for two of them: `projectResistanceTrajectory` seeds season-opening resistance in a production function, and `pestLossBand` prices real harvest settlement through `pestSettlementEconomics`. `lat.md/precision-agronomy.md:47` already reflects the former; the audit prompt text does not.
 
-**Regression — positive.** Complete two under-rate same-mode sprays and assert resistance rises by 0.15 + streak increment.
+**Fix:** Update the stale prompt/reference text (not source) to name the live call paths, keeping `pestDegreeDayPressure`, `pestDailyGrowth` and `projectResistanceTrajectory`'s projection semantics correctly classified.
 
-**Regression — negative.** Rotate mode with a full label rate and assert resistance stays at the streak floor.
+**Positive regression:** assert `fieldMoaResistance` returns a prior-year factor derived from `projectResistanceTrajectory`.
 
-## F-06 (Medium) — No pest observation alert
+**Negative regression:** assert `pestDegreeDayPressure` still has zero callers.
 
-**Evidence.** `src/farmbench/engine/observe.ts#buildObservation:2170-2176` and `src/farmbench/engine/observe-alerts.ts (no pest-specific alert kind)` emit no pest-outbreak/threshold alert; the only decision text is `scout_field`'s `advice` string. An agent that does not call `scout_field` receives no pressure disclosure in the daily observation.
+### PF9 — Low — Provisional profile bands are not bound in `PROVISIONAL_REGISTER`
 
-**Exact fix.** Add a `pest_pressure` alert kind in `observe-alerts.ts` sourced from persisted `stand.infectionPressure`/`scoutingHistory.treatment` with `enablingTool: 'scout_field'`, and feed it through `buildObservation`.
+**Evidence (src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER:53-985 (no pest-profile entries for the audited ids); src/farmbench/engine/pests.ts:93-94 (`provisional?: true`) and the inline comments at 187-191/237-238):** The entities are marked provisional only by the TypeScript flag and inline comments. No register row supplies an owner, tracking issue or `source-register` binding for their cost/efficacy/loss bands, so the provenance advertised by the flag is not machine-readable.
 
-**Regression — positive.** Seed a high-pressure wet stand and assert the observation includes a pest alert with the enabling tool.
+**Fix:** Add one `PROVISIONAL_REGISTER` row per id (`pest-potato-pvy-cost-band`, `pest-waterhemp-control-band`, `pest-dry-bean-sclerotinia-loss-band`) with owner, issue and source-register binding.
 
-**Regression — negative.** Assert a dry, unscouted field emits no pest alert and the alert slice stays byte-identical for that field.
+**Positive regression:** a provenance tool lists each band with its issue id and source binding.
 
-## F-07 (Medium) — Economic threshold gate is bypassable and not a settlement authority
+**Negative regression:** today a register lookup by these ids returns nothing (current defect).
 
-**Evidence.** `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock:91-171` only evaluates a scouting record when one exists within 45 days and `treatment` is present; a direct `spray_field` with no scout passes the threshold gate even though `src/farmbench/engine/pests.ts#pestTreatmentDecision:419-475` is the advertised threshold authority.
+## Historical / stale-reference note
 
-**Exact fix.** Require a fresh scouting treatment for `spray_field` (or compute `pestTreatmentDecision` inline from state in `sprayThresholdBlock`) and reject with `SCOUT_REQUIRED` plus `enablingTool: 'scout_field'` when absent.
-
-**Regression — positive.** Attempt a spray on an unscouted field and assert `SCOUT_REQUIRED` with no state change.
-
-**Regression — negative.** Scout below threshold and assert `BELOW_ACTION_THRESHOLD`, then re-scout above threshold and assert booking proceeds.
-
-## F-08 (Low) — Citation-location drift for pest symbols
-
-**Evidence.** Prompts and `src/farmbench/engine/pests.ts#PEST_PROFILES:95-249`/lat docs cite `agronomy.ts#advancePestPressure`, `crop-completion.ts#sclerotiniaDiseasePressure` and a `mycotoxinRiskIndex` link to head blight. The symbols exist but are defined in `src/farmbench/engine/pests.ts#advancePestPressure:22-51`, `src/farmbench/engine/pests.ts#sclerotiniaDiseasePressure:257-278` and `src/farmbench/engine/drying.ts#mycotoxinRiskIndex:741-780` respectively; `mycotoxinRiskIndex` is storage-moisture driven, while head blight settles through `donRiskPct`.
-
-**Exact fix.** Update the citing docs to link the defining symbols (`pests.ts#advancePestPressure`, `pests.ts#sclerotiniaDiseasePressure`, `drying.ts#mycotoxinRiskIndex`) and keep FHB's grade seat at `crop-completion.ts#...:1703-1732`.
-
-**Regression — positive.** `lat check` resolves every cited symbol to its defining file.
-
-**Regression — negative.** Remove the FHB `donRiskPct` branch and assert the FHB grade regression fails, proving the mycotoxin helper is not a substitute.
+Prior checked-in audit packs under `prompt_results/` are dated `historical` evidence. Where they disagree with current `src/farmbench`, the source is authoritative; stale claims are registered above with an exact fix and regression pair. No source, test, catalog, config, `lat.md/` or golden artifact was modified by this audit.

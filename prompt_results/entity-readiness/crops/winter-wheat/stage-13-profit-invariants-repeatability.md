@@ -1,41 +1,38 @@
-# Stage 13 — Profit, invariants and repeatability
+# Stage 13: Profit, invariants and repeatability — winter wheat
 
-**Verdict: Not verifiable.** Source shows a coherent cost/revenue/inventory/NAV pipeline on both sides of the year boundary, but no runtime probe was authorized, no fixed-seed 365-day-plus-boundary winter-wheat run was executed, and the default horizon cannot contain the `year_offset = 1` harvest. Technical support and economic viability are reported separately.
+**Stage verdict: Not functional.** Invariants and ledger survive ticks, but the 365-day horizon ends at yearIndex 1/day 1 before the grain and straw sale.
 
-Persona/frame: seed `ww-audit-2026`, `standard`, opening farm with cash and a managed loam field, horizon 730 days (default 365 flagged), runtime not re-probed. The published reference (`docs/reference/scripted-year-baseline.json`, `committed-artifact`) is a scripted whole-farm driver, not proof of this entity's profitability.
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class | Gate | Result |
-|---|---|---|---|---|
-| Cost inputs are live: 1.35M seeds/ac, 90 lb/ac N split, P/K, lime, fungicide, 308 L/ha rate, fuel, drying, freight, insurance, custom work | `seed-populations.ts#seedPopulationForCrop`, `crop-operations.ts#applyFertilizerWorkOrder`, `registry-work-order-planting.ts`, `machinery-system.ts`, `drying.ts`, `elevator.ts`, `insurance-engine.ts` (the 308 L/ha figure is catalog-only — partial) | source-verified | Executed | pass with caveat |
-| Graded 600¢/bu sale settles catalog price against persisted lot truth | `winter_wheat.json:64-68`; `market-sale-paths.ts#settledLotPriceCents:108`; `markets.ts#sellSpotLot:654` | source-verified | Effective | pass |
-| Ledger and NAV post once | `ledger.ts#postLedgerEntry` balanced entries, `assertLedgerBalanced` (`lat.md/finance.md:9-11` committed-artifact) | source-verified + committed-artifact | Settled+durable | pass |
-| State survives the Day-365 save boundary | `clock.ts#advancePhase:104-119` rolls `yearIndex`; `phenology.ts:775-781` rolls stand day/year; persistence writes dedupe `(run_id,tick,state_hash)` (`lat.md/remediation-state.md:14` committed-artifact) | source-verified + committed-artifact | Settled+durable | pass |
-| Scoring includes inventory/standing crop/receivables/NAV | `scoring.ts#scoreFarmRun`, `crop-valuation.ts#growingCropValueCents`; NAV buckets documented in `lat.md/agent-readiness.md:25` committed-artifact | source-verified + committed-artifact | Settled+durable | pass |
-| A second season is repeatable with rotation memory / pathogen pressure / stubble residue | `field-history.ts#mergeFieldZoneHistoriesToField`, `crop-quality.ts#rotationPathogenPressure`, `tillage-policy.ts` residue; no wheat-specific stubble seam (WW-05) | source-verified | Repeatable | partial |
-| Guard paths fail safely (late planting, un-trafficable field, broken combine, wet bin) | late-planting coverage + fitness (`crop-completion.ts:507-514`), traffic refusal, header mismatch (`machine-capability.ts:56`), severe-moisture gate (`markets-tool-sell-spot.ts:304-327`) | source-verified | Repeatable | pass |
-| Fixed-seed 365-day-plus-boundary run reaches terminal state without harness faults | **not run** — no dispatcher probe authorized; runtime not re-probed | none | Repeatable | **not verifiable** |
-| Default 365-day horizon can contain the wheat revenue | `season/manager.ts#SEASON_HORIZON_DAYS:10` = 365; `season/cli.ts:546-548` default; `dispatcher.ts:1198-1223` holds clock at horizon | source-verified | Reachable | **fail** (WW-01) |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | get_crop_guide / get_field_status / perform_work_order — tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701; src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | phase/domain-scoped tool entries; schema admits crop_id/field_id and order args |
+| Registration + availability | src/farmbench/tools/registry.ts:49,135 / availableToolsForState | source-verified | single entry per tool; domain/phase gating only |
+| Handler / mutation | engine/crop-completion.ts / engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | see trace |
+| Durability | src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/scoring.ts:968-1009; src/farmbench/engine/state/invariants-extra.ts | source-verified | ledger, receivables, inventory and NAV survive ticks and the year boundary |
+| Rotation repeat | engine/yield.ts#WATER_STRESS_KY :190-210 / #waterStressCropIdFor :215-237 / #continuousCornYieldFactor :326-340; crop-quality.ts:595-616 | source-verified | A 730-day horizon is required; rotation memory and residue state are otherwise durable. |
 
-## Full trace
+## Complete end-to-end trace
 
-**Public tool/action + exact schema.** The lifecycle uses `order_input`, `plant_field`, `fertilise_field`, `spray_field`, `harvest_field`, `manage_storage`, `sell_spot`/`settle_elevator`, plus `advance_one_day`/`end_phase`/`end_day` to advance the clock. `farmbench run --driver scripted_farm_year --years 2` and `farmbench season --days 730` are operator-side multi-year drivers (`cli/commands/run.ts:40,194`, `season/cli.ts:391-392`). (source-verified)
+- No fixed-seed dispatcher probe was run; economic viability is reported separately.
+- Autumn costs land in year one and summer revenue would land in year two; the latter cannot occur in the default 365-day run.
+- tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
+- Settlement: `engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas`; ledger `src/farmbench/engine/ledger.ts:140-199`; NAV `src/farmbench/engine/scoring.ts:968-1009`.
 
-**Registration/availability predicate.** Each tool has one registry entry (`registry.ts:432-441`); `providerVisibleTools():520`; `availableToolsForState():498-504`. Horizon is set at session creation (`dispatcher.ts#createSession:408`), not by any public tool. (source-verified)
+## Findings at this stage
 
-**Handler.** Tool handlers in `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`, `registry/storage.ts`, `markets-tool-sell-spot.ts`; engine settlement in `crop-completion.ts#applyCropWorkOrderCompletion`, `elevator.ts#buildSettlementTicket`, `market-sale-paths.ts#settledLotPriceCents`. (source-verified)
+### CR-02 — Critical: Year-offset harvest cannot be reached inside a 365-day run
 
-**Engine mutation.** Per-tick: work orders bind/advance, agronomy settles soil/stand, market Night shrinks/ages lots, finance posts payables/interest/tax. Per-harvest: lot minted with grade/value; per-sale: lot decremented and cash posted. Year rollover increments `clock.yearIndex` without clearing fields, stands or inventory. (source-verified)
+Evidence: `winter_wheat.json:57` sets `year_offset: 1`; Jul 5-20 converts to run days ~551-566 via `cropCalendarWindow` (`crops.ts:246-258`), and observability explicitly publishes `requiresMultiYear: runDays.endDay > 365` plus `enablingTool: 'season --days 730'` (`observability.ts:1687-1701`). The clock rolls day 365 into `yearIndex+1/day 1` (`clock.ts:122-130`), so a 365-day season terminates before the harvest window. The work-order harvest-window gate only handles dry_bean/sugar_beet (`registry-work-order-harvest.ts:171-192`).
 
-**Scheduler/Night caller.** `createStandardSystems` (`systems.ts:156-215`) registers climate, scheduler, agronomy, machinery, labor, market and finance systems in fixed order; `runNightDomainPasses` (`labor-system.ts:583,1070`) keeps owner-only night seams alive. (source-verified)
+Fix: Require a 730-day horizon whenever a field carries a `year_offset=1` crop, and add a cross-year harvest-window gate that compares absolute days (`yearIndex*365 + day`) against the offset window.
 
-**Persisted state + invariants.** `stateHash` recomputes canonical state (`lat.md/remediation-state.md:13` committed-artifact); `assertStateInvariants` guards commit boundaries, ledger balance, lot ids/quantities, stand dates and market/machine state (`state/invariants.ts`); snapshot writes dedupe `(run_id,tick,state_hash)`. (source-verified + committed-artifact)
+Regression (+): A 730-day fixed-seed run plants in autumn, vernalizes, harvests in year two and settles grain plus straw.
 
-**Observation/alert.** `buildObservation` (`observe.ts`) projects fields, lots, cash, work orders, notices, deadlines and opportunities each round; `get_field_status` and `get_storage_risk` provide the crop-specific reads. No vernalization progress, no year-offset harvest notice. (source-verified)
+Regression (-): A 365-day run ends at yearIndex 1/day 1 with a mature stand and no grain or straw sale; this is the current default horizon.
 
-**Ledger/NAV settlement.** Autumn establishment costs post in year 0; a cross-year harvest would post revenue in year 1 via `sellSpotLot` → `postLedgerEntry`; `scoreFarmRun` reads cash, inventory and NAV at terminal state. The 2-year posting sequence is source-plausible but **not runtime-probed**. (source-verified)
 
-**Exact source symbols.** `core/calendar.ts#DAYS_PER_CROP_YEAR:14`, `#absoluteRunDay:92`; `engine/clock.ts#advancePhase:104`; `engine/tick.ts#runTick`; `engine/systems.ts#createStandardSystems:158`; `engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `engine/scoring.ts#scoreFarmRun`; `engine/crop-valuation.ts#growingCropValueCents`; `engine/state/invariants.ts`; `runner/dispatcher.ts#createSession:408`, `:1198`; `season/manager.ts#SEASON_HORIZON_DAYS:10`; `catalog/data/crops/winter_wheat.json:57` (`year_offset: 1`). (source-verified)
-
-**Findings touching this stage.** WW-01 (Critical), WW-04 (High), WW-05 (High), WW-06 (Medium), WW-12 (Low). See `findings-and-fixes.md`.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

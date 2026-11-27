@@ -1,31 +1,39 @@
-# Stage 4 — Daily life loop (solo)
+# Stage 4 — Daily life loop
 
-**Stage verdict:** Partially functional.
+**Question:** Do owner fatigue, sustainable hours, rest days, hero-schedule slip/injury risk, `blockedCapabilities` and the no-hire recovery path work with critical-alert wake and horizon clamping?
 
-**Scope:** Owner fatigue, sustainable hours, rest days, hero-schedule/slip/injury risk, `blockedCapabilities`, owner exposure; dispatcher capability blocks and the no-hire recovery path through `rest_until_fit`, including critical-alert wake, horizon clamping and paused owner-operated orders.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/labor.ts#laborToolEntries` (`rest_until_fit` at 445) | source-verified | Registered. |
-| Provider schema / aliases | `src/farmbench/tools/tool-codes.ts:126,129` | source-verified | `rest_until_fit` named as enabling tool. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts:1301-1315` | source-verified | `rest_until_fit` advances live state, no dry-run. |
-| Handler | `src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing`, `#ownerInjuryProbability`, `#isOwnerUnavailable`, `#ownerStatusPayload` | source-verified | Fatigue/injury truth. |
-| Engine mutation | `src/farmbench/engine/owner-exposure.ts#appendOwnerExposure`, `#consumeOwnerExposure`, `#OWNER_CAPABILITY_TOOLS` | source-verified | Hazard attribution owned by `owner-exposure`. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Wellbeing night pass. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Injury records bounded. |
-| Observation | `src/farmbench/engine/observe-views.ts` | source-verified | Owner status published. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | No direct health posting. |
+| `advanceOwnerWellbeing`, `ownerInjuryProbability`, `isOwnerUnavailable`, `ownerStatusPayload`, `OWNER_RECOVERY_DAYS` exported | `src/farmbench/engine/wellbeing-system.ts` (line 71 for advance; constants at lines 12,15) | source-verified | Pass |
+| Owner capability map owned by `owner-exposure` | `src/farmbench/engine/owner-exposure.ts#OWNER_CAPABILITY_TOOLS` line 137; `#appendOwnerExposure` / `#consumeOwnerExposure` | source-verified | Pass |
+| Wellbeing advanced on Night/labor tick | `engine/labor-system.ts:424,760,1254` call `advanceOwnerWellbeingTick` | source-verified | Pass |
+| `rest_until_fit` is dispatcher-owned with horizon clamp | `runner/dispatcher.ts`; `tool-catalog.md:47` | source-verified | Pass |
+| Capability blocks are enforced in dispatcher guard chain | `lat.md/tools.md#Dispatcher sessions` | source-verified | Pass |
 
-## Positive path
+## Trace
 
-Hazardous calls attribute exposure via `appendOwnerExposure`; nightly `advanceOwnerWellbeing` applies fatigue/injury; `rest_until_fit` is the no-hire recovery tool and activation refuses an unavailable owner.
+- **Public tools:** `get_owner_status`, `rest_until_fit`, `end_day`/`reflect`, `get_observation` (critical alerts).
+- **Handler:** dispatcher evaluates owner injury through `owner-exposure` before handler invocation; `rest_until_fit` advances days until recovery, clamped to the horizon.
+- **Engine mutation:** wellbeing hours/fatigue/recovery counters, owner-exposure log, injury state.
+- **Night caller:** `advanceOwnerWellbeingTick` in `createLaborSystem`.
+- **Observation:** `blockedCapabilities` and owner status; critical alerts can wake the owner before the requested rest end.
+- **Ledger/NAV:** injury downtime costs output, not direct cash; owner labor cost is zero.
 
-## Negative / guard path
+## What works
 
-`blockedCapabilities` is not a published tool field; the dispatcher enforces availability through `isOwnerUnavailable` at activation/resume. Queued hazardous work that never activates does not accumulate exposure in current source (`consumeOwnerExposure` is called at execution), so exposure is under-counted for deferred work.
+Fatigue and injury are real operational constraints with a live Night caller and a dispatcher-level capability block. The no-hire recovery path exists (`rest_until_fit`) and is horizon-clamped, so a solo agent can recover without hiring.
 
-## Findings
+## What is broken or missing
 
-- SOL-02 (Medium): owner-hour/exposure accounting for direct chores — [findings-and-fixes.md](findings-and-fixes.md).
+The capability map is a static constant (`OWNER_CAPABILITY_TOOLS`); if a new hazardous tool is registered without an entry, its owner exposure is unattributed. Critical-alert wake can shorten a requested rest, but the wake condition is not published in `get_owner_status`, so an agent cannot predict recovery length. No runtime probe verified that an injured owner can resume an owner-operated order without hiring.
+
+## Fix
+
+Add a registry-name integrity check for `OWNER_CAPABILITY_TOOLS` at registry install time (mirroring `engine/enabling-tool-integrity.ts#validateRegisteredToolReference`), and publish `expectedRecoveryDays` plus `criticalWakeConditions` in `get_owner_status`.
+
+## Regression scenarios
+
+- **Positive:** after an injury, a hazardous tool is blocked with a specific code; `rest_until_fit` recovers the owner and the tool is reachable again.
+- **Negative:** `rest_until_fit` with a wake horizon beyond day 365 is clamped and reports the actual recovery day.

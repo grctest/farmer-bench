@@ -1,27 +1,17 @@
 # Stage 6 — Service, repair and lay-up (`skid_loader_forks`)
 
-**Stage verdict:** Fully functional (generic machinery seams operate on the attachment's own condition/hours). Evidence `source-verified`; runtime `not re-probed`.
+**Stage verdict: Functional (source-verified; not runtime-probed).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `schedule_maintenance` (`registry/machinery.ts:1630+`), repair paths (`registry/machinery-repair.ts`), `lay_up_machine`/`draw_machine_from_layup` (`registry/machinery-logistics.ts:1117+,1474+`). |
+| Engine | 100 h (`machinery.ts:208`), 500 km (`:515`), `machineServiceOverdue` (`:603-611`), repair quote/downtime/parts delay (`:810-867`), `breakdownHazard` (`:266-276`), `coldStartFailureRisk` (`:1307-1313`). |
+| Scheduler/Night | `runScheduledMaintenance` debits fee/resets clocks (`machinery-system.ts:1724+`); `applyMachineLayUp` charges 8,500¢ Nightly (`:1455,1541-1624`); lay-up blocks binding (`machine-capability.ts:489-503`). |
+| State/invariants | Per-machine hours/km/outOfService/readyTick/partsStatus/laidUp; lay-up structure reference validated (`invariants.ts:577-589`). |
+| Observation/alert | Status publishes service/km/parts/repair days/cold risk; alerts name `repair_machine`. |
+| Ledger/NAV | Balanced service/repair postings; condition restored through `withRecomputedResale`. |
+| Symbols | `machinery.ts#machineHoursUntilService/#repairQuoteCents/#coldStartFailureRisk`; `machinery-system.ts#runScheduledMaintenance/#applyMachineLayUp`. |
 
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| 100 h / 500 km service clocks | `engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS:208`, `#machineHoursUntilService:213-220`, `#MACHINE_SERVICE_DISTANCE_KM:515`, `#machineServiceOverdue:603-611` | source-verified | Effective | Pass |
-| `schedule_maintenance` posts Night service | `tools/registry/machinery.ts#schedule_maintenance:1606-1669`; `engine/machinery-system.ts#runScheduledMaintenance:1678+` | source-verified | Executed | Pass |
-| `repairQuoteCents`, parts delay, downtime | `engine/machinery.ts#repairQuoteCents:855-867`, `#repairPartsDelayDays:810-816`, `#repairDowntimeDays:824-852`; `tools/registry/machinery-repair.ts` | source-verified | Effective | Pass |
-| Breakdown hazard and roll | `engine/machinery.ts#breakdownHazard:266-276`, `#rollBreakdown:340-357`; `machinery-system.ts:345-389` | source-verified | Effective | Pass |
-| `lay_up_machine` / Night lay-up on own condition | `tools/registry/machinery-logistics.ts:1117+`; `engine/machinery-system.ts#applyMachineLayUp:1495+` | source-verified | Executed | Pass |
+**Evidence matrix:** published intervals operate on the forks' own record — source-verified; repair quote live — source-verified (`dealerRepairQuoteCents` uses condition-scaled resale, `machinery.ts:875-885` — doc drift noted in findings); lay-up/cold-start — source-verified.
 
-## Full trace
-
-- **Public tool / schema:** `schedule_maintenance`, `repair_machine`, `lay_up_machine`, `draw_machine_from_layup`, `manage_shop`/`open_repair_job` (schemas in `input-schema-fallbacks.json`, hand-written for `lay_up_machine`).
-- **Availability:** all phase M/A/E, no state predicate; due-service gate is state-derived (`SERVICE_NOT_DUE` on a fresh unit).
-- **Handler / mutation:** repair quotes from `dealerRepairQuoteCents`/stable basis, stamps `readyTick`/`partsStatus`/`repairTimeDays`; `repairMachine` restores condition via `withRecomputedResale`; lay-up stamps `laidUp`/`layUpYearIndex` and charges storage prep.
-- **Scheduler/Night:** `runScheduledMaintenance`, `applyMachineLayUp`, `applyMachineColdExposure` in the machinery system tick; `assertStateInvariants` validates lay-up structure references (`state/invariants.ts:538-552`).
-- **Observation:** `get_machinery_status` reports `hoursUntilService`, `dueInKm`, `partsStatus`, `repairTimeDays`, `laidUp`; alerts name `repair_machine`, `manage_shop`, `unlay_machine`.
-- **Ledger / NAV:** service/repair debits `repairs`, credits `cash`; NAV moves once through the recomputed resale basis.
-- **Repeatability:** service resets hours/odometer; a second cycle can be scheduled after the interval.
-
-## Finding references
-
-- none for this stage; cold-start consequence is tracked at SLF-006.
+**Regressions:** positive — forks past 100 h are overdue and service resets them; negative — laid-up/grounded forks cannot be bound and the order pauses with an enabling tool.

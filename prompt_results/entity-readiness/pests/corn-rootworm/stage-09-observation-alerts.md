@@ -1,34 +1,39 @@
-# Stage 9 — Observation and alerts — `corn_rootworm`
-
-Scouting is informative and non-destructive, but it reports the crop-level profile rather than this entity, and no observation-level alert announces an outbreak or threshold crossing.
-
-## Evidence matrix
-
-| Claim | Evidence class | Status | Source |
-|---|---|---|---|
-| `scout_field` returns weeds/insects/disease, profile id, treatment threshold, resistance and next-step advice | source-verified | PASS | src/farmbench/tools/registry/field-work.ts:605-641 |
-| `get_field_status` publishes leaf wetness, infection pressure and (dry_bean only) sclerotinia pressure | source-verified | PARTIAL | src/farmbench/tools/registry/observability.ts#getFieldStatus:442-462,2373-2385 |
-| `buildObservation` and `observe-alerts.ts` publish no pest-outbreak threshold alert; enabling tools come from `scout_field` advice and work-order notices | source-verified | FINDING (Medium) | src/farmbench/engine/observe.ts#buildObservation:2170-2176; src/farmbench/engine/observe-alerts.ts (no pest-specific alert kind) |
-| The profile surfaced by scouting for `corn, corn_early` is `waterhemp (weed component dominates)` | source-verified | PARTIAL/FAIL | src/farmbench/tools/registry/field-work-advisory.ts#pestProfileForCrop:84-107 |
-| Alert/rejection payloads name `activate_work_order`, `spray_field`, `release_beneficials` as enabling tools | source-verified | PASS | field-work-resistance.ts:82-84,110-113,164-167; observe.ts:254,532 |
-
-## Full trace
-
-- **Public tool/action + exact schema.** `scout_field` (field_work, phase `*`, action `scout`) accepts `fieldId`/`field_id`, optional `zoneId`/`zone_id`; no hand-written schema, so `TOOL_REGISTRY` builds a closed fallback from `input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS:506`. `spray_field` (M/A/E) requires one alternative each for field, product and rate via `registry.ts#REQUIRED_TOOL_ARGS:281-285`; `release_beneficials` (M/A/E) accepts `fieldId`/`field_id` and `beneficialId`/`beneficial_id`. Dispatch enforces schemas through `validateToolArgs` and aliases through `normalizeToolArgKeys`.
-- **Registration and availability predicate.** `TOOL_REGISTRY` is assembled once at src/farmbench/tools/registry.ts#TOOL_REGISTRY:401-450, uniqueness asserted at src/farmbench/tools/registry.ts#TOOL_BY_NAME:453-462; provider visibility excludes placeholders (src/farmbench/tools/registry.ts#providerVisibleTools:541-543) and `exportToolSchemas` publishes closed schemas (src/farmbench/tools/registry.ts#exportToolSchemas:607-639). `availableToolsForState` (src/farmbench/tools/registry.ts#availableToolsForState:519-538) applies phase and domain gates; `scout_field`/`spray_field`/`release_beneficials` carry no hidden pest/state prerequisite beyond a field/crop being present.
-- **Handler.** `invokeTool` (src/farmbench/runner/dispatcher.ts#invokeTool:805,1191,1409) validates then normalizes args before `scout_field`'s handler (src/farmbench/tools/registry/field-work.ts:400-643), `spray_field`'s threshold gate plus `createSprayWorkOrder` (src/farmbench/tools/registry/field-work.ts#spray_field:134-150; src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder:1337-1504), and `releaseBeneficials` (src/farmbench/tools/registry/field-work.ts#release_beneficials:1240-1290).
-- **Engine mutation.** Agronomy nightly pass (src/farmbench/engine/agronomy.ts#createAgronomySystem:670-739) writes `stand.infectionPressure`/`leafWetnessHours` (src/farmbench/engine/crop-zones.ts#cropWeatherStress:1286-1382) and folds generic pest quality into `stand.cumulativeQuality` (src/farmbench/engine/agronomy.ts:1033-1079; src/farmbench/engine/tick.ts#runTick:80-103). Harvest settlement at src/farmbench/engine/crop-completion.ts:1649-1807 converts those factors into inventory lot grade/value.
-- **Scheduler/Night caller.** `runTick` (src/farmbench/engine/tick.ts#runTick:80-103) runs the canonical ordered system set (src/farmbench/engine/systems.ts#standardSystemNames:144-162); `scheduler` precedes `agronomy`, so completed spray/weed/beneficial state is visible to the same tick's pressure and quality math. Work orders queue with `activate_work_order` when resources are unavailable.
-- **Persisted state and invariants.** `field.cropStand.cumulativeQuality`, `field.cropStand.infectionPressure`, `field.beneficials`, `field.weedSeedbank`, `field.scoutingHistory`, `inventory` lots and `ledger.postings`. `assertStateInvariants` (src/farmbench/engine/state/invariants.ts#assertStateInvariants:98) runs on every validated tick and checks ledger/cash, ids and safe integers; it has no pest-specific assertion.
-- **Observation/alert.** `scout_field` publishes pressure components, `treatment`, `epidemiology`, `resistance` and an actionable `advice` string (src/farmbench/tools/registry/field-work.ts:605-641); `get_field_status` publishes wetness/infection readouts (src/farmbench/tools/registry/observability.ts#getFieldStatus:442-462,2373-2385). `buildObservation` (src/farmbench/engine/observe.ts#buildObservation:2170-2176) has no pest threshold alert kind (src/farmbench/engine/observe-alerts.ts (no pest-specific alert kind)).
-- **Ledger/NAV settlement.** Treatment cost enters the ledger only through catalog product price × caller rate (src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder:1337-1504), beneficials post their own cost (src/farmbench/engine/beneficials.ts#releaseBeneficials:72-131), and graded lots are priced at sale (src/farmbench/engine/markets.ts:698-716; src/farmbench/engine/scoring.ts#scoreFarmRun:930). The profile's published treatment cost is not a posting authority.
-- **Exact source symbols.** src/farmbench/engine/pests.ts#PEST_PROFILES:95-249; src/farmbench/engine/pests.ts#advancePestPressure:22-51; src/farmbench/engine/pests.ts#pestDegreeDaysForDay:281-303; src/farmbench/engine/pests.ts#leafWetnessHours:309-334; src/farmbench/engine/pests.ts#diseaseInfectionPressure:340-376; src/farmbench/engine/pests.ts#pestDegreeDayPressure:379-400; src/farmbench/engine/pests.ts#pestDailyGrowth:518-567; src/farmbench/engine/pests.ts#pestLossBand:591-643; src/farmbench/engine/pests.ts#projectResistanceTrajectory:651-686; src/farmbench/engine/pests.ts#pestTreatmentDecision:419-475; src/farmbench/engine/pests.ts#economicThresholdPressure:478-515; src/farmbench/tools/registry.ts#TOOL_REGISTRY:401-450; src/farmbench/runner/dispatcher.ts#invokeTool:805,1191,1409; src/farmbench/engine/observe.ts#buildObservation:2170-2176; src/farmbench/engine/scoring.ts#scoreFarmRun:930; src/farmbench/engine/state/invariants.ts#assertStateInvariants:98.
-- **Evidence class.** All wiring claims source-verified by direct grep of current `src/`; runtime not re-probed; committed artifacts are dated evidence only.
-
-## Gate notes
-
-Exposed/Reachable PASS. Executed/Effective PARTIAL (wrong profile surfaced). Observable PARTIAL (no alert). Recoverable PASS (specific codes, enabling tools). Settled n/a. Repeatable PASS. Findings: F-03, F-06.
+# Stage 9: Observation and alerts - `corn_rootworm` (Corn rootworm)
 
 ## Stage verdict
 
-**Partially functional** — readable state, no entity-specific alert.
+**Partially functional** where the entity-specific band is advisory-only; otherwise **Fully functional** for the generic wiring. Persona/frame (analytical, not a runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening, horizon **365 days / 1 crop year** (a 730-day second year is assessed only by source arithmetic). Runtime **not re-probed**: no dispatcher probe, `bun test`, check chain or live model provider was run. Evidence labels: **source-verified** from current `src/`; **committed-artifact** from dated docs/CHANGELOG; **historical** only as prior context, never as current status.
+
+## Evidence matrix
+
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| scout_field + buildObservation disclose pressure/threshold | src/farmbench/tools/registry/field-work-advisory.ts#pestProfileForCrop:88-104, #pestEpidemiologyAdvice:107-180; field-work.ts:410-460; src/farmbench/engine/scouting.ts#scoutingTruth:52-135, #scoutingObservation:175-234 | source-verified | PASS |
+| pestObservationAlerts emits enabling tool | src/farmbench/engine/pests.ts#pestObservationAlerts:352-404; observe-views.ts:2903 | source-verified | PASS - enablingTool spray_field, id pest:threshold:<field>:<pest> |
+| alert threshold derived from fixed crop value | pests.ts:343,389-393 | source-verified | WARN - PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100000 |
+| stage window disclosed | src/farmbench/engine/pests.ts#profileForCropState:264-311 | source-verified | PASS |
+
+## Complete end-to-end trace
+
+1. **Public tool/action + schema.** `scout_field` (`tools/registry/field-work.ts:356`), `spray_field` (:142) and `release_beneficials` (:1208) are registered in the field-work surface; advisory reads are in `field-work-advisory.ts` and `field-work-resistance.ts`. All are wrapped by `TOOL_REGISTRY` with closed schemas and asserted-unique names (`tools/registry.ts:578-644`).
+2. **Registration and availability.** src/farmbench/tools/registry.ts#TOOL_REGISTRY:578-632, #uniqueness:635-644, #availableToolsForState:714-733, #providerVisibleTools:736-738, #exportToolSchemas:802-830 - field_work domain is active from the canonical opening; no hidden caller state is needed to scout or spray.
+3. **Dispatcher execution.** src/farmbench/runner/dispatcher.ts#invokeTool:832; tool-validation.ts#validateToolArgs:39; tools/registry-types.ts#normalizeToolArgKeys:325 - runtime success **not re-probed**.
+4. **Handler and engine mutation.** src/farmbench/tools/registry/field-work-advisory.ts#pestProfileForCrop:88-104, #pestEpidemiologyAdvice:107-180; field-work.ts:410-460 builds the scout card; src/farmbench/engine/agronomy.ts#pestPressureComponents:494-555, #fieldPestQuality:558-634 builds live pressure; src/farmbench/engine/crop-completion.ts:1942-2083,2185-2202,2331 settles grade/value; src/farmbench/engine/pests.ts#advancePestPressure:23-52; agronomy.ts:513-535 advances pressure; src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray:1516-1548; agronomy.ts:340-404; spatial-nutrients-spray-health.ts:861 advances resistance from completed work orders.
+5. **Scheduler/Night caller.** src/farmbench/engine/pests.ts#diseaseInfectionPressure:504-540; crop-zones.ts:1486-1510 runs in the night tick and persists `infectionPressure`/`leafWetnessHours` (agronomy.ts:1471-1473); harvest settlement consumes the persisted stand state.
+6. **Persisted state and invariants.** src/farmbench/engine/state/invariants.ts#assertStateInvariants; tick.ts#runTick; scoring.ts#scoreFarmRun protects cash/ledger/inventory; no pest-specific invariant is required for the advisory-only values.
+7. **Observation/alert.** src/farmbench/engine/scouting.ts#scoutingTruth:52-135, #scoutingObservation:175-234; src/farmbench/engine/pests.ts#pestObservationAlerts:352-404; observe-views.ts:2903 - alerts are read-only event rows with enabling tool `spray_field`.
+8. **Ledger/NAV settlement.** Spray work orders charge from product/rate state via the work-order path; src/farmbench/engine/pests.ts#pestSettlementEconomics:423-442; crop-completion.ts:2195-2202,2331 records but does not re-price the lot.
+9. **Exact source symbols.** src/farmbench/engine/pests.ts#PEST_PROFILES:98-254; src/farmbench/engine/pests.ts#profileForCropState:264-311; src/farmbench/engine/pests.ts#advancePestPressure:23-52; agronomy.ts:513-535; src/farmbench/engine/pests.ts#diseaseInfectionPressure:504-540; crop-zones.ts:1486-1510; src/farmbench/engine/crop-completion.ts:1942-2083,2185-2202,2331; src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray:1516-1548; agronomy.ts:340-404; spatial-nutrients-spray-health.ts:861; src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES:24-57, #cropRelevantBeneficialSuppression:320-342, #beneficialSuppression:345-368, #beneficialFieldFactor:268-288.
+10. **Evidence class.** All rows are source-verified; no runtime-probed outcome is claimed.
+
+## Stage-specific analysis
+
+Scouting observations, `buildObservation` and `pestObservationAlerts` disclose pressure, threshold, stage window and the enabling spray tool; the alert threshold uses a fixed crop value rather than the catalog crop value.
+
+## Runtime probe
+
+**Not re-probed.** No dispatcher call, `bun test`, check chain or live model provider was run; "PASS" entries are source-verified wiring/arithmetic findings only.
+
+## Related findings
+
+- **V-04 (Medium)** Fixed alert crop value misprices the economic threshold

@@ -1,43 +1,40 @@
-# Stage 7 — Profit
+# Stage 7: Profit
 
-**Stage verdict:** Not verifiable · **Technical:** Not verifiable · **Economic:** Not verifiable (source-only; no persona season run).
+Determine whether a 365-day year rewards right-rate/right-time nitrogen and punishes over-application through cost, loss and quality.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Not verifiable** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`computeNav`/`scoreFarmRun` live in scoring.ts; no persona probe.
 
-Whether a 365-day year rewards right-rate/right-time nitrogen and punishes over-application through cost, loss and quality; second application/harvest cycle; terminal nutrient mass balance, ledger, NAV and invariants.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `N/A — economics is cross-stage` | no dedicated tool | source-verified |
-| Provider schema / fallback / aliases | `N/A` | no dedicated schema | source-verified |
-| Dispatcher validation | `N/A` | no dedicated validation | source-verified |
-| Handler | `fertilise_field / harvest_field / sale tools` | costs and revenue post via handlers | source-verified |
-| Engine mutation | `src/farmbench/engine/soil.ts#nutrientMassBalance / #nutrientSufficiency` | mass balance and sufficiency source-derived | source-verified |
-| Scheduler / Night caller | `N/A — no full-season nutrient driver` | no persona probe | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | pool and ledger invariants checked | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | balances surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#computeNav / #scoreFarmRun` | NAV includes cash and stands | source-verified |
+| Exposed | scoring.ts#computeNav/#scoreFarmRun | source-verified | Pass |
+| Executed | runner/dispatcher.ts#invokeTool:832 | source-verified | Not re-probed |
+| Effective | nutrient-recommendations.ts:611-634 | source-verified | Partial — V29-02 |
+| Settled/durable | invariants.ts#assertStateInvariants | source-verified | Pass source-side |
+| Repeatable/economical | none | runtime-probed | Not verifiable |
 
-## Positive path
+## Complete trace
 
-Fertilizer cost, soil pools, uptake and graded value all have source paths into NAV, so a probed season could measure a right-rate advantage.
+- **Public tool/action and schema:** Scoring engine-level, invoked by runner lifecycle drivers.
+- **Registration and availability predicate:** Terminal scoring follows the last season tick.
+- **Handler / dispatcher validation & normalization:** No tool handler in this stage.
+- **Engine mutation:** Mass balance and ledger persisted; credited rate drives cost.
+- **Scheduler / Night caller:** Night closes soil pools before terminal scoring.
+- **Persisted state and invariants:** State invariants asserted on Night close.
+- **Observation / alert / recovery:** Score and NAV reported by runner results.
+- **Ledger / NAV settlement:** No persona-specific profitability claim.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-No fixed-seed fertility season was run; V29-01/02 mean the guidance an agent follows is not the credit-adjusted rate the engine applies.
+- V29-01 — see [findings-and-fixes.md](findings-and-fixes.md).
+- V29-02 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/engine/soil.ts#nutrientMassBalance`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

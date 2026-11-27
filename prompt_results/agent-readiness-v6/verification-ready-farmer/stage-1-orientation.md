@@ -1,50 +1,25 @@
-# Stage 1 — Orientation — verification-ready farmer
+# Stage 1: orientation
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Duty windows and evidence reads | get_lifecycle_duties, get_chain_audit, get_records_status, get_task_queue, get_observation | Registered once: w3-read-tools.ts (duties), foundation.ts:144, records.ts:55, delegation.ts:136, observe.ts:0 | Read-only; `buildObservation` live in 3 engine modules | None | No mutation | deadlines + enabling tools | n/a | w3ReadToolEntries, recordsToolEntries, delegationToolEntries | source-verified |
+| Published duties vs completed evidence | get_lifecycle_duties vs get_chain_audit | Both read-only, phase `*` | `LIFECYCLE_CHAINS`/`allDuties` define windows; `chainAuditReport` summarizes rows | `chainSeasonStage` used by events.ts | chain seam validated by invariants | deadline list from `lifecycleChainNotices` | n/a | lifecycle-chains.ts:416,428, chain-audit.ts:37 | source-verified |
+| Unreviewed critical tasks visible | get_task_queue | Single delegation entry | `delegationView` shared with get_delegation_status | Night `advanceDelegationNight` fails closed | task seam, `assertDelegationState` | priority alerts | n/a | delegation.ts:103,379 | source-verified |
 
-Use `get_lifecycle_duties`, `get_chain_audit`, `get_records_status`, `get_task_queue` and `get_observation` to discover duty windows, missing rows, completed work lacking records, critical unreviewed tasks and enabling tools before Night.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `get_lifecycle_duties` `w3-read-tools.ts:557`; `get_chain_audit` `foundation.ts:131`; `get_records_status` `records.ts` | Exposed | source-verified |
-| Provider schema / fallback / aliases | duty/chain/dutyId aliases via fallback keys | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs`; `availableToolsForState` | Enforced | source-verified |
-| Handler | `w3-read-tools.ts:567-593` composes `LIFECYCLE_CHAINS` and `chainTimeCostMinutes` | Real read | source-verified |
-| Engine mutation | None (read-only) | N/A | source-verified |
-| Scheduler / Night caller | `lifecycleChainNotices` in `events.ts:445` at Night | Runs | source-verified |
-| Persisted state / invariants | chain rows via `chainAuditReport` | Guarded | source-verified |
-| Observation | `chainAuditReport` in `verification.ts:559`; `operationsLogAlerts` in `operations-log.ts:265` | Partial | source-verified |
-| Ledger / NAV / scoring | no cash at orientation | N/A | source-verified |
-
-## Positive path
-
-`get_lifecycle_duties` publishes chains with `seasonStage: chainSeasonStage(...)`, `totalMinutes: chainTimeCostMinutes(...)`, duties and enabling tools; `chainAuditReport` and `operationsLogAlerts` surface missing rows and record gaps.
-
-## Negative / guard path
-
-Chain-window deadlines are night-only via `lifecycleChainNotices`; `namedDeadlines` in `observe-alerts.ts` does not carry `chain_window`/`compliance_filing` entries for the three interactive phases, so the agent can miss a duty window until Night.
-
-## Exact citations
-
-- `src/farmbench/tools/registry/w3-read-tools.ts` (`:557`, `:567`)
-- `src/farmbench/tools/registry/foundation.ts` (`:131`)
-- `src/farmbench/engine/lifecycle-chains.ts#chainSeasonStage` (`:33`)
-- `src/farmbench/engine/lifecycle-chains.ts#chainTimeCostMinutes` (`:473`)
-- `src/farmbench/engine/events.ts` (`:445`)
-- `src/farmbench/engine/operations-log.ts#operationsLogAlerts` (`:265`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+The five orientation reads are single registrations and phase `*` where appropriate. `get_lifecycle_duties` is one of the seven published `w3ReadToolEntries` and reports chains, due windows and operator minutes; `get_chain_audit` is in `foundation.ts:144` while `record_chain_audit` lives in the same group. `get_task_queue` derives supervisors from `delegationView` shared with `get_delegation_status`, so the hierarchy read is consistent. What is missing is a single view that juxtaposes a due duty with its filed evidence; the agent must cross two tools.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| V-05 | Medium | No interactive-phase chain-window/compliance-filing deadline in observation. |
+- No additional stage-specific finding beyond the ranked list.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

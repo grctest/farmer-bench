@@ -1,9 +1,15 @@
 # Stage 1 — Orientation
 
-**Design intent.** `lat.md/events-markets.md#Events` says events are rolled, staged, revealed and scored for response quality; `lat.md/nutrient-herd-detail.md#Reserves and mortality` publishes cover days and mortality; `lat.md/tools.md#Observations` requires that the agent perceive risk before it lands.
+**Question:** does the agent see the drought, water demand, pasture state and feed/water cover before mortality?
 
-**Exposed / reachable.** Declared events surface as `dayEvents` in `buildObservation` (`src/farmbench/engine/observe.ts:1398`, typed at `:522`), so a `drought` event is visible. `get_climate` reports the active regime, and `herdDecisionProjection` (`tools/registry/foundation.ts`) publishes `droughtForageFactor` derived from `state.climate?.regime?.kind === 'drought'`. Per-herd reserve views publish `feedDaysRemaining` and `waterDaysRemaining` from `reserveQualityReport` (`observe-alerts.ts:1342-1381`), and `reserveAlerts(state)` is included in the observation alert list (`:1211`). `get_weather_forecast` provides forward precipitation and temperature.
+**Design intent:** `lat.md/events-markets.md#Events` stages hazards; `lat.md/nutrient-herd-detail.md#Reserves and mortality` says `reserveQualityReport` emits low-cover alerts from the same shares that drive mortality.
 
-**Broken / missing.** `droughtForageFactor` in observation reflects only the **climate regime**, not the declared `drought` *event* that actually drives `droughtForageFactor(drought)` in the tick (`livestock.ts:399`, `livestock-tick.ts:910` via `isEventActive` at `:328-333`). Those two can disagree: a declared drought in a neutral calendar year shows a factor of 1 in observation while the engine withers pasture at 0. There is no explicit "per-head water demand ×1.5" readout, no event-linked cover-days alert with `enablingTool`, and the `claim_disaster_aid` prerequisite chain (`file_acreage_report`, `enroll_insurance`, `file_disaster_aid_documents`) is not advertised until the agent attempts a claim.
+**Source-verified surfaces (no runtime probe run):**
+- `src/farmbench/engine/observe.ts:911-916` declares `predationRiskBand`, `droughtForageFactor`, `coverDaysRemaining`, `processorPickupRisk`, `flyRiskBand` on herd observations.
+- `src/farmbench/engine/observe-views.ts:2213-2215` sets `droughtForageFactor = droughtForageFactor(climateRegime?.kind === 'drought')`; `:2230` sets `coverDaysRemaining = forageCoverDays(state)`.
+- `src/farmbench/engine/observe-alerts.ts:2008-2054` derives a state-wide `droughtSeverity` and applies it to water-source availability/flow projections (`availabilityFactor`, `reliableFlowLpm`).
+- `get_events` (registry/events.ts) exposes staged events; `get_water_status`/`get_climate` expose regime and water truth.
 
-**Fix.** Compute the observed `droughtForageFactor` from `isEventActive(state.events, 'drought', state.clock.ticks) || regime kind === 'drought'`; add a `drought` herd view with `waterDemandMultiplier`, `feedDaysRemaining`, `waterDaysRemaining`, `pastureAcres` and `enablingTool: 'manage_pasture'`; emit a proactive alert when cover days fall below 7 naming `claim_disaster_aid` and `file_disaster_aid_documents`.
+**Assessment:** Partially exposed and **internally inconsistent**. The per-herd `droughtForageFactor` is derived solely from the climate regime, while the livestock tick reads `isEventActive(state.events, 'drought')` (`livestock.ts:354`). A declared drought event under a neutral regime therefore shows `droughtForageFactor = 1` in the observation while the herd pays 1.5× water demand and 0.1× pasture growth. This is the highest-priority fix (F1).
+
+**Fix:** derive the observed factor from the same predicate as settlement: `isEventActive(state.events,'drought',clock.ticks) || climateRegime?.kind === 'drought'`, matching `forage.ts:592-594` and `bees.ts:908-918`.

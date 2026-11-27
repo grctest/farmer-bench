@@ -1,48 +1,54 @@
-# Stage 10 — Settlement, ledger and NAV
+# Stage 10: Settlement, ledger and NAV
 
-**Stage verdict: Not functional for credit settlement (the service is otherwise partially functional).** The 5,000¢ clean-audit credit is computed once, stored as `traceabilityCreditCents` and folded into book NAV by `scoreFarmRun`; it is binary so it cannot double-pay. But it never posts through `postLedgerEntry`, cash does not move at the same tick, and the only ledger postings in this service are the ISSUE-response costs. This contradicts the stated settlement requirement. Runtime was not re-probed.
+Checks the credit posts once and cash/NAV consume it.
 
-## Gates
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | Credit engine-derived (source-verified). |
-| Reachable | Pass | Computed on every outcome persistence (source-verified). |
-| Executed | Pass | `recordVerificationOutcome` calls `cleanAuditCreditCents` (source-verified). |
-| Effective | Partial | Moves NAV at par; does not move cash (source-verified). |
-| Observable+recoverable | Partial | Reported only in final `stewardshipSignals` (source-verified). |
-| Settled+durable | Fail | No ledger posting, no cash/NAV same-tick settlement (source-verified). |
-| Repeatable+economical | Pass | Binary field cannot stack (source-verified). |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `verify_field` (order 16, domain `scheduler`, phase M/A/E) in `tools/registry/scheduler.ts#schedulerToolEntries`; `verify_ecosystem_credits` (order 124, domain `ecosystem_markets`, phase '*') in `tools/registry/advanced-systems.ts`. |
+| Exported schema | `verify_field` has a hand-written closed schema with `checkKind`/`check_kind`/`check` enum over all eight kinds, work-order ids, zone, machine/operator and caller reading overrides; `verify_ecosystem_credits` requires `recordId` and admits fieldId/loggedActions/practice. |
+| Registration / availability | Both names registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only prerequisite. |
+| Handler | `src/farmbench/tools/registry/scheduler.ts#verify_field` invokes `src/farmbench/engine/verification.ts#evaluateVerificationCheck` and `recordVerificationOutcome`; ecosystem tool invokes `verifyEcosystemCreditsFromState`. |
+| Engine mutation | Records an outcome on `extendedSystems.verification.outcomes`, creates/completes a `*-V` work order, prices rework/follow-ups, and may pay the clean-audit credit with a ledger posting. |
+| Scheduler / Night caller | `priceMissingRecord` posts a `labor`/`cash` entry at check time; `advanceProcessingNight` and other night passes consume verification-adjacent seams; verification itself is synchronous in the tool handler. |
+| Persisted state / invariants | `extendedSystems.verification.outcomes`, `traceabilityCreditCents`, `creditSettlementYearIndex`; `assertVerificationState` validates and enforces credit-vs-gate agreement (`invariants-extra.ts:1812`), reached from `assertStateInvariants`. |
+| Observation / alert | `verificationFieldsFor` publishes checks/issues/missingRecords/reworkHours/auditReady; `get_records_status` exposes the credit; observations surface operations-log gaps. |
+| Ledger / NAV settlement | `recordVerificationOutcome` posts 5,000c `cash` debit / `other_income` credit when all gates are clean and `creditSettlementYearIndex` is unset (`verification.ts:740-772`); rework costs post through `priceMissingRecord` and follow-up handlers. |
+| Exact source symbols | `verification.ts#recordVerificationOutcome`; `scheduler-verification.ts#priceMissingRecord`; `ledger.ts#postLedgerEntry`; `scoring.ts#environmentalQualityBreakdown#scoreFarmRun` |
+
+## Stage-specific reality
+
+`recordVerificationOutcome` posts the 5,000c `cash` debit / `other_income` credit only when the credit transitions from 0 and `creditSettlementYearIndex` is unset, then stamps that year (`verification.ts:740-772`). `priceMissingRecord` posts a `labor`/`cash` debit capped at 5,000c (`scheduler-verification.ts`). `postLedgerEntry` validates balance and `accountBalanceCents` recomputes cash; `scoring.ts#environmentalQualityBreakdown` reads `verification.traceabilityCreditCents` as a signed NAV bucket (`scoring.ts:339`) and `scoreFarmRun` consumes it (`scoring.ts:968-1009`).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol (file:line) | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Credit computed from persisted outcomes on each check | source-verified | `src/farmbench/engine/verification.ts:564-574` | Pass |
-| Credit stored as `verification.traceabilityCreditCents` | source-verified | `verification.ts:525-528`, `571` | Pass |
-| Credit NOT posted through `postLedgerEntry` | source-verified | `verification.ts:543-575` has no ledger import; `postLedgerEntry` call sites are `src/farmbench/tools/registry/scheduler.ts:823-839,874-898` and `scheduler-verification.ts:38-46` | Fail |
-| Cash does not reflect the credit | source-verified | cash resync only after ISSUE postings (`scheduler.ts:843-846,894-897`); no credit posting anywhere | Fail |
-| NAV includes the credit at par | source-verified | `src/farmbench/engine/scoring.ts:406-425`, `498`, `526` | Pass |
-| `scoreFarmRun` reports the credit via `stewardshipSignals` | source-verified | `scoring.ts:775-791`, `813`, `843-852` | Pass |
-| No second path re-pays the same clean audit | source-verified | `verification.ts:622-624` binary; `settle_ecosystem_credits` is a different record and requires `status==='verified'` (`advanced-systems.ts:1543-1548`) | Pass |
-| State survives `runTick` / year boundary | source-verified | verification lives in `extendedSystems` persisted by `runTick` (`src/farmbench/engine/tick.ts:80`); record year/day stamped (`verification.ts:548-555`) | Pass (source-only) |
-| Design intent: cash and NAV settle the credit at the same tick | committed-artifact | `lat.md/finance.md:7-11`, `lat.md/finance-night.md`, `lat.md/scoring.md:17-19` | Intent, not implemented |
+| Credit posts once per year marker | verification.ts:740-772 | source-verified | partial — H-1 |
+| Cash/NAV from ledger | ledger.ts:141-220; scoring.ts:339,968-1009 | source-verified | full |
 
-## Full operational trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `verify_field` returns `extraCostCents`, `spoilageDockedCents` in its result (`scheduler.ts:941-942`); no credit amount in the result envelope (source-verified).
-- **Registration / availability predicate.** Not applicable.
-- **Handler.** `scheduler.ts:920-921` calls `withAutoRecordedWorkOrders` then `recordVerificationOutcome`; the latter is the only writer of the credit field.
-- **Engine mutation.** `verification.ts:560-574` rebuilds `extendedSystems.verification` with `outcomes` and, when `creditCents > 0`, `traceabilityCreditCents: creditCents`. There is no `postLedgerEntry` call in this file and no `finance.cashCents` update for the credit.
-- **Scheduler/Night caller.** No Night sweep posts the credit. `runTick` (`tick.ts:80`) advances state and runs invariants; verification is carried in state unchanged.
-- **Persisted state + invariants.** `VerificationState` augmentation (`verification.ts:531-535`); `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:89`) does not validate the credit field (no `verification` match in `invariants*.ts`).
-- **Observation/alert.** No mid-season observation. `stewardshipSignals.cleanAuditCreditCents` appears in `scoreFarmRun` output (`scoring.ts:851`) and the result manifest (`src/farmbench/runner/results.ts:116,133`).
-- **Ledger/NAV settlement.** `postLedgerEntry` (`src/farmbench/engine/ledger.ts:132`) is used only for ISSUE costs. `environmentalQualityBreakdown` reads the credit (`scoring.ts:406-425`) into `navCore` (`498`, `526`), so NAV rises 5,000¢ while cash does not. `scoreFarmRun` (`813`) returns both bases and the stewardship signal.
-- **Exact source symbols.** `verification.ts#recordVerificationOutcome` (543), `#cleanAuditCreditCents` (622), `#CLEAN_AUDIT_CREDIT_CENTS` (540); `ledger.ts#postLedgerEntry` (132), `#accountBalanceCents` (194); `scoring.ts#environmentalQualityBreakdown` (311), `#scoreFarmRun` (813), `#stewardshipSignals` (775); `tick.ts#runTick` (80); `advanced-systems.ts#settleEcosystemTool` (1526).
-- **Evidence class.** All **source-verified**. `lat.md/finance.md`/`lat.md/scoring.md` are **committed-artifact** intent. No **runtime-probed** evidence; the same-tick cash/NAV claim is a source-derived absence, not a runtime observation.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Findings raised
+## Findings
 
-- **FVI-01 (High)** — credit has no ledger posting and does not reach cash.
-- **FVI-06 (Medium)** — the chain-duty precondition is vacuous when no chain audit record exists.
-- **FVI-10 (Medium)** — no invariant ties `traceabilityCreditCents` to `cleanAuditCreditCents(state)`.
+H-1
+
+## Stage verdict
+
+Settlement mechanics are single-shot; the gate that triggers them can be weakened by a later PASS.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

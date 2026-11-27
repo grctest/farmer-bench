@@ -1,21 +1,16 @@
-# Stage 7 — Profit (nuisance-complaint farmer)
+# Stage 7 — Profit
 
-## Design intent
+**Verdict: Mechanically punished; no dedicated policy counterfactual.** Standing has real cash and NAV consequences, and the published lens prices a standing gap, but no full-season nuisance policy is run.
 
-`lat.md/scoring.md#NAV and outcomes` and `lat.md/validity.md#Exploits, metamorphic, and counterfactual` require a fixed-seed year to reward neighbourliness and punish complaints, with published counterfactual evidence.
+**Design intent.** The prompt asks whether a fixed-seed year rewards good neighbourship. `lat.md/agent-readiness.md` and `lat.md/validity.md` describe lens evidence.
 
-## Exposed / reachable / functional — fully ready
+**Source-verified trace (S).**
+- Counterfactual: `runner/lifecycle-drivers-environmental.ts:1022-1025` registers `neighbourLens('nuisance-complaint-farmer','neighbour standing',95,15,['good-neighbour','complaint'])`. The seam is standing itself, which is book-valued at 400 cents/point (`scoring.ts:259`), so the lens is priced.
+- Economics: each complaint −12 standing (`community.ts:519-522`) ≈ −4,800 cents NAV book adjustment, plus a ≤5% spot-sale surcharge/discount and complaint notices.
+- Reference: `docs/reference/scripted-year-baseline.json` seed 1 −20,105,289 / seed 2 −26,548,381 / seed 3 −13,077,812 cents, all `profitable:false`.
 
-- Standing has a direct scored consequence: `environmentalQualityBreakdown` adds `(standing - 50) × 400¢` per neighbour to book NAV (`src/farmbench/engine/scoring.ts:222-224,329-338,438`), so a complaint-heavy season mechanically lowers terminal NAV relative to a neighbourly season on the same seed.
-- A priced `standing` NAV counterfactual is published: `ENVIRONMENTAL_LENSES` includes `standing` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:6-12`), and `environmentalLensCounterfactual` (`:98-115`) asserts the careful arm (standing 100) scores strictly above control (standing 0). This is exactly the scenario's profitability lens, backed by `computeNav`.
-- A dedicated scenario/driver exists: `nuisance-complaint-year` with seed `scenario-nuisance-complaint`, `driverId:'nuisance_complaint'`, 365 days (`runner/scenario-library.ts:184-191`), and `nuisance_complaint` in `LIFECYCLE_DRIVERS` (`runner/lifecycle-drivers.ts:81-228`, setup at `:699`, execution `:811`).
-- The canonical seeded 365-day path and dual-basis scoring exist; reference baseline: seed 1 profit `-470,673`, seeds 2/3 positive. The old blanket "no profitable seed" finding is outdated (seed 1 remains unprofitable by design per README/CHANGELOG).
+**Runtime probe (R).** No full CLI season (no `bun`); artifact values read from the committed file.
 
-## Broken / missing for an AI agent
+**What works / gaps.** Local incentives are coherent and the lens uses the real standing seam. Gaps: no nuisance-policy driver; mild price lever; all reference seeds unprofitable.
 
-- No blocking gap for the lens. The counterfactual is an opening-state mark (standing 100 vs 0) rather than a full season replay of complaint-generation/mitigation actions, so it proves the score sensitivity of standing but not that a *response strategy* beats neglect through the nightly complaint stream. Medium.
-- The reference year's seed-1 loss is not caused by complaints, so a neighbourly agent still needs the broader scripted strategy to be profitable.
-
-## How to fix
-
-Add a paired seed-locked driver counterfactual (careful/no-complaint vs complaint-heavy/neglect arms) that runs the nightly complaint generator and `respond_to_complaint`, asserting lower terminal NAV in the heavy arm, alongside the existing opening-state `standing` lens.
+**Fix.** Add a scripted driver that files/avoids complaints under a fixed seed and compares NAV/cash, published beside `docs/reference/scripted-year-baseline.json` (Low/Medium: `runner/lifecycle-drivers-environmental.ts`, `runner/scripted.ts`).

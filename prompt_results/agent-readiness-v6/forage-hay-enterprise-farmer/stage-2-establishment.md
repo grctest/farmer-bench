@@ -1,33 +1,29 @@
 # Stage 2 — Establishment
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-## Scope
+## Complete trace
 
-`order_input` and `plant_field` for an eligible forage crop: catalog access, seed units, field work activation, stand establishment, and the actual `FORAGE_CROPS` set.
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `applyCropWorkOrderCompletion` establishes the stand; `createPlantingWorkOrder` binds field and resources. | `src/farmbench/engine/forage.ts#FORAGE_CROPS` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
-|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | one registration each |
-| Provider schema / fallback / aliases | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | `field_id/fieldId`, seed units admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | closed required alternatives |
-| Handler | field-work/input invokes | validate catalog and work-order activation |
-| Engine mutation | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `src/farmbench/engine/forage.ts#FORAGE_CROPS` | plant completion creates a stand; only `alfalfa` is a forage crop id |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler` | work orders bind or queue |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | stand state valid |
-| Observation | `get_field_status`, `manage_forage status` | stand and eligible id visible |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeDetailedNav` | seed cost posted once |
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `order_input`, `plant_field` for eligible forage crops. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Seed catalog check and `FORAGE_COMPATIBLE_STANDS` gate ensure only eligible forage stands can become windrows. | Next-morning seed delivery via `deliverDueInputOrders`. | `field.cropStand`, `state.inventory`, `workOrders`. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/forage.ts#FORAGE_CROPS`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`; `src/farmbench/engine/input-market.ts#deliverDueInputOrders` | source-verified | Fully functional |
 
-## Positive path
+## Gate assessment
 
-`order_input` schedules seed delivery; `plant_field` with `crop: 'alfalfa'` activates a work order that completes into a stand. `FORAGE_COMPATIBLE_STANDS` also allows cutting cover_mix/clover/vetch/cereal_rye stands, but only alfalfa is plantable as a forage crop.
+Source-verified: the actual `FORAGE_CROPS` set is enforced rather than assuming every forage id is supported. Unit integrity uses kg for forage and seed units for inputs.
 
-## Negative / guard path
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-A non-forage crop id cannot be scheduled through `manage_forage action=schedule` (`UNKNOWN_PRODUCT` via `isForageCropId`). Missing cash, delivery, or machine/operator returns specific codes; proposed orders do not consume seed.
-
-## Findings
-
-Eligibility discovery limitation is tracked at [stage 1](stage-1-orientation.md) as F23-01.
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

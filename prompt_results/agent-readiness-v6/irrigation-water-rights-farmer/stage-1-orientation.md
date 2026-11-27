@@ -1,45 +1,29 @@
 # Stage 1 — Orientation
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+## Complete trace
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-
-## Scope
-
-get_water_status (*), get_field_status (*), get_weather_forecast (*), get_climate (*), get_upcoming_obligations (*): verify rights, wells, annual use, drought flow, stage windows, frost outlook, energy costs and the payable wall before water is committed.
-
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/water.ts#get_water_status — water, '*'` | one entry; read-only | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | field_id/recommended source keys admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated schema validation | source-verified |
-| Handler | `src/farmbench/tools/registry/water.ts#get_water_status` | returns state.water, recommended source and stage window advice | source-verified |
-| Engine mutation | `src/farmbench/engine/water-rights.ts#droughtSeverityForState / #waterSourceReliableFlowLpm` | frost/drought/reliable-flow math source-derived | source-verified |
-| Scheduler / Night caller | `N/A — read-only orientation` | no scheduler dependency | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/types.ts#FarmState` | water, fields and finance reads | source-verified |
-| Observation | `src/farmbench/engine/observe-alerts.ts#namedDeadlines / src/farmbench/tools/registry/w3-read-tools.ts#waterBudgetFor` | some water budget data elsewhere; per-field helper unwired | source-verified |
-| Ledger / NAV / scoring | `N/A — no cash posting on reads` | orientation is non-settling | source-verified |
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `fieldWaterBudgetView`, `waterSourceDroughtAvailability`, `dailyWeather`, `upcomingObligationItems`. | `src/farmbench/engine/water-rights.ts#fieldWaterBudgetView` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Positive path
+## Evidence matrix
 
-get_water_status lists rights, wells, irrigation events, a catalog-recommended source under current drought severity and per-field irrigationWindowAdvice; get_upcoming_obligations exposes the payable wall.
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `get_water_status` (`*`), `get_field_status` (`*`), `get_weather_forecast` (`*`), `get_climate` (`*`), `get_upcoming_obligations` (`*`). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Read projections of rights, wells, field water budget, forecast and payable wall. | Read-only. | `state.water.rights/wells/events`, `state.fields`, `state.scheduled`. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/water-rights.ts#fieldWaterBudgetView`; `src/farmbench/tools/registry/observability.ts`; `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` | source-verified | Fully functional |
 
-## Negative / guard path
+## Gate assessment
 
-Annual ML already used and remaining flow per field are not surfaced by this tool because fieldWaterBudgetView has no caller (V27-02).
+Source-verified: rights, annual use, drought-adjusted flow, stage windows, frost outlook, energy cost and the payable wall are visible before water is committed.
 
-## Exact citations
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-- `src/farmbench/tools/registry/water.ts#get_water_status`
-- `src/farmbench/engine/water-rights.ts#fieldWaterBudgetView`
-- `src/farmbench/tools/registry/w3-read-tools.ts#waterBudgetFor`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V27-02 | Medium | per-field budget helper unwired. |
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

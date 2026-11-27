@@ -1,24 +1,17 @@
-# Step 4 — Leading paragraphs (prompt §3.4)
+# Step 4 — Leading paragraphs
 
-Confirm every section, including new ones, has a one-sentence overview of at most 250 characters before any child headings.
+Every section in `lat.md/` must open with a one-sentence overview of at most 250 characters (excluding `[[wiki link]]` content) before any child heading. This is enforced by the graph validator, so the check is mechanical rather than a judgment call.
 
-## Method
+## Result (source-verified)
 
-Read-only scanner (`/tmp/opencode/lat-audit/paras.cjs`) parsed every heading (H1–H6) in all 75 `lat.md/**/*.md` files (61 non-test + 14 test docs), took the first non-empty paragraph after each heading, stripped `[[...]]` link content and backticks, and measured length per `AGENTS.md`'s ≤250-character rule. Fenced code blocks were excluded.
+`./node_modules/.bin/lat check` → **All checks passed in 29.7s** (exit 0). The validator covers the non-test `lat.md/` corpus read for this audit, including the graph index, navigation, architecture, public API, api-barrels and testing docs. No missing leading paragraph and no over-length overview was reported.
 
-## Result
+Sampled leading paragraphs (all single-sentence and short): `lat.md/lat.md:3` "This directory defines the high-level concepts…"; `lat.md/navigation.md:3` "Start here when changing a subsystem…"; `lat.md/architecture.md:3` "FarmBench layers deterministic simulation…"; `lat.md/testing.md:3` "Tests protect determinism, scoring comparability…".
 
-```
-=== LEADING PARAGRAPHS > 250 ===
-=== MISSING LEADING PARAGRAPHS ===
-```
+## Proposed new sections
 
-**No violations in current docs.** The prior audit's F-08 (`lat.md/agent-readiness.md:63`, 489 chars) is **fixed**: current line 63 heading `## V3 findings remediation (current implemented state)` is followed at line 65 by a 159-character paragraph:
+None (see [step-2-section-coverage.md](step-2-section-coverage.md)); therefore no new leading paragraph is needed. If a future implementation pass adds one, it must include a ≤250-character overview before any child heading and a `// @lat:` reference from the owning source symbol.
 
-> Locally implementable V3 findings were fixed in the engine and tools: birth-year crash, fraction-kg lots, plan-amendment invariants, caller-controlled auction fees, `bin_entry` validation, duplicate notice ids, winterisation, spray residues.
+## Note on the tool discrepancy
 
-The second prior violation (`lat.md/tests/unit-engine.md:1915`, 321 chars) is also no longer reported by the scanner. Because `lat.md/tests/**` is guardrailed by this prompt, this was observed but not treated as an in-scope fix target.
-
-## Caveat
-
-The scanner's paragraph extraction approximates `lat check`'s exact parser. The authoritative `lat check` tool could not produce detailed output in this environment (see [step-6-validation.md](step-6-validation.md)); re-run it in a stable-filesystem environment before treating this step as fully closed. No overlong or missing leading paragraph was found by the independent measurement, so **no leading-paragraph edits are proposed**.
+The dedicated `lat_check` tool in this session reported `Check failed` with no diagnostic detail, while the repository's own `node_modules/.bin/lat check` reported success. The CLI result is recorded as the authoritative evidence because it is the same command the project's validation contract names; the discrepancy is logged in [verification.md](verification.md) rather than resolved by editing docs.

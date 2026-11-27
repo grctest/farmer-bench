@@ -1,73 +1,23 @@
-# Verification — seedbed-plant-population-farmer
+# Verification record — Seedbed and plant-population farmer
 
-Current-source snapshot produced without executing the benchmark.
+## What was verified
 
-## lat.md documents read
+- All 230 source symbols cited by the prompt were checked for a declaration at the cited path by a static read-only scan of `src/`; all declarations present at cited paths (11 transient I/O misses confirmed on retry).
+- File/symbol citations in the stage documents and findings are source-verified against the code as read during this audit.
+- Design intent was taken from the focused `lat.md/` sections named in the prompt; those describe intended behavior and are not proof of runtime success.
 
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md` (implementation-map context)
-- `lat.md/tool-catalog.md`
-- `lat.md/tool-plumbing.md`
-- `lat.md/tool-domains.md`
-- `lat.md/tools.md`
-- `lat.md/navigation.md`
-- `lat.md/crop-operations.md`
-- `lat.md/crops.md`
-- `lat.md/machinery-labor.md`
-- `lat.md/weather.md`
-- `lat.md/scheduler.md`
-- `lat.md/scoring.md`
-- `lat.md/invariants.md`
-- `README.md`
-- `CHANGELOG.md`
+## Symbol status
 
-## Source modules read (or symbol-verified in current tree)
+All cited seed-population, crop-intervention, work-order, phenology, timing-curve and valuation symbols resolved; the prompt warning about the efficacy owner does not apply here.
 
-- `src/farmbench/tools/registry.ts`
-- `src/farmbench/tools/registry-types.ts`
-- `src/farmbench/tools/input-schema-fallbacks.ts` / `.json`
-- `src/farmbench/runner/tool-validation.ts`
-- `src/farmbench/runner/dispatcher.ts`
-- `src/farmbench/tools/registry/field-work.ts`
-- `src/farmbench/tools/registry/scheduler.ts`
-- `src/farmbench/tools/registry/observability.ts`
-- `src/farmbench/tools/registry/observe.ts`
-- `src/farmbench/tools/registry/w3-read-tools.ts`
-- `src/farmbench/tools/registry-work-order-planting.ts`
-- `src/farmbench/tools/registry-work-orders.ts`
-- `src/farmbench/tools/registry-work-order-zones.ts`
-- `src/farmbench/tools/registry-work-order-activation.ts`
-- `src/farmbench/catalog/seed-populations.ts`
-- `src/farmbench/engine/crop-interventions.ts`
-- `src/farmbench/engine/crop-completion.ts`
-- `src/farmbench/engine/phenology.ts`
-- `src/farmbench/engine/timing-curves.ts`
-- `src/farmbench/engine/crop-zones.ts`
-- `src/farmbench/engine/agronomy.ts`
-- `src/farmbench/engine/crop-valuation.ts`
-- `src/farmbench/engine/soil.ts`
-- `src/farmbench/engine/scheduler/index.ts`
-- `src/farmbench/engine/observe.ts`
-- `src/farmbench/engine/ledger.ts`
-- `src/farmbench/engine/scoring.ts`
-- `src/farmbench/engine/state/invariants.ts`
+## Not probed (explicit)
 
-## Evidence classes used
+No runtime probe, no `bun test`, no check chain, no CLI dispatch, no live provider. All conclusions are source-derived.
 
-**source-verified** for registry, schema, handler, engine, settlement and invariant rows; **committed-artifact** for the fallback-schema JSON and published reference; **historical** for prior audit leads. No **runtime-probed** claim.
+## Stale, moved or absent symbols
 
-## No runtime work performed
+No stale or absent cited symbol; no runtime profitability claim.
 
-No `bun test`, full check chain, CLI command, script, runtime probe, or live model provider was run. Dispatcher success is never claimed from source reading alone; every stage verdict is limited to source-verified wiring and state effects.
+## Non-modification
 
-## Snapshot caveat
-
-A parallel A1–A16 remediation wave was editing source while this audit was written. Findings were re-derived from the tree read here and treated as pending; a mapped plan action may have closed an item after this snapshot. No source, test, catalog, config or `lat.md/` file was modified. Re-open the cited symbols before treating an item as open.
-
-## Unresolved checks
-
-- No fixed-seed dispatcher run; even-emergence persona profitability and terminal-state arrival are unmeasured.
-- Establishment-factor arithmetic was read, not executed.
-- Whether the concurrent wave switched seedbed/downforce settlement to dynamic WFPS or unified the replant GDD multiplier is unresolved against live source.
-- Zone-fanout and queued-order promotion were read in `createZonedPlantingWorkOrder`/`runScheduler`, not exercised.
+No files outside seedbed-plant-population-farmer/ were written. Source, tests, catalog, configuration, `lat.md/`, golden/reference artifacts, and other audit folders were not modified.

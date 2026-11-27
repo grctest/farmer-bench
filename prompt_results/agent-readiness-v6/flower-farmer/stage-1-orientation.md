@@ -1,37 +1,29 @@
-# Stage 1 — Orientation (flower farmer)
+# Stage 1: Orientation — The cut-flower farmer (annual repeat-cut bunch enterprise)
 
-**Stage verdict:** Partially functional. Seed 1 (header only, **not executed**), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified** unless noted.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-**Scope:** `get_field_status`, `get_crop_guide`, `get_inventory`, `get_profit_levers`, `get_observation`: can the agent discover a bloom-capable crop id, a stem/bunch unit, a cooler asset, a florist channel, and the next enabling tool before buying seed?
+**Stage verdict:** Partially functional.
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
+| Reachable | Partial | catalog identity present but some persona prerequisite missing |
+| Executed | Pass (source) | handler mutation traced to persisted state |
+| Effective | Partial | generic path reaches state but persona-specific lever absent |
+| Observable/recoverable | Partial | generic observation only |
+| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
+| Repeatable/economical | Not verifiable | no runtime probe |
 
 ## Evidence matrix
 
-| Link | Current source (file#symbol:line) | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry.ts#TOOL_REGISTRY:578`; `src/farmbench/tools/registry/observability.ts#observabilityToolEntries:2536`; `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries:16` | source-verified | Read tools registered once; duplicate names rejected at `registry.ts#TOOL_BY_NAME:638-640`. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#providerVisibleTools:736`, `#exportToolSchemas:802`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:226` | source-verified | Read tools provider-visible; generated schemas admit handler args. |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs:39`; `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys:325`; `src/farmbench/runner/dispatcher.ts#invokeTool:832` | source-verified | Read-only dispatch path; no phase mutation. |
-| Handler | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries:2536` (`get_field_status`, `get_inventory`); `src/farmbench/engine/observe.ts#buildObservation:2280` | source-verified | Returns stand/inventory state and opportunities/deadlines. |
-| Engine mutation | none (read-only) | source-verified | No state write in orientation. |
-| Scheduler / Night caller | not applicable | source-verified | — |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants:102`; `src/farmbench/engine/state/invariants-extra.ts#assertHistoryAndGradedLots:1910` | source-verified | Reads guarded by hub. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation:2280`; `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts:1717` | source-verified | Alerts/opportunities published. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun:968`, `#computeDetailedNav:1484`; `src/farmbench/engine/state/nav.ts#detailedNavSync:78` | source-verified | NAV buckets exist; no flower bucket. |
-| Crop identity | `src/farmbench/catalog/schemas.ts#CROP_IDS:43-59` | source-verified | Closed union: corn, corn_early, soybean, winter_wheat, oats, sorghum, **sunflower**, canola, pumpkin, dry_bean, barley, potato, sugar_beet, alfalfa, cover_mix. **No flower id.** |
-| Unit discovery | `src/farmbench/engine/state/storage-state.ts#InventoryLotState:35-39` (`unit: string`), `src/farmbench/catalog/schemas.ts:101-107` (`bu`/`lb`/`cwt`/`t`/`acre`) | source-verified | No stem or bunch unit is published anywhere. |
-| Channel discovery | `src/farmbench/catalog/data/markets/markets.json#channels:3-115` | source-verified | `spot_elevator`, `coop_contract`, `direct_local`, `direct_csa`, `food_hub`; no florist. |
+| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Orientation reads | get_field_status, get_crop_guide, get_inventory, get_profit_levers, get_observation | observeToolEntries / observabilityToolEntries / foundationToolEntries; no placeholder | read handlers resolve catalog and state | none | state read-only | observations include stand stage, predicted flowering day, lots | n/a | tools/registry/observability.ts; tools/registry/observe.ts; tools/registry/foundation.ts | source-verified |
+| Buy seed | order_input (seed-cut_flowers / seed-sunflower_flowers) | inputsToolEntries name/action order_input at inputs.ts:140 | placeInputOrder fills order; deposit + supplier fill | next-morning delivery on Night | inventory seed lots; input orders | get_input_market reads quotes | cash deposit posts via ledger | tools/registry/inputs.ts:140; engine/input-market.ts:1082-1125; catalog/data/products/seed.json:246,262 | source-verified |
+| Observation & enabling tools | get_inventory, get_storage_status, get_observation, get_market_standing | observability / observe tool entries | reads derive from persisted stand/lot/standing state | alerts emitted at Night/observation | flower lots carry grade/vase life/holding | flowerLots + flowerEnablingTools; postharvestAlerts | n/a | tools/registry/observability.ts:276-330; engine/observe-alerts.ts:1449 | source-verified |
 
-## Positive path
+## Complete trace
 
-All five orientation tools are registered exactly once, provider-visible, and dispatch through the validated read path. `get_field_status` returns stand state, `get_crop_guide` returns crop guidance, `get_inventory` returns lot units, `get_profit_levers` publishes levers with prerequisite tools (`profit-levers.ts:16-20`), and `buildObservation` publishes labelled opportunities and deadlines — so a correct agent can orient generically. `floweringHeatGroup` covers a `flowering` stage concept for corn/soybean/sorghum/sunflower/pumpkin/canola/small grains (`crop-zones.ts#floweringHeatGroup:1201-1235`) and `stageForGdd` labels a `flowering` window (`phenology.ts#stageForGdd:374-388`, `#FLOWERING_GDD_FRACTION:127`), so the word "flowering" is discoverable in advisories.
-
-## Negative / guard path
-
-The flower-specific discovery test fails: no crop id names a bloom crop (`schemas.ts#CROP_IDS:43-59`), no unit names a stem or bunch (`storage-state.ts:35-39`, `schemas.ts:101-107`), no channel names a florist (`markets.json:3-115`), and no structure profile names a flower cooler (`postharvest.ts#POSTHARVEST_LINES:29-71` has `hydro_cooler`/`forced_air_cooler` only). `get_profit_levers` has no flower lever; `buildObservation` has no flower opportunity. The agent cannot learn the missing capabilities from status, only from a chain of `UNKNOWN_*` rejections. `floweringHeatGroup('flower')` returns `undefined` (`crop-zones.ts:1235`), so even the advisory flowering window is unavailable to the persona.
-
-## Findings
-
-- **FF-01 (Critical):** no flower crop id blocks naming a bloom stand at orientation — see [findings-and-fixes.md](findings-and-fixes.md).
-- **FF-02 (Critical):** no stem/bunch unit — see [findings-and-fixes.md](findings-and-fixes.md).
-- **FF-04 (Critical):** no florist channel — see [findings-and-fixes.md](findings-and-fixes.md).
-- **FF-07 (Medium):** `get_field_status`/`get_profit_levers` do not publish flower eligibility or next enabling tool; discovery is by rejection only.
+Orientation is served by catalog-backed read tools: the agent can name `cut_flowers`/`sunflower_flowers`, `bunch` units, seed SKUs and the `florist_direct` channel before buying anything. No flower-specific orientation tool is required, and none exists; the generic reads are sufficient (source-verified). Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.

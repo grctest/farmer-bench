@@ -1,37 +1,39 @@
 # Stage 10 — Resale, auction and NAV
 
-**Stage verdict: Partially functional.** Protected-cultivation structures resell at condition-driven source truth through `sell_structure` (engine gross × `auctionSettlement`, caller price args ignored), cash/NAV post once, and storm damage lowers value. But the prompt-named `resaleValueAtCondition`/`auctionRealisedGrossCents` are machine-only and not live for structures (GH-10), and the sale does not clear the field climate/structure seams, so the field keeps its quality benefits after disposal (GH-01).
+**Entity:** `greenhouse seam / protected structures` · **Verdict: Mostly functional**
 
-Evidence class: **source-verified** unless noted.
+## Persona basis
 
-## Evidence matrix
-
-| Claim / mechanism | Exact symbol | Evidence | Gate |
-|---|---|---|---|
-| Climate seam is not a sellable asset | no `sell_greenhouse` tool; `state.structures` entry only from `buildProtectedStructure` (`protected-cultivation.ts:201`) | source-verified | Exposed |
-| Structure sale quotes from source truth | `structures.ts#structureSaleGrossCents` (`:45-56`) = `fullResaleValueCents × condition / 100`; `#structuresToolEntries` (`:59`) | source-verified | Effective |
-| `auctionSettlement` live caller | `structures.ts:106`; helper `machinery.ts:1300` (3 % commission + transport) | source-verified | Settled |
-| `resaleValueAtCondition` / `auctionRealisedGrossCents` for structures | absent — machine-only (`machinery.ts:266`, `:1195`; callers `machinery.ts:310`, `machinery-auction.ts:180`, `quotes.ts:431`) | source-verified — **drift** | Documentation (GH-10) |
-| Caller price ignored | `IGNORED_STRUCTURE_PRICE_ARGS` (`structures.ts:10-19`), `ignoredArgs` in result (`:189`) | source-verified | Effective |
-| Cash + NAV post once | balanced `cash/structures/other_income/losses` entry (`structures.ts:117-163`); `scoreFarmRun` structures bucket (`scoring.ts:465`) | source-verified | Settled |
-| Storm-damaged structure worth less | `applyStructureWeatherDamage` recomputes `resaleValueCents` (`infrastructure-assets.ts:381-387`) | source-verified | Effective |
-| Disposal removes from inventory | `state.structures.filter` (`structures.ts:164-166`) | source-verified | Settled |
-| Field seam cleared through distinct disable path | **no disable action**; field seams survive sale (`greenhouse.ts:48`, `structures.ts:164`) | source-verified — **absent** | Settled (GH-01) |
-| Score counts structures and liabilities | `scoreFarmRun` (`scoring.ts:813`), `structureNavBasisCents` (`:259`), condition write-down (`:268-283,315-318`) | source-verified | Settled |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-- **Public tool/action + exact schema:** `sell_structure` (`structures.ts:63`), domain `machinery`, phase `M/A/E`, args `structureId|structure_id` plus ignored price keys (`priceCents`, `grossCents`, etc.); fallback schema keys `action, structureId` only (`input-schema-fallbacks.json`) — `structure_id` alias reaches the handler via `stringArg` fallback (`:71-72`).
-- **Registration / availability predicate:** `structuresToolEntries` spread into `TOOL_REGISTRY` (`registry.ts:123`), uniqueness guard (`:432-441`), no `available`/`prerequisite`; in-use gate at `structures.ts:90-101` (`PRECONDITION_FAILED`, enabling tool `manage_storage`).
-- **Handler:** `structures.ts:69-191` — resolve structure, reject in-use, compute ignoredArgs, gross from `structureSaleGrossCents`, settlement via `auctionSettlement`, book/gain/loss, post ledger, filter out structure, recompute cash.
-- **Engine mutation:** `state.structures` filtered (`:164-166`); ledger appended (`:155-163`); `finance.cashCents` recomputed (`:172-175`). No mutation to `field.protectedStructure`, `field.greenhouseClimate` or `extendedSystems.protectedStructures` (GH-01).
-- **Scheduler/Night caller:** no scheduler dependency for sale; storm write-down that drives resale change is in `events.ts:608-616`.
-- **Persisted state + invariants:** structure condition/resale persisted; `assertStateInvariants` (`invariants.ts:89`, extra checks `:151-163`) does not require the sold structure's field seams to be cleared (GH-01); greenhouse bounds in `assertGreenhouseState` (`:849`).
-- **Observation/alert:** `get_structure_status` (`registry/infrastructure.ts:222`), `get_protected_structure_status` (`crop-animal-expansion.ts:173`), sale result reports `ignoredArgs`, `proceedsCents`, `gainCents/lossCents` (`structures.ts:178-190`).
-- **Ledger/NAV settlement:** single balanced posting (`structures.ts:117-163`); cash via `accountBalanceCents` (`ledger.ts:194`); NAV structures bucket via `scoring.ts:465`; no second posting on a repeated sale (unknown id → `UNKNOWN_STRUCTURE`, `:83-89`).
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `manage_greenhouse` (`tools/registry/greenhouse.ts:38-241`, one tool, actions enable/disable/service/climate/scout/beneficials/status); `sell_structure`; keys `action`, `fieldId`, `mode`, `setpointC`, `beneficialId` in `input-schema-fallbacks.json#manage_greenhouse` | source-verified |
+| Handler | `tools/registry/greenhouse.ts#invoke` switch (`:57-237`) → `enableGreenhouseClimate` `:60`, `setGreenhouseClimate` `:95`, `scoutGreenhouse` `:112`, `releaseBeneficials` `:164`, `serviceGreenhouseClimate` `:74` | source-verified |
+| Engine mutation | `engine/greenhouse-climate.ts#enableGreenhouseClimate` (`:90`), `#disableGreenhouseClimate` (`:128`), `#setGreenhouseClimate` (`:148`), `#greenhouseDiseaseFactor` (`:196`), `#greenhouseSettlementDiseaseFactor` (`:246`), `#advanceGreenhouseNight` (`:313`), `#scoutGreenhouse` (`:410`), `#releaseGreenhouseBeneficials` (`:454`); `engine/labor-system.ts:698`, `engine/agronomy.ts:1174` | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Seven gates
+## Evidence matrix
 
-Exposed **pass** (no shadow greenhouse sale). Reachable **pass** (in-use gate). Executed **pass**. Effective **pass** (condition-derived gross). Observable **pass**. Settled **partial** (sale settles once, but field seams survive — GH-01). Repeatable **partial** (id collision GH-08; named helpers GH-10).
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Structure sale source-truth | `structures.ts:189-197,243-260` | source-verified | Effective | PASS |
+| Seam cleared through disable path | `disableGreenhouseClimate` (`:128-145`) | source-verified | Executed | PASS |
+| Cash vs catalog anchor | `machinery.ts:477-491` | source-verified | Effective | PARTIAL |
 
-Top findings: **GH-01 (Critical)**, **GH-10 (Low)**, **GH-08 (Medium)**.
+## Gate summary
+Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL · Observable PASS · Settled PASS · Repeatable PARTIAL.
+
+## Findings
+
+No material defect found in this stage from current source.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

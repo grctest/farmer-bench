@@ -1,32 +1,17 @@
 # Stage 1 — Orientation
 
-## Question
+**Design claim.** `lat.md/scoring.md#NAV and outcomes`: bankruptcy forces the liquidation basis; `lat.md/runner-internals.md#Failure classification`: terminal/bankrupt runs stop further calls; the agent should see a terminal/bankrupt status.
 
-Does an agent playing a fixed-seed season see a terminal/bankrupt status and a labelled valuation basis before it tries to act again?
+**Source-verified surface.**
+- `Observation.finance.navCents` (`engine/observe.ts:2458-2468`) uses `terminalNavCents(state, isBankrupt(state) ? 'bankrupt' : 'completed')` (`:2467`), so the *basis* shifts to forced, but there is no `bankrupt`, `reason` or `terminal` field in `Observation`.
+- `get_credit_status` (`tools/registry/finance.ts:924`) exposes a credit decision, recorded rating, pending disbursements and what-if overrides; `get_lender_status` (`:1029`) exposes borrowing base/covenants. Neither surfaces `bankruptcyReason` or a blocked-call status.
+- The `BANKRUPT` rejection envelope (`runner/dispatcher.ts:1143-1153`) includes `{reason: terminalReason}`, so the reason is discoverable only after a blocked call.
+- `buildObservation` attaches `enablingTool` hints to notices generally, so after termination the agent can still read via `get_*` tools (the guard allows them).
 
-## Intended contract (docs)
+**What works.** The NAV basis change is a passive signal that the farm is in terminal state, and reads stay available for audits.
 
-`lat.md/scoring.md#NAV and outcomes` says NAV is the single source of truth and bankruptcy forces the liquidation basis, with `scoreFarmRun`, `computeNav`, `forcedLiquidationNav` and `isBankrupt` sharing one policy; both bases are always carried so "snapshots, drivers, and leaderboards cannot silently disagree." `lat.md/finance.md#Obligations, tax, and bankruptcy` calls `bankruptcyReason` "the authoritative terminal failure check that snapshots, dispatcher, and scoring all share." `lat.md/runner-internals.md#Guards, limits, and validation` says `isTerminatedCallBlocked` blocks post-bankruptcy calls. `lat.md/tools.md#Observations` promises a compact truthful view; `lat.md/tools.md#Dispatcher sessions` says `invokeTool` enforces round budgets, bankruptcy gates, validation and idempotency per call.
+**What is broken/missing.** The persona cannot see *why* it is bankrupt or that further non-read calls are blocked without triggering a rejection. No `bankruptcyReason` in any observation/read tool.
 
-## What works
+**Fix.** Add `terminal: {bankrupt, reason, blockedCalls: true}` to `Observation` and include `bankruptcyReason(state)` in `get_credit_status`/`get_lender_status` output.
 
-- `get_observation` is reachable and live after termination: with the seed-1 bankrupt fixture the probe returned `code: OK`, `navCents: 16268100` on every envelope, and `stateUnchanged: true`. The observation's `finance.navCents` is the forced mark (16,268,100¢) rather than the solvent holding mark (21,166,000¢ from `navSnapshot(base)`).
-- The dispatcher envelope carries the forced `navCents` and an explicit `availableTools` list (`src/farmbench/runner/dispatcher.ts#envelope:588-617`); both reflected the bankrupt state (16268100¢, `availableTools: []`).
-- `get_lender_status` does expose one piece of terminal truth: `defaultedLoanId: state.finance.defaultedLoanId ?? null` (`src/farmbench/tools/registry/finance.ts:1092`), so the `loan_default` reason is visible to an agent that asks for lender status.
-
-## What is broken or missing for an AI agent
-
-- **No terminal status in the observation.** The seed-1 probe enumerated the 31 keys of `buildObservation` (`yearIndex … activity`); none is `outcome`, `terminal`, `navBasis`, `bankrupt` or `bankruptcyReason`. `JSON.stringify(observation)` contains neither the string "bankrupt" nor "forced" (`probe2.json:125-131`).
-- **No bankruptcy hint in the prompt.** `bun probe4.ts` built the day prompt on an evening-phase bankrupt session: 6,881 characters, `mentionsBankrupt: false`. The agent has no way to know it is terminated until it tries a mutation and receives `BANKRUPT`.
-- **All tools vanish from the advertised surface.** `availableTools(session)` returned `[]`, `providerToolsForSession(session)` returned 0 tools, and the envelope's `availableTools` is empty — including the two `get_*` reads the guard still permits (`probe2.json:98`, `probe4.json:32-33`). `src/farmbench/providers/prompt.ts:167`, `:285`, `:474` all consume `availableTools`, so the empty list reaches both text and native tool-call channels.
-- **The lender read is only partial.** It publishes `defaultedLoanId` but not `mandatoryPaymentFailure`, `insolventDays` or `negativeCashDays`, i.e. three of the four `bankruptcyReason` triggers are invisible there.
-
-## Fix
-
-1. Add a `terminal` view to `src/farmbench/engine/observe.ts#buildObservation:667` carrying `outcome` (`bankrupt`/`completed`), `reason: bankruptcyReason(state)`, `navBasis` (`forced`/`holding`) and `callBlocked: isTerminatedCallBlocked(...)` semantics, so a text-only agent can see the freeze without burning a round on a rejected call.
-2. Add those fields to the provider prompt (`src/farmbench/providers/prompt.ts#buildDayPrompt`) and to `ToolEnvelope` next to `navCents` (`src/farmbench/runner/dispatcher.ts#envelope:588-617`), which currently carries an unlabelled number.
-3. Keep `get_lender_status` as a read but have it report all four reasons through the same `terminal` view, not just `defaultedLoanId`.
-
-## Evidence citations
-
-`src/farmbench/engine/observe.ts#buildObservation:667`, `:1241-1245`; `src/farmbench/runner/dispatcher.ts#envelope:588-617`, `#availableTools:1453-1456`; `src/farmbench/providers/prompt.ts:167`, `:221`, `:285`, `:474`; `src/farmbench/tools/registry/finance.ts:969`, `:1092`; probes `probe2.json:125-137`, `probe4.json:32-40`.
+**Evidence class:** source-verified. No runtime probe run.

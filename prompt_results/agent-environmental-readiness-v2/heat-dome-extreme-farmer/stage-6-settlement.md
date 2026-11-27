@@ -1,24 +1,26 @@
 # Stage 6 — Settlement
 
-**Generic heat settles; the dome's own band and assistance do not.** Temperature-driven heat reduces bushels and revenue, but no indemnity or dome-magnitude loss reaches cash.
+**Verdict: No dome-specific settlement.** The only route from extreme heat to bushels is the generic flowering-heat kill/factor; disaster assistance is not a dome feature here.
 
 ## Design intent
 
-`lat.md/crops.md#Yield and harvest` describes heat into yield; `lat.md/information-programs.md#Insurance` describes crop-loss claims and disaster aid; the persona asks whether dome effects flow into bushels, revenue and disaster assistance "where applicable".
+`lat.md/events-markets#Events` and `lat.md/crops#Yield and harvest` expect event impacts to flow into harvested bushels, revenue and any assistance; root `README.md` requires all profit claims to be recomputed.
 
-## What works
+## Traced caller chain
 
-- Flowering heat factor and heat-kill gate mutate stand quality/history (`agronomy.ts:1022-1038,1109-1136,1204-1208`), and harvest derives bushels from `yieldPotential × cumulativeQuality` (`crop-completion.ts:815-868`), mints graded lots and settles them to cash via `sell_spot`; dual-basis NAV marks the result (`scoring.ts#scoreFarmRun:718`).
-- Fire event losses post balanced ledger entries (`events.ts:361-386`), and non-crop machinery claims use `eventLossCents` (`non-crop-insurance.ts:499`), showing the settlement plumbing for event-derived cash exists.
+If a dome event were active: `isEventActive(state.events,'heat_dome',tick)` / `activeEventSeverity` → `agronomy.ts:1300-1324` heat factor or `:1404-1415` heat kill → `phenology.ts#advanceCropStandTick:633-669` → `crop-completion.ts:1339-1345,1662-1666` → lot value → NAV. Event-loss postings use `events.ts:420-440` for priced hazards.
 
-## What is broken / missing for an AI agent
+## What works (source-verified)
 
-- The heat dome's `cornPollinationLossPerDay` band is not used by crop settlement (stage 4), so a dome record by itself adds no bushel loss beyond the weather that triggered it; `eventLossCents` is never called for `heat_dome`.
-- Disaster aid recognizes `heat_wave` for feed/grazing (`disaster-aid.ts:17`, `FORAGE_DISASTER_EVENTS`) and prevented planting recognizes `heat_wave` (`insurance-engine.ts:35`), but neither list includes `heat_dome`; a heat-blasted standing crop has no dome-keyed claim path.
-- `scoreEventResponse` (`events.ts:393-...`) and the revealed-stage helpers are not wired into a real response tool, so there is no scored mitigation action for the dome.
+- The generic heat-kill path sets `stage='failed'`, `dailyQuality=0` and `deathCause='heat'` (`agronomy.ts:1417-1431`), a real state mutation that removes a saleable lot.
+- `eventLossCents` can post balanced ledger entries for priced hazards (`events.ts:420-440`), but those are asset/expense effects, not a crop-yield settlement.
+
+## What is broken / missing for an AI agent (runtime / source)
+
+- `[runtime-probed]` No `heat_dome` event exists on seeds 1–3 (Stage 3), so the settlement chain has no trigger in the example year.
+- `eventLossCents` reads `EVENT_MAGNITUDES` and `compoundFactor` (`events-breadth.ts:120-140`), not `CALIBRATED_EXTREMES.heat_dome.severityBands`, so the dome's published impact bands never price a bushel loss or an assistance payment.
+- No disaster-assistance tool/policy is wired to `heat_dome` (source scan of `events.ts`, `events-breadth.ts`, `crop-completion.ts`).
 
 ## How to fix
 
-Add a state-derived heat-yield indemnity keyed to `heat_dome` (72-hour notice, measured stand loss, no caller-supplied amount), key disaster-aid/prevented-planting lists to the dome id where applicable, and route `eventLossCents` with the dome magnitude through that path. Wire a real heat-response tool with a scored outcome, keeping all amounts engine-derived per the post-v2 remediation pattern in [[lat.md/agent-readiness#Agent readiness audits]].
-
-Citations: [[lat.md/information-programs#Insurance]], [[lat.md/events-markets#Event magnitude and breadth]], [[lat.md/scoring#NAV and outcomes]].
+Route the dome severity band into the crop quality/settlement path (Stage 4 fix) and, if assistance is in scope, add a bounded claim tool keyed to an active `heat_dome` event with a published payment band and a ledger posting. Assert a fixed-seed dome season changes NAV.

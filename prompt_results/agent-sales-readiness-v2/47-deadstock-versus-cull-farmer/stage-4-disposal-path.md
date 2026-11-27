@@ -1,25 +1,13 @@
 # Stage 4 — Disposal path
 
-The agent can genuinely dispose of deadstock, and the action is a cost/compliance path only — no cash or receivable is posted for a carcass. That is the persona's required negative value behaviour, and it is wired.
+**Question.** Can the agent dispose of deadstock and does it settle cash? **Verdict: WORKS as a cost, never revenue.**
 
-## What works
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- `husbandry_task task:'dispose'` is registered in `animalCareToolEntries` and described with the full duty list (`src/farmbench/tools/registry/animal-care.ts:223`); the `dispose` branch (`:357-420`) charges a real method cost and, when overdue, the 15,000¢ fine, and pays via ledger postings (`payCost`).
-- The tool records a care task through `recordCareTask`/the care ledger, which `sales.disposal[].disposed` and `staleDisposalClock` both read (`observe-views.ts:577-580`; `livestock-husbandry.ts:1101-1104`).
-- No `cash` credit is ever created for disposal; the only ledger directions are debits of `losses`/`fines` with a `cash` credit. Deadstock therefore cannot mint revenue through the disposal path. [[lat.md/environmental-systems#Waste handling]]
-- `COMPOST_COLD` prevents an unproofed compost claim (`animal-care.ts:395-407`).
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
-## What is broken or missing for an AI agent
+- `[SV]` `husbandry_task` (`animal-care.ts:301`) accepts `task:'dispose'` with `method` `renderer` or `compost` (`:584-595`); renderer charges 5,000c via `payCost` (`:650-656`), compost 1,500c but only with a bedding task in the last 30 days, else `COMPOST_COLD` (`:620-641`).
+- `[SV]` `payCost` debits the farm and credits the cost account, so this is a cash outflow with no `livestock_sales` credit — no phantom revenue.
+- `[SV]` Observation advertises `enablingTool: 'manage_livestock'` on the disposal slice (`observe-views.ts:900`); the concrete registered tool is `husbandry_task` (`animal-care.ts:301`, registered via `animalCareToolEntries` in `src/farmbench/tools/registry.ts:192`).
 
-- **No enabling tool in the disposal alert.** `sales.disposal[].enablingTool` is the generic `'manage_livestock'` (`observe-views.ts:595`); the agent must infer `action:'husbandry_task', task:'dispose'` and a `method` from the tool description.
-- **Method cost is not quoted up front.** The 1,500¢/5,000¢ method fee and 15,000¢ late fine appear only after invocation (`:389-420`); no read tool returns the expected disposal cost or remaining hours.
-- **Standard runs have no autonomous consequence** for leaving a carcass past the deadline (Stage 3), so a neglectful agent pays nothing unless it voluntarily disposes late.
-
-## How to fix
-
-- Set `enablingTool:'manage_livestock action:husbandry_task task:dispose'` in the disposal slice and include `methodCents`, `lateFineCents` and `hoursRemaining` in the projected row.
-- Add a `get_disposal_quote` read tool using `disposalClock` with state-derived severity and the same method fee table.
-
-## Evidence
-
-Source-verified: `animal-care.ts:223,357-420`; `livestock-husbandry.ts:994-995,1101-1104`; `observe-views.ts:569-600`. Runtime probe unavailable (F-09).
+**Finding (LOW).** The observation's enablingTool string `'manage_livestock'` does not name the registered `husbandry_task` tool with `task:'dispose'`. **Fix:** set it to `'husbandry_task task:dispose'`.

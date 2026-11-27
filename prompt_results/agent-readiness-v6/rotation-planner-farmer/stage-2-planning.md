@@ -1,50 +1,26 @@
-# Stage 2 — Planning — rotation-planner
+# Stage 2: planning
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| record_crop_plan | record_crop_plan | field-work.ts:1261; M/A/E; single registration | `recordCropPlan` -> `cropPlanBudget` | n/a | plan seam; assumption-only figures | result carries budget | n/a | fieldWorkToolEntries, recordCropPlan | source-verified |
+| set_tillage_system | set_tillage_system | field-work group | `tillagePolicyFor` consumed by crop-operations | tillage/Night settle | field `tillageSystem`, invariant | n/a | fuel/erosion multipliers | tillage-policy.ts, invariants-extra.ts:1818 | source-verified |
+| get_field_budget | get_field_budget | field-work group read | `latestCropPlan` (crop-plan.ts:303) | n/a | no mutation | latest plan | n/a | crop-plan.ts:303 | source-verified |
+| record_farm_plan amend | record_farm_plan | farm-plan.ts registry | `recordFarmPlan` -> `farmPlanVariance` | n/a | plan revision seam | variance readout | n/a | farmPlanToolEntries, farmPlanVariance | source-verified |
 
-`record_crop_plan` records caller-assumption budgets; `set_tillage_system` records whole-field strategy; `get_field_budget` reads the latest plan; verify field validation, unit integrity, plan IDs/revisions and the separate `record_farm_plan` surface.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `record_crop_plan` `field-work.ts:1221`; `record_farm_plan` `farmPlanToolEntries`; M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | `fieldId`/`field_id`, `cropId`/`crop` aliases; numeric keys camelCase-only | Partial | source-verified |
-| Dispatcher validation | `validateToolArgs` | Enforced | source-verified |
-| Handler | `recordCropPlan` `crop-plan.ts:171`; `cropPlanBudget` `:88`; `latestCropPlan` `:246` | Real handler | source-verified |
-| Engine mutation | plan appended; budget derived and marked assumption-only | Mutates | source-verified |
-| Scheduler / Night caller | none (planning surface) | N/A | source-verified |
-| Persisted state / invariants | `assertFarmPlanState` for farm plan; crop-plan seam | Guarded | source-verified |
-| Observation | `get_field_budget` readout | Observable | source-verified |
-| Ledger / NAV / scoring | budgets remain assumption-only, not engine truth | Correct | source-verified |
-
-## Positive path
-
-`recordFarmPlan` accepts `amend:true` with `revision`/`supersedes` and is validated by `assertFarmPlanState` (`invariants-extra.ts:1324`); `farmPlanVariance` (`farm-plan.ts:172`) is exposed via `registry/farm-plan.ts:87`. Budgets stay explicitly caller-assumption-only.
-
-## Negative / guard path
-
-The `record_crop_plan` handler reads numeric args with `num('plannedAcres')` and no snake_case alias (`field-work.ts:1228`), so `planned_acres` silently becomes 0. `recordCropPlan` drops the prior same-field/year plan without `revision`/`supersedes` or variance reference, so a crop-plan amendment is a silent replace.
-
-## Exact citations
-
-- `src/farmbench/tools/registry/field-work.ts` (`:1221`, `:1228`)
-- `src/farmbench/engine/crop-plan.ts#recordCropPlan` (`:171`)
-- `src/farmbench/engine/crop-plan.ts#cropPlanBudget` (`:88`)
-- `src/farmbench/engine/farm-plan.ts#recordFarmPlan`
-- `src/farmbench/engine/farm-plan.ts#farmPlanVariance` (`:172`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+`recordCropPlan` stores caller assumptions and `cropPlanBudget` prices from those assumptions only; `lat.md/crops.md:59` is explicit that budgets are assumption-only and never decide field work. `record_farm_plan amend:true` is the re-baselining path credited in `lat.md/agent-readiness.md`, but the per-field handler drops `amend` (R-04). `set_tillage_system` is validated by `assertTillageState`.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| R-04 | Medium | `record_crop_plan` numeric args camelCase-only and no `amend` forwarding. |
-| R-05 | Medium | Crop-plan replacement has no revision/supersedes/variance reference. |
+- R-04: per-field amend is dropped by the handler.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

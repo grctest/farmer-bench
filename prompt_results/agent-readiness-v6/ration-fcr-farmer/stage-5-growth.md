@@ -1,32 +1,23 @@
-# Stage 5 — Growth (ration / FCR)
+# Stage 5 — Growth (ration and FCR farmer)
 
-**Stage verdict:** Partially functional.
+**Stage verdict: Partially functional.** `evaluateRation` output multipliers reach `herdDiscipline` gain/health and persisted weight/condition/reserve changes. The explicit FCR scoreboards `gainPerKgFeed`/`herdRationStatus` have no live consumer, and species keys diverge across growth tables. No runtime probe; source-verified.
 
-**Scope:** `manage_livestock action=growth_curve` vs persisted weight/condition/reserve changes after `advanceHerdForTick` and `advanceHerdDetail`; feed-for-gain, phase gain, heat and condition math reaching production or sale value.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` | source-verified | `growth_curve` read via `manage_livestock`. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#V3_HANDLER_ARG_KEYS` | source-verified | `growth_curve` action advertised in description. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Read + Night write paths distinct. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` (`growth_curve`) | source-verified | Read-only report. |
-| Engine mutation | `src/farmbench/engine/calibrated-livestock.ts#feedForGainKg`, `src/farmbench/engine/livestock-growth.ts#weightAtAgeKg` | source-verified | FCR/calibrated gain helpers. |
-| Scheduler / Night caller | `src/farmbench/engine/livestock-tick.ts#finalizeHerdTick` (384–404) | source-verified | `gainKg = feedGainKg * discipline.gainMultiplier` → `avgWeightKg`. |
-| Persisted state / invariants | `src/farmbench/engine/livestock-growth.ts#SPECIES_GROWTH_CURVES`, `src/farmbench/engine/calibrated-livestock.ts#SPECIES_LIFECYCLE_BASELINES` | source-verified | Species keys diverge (RF-05). |
-| Observation | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` (1383) | source-verified | `readyForMarket` from `cohortStatus`. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts` | source-verified | Weight affects cull/processor value via downstream sale paths. |
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `manage_livestock action=growth_curve` | action | depth layer | `SPECIES_GROWTH_CURVES`/`weightAtAgeKg` `livestock-growth.ts:52,?` | compare to persisted weight after `advanceHerdForTick` (`livestock-tick.ts:663`) | advisory read | source-verified |
+| `herdDiscipline` | engine | `livestock-husbandry.ts:290` | `gainMultiplier *= completeness.outputMultiplier * (1 - rationDebit)` | Night gain | notices | source-verified |
+| `gainPerKgFeed`, `herdRationStatus` | engine helpers | `livestock-ration.ts:1309,1321` | no production caller | — | — | source-verified |
+| calibrated vs growth species keys | engine | `calibrated-livestock.ts:26,46,52` uses `swine_finish`/`beef_feedlot`; `livestock-growth.ts:63,75` uses `feedlot`/`swine` | detail-level divergence | — | — | source-verified |
 
-## Positive path
+## Complete trace
 
-`finalizeHerdTick` computes `feedGainKg` from consumed feed and calibrated ratio, caps it by cohort growth potential and multiplies by `discipline.gainMultiplier` (livestock-tick.ts:390–404). Since `herdDiscipline` folds ration completeness, bunk, heat, switch and cold-wet penalties into that multiplier, feed efficiency changes persisted `avgWeightKg`.
+`herdDiscipline` is the live production consumer of ration quality: a missing TMR line cuts gain and dairy yield and adds a health penalty from the same `evaluateRation` authority, so advisory-only ration math is not the whole story. However, the explicit FCR metrics `gainPerKgFeed` (used only inside `herdRationStatus`) and `herdRationStatus` have no caller in observation or scoring, so an agent cannot see a feed-conversion scoreboard (RF-04). Species key divergence (RF-05) means detail-level lifecycle tables and public growth helpers can disagree about which curve applies to a finish pig or feedlot steer.
 
-## Negative / guard path
+## Findings raised in this stage
 
-No cumulative feed/gain metric is published: `gainPerKgFeed`/`herdRationStatus` (livestock-ration.ts:1173,1185) have no live caller, `CAP_WEIGHT_KG` caps gain, and public helpers remain keyed on raw species ids (`swine`/`feedlot`) while calibrated tables use `swine_finish`/`beef_feedlot` (calibrated-livestock.ts:26–27,44–50).
-
-## Findings
-
-- RF-04 (Low): no FCR scoreboard — [findings-and-fixes.md](findings-and-fixes.md).
-- RF-05 (Low): species-key divergence in public growth helpers — [findings-and-fixes.md](findings-and-fixes.md).
+- **RF-04 (Low):** FCR scoreboards advisory-only.
+- **RF-05 (Low):** species-key divergence between growth and calibrated tables.

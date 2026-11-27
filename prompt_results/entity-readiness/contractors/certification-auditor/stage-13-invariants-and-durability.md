@@ -1,36 +1,54 @@
-# Stage 13 — Invariants, guard paths and 365-day durability
+# Stage 13: Invariants, guard paths and 365-day durability
 
-**Question.** Does `assertStateInvariants` hold after enrollment, audit, suspension, reinstatement and certified sale, across `runTick` and the year boundary; do wrong-phase/incomplete/false-claim paths fail safely; and can a fixed-seed 365-day run reach terminal state without harness faults or money minting?
+Checks certification state survives enrollment, audit, suspension and tick.
 
-**Stage verdict.** **Partially functional and source-only.** The invariant wiring and phase guards are present and source-consistent. Two guard paths fail open — rejected sales still mutate certification (CA-02) and the deterministic inspection bypasses seeded probability (CA-09). No 365-day dispatcher run was executed, so terminal-state/no-fault claims are **not verifiable** here. All claims **source-verified**.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `certificationToolEntries`: `apply_certification`, `log_certification_record`, `get_certifications`; `reinstate_certification` registered in `tools/registry/compliance.ts#complianceToolEntries`. No `hire_inspector` tool anywhere. |
+| Exported schema | Generated fallback schemas; enrollment requires an explicit confirmation when a transition cannot finish in 365 days (`certification.ts#certificationUnreachableThisRun`); record/log tools admit field/herd evidence keys. |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only gate on certification tools. |
+| Handler | `src/farmbench/engine/certifications.ts#createCertificationApplication#recordCertificationPractice#auditCertificationsNight#suspendCertification#reinstateCertification#resolveCertificationSale`; compliance registry hosts reinstatement entry. |
+| Engine mutation | Enrollment appends an application on `extendedSystems.certifications`; records/audit mutate `lastAuditYearIndex`, `lastAuditPassed` and suspension state; false claims post a fine and a violation marker. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` calls `auditCertificationsNight` (`lending-night.ts:132`); `labour-management.ts:474` also uses `certificationAuditFires`. |
+| Persisted state / invariants | `extendedSystems.certifications.applications` and `programsState.applications` markers; `assertCertifications` validates the seam via `assertStateInvariants` (`invariants.ts:171`). |
+| Observation / alert | `get_certifications` and observation alerts publish eligibility, transition remaining, audit status and reinstatement enabling tool (`observe-alerts.ts:570`). |
+| Ledger / NAV settlement | Per-acre costs post at enrollment; certified premiums are applied by `resolveCertificationSale` across spot, direct, forage, livestock and specialty outlets; false-claim fines post through `settleCertificationFraudFines`. |
+| Exact source symbols | `invariants.ts#assertStateInvariants`; `invariants-extra.ts#assertCertifications`; `tick.ts#runTick`; `certifications.ts#auditCertificationsNight` |
+
+## Stage-specific reality
+
+`assertCertifications` validates application shape, transition days, suspension and record bounds and is called from `assertStateInvariants` (`invariants.ts:171`); `runTick` validates after each tick (`tick.ts:80-105`). Night audit markers are year/day keyed (`certifications.ts:499-501`) and suspension/reinstatement are clock-derived. Incomplete-record, false-claim and wrong-phase paths reject without posting a premium. No 365-day run was executed.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class | Gate |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Hub validates certification after every tick | `runTick:99-105` → `assertStateInvariants` (`invariants.ts:89,142`) → `assertCertifications` (`invariants-extra.ts:672-704`) | source-verified | Durable ✓ |
-| Persisted reads revalidate | `snapshot-storage.ts:344` calls `assertStateInvariants` | source-verified | Durable ✓ |
-| ID uniqueness | `assertCertifications:678-703` rejects duplicate `application.id`; enrollment id `CERT-${year}-${day}-${length+1}` (`registry/certification.ts:98`) | source-verified | Durable ✓ |
-| Integer cents / records | `feeCents` safe integer ≥ 0 (`certifications.ts:360-365`, `invariants-extra.ts:691-694`); `recordCount` incremented by 1 and invariant-checked | source-verified | Durable ✓ |
-| Phase guards | all certification mutations `phase:'M/A/E'`; `get_certifications` `phase:'*'`; dispatcher phase lock reports `lockedUntilPhase` (`registry.ts:452-468`, `compliance.ts:906`, `registry/certification.ts:44,167,213`) | source-verified | Guard ✓ |
-| Rejection codes non-destructive in general | dispatcher classifies tool errors (`dispatcher.ts:1390-1407`) and registered codes (`tool-codes.ts:145,171,237,376,510`) | source-verified | Guard ✓ |
-| Rejected sale still mutates certification | CA-02 evidence: `dispatcher.ts:1439-1459` commits `result.state` for non-OK codes | source-verified | Guard ✗ |
-| Year boundary preserves applications | `advancePhase:122-130` rolls `yearIndex`; `certificationOrdinal:57-59` keeps monotonic ordering across years | source-verified | Durable ✓ |
-| Fixed-seed 365-day terminal run | no probe executed this audit | runtime-probed **none** | Not verifiable |
+| Certification invariant on every tick | invariants.ts:171 | source-verified | full |
+| Fixed-seed 365-day run | not executed | runtime-probed | not performed |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** Certification tools and sale tools as stages 1–9; no tool writes an out-of-phase certification mutation.
-- **Registration / availability predicate.** `registry.ts:380-517`; `TOOLS_BY_PHASE:452-468`; `availableToolsForState:498-517`.
-- **Handler.** Enrollment, logging, reinstatement, sale resolution (all traced above).
-- **Engine mutation.** All mutations produce a new `FarmState` with immutable seams; no in-place mutation of `applications`.
-- **Scheduler / Night caller.** `runTick:99-101` drives the finance Night system containing the audit; invariant check runs after all systems.
-- **Persisted state + invariants.** `assertStateInvariants` hub composes ledger, scheduler, soil and domain checks including `assertCertifications` (`invariants.ts:142`); committed design description in `lat.md/invariants.md:7-17` matches the current wiring.
-- **Observation / alert.** Phase-lock rejections expose `lockedUntilPhase`; notices use `uniqueNoticeId` (`core/ids.ts`) to avoid collision.
-- **Ledger / NAV settlement.** Balanced postings validated by `postLedgerEntry:143-159` and `assertLedgerBalanced:214`; fee/premium post once.
-- **Exact source symbols.** `assertStateInvariants:89`, `assertCertifications:672`, `runTick:80`, `advancePhase:100`, `invokeToolCore:881`, `TOOLS_BY_PHASE:452`, `uniqueNoticeId` (`core/ids.ts`).
-- **Evidence class.** source-verified for all wiring; runtime-probed none; committed-artifact for the invariant design description.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Gaps and fixes
+## Findings
 
-`CA-02`, `CA-09` in [findings-and-fixes.md](findings-and-fixes.md). A fixed-seed probe is required before any terminal-state or no-money-mint claim; see [verification.md](verification.md).
+none recorded for this stage
+
+## Stage verdict
+
+Structural durability is source-verified; terminal-state reachability is not runtime-proven.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

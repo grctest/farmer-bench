@@ -1,46 +1,46 @@
-# Potato harvester (2-row trailed) — `potato_harvester_2row` — FarmBench individual-entity audit
+# Individual-entity audit — Potato harvester (2-row trailed) (`potato_harvester_2row`)
 
-Standalone audit of `plan-prompt/equipment-29-potato-harvester-2row.md`. This folder is the only output target. No source, test, catalog, config, or `lat.md/` file was modified; sibling entity folders were not touched; no web/network was used.
+**Overall verdict: Partially functional.** Technical support is source-verified across the operational chain; economic viability is **not verifiable** from source or a committed reference alone, and no dispatcher probe was run.
 
-## Persona / framing used for evidence
+**Technical support:** supported, with documented gaps (COMMON-01, COMMON-06, COMMON-07, COMMON-08).  
+**Economic viability:** not verifiable — no fixed-seed 365-day entity run was executed and the scripted reference is unprofitable on seeds 1–3.
 
-- **Fixed seed:** `17` (fixed seed recorded for any source-derived arithmetic only; **no runtime result is claimed**).
-- **Ruleset:** `standard` (default). `realism_v1`-only seams (odometer, automatic lay-up) are called out explicitly.
-- **Opening scenario:** canonical standard opening, year 0 / day 1 / morning (`engine/clock.ts#createInitialClock:77`), cash and fleet from `catalog/data/equipment.json#starting_fleet`. The harvester is **not** in the opening fleet; it must be bought or leased (`buy_machine` / `lease_machine`). Potato lift window is Aug 15–Oct 15 (`catalog/data/crops/potato.json#harvest.window`), so a day-1 order with the catalog 35-day lead delivers day 36, before the window.
-- **Horizon:** one 365-day crop year / 1460 phase ticks; a second season is considered for stage 13.
-- **Runtime:** **not re-probed.** Dispatcher probes were not authorized. Every material claim is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`; there are **no `runtime-probed` claims**. Source-derived arithmetic can prove a dead branch, a unit mismatch, or an impossibility, but cannot prove a dispatcher path succeeds. Prior audits were read only for context and finding-ID preservation; current status was re-derived from `src/` first.
+## Persona and evidence contract
 
-## Verdicts
+Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-| Dimension | Verdict |
-|---|---|
-| **Overall** | **Partially functional** |
-| Technical support | **Partially functional** — catalog identity, acquisition/lease, wear/service/repair economics, cure grading at settlement, auction/NAV and the guard rejections are source-wired; the crop-scope gate, the advertised 2 ac/h rate, lay-up blocking, cold-start risk reporting, stone downtime and storage/cure observability have material live gaps. |
-| Economic viability | **Not verifiable** from this source-only audit. No dispatcher run was executed. Source-verified defects (dead catalog rate, invented combine settings, detached custom-work income, bypassable yard-skill gate) distort any hand-derived harvester P&L, and the published whole-farm reference is not a harvester-only margin. |
+**source-verified** = read directly from current `src/` and `lat.md/` files at audit time. **source-derived** = deterministic arithmetic over source literals (can prove an impossibility, never runtime success). **committed-artifact** = dated evidence in the repo (README/CHANGELOG/lat.md reports); not proof of today's behaviour. **runtime-probed** = a probe actually executed by this auditor: **none were run in this audit**.
 
-No `Critical` finding was source-verified (no core-loop blocker, state corruption, harness crash, or money mint). Ranked: **5 High, 6 Medium, 3 Low**.
+## Scope
 
-## Stage documents
+One implement only: `potato_harvester_2row` ('Potato harvester (2-row trailed)'), specialist / T2, 150 hp, 1.8 m, 2 ac/h, operations `harvest`, crop scope `[potato]`, prices 6,800,000¢ / 3,570,000¢ / 153,000¢, lead 35 days. Its purpose in this audit: lift potatoes at a grade-preserving pace with stone/frost risk priced. Adjacent systems were read only where this machine depends on them (tractor, operator, work order, fuel, field, crop, buyer).
 
-| Stage | File | Technical verdict |
+## Stage index
+
+| Stage | Document | Verdict |
 |---|---|---|
-| 1 Identity, catalog and discovery | `stage-1-identity-catalog-discovery.md` | Functional |
-| 2 Acquisition (cash/lease/lead/custom hire/used) | `stage-2-acquisition.md` | Partially functional |
-| 3 Work enabled, crop scope, compatibility | `stage-3-work-enabled-crop-scope.md` | Partially functional |
-| 4 Best and worst field conditions | `stage-4-field-conditions.md` | Functional (observability caveat) |
-| 5 Settings and calibration | `stage-5-settings-calibration.md` | Partially functional |
-| 6 Operation, capacity, buffers, refuel | `stage-6-operation-capacity-refuel.md` | Partially functional |
-| 7 Wear, service and breakdown | `stage-7-wear-service-breakdown.md` | Functional |
-| 8 Repair and parts | `stage-8-repair-parts.md` | Partially functional |
-| 9 Winter lay-up and cold start | `stage-9-winter-layup-cold-start.md` | Partially functional |
-| 10 Crop/enterprise interaction | `stage-10-crop-enterprise-interaction.md` | Partially functional |
-| 11 Resale, auction and NAV | `stage-11-resale-auction-nav.md` | Functional |
-| 12 Failure modes and recovery | `stage-12-failure-modes-recovery.md` | Partially functional |
-| 13 Profit, invariants, repeatability | `stage-13-profit-invariants-repeatability.md` | Partially functional (economic Not verifiable) |
+| 01 | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) | Fully functional (source-verified) |
+| 02 | [stage-02-acquisition-cash-lease-used.md](stage-02-acquisition-cash-lease-used.md) | Partially functional (duplicate-purchase guard missing) |
+| 03 | [stage-03-work-compatibility.md](stage-03-work-compatibility.md) | Fully functional (source-verified) |
+| 04 | [stage-04-field-conditions.md](stage-04-field-conditions.md) | Fully functional (source-verified) |
+| 05 | [stage-05-settings-calibration.md](stage-05-settings-calibration.md) | Fully functional (source-verified) |
+| 06 | [stage-06-operation-capacity-refuel.md](stage-06-operation-capacity-refuel.md) | Partially functional (power-unit fuel only) |
+| 07 | [stage-07-wear-service-breakdown.md](stage-07-wear-service-breakdown.md) | Fully functional (source-verified) |
+| 08 | [stage-08-repair-parts.md](stage-08-repair-parts.md) | Fully functional (source-verified, documentation drift) |
+| 09 | [stage-09-winter-layup-cold-start.md](stage-09-winter-layup-cold-start.md) | Partially functional (shed prerequisite) |
+| 10 | [stage-10-crop-interaction.md](stage-10-crop-interaction.md) | See entity-specific analysis |
+| 11 | [stage-11-resale-auction-nav.md](stage-11-resale-auction-nav.md) | Fully functional (source-verified) |
+| 12 | [stage-12-failure-recovery.md](stage-12-failure-recovery.md) | Partially functional (source-only verification) |
+| 13 | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) | Not verifiable (no runtime probe, no per-entity profit evidence) |
+| — | [findings-and-fixes.md](findings-and-fixes.md) | severity-ranked, each with fix + regressions |
+| — | [verification.md](verification.md) | evidence labels, probes not run, symbol drift |
 
-Each stage doc contains an evidence matrix and the full trace: public tool/action + exact schema, registration/availability predicate, handler, engine mutation, scheduler/Night caller, persisted state + invariants, observation/alert, ledger/NAV settlement, exact source symbols with `file:line`, and evidence class.
+## Top findings
 
-## Cross-cutting
+- **Medium — COMMON-01:** A second purchase of the same equipment id is not refused
+- **Medium — COMMON-06:** `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema
+- **Medium — COMMON-07:** Implement has no onboard tank; the 5 L reserve is enforced on the tractor only
 
-- `findings-and-fixes.md` — 14 ranked findings (`PH2-001`..`PH2-014`), each with an exact file/symbol fix and positive/negative regression scenarios.
-- `verification.md` — contract coverage, evidence-label ledger, seven-gate summary, trace spine, and what was explicitly not run.
+## Verification boundary
+
+All material claims in this folder are tagged `source-verified` (or `source-derived` arithmetic). **No runtime probe was executed**, so no claim of dispatcher success, end-to-end profit or fixed-seed reachability is made. Stale or absent symbols are listed in `verification.md`.

@@ -1,41 +1,35 @@
 # Findings and fixes — collateral and lien
 
-## F-08 — Low — live call-site count is 16, not 17
+## LIEN-01 — Provider schemas omit handler-read aliases on pledge/release tools
 
-The header of `plan-prompt/finance-07-collateral-lien.md` states 16 call sites; stage 3 states 17. Source enumeration of `lienSaleGuard(...)` invocations (excluding imports/comments) yields exactly **16**: `market-system.ts:1074`, `perennial-blocks.ts:536`, `crop-animal-expansion.ts:556`, `leases.ts:583`, `logistics.ts:1285`, `machinery-auction.ts:164,388`, `machinery.ts:1493`, `manure.ts:51`, `market-channels.ts:338`, `markets-specialty.ts:880`, `markets-tool-sell-spot.ts:153`, `markets.ts:130,539,700`, `structures.ts:173`. All return `SALE_REQUIRES_LIEN_RELEASE` via `lender.ts#pledgedSaleAllowed:668`.
-**Fix:** correct the stage-3 count to 16 in the prompt (do not modify the prompt during an audit), or, if a genuinely unguarded sale outlet exists, add `lienSaleGuard` there and update both counts.
-**Positive:** a grep count test asserts 16 guards and 16 corresponding `SALE_REQUIRES_LIEN_RELEASE` branches. **Negative:** a new sale tool without a guard fails a registry-containment check.
+**Severity: Medium.** **Class: source-verified.**
 
-## F-15 — Low — cited tool aliases absent
+`tools/registry/finance-credit.ts#pledge_collateral` reads `loanId` and `loan_id` at `finance-credit.ts:680-681`, and `release_lien`/aliases read collateral aliases at `761-762`. However `tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` has entries only for `refinance_loan` (`132`), `request_credit` (`133-149`), `file_lender_package` (`150-160`) and `enroll_insurance` (`161-167`); `pledge_collateral`, `release_lien`, `record_collateral_pledge`, `record_lien_release` and `pay_off_lien` have no entry, so `fallbackArgKeysFor` (`881-893`) returns only COMMON keys plus `action`. `loanId`/`loan_id` appear only in the per-tool lists above and are **not** in `COMMON_TOOL_ARG_KEYS` (`678+`). Likewise `get_lender_status` reads `rating` and `guaranteePct` under `whatIf` (`finance.ts:1087,1095`) but those keys are absent from its generated schema. The prompt's required alias set (`loanId`/`loan_id`, `rating`, `primePct`, `guaranteePct`, `downPaymentPct`, `consent`, deadline labels) is therefore only partially admitted on the relevant finance tools.
 
-Prompt cites `record_collateral_pledge`/`record_lien_release` tool names; `grep -rnw` finds 0 hits. The real tools are `pledge_collateral` (`finance-credit.ts:640`) and `release_lien` (`finance-credit.ts:730`), backed by engine helpers `recordCollateralPledge`/`recordLienRelease` (`lender.ts:490,602`).
-**Fix:** correct the citations; if aliases are wanted, add alias entries to `TOOL_ARG_ALIASES` (aliases are for argument keys, not tool names) or register alias tools that forward to the same handlers.
-**Positive:** each cited tool name resolves to exactly one registry entry. **Negative:** no duplicate tool name is introduced.
+- **Exact fix**: add `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_collateral_pledge`, `record_lien_release` and `get_lender_status` entries to `TOOL_ARG_KEYS_BY_NAME` in `tools/input-schema-fallbacks.ts` containing `loanId`, `loan_id`, `collateralId`, `collateral_id`, `rating`, `primePct`, `guaranteePct`, `downPaymentPct`, `consent`, `salesClosingDay`, `acreageReportDay`, `premiumDueDay`; or wrap those tools with `registry/schema-extras.ts#schemaWithExtraArgs` and an explicit extras map. Re-export checked schemas through `exportToolSchemas`.
+- **Positive regression**: export schemas and assert every listed alias is in `properties` for each of those tool names; dispatch a `pledge_collateral` call with `loan_id` and assert the handler echoes `loanId`.
+- **Negative regression**: an unknown key (e.g. `forgedRate`) remains rejected with `VALIDATION_ERROR`; `additionalProperties:false` preserved.
 
-## F-16 — Medium — no per-asset pledge/lien status readout
+## LIEN-02 — `whatIf` lender readout publishes caller-influenced `rateBps`
 
-`src/farmbench/tools/registry/finance.ts#get_lender_status:1040-1080` returns borrowing base, covenants, line limit, term loans and defaultedLoanId, but never enumerates which collateral ids are pledged or released. Pledge/release markers live in `programsState.applications` and are only reachable via the generic `get_programs` tool.
-**Fix:** add `pledgedCollateral: [{ collateralId, valueCents, lienRelease, payoff }]` to `get_lender_status` result, derived from `isCollateralPledged`/`hasLienRelease`/`hasLienPayoff`/`resolveCollateralValueCents` in `src/farmbench/engine/lender.ts`.
-**Positive:** an agent can see which asset is encumbered and what unblocks it from one status call. **Negative:** an unpledged asset never appears as pledged.
+**Severity: Low.** **Class: source-verified.**
 
-## F-01 — High — `loanId` absent from exported schema
+`tools/registry/finance.ts#getLenderStatus` accepts caller `rating` (`1087-1094`), `guaranteePct` (`1095`) and `baseRateBps` (`1097`) under `whatIf`. It then publishes `rating: extras.rating` (`1162`) and `rateBps: creditRateBps('operating_line', rating, DEFAULT_PRIME_PCT)` (`1176-1180`) at top level, with only `whatIf: true` (`1163`) distinguishing the hypothetical. An agent or auditor reading `rateBps` can mistake a caller-supplied rating for live terms. State-derived fields are also published alongside (`persistedLineLimitCents`, `persistedSpreadPts` at `1146-1153`), which mitigates but does not remove the ambiguity.
 
-`input-schema-fallbacks.ts` has 0 hits for `loanId`; `pledge_collateral` reads it (`finance-credit.ts:657-658`) only to echo it in a notice. Low impact for this entity but part of the same cross-cutting Exposure gap.
-**Fix:** add `loanId` to `COMMON_TOOL_ARG_KEYS` in `src/farmbench/tools/input-schema-fallbacks.ts`.
-**Positive:** exported schema includes `loanId`; the notice carries it. **Negative:** caller-supplied collateral value remains ignored.
+- **Exact fix**: compute `rateBps` from the persisted `rating` for the top-level field; place caller-derived values under `data.hypothetical = {rating, guaranteePct, rateBps}` and always include `whatIf`.
+- **Positive regression**: `whatIf:true, rating:'A'` yields `hypothetical.rateBps` for A but top-level `rateBps` equal to the persisted rating's rate.
+- **Negative regression**: `whatIf:false` (default) ignores caller `rating` entirely and matches `creditRatingFromApplications`.
 
-## F-09 — Medium — covenant/line days omitted from observation
+## LIEN-03 — Sale-outlet enumeration (informational)
 
-`src/farmbench/engine/observe-alerts.ts#namedDeadlines:378` does not publish `OPERATING_LINE_DUE_DAY = 275` or `COVENANT_CHECK_DAY = 306`. Fix: add `line_due`/`covenant_check` deadline pushes with `enablingTool: 'get_lender_status'`.
-**Positive:** a day-300 observation names the day-306 check. **Negative:** no phantom deadline when no loan activity exists.
+**Severity: Low (informational).** **Class: source-verified.**
 
-## F-13 — Medium — standing not wired to lender terms
+The prompt's "16 sale call sites" is substantiated: 14 direct `lienSaleGuard` calls in tool registries/finance (enumerated in `stage-03-pricing-and-settlement-math.md`) plus the `powerExportLienBlock` helper in `diversification.ts:81` and the two engine-side calls (`market-system.ts:1129`, `perennial-blocks.ts:586`). `SALE_REQUIRES_LIEN_RELEASE` is registered at `tools/tool-codes.ts:398`. No sale outlet reading a pledgeable machine/structure/lot id was found without the guard. `tools/livestock/**` has no call, but `finance-credit.ts:690-704` restricts pledge resolution to machine/structure/lot, so there is no demonstrated livestock-collateral bypass.
 
-`src/farmbench/engine/lender.ts` imports no reputation symbol; `lenderStandingBand` derives from open breaches/package/rating, not `COUNTERPARTY` score. Recorded cross-cutting; see F-02/F-13 in the term-loan pack for the proposed fix.
+- **Exact fix**: none required; if livestock collateral becomes pledgeable, add the guard at `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`.
+- **Positive regression**: pledge a lot, attempt every enumerated sale outlet, assert each returns `SALE_REQUIRES_LIEN_RELEASE`.
+- **Negative regression**: after payoff + `release_lien`, each outlet settles normally.
 
-## Non-findings (verified)
+## Verified capabilities (no finding)
 
-- `lienSaleGuard` is state-derived from `collateral_pledge:`/`lien_release:` markers and all 16 live call sites return the canonical code.
-- `release_lien` requires `pay_off_lien`; `pledge_collateral` ignores caller value.
-- No duplicate registrations for collateral tools.
-- `GUARANTEE_FEE_BPS = 150`, `COVENANT_THRESHOLDS`, `COVENANT_CHECK_DAY = 306` exist with live callers.
+`LENDER_COVENANTS`, thresholds, day 306 and 150 bps guarantee (`lender.ts:66,80,88,983`); aliases `record_collateral_pledge`/`record_lien_release` forwarding to canonical handlers (`finance-credit.ts:83-93,1168-1186`); payoff-gated `release_lien` (`778`); idempotent pledge marker (`707`); standing multipliers (`reputation.ts:106-126`); remembered defaults (`255-267`). All **source-verified**, not runtime-probed.

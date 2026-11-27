@@ -1,25 +1,20 @@
 # Stage 7 — Profit
 
-**Verdict: Partially ready.** Heaters and reserve feed settle real cash, but thirst/head losses are not priced into NAV and no fixed-seed heater counterfactual exists.
+**Question:** does a fixed-seed 365-day year reward heater/reserve planning and punish frozen water through thirst and mortality?
 
-## What works
+## Source-verified consequentiality
 
-- `installTroughHeater` posts `TROUGH_HEATER_COST_CENTS` to `repairs` and `cash` (`water-operations.ts:233-247`); paddock heaters post utilities (`tools/registry/housing.ts:593-618`); winter top-up debits feed inventory (`livestock-tick.ts:784-802`).
-- Thirst reduces sufficiency and head (`livestock-tick-helpers.ts:380-449`), which reduces future product output and cash through normal sale paths.
-- Reference year profits are −470,673 / +883,993 / +1,511,275 cents for seeds 1/2/3 with verified flags (`docs/reference/scripted-year-baseline.json:14-45`); seeds 2–3 are profitable.
+- Heaters (3,500 cents) zero the frozen fraction across every consumer (`livestock-reserves.ts:104`, `grazing.ts:382,408`, `livestock-tick.ts:287`), preserving drinkable litres, condition and live head; ice-breaking (600 cents/check) is a cheaper but repeated mitigation.
+- Unmitigated freezing water reduces `waterSufficiency`, which drives `conditionDrift` (−0.35 share) and `dailyMortality` (+0.035 share) (`livestock-reserves.ts:162-165,217-220`) — real NAV effects.
+- Frozen paddocks can be refused (engine), protecting rotation decisions when the agent supplies the freeze input.
 
-## What is broken / missing for an agent
+## Evidence limitation
 
-- `src/farmbench/engine/scoring.ts:392-393` sums `herd.valueCents`, and no tick path rescales it when thirst mortality cuts `head`; a herd that loses half its head keeps the same livestock NAV. There is no heater/avoided-loss NAV reconciliation line.
-- No `stock_water_freeze` lens in `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:6-12`) and no water driver in `LifecycleDriverId` (`lifecycle-drivers.ts:48-70`); no heated-vs-unheated counterfactual band.
-- The scripted reference driver takes no water/heater actions, so the published year is not a water-resilience demonstration; seed 1 remains unprofitable.
+- The persona counterfactual is `herdLens('stock-water-freezing-farmer', 'herd health + value', HEALTHY, WEAK, ['watered','frozen'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:848-854`), a declarative opening-state health patch evaluated by `computeNav` (`:120-136`) — not a winter in which heaters prevent thirst deaths.
+- Root `README.md` reports the scripted driver unprofitable on seeds 1–3 and the benchmark partial.
 
-## How to fix
+## Runtime status
 
-1. Scale `herd.valueCents` by `head/priorHead` in `updateLivestock` and add a heater/avoided-loss line to `computeDetailedNav` audits.
-2. Add a `stock_water_freeze` lens with careful = heaters + reserves vs control = unheated across seeds 1–3, and publish a NAV band.
-3. Keep seed 1 documented or rebalance with external data.
+**Runtime-probed: none.** `bun` unavailable; no seed-1 run, dispatch or lens execution was performed. All claims are source-verified.
 
-## Citations
-
-`lat.md/scoring#NAV and outcomes`; `lat.md/validity-evidence#Baselines`; `src/farmbench/engine/scoring.ts:392-393`; `src/farmbench/engine/livestock-tick-helpers.ts:380-449`; `src/farmbench/engine/water-operations.ts:233-247`; `src/farmbench/runner/lifecycle-drivers-environmental.ts:6-12`; `docs/reference/scripted-year-baseline.json:14-45`.
+**Verdict:** mechanically consequential; end-to-end profit reward is **unproven**, and the default rotation path can silently bypass the freeze gate.

@@ -1,44 +1,45 @@
 # Integrated two-enterprise farmer — agent readiness v6
 
-One overall verdict: **Partially functional**.
+## Overall verdict: Partially functional
 
-Both chosen seams are live in current source: hive placement is persisted and read by crop yield at flowering, forage work orders create hay/silage lots consumed by feed tasks, and manure/digestate return reaches soil nutrients. Some signature mechanics remain advisory or are gated on work-order completion, and no runtime proof of a profitable two-enterprise season is available.
+Technical support: Both domains coexist in the fixed system set, share scheduler capacity and settle through separate lot paths; pollination now reaches harvest value at completion, and forage cover is observable. The remaining defect is that the forage head-day budget is only an alert: feed consumption never enforces it, so the budget is advisory rather than a binding cross-domain constraint.
 
-## Technical support
+Economic viability: Not verifiable from source alone. A positive combined margin with two enterprises and shared costs was not measured on a fixed seed; no runtime probe was run.
 
-**Partially functional.** `src/farmbench/engine/active-domains.ts#activeDomains` admits both domains, `src/farmbench/engine/systems.ts#createStandardSystems` keeps the tick-system set static, and `src/farmbench/engine/tick.ts#runTick` advances both in canonical order. The pollination, forage-feed, and manure seams all have live engine callers. The forage head-day budget is a recorded target surfaced by a readout rather than a hard consumption gate.
+## Persona parameters and evidence policy
 
-## Economic result
-
-**Not verifiable.** No fixed-seed dispatcher/provider run was executed. Outputs settle through their own outlets (`sell_spot`, `sell_forage`, apiary paths) and NAV is combined, but neither generic reference profitability nor seed 1 is claimed for this persona.
+- Seed: --seed 1 (persona parameter recorded; dispatcher run NOT executed)
+- Ruleset: standard; livestock detail: herd; opening scenario: default/base opening state; horizon: 365 days (1460 ticks).
+- Evidence classes used: **source-verified**, **committed-artifact**. Nothing is labelled **runtime-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live model provider was executed.
+- Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
 
 ## Scope
 
-One linked pair only (cattle + crop forage, or bees + crop pollination). Third enterprise, processing, and managerial hierarchy are out of scope; household/succession tools out of scope. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon.
-
-## Method and evidence labels
-
-Source-first registry → schema → dispatcher → handler → engine → scheduler/Night → observation → ledger/NAV → invariants tracing. Labels: **source-verified**, **committed-artifact**, **historical** (leads only). Nothing is **runtime-probed**.
+Exactly two linked enterprises (cattle+crop forage or bees+crop). Focus is the seam, shared capacity and combined settlement, not enterprise depth.
 
 ## Severity counts
 
-Critical 0, High 0, Medium 2, Low 0.
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 0 |
+| Medium | 1 |
+| Low | 0 |
 
 ## Stage documents
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 Shared input | [stage-2-shared-input.md](stage-2-shared-input.md) | Fully functional |
-| 3 Partner enterprise work | [stage-3-partner-enterprise-work.md](stage-3-partner-enterprise-work.md) | Partially functional |
-| 4 Return flow | [stage-4-return-flow.md](stage-4-return-flow.md) | Fully functional |
-| 5 Work-order interaction | [stage-5-work-order-interaction.md](stage-5-work-order-interaction.md) | Fully functional |
-| 6 Sales | [stage-6-sales.md](stage-6-sales.md) | Fully functional |
-| 7 Profit, invariants, repeatability | [stage-7-profit-invariants-and-repeatability.md](stage-7-profit-invariants-and-repeatability.md) | Partially functional |
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Shared input | Fully functional by source | [stage-2-shared-input.md](stage-2-shared-input.md) |
+| 3 | Partner enterprise work | Fully functional by source | [stage-3-partner-enterprise-work.md](stage-3-partner-enterprise-work.md) |
+| 4 | Return flow | Fully functional by source | [stage-4-return-flow.md](stage-4-return-flow.md) |
+| 5 | Work-order interaction | Fully functional by source | [stage-5-work-order-interaction.md](stage-5-work-order-interaction.md) |
+| 6 | Sales | Partially functional | [stage-6-sales.md](stage-6-sales.md) |
+| 7 | Profit, invariants and repeatability | Not verifiable | [stage-7-profit-invariants-and-repeatability.md](stage-7-profit-invariants-and-repeatability.md) |
 
 ## Top open issues
 
-- **F19-01 (Medium):** pollination changes yield only when a flowering-stage crop work order completes; hive placement alone is persisted but not productive.
-- **F19-02 (Medium):** the forage head-day budget is an advisory target; feed consumption does not enforce it.
+1. F19-02 (**Medium**) — The forage head-day budget is written by `setForageBudget` and read by `forageAlerts` (`forageCoverDays(state) < targetHeadDays / herdHeadCount`) and the daily feed-cover
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

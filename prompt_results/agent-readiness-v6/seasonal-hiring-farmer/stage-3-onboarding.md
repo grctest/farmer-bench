@@ -1,48 +1,25 @@
-# Stage 3 — Onboarding — seasonal-hiring farmer
+# Stage 3: onboarding
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Ramp days and phase extension | get_worker_performance, hire result | `onboardingRampDays` published on hire | `labour-management.ts` and `labour-ramp.ts:72` remaining-days helper | Task planning via `planChore`/attendance | worker seam | `onboardingDays` in result | n/a | labour-ramp.ts:54,72 | source-verified |
+| Ramp affects execution | assign_task, field work | `FIELD_WORK_MIN_SKILL` 0.5 | `ONBOARDING_HOURS_MULTIPLIER` 1.25 while ramping | scheduler binds qualified hands | fatigue/hours on worker | n/a | labour charge | labour-ramp.ts, scheduler/index.ts | source-verified |
+| Recovery and repeat hires | get_worker_performance | Ramp ends at skill 0.8 | Remaining-days helper uses elapsed days | Night attendance roll | worker record | no completion readout | n/a | labour-ramp.ts:72 | source-verified |
 
-Trace `onboardingRampDays` into task planning and observable crew state; verify elapsed-day behavior for low-skill hires, peak-phase extensions, recovery after the ramp and repeated hires.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `assign_task` in `laborToolEntries`; hire tools M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | `workerId`, `task`, `kind` aliases admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs`, first-hire availability | Enforced | source-verified |
-| Handler | `task-assignments.ts#planChore` `:785` calls `onboardingRampDays` | Real handler | source-verified |
-| Engine mutation | ramp factor applied to chore planning/attendance | Mutates task plan | source-verified |
-| Scheduler / Night caller | `rollTaskAttendance` `task-assignments.ts:479` | Runs | source-verified |
-| Persisted state / invariants | `assertStateInvariants` | Guarded | source-verified |
-| Observation | `rampDaysRemaining` `observe-alerts.ts:1404`, `observe.ts:326` | Observable | source-verified |
-| Ledger / NAV / scoring | no ramp-specific cash effect | None | source-verified |
-
-## Positive path
-
-`onboardingRampDays` (`labour-ramp.ts:18`) is now consumed by `planChore` (`task-assignments.ts:785`) and published as `rampDaysRemaining`, so a low-skill hire is visible as ramping and task planning accounts for it. Peak phases add two days (`ONBOARDING_RAMP_PEAK_EXTRA_DAYS`).
-
-## Negative / guard path
-
-The function returns a constant 14 (or 16 in peak) days whenever `skill < 0.8` and has no hire-day input, so elapsed days never reduce the ramp and there is no completion path: a worker is always ramping until skill crosses 0.8. Repeated hires restart the same fixed window.
-
-## Exact citations
-
-- `src/farmbench/engine/labour-ramp.ts#onboardingRampDays` (`:18`)
-- `src/farmbench/engine/task-assignments.ts#planChore` (`:671`, `:785`)
-- `src/farmbench/engine/observe-alerts.ts` (`:1404`)
-- `src/farmbench/engine/observe.ts` (`:326`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+`onboardingRampDays` is 14 days, extended by 2 in peak phases, with a 1.25 hours multiplier and a 0.5 field-work skill floor (`lat.md/machinery-labor.md:45`). The internal remaining-days helper at labour-ramp.ts:72 proves the ramp is not a constant read, but the agent-facing read only publishes `onboardingDays` (H-03). Hired hands create real scheduler slots through `capacityResourcesForState`.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| SH-02 | High | Ramp is skill-gated constant with no elapsed-day interpolation or completion path. |
+- H-03: ramp completion is not observable.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

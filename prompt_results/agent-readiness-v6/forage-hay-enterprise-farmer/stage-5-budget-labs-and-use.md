@@ -1,33 +1,29 @@
-# Stage 5 — Budget, labs, and use
+# Stage 5 — Budget, labs and use
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-## Scope
+## Complete trace
 
-`manage_forage action=budget`, `manage_forage action=test`, `forageCoverDays`, and optional `mix_tmr`/`manage_livestock action=feed`: delayed RFV result, inventory revaluation, feed consumption, and budget effects without a second feed ledger.
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `setForageBudget`, `testForageLot`, `forageCoverDays`, `dailyForageAllowanceKgPerHead`; `FORAGE_TEST_TURNAROUND_DAYS` resolves the delayed result. | `src/farmbench/engine/forage.ts#setForageBudget` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
-|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` (`budget`, `test`) | one `manage_forage` registration |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | `targetHeadDays`, `lotId/lot_id`, `note/budget` admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | typed validation |
-| Handler | `budget`/`test` cases | call `setForageBudget`/`testForageLot`; test returns only `{id}` |
-| Engine mutation | `src/farmbench/engine/forage.ts#setForageBudget`, `#forageCoverDays`, `#testForageLot`, `src/farmbench/engine/forage-constants.ts#FORAGE_TEST_TURNAROUND_DAYS`, `src/farmbench/engine/livestock-nutrition.ts#dailyForageAllowanceKgPerHead` | paid test scheduled, budget recorded, revaluation at Night |
-| Scheduler / Night caller | `src/farmbench/engine/forage.ts#advanceForageNight` via `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | resolves lab results after 3-day turnaround |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertForageState`, `MAX_FORAGE_TESTS = 24` | bounded tests |
-| Observation | `manage_forage status` `pendingTests`, `testedRfv`, `coverDays`, `budget` | results and budget visible |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeDetailedNav` | test cost posted; lot value revalued once |
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `manage_forage action=budget\|test`, `forageCoverDays`, optional `mix_tmr` / `manage_livestock action=feed`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Budget sets a head-day target; test opens a delayed RFV request; feeding consumes `hay` inventory through the shared feed ledger. | `advanceForageNight` resolves due tests and records testedRfv on the lot. | `extendedSystems.forage.budget/tests`, `state.inventory`, `state.livestock` reserves. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/forage.ts#setForageBudget`; `src/farmbench/engine/forage.ts#testForageLot`; `src/farmbench/engine/forage.ts#forageCoverDays`; `src/farmbench/engine/livestock-nutrition.ts#dailyForageAllowanceKgPerHead` | source-verified | Fully functional |
 
-## Positive path
+## Gate assessment
 
-`testForageLot` charges `FORAGE_TEST_COST_CENTS` and schedules a result at `clock + FORAGE_TEST_TURNAROUND_DAYS`; `advanceForageNight` resolves a seeded RFV and revalues the lot's `valueCentsPerKg` by an rfv factor clamped 0.6–1.2. `setForageBudget` records head-days and `forageCoverDays` reports coverage using `dailyForageAllowanceKgPerHead`; `manage_livestock action=feed` consumes the same hay inventory pool.
+Source-verified: RFV propagation revalues the lot and feed consumption uses the ordinary inventory ledger; no second feed ledger was found.
 
-## Negative / guard path
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-Over-cap tests or missing lots return `RECORD_CAP_EXCEEDED`/validation codes. The delayed result is not available immediately, so sale uses the untested RFV of 100 until resolved.
-
-## Findings
-
-No stage-specific finding.
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

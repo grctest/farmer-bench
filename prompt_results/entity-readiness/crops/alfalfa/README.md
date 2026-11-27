@@ -1,57 +1,45 @@
-# FarmBench entity audit — `alfalfa` ("Alfalfa (perennial forage)")
+# Alfalfa (alfalfa) — individual-entity agentic-readiness audit
 
-Standalone, source-first audit of one entity against `plan-prompt/crops-14-alfalfa.md`.
+**Overall verdict:** Partially functional
 
-## Persona and evidence scope
+**Technical support:** the perennial identity, per-cut GDD, null N fields, stand-age decay, forage grading, rain/wet-bale damage and hay storage decay all have live callers. Material mismatches remain between the prompt's advertised magnitudes (-8%/yr, 20,000c/t) and current source (-12%/yr, 15,000c/t).
 
-- Fixed seed: `1` (recorded for any future probe; **no dispatcher probe was run**).
-- Ruleset: `standard`; opening scenario: shipped default opening from `createRun`; horizon: one 365-day season / 4 phases / 1460 ticks, with year-2 and year-3 traces read from source for the perennial stand.
-- Evidence classes used: **source-verified** (current `src/` read for this audit) and **committed-artifact** (current `lat.md/`, root `README.md`, `CHANGELOG.md` read as design intent). **runtime-probed**: none. **historical** prior audits were not consulted for status.
-- Runtime behavior is **not re-probed**; no claim of runtime success is made. A source-only audit can and does establish dead gates and arithmetic impossibilities.
+**Economic viability:** not established. No fixed-seed run; the 6 t/ac x 15,000c/t (source) or 20,000c/t (prompt) reference is a paper gross. Four-cut, stand-age and rain/wet-bale paths move source value downward, but no realised season was executed.
 
-## Verdicts
+## Audit posture
 
-- Overall: **Partially functional**
-- Technical support: **Partially functional** — catalog identity, catalog-backed planting, per-cut stand creation, four-cut settlement, forage grade, and graded `sell_spot`/`settle_elevator` cash paths are wired; the hay-moisture gate, wet-baling combustion gate, rain-to-grade gate, spoil-to-price path, crop-guide publication and stand-age observability are not.
-- Economic viability: **Not verifiable** from source alone and **not demonstrated** — the published 20,000¢/t reference is not the payable spot quote (15,000¢/t), no fixed-seed alfalfa-year NAV is committed, and two parallel, unconnected harvest loops make crop-level margin unmeasurable.
+Persona recorded: proposed fixed seed 'farmbench-audit-alf' (not executed), ruleset standard, opening scenario pH-correct empty field with perennial stand possible, horizon 365 days with multi-year stand continuation. Findings formed source-first; no prior audit used as evidence.
 
-## Findings
+Evidence labels: **source-verified** = read from current source at the cited file/symbol; **committed-artifact** = prior report or dated artifact; **runtime-probed** = actually executed (none in this audit); **historical** = stale premise from the prompt or an older report.
 
-Critical 0 · High 6 · Medium 6 · Low 2. See `findings-and-fixes.md` for IDs, exact fixes and regression scenarios.
+## Stage verdicts
 
-| ID | Severity | One-line finding |
-|----|----------|------------------|
-| ALF-01 | High | Hay handling profile is excluded from `estimateHarvestMoisture`, so all harvest/field-moisture gates are null on the crop path |
-| ALF-02 | High | Wet baling ≥22% is a salvage sale, not a hard rejection; no combustion gate exists |
-| ALF-03 | High | Two unconnected alfalfa loops (`harvest_crop` graded-t lot vs `manage_forage` hay-kg lot) |
-| ALF-04 | High | `sell_forage` bypasses grade discounts and spoilage-to-price entirely |
-| ALF-05 | High | Null alfalfa N credit/reference are not honored; engine debits a full N bill |
-| ALF-06 | High | Rain damage never reaches `alfalfaForageQuality` grade at settlement |
-| ALF-07 | Medium | `get_crop_guide` publishes a generic grain bulletin, not alfalfa's window/GDD/cuts/seed/N fields |
-| ALF-08 | Medium | Stored-crop quality skips crop-harvest alfalfa lots and over-shrinks forage hay lots |
-| ALF-09 | Medium | Stand age and per-cut state are not published to `get_field_status` |
-| ALF-10 | Medium | The 0.65 stand-age floor is unreachable before stand expiry at year 4 |
-| ALF-11 | Medium | `CONTRACT_FALLBACK_FACTOR = 0.8` is unreachable for an unsold alfalfa lot |
-| ALF-12 | Medium | Phenology uses a generic grain stage ladder; no bud/bloom/dormancy or per-cut staging |
-| ALF-13 | Low | No alfalfa entry in `SPECIALTY_PROGRAMME_TERMS` despite `SPECIALTY_CROP_IDS` membership |
-| ALF-14 | Low | Catalog 20,000¢/t reference is not the payable spot quote (15,000¢/t) |
+| # | Stage | Verdict | Doc |
+|---|---|---|---|
+| 1 | Identity, catalog and discovery | Partially functional | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) |
+| 2 | Site and soil | Partially functional | [stage-02-site-and-soil.md](stage-02-site-and-soil.md) |
+| 3 | Nutrition: good and bad | Fully functional (source) | [stage-03-nutrition.md](stage-03-nutrition.md) |
+| 4 | Weather and climate | Partially functional | [stage-04-weather-and-climate.md](stage-04-weather-and-climate.md) |
+| 5 | Management practices | Partially functional | [stage-05-management-practices.md](stage-05-management-practices.md) |
+| 6 | Planting calendar | Fully functional (source) | [stage-06-planting-calendar.md](stage-06-planting-calendar.md) |
+| 7 | Growth and monitoring | Partially functional | [stage-07-growth-and-monitoring.md](stage-07-growth-and-monitoring.md) |
+| 8 | Harvest timing | Partially functional | [stage-08-harvest-timing.md](stage-08-harvest-timing.md) |
+| 9 | Harvest execution and quality grading | Fully functional (source) | [stage-09-harvest-execution-and-quality-grading.md](stage-09-harvest-execution-and-quality-grading.md) |
+| 10 | Sale economics by quality grade | Partially functional | [stage-10-sale-economics-by-quality-grade.md](stage-10-sale-economics-by-quality-grade.md) |
+| 11 | Storage: hay moisture and combustion | Fully functional (source) | [stage-11-storage-and-spoilage.md](stage-11-storage-and-spoilage.md) |
+| 12 | Unsellable and failed output | Partially functional | [stage-12-unsellable-and-failed-output.md](stage-12-unsellable-and-failed-output.md) |
+| 13 | Profit, invariants and repeatability | Not verifiable (runtime) | [stage-13-profit-invariants-repeatability.md](stage-13-profit-invariants-repeatability.md) |
 
-## Stage documents
+## Findings summary
 
-| Stage | File | Gate bottom line |
-|-------|------|------------------|
-| 1 | `stage-01-identity-catalog-discovery.md` | Catalog resolvable; guide publication partial |
-| 2 | `stage-02-site-and-soil.md` | Soil/rotation/bonus live; best/worst ground advisory in guide |
-| 3 | `stage-03-nutrition.md` | P/K live; N bill invented |
-| 4 | `stage-04-weather-and-climate.md` | GDD/heat/drought live; rain-to-cure notice-only on crop path |
-| 5 | `stage-05-management-practices.md` | Planting/harvest interventions live; cutter scoping and wet-bale gate weak |
-| 6 | `stage-06-planting-calendar.md` | Window, 5 °C gate, day-250 deadline live; replant path partial |
-| 7 | `stage-07-growth-and-monitoring.md` | Stand advances; stand age/stages not observable |
-| 8 | `stage-08-harvest-timing.md` | Delay and stand age price quality; moisture forecast gate dead |
-| 9 | `stage-09-harvest-execution-and-grading.md` | Grades persist; no forage-cutter scope enforcement on `harvest_field` |
-| 10 | `stage-10-sale-economics-by-grade.md` | `sell_spot` pays grade; `sell_forage` bypasses it |
-| 11 | `stage-11-storage-and-spoilage.md` | Forage seam has a moisture clock; spoil-to-price absent |
-| 12 | `stage-12-unsellable-and-failed-output.md` | No hard no-sale gate; 0.8 fallback unreachable |
-| 13 | `stage-13-profit-invariants-repeatability.md` | Persistence/invariants hold; profitability not verifiable |
+| ID | Severity | Finding |
+|---|---|---|
+| AF-01 | Medium | Stand-age decay is 12%/year, not the advertised 8%/year |
+| AF-02 | Medium | Base price is 15,000c/t in source, 20,000c/t in the prompt |
+| AF-03 | Low | `final_planting_day` 250 is a non-RMA provisional literal, not an insurance deadline |
 
-`findings-and-fixes.md` · `verification.md`
+## Scope and limits
+
+Scope is alfalfa plus its forage cutter, hired baler, hay store and the +2% quality/-0.05 weed seam to the following crop. Livestock, bees, orchard, greenhouse and processing are out of scope.
+
+Runtime behaviour was **not re-probed** (no explicit operator authorization; prompts forbid `bun test`, the full check chain and live model providers). Source-only reasoning can prove an impossibility or a dead helper but cannot prove a dispatcher call succeeds.

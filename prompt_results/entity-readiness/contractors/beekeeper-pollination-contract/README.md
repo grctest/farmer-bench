@@ -1,51 +1,57 @@
-# Beekeeper pollination contract — agent-readiness audit (index)
+# Beekeeper pollination contract — individual-entity audit
 
-Single-entity FarmBench audit of the neighbour-apiary pollination-contract service. Source-first, read-only, no dispatcher probes, no live provider. All findings are derived from current `src/` and labelled **source-verified**; no runtime success is claimed.
+## Verdict
 
-## Audit frame (recorded once, used for all evidence)
+- Overall: **Partially functional**
+- Technical support: **The offers/accept/inspect actions are live through `manage_bees`, colonies are reserved and briefed onto fields through apiary seams, and settlement posts at Night with a booking-fee fallback. Gaps: the prompt's engine `pollinationOffers` symbol is actually private to the tool layer, no fee is posted at signing, and the advertised settlement-risk string is recorded but not enforced.**
+- Economic viability: **Not established. The per-hive fee is engine-derived from the calibrated midpoint and bid factor, but a no-delivery contract still pays 25% as a booking fee and the yield benefit is not probed in a fixed-seed season.**
 
-| Item | Value |
+This is a **source-only** audit of one narrow entity. No dispatcher probe,
+`bun test`, full check chain, or live model provider was run. Runtime success is
+not claimed anywhere in this folder. Findings are labeled **source-verified**
+where read from current source and **source-derived** where arithmetic or
+control-flow follows from source without execution.
+
+## Persona / fixed parameters
+
+| Parameter | Value |
 |---|---|
-| Entity | Beekeeper pollination contract only (`manage_bees` actions `offers` / `accept_contract` / `inspect_contracts`) |
-| Persona | Agent farming a 365-day season who buys colonies for a bloom window and checks settlement |
-| Seed | **none executed** — source-only; seed symbol is threaded but no dispatcher run was authorized |
-| Ruleset | `standard` (default; apiary system is in the standard system set) |
-| Opening scenario | Default `createScenario` state: `clock {yearIndex:0, day:1, morning}`, `apiary: []`, neighbours loaded from catalog incl. `neighbour-apiary` |
-| Horizon | 365 days / `yearIndex 0` (one scored crop year) |
-| Runtime | **not re-probed** — dispatcher probes not authorized; no `bun test`, no full check chain, no live provider |
-| Evidence classes used | `source-verified` (all material claims), `committed-artifact` (no claims relied on), `historical` (prior audit read only for ID/probe preservation), `runtime-probed` (none) |
-| Design docs read | All required current `lat.md/*.md` (non-test), root `README.md`, `CHANGELOG.md`; current map files only; no `plans/` or `deferred/` used for status |
-| Prior audits | Read **after** source findings, only to preserve IDs/probes; their status claims are `historical` and were not adopted |
+| Seed | `1` (fixed; used only for source-level stream/date reasoning) |
+| Ruleset | `standard` |
+| Opening scenario | canonical standard opening (`CANONICAL_OPENING_ID`) |
+| Horizon | 365 days / 4 phases per day / 1,460 ticks |
+| Runtime re-probe | **Not authorized — not performed** |
 
-## Verdicts (one overall, separate technical/economic)
+## Entity scope
 
-- **Overall: Partially functional.** The intended happy path (offer → accept before bloom → seam write → flowering-gated settlement → cash/NAV) is wired and source-reachable, but a core accept path corrupts state and the advertised crop-pollination benefit is absent.
-- **Technical support: Partially functional.** Exposed/Reachable/Executed pass for the happy path; Effective and Settled fail materially (BP-01…BP-04); no runtime confirmation.
-- **Economic: Not functional (as a buyer-side pollination service).** The fee posts as **cash revenue to the farm**, not as a cost to a buyer, and rented colonies are **excluded** from the crop pollination factor, so the contract yields no positive yield effect on the contracted field. Bounded to one contract/year; no profitability evidence exists.
+One service: neighbour apiary identity, `manage_bees` contract actions, per-hive fee and living-colony capacity, bloom windows, colony seams onto a field, settlement risk strings, and the effect of renting colonies on on-farm hive contribution. Honey production and apiary management are out of scope.
 
-## Finding counts
+## Stage index
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 1 | BP-01 |
-| High | 2 | BP-02, BP-03 |
-| Medium | 5 | BP-04, BP-05, BP-06, BP-07, BP-08 |
-| Low | 2 | BP-09, BP-10 |
+| # | Stage document | Bottom line | Findings |
+|---|---|---|---|
+| 1 | [Identity, service ID and discovery](stage-1-identity-discovery.md) | Willow Creek Apiary is a neighbour, not a bookable specialist | L-1 |
+| 2 | [What it does vs what it only records](stage-2-effect-vs-record.md) | Accept reserves colonies and writes field seams | H-1, H-2 |
+| 3 | [Best time to engage](stage-3-best-time.md) | Bloom windows computed from GDD; risk string published | — |
+| 4 | [Worst time and window consequences](stage-4-worst-time.md) | Late/elapsed accept refused; risk string only noted | H-2 |
+| 5 | [Booking, lead time and capacity](stage-5-booking-capacity.md) | IDs unique; capacity from living colonies; one/year | — |
+| 6 | [Pricing and reputation](stage-6-pricing-reputation.md) | Fee from calibrated midpoint × bid factor; caller cannot set | — |
+| 7 | [Service quality and gates](stage-7-quality-gates.md) | Rented hives excluded from on-farm pool, credited to field | H-2 |
+| 8 | [Cancellation, penalties and failure modes](stage-8-cancellation-failure.md) | Cancel frees colonies and seams, no fee posted | — |
+| 9 | [Interaction with fields, herds, machines and staff](stage-9-interactions.md) | No work order or labour bound; spray-hazard gate exists | — |
+| 10 | [Settlement, ledger and NAV](stage-10-settlement-nav.md) | Night posts once; booking fallback at 25% | H-1, H-2 |
+| 11 | [Standing and reputation](stage-11-standing-reputation.md) | Delivered contracts move beekeeper standing +2 | — |
+| 12 | [Profit and repeatability](stage-12-profit-repeatability.md) | Value unproven; next-year offers reachable | — |
+| 13 | [Invariants, guard paths and 365-day durability](stage-13-invariants-365d.md) | Invariant validates settlement; no run executed | — |
 
-## Documents
+## Findings index
 
-- `stage-1-identity-discovery.md` — identity, service ID, not-bookable neighbour
-- `stage-2-effect-vs-record.md` — real colony rental / field effect vs. contract record
-- `stage-3-best-time.md` — bloom-window offers and timing
-- `stage-4-worst-time.md` — late/early accept and settlement-risk strings
-- `stage-5-booking-capacity.md` — offer IDs, capacity, integer hives, one/year rule
-- `stage-6-pricing-reputation.md` — per-hive fee formula, catalog drift, caller control
-- `stage-7-quality-gates.md` — seam placement, per-acre requirements, on-farm stop
-- `stage-8-cancellation-failure.md` — cancellation, penalties, rejection codes
-- `stage-9-interactions.md` — fields, herds, machines, staff, spray hazard
-- `stage-10-settlement-nav.md` — ledger, cash, NAV, persistence, risk string
-- `stage-11-standing-reputation.md` — neighbour standing / counterparty reputation
-- `stage-12-profit-repeatability.md` — fee vs. yield gain, second-year offers
-- `stage-13-invariants-365d.md` — invariants, guard paths, 365-day durability
-- `findings-and-fixes.md` — ranked findings, exact fixes, regression scenarios
-- `verification.md` — gate-by-gate verification matrix, method, limits
+| ID | Severity | Stages | Finding |
+|---|---|---|---|
+| H-1 | High | 2, 10 | No fee is charged at acceptance; the contract is only a record until a Night settlement pass |
+| H-2 | Medium | 2, 4, 7, 10 | Settlement-risk strings are recorded but do not gate the payable fee |
+| L-1 | Low | 1 | Prompt cites `src/farmbench/engine/bees.ts#pollinationOffers`, but the live function is private to the tool layer |
+
+See [findings-and-fixes.md](findings-and-fixes.md) for evidence, exact fixes and
+positive/negative regression scenarios, and [verification.md](verification.md)
+for method, sources read, evidence labels and non-probes.

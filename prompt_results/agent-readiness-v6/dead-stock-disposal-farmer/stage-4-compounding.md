@@ -1,38 +1,30 @@
-# Stage 4 — Compounding
+# Stage 4 — Compounding (fully functional under realism_v1)
 
-## Stage verdict: Partially functional
+The Night compounding path is fully wired: geometric fine with a cap, cash clamp, neighbour complaint and a seeded filth-route outbreak on an isolated stream, invoked from the finance Night close.
 
-Night compounding posts capped geometric fines, neighbour complaints and `disposal.avian` outbreaks, but the whole mechanism is off in the default `standard` ruleset.
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | constants `DISPOSAL_COMPOUND_BASE_CENTS=1500`, `GROWTH_PER_LATE_DAY=1.5`, `CAP_CENTS=30000`, `OUTBREAK_PER_LATE_DAY=0.03`, `OUTBREAK_CAP=0.25` (`livestock-husbandry.ts:1404-1411`) |
+| Reachable | Pass | source-verified | gate `rulesetId === 'realism_v1' \|\| enableDisposalCompounding === true` (:1496) |
+| Executed | Pass | source-verified | `disposalCompoundingNight` `src/farmbench/engine/finance/lifecycle-night.ts:47` → `advanceDisposalCompounding`; `finance-system.ts:136` calls it in the Night close |
+| Effective | Pass | source-verified | double-entry fine `fines debit / cash credit`, clamped to `max(0, cashCents)`; `recordNeighbourComplaint`; outbreak sets `disease:{pathogen:'enteric',severity:0.4,daysRemaining:14,quarantined:false}` |
+| Observable | Pass | source-verified | notice `NOTICE-DISPOSAL-${herdId}-${year}-${day}` appended once if absent |
+| Settled/durable | Pass | source-verified | balanced posting; cash recomputed by `applyEffects`/ledger |
+| Repeatable | Pass | source-verified | outbreak draw on `disposal.avian` stream at index 0 with entity coordinate |
 
-Trace Night fines, cap, neighbour complaints, outbreak probability, cash clamping and ruleset behavior.
+## Trace
 
-## Evidence chain
+For each herd, `staleDisposalClock(herd, clockOrdinal)` returns daysLate; `disposalCompoundCharge(daysLate)` returns `fineCents = min(cap, round(base*growth^late))` and `outbreakProbability = min(0.25, 0.03*late)`. At 1 day late the fine is 2,250c; the 30,000c cap binds at roughly day 9; outbreak probability reaches 0.25 at day 9. The draw uses `uniform(seed,'disposal.avian',clock.day, rngPhaseCoordinate(clock.yearIndex, clock.phase, 'outbreak', herdId), 0)` and only fires when the herd has no disease. `standard` returns state unchanged (byte-identical flat path).
 
-| Gate | Finding | Evidence |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | Night finance system, `get_observation` for notices | source-verified |
-| Provider schema/fallback/aliases | read-only notices | source-verified |
-| Dispatcher validation | night is non-interactive; actions committed before `end_phase` | source-verified |
-| Handler | none (night pass) | source-verified |
-| Engine | `advanceDisposalCompounding` (livestock-husbandry.ts:1152-1250) enables only for `realism_v1` or `extendedSystems.enableDisposalCompunding===true`; `disposalCompoundCharge` caps at 30,000¢ and outbreak at 0.25; fine clamped to available cash; complaint via `recordNeighbourComplaint`; outbreak draws on `disposal.avian` | source-verified |
-| Night caller | `disposalCompoundingNight` (finance/lifecycle-night.ts:37) registered in `createFinanceSystem` (finance-system.ts:130), called from `runTick` | source-verified |
-| RNG | `disposal.avian` in `src/farmbench/core/rng.ts#RNG_STREAMS` | source-verified |
-| Persisted state/invariants | notices deduplicated by id; balanced postings; `assertLedgerBalanced` | source-verified |
-| Observation | `DISPOSAL_COMPOUND` notice with days late | source-verified |
-| Ledger/NAV/scoring | `fines`/`cash` postings; neighbour standing adjustment | source-verified |
+| Live Night caller | source-verified | `lifecycle-night.ts:14,47-51`; `finance-system.ts:32,136` |
+| Isolated RNG stream | source-verified | `uniform(...,'disposal.avian',...)` :~1550 |
+| Balanced post and cash clamp | source-verified | `advanceDisposalCompounding` :~1520 |
+| Cap arithmetic | source-verified (derived) | constants above |
 
-## Positive path
-
-In `realism_v1`, an overdue carcass accrues a capped nightly fine, docks neighbour standing and may seed an `enteric` outbreak on the isolated stream.
-
-## Negative/guard path
-
-In default `standard` runs `advanceDisposalCompounding` returns state unchanged, so no compounding charge or pathogen risk exists.
-
-## Findings
-
-- **DS-D (Medium):** make the comparability decision in `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` — either promote the Night opener into the standard set with a golden update, or require `enableDisposalCompounding:true` in the scenario contract and surface a `get_run_config` warning when absent.
-
-Source label: source-verified throughout. No runtime probe was run.
+No finding at this stage. No runtime probe.

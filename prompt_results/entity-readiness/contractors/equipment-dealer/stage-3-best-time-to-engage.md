@@ -1,35 +1,54 @@
-# Stage 3 — Best time to engage (freshness and early ordering)
+# Stage 3: Best time to engage
 
-**Verdict: Not functional.** Early engagement is cheap and fast, but the advertised freshness window is display-only: `expiresAt` is never persisted or checked by any consumer, so nothing enforces that the advice is current when acted on.
+Checks that lead time is visible and 0-day advice freshness is enforced.
 
-## Gate assessment
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `get_advice` publishes `lagDays`, `publishedLagDays`, `observedAt`, `expiresAt`, `freshnessDays`. |
-| Reachable | Pass | 0¢ fee and 0-day lag; no subscription required for the dealer source. |
-| Executed | Partial | The read runs; the freshness contract does not (ED-03). |
-| Effective | Partial | The number is fresher than lagged sources, but no consumer discounts a stale read. |
-| Observable + recoverable | Fail | `expiresAt` is returned but never resurfaced on later reads or in observation. |
-| Settled + durable | Pass | No monetary posting for the 0¢ source. |
-| Repeatable + economical | Pass | Free repeat calls; only the 16 h owner-hours cap applies. |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (order in `infoAdviceToolEntries`, domain `info`, phase M/A/E) with `sourceId: 'equipment_dealer'`, `topic: 'equipment'`; purchase via `buy_machine`, `lease_machine`, configure/repair/auction tools in machinery domain. |
+| Exported schema | `get_advice` has a hand-written schema admitting sourceId, topic, signalRef/adviceReadId; `buy_machine` fallback admits machineId/equipmentId, used, financed, recommendationId, options/optionIds (`input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS#DEALER_HANDLER_ARG_KEYS`). |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; `equipment_dealer` appears only in `PUBLISHED_ADVICE_SOURCES`, not as a separate provider identity. |
+| Handler | `tools/registry/info-advice.ts#infoAdviceToolEntries` → `dealerEquipmentRecommendation`; `tools/registry/machinery.ts#buy_machine` consumes `recommendationId`; repair quote `machinery.ts#dealerRepairQuoteCents`; financing `dealerFinancingTerms`. |
+| Engine mutation | Advice read is persisted on `extendedSystems.infoNetwork.adviceReads` with a recommendation; `buy_machine` appends a machine with a delivery day and posts purchase/loan ledger entries; options and kits mutate machine configuration. |
+| Scheduler / Night caller | Lead-time delivery is resolved by clock day/dayOrdinal checks in `buy_machine` and machinery Night passes (`machinery-system.ts#createMachinerySystem`); no dedicated dealer Night queue. |
+| Persisted state / invariants | `state.machinery.machines`, `finance.termLoans`, `extendedSystems.infoNetwork.adviceReads`, `programsState.applications` funding keys; validated by `assertMachinery`/`assertAdviceState` and financial invariants via `assertStateInvariants`. |
+| Observation / alert | `get_advice` reports source accuracy/bias/fee/lag/ownerHours and seller conflict; `get_machine_status`/`get_quote`-family reads publish delivery day, condition and options. |
+| Ledger / NAV settlement | `postLedgerEntry` posts purchase cost, loan disbursement, repair quote, auction/relist fees (`AUCTION_RELIST_COST_CENTS = 7_500`) and financing fees; cash recomputed from ledger; `scoreFarmRun` counts machine assets and term-loan liabilities. |
+| Exact source symbols | `info-advice.ts#get_advice`; `machinery.ts#equipmentLeadTimeDays#FALLBACK_LEAD_TIME_DAYS`; `tools/registry/machinery.ts:1322-1324` |
+
+## Stage-specific reality
+
+`get_advice` reports the source's lagDays = 0 and a freshness expiry (`ADVICE_FRESHNESS_DAYS`); `buy_machine` refuses a stale recommendation with `STALE_ADVICE` (`machinery.ts:1043-1057`). `equipmentLeadTimeDays` returns catalog `lead_time_days` or tier fallbacks T2=14, T3=28, specialist=28 (`machinery.ts:517-540`), and `buy_machine` reports `leadTimeDays`, `deliveryDay`, `delivered` and `queuePosition` (`:1322-1324`). No runtime season was made to align delivery with a work window.
 
 ## Evidence matrix
 
-| Element | Current reality | Source symbol (file:line) | Evidence class |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Public tool / action + schema | `get_advice {source, topic}`; `freshnessDays` in output only | `src/farmbench/tools/registry/info-advice.ts:48-53, 254-271` | source-verified |
-| Registration / availability | Phase `*`, no prerequisite; reachable in all interactive phases | `src/farmbench/tools/registry.ts:452-517` | source-verified |
-| Handler | `lagDays = advisedLagDays(source.lagDays, subscriptions, current)` → 0 for dealer; `observedAt = offsetInfoDays(current, -lagDays)`; `expiresAt = addInfoDays(current, ADVICE_FRESHNESS_DAYS)` | `info-advice.ts:157-161, 263-265`; `src/farmbench/engine/info-subscriptions.ts` (`advisedLagDays`) | source-verified |
-| Engine mutation | `adviceVisits += 1`, owner-hours += 0.25; **no** persisted expiry record | `info-advice.ts:225-251` | source-verified |
-| Scheduler / Night caller | None; lead-time delivery notice runs at Night independently (`applyDeliveryNotices`) | `src/farmbench/engine/machinery-system.ts:843-860`; `machinery-system.ts:313` | source-verified |
-| Persisted state + invariants | Only `adviceVisits`; no expiry field in `InfoEconomyExtension` | `src/farmbench/engine/state/types.ts:225-235`; `src/farmbench/engine/state/invariants.ts:89` | source-verified |
-| Observation / alert | No alert warns that a prior read is past its window; `get_info_network` shows `adviceVisits` but not expiry | `src/farmbench/tools/registry/info-economy.ts:129-144`; `src/farmbench/engine/observe-alerts.ts` | source-verified |
-| Ledger / NAV settlement | None | `info-advice.ts:205-224` | source-verified |
-| Freshness constant ownership | `ADVICE_FRESHNESS_DAYS = 3` declared in the tool file; repository-wide search finds only two uses, both constructing output fields | `src/farmbench/tools/registry/info-advice.ts:40-41, 97-98, 264-265` | source-verified |
+| Lead time reported before purchase | machinery.ts:517-540; machinery.ts:1322-1324 | source-verified | full |
+| Freshness enforced | machinery.ts:1043-1057 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-The persona's timing rule is visible in source: the dealer is 0-day lag / 0¢, whereas new machinery carries a catalog lead time (`src/farmbench/engine/machinery.ts:348-365`) and `buy_machine` stamps `availableYearIndex`/`availableDay` from `dayOrdinal + leadTimeDays` (`src/farmbench/tools/registry/machinery.ts:355, 425-461`). `machineDelivered` gates binding to work (`machinery.ts:390-398`; `src/farmbench/engine/scheduler/machine-capability.ts:93`), so ordering early enough matters. Tier lead times are discoverable to an agent that calls `get_advice`/`get_info_network`? No: lead times live on catalog equipment records (`catalog/data/equipment.json`) and are surfaced by `get_machinery_status` only for machines already owned, not by a pre-purchase quote tool. The agent can see the lead time in `buy_machine` output *after* ordering, not before committing — a separate discovery limitation.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Freshness: `ADVICE_FRESHNESS_DAYS` is computed into `expiresAt` on both the free and paid branches (`info-advice.ts:97-98, 264-265`) and incremented into nothing else. `infoNotExpired` exists (`src/farmbench/engine/info-state.ts:213`) and is used by sensors, subscriptions, imagery and letters, but **not** by the advice path. No state field stores a per-read expiry, and no consumer discounts an aged read. **Finding ED-03.**
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Best practice is visible; economic timing is not runtime-proven.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

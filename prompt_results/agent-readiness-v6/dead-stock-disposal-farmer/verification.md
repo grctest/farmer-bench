@@ -1,30 +1,24 @@
 # Verification — dead-stock and disposal farmer
 
-## Documents and source read
-
-- Prompt: `prompts/69-dead-stock-disposal-farmer.md` (full).
-- Root: `README.md`, `CHANGELOG.md`; `agent-readiness-v6/README.md`.
-- `lat.md/` non-test docs read: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `tool-domains.md`, `livestock-systems.md`, `livestock.md`, `environmental-systems.md`, `finance-night.md`, `compliance-trade.md`, `community-welfare.md`, `finance.md`, `scoring.md`, `scheduler.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `validity-evidence.md`, `core-primitives.md`, `architecture.md`, `error-model.md`.
-- Source modules read/traced: `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts` (+ JSON), `runner/tool-validation.ts`, `runner/dispatcher.ts`, `tools/registry/animal-care.ts`, `tools/registry/predation.ts`, `tools/registry/operations.ts`, `engine/livestock-husbandry.ts`, `engine/predation.ts`, `engine/waste-system.ts`, `engine/livestock-disease.ts`, `engine/livestock-tick.ts`, `engine/finance/lifecycle-night.ts`, `engine/finance-system.ts`, `engine/tick.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/state/invariants-livestock.ts`, `engine/state/invariants-waste.ts`, `core/rng.ts`.
-- Prior report consulted as lead only, after current-source analysis: `agent-readiness-v4/dead-stock-disposal-farmer/findings-and-fixes.md` (historical).
-
 ## Evidence classes
 
-- **source-verified**: registry entries/aliases, dispatcher gates, disposal handlers, clock/compounding engines, Night finance callers, RNG streams, waste helpers, observation, ledger/NAV and invariants.
-- **committed-artifact**: `docs/reference/scripted-year-baseline.json`.
-- **historical**: v4 IDs used only as leads.
-- No **runtime-probed** evidence.
+- **source-verified**: all stage claims; read directly from current files/symbols.
+- **committed-artifact**: `README.md:3` reference seeds 1–3 unprofitable; dated evidence only.
+- **historical**: prior audit findings used as leads only.
+- **runtime-probed**: none. No `--seed 1` dispatcher probe, no `bun test`, check chain, CLI, season run or provider. Runtime behavior is **not re-probed**.
 
-## Not run
+## Run parameters for any future authorized probe
 
-No `bun test`, check chain, CLI, scripts, runtime probes, fixed-seed dispatcher runs, or live providers. No stage verdict claims runtime success.
+Seed `--seed 1`; rulesets tested separately: `standard` (flat 15,000c late fine) and `realism_v1` (Night compounding, `disposal.avian` stream). Opening scenario: default benchmark opening with at least one livestock herd; horizon 365 days. No probe executed.
 
-## Concurrent-remediation caveat
+## Symbols directly confirmed present
 
-The A1–A16 remediation stream may have changed source after this snapshot; re-check live source before treating any finding as open.
+`predationToolEntries` (`tools/registry/predation.ts:27`), `animalCareToolEntries`/`husbandry_task` (`tools/registry/animal-care.ts:300`), `get_waste_status` (`tools/registry/operations.ts:71`), `disposalClock` (`engine/livestock-husbandry.ts:1334`), `staleDisposalClock` (:1425), `LATE_DISPOSAL_FINE_CENTS` (:1327), `disposalCompoundCharge` (:1464), `DISPOSAL_COMPOUND_CAP_CENTS` (:1407), `DISPOSAL_COMPOUND_PATHOGEN` (:1413), `advanceDisposalCompounding` (:1490), `disposalCompoundingNight` (`engine/finance/lifecycle-night.ts:47`), `createFinanceSystem` (`engine/finance-system.ts`), `DISPOSAL_METHODS` (`engine/predation.ts:130`), `chooseDisposalMethod` (:519), `predationIntroductionMultiplier` (:718), `advancePredationNight` (:595, caller `engine/labor-system.ts:696`), `deadStockDeadlineHours`/`deadStockCompliance` (`engine/waste-system.ts:239,252`), `noticeFineCents` (:291), `WASTE_DUTY_REGULATIONS` (:552), `wasteDutyCostCents` (:142), `pollutionLiabilityCents` (:656), `sampleWasteDutiesForInspection` (:622), `wasteInspectionOutcome` (:687, caller `engine/automation.ts:318`), `livestockSaleGate` (`engine/livestock-sale-gate.ts`).
 
-## Unresolved checks
+## Caller searches performed
 
-- Whether `manage_predation action=dispose` writes a `dispose` care task in live source (none found in this snapshot).
-- Whether any waste-inspection Night opener or tool exists (none found).
-- Persona profitability: not measured; economic verdict remains Not verifiable.
+`advanceDisposalCompounding` → `finance/lifecycle-night.ts` → `finance-system.ts:136` (live Night). `wasteInspectionOutcome` → `automation.ts:318` (live Night, no public tool). `advancePredationNight` → `labor-system.ts:696` (live Night). These ground stage-4 and stage-6 verdicts.
+
+## Limits
+
+Intermittent filesystem I/O errors occurred during parallel-audit activity; every recorded claim rests on a read or grep that succeeded. No claims are made about unread regions. No runtime success is claimed; no arithmetic impossibility applies to this persona.

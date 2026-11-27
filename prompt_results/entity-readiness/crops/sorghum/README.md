@@ -1,52 +1,46 @@
-# Sorghum-field farmer — entity readiness audit (FarmBench)
+# Audit: Sorghum (millet) (`sorghum`) entity readiness
 
-Scope: the single catalog crop `sorghum` ("Sorghum (millet)") and only the systems it directly depends on (grain header, drying/bin, hired sprayer/combine capacity, grain buyers, and the corn comparison that defines its drought-hedge role).
+**Overall verdict: Partially functional.** Technical support: Partially functional - the drought-hedge claim is implemented, but as an explicit 0.65 Ky entry rather than the prompt's stated missing-entry fallback; grade ladder remains corn-centric. Economic result: Not verifiable - no fixed-seed dispatcher probe; the hot-site vs corn economics thesis was not re-run.
 
-## Verdict
+## Auditor persona and evidence boundary
 
-- **Overall: Partially functional.** The end-to-end loop is source-wired from catalog identity through planting, GDD growth, harvest grading, graded sale, Night storage rot and scoring, but several defining sorghum claims are unobservable, generic, or inconsistent across sale outlets.
-- **Technical support: Partially functional** — every stage has a live public-tool → handler → engine → settlement path; no stage is a pure notice or dead constant. Gaps are in observability, crop-specific parameterization, and outlet parity (see `findings-and-fixes.md`).
-- **Economic viability: Not verifiable from this audit.** No dispatcher probe, model run, or test was executed. Source-derived parameters exist (450¢/bu catalog spot, 110 bu/ac ceiling, 1,300 GDD), but no fixed-seed 365-day sorghum NAV/cash result was produced, so neither a profitability claim nor a "sorghum beats corn on hot dry ground" claim is established.
+- Fixed seed: `farmbench-crop-audit-sorghum`; ruleset: `standard`; opening scenario: `standard`; horizon: 365 days (one crop year).
+- Source-first audit against current `src/farmbench/**` and `lat.md/` implementation-map docs; `plans/` and `deferred/` excluded as current status.
+- Runtime: **not re-probed**. No fixed-seed public-dispatcher probe, no `bun test`, no full check chain, no live model provider. Source-derived arithmetic can prove an impossibility (e.g. a grade ladder threshold), never dispatcher success.
+- Labels used: **source-verified**, **committed-artifact**, **runtime-probed** (none in this audit), **historical**.
 
-## Persona parameters (fixed, recorded)
+## Entity facts verified at source
 
-| Item | Value |
-|---|---|
-| Fixed seed | 3 (reference-profitable per `lat.md/agent-readiness.md`; **not** re-probed here) |
-| Ruleset | `standard` (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | `src/farmbench/engine/scenario.ts#createScenario` (opening leased acres, loam field, foundation fleet) |
-| Horizon | 365 days / 4 phases / 1,460 ticks (`src/farmbench/engine/clock.ts`, `src/farmbench/core/calendar.ts`) |
-| Tool surface | `standard` registry, `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-
-## Evidence classes used
-
-- **source-verified** — read directly from current `src/` at `file:line`; includes source-derived arithmetic.
-- **committed-artifact** — dated docs/reference values (README, CHANGELOG, `docs/reference/scripted-year-baseline.json`); not proof of today's runtime.
-- **historical** — prior audit reports; used only to preserve IDs/probes, never for status.
-- **runtime-probed** — none in this audit. Dispatcher probes were not authorized; no `bun test`, no full chain, no live provider.
-
-Every claim below is **source-verified** unless explicitly labelled otherwise. "Runtime not re-probed" applies to all stages.
+- Catalog: `sorghum.json`; seed `70,000 seeds/ac`; stand `0.85`.
+- GDD: 10 / 38 C, 1,300 C-days, no vernalization; planting May 15 - Jul 5 (opt May 25 - Jun 20); final planting day 170; harvest Sep 15 - Oct 31.
+- Grain/handling profile: test weight 56 lb/bu; ideal 13-14%; safe 13-13.5%; severe 18%.
+- Nutrients/price: N 100 lb/ac; spot 450 cents/bu; ceiling 110 bu/ac.
+- Flags/programme: stubble_crop, storage_sensitive; specialty programme `ip_sorghum`.
+- Water stress: sorghum: overall 0.65 (EXPLICIT entry in current source - prompt premise of "no Ky entry" is stale).
 
 ## Stage index
 
-| Stage | Document | Status |
-|---|---|---|
-| 1 Identity, catalog, discovery | `stage-01-identity-catalog-discovery.md` | Partial |
-| 2 Site and soil | `stage-02-site-and-soil.md` | Partial |
-| 3 Nutrition | `stage-03-nutrition.md` | Partial |
-| 4 Weather and climate | `stage-04-weather-and-climate.md` | Partial |
-| 5 Management practices | `stage-05-management-practices.md` | Partial |
-| 6 Planting calendar | `stage-06-planting-calendar.md` | Partial |
-| 7 Growth and monitoring | `stage-07-growth-and-monitoring.md` | Partial |
-| 8 Harvest timing | `stage-08-harvest-timing.md` | Partial |
-| 9 Harvest execution and grading | `stage-09-harvest-execution-and-grading.md` | Partial |
-| 10 Sale economics by grade | `stage-10-sale-economics-by-grade.md` | Partial |
-| 11 Storage and spoilage-to-price | `stage-11-storage-and-spoilage-to-price.md` | Partial |
-| 12 Unsellable and failed output | `stage-12-unsellable-and-failed-output.md` | Partial |
-| 13 Profit, invariants, repeatability | `stage-13-profit-invariants-repeatability.md` | Partial |
+| Stage | Subject | Verdict | Document |
+|---|---|---|---|
+| 1 | Identity, catalog and discovery | Partially functional | stage-01-identity-catalog-discovery.md |
+| 2 | Site and soil - best and worst ground | Fully functional | stage-02-site-and-soil.md |
+| 3 | Nutrition - good and bad | Fully functional | stage-03-nutrition.md |
+| 4 | Weather and climate - good and bad | Fully functional | stage-04-weather-and-climate.md |
+| 5 | Management practices - best and worst | Fully functional | stage-05-management-practices.md |
+| 6 | Planting calendar - right, too early, too late | Fully functional | stage-06-planting-calendar.md |
+| 7 | Growth and monitoring | Fully functional | stage-07-growth-and-monitoring.md |
+| 8 | Harvest timing - right, too early, too late | Fully functional | stage-08-harvest-timing.md |
+| 9 | Harvest execution and quality grading | Fully functional | stage-09-harvest-execution-grading.md |
+| 10 | Sale economics by quality grade | Fully functional | stage-10-sale-economics.md |
+| 11 | Storage - ideal conditions, rot by condition, spoilage-to-price | Fully functional | stage-11-storage-spoilage-price.md |
+| 12 | Unsellable and failed output | Fully functional | stage-12-unsellable-failed-output.md |
+| 13 | Profit, invariants and repeatability | Not verifiable | stage-13-profit-invariants-repeatability.md |
 
-## Findings summary
+## Top findings
 
-`findings-and-fixes.md`: **0 Critical / 3 High / 8 Medium / 1 Low**. Top findings: F-01 (implicit, unobservable drought-hedge fallback), F-02 (hardcoded 15.5% harvest grade vs sorghum bands), F-03 (severe-moisture gate not enforced by all sale outlets).
+- **F-SOR-01 (High)**: Prompt premise "no WATER_STRESS_KY entry / generic fallback" is stale
+- **F-SOR-02 (Medium)**: US No. 1 grade unreachable at the 56 lb/bu sorghum band
+- **F-SOR-03 (Low)**: Jul 5 planting to maturity before frost not runtime-probed
+- **F-SOR-04 (Low)**: Advertised stress helpers are advisory without production callers
 
-Verification methods and non-claims: `verification.md`.
+See `findings-and-fixes.md` for fixes and regression scenarios, and `verification.md` for the evidence boundary.

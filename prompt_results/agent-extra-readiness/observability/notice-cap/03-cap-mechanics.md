@@ -1,43 +1,26 @@
 # Stage 3 — Cap mechanics
 
-## Question
+Persona step: confirm the feed is a last-N slice and a burst can push a late notice out.
 
-Is the feed really a last-100 slice, and can a burst push a late notice out of it?
+## Source-verified
 
-## Intended contract (docs)
+`src/farmbench/engine/observe-views.ts#buildObservationTail:2964-2989`:
+- `allNotices = state.notices.map(...)` — every notice gets an optional enabling tool;
+- `actionableNotices = allNotices.filter(n => n.enablingTool !== undefined)`;
+- `passiveNotices = allNotices.filter(n => n.enablingTool === undefined)`;
+- `keptActionable = actionableNotices.slice(-MAX_OBSERVED_NOTICES)`;
+- `passiveRoom = MAX_OBSERVED_NOTICES - keptActionable.length`;
+- `notices = [...keptActionable, ...(passiveRoom > 0 ? passiveNotices.slice(-passiveRoom) : [])].sort(byId)`;
+- `noticesDropped = allNotices.length - notices.length`.
 
-`lat.md/tools.md#Observations` states "Notice volume is capped" and that the provider loop rebuilds the view per round. `lat.md/runner-internals.md#Observation and result caching` says observations are cached by state identity and bounded result sizing protects prompts. `src/farmbench/engine/observe.ts:41-42` documents `MAX_OBSERVED_NOTICES` as "Maximum notice records exposed to an agent; older notices stay in state."
+`MAX_OBSERVED_NOTICES = 100` (`observe-views.ts:17`, re-exported `observe.ts:2263`). It is an actionable-first last-N slice, not a pure last-100 of all notices. The cap is on *visible notices*, not on `state.notices`, which keeps growing.
 
-## What works
+## Runtime probe (seed 1, synthetic burst injected into `buildObservation`)
 
-- `MAX_OBSERVED_NOTICES = 100` (`src/farmbench/engine/observe.ts:42`), applied as `state.notices.slice(-MAX_OBSERVED_NOTICES)` at line 1007 — a true last-N slice of the append-only notice array, before the id sort at line 1021.
-- `--seed 1` trajectory (`noticecap.ts` stage3; standing frost_heater rule adds one notice per night):
+150 notices with code `MACHINE_BREAKDOWN` (maps to `repair_machine`): `noticeCount:150`, visible `100`, `noticesDropped:50`, `actionableNotices:150`, all visible notices had `enablingTool`, sorted by id, first visible id `NOTICE-A-050`, last `NOTICE-A-149`. A separate burst using `MACHINE_GROUNDED` (no tool mapping) produced only 5 actionable notices (from chain-window notices) and 100 visible entries dominated by passive notices — confirming that unmapped codes are treated as passive.
 
-| Tick | noticeCount | visible | dropped |
-|---|---|---|---|
-| 200 | 119 | 100 | 19 |
-| 400 | 222 | 100 | 122 |
-| 600 | 322 | 100 | 222 |
-| 800 | 424 | 100 | 324 |
-| 1000 | 528 | 100 | 428 |
-| 1200 | 642 | 100 | 542 |
-| 1400 | 781 | 100 | 681 |
-| 1460 (final) | 822 | 100 | 722 |
+## What works / what is broken
 
-- The cap is a **view-only** truncation: `noticeCount` stays `state.notices.length` (822) and the state keeps every notice; `assertStateInvariants` passes at the end. A no-rule baseline season (`explore.ts`) still reaches 453 notices / 100 visible / 353 dropped, so the cap bites on ordinary play, not just the provoked burst.
-
-## What is broken or missing for an AI agent
-
-- A late (older) notice is pushed out as soon as the total passes 100. In the probe the first enabling notice `NOTICE-AUTO-0-1-0` (day 1, tick 4) is dropped from the visible slice by tick 200. The agent cannot request the dropped slice with the same annotated shape; `get_notices` returns raw rows (F2).
-- The provider prompt path truncates again: `src/farmbench/providers/prompt.ts#buildDayPrompt:312-319` drops the notice list to `slice(-25)` when the rendered prompt exceeds `maxPromptChars`. `--seed 1` probe (`prompt-trim.ts`) at season end: `window.trimmedSections:['notices','yesterday']`, `overflow:true`, prompt contains **25** notices — so the effective cap in a model run is 25, not 100.
-- Because the 100-slice is id-sorted before the prompt's last-25 step (stage 4), the 25 that survive are the last 25 **by id**, not by time or severity.
-
-## Fix
-
-1. Replace the blind `slice(-100)` with a priority-aware selection: since notices have no severity, at minimum retain any notice whose code maps to `noticeEnablingTool`, then fill remaining slots from the newest notices.
-2. Make `buildDayPrompt`'s notice trim priority-aware too (keep enabling notices across the 25-item cut), or raise the notice budget when `noticeCount` exceeds the visible count.
-3. Export the cap and add an observation option to request a wider annotated window so an agent can recover dropped notices without the raw `get_notices` fallback.
-
-## Evidence citations
-
-`src/farmbench/engine/observe.ts#MAX_OBSERVED_NOTICES:41-42`, `#buildObservation:1006-1021,1231`; `src/farmbench/providers/prompt.ts#buildDayPrompt:312-319,380-407`; `src/farmbench/runner/observability.ts#applyObservability:198-222`; `lat.md/tools.md#Observations`, `lat.md/runner-internals.md#Observation and result caching`; probes `noticecap.out.json#stage3`, `explore.out`, `prompt-trim.out`.
+- **Works**: a burst does push older notices out; the returned list never exceeds 100; `noticesDropped` quantifies losses.
+- **Broken**: with >100 actionable notices, 50 tool-bearing notices were dropped in the probe. The "enablement" heuristic protects actionable notices against passive ones but cannot protect among actionable notices.
+- **Fix**: add a severity/priority field to notices (prompt notes there is none today) and sort actionable notices by priority before the last-N slice; alternatively raise the cap or expose `get_notices` pagination hints in the observation.

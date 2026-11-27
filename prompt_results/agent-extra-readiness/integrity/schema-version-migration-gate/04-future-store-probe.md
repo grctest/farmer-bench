@@ -1,31 +1,19 @@
 # Stage 4 — Future-store probe
 
-## Question
+**Design claim.** A store newer than `MIGRATIONS`' latest version must be rejected, not silently accepted.
 
-Opening a store newer than `MIGRATIONS`' latest version — is it rejected rather than silently accepted, on both writable and read-only paths?
+**Source-verified implementation.** Both gates reject a future version:
+- `run-store.ts#migrate` (`:811-815`): `if (version > latestVersion) throw new RangeError('run store schema ${version} is newer than supported schema ${latestVersion}')`;
+- `run-store.ts#assertCurrentSchema` (`:849-853`): same check for read-only handles.
 
-## Intended contract (docs)
+`openRunStore` calls one of them on every handle creation (`:299`/`:303`), inside a try/catch that closes the DB and rethrows (`:305-316`). `latestVersion` is derived from `MIGRATIONS[MIGRATIONS.length - 1].version` (`:810`, `:848`), so the table is the single source of truth.
 
-`lat.md/persistence-formats.md#Migrations module` (line 39): migrations are "one forward-only table, separate from store reads and writes." The section-4 lens asks whether `MIGRATIONS`' latest version is the single source of truth for "supported." `tests/unit/persistence/run-store.test.ts:282-293` sets `PRAGMA user_version = 999` and expects a throw matching `/newer than supported schema/`.
+**Test specification.** `tests/unit/persistence/run-store.test.ts:282-293` opens a DB with `PRAGMA user_version = 999` and asserts `openRunStore` throws `/newer than supported schema/`.
 
-## What works
+**What works.** Future stores fail closed for both writable and read-only access; no downgrade is attempted.
 
-- **Both writable and read-only opens reject a future version with a clear error.** `probe-store-gate.ts` set `PRAGMA user_version = 999` and observed `writableError: "run store schema 999 is newer than supported schema 9"` and `readonlyError: "run store schema 999 is newer than supported schema 9"`.
-- **The rejection is at the authoritative boundary.** `migrate` (`run-store.ts:802-806`) and `assertCurrentSchema` (`:840-844`) both compare `readSchemaVersion(db)` to `MIGRATIONS[MIGRATIONS.length-1].version` and throw a `RangeError` before any migration or read is attempted. `bun test` confirmed the test at `run-store.test.ts:282-293` passes (21 pass / 0 fail).
-- **The latest version is computed from the table, not a stale constant.** Both gates use the `MIGRATIONS` tail (`run-store.ts:801,839`), so adding a version to the table automatically moves the support boundary.
+**What is broken/missing.** The rejection is observable only as a thrown `RangeError`; no agent-facing status tool reports "current vs latest". Also, `MIGRATIONS` is `as const` and the latest version is recomputed on every open — correct, but a migration appended out of order would still be accepted by this gate (the comment at `migrations.ts:5-8` says never reorder, but nothing validates monotonic versions).
 
-## What is broken or missing for an AI agent
+**Fix.** Add a startup assertion that `MIGRATIONS` versions are strictly increasing by 1, and expose the rejection reason via `get_schema_status`.
 
-- **Rejection is not durable across the session.** Once a store has been opened at a supported version, a later change of `user_version` to a future value is not re-checked: `probe-read-bypass.ts` showed `readRun` and `commitPhase` both succeeding after writing `999` through `store.db`. So "a future store is rejected" is true only at open, not "before any snapshot read or commit" as the lens requires (see stages 2 and 7).
-- **The public version constant gives the wrong boundary.** `SCHEMA_VERSION = 1` (`version.ts:8`) is re-exported on the ops surface (`public/ops-config.ts:9`) but the actual boundary is 9. An agent consulting the public constant would believe versions 2..9 are "future" and unsupported. Probe: `publicSchemasVersion: 1`, `migrationLatest: 9`, `singleSourceOfTruthMatchesPublicConstant: false`.
-- **No typed error code.** The rejection is an untyped `RangeError` string; an agent cannot branch on a stable code (contrast `PersistedDataError.code` used elsewhere, `persisted-json.ts:15-26`).
-
-## Fix
-
-1. Introduce a typed `UnsupportedSchemaError` carrying `{ observed, latest }` and throw it from both `migrate` and `assertCurrentSchema`; re-check it per operation (stage 2 fix).
-2. Derive `SCHEMA_VERSION` from `MIGRATIONS` (or rename the FarmState constant) so the public boundary is 9, and re-export `latestSupportedSchemaVersion()` from `public/persistence.ts`.
-3. Add a regression test that a future version written *after* open also blocks the next `readRun` and `commitPhase`.
-
-## Evidence citations
-
-`src/farmbench/persistence/run-store.ts#migrate:799-834`, `#assertCurrentSchema:837-850`, `MIGRATIONS` import `:17`; `src/farmbench/persistence/migrations.ts#MIGRATIONS:12-192`; `src/farmbench/version.ts#SCHEMA_VERSION:8`; `src/farmbench/public/ops-config.ts:9`; `tests/unit/persistence/run-store.test.ts:282-293`; `--seed 1` probe fields `writableError`, `readonlyError`, `publicSchemasVersion`, `migrationLatest`, `versionAfterFutureWrite`, `readWhileFuture`, `commitWhileFuture`.
+**Evidence class:** source-verified. No runtime probe run.

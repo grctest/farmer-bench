@@ -1,39 +1,25 @@
-# Stage 01 — Identity and registration — manure stockpile
+# Identity and registration — Manure stockpile (`stockpile`)
 
-Gate classification: **Exposed Pass; Reachable Partial; Effective Partial (F-01)**.
+Evidence matrix (stage 1 of 9). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Registry entry for kind | `MANURE_STORAGE_KINDS.stockpile = { label: "Solid stockpile", overflowFineCents: 8_000 }` (`manure-storage.ts:78-82`); `MANURE_FACILITY_COST_CENTS_PER... | source-verified | present |
+| Capacity bound `MAX_MANURE_FACILITIES=12` | manure-storage.ts:95, :312 | source-verified | present |
+| Profile/duty tables name entity | manure-application.ts:37-66; waste-system.ts:552-604 | source-verified | pile`. The prompt identity clause is only partly accurate (**source-verified**). |
+| Read surface | tools/registry/manure-storage.ts:70-103; compliance.ts:665; operations.ts:71 | source-verified | status/MMP/waste present; scouting absent |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: `stockpile` priced 8,000¢ fine (smallest) | `engine/manure-storage.ts#MANURE_STORAGE_KINDS:40-44` |
-| source-verified: 0.4¢/kg capacity cost (cheapest) | `manure-storage.ts#MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY:208-214`, `#manureFacilityRegistrationCostCents:217-230` |
-| source-verified: `MAX_MANURE_FACILITIES = 12` | `manure-storage.ts:53`, `:254-256` |
-| source-verified/absent: no compliance write on registration | `manure-storage.ts#registerManureFacility:233-280` vs `manure-management.ts#manureManagementStatus:73-114` |
-| source-verified/absent: no `stockpile` in profile/regulation tables | `manure-application.ts:37-66`, `waste-system.ts:439-491` |
-| source-verified/absent: no scouting read | `tools/registry/field-work.ts:403`, `tools/registry/wildlife.ts:28` |
-| committed-artifact: optional storage seam | `lat.md/environmental-systems.md#Manure storage and valorization:37-41` |
+- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
+- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
+- **Engine mutation:** entity Manure stockpile (`stockpile`): `MANURE_STORAGE_KINDS.stockpile = { label: "Solid stockpile", overflowFineCents: 8_000 }` (`manure-storage.ts:78-82`); `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY.stockpile = 0.4` (`:266-272`) — the cheapest capacity and the smallest overflow fine among the three kinds. `registerManureFacility` accepts `kind:"stockpile"` (`tools/registry/manure-storage.ts:48`).
+- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
+- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
+- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
+- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
+- **Evidence class:** source-verified throughout; no runtime probe run.
 
-## Full implementation trace
-
-Public tool/action: `manage_manure action:register kind:stockpile` (field_work, M/A/E), aliases `verb`/`facility_id`/`capacityKg`.
-
-Schema/registration: one `manureStorageToolEntries` entry (`tools/registry/manure-storage.ts:26-197`); `TOOL_REGISTRY` uniqueness asserted (`registry.ts:452-462`).
-
-Availability: no state predicate; cash ≥ cost, M/A/E.
-
-Handler → engine mutation: validates kind/capacity/id, rejects with registered codes (`VALIDATION_ERROR`, `ALREADY_CONTAINED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`), posts `storage` debit / `cash` credit, appends `ManureFacilityRecord`.
-
-Scheduler/Night: `advanceManureStorageNight` reads the record at `finance-system.ts:147`.
-
-Observation/alert: `manage_manure action:status` + `manureAlerts` fill alerts.
-
-Ledger/NAV/settlement: balanced posting; `scoring.ts#navCore:722-743` has no facility bucket.
-
-Invariants: `assertManureStorageState` (`state/invariants-extra.ts:1064-1123`) caps 12/12/24 and checks kind/level.
-
-Evidence class: source-verified; no runtime probe.
-
-## Conclusion
-
-The cheapest facility is genuinely registerable and priced. There is no stockpile-specific deadline or setback state: applicable gates are the generic `apply_manure` rules, not a facility-bound compliance record.
+## Stage-specific trace — identity
+- `registerManureFacility` (`manure-storage.ts:291-338`) rejects duplicate id (`ALREADY_CONTAINED`), >`MAX_MANURE_FACILITIES = 12` (`RECORD_CAP_EXCEEDED`), non-finite capacity <1 (`VALIDATION_ERROR`) and insufficient cash (`INSUFFICIENT_FUNDS`). Registered record: `{id, kind, capacityKg, levelKg:0, conditionPct:100}`.
+- `get_mmp_status` (`tools/registry/compliance.ts:665-685`) projects `manureManagementStatus`; `get_waste_status` (`tools/registry/operations.ts:71`) and scouting do **not** read `manureStorage` (**source-verified**: no `manureStorage` reference in any `scout*` tool). `manage_manure action:status` is the facility read surface.
+- `MANURE_PROFILE_BANDS` (`manure-application.ts:37-66`) has no `stockpile` key; `WASTE_DUTY_REGULATIONS` (`waste-system.ts:552-604`) has `manure_storage`, not `stockpile`. The prompt identity clause is only partly accurate (**source-verified**).

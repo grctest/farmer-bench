@@ -1,24 +1,16 @@
 # Stage 6 — Competing helper
 
-The prompt asks whether `gradeDiscountFromPriceCents` is dead code or duplicates/disagrees with `qualityAdjustedPriceCents`. Current source: it is **live but diagnostic**. Its numeric result agrees with the canonical table, yet it does not drive the ticket line or cash; meanwhile two other published helpers have no production caller.
+Check: Prove whether the second grade helper is dead code; record its live-caller chain or its absence.
 
-## What works
+## Finding: dead helper, confirmed
+ `gradeDiscountFromPriceCents` is defined at `src/farmbench/engine/market-sale-paths.ts:145-151`; `gradeDiscountCents` at `:154` is only an alias of it. A full source scan of `src/farmbench/**/*.ts` finds no call to either name outside those two declaration lines. The live chain is the other helper: `GRADE_DISCOUNTS` (`grade-discounts.ts:21`) -> `qualityAdjustedPriceCents` (`market-sale-paths.ts:158`) -> `settledLotPriceCents` (`:215`) -> `spotQuoteForLot` (`src/farmbench/engine/markets.ts:763`) -> `sell_spot` (`markets-tool-sell-spot.ts:522`) -> `sellSpotLot` (`markets.ts:794-928`) -> cash/ledger. A second chain runs through `marketing-contracts.ts:1142` and a third through `tools/registry/market-channels.ts:933` (settled price for channel offers).
 
-- `gradeDiscountFromPriceCents` (`src/farmbench/engine/market-sale-paths.ts:48-54`) is called at `src/farmbench/tools/registry/logistics.ts:1144` with the effective grade, raw market price and paid bushels; its result is surfaced as `canonicalGradeHaircutCents` at `:1319`. [[lat.md/enterprise-economics#Chains and sale paths]]
-- It agrees numerically with `qualityAdjustedPriceCents` because both use `gradeDiscountRate` over `GRADE_DISCOUNTS` (`market-sale-paths.ts:43-69`); `GRADE_MULTIPLIERS` is likewise derived from the same table (`:209-217`).
-- `gradeDiscountCents` aliases both a price helper (`market-sale-paths.ts:57`) and a table helper (`elevator.ts:295`), and the table alias resolves to the canonical table, so no numeric contradiction exists.
-
-## What is broken or missing for an AI agent
-
-- **F-04:** the competing helper's live caller only echoes a number; the ticket line uses a separate derived `gradeHaircutCents` (`logistics.ts:1153`). An agent comparing `canonicalGradeHaircutCents` with the printed `grade_discount` can see different figures when premiums apply.
-- **F-05:** `selectElevatorBuyer` (re-exported only at `src/farmbench/public/engine-markets.ts:40`) and `gradeDiscountTableCents` (`src/farmbench/engine/elevator.ts:287-293`) have no production caller. They are published helpers with no live caller — a finding under the brief's quality bar.
-- `gradeDiscountTableCents` returns the table rate as a flat cents value (`?? 0`) rather than using the safe default, so a caller using it directly would price unknown grades as zero discount.
+### Why it matters
+ [[lat.md/catalog-domains#Operations catalogs]] names the dead helper as the live authority; [[lat.md/enterprise-economics#Chains and sale paths]] correctly names the live one. An agent following the catalog-domain doc reads a function that is never executed. The `elevator.ts` same-name alias (`:306-316`) adds a unit trap: `gradeDiscountTableCents` returns a rate, while `gradeDiscountFromPriceCents` returns cents.
 
 ## How to fix
-
-- Make the `grade_discount` ticket line come from `gradeDiscountFromPriceCents`, or delete the diagnostic echo so only one number is published.
-- Wire `selectElevatorBuyer` into the buyer-ranking tool or remove it from the public barrel; route `gradeDiscountTableCents` through `gradeDiscountRate` so unknown grades default safely.
+ Replace the stale doc citation with `qualityAdjustedPriceCents` and mark `gradeDiscountFromPriceCents` deprecated; if a cents-valued published helper is genuinely wanted, call it from `spotQuoteForLot` to expose `gradeDiscountCents` alongside `gradeAdjustedMarketPriceCents`.
 
 ## Evidence
 
-Source-verified: `market-sale-paths.ts:43-69,209-217`; `logistics.ts:1144,1153,1319`; `elevator.ts:282-295`; `public/engine-markets.ts:40`. Runtime probe unavailable (EIO), see folder README.
+Source-verified via the cited file/symbol pairs and live-caller chains. No runtime dispatcher probe was executed for this audit.

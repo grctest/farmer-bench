@@ -1,66 +1,38 @@
-# Stage 11 — Storage: ideal conditions, rot by condition, spoilage-to-price
+# Stage 11: Storage: ideal conditions, rot by condition, spoilage-to-price — corn (field)
 
-Persona: seed `3`, ruleset `standard`, opening `standard`, horizon 365 d. Runtime not re-probed.
+**Stage verdict: Partially functional.** Night shrink, wet-holding clocks, bin mixing, heating and EMC aeration are live, but the catalog storage-sensitive flag does not reach this path for corn.
 
-**Stage verdict: Fully functional (technical, source-verified).** Drying, bin prep,
-wet-holding, Night shrink/mixing/heating, mycotoxin→sample-grade and grade→price are all
-live. Drying is dry-matter conserving; heat damage is temperature-gated; bin entry is a
-validated gate.
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Safe storage 13–15%, fresh bin prep 180 d, multipliers 0.6/0.45/1.0 | S | `catalog/data/grain-handling.json`; `storage-logistics.ts#BIN_PREP_MULTIPLIER_PREPPED/#BAITED`; `lat.md/crop-operations.md:23` |
-| `estimateDrying` / `planDryerBatch` / `dryerBatchFuelGallons` live | S | `drying.ts:79,420,470`; `tools/registry/storage.ts:416,888` |
-| `aerationEquilibriumMoisturePct`, `safeStorageMoisture` live | S | `drying.ts#515,#68`; `storage.ts:945,1290`; `observability.ts:156` |
-| `advanceStoredCropQuality` → `grainGradeAfterStorageDays` persists grade | S | `crop-quality.ts#465:494-507`, `#900`; `agronomy.ts:1363-1366` |
-| `advanceWetHoldingClocks`, `grainNightShrinkLoss`, `binMixingSpoilageShare`, `siloHeatingRisk` live at Night | S | `storage-logistics.ts:263,595,441`; `drying.ts#236`; `market-system.ts:233,326,336` |
-| `mycotoxinRiskIndex ≥ 50` → sample grade at sale | S | `drying.ts#565`; `markets-tool-sell-spot.ts:381-393` |
-| `binEntryAllowed` is a real gate, not a free action | S | `drying.ts#740`; `engine/bin-entry.ts:77`; `tools/registry/operations.ts:476` |
-| `storageCapacityAvailable` bounds intake | S | `storage-logistics.ts#229`; `storage.ts:711,1128,1156` |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | get_crop_guide / get_field_status / perform_work_order — tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701; src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | phase/domain-scoped tool entries; schema admits crop_id/field_id and order args |
+| Registration + availability | src/farmbench/tools/registry.ts:49,135 / availableToolsForState | source-verified | single entry per tool; domain/phase gating only |
+| Handler / mutation | engine/crop-completion.ts / engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | see trace |
+| Night rot | engine/drying.ts / engine/storage-logistics.ts / engine/market-system.ts:302-424 | source-verified | grainNightShrinkLoss, binSpoilageLossBu, siloHeatingRisk, binMixingSpoilageShare, advanceWetHoldingClocks |
+| Flag propagation | catalog/crops.ts#isStorageSensitiveCrop :239-244; crop-quality.ts:1201,1227 | source-verified | mirror literal ['dry_bean'] excludes corn |
 
-## Full trace
+## Complete end-to-end trace
 
-- **Public tool / action + schema.** `manage_storage` (`action: dry_batch`, `bin_prep`,
-  `aerate`, `store_lot`, `move_lot`) in `tools/registry/storage.ts` — registered once in
-  `tools/registry.ts#TOOL_REGISTRY:380`; `get_storage_status` observability. Schemas via
-  `#exportToolSchemas:586`; validation `tool-validation.ts#39`; aliases
-  `registry-types.ts#normalizeToolArgKeys:276`.
-- **Registration / availability predicate.** `availableToolsForState:498` gates by phase;
-  storage capacity and bin-entry gates are enforced in the handler, not the registry.
-- **Handler.** `storage.ts:416` calls `planDryerBatch`, `:888` calls `estimateDrying`,
-  `:945` calls `safeStorageMoisture`, `:711-717,1128-1156` call `storageCapacityAvailable`;
-  `operations.ts:476` and `bin-entry.ts:77` call `binEntryAllowed` and
-  `mycotoxinRiskIndex` before accepting a lot.
-- **Engine mutation.** `drying.ts#estimateDrying:79` computes target moisture/fuel;
-  `drying.ts#236 #grainNightShrinkLoss` combines wet/open-air/bin decay, bin-mixing share
-  and root conversions; `crop-quality.ts#advanceStoredCropQuality:465` regrades via
-  `grainGradeAfterStorageDays:900`, rounds quantity and persists `storageLossPct`
-  (`:494-507`) — dry-matter conserving quantity math, zero on a no-op night (`:509-510`);
-  `storage-logistics.ts#advanceWetHoldingClocks:263`, `#siloHeatingRisk:441`,
-  `#binMixingSpoilageShare:595` price wet/warm/mixed storage; `market-system.ts:293-369`
-  writes reduced quantity/value and settlement grade to inventory each Night.
-- **Scheduler / Night caller.** `agronomy.ts:1363-1366` calls `advanceStoredCropQuality`
-  on Night; `market-system.ts:233,326-369` runs wet-holding and shrink every phase window
-  with Night-specific grade aging; `runNightDomainPasses` covers owner-only farms.
-- **Persisted state + invariants.** `InventoryLotState.{moisturePct,grade,valueCents,
-  storageStructureId,storageQuality,wetHoldingHours}` (`state/storage-state.ts`);
-  `failedStorageSpoilageFactor` from infrastructure (`land-water.md:55`) also read on the
-  sale side (`market-system.ts`); `invariants.ts:89`, `assertNonNegativeInteger`.
-- **Observation / alert.** `get_storage_status`, `get_field_status`, `observe-views.ts:367-395`
-  publish `mycotoxinRiskIndex`; `SILO_HEATING` and `WET_HOLDING_LIMIT` notices name the
-  recovery tool (`market-system.ts:237-252,342-350`).
-- **Ledger / NAV settlement.** `settledLotPriceCents:108` prices the aged/wet lot;
-  sample grade from mycotoxin (`:381-393`) cuts cash; NAV reads graded inventory
-  (`scoring.ts#scoreFarmRun:813`).
-- **Exact symbols.** `drying.ts:68,79,236,420,470,515,565,740`;
-  `storage-logistics.ts:229,263,441,595,623`; `crop-quality.ts:465,900`;
-  `market-system.ts:233,293-369`; `storage.ts:416,888,945`; `bin-entry.ts:77`.
+- `safeStorageMoisture`, `estimateDrying`, `planDryerBatch` and `aerationEquilibriumMoisturePct` are live.
+- A badly stored lot reaches `settledLotPriceCents` through its persisted grade.
+- tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
+- Settlement: `engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas`; ledger `src/farmbench/engine/ledger.ts:140-199`; NAV `src/farmbench/engine/scoring.ts:968-1009`.
 
-## Gate assessment
+## Findings at this stage
 
-Exposed ✓ · Reachable ✓ · Executed ✓ (Night systems run) · Effective ✓ (spoilage changes
-quantity, grade and cash) · Observable+recoverable ✓ (notices + `dry_batch`) ·
-Settled+durable ✓ (inventory persists across ticks/year) · Repeatable+economical — not
-runtime-probed.
+### CR-01 — High: Catalog `storage_sensitive` flag is ignored by the engine's storage-spoilage mirror
+
+Evidence: The catalog flags `corn` as `storage_sensitive` (catalog/data/crops/corn.json flags), but `isStorageSensitiveCrop` is a hard-coded literal `['dry_bean']` (`catalog/crops.ts:239-244`). `engine/drying.ts / engine/storage-logistics.ts / engine/market-system.ts:302-424` passes `false` for corn to `grainGradeAfterStorageDays` (`crop-quality.ts:1201,1227`, effective-days multiplier 1.5 at `:1862-1871`) and to `grainNightShrinkLoss` (`drying.ts:930-978`).
+
+Fix: Derive `isStorageSensitiveCrop` from the catalog `flags` array (or extend the mirror with corn) so the published flag reaches Night rot and grade aging.
+
+Regression (+): A wet corn lot held 30 days regrades faster and earns less than a dry lot at the same sale path.
+
+Regression (-): A caller cannot claim storage-sensitive spoilage for a crop whose catalog has no such flag; the dry-bean path stays unchanged.
+
+
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

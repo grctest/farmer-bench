@@ -1,70 +1,30 @@
 # Verification — intercrop-grazing-farmer
 
-Current-source snapshot produced without executing the benchmark.
+Current-source snapshot produced without executing the benchmark. A consistent source copy was taken during the audit because parallel agents were actively rewriting files; all citations were re-checked against that copy and spot-checked against the live tree.
 
-## lat.md documents read
+## Design / implementation-map documents read
 
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md` (implementation-map context)
-- `lat.md/tool-catalog.md`
-- `lat.md/tool-plumbing.md`
-- `lat.md/tool-domains.md`
-- `lat.md/tools.md`
-- `lat.md/navigation.md`
-- `lat.md/crops.md`
-- `lat.md/livestock-systems.md`
-- `lat.md/livestock.md`
-- `lat.md/nutrient-herd-detail.md`
-- `lat.md/environmental-systems.md`
-- `lat.md/finance.md`
-- `lat.md/scoring.md`
-- `lat.md/invariants.md`
-- `README.md`
-- `CHANGELOG.md`
+`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `navigation.md`, `crops.md`, `livestock-systems.md`, `livestock.md`, `nutrient-herd-detail.md`, `environmental-systems.md`, `finance.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `scoring.md`, `scheduler.md`, `README.md`, `CHANGELOG.md`. Test/`plans/`/`deferred/` docs were excluded.
 
-## Source modules read (or symbol-verified in current tree)
+## Source modules read or symbol-verified
 
-- `src/farmbench/tools/registry.ts`
-- `src/farmbench/tools/registry-types.ts`
-- `src/farmbench/tools/input-schema-fallbacks.ts` / `.json`
-- `src/farmbench/runner/tool-validation.ts`
-- `src/farmbench/runner/dispatcher.ts`
-- `src/farmbench/tools/registry/intercropping.ts`
-- `src/farmbench/tools/registry/observability.ts`
-- `src/farmbench/tools/registry/foundation.ts`
-- `src/farmbench/engine/intercropping.ts`
-- `src/farmbench/engine/grazing.ts`
-- `src/farmbench/engine/housing-grazing.ts`
-- `src/farmbench/engine/livestock-reserves.ts`
-- `src/farmbench/engine/livestock-tick.ts`
-- `src/farmbench/engine/livestock.ts`
-- `src/farmbench/engine/soil.ts`
-- `src/farmbench/engine/nutrient-recommendations.ts`
-- `src/farmbench/engine/crop-nutrients.ts`
-- `src/farmbench/engine/crop-operations.ts`
-- `src/farmbench/engine/agronomy.ts`
-- `src/farmbench/engine/observe.ts`
-- `src/farmbench/engine/observe-alerts.ts`
-- `src/farmbench/engine/ledger.ts`
-- `src/farmbench/engine/scoring.ts`
-- `src/farmbench/engine/state/invariants.ts`
+`tools/registry/intercropping.ts`, `tools/registry-work-orders.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `engine/intercropping.ts`, `engine/grazing.ts`, `engine/housing-grazing.ts`, `engine/livestock-reserves.ts`, `engine/livestock-tick.ts`, `engine/agronomy.ts`, `engine/soil.ts`, `engine/nutrient-recommendations.ts`, `engine/crop-nutrients.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/state/opening-scenarios.ts`, `core/calendar.ts`, `core/rng.ts`.
 
 ## Evidence classes used
 
-**source-verified** for registry, schema, handler, engine, herd/settlement and invariant rows; **committed-artifact** for the fallback JSON and published reference; **historical** for prior audit leads. No **runtime-probed** claim.
+**source-verified** for registry, schema, dispatcher, handler, engine, Night/settlement and invariant rows; **committed-artifact** for the reference lens baseline; **historical** for prior v6 leads. No claim is **runtime-probed**.
 
 ## No runtime work performed
 
-No `bun test`, full check chain, CLI command, script, runtime probe, or live model provider was run. Dispatcher success is never claimed from source reading alone; every stage verdict is limited to source-verified wiring and state effects.
+No `bun test`, full check chain, CLI command, script, fixed-seed dispatcher probe, or live model provider was run. Dispatcher success is never inferred from source reading; stage verdicts describe wiring and state effects only.
 
 ## Snapshot caveat
 
-A parallel A1–A16 remediation wave was editing source while this audit was written. Findings were re-derived from the tree read here and treated as pending; a mapped plan action may have closed an item after this snapshot. No source, test, catalog, config or `lat.md/` file was modified. Re-open the cited symbols before treating an item as open.
+Parallel A1–A16 remediation work was editing source while this audit was written. Findings were re-derived from the snapshot and spot-checked live; the work-order gate in `terminate_intercrop` is present in current source and contradicts the earlier historical description of a direct path. Re-open the cited symbols before treating an item as open.
 
 ## Unresolved checks
 
-- No fixed-seed dispatcher run; companion-herd persona profitability is unmeasured.
-- Rest/regrowth, feed-reserve depletion and mortality arithmetic were read, not executed.
-- Whether the concurrent wave added enabling tools to intercrop alerts, dynamic rest regrowth inputs, or a live manure-handling caller is unresolved against live source.
-- Year-boundary companion timestamps were read as arithmetic, not exercised across a tick.
+- No fixed-seed 365-day persona run; economic viability unmeasured.
+- Whether a `terminate_cover` order can be bound for a companion field through any other registration than `createTerminateWorkOrder` was not exhaustively enumerated.
+- Whether parallel edits changed `intercropAlerts`, `coverPaddockFor`, or the enabling gate after the snapshot is unresolved.
+- Spray/termination interactions with zoned fields were read, not exercised.

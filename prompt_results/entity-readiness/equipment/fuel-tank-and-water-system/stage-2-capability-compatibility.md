@@ -1,31 +1,40 @@
 # Stage 2 — Capability and compatibility
 
-Persona: seed `farmer-bench-audit-ftw-37`, `standard`, opening `standard`, 365 days / 1460 ticks. Runtime not re-probed.
+**Entity:** `fuel_tank / water_system` · **Verdict: Partial**
 
-## Evidence matrix
+## Persona basis
 
-| Claim | Class | Symbol / location | Gate |
-|---|---|---|---|
-| Diesel is the only accepted yard fuel grade | source-verified | `tools/registry/machinery-logistics.ts#refuelToolEntry:185`, grade gate `206-213` | Exposed/Effective |
-| Refuel quantity is caller-supplied but **paid**, not free | source-verified | `machinery-logistics.ts:195-197`, `#scheduleFuelDelivery:531-610` | Effective |
-| Yard diesel stock lives in inventory lots, not the structure | source-verified | `machinery-logistics.ts#yardDieselLitres:479-485`; `scenario.ts#INVENTORY:111-118` | Effective/Settled |
-| `machineFuelBurnL` debits a **per-machine** `fuelTankL` | source-verified | `engine/machinery.ts#machineFuelBurnL:971`; `engine/machinery-system.ts:192-202`, `253-258` | Effective |
-| Stock-water gate reads `water_system.condition` only in the handler | source-verified | `tools/livestock/registry-livestock.ts#waterLivestock:1005-1032` | Effective |
-| No engine tick reads `water_system` | source-verified | grep: only `scenario.ts:94`, `registry-livestock.ts:1017,1234` | Effective |
-| Cross-entity misuse (tank→water, water→fuel) has no dedicated rejection code | source-verified | no handler cross-checks `structure.id` for fuel; `waterLivestock` checks only its own id | Observable |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-- **Public tool/action + exact schema.** `refuel` (`domain: machinery`, `action: refuel`, `phase: M/A/E`), schema keys `machineId`/`machine_id`, `litres` (safe integer > 0), `source: yard|pump`, `grade: summer|winter` (`input-schema-fallbacks.json#refuel`). `manage_livestock`/`manage_water` (`domain: livestock`, `action: manage|water`), keys `herdId`, `mode`/`waterAction`, `quantityL`, `heated`, `costCents`, `feeCents`, `tMinC`.
-- **Registration / availability predicate.** `TOOL_REGISTRY` (`tools/registry.ts:380`); machinery group assembled at `registry/machinery.ts:1506`; livestock group at `registry.ts:179`. `availableToolsForState` (`registry.ts:498`) hides `manage_livestock` unless `hasDomain(state,'livestock')` (`livestock.ts:17-18`). `protect_flood_assets` is operations domain.
-- **Handler.** `refuelToolEntry.invoke` (`machinery-logistics.ts:192-471`): pump source charges `fill × (dieselCentsPerL + ELEVATOR_PUMP_PREMIUM_CENTS_PER_L)` (`:261-263`); yard source consumes diesel lots (`:369-372`), schedules shortfall (`:425-434`). `waterLivestock` (`registry-livestock.ts:1005-1304`) gates on condition > 0 then fills `herd.waterReserveL`.
-- **Engine mutation.** `refuelTank` (`machinery.ts:318-324`) clamps to capacity; machine `fuelTankL` written at `machinery-logistics.ts:291-304` / `:377-395`. Burn in `machinery-system.ts:192-258` uses `fuelBurnAgainstReserve` (`machinery.ts:912-932`). No mutation of `fuel_tank.condition` or `capacity` by any fuel action.
-- **Scheduler / Night caller.** `deliverDueFuel` runs at machinery-system start (`machinery-system.ts:154`, `createMachinerySystem:144`), morning only. `structuresWearNight` runs at Night.
-- **Persisted state + invariants.** `machine.fuelTankL` bounded by `invariants-foundation.ts#assertMachineState:315-321`; diesel lots are plain inventory with no capacity invariant; `StructureState` has no tank-level field.
-- **Observation / alert.** Real fuel readouts: `get_machinery_status` (`registry/machinery.ts:260-275`). Phantom readout: `buildObservation.fuel` (`observe.ts:127-145`) reads nonexistent `machine.fuelL`, `machine.reserveL`, `state.yardDieselL` → all zero and `lowReserveCount` equals machine count. Water observation: `observe-views.ts:1635-1654` (frozen fraction/heater effective).
-- **Ledger / NAV settlement.** Pump: `fuel_expense`/`cash` (`machinery-logistics.ts:274-290`). Yard: `fuel_expense`/`inventory` (`:399-415`). Delivery: `prepaid_expenses`/`cash` (`#scheduleFuelDelivery:563-575`), inventory lot mint at receipt (`machinery-system.ts:567-597`).
-- **Evidence class.** `source-verified` throughout; `committed-artifact` for catalog diesel row (`catalog/data/products/fuel.json`, 118¢/L).
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `refuel` (`tools/registry/machinery-logistics.ts:487`), `get_water_status` (`tools/registry/water.ts:103`), `manage_water_ops` (`tools/registry/water-operations.ts:33`), `sell_structure`/`repair_structure`; keys `litres`, `source`, `grade`, `machineId` in `input-schema-fallbacks.json#refuel` | source-verified |
+| Handler | `tools/registry/machinery-logistics.ts:487-800` refuel handler with `nextMorning` (`:833,905,980`) and `applyRefuelPricing` (`:892`); `tools/registry/water-operations.ts:33+`; `tools/registry/water.ts:103+` | source-verified |
+| Engine mutation | `engine/machinery.ts#dieselQuoteCentsPerL` (`:1152`), `#machineFuelBurnL` (`:1280`), `FUEL_TANK_RESERVE_L=5` (`:1121`), `#lowFuelReserveObservation` (`:1198`); `engine/fuel-pricing.ts:3-41`; `engine/livestock-reserves.ts#waterFreezeFraction` (`:100`); `engine/water-operations.ts#waterSystemStatus` (`:201`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Stage verdict
+## Evidence matrix
 
-**Partially functional.** Diesel-only grade and paid refuel are live. The advertised single 2000 L tank is not the entity that supplies burn or receives deliveries: burn debits a per-machine `fuelTankL`, and yard stock is inventory lots (`FTW-11`). The water system's condition is read only by the watering handler, never by the herd tick (`FTW-03`), and observation of fuel is phantom (`FTW-01`).
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Fuel burn draws persisted tank | `machinery.ts#machineFuelBurnL` `:1280` via `machinery-system.ts:347` | source-verified | Effective | PASS |
+| Reserve protects 5 L | `FUEL_TANK_RESERVE_L=5` (`machinery.ts:1121`); `machine-capability.ts:254-278` | source-verified | Executed | PASS |
+| Water status live but livestock-owned | `waterSystemStatus` via `livestock-tick.ts:373` | source-verified | Observable | PARTIAL |
+
+## Gate summary
+Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL · Observable PARTIAL (FW-02/FW-03) · Settled PASS · Repeatable PARTIAL.
+
+## Findings
+
+- **FW-02 (Medium)** — Water status is live in livestock paths but not a dedicated farmstead-water action. Exact fix and regression scenarios: `findings-and-fixes.md`.
+- **FW-03 (Medium)** — Freeze refusal authority lives in `livestock-reserves.ts`, not `water-operations.ts`. Exact fix and regression scenarios: `findings-and-fixes.md`.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

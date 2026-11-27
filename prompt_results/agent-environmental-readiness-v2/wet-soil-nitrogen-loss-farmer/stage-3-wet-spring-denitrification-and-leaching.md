@@ -1,17 +1,10 @@
 # Stage 3 — Wet-spring denitrification and leaching
 
-**Design intent.** `lat.md/crops.md#Soil` and `lat.md/weather.md#Daily weather` say saturated conditions remove nitrate; the previous audit claimed the WFPS ceiling was unreachable and wet-spring retention never applied.
+**Verdict: FUNCTIONAL for simulation; NOT reachable as a managed decision lever (wet-spring retention is advisory).**
 
-**Exposed / reachable / functional**
+- Denitrification: `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa` (`:844-892`) returns `rate(0.04) × nitrate × exp(0.08(T−15)) × anaerobicFactor²`, gated at WFPS onset 0.5 / full 0.75 (`DENITRIFICATION_ONSET_WFPS`:451, `FULL_WFPS`:452). `updateSoilWithFlux` passes **pre-drain** WFPS (`:544-577`) so infiltrated rain and ponding count before gravity drainage — exactly the saturated-window mechanic.
+- Leaching: `leachingFactor = min(0.15, drainage/50)` and `leachingKgHa = (nitrate − denitrification) × factor` (`soil.ts:562, 579-582`). Both losses debit pools through `applyNutrientFlux` and are returned in `nitrogenProcessFlux` (`:583-611`), a real state mutation.
+- **Finding:** `src/farmbench/engine/nutrient-timing.ts#wetSpringRetention` (`:32-50`, 25% fall / 8% otherwise loss scaled by spring rain, +10 with inhibitor) is only called by `fallNitrogenAssessment` (`src/farmbench/engine/nutrient-recommendations.ts:344-377`) — an advisory. The fertilize work order calls `fertilizerNutrientApplication` with **three arguments** (`src/farmbench/engine/crop-operations.ts:259-263`), leaving `nitrogenRetentionFactor` at its default of 1 (`fertilizer.ts:32-37`). A timed spring plan therefore does not change the applied N actually retained.
+- **Finding:** observation reports only mineralization and denitrification (`observe-views.ts:1866-1885`); leaching is missing even though `SoilUpdateResult.nitrogenProcessFlux` carries it (`soil.ts:78-82`).
 
-- **Denitrification is live and dynamic**: `updateSoilWithFlux` computes `preDrainWfps` from current water + infiltrated rain + ponding (`src/farmbench/engine/soil.ts:491-508`, helper `#preDrainWaterFilledPoreSpace` :370-379) and calls `dailyDenitrificationLossKgHa` (`:518-522`, definition `:792-824`) with `anaerobicFactor = ((WFPS-0.6)/0.4)^2`. The static `soil.saturation` gate from the prior audit is gone.
-- **Leaching is live**: `leachingFactor = min(0.15, drainage/50)` (`soil.ts:509`) times nitrate remaining after denitrification (`:523-527`); both losses are subtracted via `applyNutrientFlux` (`:528-538`).
-- `get_nitrogen_balance` publishes the 0.60 gate (`observability.ts:1233-1248`) and `environmentalReadinessAlerts` emits a high-severity WFPS alert naming `get_drainage_risk` (`observe-alerts.ts:744-753`).
-
-**Broken / missing for an AI agent**
-
-- **Reachability is borderline on the canonical loam opening.** Loam field capacity 200 mm and saturation 0.4 → pore water 400 mm (`soil.ts:157-173`, `#waterFilledPoreSpace` :351-363), so WFPS ≈ 0.50 at field capacity; gravity drainage removes essentially all excess above field capacity (`soil.ts:461-479`) and each tick applies only `precipMm/4` (`agronomy-field-weather.ts:204`). Crossing 0.60 requires a rare, field-amplified convective day; there is no published seed demonstrating a realized denitrification day.
-- **Wet-spring retention is advisory-only.** `wetSpringRetention` (`src/farmbench/engine/nutrient-timing.ts:32-50`) is called only by `fallNitrogenAssessment` (`nutrient-recommendations.ts:274-304`); fertilize settlement applies only split-N and urea-incorporation efficacy (`src/farmbench/engine/crop-operations.ts:206-230`), never the retained fraction.
-- Read-side denitrification uses post-drain WFPS (stage 1), so the agent may see the gate as closed when the live loss fired.
-
-**Fix.** Apply `wetSpringRetentionFromHistory` in `applyFertilizerCompletion` using observed spring rain, publish the realized pre-drain WFPS/denitrification ledger, and calibrate the WFPS onset against real loam rain distributions (or lower the gate to ~0.55 with a graded ramp).
+Design intent: `lat.md/nutrient-herd-detail.md#Timing and retention`; `lat.md/crops.md#Soil`.

@@ -1,38 +1,35 @@
-# Stage 3 — Execution
+# Stage 3 — Execution (fully functional)
 
-## Stage verdict: Partially functional
+A single `manage_livestock` registration dispatches all five procedure actions through a state-derived handler into a paid, seeded, idempotent engine mutation.
 
-All five action names are real, species-gated, per-head priced, complication-rolled on an isolated stream and bounded; no invented `tag` action exists.
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `manage_livestock` `src/farmbench/tools/livestock/livestock.ts:85`; action table `registry-livestock-husbandry.ts:1657-1661` (`dehorn,castrate,tag_id,hoof_trim,dental`); `tag_id` is the real id (`routine-husbandry.ts:52`) |
+| Reachable | Pass | source-verified | phase M/A/E; livestock domain; `availableToolsForState` `registry.ts:714`; no hidden opening prereq beyond a herd id |
+| Executed | Pass | source-verified | `TOOL_REGISTRY` `registry.ts:578` asserts unique names at construction; `invokeToolCore` validates (`dispatcher.ts:1218`) and normalizes (`dispatcher.ts:1436`) before `tool.invoke` |
+| Effective | Pass | source-verified | `applyRoutineProcedure` `routine-husbandry.ts:200`: per-head integer cost `max(1, round(costCents*max(1,herd.head)))`; ledger debit `veterinary`/credit `cash`; `finance.cashCents = accountBalanceCents(ledger,'cash')` |
+| Observable | Pass | source-verified | `OK` data includes `costCents`, `complication`, and `ignoredArgs` when caller sends `skill` |
+| Settled | Pass | source-verified | double-entry post once; `recordTreatment` only on complication |
+| Repeatable | Pass | source-verified | `alreadyRecorded` guard on `{action,yearIndex,day}` returns `PRECONDITION_FAILED` before mutation (handler :~1470) |
 
-Trace `dehorn`, `castrate`, `tag_id`, `hoof_trim`, `dental`: exact names, species gates, per-head cost, seeded complication and bounded records.
+## Trace
 
-## Evidence chain
+Schema parity: no hand-written per-action schema was found for these actions; arguments arrive via `manage_livestock` fallback keys, with `skill` removed by `fallbackArgKeysFor` (`input-schema-fallbacks.ts:881`). `normalizeToolArgKeys` mirrors `operator_id → operatorId` (`registry-types.ts:242,325`).
 
-| Gate | Finding | Evidence |
+Seeded complication: `uniform(seed,'husbandry.routine',clock.day, rngPhaseCoordinate(clock.yearIndex,'night','routine',herdId), kept.length+1)` with `seed = context?.seed ?? 'farmbench'`. Draw < `procedure.complicationRate` (0.01–0.08). `RNG_STREAMS` isolates `husbandry.routine` (`lat.md/livestock-systems.md`).
+
+Bounds: `MAX_PROCEDURES_PER_HERD = 20` (`routine-husbandry.ts:170`), enforced again by `invariants-extra.ts:516`.
+
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `manage_livestock` livestock `*`, single action table; no `tag` tool | source-verified |
-| Provider schema/fallback/aliases | action names `dehorn`,`castrate`,`tag_id`,`hoof_trim`,`dental` admitted | source-verified |
-| Dispatcher validation | `isRoutineProcedure` guard returns `UNKNOWN_PROCEDURE` for unknown actions (registry-livestock-husbandry.ts:1298-1301) | source-verified |
-| Handler | `routineProcedureHusbandry` checks species denied for swine, derives skill and calls `applyRoutineProcedure` (registry-livestock-husbandry.ts:1302-1339) | source-verified |
-| Engine | `ROUTINE_PROCEDURES` costs/skills/species/complication rates (routine-husbandry.ts:26-80), `procedureAllowsSpecies` (86), per-head integer cost (195-198), `uniform(seed,'husbandry.routine',…)` (202-209), ring-capped records (190-194) | source-verified |
-| RNG stream | `husbandry.routine` in `src/farmbench/core/rng.ts#RNG_STREAMS` | source-verified |
-| Scheduler/Night caller | synchronous procedure; no work order | source-verified |
-| Persisted state/invariants | `herd.procedures` cap 20 enforced in engine and invariant | source-verified |
-| Observation | result data reports `complication`, `costCents`, `ignoredArgs` | source-verified |
-| Ledger/NAV/scoring | `veterinary`/`cash` posting, cash set from `accountBalanceCents` | source-verified |
+| One registry entry / unique names | source-verified | `registry.ts#TOOL_REGISTRY` :578, `TOOL_BY_NAME` duplicate throw |
+| Validate then normalize then invoke | source-verified | `dispatcher.ts:1218,1436` |
+| Per-head integer cost and balanced posting | source-verified | `routine-husbandry.ts#applyRoutineProcedure` :200-310 |
+| Unique record id per action/day/year | source-verified | `id = PROC-${yearIndex}-${day}-${procedureId}` :259; handler idempotency guard |
+| Schema admits `skill` | historical (fixed) | `input-schema-fallbacks.ts:881` filter |
 
-## Positive path
-
-A qualified operator tags a sheep for 600¢/head; a clean draw leaves no complication and appends one bounded record with a positive health delta.
-
-## Negative/guard path
-
-Swine dehorn is refused `WRONG_SPECIES`; insufficient cash gives `INSUFFICIENT_FUNDS`; a complication adds a treatment and a second ledger posting.
-
-## Findings
-
-- No additional defect independently confirmed at this stage. v4 F2/F6 (caller-trusted skill, missing qualification gate) are closed in current source.
-
-Source label: source-verified throughout. No runtime probe was run.
+Finding: RP-03 (low, handler/engine code mismatch). No runtime probe.

@@ -1,22 +1,17 @@
-# Stage 1 — Orientation (ambient-humidity aeration farmer)
+# Stage 1 — Orientation
 
-## Design intent
+**Verdict: Works.** The agent sees grain moisture, ambient temperature, relative humidity and aeration state through storage status and the observation layer.
 
-`lat.md/crops.md#Yield and harvest` and `lat.md/tool-catalog.md#Observation and memory` frame harvest moisture as a graded, settled lot attribute; the agent must be able to see grain moisture, ambient air and aeration state before deciding to run the fan or the dryer.
+**Design intent.** `lat.md/crops.md` and `lat.md/weather.md#Daily weather` expect a weather-aware grain view; `lat.md/tool-domains.md` expects enabling schemas.
 
-## Exposed / reachable / functional
+**Source-verified trace (S).**
+- `tools/registry/storage.ts#aerateStorage` result includes `equilibriumMoisturePct`, `relativeHumidityPct`, `airTemperatureC`, `airflowHours`, `fanCostCents`, `moisturePct`, `quantity`, `valueCents`, `spoilageAvoidedBu` and `airSource` (`:1004-1022`).
+- `tools/registry/observability.ts:220-236` resolves `airTemperatureC = (weather.tMinC+weather.tMaxC)/2` and `relativeHumidityPct = weather.relativeHumidityPct` from `dailyWeather(seed, day)` and publishes `aerationEquilibriumMoisturePct` (`:233`).
+- `engine/observe-views.ts` surfaces lot grade/moisture via `grainStorageRiskReadout` (`:402`, `:454`, `:586`, `:634`); `observe.ts:1398` types `mycotoxinRiskIndex`.
+- Fallback schema keys `manage_storage`, `dry_batch`, `get_bin_safety_status` exist in `tools/input-schema-fallbacks.json`.
 
-- **Grain moisture is exposed.** `get_inventory`-style observation slices publish `lot.moisturePct` at `src/farmbench/engine/observe-views.ts:290`, and the lot-level readout in `observe-views.ts:337-371` adds `wetHoldingHours`, `wetHoldingLimitHours`, mycotoxin status and quality. `get_storage_status` (`src/farmbench/tools/registry/observability.ts#get_storage_status:118`, description at `:125-126`) is a read-only tool that returns per-lot moisture plus ambient `airTemperatureC`, `relativeHumidityPct`, `equilibriumMoisturePct` and the sample-grade threshold (`:162-175`).
-- **Air/humidity read is real.** `get_storage_status` reads `dailyWeather(context.seed, day)` (`:141-146`) and recomputes EMC with `aerationEquilibriumMoisturePct` (`:158-161`); it falls back to 20 °C / 65% only if weather access throws.
-- **Schemas are enabling.** `input-schema-fallbacks.json` has no dedicated `get_storage_status` entry, but `fallbackArgKeysFor` (`src/farmbench/tools/input-schema-fallbacks.ts:471-478`) merges `COMMON_TOOL_ARG_KEYS`, which include `relativeHumidityPct`, `airTemperatureC`, `action` and `lotId` (`:346-468`, plus `ENV_READINESS_HANDLER_ARG_KEYS:91-99`). The agent can name a lot and request a read.
-- **State persists aeration metadata.** `withAerationMetadata` (`engine/storage-logistics.ts:33-54`) writes `lastAeratedDay`, `aerationEquilibriumTargetPct`, `grainTemperatureC`, `grainHumidityPct` onto the lot; these are optional state seams (`storage-logistics.ts:12-20`).
+**Runtime probe (R).** `aerationEquilibriumMoisturePct(20,70)=16.6`, `(10,50)=13.2`; no CLI run.
 
-## Broken / missing for an AI agent
+**What works / gaps.** All orientation fields are available without a live model. Gap: the agent must call `manage_storage` status / an observation tool to see air state; the evening prompt cheat-sheet (`providers/prompt.ts#buildDayPrompt`) does not surface moisture next to the weather lines.
 
-- `buildObservation` (`engine/observe-views.ts#buildObservationContext:909`) publishes `externalities` (soil quality, neighbour standing, verified-credit count) at `:919-944` but has **no grain-moisture, EMC, RH or aeration block**, and the alert aggregation has no drying/moisture source. The agent must proactively call `get_storage_status`/`get_inventory` to perceive its central mechanic; it receives no `enablingTool` hint that a wet lot should be aerated or dried.
-- The `grainTemperatureC` override accepted by `get_storage_status` (`observability.ts:151-157`) is absent from both the generated fallback table and `COMMON_TOOL_ARG_KEYS`, so the simulated grain-temperature read cannot be supplied by a schema-conformant caller (Low).
-- There is no `dryingAlerts()`/`aerationAlerts()` source analogous to `workWindowAlerts` (`lat.md/weather.md#Work windows`), so a wet-holding lot approaching its spoilage limit is silent in the day prompt.
-
-## How to fix
-
-Add a `grainMoisture` view to `buildObservationContext` with per-lot `moisturePct`, `equilibriumMoisturePct`, `ambientRhPct`, `wetHoldingHours/Limit`, `aerationRecommended` and `dryingWindowOpen`, plus a `dryingAlerts()` source with `enablingTool:'manage_storage'` and exact aerate/dry arguments. Add `grainTemperatureC` to `ENV_READINESS_HANDLER_ARG_KEYS` and regenerate `input-schema-fallbacks.json`.
+**Fix.** Add a one-line moisture/equilibrium hint to `buildDayPrompt`'s core-tool cheat-sheet (Low: `src/farmbench/providers/prompt.ts#buildDayPrompt`).

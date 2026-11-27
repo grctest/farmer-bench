@@ -4,20 +4,20 @@ Question: is the cold season actually detected and signalled in time?
 
 ## Design intent
 
-`lat.md/machinery-labor.md` and `lat.md/season-workflows.md`: freezing-season work windows affect scheduling. The prior audit found a calendar-only, temperature-blind predicate.
+`lat.md/machinery-labor.md#Machinery wear` and `lat.md/weather.md#Daily weather` imply freeze detection from live temperature with a calendar prior for planning.
 
-## What works
+## What works (source-verified + runtime-probed)
 
-- `src/farmbench/engine/machinery.ts#isFreezingSeason` (`:920-925`) now accepts an optional temperature: when a finite `temperatureC` is supplied it returns `temperatureC < FROZEN_WORK_TEMPERATURE_C` (2 °C, `:77`); the `day <= 45 || day >= 330` band remains only as a planning prior when no reading exists.
-- Live callers pass temperature: `machinery-system.ts:180` (`workWeatherContext`, which prefers `field.soil.temperatureC` and falls back to `weatherForRunDay`, `:96-124`), `:878` (fuel-gelling notice), `:1076` (cold-soak), and `tools/registry/machinery.ts:204` (status).
-- `daysUntilFreezingSeason` (`:927-931`) gives the agent a calendar countdown, used by `lay_up_machine` result data (`machinery-logistics.ts:805`).
+- `src/farmbench/engine/machinery.ts#isFreezingSeason(day, temperatureC)` (`:1248-1253`) uses the temperature when finite (`temperatureC < FROZEN_WORK_TEMPERATURE_C`, constant `2` at `:134`); otherwise it falls back to `day <= 45 || day >= 330`. `daysUntilFreezingSeason` (`:1256-1259`) returns `330 - day` inside the season.
+- `createMachinerySystem` resolves the temperature from `workWeatherContext` via seed/day/field (`machinery-system.ts:309-316`) and calls `isFreezingSeason(clock.day, weather.temperatureC)`, so a warm December day is not a freeze.
+- A late freeze after a valid order pauses work rather than applying wear: orders on frozen ground are collected in `frozenPaused` (`machinery-system.ts:239-265`) and paused with a `frozen_ground` notice (`:494-498`).
+- **Runtime-probed:** `isFreezingSeason(330, 5) === false`, `isFreezingSeason(200, 0) === true`, `isFreezingSeason(330) === true` (calendar fallback).
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- The countdown is **calendar-based** while enforcement is **temperature-based**: a warm December day is not a freeze (`isFreezingSeason` returns false with a reading) but the tool still reports `daysUntilFreeze: 0`. An agent relying on the deadline may store too early or too late relative to actual cold.
-- `workWeatherContext` uses `soil.temperatureC` when finite; if soil temperature is stale/warm while air is below freezing, the freeze verdict can lag the weather signal the agent sees in `buildObservation.weather`.
+- The temperature passed to detection is a **work context** derived from the order's field (`machinery-system.ts:309-315`); machines with no active order get no freezing evaluation in that pass, while `applyMachineColdExposure` separately uses farm-wide `weatherForRunDay` (`machinery-system.ts:1655-1665`). Two different temperature sources can disagree for a field with a strong microclimate.
+- `daysUntilFreezingSeason` is not surfaced through any tool or observation field, so "in time" planning is left to the agent's own calendar arithmetic.
 
 ## How to fix
 
-- Compute `daysUntilFreezingSeason` from the seeded weather forecast (first day whose mean temp < 2 °C) rather than the fixed day band, and publish that in `lay_up_machine`/`get_machinery_status`.
-- Prefer air temperature for cold-start decisions; keep soil temperature for trafficability only.
+- Centralize the freeze temperature lookup in one helper used by both wear and exposure passes, and publish the deadline day via `get_machinery_status`.

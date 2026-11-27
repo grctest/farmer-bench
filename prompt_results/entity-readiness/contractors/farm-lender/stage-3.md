@@ -1,42 +1,54 @@
-# Stage 3 — Best time to engage
+# Stage 3: Best time to engage
 
-**Bottom line:** The agent can see the filing deadline (day 30), operating-line due day (275) and covenant check day (306) with enabling tools before committing. But `lenderReviewWindowOpen` is a read-only predicate: `file_lender_package` accepts no day and performs no window check, so filing inside days 1–30 earns exactly the same terms as filing on day 300. **Partially functional; the "best time" is observable but consequenceless.**
+Checks that the review window and due dates are visible and predictable.
 
-## Full trace
+## Complete trace
 
-| Trace element | Reality | Exact source symbols | Evidence class |
-|---|---|---|---|
-| Public tool / action + exact schema | `file_lender_package` with `documents: string[]` filtered against the six names; no `day`, `backdate` or window argument exists in the closed schema | `tools/registry/finance-credit.ts:437-479`; `input-schema-fallbacks.ts:309-316` | SV |
-| Registration / availability predicate | M/A/E on every day; no `available` predicate on clock or package state | `finance-credit.ts:437-441`; `registry.ts:498-517` | SV |
-| Handler | Appends `lender_doc:<doc>` keys idempotently; returns `filedCount` | `finance-credit.ts:443-478` | SV |
-| Engine mutation | None keyed to day; package status is a set-membership check over filed strings | `engine/lender.ts:86-94` | SV |
-| Scheduler / Night caller | Covenant checking begins at `clock.day >= COVENANT_CHECK_DAY` when at least one document is filed; no day-1/30 gating | `engine/lender.ts:689-697`; `engine/finance/lending-night.ts:148-149` | SV |
-| Persisted state + invariants | Filed documents are not year-scoped; a day-1 filing in year 0 satisfies every later year | `lender.ts:359,385-393`; `finance-credit.ts:460-464` | SV |
-| Observation / alert | `namedDeadlines` publishes `lender:review` (day 30, `file_report`), `lender:line` (day 275, `get_lender_status`), `lender:covenant` (day 306, `get_lender_status`); `get_lender_status` also returns `reviewWindowOpen` | `engine/observe-alerts.ts:681-704`; `tools/registry/finance.ts:984` | SV |
-| Ledger / NAV settlement | Filing itself posts nothing; only downstream breach waiver / guarantee postings move cash | `finance-credit.ts:443-479`; `lender.ts:717-740` | SV |
-| Design intent | Prompt expects a complete package filed in days 1–30 to earn full terms, with window/deadlines visible before committing | `plan-prompt/contractors-17-farm-lender.md:49`; `lender.ts:16-20,97-105` | CA/SV |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
+| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
+| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
+| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
+| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
+| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
+| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
+| Exact source symbols | `lender.ts#REVIEW_WINDOW_OPEN_DAY#REVIEW_WINDOW_CLOSE_DAY#OPERATING_LINE_DUE_DAY#COVENANT_CHECK_DAY#lenderReviewWindowOpen`; `finance/obligations-night.ts#upcomingObligationItems` |
+
+## Stage-specific reality
+
+`REVIEW_WINDOW_OPEN_DAY = 1`, `REVIEW_WINDOW_CLOSE_DAY = 30`, `lenderReviewWindowOpen(day)` accepts 1-30 or day >= 275 (`lender.ts:28-31,108-118`), `OPERATING_LINE_DUE_DAY = 275` (`:34`), `COVENANT_CHECK_DAY = 306` (`:88`). `get_upcoming_obligations` and `get_credit_status` publish deadlines with enabling tools; `get_lender_status` publishes standing band. The six document IDs are published in `LENDER_PACKAGE_DOCUMENTS` (`:53-60`).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Day 1–30 / 275 / 306 constants exist | SV | `lender.ts:17-23,77` |
-| Deadlines observable with enabling tools | SV | `observe-alerts.ts:681-704` |
-| `lenderReviewWindowOpen` live | SV — but only in a read tool | `finance.ts:984`; no other caller |
-| Filing inside the window earns full terms | **Fails** | `file_lender_package` has no day input (`finance-credit.ts:443-479`); `operatingLineLimit` ignores day (`lender.ts:213-233`) |
-| Agent can backdate a filing to day 1 | **Fails (safe)** | No day argument exists to forge |
-| One filing covers all years | SV | `lender.ts:386-393` (no year prefix) |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Review window and deadlines are code constants | lender.ts:28-88 | source-verified | full |
+| Deadlines observable before committing | observe/finance tools | source-verified | full |
 
-## 7 gates
+## Gate assessment
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass | — |
-| Reachable | Pass | — |
-| Executed | Pass | Filing writes real markers |
-| Effective | Fail | Window has no effect on terms (FL-03, FL-11) |
-| Observable/recoverable | Pass | Three deadlines plus status readout |
-| Settled/durable | Pass | Marker persists |
-| Repeatable/economical | Fail | Early filing has no economic advantage |
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Related findings: **FL-03**, **FL-11**.
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Best practice (file a complete package early) is visible; no runtime season was made to test it.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

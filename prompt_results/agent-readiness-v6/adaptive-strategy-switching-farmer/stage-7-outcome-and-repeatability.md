@@ -1,44 +1,48 @@
 # Stage 7 — Outcome and repeatability
 
-Stage verdict: Not verifiable from source — mixed-domain invariants, plan variance, and NAV are traceable, but no fixed-seed pivot season or second pivot was run.
+Stage verdict: **Not verifiable**.
 
 ## Scope
 
-Verify plan variance, mixed-domain invariants, cash/NAV, and a second pivot/equivalent season path through day 365; a changed plan record is not proof that the new enterprise ran or that the year is profitable.
+Plan variance, mixed-domain invariants, cash/NAV and a second pivot through day 365.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | stage 1–6 entries; no outcome-only tool | source-verified |
-| Provider schema / fallback / aliases | n/a | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore` (known codes, idempotency, bankruptcy, horizon) | source-verified |
-| Handler | pivot handlers mutate real state; `recordFarmPlan amend:true` re-baselines variance | source-verified |
-| Engine mutation | `src/farmbench/engine/active-domains.ts#activeDomains`, `#assertDomainCapabilities`; `src/farmbench/engine/systems.ts#createStandardSystems`; `src/farmbench/engine/tick.ts#runTick` | source-verified |
-| Scheduler / Night caller | canonical fixed system set; new domains advance in existing slots | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/state/invariants-extra.ts#assertFarmPlanState`, `#assertLandEnterpriseState` | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities` | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/state/nav.ts#assessNavAcrossStates` | source-verified |
+| Exposed | Plan variance, mixed-domain invariants, cash/NAV and a second pivot through day 365. | source-verified |
+| Reachable | Reads: `scoreFarmRun`, `assessNavAcrossStates`, `assertStateInvariants`, `assertFarmPlanState`, `assertLandEnterpriseState`. | source-verified |
+| Executed | No dedicated verdict tool; scoring computes mixed-domain NAV on one basis. | source-verified |
+| Effective | `resolveRunConfig` fixes ruleset/livestock detail; score includes all active domain assets/liabilities. | source-verified |
+| Observable/recoverable | Variance and NAV breakdown are observable. | source-verified |
+| Settled/durable | Cash/NAV post once per event (source-verified); no fixed-seed profitable-after-switch result was measured. | source-verified |
+| Repeatable/economical | Run two pivots and assert every domain's assets/liabilities appear once in terminal NAV. / Pivot into an unsupported enterprise id; assert a validation rejection with unchanged plan and NAV. | source-verified |
 
-## Positive path (source-traceable only)
+## Complete trace
 
-Domains activate additively and deactivate on removal; the fixed `CANONICAL_SYSTEM_ORDER` remains unchanged; `scoreFarmRun` reports both NAV bases on the same ruleset.
+- **Public tool / action and schema:** Plan variance, mixed-domain invariants, cash/NAV and a second pivot through day 365.
+- **Registration and availability predicate:** Reads: `scoreFarmRun`, `assessNavAcrossStates`, `assertStateInvariants`, `assertFarmPlanState`, `assertLandEnterpriseState`.
+- **Handler:** No dedicated verdict tool; scoring computes mixed-domain NAV on one basis.
+- **Engine mutation:** `resolveRunConfig` fixes ruleset/livestock detail; score includes all active domain assets/liabilities.
+- **Scheduler / Night caller:** Invariants run on every tick and at commit; pivots do not change the system set.
+- **Persisted state and invariants:** Mixed-domain state remains valid across the year boundary (source-verified).
+- **Observation / alert:** Variance and NAV breakdown are observable.
+- **Ledger / NAV / settlement:** Cash/NAV post once per event (source-verified); no fixed-seed profitable-after-switch result was measured.
+
+Exact source symbols: src/farmbench/engine/run-config.ts#resolveRunConfig; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/nav.ts#assessNavAcrossStates; src/farmbench/engine/state/invariants-extra.ts#assertFarmPlanState; src/farmbench/engine/state/invariants-extra.ts#assertLandEnterpriseState.
+
+## Positive path
+
+Run two pivots and assert every domain's assets/liabilities appear once in terminal NAV.
 
 ## Negative / guard path
 
-`assertDomainCapabilities` fails when an enabled domain lacks its state; invariants fail closed after each mutation; bankruptcy and horizon guards stop further mutation.
+Pivot into an unsupported enterprise id; assert a validation rejection with unchanged plan and NAV.
 
-## Unresolved checks
+## Findings raised in this stage
 
-- No fixed-seed 365-day pivot season, no second pivot, and no terminal-state/harness-fault probe.
-- Persona profitability after switch costs unmeasured; published reference is not this strategy.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Source citations
+## Evidence caveat
 
-- `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `#runTick`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`
-
-## Findings
-
-No new source defect. Economic result: not verifiable; technical result: partial.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

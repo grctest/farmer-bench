@@ -1,43 +1,21 @@
-# Stage 4 — Notices and renewal (flex crop-share farmer)
+# Stage 4: Notices and renewal — flex and crop-share lease farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Not functional.** Notice filing, daily validation, scheduled cleanup and the day-185 renewal caller exist, but the filing day is caller-supplied and consumed by renewal, so a late notice can be backdated.
+## Verdict
+Technical support: **Partially functional** — filing dates are engine-stamped, but notice keys omit the year and can be reused at a later renewal.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Deadline math | `give_lease_notice` returns `timely: filedDay <= agreement.noticeDay` `registry/leases.ts:1518`; `leaseNoticeRequiredDay` `leases.ts:15` | source-verified | pass |
+| Caller filing date ignored | `const filedDay = state.clock.day`, `ignoredArgs` for `filedDay` `registry/leases.ts:1481-1482` | source-verified | pass |
+| Missed-notice recurrence | `missedNoticeRecurrenceDay` `leases.ts:52-57`; renewal day `lease-engine.ts:1244` | source-verified | pass |
+| Night renewal | `renewLeasesOnNoticeDay` `lease-engine.ts:1193-1260`, called `lending-night.ts:129` | source-verified | pass |
+| Immediate termination | `terminate_lease` `registry/leases.ts:1528+`; stops installments/shares | source-verified | pass |
+| Notice year binding | key `lease_notice:${leaseId}:${filedDay}` `registry/leases.ts:1483`; renewal parses only day `lease-engine.ts:1208-1214` | source-verified | **gap (F1)** |
 
-`give_lease_notice` with `leaseId` and `filedDay`, then `terminate_lease`; deadline math, caller-supplied filing dates, missed-notice recurrence, Night renewal, immediate termination and future installment/share cleanup.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | `give_lease_notice` and `terminate_lease` M/A/E in `src/farmbench/tools/registry/leases.ts#leasesToolEntries:956,1028` | source-verified |
-| Provider schema / aliases | `leaseId`/`lease_id`, `filedDay` (optional, defaults to `state.clock.day`) | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool`; handler checks integer day in 1..365 | source-verified |
-| Handler | `leases.ts:974-1020` builds key `lease_notice:${leaseId}:${filedDay}`, notice id via `uniqueNoticeId`, `timely: filedDay <= agreement.noticeDay` | source-verified |
-| Engine mutation | `renewLeasesOnNoticeDay` at `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay:1054-1153` parses the day back out of the key and decides renewal/termination | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` calls `renewLeasesOnNoticeDay` (via finance-system) | source-verified |
-| Persisted state / invariants | Notice as `programsState.applications` key; agreement `terminated` flag; `assertStateInvariants` | source-verified |
-| Observation | `LEASE_NOTICE_GIVEN` and `LEASE_RENEWAL` notices | source-verified |
-| Ledger / NAV / scoring | Renewal changes `annualRentCents` used by `src/farmbench/engine/scoring.ts#contractedLeaseRentCents` | source-verified |
-
-## Positive path
-
-A notice filed before day 185 with `filedDay == state.clock.day` stores a timely key; at the day-185 Night sweep the agreement is terminated (or renewed at revised rent if no timely notice), and future installments stop.
-
-## Negative / guard path
-
-A caller on day 300 can pass `filedDay: 1`; the handler stores a timely key and reports `timely:true`, and `renewLeasesOnNoticeDay` terminates the lease at renewal even though the real filing was late. `missedNoticeRecurrenceDay` and `cropShareSettlementCents` have no live callers (dead helpers).
-
-## Citations
-
-`src/farmbench/tools/registry/leases.ts#leasesToolEntries`, `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay`, `src/farmbench/engine/lease-engine.ts#leaseRenewalTerms`, `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`, `src/farmbench/engine/leases.ts#missedNoticeRecurrenceDay`, `src/farmbench/core/ids.ts#uniqueNoticeId`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-- F3-80-2 — High — ignore caller `filedDay` for deadline math; store the state clock day in the notice key/payload and derive `timely` from that persisted value.
+## Complete trace
+- **Tool**: `give_lease_notice` (leases, M/A/E) writes application key + notice `LEASE_NOTICE_GIVEN-...`.
+- **Night**: at `clock.day === noticeDeadline` `:1198`, renewal reads application key without year.
+- **Observation**: notice payload includes `timely`, `noticeDay`.

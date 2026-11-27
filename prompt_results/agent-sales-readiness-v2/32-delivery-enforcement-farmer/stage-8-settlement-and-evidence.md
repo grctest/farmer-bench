@@ -1,23 +1,13 @@
 # Stage 8 — Settlement and evidence
 
-The agent wants proof that delivery-required settlement changes cash, receivables, NAV or buyer standing over a 365-day year. **Partly ready:** the enforced path posts real cash at the delivered ticket and caller quotes are rejected, but no enforced-year counterfactual is committed and the prose baseline has drifted from the JSON artifact.
+**Status: cash effects are real, but the default gate makes them optional.**
 
-## What works
+When `sell_spot` settles, cash rises by the engine-derived revenue minus drying, friction and queue idle cost (`tools/registry/markets-tool-sell-spot.ts:613-675,789-805`), backed by inventory consumption in `sellSpotLot` (`engine/markets.ts:870-910`). When enforcement is on and a haul is required, cash is gated behind a real booking/work order (`sell_spot` `:286-331`; `haul_load` `logistics.ts:960-1055`) and optionally a `settle_elevator` ticket (`logistics.ts:1764-1907`). Buyer standing and notices are real state changes in both modes.
 
-- The enforced sale path requires the lot at the elevator (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:224-245`), and `settle_elevator` prices from market/standing state and posts balanced entries via `sellSpotLot` (`src/farmbench/tools/registry/logistics.ts:1046-1182`). [[lat.md/finance#Ledger]]
-- `applyHaulWorkOrder` mints the receivable elevator lot and increments `state.elevator.tickets` (`src/farmbench/engine/crop-haul.ts:64-104`), so the `ELEVATOR_QUEUE` notice is reachable (`src/farmbench/engine/market-system.ts:400-415`).
-- The committed baseline records completed 365-day runs with bidirectionally checked `profitable` flags (`docs/reference/scripted-year-baseline.json`). [[lat.md/validity-evidence#Baselines]]
+The seam is therefore not cosmetic — it changes *when* cash may post — but the default configuration selects the direct mode contrary to `deliveryEnforcementEnabled`, so an agent playing a plain `--seed 1` season will not encounter the delivery gate unless it passes `enforceDelivery:true` explicitly.
 
-## What is broken or missing for an AI agent
+**Finding (high, source-verified):** the delivery-required contract is not the default behaviour. Fix: unify the two gates (stage 2) and add paired reference evidence (stage 7); then the default seed-1 run will genuinely require delivery.
 
-- **F-06:** no driver enables enforcement and no second artifact exists; `docs/reference/scripted-year-baseline.json`'s `mechanicScenarios` has no delivery row, and scoring exposes no delivery bucket.
-- **F-07:** `README.md:3` and [[lat.md/validity-evidence#Baselines]] quote −478,835 / +945,707 / +1,469,650 while the JSON records −470,673 / +883,993 / +1,511,275.
+**Probe note:** no fixed-seed dispatcher probe was completed; no runtime cash/standing delta is claimed. All statements above are source-verified or explicitly cited committed baseline data.
 
-## How to fix
-
-1. Add a `--delivery-enforcement` driver and commit a seed-1 enforced-year baseline with cash/receivable/NAV/standing deltas; extend `scripts/check-reference-year.ts` and the V-gates.
-2. Reconcile the prose baseline with the artifact and add a `delivery_fulfilment` score bucket. [[lat.md/validity#Publication gates]]
-
-## Evidence
-
-Source-verified: `markets-tool-sell-spot.ts:224-245`; `logistics.ts:1046-1182`; `crop-haul.ts:64-104`; `market-system.ts:400-415`; `docs/reference/scripted-year-baseline.json`; `README.md:3`; [[lat.md/validity-evidence#Baselines]]. Fixed-seed probe unavailable (F-08). [[lat.md/agent-readiness#Sales and valuation prompts]]
+Live-caller chain: `sell_spot` (`:613`) → `sellSpotLot` (`markets.ts:794`) → ledger (`:905`); enforced path (`:286-331`) → `scheduleHaulBooking` (`logistics.ts:598`) → `settle_elevator` (`:1292`). Source-verified, not runtime-probed.

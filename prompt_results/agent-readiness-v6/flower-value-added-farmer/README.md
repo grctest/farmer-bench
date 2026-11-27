@@ -1,45 +1,39 @@
-# Flower value-added farmer (bouquets, wreaths, dried stems) — agentic readiness audit (v6)
+# The flower value-added farmer (bouquets, wreaths, dried stems) — agentic-readiness audit (v6, current source)
 
 ## Overall verdict
 
-**Not functional.** Value-added lines and food-safety settlement are live generic seams, but `PROCESSING_LINES` offers only cheese, butter, canning, freezing and curing with food-style inputs; there is no flower raw-input alias, no bouquet/wreath/dried product id, no packaging state, and no flower finished-good price. A stem-to-bouquet chain cannot be named or settled. No runtime success claimed.
+**Partially functional.**
 
-- **Technical support:** Not functional for flower value-added; generic `processed_*` plumbing is partially functional. See Critical FV-01…FV-04.
-- **Economic viability:** Not verifiable. No fixed-seed flower value-added run executed; committed whole-farm baseline is not a bouquet-line comparator (`README.md:3`, committed-artifact).
+- **Technical support:** Partially functional — bouquet, wreath and dried-flower lines are registered, raw bunches convert through the catalog net-weight contract, batches mint positive `processed_*` lots with persisted lineage, and one-time spoilage is enforced at sale. Packaging has no state effect and no runtime batch/sale cycle was executed.
+- **Economic viability:** Not verifiable — line capital, labour, energy, spoilage and finished-good margin were not measured at a fixed seed.
 
-## Scope
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-`prompts/97-flower-value-added-farmer.md` §3 stages 1–8: orientation, raw stem supply, capital lines, bouquet/wreath/dry batching, shelf life and packaging, value-added sales, spoilage and lineage, profit and repeatability. Cheese/butter/canning/freezing/curing recipes, grain storage and herd withdrawal out of scope except as generic owners of shared line/food-safety code. Seed 1 (header only, **not executed**), `standard` ruleset, default opening, 365-day horizon.
+## Method and evidence
 
-## Method and evidence labels
+`TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`).
 
-Prompt read in full; all non-test `lat.md/*.md`, `README.md`, `CHANGELOG.md` read before current `src/`; prior audits only as leads. Chain: `TOOL_REGISTRY` → schemas/aliases → availability → validation → `invokeTool` → handler → engine → Night → observation → ledger/NAV → invariants, with live-caller searches. Labels: **source-verified**, **committed-artifact**, **historical**. **Nothing runtime-probed**.
+Source-first: current `src/` was traced before consulting prior `agent-readiness*/` reports; those reports are **historical** leads only. No `bun test`, full check chain, CLI command, script, dispatcher probe or live model provider was run.
 
-## Severity counts
-
-| Critical | High | Medium | Low |
-|---:|---:|---:|---:|
-| 4 | 2 | 1 | 0 |
+## Severity counts — Critical 0, High 1, Medium 4, Low 0
 
 ## Stage documents
 
 | Stage | Verdict | Document |
 |---|---|---|
 | 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Raw stem supply | Not functional | [stage-2-raw-stem-supply.md](stage-2-raw-stem-supply.md) |
+| 2 Raw stem supply | Partially functional | [stage-2-raw-stem-supply.md](stage-2-raw-stem-supply.md) |
 | 3 Capital lines | Partially functional | [stage-3-capital-lines.md](stage-3-capital-lines.md) |
-| 4 Bouquet/wreath/dry batching | Not functional | [stage-4-bouquet-wreath-dry-batching.md](stage-4-bouquet-wreath-dry-batching.md) |
-| 5 Shelf life and packaging | Not functional | [stage-5-shelf-life-and-packaging.md](stage-5-shelf-life-and-packaging.md) |
+| 4 Bouquet/wreath/dry batching | Partially functional | [stage-4-bouquet-wreath-dry-batching.md](stage-4-bouquet-wreath-dry-batching.md) |
+| 5 Shelf life and packaging | Partially functional | [stage-5-shelf-life-and-packaging.md](stage-5-shelf-life-and-packaging.md) |
 | 6 Value-added sales | Partially functional | [stage-6-value-added-sales.md](stage-6-value-added-sales.md) |
 | 7 Spoilage and lineage | Partially functional | [stage-7-spoilage-and-lineage.md](stage-7-spoilage-and-lineage.md) |
 | 8 Profit and repeatability | Not verifiable | [stage-8-profit-and-repeatability.md](stage-8-profit-and-repeatability.md) |
 
 ## Top open issues
 
-1. **FV-01 (Critical):** no flower raw-input product id or alias (`value-added-processing.ts#rawInputProductId:181`).
-2. **FV-02 (Critical):** no bouquet/wreath/dried product ids or line profiles (`#PROCESSING_LINES:38`).
-3. **FV-03 (Critical):** no packaging state; shelf life is generic (`#SHELF_LIFE_SPOILAGE_SHARE:208`).
-4. **FV-04 (Critical):** no `finishedGoodPriceCentsPerKg` entry for a flower finished good (`#finishedGoodPriceCentsPerKg:145`).
-5. **FV-05 (High):** no flower lineage reaching a raw stem lot.
+1. **AUD-01 (High):** stale premise denies implemented flower enterprise
+2. **VA-04 (Medium):** packaging has no live state effect
+3. **VA-05 (Medium):** no flower-specific finished-good lineage view
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

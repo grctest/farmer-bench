@@ -1,43 +1,38 @@
 # Stage 3 — Best and worst conditions
 
-This stage asks whether dry/level/stone-free upright corn and lodged/wet/rocky/stEEP conditions change what the header actually cuts, and whether the agent is told before committing. Evidence is `source-verified`; runtime **not re-probed**.
+**Entity:** `corn_header_8row` · **Verdict: Partial**
 
-## Seven gates
+## Persona basis
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `harvest_field`, `get_field_status`, `get_observation`, `manage_work_windows` are single registrations. |
-| Reachable | Pass | Phase/domain predicates allow field observation and harvest orders. |
-| Executed | Pass | `workWindowGate` refuses untrafficable harvest unless `trafficOverride:true`; stone roll posts damage. |
-| Effective | Partial | Wet/trafficable state gates the order and mud wear/fuel; lodging reaches yield but **not** header loss. |
-| Observable + recoverable | Pass | Trafficability reason and work-window alerts are published; `resume_work_order` is the recovery path. |
-| Settled + durable | Pass | Mud wear/fuel and stone damage post to ledger and persist on orders/machines. |
-| Repeatable + economical | Not verifiable | No fixed-seed probe; no header-specific condition-response measurement. |
-
-## Evidence matrix
-
-| Claim | Public tool / exact schema | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state + invariants | Observation / alert | Ledger / NAV | Source symbols (file:line) | Class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Wet ground gates harvest | `harvest_field` `trafficOverride?:boolean` | `fieldWorkToolEntries` | `createOperationWorkOrder` → `workWindowGate` | pauses/refuses order | scheduler honors `trafficOverride` and prices mud wear/fuel | `order.effectData.trafficOverride`, `field.trafficable` | `trafficabilityReason`, work-window alert | mud wear + fuel ledger | `registry-work-orders.ts:214-235`; `weather.ts#workWindowAlerts`; `observe-views.ts:1324,1422`; `scheduler/work-orders.ts#WorkOrderEffectData` | source-verified |
-| Stones / rock ingestion | `harvest_field` `rockTrapEngaged?` | same | `rockIngestionOutcome` in crop completion | `applyHarvestDowntime`, repair ledger post | machinery tick wear | `field.stoneLoad`, `machine.readyTick` | notice in harvest report | `repairs`/`cash` post | `harvest.ts#rockIngestionOutcome:343-354`; `crop-completion.ts:1003-1019,1305-1347` | source-verified |
-| Lodging / down corn | no header-loss argument | same | `lodgingStressFactor` affects yield only | no header loss term | agronomy tick uses lodging for yield | `stand` quality | no lodging readout in `buildObservation` | none | `yield.ts:167-171,356`; `harvest.ts#combineLossFromSettings:189-239` | source-verified |
-| Weather → loss Math | `harvest_field` `groundSpeedKph`, concave, fan | same | `combineLossFromSettings(effectData, price)` | bushels lost from lot | `applyCombineLoss` tick pass | lot `rotorLossPct`, `crackedGrainPct` | `COMBINE_SETTINGS_LOSS` notice | lot value haircut | `crop-completion.ts:995-999,1191-1196`; `machinery-system.ts:736-819` | source-verified |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-1. **Public tool / schema.** `harvest_field` declares headerId, combine-setting and `trafficOverride` options in its description (`registry/field-work.ts:380`); generated closed schema via fallback keys; frost override via `frostOverride`/`forecastMinC` (`registry-work-order-harvest.ts:235-273`).
-2. **Registration / availability.** Single `harvest_field` entry; phase `*`; no domain prerequisite.
-3. **Dispatcher.** `invokeToolCore` validates args and phase (`:1154-1180`).
-4. **Handler.** `createHarvestWorkOrder` runs the work-window gate with `field.trafficable || trafficOverride` (`registry-work-orders.ts:214-235`) and frost gate (`registry-work-order-harvest.ts:248-273`).
-5. **Engine mutation.** Weather/mud wear context is built in the machinery tick (`machinery-system.ts:168-202`); rock ingestion outcome and stone damage are applied at completion (`crop-completion.ts:1003-1019,1305-1347`); settings loss is priced at completion (`:995-999`).
-6. **Scheduler / Night.** `runScheduler` and machinery tick consume the trafficable/override seam (`scheduler/index.ts`, `machinery-system.ts`); `advanceWorkWindowNight` caches flags (`weather.ts#advanceWorkWindowNight`).
-7. **Persisted state + invariants.** `field.trafficable`, `stand.cumulativeQuality`, `effectData.trafficOverride`, lot loss stamps; `assertStateInvariants` validates bounds.
-8. **Observation / alert.** `buildObservation` exposes `trafficable`, `trafficabilityReason`, work-window statuses and machine breakdown/hold alerts (`observe-views.ts:1282,1324,1422,2068-2099`); no lodging-specific alert.
-9. **Ledger / NAV.** Stone/rock repair posts `repairs`/`cash`; mud wear/fuel posted by scheduler; lot value is reduced through inventory → NAV.
-10. **Evidence class.** Source-verified; no runtime probe.
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
+| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
+| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Finding links
+## Evidence matrix
 
-F-10 (lodging/wet/stone do not reach header loss; no lodging readout). See `findings-and-fixes.md`.
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Lodging/stone changes bushels | `harvest.ts:290-297`; `crop-completion.ts:1899+` | source-verified | Effective | PASS |
+| Pre-commit stand readout | trafficability only (`observe.ts:512,533`) | source-verified | Observable | PARTIAL |
 
-**Stage verdict: Partially functional.**
+## Gate summary
+Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL · Observable PARTIAL (CH-03) · Settled PASS · Repeatable PARTIAL.
+
+## Findings
+
+- **CH-03 (Medium)** — Lodging loss is weather-derived, not a persisted stand condition. Exact fix and regression scenarios: `findings-and-fixes.md`.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

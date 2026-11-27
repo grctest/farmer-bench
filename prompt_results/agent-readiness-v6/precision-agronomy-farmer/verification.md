@@ -1,30 +1,25 @@
-# Verification — precision-agronomy farmer (v6)
+# Verification — precision-agronomy farmer
 
-## Documents read
+## Evidence classes
 
-- `prompts/08-precision-agronomy-farmer.md` (full).
-- Non-test `lat.md/*.md`, notably `precision-agronomy.md`, `information-programs.md`, `crops.md`, `weather.md`, `spatial-realism.md`, `spatial-internals.md`, `land-water.md`, `compliance-trade.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `finance.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md`.
-- `README.md`, `CHANGELOG.md`.
-- Current source traced: `tools/registry/info-economy.ts`, `tools/registry/info-advice.ts`, `tools/registry/info-value.ts`, `tools/registry/letters.ts`, `tools/registry/imagery.ts`, `tools/registry/observability-variable-rate.ts`, `tools/registry/field-work.ts`, `tools/registry/wildlife.ts`, `tools/registry/crop-animal-expansion.ts`, `tools/registry/markets.ts`, `tools/registry/market-channels.ts`, `engine/info-sensors.ts`, `engine/info-subscriptions.ts`, `engine/info-network.ts`, `engine/soil-test.ts`, `engine/soil-variable-rate.ts`, `engine/imagery.ts`, `engine/variable-irrigation.ts`, `engine/sensor-irrigation.ts`, `engine/beneficials.ts`, `engine/wildlife.ts`, `engine/pests.ts`, `engine/application-constraints.ts`, `engine/strip-trials.ts`, `engine/enabling-tool-integrity.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/profit-opportunities.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/labor-system.ts`, `engine/scheduler/index.ts`.
-- Prior `agent-readiness-v4/precision-agronomy-farmer/` and `v3` consulted only after current-source analysis, as leads.
+- **source-verified** — read from a local mirror of current `src/farmbench` copied during this audit.
+- **committed-artifact** — non-test `lat.md/` docs (precision-agronomy, information-programs, crops, weather, spatial-realism/internals, land-water, compliance-trade, tool-catalog/plumbing/domains, finance, agent-readiness, remediation-state, code-quality-improvements) and root README/CHANGELOG.
+- **historical** — prior audit folders, not authority.
+- **runtime-probed** — none. No seed/ruleset/opening/horizon committed; no `bun test`, check chain, CLI, dispatcher or live model.
 
-## Evidence classes used
+## Symbol existence check (section 4)
 
-- **source-verified** for findings and evidence-chain rows; symbols confirmed in the current tree, including callers of the new integrity module.
-- **committed-artifact** for the published baseline/profitability flags.
-- **historical** for reused prior IDs only after independent confirmation.
-- Nothing labelled **runtime-probed**.
+All cited symbols exist at their cited owners: `infoEconomyToolEntries` (`tools/registry/info-economy.ts:255`), `sensorNoiseMultiplier` (`engine/info-sensors.ts:161`), `subscriptionNoiseMultiplier` (`engine/info-subscriptions.ts:151`), `adviceObservation` (`engine/info-network.ts:315`), `infoAdviceToolEntries` (`tools/registry/info-advice.ts:201`), `infoValueToolEntries` (`tools/registry/info-value.ts:34`), `createSoilTestRecord`/`soilTestResultAvailable`/`addSoilTestBusinessDays`/`interpolateSoilTestIdw` (`engine/soil-test.ts:343/430/316/512`), `buildManagementZones`/`variableRatePrescription` (`engine/soil-variable-rate.ts:74/216`), `fieldWorkToolEntries` (`tools/registry/field-work.ts:108`), `variableRateApply` (`tools/registry/observability-variable-rate.ts:18`), `orderImagery`/`applyImageryPrescription`/`imageryAlerts` (`engine/imagery.ts:140/253/356`), `irrigationZoneIds`/`setVariableIrrigation`/`settleVariableIrrigation` (`engine/variable-irrigation.ts:42/138/99`), `sensorIrrigationAdvice` (`engine/sensor-irrigation.ts:65`), `cropAnimalExpansionToolEntries` (`tools/registry/crop-animal-expansion.ts:63`), `releaseBeneficials`/`beneficialFieldFactor` (`engine/beneficials.ts:119/268`), `installWildlifeControl`/`wildlifeFieldFactor` (`engine/wildlife.ts:570/430`), `advancePestPressure` (`engine/pests.ts:23`), `checkApplicationLabel` (`engine/application-constraints.ts:343`), `createStripTrialRecord`/`stripTrialEstimate`/`STRIP_TRIAL_MIN_YEARS` (`engine/strip-trials.ts:63/148/30`), `buildObservation` (`engine/observe.ts:2280`), `noticeEnablingTool` (`engine/observe-alerts.ts:2310`), `postLedgerEntry` (`engine/ledger.ts:141`), `scoreFarmRun` (`engine/scoring.ts:968`). No cited symbol was stale or absent.
 
-## Explicit non-execution
+## Additional source-derivable facts
 
-No `bun test`, check chain, CLI command, script, runtime probe or live provider was run. No repository file outside `agent-readiness-v6/precision-agronomy-farmer/` was modified.
+- `STRIP_TRIAL_MIN_YEARS = 1`, `MAX = 3`, replicates 2–6; `stripTrialEstimate` requires `clock.yearIndex > yearIndex` to emit a completed-year result — source-verified horizon defect F08-01.
+- `NO_MANAGEMENT_ZONES` at `engine/imagery.ts:287` names `soil_test` with `args.samplingMode:'precision_grid'`.
+- `variable_rate_apply` persists `unit:'lb/ac'` prescriptions and deterministic audit ids; `createFertilizerWorkOrder` (`tools/registry-work-orders.ts:960-986`) reads them with `rateSource:'prescription'`.
+- `fieldPrescriptionRatesByZone` (`engine/soil-variable-rate.ts:383`) has no callers, but the live VRA consumption path is `prescriptionRatePerAcre` — this is an unwired helper, not a broken loop.
+- `checkApplicationLabel` is re-exported by `tools/work-order-label-checks.ts` and used in work-order label checks.
+- `observe-views.ts` aggregates 20+ alert sources but no strip-trial alert.
 
-## Source-snapshot caveat
+## Limits
 
-Uncommitted `src/` changes and the new `engine/enabling-tool-integrity.ts` indicate active concurrent remediation; findings reflect the working tree at read time. Re-check live source before treating them as open.
-
-## Unresolved checks
-
-- No fixed-seed information-driven season was executed; imagery rejection payloads, enabling-tool validation and ROI remain unobserved here.
-- Several prior findings closed in current source (e.g. `get_management_zones`, per-zone VRI settlement, strip-trial night settlement) were not re-reported.
-- Lint, typecheck and `lat check` were not run per the source-only instruction.
+No dispatcher path was executed and no fixed-seed 365-day season was run. Source reasoning establishes the horizon impossibility and the advisory-only information seam, but cannot prove a tool path succeeds or that information spending is profitable.

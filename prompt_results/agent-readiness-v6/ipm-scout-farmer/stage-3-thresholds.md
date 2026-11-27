@@ -1,46 +1,46 @@
-# Stage 3: Thresholds — ipm-scout-farmer
+# Stage 3: Thresholds — IPM scout farmer
 
 ## Stage verdict
 
-Partially functional (live engine decision real; several models advisory — source-verified)
+Partially functional (source-verified; runtime not re-probed).
 
 ## Scope
 
-Degree-day, leaf-wetness, disease-infection and economic-threshold calculations into treat/wait advice using crop value, stage susceptibility, pressure and recent-control suppression.
+Degree-day, leaf-wetness, disease-infection and economic-threshold calculations into treat/wait advice using persisted state.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `pestEpidemiologyAdvice` advisory helper and `get_profit_levers`/scouting reads; no dedicated threshold mutation tool | source-verified |
-| Provider schema / fallback / aliases | Advice reads cropId/stage/pressure values from state, not caller-supplied prices | source-verified |
-| Dispatcher validation | Dispatcher applies to the calling read tools; advice itself is computed in the handler | source-verified |
-| Handler | `field-work-advisory.ts#pestEpidemiologyAdvice` → `leafWetnessHours`, `pestDegreeDaysForDay`, `pestTreatmentDecision` | source-verified |
-| Engine mutation | `pests.ts#diseaseInfectionPressure` writes `infectionPressure` to the field Night; `agronomy.ts#pestPressureComponents` supplies live components | source-verified |
-| Scheduler / Night caller | Night pest pass is called by the agronomy system; advice is computed at scout time | source-verified |
-| Persisted state / invariants | Infection pressure and crop catalog values are persisted/validated | source-verified |
-| Observation / alert | `buildObservation` publishes pressure, leaf wetness and treatment advice with enabling tools | source-verified |
-| Ledger / NAV / scoring | No direct posting from advice; treatment changes later spray inventory/residue and yield/lot value | source-verified |
+| Registry entry + phase | `pestEpidemiologyAdvice` called from `field-work.ts:450` | source-verified |
+| Provider schema / fallback | Advice fields returned in `scout_field` data | source-verified |
+| Dispatcher validation | Crop profile required; no profile → no advice | source-verified |
+| Handler | `tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice` (107-181) | source-verified |
+| Engine mutation | None; advice is read-only | source-verified |
+| Scheduler / Night caller | `diseaseInfectionPressure` written at Night (`agronomy.ts:1471-1472`) and read as `stand.infectionPressure` | source-verified |
+| Persisted state / invariants | `infectionPressure` persisted on crop stand; catalog economics supply crop value per acre | source-verified |
+| Observation / alert | `treatment` object carries `economicThreshold`, `netBenefitCentsPerAcre`, `treat` | source-verified |
+| Ledger / NAV / scoring | No posting on advice; treatment cost enters economics at spray completion | source-verified |
 
 ## Positive path
 
-A scout on a susceptible stage with pressure above the profile's economic threshold records `treat:true`; below it records `treat:false`, and the spray gate refuses booking.
+With night-written infection pressure, `pestTreatmentDecision` compares preventable loss against catalog treatment cost and returns a state-based `treat` flag that the spray gate enforces.
 
 ## Negative / guard path
 
-A crop with no profile yields no advice; advisory-only `pestDegreeDayPressure`/`pestLossBand`/`projectResistanceTrajectory` do not change settlement (L-40-2).
+Below-threshold advice is persisted and `sprayThresholdBlock` refuses the booking until pressure rises or a fresh scout changes the advice.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice
-- src/farmbench/engine/pests.ts#pestTreatmentDecision#diseaseInfectionPressure
-- src/farmbench/engine/agronomy.ts#pestPressureComponents
+- `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice`
+- `src/farmbench/engine/pests.ts#pestTreatmentDecision`, `#diseaseInfectionPressure`, `#pestDegreeDayPressure`
+- `src/farmbench/engine/agronomy.ts:1471-1472`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe.
 
 ## Stage-specific findings
 
-
-- **L-40-2 (Low)** — Projection helpers have no live caller.
+- **H-40-1 (High):** `pestDegreeDayPressure` (`pests.ts:543-561`) has no caller anywhere in `src/`; `pestEpidemiologyAdvice` computes `degreeDays` and `leafWetnessHours` for display only, then feeds `stand.infectionPressure ?? (1-quality)` into `pestTreatmentDecision` (`:142-164`). For insect pests the advertised degree-day/leaf-wetness model never changes the treat/wait decision.
+- **M-40-2 (Medium):** the `(1 - quality)` fallback couples threshold advice to crop quality rather than pest pressure whenever the Night infection pass has not written `infectionPressure`. Fix: use the catalog pest profile's degree-day pressure via `pestDegreeDayPressure` as the fallback.

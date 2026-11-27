@@ -1,22 +1,25 @@
 # Stage 4 — Mitigation
 
-**Question:** can the agent move machines and sandbag stores, and does it mutate state (`respondToIncident`)?
+Question: can the agent move machines and sandbag stores, and does it mutate state?
 
-## What works
+## Design intent
 
-- `respondToIncident` (`src/farmbench/engine/emergency-response.ts:318-409`) charges each action to `repairs` and `cash`, appends a bounded action record, and updates incident status; it accepts `open` and `escalated` incidents (`:328`), so late response is possible at 1.5× cost (`:334-335`).
-- Asset effects are real: `applyPlaybookAssetEffect` (`:171-206`) sets `floodSafe: true` on every machine for `move_machinery` and `floodProtected: true` on every structure for `sandbag`; the result echoes those flags (`:401-406`). The declared augmentations live in `state/land-state.ts` and `state/storage-state.ts` (`emergency-response.ts:13-25`).
-- Containment is **partial**, not all-or-nothing: `incidentContainmentFraction` (`:160-168`) scales the eventual loss by completed actions (`advanceIncidentsNight` at `:429-432`).
-- Playbook ids are discoverable in both the tool description and `remainingActions` (`tools/registry/emergency-response.ts:50-51`; `emergency-response.ts:309,397`), and `get_incident_status` exposes remaining actions.
+`lat.md/tool-catalog.md#Tool catalog` adds incident opening/response/status in operations; `lat.md/tool-domains.md#Schema fallbacks` requires expressible arguments.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- Protection is blanket, not targeted: `move_machinery` marks *all* machines flood-safe and `sandbag` marks *all* structures flood-protected (`emergency-response.ts:176-195`), regardless of location/exposure. A more precise alternative exists — `infrastructure-assets.ts#protectAssetsFromFlood` (`:427-455`) accepts explicit asset ids — but the incident handler does not use it. The agent cannot triage which assets are actually at risk.
-- There is no flood-specific cold-store action. `sandbag` protects every structure via `floodProtected`, but the `coldStore` flag is only written by the power-outage playbook (`:196-204`); an agent expecting to "sandbag the cold store" gets a generic structure flag with no cold-chain semantics (F-48-06).
-- Result data has no `assetIdsProtected` count, so the agent cannot verify what succeeded.
+- `src/farmbench/engine/emergency-response.ts#respondToIncident` (`:318-409`) validates incident id/status/action (`:324-341`), charges `step.costCents` ×1.5 if escalated (`:334-335`), rejects duplicate actions (`:336-338`), posts a balanced `repairs`/`cash` ledger entry (`:360-376`) and marks `contained` when all three actions are done (`:354-359`).
+- The flood playbook costs 3,500 (`move_machinery`), 2,500 (`sandbag`) and 3,000 (`pump`) cents with a 2-day deadline (`emergency-response.ts:40-53`).
+- `#applyPlaybookAssetEffect` (`:170-205`) sets `floodSafe: true` on all machines for `move_machinery` and `floodProtected: true` on all structures for `sandbag`; result data echoes the flags (`:401-406`). `src/farmbench/tools/registry/infrastructure.ts#protect_flood_assets` (`:729`) offers targeted protection with `assetId`/`fieldId` fallback keys.
+- `respond_to_incident` is registered phase-aware in `tools/registry/emergency-response.ts:46` with closed/fallback schemas including `incidentId`, `incident_id` and `action`.
+
+## What is broken / missing for an AI agent
+
+- Blanket flags are applied to the entire fleet/inventory for two cheap actions (`emergency-response.ts:176-194`), while the targeted `protect_flood_assets` path exists separately. There is no cost or reason to prefer triage, so the intended "which assets to save" decision is dominated by the blanket playbook.
+- `pump` (3,000c) has **no** asset effect (`applyPlaybookAssetEffect` returns state unchanged for it), yet it is required for `contained`. It is a pure cash cost with no modeled water-level reduction.
+- `coldStore` is set only for `power_outage/check_cold_chain` (`:196-205`); sandbagging a cold store does not tag it, so the lens's central asset stays invisible (stage 1).
 
 ## How to fix
 
-Route flood actions through `protectAssetsFromFlood` with agent-supplied `assetIds` (add `assetIds` to the fallback schema), return `protectedMachineIds`/`protectedStructureIds`, and add a flood playbook action `protect_cold_store` that sets `coldStore` on the named structures.
-
-**Docs:** `lat.md/runner-scripts#Emergency response playbooks`, `lat.md/land-water.md#Farm utilities`.
+- Scope `move_machinery`/`sandbag` to caller-selected asset ids (or consume `protect_flood_assets` inside the playbook) and price per asset.
+- Give `pump` a modeled effect (reduce `outstandingFloodDays` or damage severity) and tag cold stores during flood mitigation.

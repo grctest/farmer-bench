@@ -1,22 +1,52 @@
-# Stage 2 — Bid generation
+# Stage 2: Bid generation
 
-The cash bid must be a seeded, noisy quote tied to a real market close rather than a constant or a caller-supplied number.
+## Claim under audit
 
-## What works
+Does `cashBidCents` emit a seeded noisy bid tied to a real market close?
 
-- `[src/farmbench/engine/market-rhythm.ts#cashBidCents]` (`market-rhythm.ts:137-152`) reads `state.market.pricesCents[marketCrop(crop)]`, returns `null` if absent, and draws `uniform(seed,'markets.report',state.clock.day,'bid:<crop>',0)` to produce `round(close*(0.98+cadence*0.04))` — a ±2% seeded bid around a live close. `[[lat.md/simulation#Determinism]]`
-- The seed is the dispatcher context seed (`tools/registry/market-rhythm.ts:37-38`, default `'farmbench'`), so a fixed-seed run is deterministic. `tests/unit/engine/market-rhythm.test.ts:81` asserts the bid shape.
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| `cashBidCents` | source-verified | `market-rhythm.ts:137-152` — `current = state.market.pricesCents[marketCrop(crop)]`, draw on `markets.report` stream, ±2% band, floor 1 cent; returns `null` if no close. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- The bid is **strictly advisory**: its only production caller is `manage_markets action=bid` (`tools/registry/market-rhythm.ts:55-62`), which returns `{crop,bidCents}` and leaves `state` unchanged. No sale path consumes it (Stages 4–6).
-- The returned number has no `isSettlementPrice:false`, `engineQuoteCents`, `asOfClose` or `enablingTool:'sell_spot'` marker, so an agent can easily plan margins against it as if it were executable.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Bid | `manage_markets action=bid` | read-only | derived from persisted close | none | no state write | bidCents in result | no cash | `market-rhythm.ts#cashBidCents` | source-verified |
 
-- Mark the result advisory and include the engine quote and enabling tool; add an executable `sell_signal` action (Stage 4) that prices from the engine quote.
+## Verdict
 
-## Evidence
+**Fully functional (read path).** Bid is seeded and tied to the real close source-verified; it never settles (CB-01). No runtime probe.
 
-- `market-rhythm.ts:137-152`; `tools/registry/market-rhythm.ts:55-62`; `tests/unit/engine/market-rhythm.test.ts:81`; `dispatcher.ts` seed context.
-- `[[lat.md/events-markets#Market report rhythm]]`; probe unrun (EIO).
+## Findings raised by this stage
+
+### CB-01 — High — Cash-bid and weight-class advice have no live sale consumer
+
+`cashBidCents` and `weightClassAdvice` are defined only in `market-rhythm.ts:137-167` and are called only by `tools/registry/market-rhythm.ts:55-96` (`manage_markets action=bid/weight`), which returns read-only data with unchanged state. Repository search found no other caller, so no accepted bid ever becomes cash, a receivable or a standing change. The signal layer is advisory-only by construction.
+
+**Fix:** Add an executable sale route that consumes a `signalRef` from `manage_markets action=bid` (or park a limit order at the quoted bid) and settle through `sellSpotLot`/`settleLimitOrdersNight`.
+
+**Positive regression:** A `bid` signal followed by a sell action produces cash and a standing credit at the engine close.
+
+**Negative regression:** A `bid` signal followed by any action leaves cash unchanged; test must fail after fix.
+
+### CB-03 — Low — Bid seed falls back to the literal `'farmbench'` outside dispatcher context
+
+`tools/registry/market-rhythm.ts:37-38` uses `context.seed ?? 'farmbench'`; a caller invoking the tool without a seeded context gets a different bid stream from the run seed. The dispatcher does pass a seed, so normal runs are safe.
+
+**Fix:** Make the seed mandatory in `manage_markets` context or read it from `state.runConfig`/clock instead of a fallback literal.
+
+**Positive regression:** Two calls with the same run seed produce the same bid regardless of tool-context plumbing.
+
+**Negative regression:** Omitting context changes the bid sequence; test must fail after fix.
+
+## Regression scenarios
+
+Positive: same seed/close yields the same bid. Negative: no market close returns `null`.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

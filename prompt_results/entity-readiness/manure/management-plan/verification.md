@@ -1,23 +1,10 @@
-# Verification — MMP
+# Verification record — Manure management plan (`mmp`)
 
-## Scope and labels
-
-Directly read: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`, and current `src/farmbench` sources for every cited symbol. No `bun test`, full check chain, dispatcher probe or provider. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed** (none). No runtime success claimed.
-
-## Symbol verification (grep)
-
-Present: `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `DOMAIN_REJECTION_CODES`, `MMP_ANIMAL_UNIT_THRESHOLD`, `MMP_INITIAL_FILING_FEE_CENTS`, `MMP_ANNUAL_FEE_CENTS_PER_AU`, `MMP_ANNUAL_FEE_MIN_CENTS`, `MMP_ANNUAL_FEE_CAP_CENTS`, `MMP_RECORD_RETENTION_YEARS`, `MMP_CALIBRATED_FRAMEWORK`, `SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT`, `manureManagementStatus`, `manureManagementAnnualFeeCents`, `manureManagementAnnualFeeDueYears`, `mmpConstructionPermitFeeCents`, `MMP_LATE_PENALTY_PCT`, `MMP_LATE_PENALTY_CAP_CENTS`, `MMP_ANNUAL_UPDATE_GRACE_DAYS`, `CONSTRUCTION_REVIEW_AU_THRESHOLD`, `sweepMmpDeadlines`, `recordConstructionReview`, `mmpCadenceView`, `mmpOverduePenaltyCents`, `manureManagementPlan` state, `assertManureManagementPlanState`, `runTick`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`, `get_mmp_status`, `file_report`, `get_manure_applications`.
-
-Absent as claimed/found: an MMP key in `MANURE_STORAGE_KINDS`/`MANURE_PROFILE_BANDS`/`WASTE_DUTY_REGULATIONS`; a `manureStorage` read in `manure-management.ts` (F-01); callers of `mmpCadenceView`/`mmpOverduePenaltyCents` (F-11); MMP fields in `observe.ts`/`observe-views.ts` (F-09); MMP notice codes in `NOTICE_TOOL_BY_CODE` (F-09); a compliance NAV bucket in `scoring.ts` (F-07).
-
-## Cross-checks
-
-- Registry uniqueness asserted (`registry.ts:452-462`); `get_mmp_status`, `file_report` and `get_manure_applications` single, non-placeholder.
-- Guard codes (`PREREQUISITE`, `ALREADY_FILED`, `INSUFFICIENT_FUNDS`, `VALIDATION_ERROR`) present in `tools/tool-codes.ts`; `file_report report_type:mmp` routes to `fileManureManagementPlan` at `registry/compliance.ts:466-470`.
-- Night chain: `finance/lending-night.ts:118-124` calls `sweepComplianceFilings`, `auditComplianceFilings`, `sweepMmpDeadlines` in order.
-- Source-derived figures: 500 AU threshold, 25,000¢ initial/permit fee, 15¢/AU annual bounded 1,500–50,000¢, 10% late penalty capped 45,000¢, 30-day grace, 1,000 AU construction review, 5-year retention, synthetic-N enforcement disabled.
-- Live sweep duplicates cadence math rather than calling `mmpCadenceView` (verified by grep, F-11).
-
-## Not established
-
-No fixed-seed dispatcher run, no second-year MMP measurement, no probe of filing or penalty paths, no MMP-specific profitability measurement. `lat` CLI not installed; `lat check` could not be executed. No `lat.md/` file modified.
+- **Mode:** source-only audit. No `bun test`, no `lat check`/full chain, no live model provider, no `invokeTool`/dispatcher execution, no tick run. Runtime behaviour is **not re-probed**.
+- **Parameters recorded (not executed):** seed `fb-audit-044`; ruleset standard (default CALIBRATED ruleset; configId "standard" per scenario.ts#544); opening scenario standard opening scenario; opt-in manure/perennial seams unregistered until an agent tool registers them; horizon day 1..365, yearIndex 0..N (single 365-day scored year; second-season probes are source-reasoned only).
+- **Evidence labels used:** source-verified for every claim in stage files and findings; committed-artifact for the prior 2026-11-26 reports in this folder; historical for superseded "no callers"/"age-based salvage" claims; **runtime-probed: none**.
+- **Source files directly read:** `engine/manure-storage.ts`, `engine/manure-management.ts`, `engine/waste-system.ts`, `engine/manure-application.ts`, `engine/soil-amendments.ts`, `engine/finance-system.ts`, `engine/finance/lending-night.ts`, `engine/automation.ts`, `engine/compliance.ts`, `engine/tick.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/scoring-nav-helpers.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `engine/state/manure-invariants.ts`, `engine/state/invariants-waste.ts`, `tools/registry.ts`, `tools/registry/manure.ts`, `tools/registry/manure-storage.ts`, `tools/registry/compliance.ts`, `tools/registry/operations.ts`, `tools/input-schema-fallbacks.ts`, `catalog/schemas.ts`, plus `lat.md/*.md`, `README.md`, `CHANGELOG.md`.
+- **Callers confirmed by direct search:** `advanceManureStorageNight ← finance-system.ts:147`; `advanceWasteNightTick ← lending-night.ts:166`; `sweepMmpDeadlines ← lending-night.ts:124`; `wasteInspectionOutcome ← automation.ts:318`; `manureReconciliation` and `manureStorageSafe` have live internal callers (prior "no callers" claim is stale); `dailyManureKg` is status/advisory only.
+- **What this audit cannot establish:** actual dispatcher reachability for a provider call, real 365-day cash/NAV outcomes, and whether a specific seed reaches terminal state without harness faults. No such result is claimed.
+- **Prior-artifact reconciliation:** many 2026-11-26 findings (double sale payment F-02, lagoon–AU disconnect F-01, double drawdown F-03, caller-override F-04, dead helpers F-11, haul cap F-08, compost gate bypass F-12, uncapitalized NAV F-07, advisory-blocks-harvest P-02, unpriced fruit sale P-01, duplicate lot P-03, age-based salvage P-04) are fixed or contradicted in current source and are **not** carried forward as current findings.
+- **No files outside this folder were modified.**

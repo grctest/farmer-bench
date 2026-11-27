@@ -1,22 +1,23 @@
 # Stage 6 — Scheduling response
 
-See [README.md](README.md). This stage asks whether the agent can reschedule blocked work orders and have them settle when the window reopens. **Core broken stage.**
+**Question:** can the agent reschedule blocked work orders, and do they settle when the window reopens?
 
-## What works
+## Source-verified caller chain
 
-- `autoResumeDecision` from `src/farmbench/engine/scheduler/carry-over.ts` is called by the scheduler tools (per [[lat.md/agent-readiness]]), and work orders carry `dueDay`, resume conditions and pause/resume actions through `src/farmbench/tools/registry/scheduler.ts`. A closed smoke/lightning work order is refused at creation with `enablingTool:'manage_work_windows'` ([stage 3](stage-3-smoke-gating.md)), so the agent knows *why* it was blocked.
-- `restartDelayHours` is returned alongside the rejection (`registry-work-orders.ts:230`).
+1. `create_work_order` / operation owners → `src/farmbench/tools/registry-work-orders.ts:416-436` refuse spray/harvest with `SMOKE_RESTRICTED` / `LIGHTNING_WINDOW` / `TRAFFICABILITY` and return `restartDelayHours` and `enablingTool`.
+2. `src/farmbench/tools/registry/scheduler.ts#resumeContextFor` (:1402-1420) builds resume context with `observed: { ...observedWorkWindow(state), ... }` and `workWindow: workWindowGate(state, 'outdoor')`.
+3. `src/farmbench/engine/scheduler/carry-over.ts:535-553` turns a non-OK `context.workWindow` code into `{ action: 'hold', code: LIGHTNING_WINDOW | FIELD_NOT_TRAFFICABLE | SMOKE_RESTRICTED, enablingTool, restartDelayHours }`. A paused order is *not* cancelled or silently resumed.
+4. `autoResumePlan` is consumed by the scheduler read at `scheduler.ts:1345-1365` and by resume/activate paths at `scheduler.ts:349,1107,1247`. When the window returns to `OK`, the hold condition disappears and the order can be resumed through the normal resource-binding path.
 
-## What is broken / missing for an agent
+## Verified capability
 
-1. **Resume conditions cannot express a window.** `carry-over.ts#ResumeConditions` (`:65-70`) is closed to `min_soil_temp`, `max_soil_moisture`, `wind_below`, `no_rain_next_ticks`; `ObservedConditions` (`:72-78`) has no smoke/lightning; `parseResumeConditions` rejects any other key (`:88-97`). An agent cannot "hold until smoke clears". [[lat.md/scheduler#Carry-over and resume]]
-2. **`windowOpen` is only the due date.** Both resume tools in `registry/scheduler.ts` compute `windowOpen` from `order.dueDay` and hard-code `operatorAvailable:true`; a due day inside a closed window counts as open.
-3. **No nightly auto-resume.** There is no `assessWorkWindow`/`workWindowGate` call in `engine/scheduler/**`, so an order paused for smoke/lightning never restarts automatically when the window reopens; `autoResumePlan` has no Night caller.
-4. **`restartDelayHours` is unread** beyond being returned in tool data (`work-windows.ts:75,199`) — the advertised two-hour lightning delay never delays anything.
-5. `observedFromArgs` takes weather numbers from the caller (`registry/scheduler.ts`) rather than deriving them from state, so a resume can be justified by stale/wrong conditions.
+- Agent-facing rescheduling is genuine: `pause`, `resume`, `activate` and status tools are in `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` (`lat.md/tool-catalog#Field and animals`, `lat.md/tool-domains#Work-order tools`).
+- The hold reason and enabling tool are published back to the agent (`carry-over.ts:550-552`, `scheduler.ts:1352-1362`), so a blocked order is not a silent dead end.
 
-## How to fix
+## Gaps / broken
 
-- Extend `ResumeConditions`/`ObservedConditions` with `smokeBelow`, `noLightning` (or a `workWindowOpen` flag), and derive observed conditions from `dailyWeather` + the cached work-window seam.
-- Conjoin `workWindowGate(state, operation)` into `windowOpen` in both resume tools, call `autoResumePlan` from the Night scheduler with an `enablingTool:'resume_work_order'` alert, and apply `restartDelayHours` as a real tick delay.
-- Add a seeded test: create a spray order on a smoke day → rejection; set resume conditions → hold; advance to a clear day → automatic resume and settlement.
+- **No automatic resume:** `restartDelayHours` (2 h on lightning) is carried into the decision record but no Night/phase system applies it; an agent must poll and re-call resume. `lat.md/scheduler` describes Night standing rules for water/automation, not work-window auto-resume.
+- `carry-over.ts:527-534` cancels a paused order when the *agronomic* window (`context.windowOpen`) closes; a smoke hold therefore becomes a permanent cancellation if the crop window expires while smoke persists — there is no replanning hint beyond the generic `WEATHER_WINDOW_CLOSED` code.
+- New `outdoor` orders are not work-window gated at creation (stage 3/4), so the agent can only rely on the resume-time hold.
+
+**Verdict:** works for held orders and eventual settlement; timer-driven rescheduling and indoor/outdoor creation parity are missing. **Runtime-probed: none.**

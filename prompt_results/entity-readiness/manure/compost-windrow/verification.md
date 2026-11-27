@@ -1,23 +1,10 @@
-# Verification — compost windrow
+# Verification record — Compost windrow (`compost`)
 
-## Scope and labels
-
-Directly read: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`, and current `src/farmbench` sources for every cited symbol. No `bun test`, full check chain, dispatcher probe or provider. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed** (none). No runtime success claimed.
-
-## Symbol verification (grep)
-
-Present: `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `DOMAIN_REJECTION_CODES`, `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS`, `COMPOST_TURNS_REQUIRED`, `COMPOST_CURE_DAYS`, `COMPOST_FINISHED_SHARE`, `CompostWindrowRecord`, `buildCompostPile`, `turnCompost`, `applyFinishedCompost`, `advanceManureStorageNight`, `manureAlerts`, `manureReconciliation`, `manureStorageSafe`, `MANURE_STORAGE_KINDS`, `MANURE_PROFILE_BANDS`, `WASTE_DUTY_REGULATIONS`, `manureSetbackCheck`, `manureWinterSpreadAssessment`, `applySoilAmendment`, `AMENDMENT_PROFILES.compost`, `runTick`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`, `assertManureStorageState`, `manage_manure`, `apply_manure`, `sell_bulk_lot`.
-
-Absent as claimed/found: a `compost windrow` key in `MANURE_STORAGE_KINDS`/`MANURE_PROFILE_BANDS`/`WASTE_DUTY_REGULATIONS` (F-06); priced turn/cure labour (F-06); setback/winter calls in `applyFinishedCompost` (F-12); callers of `manureReconciliation`/`manureStorageSafe` (F-11); turn/cure-due alerts (F-09); windrow NAV bucket (F-07).
-
-## Cross-checks
-
-- `TOOL_REGISTRY` uniqueness asserted (`registry.ts:452-462`); `manage_manure` single entry, no shadow windrow tool; closed schema includes `windrowId`/`windrow_id`/`feedstockKg`/`facilityId`.
-- Guard codes (`NOT_FOUND`, `INSUFFICIENT_INVENTORY`, `RECORD_CAP_EXCEEDED`, `PREREQUISITE`, `ALREADY_CONTAINED`, `NOT_READY`, `UNKNOWN_FIELD`) all present in `tools/tool-codes.ts`.
-- Source-derived: 3 turns / 60 days / 0.55 finished share / 12 windrow cap / 7-day turn spacing / 4,200¢ per acre amendment / 18 kg N/ha from `AMENDMENT_PROFILES.compost`.
-- Cure reachability arithmetic: day-0 build, turns at day 0/7/14, cure at day 60 — inside the 365-day horizon (source-derived, not runtime).
-- Night chain confirmed: `tick.ts#runTick:99-105` → `finance-system.ts:147` → `advanceManureStorageNight`.
-
-## Not established
-
-No fixed-seed dispatcher run, no second-windrow season measurement, no probe of `applyFinishedCompost` on a setback-breach field, no compost-specific economics. `lat` CLI not installed; `lat check` could not be executed. No `lat.md/` file modified.
+- **Mode:** source-only audit. No `bun test`, no `lat check`/full chain, no live model provider, no `invokeTool`/dispatcher execution, no tick run. Runtime behaviour is **not re-probed**.
+- **Parameters recorded (not executed):** seed `fb-audit-044`; ruleset standard (default CALIBRATED ruleset; configId "standard" per scenario.ts#544); opening scenario standard opening scenario; opt-in manure/perennial seams unregistered until an agent tool registers them; horizon day 1..365, yearIndex 0..N (single 365-day scored year; second-season probes are source-reasoned only).
+- **Evidence labels used:** source-verified for every claim in stage files and findings; committed-artifact for the prior 2026-11-26 reports in this folder; historical for superseded "no callers"/"age-based salvage" claims; **runtime-probed: none**.
+- **Source files directly read:** `engine/manure-storage.ts`, `engine/manure-management.ts`, `engine/waste-system.ts`, `engine/manure-application.ts`, `engine/soil-amendments.ts`, `engine/finance-system.ts`, `engine/finance/lending-night.ts`, `engine/automation.ts`, `engine/compliance.ts`, `engine/tick.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/scoring-nav-helpers.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `engine/state/manure-invariants.ts`, `engine/state/invariants-waste.ts`, `tools/registry.ts`, `tools/registry/manure.ts`, `tools/registry/manure-storage.ts`, `tools/registry/compliance.ts`, `tools/registry/operations.ts`, `tools/input-schema-fallbacks.ts`, `catalog/schemas.ts`, plus `lat.md/*.md`, `README.md`, `CHANGELOG.md`.
+- **Callers confirmed by direct search:** `advanceManureStorageNight ← finance-system.ts:147`; `advanceWasteNightTick ← lending-night.ts:166`; `sweepMmpDeadlines ← lending-night.ts:124`; `wasteInspectionOutcome ← automation.ts:318`; `manureReconciliation` and `manureStorageSafe` have live internal callers (prior "no callers" claim is stale); `dailyManureKg` is status/advisory only.
+- **What this audit cannot establish:** actual dispatcher reachability for a provider call, real 365-day cash/NAV outcomes, and whether a specific seed reaches terminal state without harness faults. No such result is claimed.
+- **Prior-artifact reconciliation:** many 2026-11-26 findings (double sale payment F-02, lagoon–AU disconnect F-01, double drawdown F-03, caller-override F-04, dead helpers F-11, haul cap F-08, compost gate bypass F-12, uncapitalized NAV F-07, advisory-blocks-harvest P-02, unpriced fruit sale P-01, duplicate lot P-03, age-based salvage P-04) are fixed or contradicted in current source and are **not** carried forward as current findings.
+- **No files outside this folder were modified.**

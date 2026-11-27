@@ -1,64 +1,29 @@
-# Stage 10 — Sale economics by quality grade
+# Stage 10: Sale economics by quality grade — corn (field)
 
-Persona: seed `3`, ruleset `standard`, opening `standard`, horizon 365 d. Runtime not re-probed.
+**Stage verdict: Fully functional.** Every sales outlet settles from the graded lot through the same engine-owned price path; caller labels cannot override price.
 
-**Stage verdict: Fully functional (technical, source-verified).** Every sale outlet prices
-from the same persisted lot truth; caller price/grade overrides are ignored; grade,
-moisture, freight, shrink, liens and standing are applied.
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Spot reference 460¢/bu | S | `catalog/data/crops/corn.json#base_price:64-68` |
-| `GRADE_DISCOUNTS` + `settledLotPriceCents` are the live price path | S | `market-sale-paths.ts#22,#108`; callers in `markets.ts:623`, four registry sale files |
-| `buildSettlementTicket` + moisture disposition live | S | `elevator.ts#buildSettlementTicket:755`, `#elevatorSettlementCents`; `lat.md/marketing-channels.md:39-40` |
-| `contractSettlementCents` / `identityPreservedSettlementCents` live at every outlet | S | `specialty-contracts.ts:164,318`; `markets-specialty.ts:1085,1108` |
-| `sell_spot` `scheduleHaul:true` agrees with `sell_product` redirect | S | `tools/registry/market-sale-redirect.ts`; `lat.md/tool-catalog.md:29`; `markets-tool-sell-spot.ts#sellSpotToolEntries:78` |
-| Caller cannot supply price; buyer standing moves price/terms | S | `markets.ts#sellSpotLot`; `buyer-standing.ts`; `lat.md/remediation-state.md:25-27` |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | get_crop_guide / get_field_status / perform_work_order — tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701; src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | phase/domain-scoped tool entries; schema admits crop_id/field_id and order args |
+| Registration + availability | src/farmbench/tools/registry.ts:49,135 / availableToolsForState | source-verified | single entry per tool; domain/phase gating only |
+| Handler / mutation | engine/crop-completion.ts / engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | see trace |
+| Settlement authority | engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas | source-verified | 460¢/bu reference; grade discounts, freight, shrink, moisture dockage, liens and collections |
+| Premium programme | engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS :638-731 | source-verified | `ip_corn` +50¢/bu, approved `seed-corn` SKU, 2% off-type tolerance, isolation and cleanout gates. |
 
-## Full trace
+## Complete end-to-end trace
 
-- **Public tool / action + schema.** `sell_spot` (`markets`, phase, `crop`, `quantityBu`,
-  `lotId`, `scheduleHaul`, `buyerId`, `dry_run`) at
-  `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries:78`; `sell_product` returns
-  a validation rejection with `redirect:['sell_spot','settle_elevator']` for crop products
-  (`lat.md/tool-catalog.md:29`); `settle_elevator`, `sell_to_cooperative`, `sign_forward_contract`,
-  `manage_market_channels` in `markets.ts`, `markets-specialty.ts`, `market-channels.ts`.
-  Registered once (`registry.ts:380`); schemas `#exportToolSchemas:586`; `dry_run` injected
-  for markets domain (`:615-629`); validation `tool-validation.ts:39`.
-- **Registration / availability predicate.** `availableToolsForState:498`; livestock-only
-  sale tools hidden without the livestock domain (`registry.ts:485-515`). Crop sale tools
-  reachable whenever inventory exists.
-- **Handler.** `sellSpotToolEntries.invoke` selects the lot by id or crop (`:280-292`),
-  reads the catalog grain-handling profile (`:293-303`), applies the severe-moisture gate
-  (`:304-327`), drying/shrink fees (`:328-376`), mycotoxin sample-grade override (`:381-393`),
-  then `settledLotPriceCents` (`:397-419`). No caller price enters the computation.
-- **Engine mutation.** `markets.ts#sellSpotLot:623` consumes the graded lot through
-  `consumeInventoryQuantity` and posts cash/receivable; `elevator.ts#buildSettlementTicket:755`
-  records scale ticket, freight, dockage; `specialty-contracts.ts:164,318` apply contract/IP
-  terms; `marketing-contracts.ts#settleDueCollections` collects receivables with default
-  haircut. `assertNonNegativeInteger` guards quantities (`engine/money.ts`).
-- **Scheduler / Night caller.** `engine/market-system.ts` applies delivery-window misses,
-  forward/collections settlement and Night storage grade aging
-  (`market-system.ts:253-369`, `#settleDueForwardContracts`); `finance-system.ts` posts the
-  Night ledger order (`lat.md/finance.md:13-17`).
-- **Persisted state + invariants.** `state.inventory` lot decremented once,
-  `state.ledger` balanced (`ledger.ts#assertLedgerBalanced`), `finance.cashCents`,
-  receivables, `buyerStanding` (`state/finance-state.ts`, `buyer-standing.ts`);
-  `assertStateInvariants:89` and `catalog-reference.ts` at commit boundaries.
-- **Observation / alert.** `get_market_report`, `get_cash_bid`, `get_profit_levers`,
-  `get_upcoming_obligations`; rejection codes `ELEVATOR_REJECTED` with enabling tool
-  `manage_storage/dry_batch` (`markets-tool-sell-spot.ts:313-326`).
-- **Ledger / NAV settlement.** All outlets call the grade-aware settled price, so a lower
-  grade or wetter lot earns less cash; receivables and NAV read the same postings
-  (`scoring.ts#scoreFarmRun:813`).
-- **Exact symbols.** `market-sale-paths.ts:22,48,108`; `markets-tool-sell-spot.ts:78,280-419`;
-  `elevator.ts:755`; `specialty-contracts.ts:164,318`; `markets.ts:623`;
-  `market-system.ts:253-369`.
+- `sell_spot`, `sell_product`, co-op, food-hub and specialty tools all call `settledLotPriceCents`.
+- Buyer standing changes terms through persisted bands, not caller values.
+- tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
+- Settlement: `engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas`; ledger `src/farmbench/engine/ledger.ts:140-199`; NAV `src/farmbench/engine/scoring.ts:968-1009`.
 
-## Gate assessment
+## Findings at this stage
 
-Exposed ✓ · Reachable ✓ · Executed ✓ · Effective ✓ (single settled truth, no caller price) ·
-Observable+recoverable ✓ · Settled+durable ✓ (single-writer lot consumption) ·
-Repeatable+economical — not runtime-probed.
+No stage-specific defect found; every applicable gate is source-verified as passing.
+
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

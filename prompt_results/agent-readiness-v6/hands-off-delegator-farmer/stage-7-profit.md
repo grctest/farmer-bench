@@ -1,49 +1,26 @@
-# Stage 7 — Profit — hands-off delegator
+# Stage 7: profit
 
-## Stage verdict
+**Verdict:** Not verifiable.
 
-Not verifiable.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Rework/withholding costs | verify_task, delegate_work_order | delegation/labor tools | `failedReviewWithholdingCents`, `postWorkOrderCosts` | scheduler/Night | ledger postings | n/a | balanced cash | labor.ts:249, scheduler/index.ts:1691 | source-verified |
+| Capacity effect | get_action_capacity | `capacityResourcesForState` | Hands/foremen create schedulable slots | `runScheduler` | crew resources | readout | labour charge | capacity.ts:194 | source-verified |
+| Year-boundary tasks | end_day | clock tools | `assertStateInvariants`, `assertDelegationState` | fixed system order | task/worker seams survive | n/a | scoreFarmRun | invariants.ts:104, invariants-extra.ts:597 | source-verified |
+| Persona A/B | n/a | No calibrated-vs-blind-trust A/B | n/a | n/a | n/a | n/a | committed reference unprofitable seeds 1–3 | README.md:3 | committed-artifact |
 
-Compare calibrated autonomy with blind trust under a fixed seed through task quality, rework, withheld wages, urgency cover, scheduler capacity and sales/NAV; verify a second delegation cycle, year-boundary task retention and terminal settlement.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | delegation/scheduler/sale tools M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | delegation keys admitted | Admits keys | source-verified |
-| Dispatcher validation | `invokeTool` idempotency/cash gate | Enforced | source-verified |
-| Handler | delegation + scheduler handlers | Real handler | source-verified |
-| Engine mutation | quality/rework/withholding to state and ledger | Mutates | source-verified |
-| Scheduler / Night caller | `runScheduler`, Night delegation pass | Runs | source-verified |
-| Persisted state / invariants | `assertDelegationState`, `assertStateInvariants` | Guarded | source-verified |
-| Observation | performance/conduct readouts | Observable | source-verified |
-| Ledger / NAV / scoring | `postWorkOrderCosts`, `scoreFarmRun`; reference artifact | Settled | committed-artifact |
-
-## Positive path
-
-`delegationQuality` now separates manager (`reviewSource` factor 1.0) from auto review (0.6), so blind trust no longer scores a perfect 100; withheld wages and urgency premiums reach cash once through the scheduler/payroll settlement.
-
-## Negative / guard path
-
-No fixed-seed calibrated-versus-blind-trust NAV A/B was executed. The committed reference is profitable on seeds 2–3 and negative on seed 1, and no delegation-only reference exists.
-
-## Exact citations
-
-- `src/farmbench/engine/worker-performance.ts#delegationQuality` (`:57`)
-- `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts` (`:1155`)
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`
-- `docs/reference/scripted-year-baseline.json`
-
-## Evidence labels
-
-committed-artifact; source-verified; no runtime probe.
+Task quality, withheld wages, urgency premiums and real fuel/wear all reach the ledger, and the hierarchy/task seams survive invariant checks at phase and year boundaries. A second delegation/review cycle is mechanically reachable. Without a fixed-seed calibrated-versus-blind-trust comparison, profitability for this narrow strategy is not verifiable.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| HD-04 | High | No delegation-only counterfactual; seed 1 reference negative. |
+- No finding ID: persona profitability unproven.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

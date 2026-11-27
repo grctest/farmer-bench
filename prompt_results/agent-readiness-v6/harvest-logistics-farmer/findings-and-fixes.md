@@ -1,12 +1,47 @@
-# Findings and fixes — harvest-logistics-farmer
+# Findings and fixes
 
-Severity-ranked from current source only. Fixes are proposed, not applied. Regression scenarios are proposed, not executed.
+Severity-ranked findings with exact fixes and regression scenarios.
 
-| ID | Severity | Stage | Grounded finding | Current source path / symbol | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | Plan map |
-|---|---|---|---|---|---|---|---|---|
-| H-33-1 | High | 3 Custom crews / 6 Cost settlement | Night settlement helper for future contractor bookings is dead: `settlementSweepsNight` and `interestAccrualNight` never call it, so booked `contractor_booking` scheduled items persist as liabilities without cash posting, capacity release, or completion effects. | src/farmbench/engine/coop-system.ts#settleDueContractorBookings; src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight | Call `settleDueContractorBookings(next, clock, seed, effectInput)` from `settlementSweepsNight` (or wire it into the scheduler Night pass) with the effect inputs required by `contractorBookingWorkOrder`, and pass the run seed through `FinanceNightContext`. | Book a future `hire_contractor` window, advance to its due day, observe one balanced contractor_expense/cash posting, removal of the scheduled item, capacity release and a completed field operation. | Cancel before due day: only the 25% penalty posts and no full charge or work occurs; insufficient cash defers settlement without duplicate postings. | A-contractor-settlement (candidate; verify against current plan) |
-| H-33-2 | High | 2 Grain carts / 5 Straw fate | `starvationRisk` is consumed only by `harvestLogisticsAlerts` (observation) and the invariant; `strawFate` is read only by `manage_harvest status` and `FieldState` validation. No scheduler throughput, residue, nutrient, erosion or saleable-yield caller exists. | src/farmbench/engine/harvest-logistics.ts#assignGrainCart#setStrawFate#harvestLogisticsAlerts; src/farmbench/engine/state/field-state.ts#FieldState | Wire cart starvation into `runScheduler` combine throughput (or harvest completion yield), and wire `strawFate` into `residueKgHaForHarvest`/`settleCropNutrientsAtHarvest` and bale/graze work-order creation; add invariant coverage for the derived effects. | Assign a small cart and harvest a mature field: realized bushels fall by the modeled starvation factor; set `straw=bale` and confirm residue/nutrient return changes after harvest. | Assign a full-capacity cart / `straw=chop` and confirm no starvation alert and unchanged baseline residue; duplicate cart assignment is refused. | A-harvest-logistics-effects (candidate) |
-| M-33-3 | Medium | 2 Grain carts | `cartCapacityBu` is taken from the caller (`numberArg(...,250)`) rather than from a machine in `state.machinery`, and `assignGrainCart` keys unique ids on `orderId` so several carts can be assigned to one order. | src/farmbench/tools/registry/harvest-logistics.ts#harvestLogisticsToolEntries; src/farmbench/engine/harvest-logistics.ts#assignGrainCart | Resolve `cartCapacityBu` from a real grain-cart machine record (reject unknown cartId), and reject a second assignment for the same `orderId` with a specific code. | Assign a registered cart to a harvest order: capacity equals the machine record and starvation uses that value. | Unknown cartId or a second cart on the same order is rejected with `NOT_FOUND`/`DUPLICATE_ASSIGNMENT` and no state change. | A1 crash guards / A-contractors (candidate) |
-| M-33-4 | Medium | 3 Custom crews | `bookCustomCrew` posts an immediate fixed `CUSTOM_CREW_COST_CENTS_PER_DAY * days` charge and stores a bounded non-overlapping record, but creates no work order and never consults `contractorWeekQuote` capacity or reputation. | src/farmbench/engine/harvest-logistics.ts#bookCustomCrew; src/farmbench/engine/contractor-capacity.ts#contractorWeekQuote | Have the `crew` handler either delegate to `hire_contractor` (which already has capacity/effect paths) or add a work-order binding plus a `bookContractor` capacity check and reputation call. | Book a crew for a mature field and confirm a completed harvest operation plus one ledger posting. | Overlapping window, full contractor pool, or insufficient cash is rejected without state change or charge. | A-contractor-settlement (candidate) |
-| M-33-5 | Medium | 4 Standing effects | `hire_contractor` cancellation calls `adjustReputation(COUNTERPARTY.contractor, -3)`, and `reputationAdjustedContractorCapacityPct` reads contractor score, but `manage_harvest action=crew` never touches reputation. | src/farmbench/tools/registry/machinery.ts#cancel_contractor_booking; src/farmbench/tools/registry/harvest-logistics.ts#harvestLogisticsToolEntries | Apply the same contractor reputation delta on `manage_harvest` crew completion/cancellation, or document explicitly in the tool description that this path has no standing effect. | Repeated clean crew use raises contractor score and increases quoted capacity on a later booking. | Canceled/overlapping crew leaves reputation unchanged only where documented; no silent standing loss. | — |
-| L-33-6 | Low | 1 Orientation | `lat.md/tool-domains.md#Dry run` says DRY_RUN_DOMAINS is machinery/labor/markets/finance; current `registry.ts#DRY_RUN_DOMAINS` also includes leases, field_work, livestock, apiary, operations and scheduler. | src/farmbench/tools/registry.ts#DRY_RUN_DOMAINS; lat.md/tool-domains.md#Tool domains#Dry run | Update the doc to list the current allowlist, keeping the schema note about hand-written `dry_run` flags accurate. | Provider schema for a field_work mutation includes `dry_run` and validation accepts it. | A tool outside the allowlist still rejects `dry_run` with `VALIDATION_ERROR`. | — |
+Frame: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
+
+| ID | Severity | Title | Primary evidence |
+|---|---|---|---|
+| V33-01 | High | Grain-cart assignment is caller-authored and starvation changes only an alert | engine/harvest-logistics.ts#assignGrainCart:80-114; #harvestLogisticsAlerts:227-236; tools/registry/harvest-logistics.ts:38-43; engine/observe-views.ts:2898 |
+| V33-02 | Medium | manage_harvest crew booking posts cost but creates no executable field work | engine/harvest-logistics.ts#bookCustomCrew:117-204 (ledger :161-173); tools/registry-work-order-harvest.ts:54 |
+| V33-03 | Medium | Straw fate has no residue or nutrient consumer | engine/harvest-logistics.ts#setStrawFate:207-224; engine/state/field-state.ts#FieldState:55; engine/observe-views.ts:1665; engine/crop-completion.ts#residueKgHaForHarvest:487 |
+
+## V33-01 — Grain-cart assignment is caller-authored and starvation changes only an alert (High)
+
+**Evidence class:** source-verified
+
+`manage_harvest action=cart` accepts a caller `cartCapacityBu` (default 250) that is not resolved against any owned machine record; `assignGrainCart` computes `starvationRisk` and persists it, but whole-tree search finds its only consumers in `harvestLogisticsAlerts` and `assertHarvestLogisticsState`. `capacityResourcesForState` and the scheduler do not read cart records, so starvation never reduces throughput or saleable bushels (source-verified).
+
+**Fix:** Resolve `cartId` to a catalog/owned machine capacity in `assignGrainCart` (reject unknown ids), and feed `starvationRisk` into `capacityResourcesForState` or `applyCropWorkOrderCompletion` throughput so it changes harvested quantity, not only an alert.
+
+**Positive regression:** A small cart bound to a real machine reduces completed bushels versus a large cart on an identical field.
+
+**Negative regression:** An unknown `cartId` is rejected with `UNKNOWN_ID`; a high-risk assignment cannot be neutralised by passing a large caller capacity.
+
+## V33-02 — manage_harvest crew booking posts cost but creates no executable field work (Medium)
+
+**Evidence class:** source-verified
+
+`bookCustomCrew` checks window overlap, charges `contractor_expense` and writes a `CustomCrewBooking`, but no work order is created and no Night executor consumes the record. The separate `hire_contractor` path uses `bookContractor` (custom-job-market.ts:158) and `settleDueContractorBookings` (labor-system.ts:702) and can create real field effect. An agent using the advertised crew path pays for coordination that never executes (source-verified).
+
+**Fix:** Have the crew branch call `hire_contractor` with the same window and service, or mark the response `advisoryOnly:true` and stop posting cash until a scheduled item exists.
+
+**Positive regression:** A booked crew produces a scheduled item that Night settles and a field operation that completes.
+
+**Negative regression:** Cancel before the window: penalty posts once and no field work occurs; a second cancellation returns `UNKNOWN_BOOKING`.
+
+## V33-03 — Straw fate has no residue or nutrient consumer (Medium)
+
+**Evidence class:** source-verified
+
+`setStrawFate` persists `field.strawFate`, but the only reads are the observation view and tool status response. `residueKgHaForHarvest` computes residue from harvested mass and does not consult the fate; no bale or grazing work-order caller exists. Residue/nutrient accounting claims for this tool are advisory seams (source-verified).
+
+**Fix:** Pass `field.strawFate` into `residueKgHaForHarvest` (bale removes a fraction, chop/graze returns a fraction) and create or require a work order for bale/graze outcomes.
+
+**Positive regression:** Bale fate leaves less field residue and produces a bale lot; chop fate returns residue to the field.
+
+**Negative regression:** Setting an unsupported fate is rejected with `VALIDATION_ERROR` and leaves the field unchanged.

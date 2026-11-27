@@ -1,46 +1,38 @@
-# Stage 11 — Resale, auction and NAV
+# Stage 11 — Resale, auction and NAV (Forage cutter/mower)
 
-Verdict: **Fully functional** for owned cutters. `resaleValueAtCondition`, auction gross/noise/depreciation, commission/transport settlement and NAV counting all consume persisted condition and hours, with a single-writer cash/inventory posting. Two residual gaps are recorded: the `LEASED_MACHINE` auction guard is dead (FC-08) and cold-exposure resale recomputation bypasses the shared appraisal basis (FC-13).
+**Verdict:** Fully functional (source-verified)  
+**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-## Seven gates
+## Scope
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction` registered once |
-| Reachable | Pass | Phase `M/A/E`; lien, in-use, duplicate-listing and closed-listing guards |
-| Executed | Pass | Settlements post through `applyEffects`; `sellMachine` removes asset once |
-| Effective | Pass | Condition, hours and age drive gross; fees netted; caller prices ignored |
-| Observable + recoverable | Pass | `not_sold` + `NEEDS_RELIST`, relist cost, reserve result, `gainCents/lossCents` |
-| Settled + durable | Pass | Cash debited once, asset removed; NAV counts asset *or* proceeds, never both |
-| Repeatable + economical | Pass | A second listing uses a new `listingId`; no cash mint on failed reserve |
+All disposal outlets consume persisted condition/hours and post once; fee helper split documented.
+
+
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Resale from persisted condition/hours | `machinery.ts:266-278,305-315,1151-1153` | `resaleValueAtCondition` from `fullConditionValueCents`; `machineSaleQuoteCents` applies appraisal with hours/age/haircut | source-verified |
-| 3% + 15,000¢ transport | `machinery.ts:1107-1109,1300-1319` (`auctionSettlement`) | `commission = round(gross×0.03)`, `net = max(0, gross−commission−15000)` | source-verified |
-| 4%/year, 0.4 floor, ±10% noise | `machinery.ts:1111-1123,1195-1248` | `ageFactor=max(0.4,1−years×0.04)`; noise from `machinery.auction` RNG; `hoursFactor=1/(1+hours/4000)` | source-verified |
-| 7,500¢ relist | `machinery.ts:1115`; `machinery-auction.ts#relist` | `AUCTION_RELIST_COST_CENTS` posted on relist | source-verified |
-| Private sale uses same condition truth | `registry/machinery.ts:526-630` | `machineSaleQuoteCents`, `auctionSettlement`, `resaleValueAtCondition` all engine-derived | source-verified |
-| Single cash/inventory posting | `registry/machinery.ts:559-610`, `applyEffects` | balanced entries; `sellMachine(...,{cashAlreadyPosted:true})` | source-verified |
-| NAV single count | `scoring.ts:461-464` | machinery = Σ `machine.resaleValueCents`; sold asset removed, cash credited | source-verified |
-| Leased guard dead | `machinery-auction.ts:44-49`; `registry/machinery.ts:785-811` | no `leased:true` stamped on lease-created machine | source-verified |
-| Cold-exposure basis drift | `machinery-system.ts:1111-1113` | recomputes resale without `realisticResaleValueCents` | source-verified |
+| Gate | Evidence class | Exact source symbol | Observation | Verdict |
+|---|---|---|---|---|
+| Executed | source-verified | machinery.ts#resaleValueAtCondition (400-412), #realisticResaleValueCents (477-490) | Condition applied once on a stable full-condition basis; hours/age/haircut applied by the appraisal helper. | Pass |
+| Auction | source-verified | machinery.ts#auctionRealisedGrossCents (1560-1616), #auctionSettlement (1711-1729) | 3% commission + 15,000¢ transport, 4%/yr depreciation with 0.4 floor, ±10% noise, 7,500¢ relist. | Pass (with COMMON-04) |
+| Uniform gates | source-verified | registry/machinery.ts#sell_machine (1493-1632); tools/registry/machinery-auction.ts:186-269 | All outlets read persisted condition/hours; leased and bound machines refused; single balanced posting. | Pass |
+| NAV | source-verified | scoring.ts:549-550 (machinery bucket) | NAV sums `machine.resaleValueCents`; a sale removes the asset in the same transaction that credits cash, never both. | Pass |
 
-## Full trace
+## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
 
-1. **Public tool/action + schema.** `sell_machine({machineId})`; `list_machine_auction({machineId, reservePriceCents?})`; `settle_machine_auction({listingId})`; `relist_machine_auction({listingId})`.
-2. **Registration/availability.** `auctionToolEntries` spread into `machineryToolEntries` (`registry/machinery.ts:634`); all phase `M/A/E`.
-3. **Handler.** `sell_machine` checks lien (`lienSaleGuard`), in-use (`boundMachineIds`), quotes engine settlement, posts entries, calls `sellMachine`; auction tools mirror with listing state machine.
-4. **Engine mutation.** Asset removal from `state.machinery.machines`; listing status transitions `open→sold|not_sold→relisted`; cash from `accountBalanceCents`.
-5. **Scheduler/Night caller.** None required for settlement; `assertStateInvariants` at commit boundaries.
-6. **Persisted state + invariants.** `machineAuctions`, machinery list, ledger postings; `assertLedgerBalanced`, cash invariant, unique IDs.
-7. **Observation/alert.** Handler data exposes `grossCents`, `commissionCents`, `transportCents`, `proceedsCents`, `gainCents`, `lossCents`, `reserveMet`, `noisePct`; `get_machinery_status` exposes sale quote and condition-at-resale.
-8. **Ledger/NAV settlement.** Cash/inventory/other_income/equipment_disposal_loss entries posted once; NAV counts remaining asset or cash proceeds exactly once.
-9. **Evidence class.** Source-verified; no runtime probe.
+- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
+- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
+- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
+- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
+- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
+- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
+- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
+- **Entity identity:** `forage_cutter` ('Forage cutter/mower'), mower / T1, 75 hp, 4.6 m, 5.5 ac/h, capabilities `harvest`, `terminate_cover`, `mow_forage`, `rake_forage`, crop scope `[alfalfa, cover_mix]`; prices 1,200,000¢ / 630,000¢ / 27,000¢ and 7 days lead (source-verified from `catalog/data/equipment.json`).
 
-## Findings
+## Entity-specific analysis
 
-- **FC-08 (Medium):** `LEASED_MACHINE` auction guard is unreachable because the lease tool never stamps `machine.leased=true`; `sell_machine` has no equivalent guard.
-- **FC-13 (Low):** cold-exposure write path recomputes resale from `fullConditionValue×condition` without the appraisal/haircut used by sale quote and NAV.
+No additional entity-specific deviation from the shared machinery chain was found in current source.
+
+## Findings for this stage
+
+No stage-specific finding. All applicable gates are source-verified with no drift from the prompt claim.

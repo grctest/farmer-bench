@@ -1,20 +1,27 @@
 # Stage 7 — Profit
 
-See [README.md](README.md). This stage asks whether a fixed-seed 365-day year rewards correct frost chaining and punishes missed arming.
+**Verdict: No frost-chain profit proof.** All shipped seeds are unprofitable, frost mechanics are dormant on seed `"1"`, and the lens counterfactual injects yield rather than testing arming.
 
-## What works
+## Design intent
 
-- Frost injury reaches real yield and lot value through `thermalQuality` (`agronomy.ts:1204-1208`) → `cumulativeQuality` → `crop-completion.ts` biological yield → `market-sale-paths.ts#qualityAdjustedPriceCents` → cash/NAV. Kill + replant and insurance indemnity are state-derived.
-- The reference year is profitable on seeds 2–3 (+883,993 / +1,511,275 cents) and unprofitable on seed 1 (−470,673 cents) in `docs/reference/scripted-year-baseline.json`; published flags are verified against recomputed profit by `scripts/check-reference-year.ts`.
-- 1460-tick clock and dual-basis scoring are intact ([[lat.md/simulation#Phase clock]], [[lat.md/scoring#NAV and outcomes]]).
+Root `README.md` requires recomputed profit flags; `lat.md/validity#Exploits, metamorphic, and counterfactual` requires decision-pricing counterfactuals.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. **No frost-chain scenario/driver.** `src/farmbench/runner/lifecycle-drivers.ts` driver ids and `src/farmbench/runner/scenario-library.ts:64-205` contain no frost-chain case; the scripted driver never calls `manage_water_ops action='frost'`.
-2. **No armed-vs-control counterfactual.** `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:6-12`) has no frost/protection lens, so there is no published evidence that arming beats missing it.
-3. With the wrong-night pricing and unconditional 0.7–0.85 survival penalty ([stage-5](stage-5-forecast-arming.md)), arithmetic arming can reduce rather than improve NAV, so "punish missed arming" is not currently true.
+`scoring.ts#scoreFarmRun` → reference artifact; counterfactual → `runner/lifecycle-drivers-environmental.ts#environmentalLensCounterfactual:120-137`.
+
+## What works (source-verified)
+
+- Arming charges cash (`water-operations.ts:305-318`), grade risk reduces price (`crop-completion.ts:2116-2168`), and a kill removes a saleable lot (`:1417-1431`), so the chain is cash-connected in principle.
+- The committed artifact verifies flags against recomputed NAV.
+
+## What is broken / missing for an AI agent
+
+- `[runtime-probed from artifact]` Seeds 1/2/3 profit −20,105,289 / −26,548,381 / −13,077,812¢, all `profitable:false`.
+- `[runtime-probed]` Zero frost events on seed `"1"` and no tender-condition day after run day 31, so no arming decision is rewarded or punished.
+- `[source-verified]` `cropLens('frost-chain-farmer', 'growing crops yield', 160, 55, ['frost-free','frosted'])` (`lifecycle-drivers-environmental.ts:767-770`) → `cropTransform:272-304` injects a fixed corn stand at 160 vs 55 bu/ac; `deltaCents 1,680,000, pass:true` is a yield sensitivity, not an arming outcome.
+- No `frost_chain_year` driver/scenario exists (source scan).
 
 ## How to fix
 
-- Add a `frost_chain_response` driver that reads the freeze forecast, respects both gates, arms only on cold nights, and publishes a score band; assert `NAV(armed-correctly) > NAV(never-armed)` and `NAV(armed-on-warm-night) <= NAV(control)` on a seed with a shoulder-season frost.
-- Fix [stage-5](stage-5-forecast-arming.md) before publishing the counterfactual.
+Add a `frost_chain_year` driver with paired armed-vs-unarmed arms using the real `frostProtectionOutcome`/`frostKillFactor`/grade path, assert a NAV band, and publish a fixed-seed floor. Replace the synthetic yield counterfactual with one that varies the arm decision under a cold night.

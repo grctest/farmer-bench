@@ -1,25 +1,26 @@
 # Stage 3 — Planting steer
 
-**Settlement functional, steering not exposed.** Planting work orders bind and settle into real stands, but there is no sowing-date target argument, so the agent cannot aim anthesis at a favourable heat window.
+**Verdict: Planting work orders shift flowering date, but the agent has no tool to evaluate a candidate sowing date against forecast heat.** The steering lever exists in physics; the decision surface does not.
 
 ## Design intent
 
-`lat.md/season-workflows.md` and `lat.md/tool-domains.md#Work-order tools` describe binding work orders; the persona uses planting date to steer flowering away from hot windows.
+`lat.md/crops.md#Planting timing and weather losses` defines optimum windows and late tiers; the persona uses planting date to steer anthesis away from hot windows.
 
-## What works
+## Traced caller chain
 
-- Planting work orders bind a machine/operator or queue with `workOrderId`/`workOrderStatus`/`enablingTool` annotations (`lat.md/tool-domains.md#Work-order tools`); completion creates a real stand through `crop-completion.ts#applyCropWorkOrderCompletion:636-674`.
-- Stand creation carries `plantingDay: completedClock.day`, catalog GDD target/base/upper temperature and a `predictedFloweringDay` (`crop-completion.ts:638-645`; `phenology.ts:224-230`), so an earlier filing can shift the stage calendar.
-- A failed stand can be replanted via `replant: true` (`registry-work-order-planting.ts:995-997`; `crop-completion.ts` failed-stand gate), giving a recovery path after heat kill.
+`plant_field` → `crop-completion.ts#applyPlantCompletion` → `phenology.ts#createCropStand:352-404` (stores `plantingDay`, sets `predictedFloweringDay` via `:23-50`) → `predictedFloweringDayFor(plantingDay, gddTarget, dailyGdd, floweringFraction)`.
 
-## What is broken / missing for an AI agent
+## What works (source-verified)
 
-- No `plantingDay`/`planting_day` argument on `plant_field` or `createPlantingWorkOrder`: the key appears in `input-schema-fallbacks.ts:71,587`, but it is consumed only by `get_replant_advice` (`registry/observability.ts:1267-1307`). Settlement hardcodes `completedClock.day` (`crop-completion.ts:641`), and scheduler binding can move completion away from filing day.
-- Without a trustworthy `predictedFloweringDay` (stage 2) or a >7-day heat forecast (stage 1), there is no optimisation target to aim at even if a sowing-day argument existed.
-- `populationFactor` is caller-overridable (`registry-work-order-planting.ts:1004-1023`) but has no heat-calendar semantics.
+- `predictedFloweringDayFor` returns `plantingDay + round(gddTarget × floweringFraction / dailyGdd)` with `FLOWERING_GDD_FRACTION = 0.6` (`phenology.ts:23-50,131-132`), so sowing a stand earlier or later deterministically moves the published flowering day.
+- Planting windows and late tiers are priced (`timing-curves.ts#calibratedPlantingYieldFactor:404-421`, `#PLANTING_SLOPES:36-158`), so a steer has a cost.
+
+## What is broken / missing for an AI agent (source-verified / probed)
+
+- The projection uses a flat `CALIBRATED_DAILY_GDD = 12` (`phenology.ts:14,39`) rather than the seeded daily temperature path (`[runtime-probed]` real seasonal GDD varies by base/upper and day); two candidate sowing dates can be compared only by a synthetic constant, not by realized heat exposure.
+- `get_planting_thermal_advice` is advertised in `input-schema-fallbacks.json#tools` (`cropId/plantingDay`) but has no handler under `src/farmbench/tools/**`.
+- No tool returns a forecast heat distribution at the projected flowering date; `forecastWeatherWithConfidence` exists (`weather.ts`) but is exposed only as a general read, not composed into a bloom-risk decision.
 
 ## How to fix
 
-Add a bounded optional `plantingDay` argument to `plant_field`/`createPlantingWorkOrder`, carry it in `effectData`, use it for `createCropStand`, register it in both fallback JSON and `COMMON_TOOL_ARG_KEYS`, and echo the (weather-aware) predicted flowering day in the work-order result. Keep the scheduler free to rebind but surface any slip in the result so the agent can re-plan.
-
-Citations: [[lat.md/tool-domains#Work-order tools]], [[lat.md/scheduler#Work orders]], [[lat.md/crops#Planting timing and weather losses]].
+Register a `get_planting_thermal_advice` tool that projects flowering from the real seeded weather path and reports the p10/p50/p90 tMax window at that date plus the crop's `FLOWERING_HEAT_RULES` threshold, with `enablingTool: 'plant_field'`. Replace the flat `CALIBRATED_DAILY_GDD` in the published projection with the same `gddForDay` integration used by settlement.

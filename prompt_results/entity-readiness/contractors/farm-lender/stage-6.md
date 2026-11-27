@@ -1,44 +1,54 @@
-# Stage 6 — Pricing and reputation
+# Stage 6: Pricing and reputation
 
-**Bottom line:** The 150 bps guarantee fee and 200 bps × coverage rate discount are computed exactly and the fee is posted once per scheduled disbursement; coverage percent is state-derived (90% FSA guarantee) and caller overrides are ignored. But the rate discount only changes the reported `rateBps` of the single `government_guaranteed` product, and the four standing bands never feed any price or limit. Breach step-ups accumulate and are never cleared. **Partially functional.**
+Checks guarantee 150/200 bps math, spread step-up once, and band movement.
 
-## Full trace
+## Complete trace
 
-| Trace element | Reality | Exact source symbols | Evidence class |
-|---|---|---|---|
-| Public tool / action + exact schema | `request_credit(product, amountCents, ignored rating/primePct/guaranteePct/promotionalRateOffered/downPaymentPct)`; `get_lender_status(whatIf, guaranteePct, guaranteedAmountCents, baseRateBps)`; `record_returned_payment(supplierId)` | `finance-credit.ts:114-163,278-294,808-875`; `finance.ts:875-1006` | SV |
-| Registration / availability predicate | M/A/E mutations, `*` reads; no caller-controlled pricing key in the credit handler schema except ignored args | `finance-credit.ts:104-114`; `registry.ts:498-517` | SV |
-| Handler | `guaranteePct = CALIBRATED_LENDERS.fsaGuaranteed.federalGuaranteePct / 100` only for `government_guaranteed`; `guaranteePricingCents` fee/rate; fee marker `guarantee_fee_paid:<scheduledId>`; insufficient cash → `INSUFFICIENT_FUNDS` with `borrow_operating_line` enabling tool | `finance-credit.ts:273-330,338-343`; `engine/calibrated-finance.ts:432-436` | SV |
-| Engine mutation | Fee posts `professional_fees`/`cash`; `lender_spread_step_up_pts += 1` on breach; rating marker replaced on returned payment | `finance-credit.ts:312-329`; `lender.ts:750-753`; `finance-credit.ts:826-839` | SV |
-| Scheduler / Night caller | `interestAccrualNight` reads the step-up and adds it (in percentage points) to prime + credit spread before `accrueInterest` | `lending-night.ts:63-74` | SV |
-| Persisted state + invariants | Fee marker and step-up live in `programsState`; rating marker `credit_rating:*` is replaced not appended | `finance-credit.ts:296-343,833-839`; `credit.ts:206-269` | SV |
-| Observation / alert | `get_lender_status` exposes `standingBand`, `rating`, `guarantee.feeCents`, `guarantee.effectiveRateBps` | `finance.ts:958-994` | SV |
-| Ledger / NAV settlement | Fee, waiver and returned-payment cash debits are balanced postings; NAV sees lower cash at the same tick | `finance-credit.ts:312-329,717-740,813-825`; `scoring.ts:501-524` | SV |
-| Arithmetic | fee = round(amount × 0.9 × 150 / 10000); effective rate = base − round(200 × 0.9) = base − 180 bps at full FSA coverage | `lender.ts:867-919`; `finance-credit.ts:278-290` | SV-arith |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
+| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
+| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
+| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
+| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
+| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
+| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
+| Exact source symbols | `lender.ts#GUARANTEE_FEE_BPS#GUARANTEE_RATE_DISCOUNT_BPS#guaranteePricingCents#LENDER_BAND_TERMS#lenderStandingBand`; `finance-credit.ts#request_credit` |
+
+## Stage-specific reality
+
+`GUARANTEE_FEE_BPS = 150` and `GUARANTEE_RATE_DISCOUNT_BPS = 200` (`lender.ts:983-986`); `guaranteePricingCents` computes fee on the guaranteed share and rate discount pro rata (`:1007-1030`). `request_credit` posts the guarantee fee once under a `guarantee_fee_paid:<scheduledId>` marker and applies `effectiveRateBps` (`finance-credit.ts:313-390`). `LENDER_BAND_TERMS` only tightens RESTRICTED (0.8 limit, +1pt); `lenderStandingBand` derives bands from breaches, package and rating (`:968-982`).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| 150/200 bps math exact | SV-arith | `lender.ts:867-919` |
-| Guarantee percent state-derived, caller ignored | SV | `finance-credit.ts:278-294`; `calibrated-finance.ts:432-436` |
-| Fee posts once | SV | `finance-credit.ts:296-330` |
-| Caller cannot claim discount without paying fee | SV | `finance-credit.ts:299-302,340-343,282-290` |
-| Spread step-up applied once | SV | `lender.ts:750-753`; `lending-night.ts:66-74` |
-| Step-up removed on cure | **Fails** | No decrement/reset writer (FL-10) |
-| Bands move price/terms | **Fails** | `lenderStandingBand` only reaches `get_lender_status` (FL-09) |
-| Guarantee discount affects live loan terms | Partial | Only `government_guaranteed` `rateBps` in `finance-credit.ts:290`; no standing/term consumer elsewhere |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| 150 bps fee / 200 bps discount applied once | lender.ts:1007-1030; finance-credit.ts:313-390 | source-verified | full |
+| Four bands move on real events | lender.ts:968-982 | source-verified | full |
 
-## 7 gates
+## Gate assessment
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass | — |
-| Reachable | Pass | Requires cash for the fee; enabling tool supplied |
-| Executed | Pass | Fee posts; rate stored for disbursement |
-| Effective | Partial | Real 150 bps fee; 200 bps discount is product-local; bands inert (FL-09) |
-| Observable/recoverable | Pass | Fee/discount/rating/band disclosed |
-| Settled/durable | Partial | Step-up is durable past cure (FL-10) |
-| Repeatable/economical | Partial | Fee marker prevents double charge; economics unproven |
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Related findings: **FL-09**, **FL-10**, **FL-13**, **FL-14**.
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Pricing is caller-proof and band movement has live callers in status tools.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

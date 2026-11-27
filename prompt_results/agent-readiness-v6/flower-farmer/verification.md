@@ -1,30 +1,42 @@
-# Verification — flower farmer (v6)
+# Verification — The cut-flower farmer (annual repeat-cut bunch enterprise)
 
-## Documents read
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-- `prompts/92-flower-farmer.md` (full).
-- All non-test `lat.md/*.md` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), notably `crops.md`, `crop-operations.md`, `catalog-domains.md`, `enterprise-economics.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `finance-night.md`, `machinery-labor.md`, `weather.md`, `spatial-realism.md`, `spatial-internals.md`, `precision-agronomy.md`, `compliance-trade.md`, `information-programs.md`, `land-water.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `scheduler.md`, `invariants.md`, `scoring.md`, `state-seams.md`, `navigation.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`.
-- `README.md`, `CHANGELOG.md`.
-- Current source traced: `tools/registry.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `catalog/schemas.ts`, `catalog/seed-populations.ts`, `catalog/data/markets/markets.json`, `engine/varieties.ts`, `engine/transplants.ts`, `engine/phenology.ts`, `engine/crop-zones.ts`, `engine/yield.ts`, `engine/agronomy.ts`, `engine/postharvest.ts`, `engine/value-added-processing.ts`, `engine/market-sale-paths.ts`, `engine/direct-channels.ts`, `engine/buyer-standing.ts`, `engine/food-safety.ts`, `engine/storage-logistics.ts`, `engine/crop-completion.ts`, `engine/harvest.ts`, `engine/labor-system.ts`, `engine/scheduler/index.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/state/nav.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `engine/state/storage-state.ts`, plus the registry entry files `inputs.ts`, `field-work.ts`, `greenhouse.ts`, `markets.ts`, `market-channels.ts`, `observability.ts`, `profit-levers.ts`, `crop-animal-expansion.ts`, `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`.
-- Prior `agent-readiness-v6/greenhouse-specialty-crop-farmer/` and `agent-readiness-v6/forage-hay-enterprise-farmer/` consulted as format leads only after current-source analysis.
+## Evidence labels actually used
 
-## Evidence classes used
+- **source-verified** — symbol read and traced in the current working tree during this audit.
+- **committed-artifact** — dated repository artifact read (`README.md:3` reference-year figures, `CHANGELOG.md:7` flower-enterprise entry).
+- **historical** — prior `agent-readiness-v6` report used only as a lead, never as current status.
+- **runtime-probed** — **none**. No dispatcher probe, CLI run, `bun test`, check chain or model provider was run.
 
-- **source-verified** for every evidence-chain row and finding; each cites a current-tree `file#symbol:line`.
-- **committed-artifact** for the published scripted-year baseline (`README.md:3`, `docs/reference/scripted-year-baseline.json`): seed 1 −2,103,118, seed 2 −2,968,792, seed 3 +431,722 cents — whole-farm, not flower.
-- **historical** for prior finding IDs reused only after independent source confirmation.
-- **source-derived arithmetic** used only to establish absence/impossibility (e.g. no cut-count field, no flower branch in a lookup table), never to claim a dispatcher path succeeds. No **runtime-probed** claims.
+## Claim verification
 
-## Explicit non-execution
+| Claim | Label | Basis |
+|---|---|---|
+| Flower crop ids exist in CROP_IDS | source-verified | schemas.ts:43-61 |
+| Bunch unit and grade ladder exist | source-verified | flower-contract.ts:25,33 |
+| Repeat-cut stand reset and year renewal exist | source-verified | crop-completion.ts:1386-1420,2775 |
+| Florist/flower_cull channels exist | source-verified | markets.json:89-120 |
+| Caller price cannot settle a flower sale | source-verified | market-sale-paths.ts:205-285; market-channels.ts:697,933 |
+| 365-day persona profit | not runtime-probed | no dispatcher run authorized |
+| Published reference profitability | committed-artifact | README.md:3 (whole-farm driver, not flower persona) |
+| Old audit finding "no flower crop id" | historical | superseded by current source |
 
-No `bun test`, full check chain, CLI command, script, fixed-seed dispatcher probe, or live model provider was run; no operator authorization for a probe was given. No repository file outside `agent-readiness-v6/flower-farmer/` was modified. Source, tests, `lat.md/`, `AGENTS.md`, prompt files, the v6 README index and all other folders are untouched.
+## Stage coverage
 
-## Source-snapshot caveat
+1. Orientation — stage document with evidence matrix written.
+2. Establishment — stage document with evidence matrix written.
+3. Bloom and tending — stage document with evidence matrix written.
+4. First cut — stage document with evidence matrix written.
+5. Repeat cuts — stage document with evidence matrix written.
+6. Bunch grading and cooling — stage document with evidence matrix written.
+7. Florist sale — stage document with evidence matrix written.
+8. Profit and repeatability — stage document with evidence matrix written.
 
-Findings reflect the working tree at read time. Two defects reported by older audits are **closed** here and should not be reopened without re-checking: postharvest native-unit handling (`postharvest.ts#lotQuantityKg:166`, `#kgToLotUnit:197`) and unbounded processing-day keys (`#pruneProcessedDays:235`, `#POSTHARVEST_MAX_RETAINED_DAY_KEYS:128`).
+## Not proven by this audit
 
-## Unresolved checks
+No claim of runtime success, dispatcher path completion, 365-day terminal state, persona profitability, grade-price realization under a fixed seed, or year-boundary survival is made. Source-derived arithmetic (for example, catalog cut-window and GDD relationships) can show tightness or absence of a symbol but cannot establish that a dispatcher call succeeds.
 
-- No fixed-seed flower run was executed; no flower crop id, stem unit, cooler, florist channel or cut tool exists to run one.
-- Persona profitability, year-boundary invariants for a flower stand, and terminal settlement for a flower lot are unobserved.
-- Lint, typecheck and `lat check` were not run per the source-only instruction.
+## No modifications
+
+No source, test, config, `lat.md/`, benchmark golden/reference artifact or other audit folder was modified. Deliverables were written only to this scenario folder.

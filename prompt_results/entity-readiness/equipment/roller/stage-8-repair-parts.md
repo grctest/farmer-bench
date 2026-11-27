@@ -1,33 +1,51 @@
 # Stage 8 — Repair and parts
 
-Stage verdict: **Partially functional**. Evidence class: **source-verified**.
+**Scope:** the single `roller` machine (`Roller`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-`repair_machine` exposes dealer, express and yard paths with an exact generated schema, engine-derived quotes, parts consumption, downtime/ready-tick recovery and non-destructive rejection paths. The yard half-cash path bypasses the advertised skill ≥0.5 gate and 4 crew-hours when `workerId` is omitted (R-07).
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol / file:line | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Exact exposed schema for full/express/yard | source-verified | `src/farmbench/tools/registry/machinery-repair.ts:29-38`; `src/farmbench/tools/registry.ts:392-427` | Exposed |
-| Parts delay 0 stocked / 5 peak / 2 baseline | source-verified | `src/farmbench/engine/machinery.ts:540-551` (`repairPartsDelayDays`, `isPeakRepairSeason`) | Effective |
-| Downtime 2 or 4 base, express -1, yard -1 | source-verified | `machinery.ts:554-582` | Effective |
-| Express ×1.5 | source-verified | `machinery.ts:537,585-597` | Effective |
-| Yard half cash + skill gate + 4 crew-hours | partial | `machinery-repair.ts:24-25,84-116,193-216` | Effective (R-07) |
-| Rejected quote consumes no parts/days/cash | source-verified | `machinery-repair.ts:99-115,123-157,197-199` (all returns use original `state`) | Recoverable |
-| Condition/hours recover to quoted post-repair state | source-verified | `machinery-repair.ts:217-235`; `machinery.ts:244-253,286-298`; `machinery-system.ts:493-535` | Effective, Settled |
+| roller catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool / action + exact schema:** `repair_machine` (domain `machinery`, action `repair`, phase `M/A/E`, generated schema admitting `machineId`, `conditionGain`, `vendor` (dealer|yard), `express`, `workerId`/`operatorId`/`operator`, `dry_run`); `get_machinery_status` for the post-repair readout.
-- **Registration / availability predicate:** `repairToolEntries` `machinery-repair.ts:29`; no availability predicate; dry-run wrapped.
-- **Handler:** `repair_machine.invoke` `machinery-repair.ts:39-295`.
-- **Engine mutation:** consume one `spare-parts` lot `machinery-repair.ts:117-157`; `repairMachine` restores condition / recomputes resale `machinery-repair.ts:217-218`; `readyTickAfterDays` `machinery.ts:645`; `outOfService`/`readyTick`/`repairTimeDays` stamped `machinery-repair.ts:219-233`; `updateWorkerDay(4 h)` `machinery-repair.ts:203-216`.
-- **Scheduler / Night caller:** `completeReadyRepairs` `machinery-system.ts:493-535` clears `outOfService` at `readyTick`; Night scheduler auto-resumes repaired orders (`lat.md/scheduler.md`).
-- **Persisted state + invariants:** `condition`, `engineHours` (unchanged), `resaleValueCents`, `readyTick`, `repairVendor`, `partsStatus`; `assertStateInvariants` `invariants.ts:89`.
-- **Observation / alert:** `get_machinery_status` reports `readyTick`, `partsStatus`, `repairTimeDays`, `repairVendor` `machinery.ts:256-259`; breakdown pause alert names `repair_machine` and `activate_work_order` (`lat.md/tools.md`).
-- **Ledger / NAV settlement:** `applyEffects` posts `repairs` debit of `costCents + partsValueCents`, `cash` credit of `costCents`, `inventory` credit of `partsValueCents` `machinery-repair.ts:236-262`; NAV rises via restored resale `scoring.ts:461`.
-- **Exact source symbols:** `repairQuoteCents` `machinery.ts:585`; `dealerRepairQuoteCents` `machinery.ts:605`; `repairDowntimeDays` `machinery.ts:554`; `repairPartsDelayDays` `machinery.ts:540`; `REPAIR_EXPRESS_MULTIPLIER` `machinery.ts:537`; `repair_machine` `machinery-repair.ts:33`.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Result
+## Stage notes
 
-Repair is reachable and settles, but the yard path's advertised operator-skill and crew-hour requirement is conditional on an explicit `workerId` (R-07 Medium).
+- `repairQuoteCents`, `repairDowntimeDays` and `repairToolEntries` give the full/express/yard paths with parts delay 0/5/2 and the 1.5× express premium (`src/farmbench/engine/machinery.ts:807-867`, `src/farmbench/tools/registry/machinery-repair.ts:45`).
+- A rejected quote debits nothing; restored condition/hours are written once through `withRecomputedResale`.
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

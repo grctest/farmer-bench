@@ -1,30 +1,33 @@
-# Stage 13 — Profit, invariants and repeatability (pumpkin)
+# Stage 13: Profit, invariants and repeatability
 
-Verdict: **Not verifiable** for economics; **Partially functional** for technical support. No fixed-seed 365-day pumpkin run was executed (probes not authorized); no crop-specific profitability claim is made. Finding IDs: PF-01, PF-02, PF-06, PF-07, PF-11.
+**Crop**: Pumpkins (`pumpkin`). **Stage verdict**: Not verifiable. **Persona**: fixed seed `farmbench-crop-audit-pumpkin`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Evidence | Source symbol / file:line | Class |
+| Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| 365-day / 1460-tick clock and four phases | Pass | `engine/clock.ts`, `engine/tick.ts#runTick`; `agent-readiness.md:113` states 1460 ticks/year (committed doc) | source-verified + committed-artifact |
-| Seed 1.5 lb/ac, N 100 lb/ac, lime, crop protection, pollination contract, hand labour, freight, insurance inputs | Partial | seed/N/lime/spray/contract paths live (stages 3,5); hand labour not crop-bound (PF-07); freight via `crop-haul.ts#applyHaulWorkOrder`; insurance via `insurance-engine.ts` | source-verified |
-| Gross 25,000 lb/ac × 4¢ ≈ $1,000/ac vs ~$600/ac contract estimate | Source arithmetic only | `pumpkin.json:59-68`; `crop-quality.ts:663` band; no runtime settlement, no entity-specific profit computed | source-verified (arithmetic) |
-| Grade, pollination shortfall, spoilage, holding life move realised figure | Partial | grade → `settledLotPriceCents`; pollination → `settledValueFactor` (0.85–1.15 for sensitivity 1); spoilage/holding absent (PF-01) | source-verified |
-| Second pumpkin season; rotation interval 2 and pathogen pressure durable | Partial | `ROTATION_INTERVAL_YEARS.pumpkin:2`, `rotationPathogenPressure` (`crop-quality.ts:567+`), `field-history.ts#rotationPenaltyForFieldZone`; 2-year path source-plausible, not runtime-verified | source-verified |
-| Guard paths fail safely (late, frost, missing pollination, wet/chilled holding) | Partial | late/frost/pollution/no-hive paths live; wet/chilled holding paths absent for pumpkin (PF-01) | source-verified |
-| Ledger posts once; receivables/inventory/NAV survive tick and year boundary | Pass | `ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `scoring.ts:454` inventory lot values, `:962` growing crop; `facade.ts#stateHash`, `persistence/snapshot-storage.ts` (remediation-state.md:15) | source-verified |
-| `assertStateInvariants` covers lot ids/quantities, pollination band, stand fields | Pass | `invariants.ts#assertStateInvariants:89`, `:663-686`, `:806-809`, `:892-895` | source-verified |
-| Published reference profitability flags verified bidirectionally | Pass (committed) | `README.md:3-5`, `remediation-state.md:33`, `CHANGELOG.md:3-9` — dated artifacts, not proof of today's source; seeds 1–2 unprofitable, 3 profitable in the reference | committed-artifact |
+| Ledger, NAV and scoring survive tick/year | src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/tick.ts#runTick; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | confirmed |
+| Crop-specific unit arithmetic in catalog | catalog/data/crops/pumpkin.json; src/farmbench/core/units.ts#BUSHEL_WEIGHT_POUNDS; catalog/data/grain-handling.json | source-verified | confirmed |
+| Second-season rotation memory | src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor; #rotationPathogenPressure | source-verified | confirmed |
+| Fixed-seed 365-day run to terminal state | not re-probed (no dispatcher run authorised) | not-probed | not established |
+| Catalog reference 25,000 lb/ac lb/ac at 4 cents/lb - a stale illustration, not realised revenue | catalog/data/crops/pumpkin.json; src/farmbench/engine/scoring.ts#scoreFarmRun | committed-artifact | dated evidence only |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + exact schema.** Aggregate of `plant_field`, `spray_field`, `fertilise_field`, `apply_lime`, `manage_bees action:contract`, `harvest_field`, `manage_harvest action:book_crew`, `sell_spot`/`sell_direct`, `get_observation`, `get_upcoming_obligations`, `reflect`, `end_phase`; schemas from `tools/registry.ts#REQUIRED_TOOL_ARGS` + fallback keys.
-- **Registration/availability predicate.** `TOOL_REGISTRY` (`:380`), `availableToolsForState` (`:497`), `providerVisibleTools` (`:519`), `exportToolSchemas` (`:586`); dry_run on field_work/markets/finance/etc.
-- **Handler.** `createSession` → `invokeTool` (`runner/dispatcher.ts#invokeTool:798`) → `invokeToolCore` (`:881`) → `validateToolArgs` (`:1169`) → `normalizeToolArgKeys` (`:1387`) → tool handler → engine mutation.
-- **Engine mutation.** `runTick` (`engine/tick.ts`) runs phase systems: `createAgronomySystem`, `runScheduler`, market/finance night passes; `crop-completion.ts` settles plant/harvest; `markets.ts#sellSpotLot` settles cash; `ledger.ts` posts entries.
-- **Scheduler/Night caller.** `scheduler/index.ts#createSchedulerSystem`, `finance-system.ts#createFinanceSystem`, `labor-system.ts#runNightDomainPasses`, `automation.ts#runNightAutomations`, `market-system.ts#createMarketSystem`.
-- **Persisted state + invariants.** `FarmState` fields/lots/workOrders/ledger/scoring; `assertStateInvariants` on commit; snapshots deduplicated (`snapshot-storage.ts#writeSnapshotImpl`); `stateHash` recomputed (`facade.ts#stateHash`).
-- **Observation/alert.** `buildObservation` (`observe.ts#buildObservation`) projects fields, cash runway, deadlines, opportunities (≤4), NAV; `get_observation({mode:'delta'})` dispatcher route.
-- **Ledger/NAV settlement.** `postLedgerEntry` balanced entries; `scoreFarmRun` (`scoring.ts`) reads balances, inventory lot values (`:454`) and growing crop (`:962`); `bankruptcyReason` shared terminal check.
-- **Source symbols.** `engine/tick.ts#runTick`; `engine/scoring.ts#scoreFarmRun`, `:454`, `:962`; `engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `engine/state/invariants.ts#assertStateInvariants:89`; `runner/dispatcher.ts#invokeTool:798`.
-- **Evidence class.** source-verified for mechanics; committed-artifact for published reference profitability; runtime-probed = none.
+- **Exposed**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+- **Reachable**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+- **Executed**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+- **Effective**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+- **Observable and recoverable**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+- **Settled and durable**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+- **Repeatable and economical**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+
+### Tool / action and availability
+
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+## Stage conclusion
+
+This stage is **Not verifiable** for `pumpkin` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

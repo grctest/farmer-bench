@@ -1,19 +1,16 @@
 # Stage 6 — Recovery
 
-**Question:** does the system work again after repair, or stay broken for the season?
+**Verdict: Works.** The burst is a real physical lock with a real clearing action; the system is not broken for the season.
 
-## What works
+**Design intent.** `lat.md/land-water.md#Irrigation hazards and frost`: "irrigation is refused with `PIPE_BURST_ACTIVE` until `repair_burst_pipe` clears the stamp and posts the outcome-derived cost."
 
-- The engine defines a complete physical contract: `applyBurstToField` stamps `burstUntilDay` (`water-rights.ts:646-655`), `burstActive` checks it against the clock (`:658-666`), `clearBurstFromField` removes it (`:669-675`), and `pipeBurstIrrigationGate` refuses irrigation with `PIPE_BURST_ACTIVE` and `enablingTool: 'repair_burst_pipe'` while active (`:694-708`). `checkIrrigationFeasibility` consults the gate (`:918-928`).
-- The `repair_burst_pipe` tool is registered (`src/farmbench/tools/registry/infrastructure.ts:361-409`): it checks `burstActive || stamped`, derives the cost from `burstPipeOutcome`, posts `repairs`/`cash`, and clears the stamp with `clearBurstFromField` (`:2,664`-area). `get_winterisation_status` exposes `burstActive`/`burstUntilDay` with the enabling tool (`:335-356`).
+**Source-verified trace (S).**
+- `water-rights.ts#burstActive` (`:753-761`) compares `absoluteDay(yearIndex, day)` to `field.burstUntilDay`; `#pipeBurstIrrigationGate` (`:795-809`) returns `{blocked:true, code:'PIPE_BURST_ACTIVE', data:{fieldId, burstUntilDay, enablingTool:'repair_burst_pipe'}}` while active.
+- Enforcement points: `checkIrrigationFeasibility` (`water-rights.ts:373-388`) refuses with the gate code and reason before any permit/soil/energy write; `applyIrrigationCompletion` (`water-rights.ts:1094-1109`) emits a `NOTICE-PIPE-BURST-GATE-...` and books no water/energy while blocked.
+- `repair_burst_pipe` (`registry/infrastructure.ts:542-636`) calls `clearBurstFromField` (`water-rights.ts:769-776`) which removes both `burstUntilDay` and `burstCostPosted`; after that the gate opens and irrigation works again. It refuses `NO_IRRIGATION_NEEDED` only when neither active nor stamped.
 
-## What is broken / missing for an agent
+**Runtime probe (R).** `applyBurstToField(f,{failed:true,burstUntilDay:321,...})` → `{id:'F1',acres:100,burstUntilDay:321}`; `burstActive` at day 300 → true, at day 321 → false; `clearBurstFromField` → `{id:'F1',acres:100}`.
 
-- **The whole recovery loop is dead code in the live season.** `applyBurstToField` has no caller, so `burstUntilDay` is never written outside the tool; a burst therefore produces only a notice and a fee. `burstActive` is always false at the start, so `repair_burst_pipe` returns `NO_IRRIGATION_NEEDED` (`registry/infrastructure.ts:378-382`). This contradicts the CHANGELOG claim that "burst pipes physically gate irrigation until `repair_burst_pipe`" (F-50-01, Critical).
-- `get_winterisation_status` will therefore always report `burstActive: false`, even immediately after a burst notice — the agent sees a contradiction between the notice and the status.
+**What works / gaps.** Lock, enabling tool and clearing are fully wired. Gap: `repair_burst_pipe` also accepts a merely *stamped but expired* system (`!active && stamped`) and charges again in that branch if `burstCostPosted` was cleared — intended for a previously un-repaired stamp, but an agent that waits out the 21 days and then repairs pays the 65,000-cent bill with no service received. Document `burstUntilDay` in the tool result so an agent can choose to wait.
 
-## How to fix
-
-Call `applyBurstToField` from `settleFieldWeatherAndSoil` when `burst.failed`, carrying the stamped field into the `updated` field object in `agronomy.ts:806-814`; then `checkIrrigationFeasibility` will physically gate irrigation, `get_winterisation_status` will report the break, and `repair_burst_pipe` will be reachable. Add a seeded assertion that an un-winterised irrigated field refuses `irrigate_field` after the freeze and accepts it again only after `repair_burst_pipe`.
-
-**Docs:** `lat.md/land-water.md#Irrigation hazards and frost`, `lat.md/state-model.md#Core and extensions`, `lat.md/tool-domains.md#Result codes`.
+**Fix.** Include `burstUntilDay` and `daysRemaining` in the `repair_burst_pipe` success/refusal data (`tools/registry/infrastructure.ts#repair_burst_pipe`) so the agent can decide to wait out an already-expired lock (Low).

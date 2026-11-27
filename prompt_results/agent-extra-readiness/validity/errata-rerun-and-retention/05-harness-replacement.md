@@ -1,25 +1,33 @@
 # Stage 5 — Harness replacement
 
-`replaceHarnessFailedAttempt` (`src/farmbench/season/manager.ts:236`) declares a same-seed replacement for one archived harness failure, and `assertSeasonCloseable` (`:330`) checks that every harness failure has a started/finished same-seed replacement at closure.
+Intent: replace a real archived `harness_error` attempt; is the original seed/evidence retained?
 
-## `--seed 1` probe result
+## Source trace (source-verified)
 
-`probe-semantics.ts` drove these functions from a real season attempt shape (`planSeasonAttempts` with `seeds:['1']`, `modelKeys:['scripted-1']`):
+`src/farmbench/season/manager.ts#replaceHarnessFailedAttempt:236-294`:
+- rejects unless `status === 'failed'` and `failureClass === 'harness_error'` (`:243-251`),
+- requires an archived transcript (`archivePath !== undefined`, `:252-256`),
+- rejects already-replaced or duplicate replacement ids (`:257-270`),
+- marks the original `replacedByRunId` (`:271`) and appends a replacement attempt that copies `seasonId`, `modelKey`, `seed`, `baseSeed`, `seedIndex`, `runNumber`, sets `status:'declared'`, `replacementOfRunId` (`:273-289`).
 
-1. `provider_failure` attempt + archived path → `replaceHarnessFailedAttempt` **throws** `"Only an archived harness_error attempt can be replaced: seed1:scripted-1:1:1."` — the rejection works.
-2. `harness_error` attempt + archived path `' /archive/harness.json'` → replacement created:
-   - original kept `runId:'seed1:scripted-1:1:1'`, `seed:'1'`, `baseSeed:'1'`, `status:'failed'`, `archivePath:'/archive/harness.json'`, and gained `replacedByRunId:'replacement-1'`;
-   - replacement has `runId:'replacement-1'`, `seed:'1'`, `baseSeed:'1'`, `replacementOfRunId:'seed1:scripted-1:1:1'`, `status:'declared'`;
-   - `originalRetained: true`.
-3. A synthetic bad closure (a `provider_failure` attempt carrying `replacedByRunId:'replacement-1'`) was passed to `assertSeasonCloseable`, which **returned normally** with `{ completed:0, failed:2, replaced:0, archived:2, ... }`. The closure guard only inspects `failureClass === 'harness_error'`, so a non-harness attempt can carry a replacement marker without failing closure.
+So the policy is enforced and the original seed/evidence are retained.
 
-The engine-side function is therefore correct for the happy path and rejects non-harness attempts. The problem is that it is not reachable from any agent-facing path.
+## Caller chain (source-verified)
+`replaceHarnessFailedAttempt` is re-exported by `src/farmbench/public/ops-season.ts:47`. Repo grep shows **no** other caller: no dispatcher tool, no CLI command (`src/farmbench/season/cli.ts` has no `replace` reference), no release step.
 
-## Reachability chain (live callers)
+## Evidence matrix
 
-- Definition: `src/farmbench/season/manager.ts:236`.
-- Re-export only: `src/farmbench/public/ops-season.ts:47` → `src/farmbench/ops-surface.ts:6` → `src/farmbench/api-manifest.json`. No production module imports `season/manager.ts`.
-- Actual callers: `tests/unit/season/manager.test.ts:12,102,104,138` only.
-- `farmbench --help` has no replacement subcommand; the dispatcher probe listed 403 tools and none of them invoke replacement.
+| Claim | Class | Evidence |
+|---|---|---|
+| Non-harness rejected | source-verified | `manager.ts:244-250` (and probe in stage 4 on the policy helper). |
+| Seed/evidence retained | source-verified | `manager.ts:271-289` copies seed fields and links back. |
+| Reachable via public season API | source-verified | `ops-season.ts:47` export. |
+| Reachable via public tool surface | source-verified (negative) | no dispatcher/CLI caller. |
 
-Verdict: **Broken for the agent; correct but dead code in production.** A `provider_failure` attempt is correctly rejected if someone calls the helper directly, but no season CLI, report, release or tool path calls it, so retention is not enforced where evidence is published. Fix: call `assertSeasonCloseable` from the season CLI closure path and expose a guarded `replace_harness_attempt` tool that delegates to `replaceHarnessFailedAttempt`; tighten `assertSeasonCloseable` to reject replacement markers on any non-harness failure. See F4 and F8.
+## Verdict
+Functional as a library API; **not reachable by an agent through tools**. There is no observable rejection code at the tool boundary and no report listing replacements.
+
+## Fix
+Add a `replace_failed_attempt` dispatcher tool backed by this function, returning specific codes (`NOT_HARNESS_ERROR`, `NOT_ARCHIVED`, `ALREADY_REPLACED`) and emit a `replacements` section in `season/reports.ts#buildSeasonReport`.
+
+**Regression scenarios.** Positive: archived harness_error + same-seed replacement → original retained, new attempt declared. Negative: provider_failure → `NOT_HARNESS_ERROR`, no state mutation.

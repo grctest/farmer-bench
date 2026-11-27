@@ -1,23 +1,35 @@
-# Stage 7 — Caller-price rejection
+# Stage 7: Caller-price rejection
 
-No caller-supplied bid or price may enter settlement; the engine close must win.
+## Claim under audit
 
-## What works
+Is a caller-supplied bid price rejected in favour of the engine quote?
 
-- `sell_spot` rejects all eleven `IGNORED_SALE_PRICE_ARGS` aliases with `INVALID_SALE`/`CALLER_PRICING_IGNORED` (`markets.ts:91-103`; `markets-tool-sell-spot.ts:96-101,132-144`) and derives price from engine state/catalog (`:150-167`).
-- `place_limit_order` accepts `priceCents` only as a crossing threshold; the executor compares it to `quoteCents` and fills at `quoteCents` (`market-system.ts:915-919,944-960,962-973`). A forged high limit cannot mint cash.
-- `sign_marketing_contract` and `sell_product` reject/ignore caller prices (`registry/markets.ts:278+`, `:1048-1077`). `[[lat.md/validity#Exploits, metamorphic, and counterfactual]]`
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Sale settlement authority | source-verified | `sell_spot` rejects caller prices with `CALLER_PRICING_IGNORED` (`tools/registry/markets-tool-sell-spot.ts:187-199`) and quotes via `counterpartySalePriceCents` (`:206-210`). `sellSpotLot` posts inventory/ledger (`markets.ts:794+`); `recordBuyerSale` moves buyer standing (`buyer-standing.ts:139-144`). |
+| `limitCents` semantics | source-verified | `market-system.ts:1300-1322` — `amountCents` from `priceCents` is only a crossing threshold; execution price is `quoteCents` from `marketPrice`. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- The advisory `bidCents` returned by `manage_markets action=bid` carries no `isSettlementPrice:false` marker (`tools/registry/market-rhythm.ts:55-62`), so the one caller-supplied number the tool accepts (the limit threshold) is not clearly distinguishable from settlement pricing.
-- `sell_spot`'s fallback schema still advertises `priceCents` (`input-schema-fallbacks.ts:424,471-478`) although the handler rejects it — a schema/handler contradiction for a native tool-caller.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Rejection | `sell_spot` price args / limit threshold | n/a | engine quote always used | Night fill | state unchanged on rejection | rejection code | no mint | `market-system.ts#settleLimitOrdersNight`, `markets-tool-sell-spot.ts:187` | source-verified |
 
-- Add `isSettlementPrice:false`, `engineQuoteCents` and `enablingTool:'sell_spot'` to the bid result; remove `priceCents` from the `sell_spot` fallback entry; add a dispatcher forgery test for both tools asserting unchanged cash/ledger.
+## Verdict
 
-## Evidence
+**Fully functional (source).** No runtime probe.
 
-- `markets.ts:91-103`; `markets-tool-sell-spot.ts:96-101,132-167`; `market-system.ts:915-973`; `tools/registry/market-rhythm.ts:55-62`; `input-schema-fallbacks.ts:424,471-478`.
-- Forgery probe not run (EIO); rejection verified by handler code and unit test.
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: forged high `priceCents` in a limit order cannot mint cash. Negative: a forged price sets execution price; test must fail.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

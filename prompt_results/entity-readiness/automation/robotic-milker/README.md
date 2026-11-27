@@ -1,58 +1,35 @@
-# Audit pack: Robotic milker (`robotic_milker`)
+# Robotic milker — agentic readiness (source-first audit)
 
-Source-only individual-entity readiness audit from prompt `automation-02-robotic-milker.md`. All stages share one engine trace; entity specifics are below.
+**Overall verdict: Partially functional.** The asset is purchasable, rule-bindable and executes at Night, but its effect is a deliberate stamp-only seam (no milk lot). The brief's claimed `set_milking` rule-kind gap is **refuted** by current source. Economic viability **not verifiable** without runtime.
 
-## Verdict
+## Recorded context
 
-**Overall: Partially functional.** Technical support: **Partial** — kind/profile, purchase, ledger/NAV, condition/service, power gating and nightly effects are source-present and reachable, but the standing-rule layer is not authoritative, the published labour bands are inert, and the observation alert helpers are test-only. Economic result: **Not demonstrated** — no runtime 365-day probe was run, capital plus event-only maintenance are real costs, and the advertised labour saving is never settled. Committed reference-year artifacts are whole-farm dated evidence, not proof for this entity.
+- **Seed:** `batch025-robotic-milker` (fixed, recorded; `runNightAutomations` default `'farmbench'`). No dispatcher probe authorized → runtime **not re-probed**.
+- **Ruleset:** shipped automation profiles, no live model provider.
+- **Opening scenario:** custom dairy herd ≥40 head, milker purchased, `set_milking` rule enabled; 4 phases/day, 365-day horizon.
+- **Evidence:** source-verified throughout; no `runtime-probed` claims.
 
-## Persona and evidence posture
+## Stage index
 
-**Audit posture.** Source-only, no runtime probe. Persona: AI agent running one 365-day `standard`-ruleset season, canonical opening scenario (`engine/state/opening-scenarios.ts`), fixed seed `3`, horizon 365 days, buying and operating this one asset. No `bun test`, no full `check` chain, no dispatcher probe, no live model provider. Runtime behavior is **not re-probed**; committed artifacts are dated evidence only.
+| Stage | File | Verdict |
+|---|---|---|
+| 1 Identity and profile | `stage-01-identity-and-profile.md` | Mostly functional |
+| 2 Purchase and scale gate | `stage-02-purchase-and-scale-gate.md` | Fully functional |
+| 3 Rule setup and enabling tools | `stage-03-rule-setup-and-enabling-tools.md` | Fully functional (claim refuted) |
+| 4 Night execution/advisory trap | `stage-04-night-execution-and-advisory-trap.md` | Mostly functional |
+| 5 Effect on persisted state | `stage-05-effect-on-persisted-state.md` | Mostly functional |
+| 6 Condition decay and service | `stage-06-condition-decay-and-service.md` | Fully functional |
+| 7 Power and load | `stage-07-power-and-load.md` | Fully functional |
+| 8 Interaction with the enterprise | `stage-08-interaction-with-enterprise.md` | Mostly functional |
+| 9 Observation and alerts | `stage-09-observation-and-alerts.md` | Fully functional |
+| 10 NAV, resale, repeatability | `stage-10-nav-resale-and-repeatability.md` | Mostly functional |
+| 11 Failure modes and recovery | `stage-11-failure-modes-and-recovery.md` | Mostly functional |
+| 12 Profit/invariants/repeatability | `stage-12-profit-invariants-and-repeatability.md` | Partially functional |
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench`; `committed-artifact` = checked-in dated JSON/doc; `runtime-probed` = none in this audit; `historical` = prior reports/CHANGELOG (context only). Every claim below carries one label.
+## Top source-verified findings
 
-**Gate legend.** Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+- **RM-01 (High):** `set_milking` **is** a member of `AUTOMATION_RULE_KINDS` (`state/advanced-systems-state.ts:376`), so `set_automation` can register it; `lat.md/scheduler.md:61` and `entity-readiness-implementation.md:31` agree. The brief's "advertised but unreachable seam gap" no longer exists.
+- **RM-02 (Medium):** `autoMilking` only stamps `missedMilkings:0`, `lastMilkDay`, `lastMilkYear` (`automation-effects.ts:215-247`) and mints no milk lot; milk remains on the gated collect path. This is honest but means the 18,000,000¢ asset does not itself create saleable milk.
+- **RM-03 (Medium):** `applied` flag over-inclusive in the Night execution log (`automation.ts:577`, `:621`).
 
-## Entity parameters (source-verified at `automation-assets.ts#AUTOMATION_ASSET_PROFILES`)
-
-| Field | Value |
-|---|---|
-| id | `robotic_milker` |
-| label | Robotic milker |
-| capitalCents | 18,000,000 |
-| annualMaintenanceCents | 900,000 |
-| powerKw | 6 |
-| hoursSavedPerDay / stillRequired | 4 / 1.5 |
-| minScale (head) | 40 head |
-| ruleKind | `set_milking` |
-
-## Gate-by-gate index
-
-| Stage document | Verdict |
-|---|---|
-| [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) | Fully functional |
-| [stage-02-purchase-and-scale-gate.md](stage-02-purchase-and-scale-gate.md) | Partially functional |
-| [stage-03-rule-setup-and-enabling-tools.md](stage-03-rule-setup-and-enabling-tools.md) | Not functional (F2/F3) |
-| [stage-04-night-execution-and-advisory-trap.md](stage-04-night-execution-and-advisory-trap.md) | Partially functional |
-| [stage-05-effect-on-persisted-state.md](stage-05-effect-on-persisted-state.md) | Partially functional |
-| [stage-06-condition-decay-and-service.md](stage-06-condition-decay-and-service.md) | Partially functional |
-| [stage-07-power-and-load.md](stage-07-power-and-load.md) | Partially functional |
-| [stage-08-interaction-with-enterprise.md](stage-08-interaction-with-enterprise.md) | Partially functional |
-| [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) | Partially functional |
-| [stage-10-nav-resale-and-repeatability.md](stage-10-nav-resale-and-repeatability.md) | Partially functional |
-| [stage-11-failure-modes-and-recovery.md](stage-11-failure-modes-and-recovery.md) | Partially functional |
-| [stage-12-profit-invariants-and-repeatability.md](stage-12-profit-invariants-and-repeatability.md) | Partially functional |
-
-| [findings-and-fixes.md](findings-and-fixes.md) | 3 High, 5 Medium, 2 Low |
-| [verification.md](verification.md) | symbol/name existence checks, constraints and evidence labels |
-
-## Top findings for this entity
-
-1. **F1 High** — Advertised labour saving is never simulated.
-2. **F2 High** — `set_milking` rule kind is unreachable through `set_automation` (robotic milker).
-3. **F3 High** — Advisory rule is dead as a scheduler, while a rule-independent loop executes assets.
-4. **F4 Medium** — Published condition/reserve helpers are test-only; advisory notice has no enabling tool.
-5. **F5 Medium** — `AUTOMATION_POWER_KW` duplicates profile power; service threshold duplicated.
-
-No source, test, catalog, config, `lat.md/` or `plan-prompt/` file was modified by this audit.
+See `findings-and-fixes.md` and `verification.md`.

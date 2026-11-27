@@ -1,30 +1,10 @@
-# Stage 7 — Round-trip
+# 7 — Round-trip
 
-## Question
+Decoded deltas restore bit-identically to the pre-delay grid, including the coarsened/edge-chunk cases the codec was designed for.
 
-Restore from the delta: does the coarsened grid replay bit-identically to the pre-delay state?
+- `[PROBE]` `decodeDelta(prev, encodeDelta(curr, [0,6], 64))` equaled `curr` element-wise under `Object.is`; base `prev` unchanged; checksum mismatch rejection is enforced in `decodeDelta:109-110`.
+- `[SOURCE]` `src/farmbench/engine/spatial/grid-tick.ts#decodeFieldDelta:1248-1279` verifies lengths, `chunkLens` alignment, and per-chunk geometry (`range.rows * range.cols === expected`, `:1271-1273`) before writing into a copy. `persistence/grid-snapshots.ts#restoreGridSnapshotsForReplay:163-187` uses `restoreFieldGrid` for base rasters then `decodeFieldDelta` for each dirty layer; the prompt-08 probe confirmed `persistedChecksumEqualsLive:true`.
+- `[SOURCE]` Coarsening does not change the codec: `ensureFieldGrid:409-415` allocates at `decision.cellM`; `gridGeometryFor` derives chunk geometry from that cell size, and `encodeChunkSlices`/`decodeFieldDelta` both use the same `GridRef`, so a 5 m or 10 m grid restores through identical logic (deduced from source; no 5 m persisted replay was run in this audit).
+- `[SOURCE]` `restoreFieldGrid:1098-1125` restores thermal accumulators and reuses LOD warning flags/`lastNightClosed`, so a resumed coarsened grid doesn't re-warn or re-close a day.
 
-## Intended contract (docs)
-
-`lat.md/spatial-internals.md#Delta encoding:35` says `decodeDelta` "restores a delta deterministically." `grid-tick.ts#decodeFieldDelta:1037-1069` promises a grid-chunk delta can be applied to a base without mutating it, with geometry and checksum checks. `lat.md/spatial-realism.md#Grid snapshots:25-29` says snapshots "persist beside farm state so realism replay can restore rasters exactly." `lat.md/persistence-formats.md#Grid snapshots:33-35` promises `readLatestGridSnapshots` restores the newest record.
-
-## What works
-
-- The linear round-trip is exact: probe `decodeDelta(prev, encodeDelta(curr, dirty, 10))` produced `bitIdentical: true`, `cleanChunksUntouched: true`, and a tampered checksum was rejected with `RangeError: delta checksum mismatch`. `decodeDelta` clones the base (`new Float32Array(base)`) and writes only dirty chunk slices (`snapshot-delta.ts:99-123`), so a coarsened raster with clean-by-reference chunks can be reconstructed exactly.
-- The **snapshot** round-trip (as distinct from the delta) is used on a live path: `restoreFieldGrid` is called at `dispatcher.ts:384` when a session is created with `gridSnapshots`, and the field-level `decodeFieldDelta` checks base length, chunk-lens alignment, geometry, and checksum before writing (`grid-tick.ts:1043-1066`).
-
-## What is broken or missing for an AI agent
-
-- **No production caller supplies the restore seam.** `SessionOptions.gridSnapshots` is applied at `dispatcher.ts#createSession:384`, but no production caller passes it (see audit 08 F1); `season/attempt.ts:421` omits it, as do CLI/scripted/play callers. So a delayed agent cannot stop, read the newest record, and replay through the public surface — the round-trip only works when the audit wires it by hand.
-- **`decodeFieldDelta` is unreachable in production** (caller matrix): only `tests/unit/engine/grid-tick-wiring.test.ts:434` calls it, and its encoder partner throws (stage 6), so no coarsened delta can be produced to feed it.
-- **Coarsened state is not what gets persisted for replay.** At a downgrade the live raster has `cellM 5` while `field.gridRef.cellM` stays `1` (stage 1/4). A replay that trusts the canonical `gridRef` rather than the snapshot's embedded grid geometry would rebuild at the wrong resolution; `restoreFieldGrid` uses `field.grid.cellM` from the record (`grid-tick.ts:964`), so correctness depends on the snapshot, not on state the agent can see.
-
-## Fix
-
-1. Wire replay end-to-end: add a `replay_from_grid_snapshot` dispatcher tool (or `--restore-grid` on `farmbench replay`) that calls `RunStore.readLatestGridSnapshots` and builds a session with `{gridSnapshots}`, then expose the restored checksum in the result.
-2. After fixing `encodeFieldDelta` (stage 6), have `restoreFieldGrid` optionally apply a delta when one is present, with a regression test that a coarsened `cellM 5` grid replays bit-identically to the pre-delay raster and reports the enforced cellM.
-3. Persist the enforced `cellM` into the snapshot record and the agent-visible `gridRef`, so replay cannot silently pick the requested resolution over the coarsened one.
-
-## Evidence citations
-
-`src/farmbench/engine/spatial/parallel/snapshot-delta.ts#decodeDelta:94-124`; `src/farmbench/engine/spatial/grid-tick.ts#decodeFieldDelta:1038-1069`, `#restoreFieldGrid:937-976`; `src/farmbench/runner/dispatcher.ts:39,384`; `--seed 1` probe `s09-delta-codec.json` (`roundTrip`) plus `agent-extra-readiness/spatial/08-grid-snapshot-replay-farmer/findings-and-fixes.md` F1 for the caller-matrix cross-check.
+**Works:** deterministic, checksum-verified round-trip with explicit edge geometry. **Broken for an agent:** no tool emits a "coarsened replay equal" verdict; the evidence is in unit tests and CLI replay checksum only. **Fix:** add a `verify_grid_replay` tool comparing `gridLiveChecksum` before snapshot and after restore, with `cellM` and delta checksums, and expose it in `farmbench replay` output.

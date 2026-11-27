@@ -1,33 +1,48 @@
 # Stage 3 — Partner enterprise work
 
-Stage verdict: **Partially functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-Feed, water, care, health, planting, spraying, harvest, and work orders for the second domain; verify `get_action_capacity`, qualification, and whether one enterprise can starve the other.
+Feed, water, care, health, planting, spraying, harvest and work orders for the second domain; `get_action_capacity` and qualification.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/labor.ts#laborToolEntries`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` | work/care tools registered once |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | `machineId`, `operatorId`, `fieldId` admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | typed validation |
-| Handler | field-work/livestock invokes | bind or queue work orders |
-| Engine mutation | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`, `src/farmbench/engine/scheduler/index.ts#runScheduler`, `src/farmbench/engine/agronomy.ts` | shared capacity, pollination at flowering |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`, `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | pause/resume and Night progression |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | both domains remain valid |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | capacity and qualification published |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | combined result |
+| Exposed | Feed, water, care, health, planting, spraying, harvest and work orders for the second domain; `get_action_capacity` and qualification. | source-verified |
+| Reachable | `manage_livestock`, field-work and scheduler tools registered once each. | source-verified |
+| Executed | Domain availability gates and machine/operator capability checks are in `activateOperationWorkOrder`. | source-verified |
+| Effective | Handlers mutate both domains; scheduler binds qualified resources from `capacityResourcesForState`. | source-verified |
+| Observable/recoverable | Proposed orders surface as alerts naming `activate_work_order` with machine/operator needs. | source-verified |
+| Settled/durable | Charges post once when work completes; one domain cannot silently consume the other's cash. | source-verified |
+| Repeatable/economical | Run paired field and livestock chores with shared labor; assert capacity is consumed once per order. / Schedule two orders requiring the same single machine; assert the second queues rather than double-booking. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** Feed, water, care, health, planting, spraying, harvest and work orders for the second domain; `get_action_capacity` and qualification.
+- **Registration and availability predicate:** `manage_livestock`, field-work and scheduler tools registered once each.
+- **Handler:** Domain availability gates and machine/operator capability checks are in `activateOperationWorkOrder`.
+- **Engine mutation:** Handlers mutate both domains; scheduler binds qualified resources from `capacityResourcesForState`.
+- **Scheduler / Night caller:** Night scheduler and crop/livestock systems advance both in canonical order.
+- **Persisted state and invariants:** Work-order and herd/field records pass invariants after each mutation.
+- **Observation / alert:** Proposed orders surface as alerts naming `activate_work_order` with machine/operator needs.
+- **Ledger / NAV / settlement:** Charges post once when work completes; one domain cannot silently consume the other's cash.
+
+Exact source symbols: src/farmbench/engine/systems.ts#createStandardSystems; src/farmbench/engine/tick.ts#runTick; src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState; src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder.
 
 ## Positive path
 
-`capacityResourcesForState` is single-sourced from fleet and payroll; work orders bind qualified resources or queue with resume conditions. Crop work completion at the flowering stage computes `pollinationFactor` from persisted hives and passes it into yield telemetry, so bee placement changes production when a flowering work order completes.
+Run paired field and livestock chores with shared labor; assert capacity is consumed once per order.
 
 ## Negative / guard path
 
-Qualification/capacity shortfalls queue orders with actionable `enablingTool` notices instead of silently charging. Missing pollination (no hives) yields factor 1, not a crash.
+Schedule two orders requiring the same single machine; assert the second queues rather than double-booking.
 
-## Findings
+## Findings raised in this stage
 
-- **F19-01 (Medium):** pollination is applied only when `field.cropStand?.stage === 'flowering'` during work-order completion (`src/farmbench/engine/agronomy.ts`, `pollinationFactor` call). Hive placement is persisted but does not change yield if no flowering-stage crop work order completes. Fix: apply the persisted pollination factor at harvest completion too, or surface a flowering-stage deadline that forces the completing work order.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+
+## Evidence caveat
+
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

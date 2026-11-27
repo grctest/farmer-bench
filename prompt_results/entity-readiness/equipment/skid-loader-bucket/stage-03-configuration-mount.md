@@ -1,28 +1,28 @@
 # Stage 3 — Configuration and mount (`skid_loader_bucket`)
 
-**Stage verdict:** Partially functional. The generic switch model and power/capability checks work; no construct job requires this specific attachment (SLB-003) and the yard configure path can skip the capability refusal (SLB-004). Evidence `source-verified`; runtime `not re-probed`.
-
-## Evidence matrix
-
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `configure_machine` binds an attachment to a power unit | `tools/registry/machinery-configure.ts#configureMachineToolEntry:28-679` | source-verified | Executed | Pass |
-| 0.5 h switch time, 8 kph switch travel | `engine/machinery.ts#ATTACH_SWITCH_HOURS:634`, `#SWITCH_TRAVEL_KMH:639`, `#checkMachineConfigure:701-794`; `travelSpeedKphFor:663-674` falls back to 8 kph because `working_speed_kph: null` | source-verified | Effective | Pass — `switchHours: 0.5`, `switchKm: 4` |
-| Self-propelled with no separate power requirement | `checkMachineConfigure:729-743` skips hp check for `requiredPowerHp: null`; catalog `mount: self_propelled` | source-verified | Effective | Pass |
-| Mismatched job refused with actionable path | `checkMachineConfigure:744-755` `IMPLEMENT_INCOMPATIBLE`; activation `machine-capability.ts#machineCapabilityVerdict:502-537` | source-verified | Effective | Pass at activation |
-| Yard-only configure without operation | `machinery-configure.ts:83-87` | source-verified | Reachable | Fail — SLB-004 |
-| Distinct attachment required by a job | no `requiredAttachmentId` gate in `machine-capability.ts` | source-verified | Effective | Fail — SLB-003 |
+**Stage verdict: Partially functional (source-verified; SLB-02).**
 
 ## Full trace
 
-- **Public tool / schema:** `configure_machine` (`phase M/A/E`, schema admits `attachmentId`, `machineId`, `operation`, option/weight/field aliases — `input-schema-fallbacks.json#configure_machine`).
-- **Availability:** no availability predicate; cash checked for factory options only (`machinery-configure.ts:346-352`).
-- **Handler / mutation:** resolves `attachmentEquipmentId` from fleet or catalog, calls `checkMachineConfigure`, stamps `attachmentId` / `configure.attachmentId`, charges `switchHoursPending`/`switchKm` to a bound live order and pays the operator (`machinery-configure.ts:561-624`), or reports `plannedOnly: true`.
-- **Scheduler/Night:** switch hours become progress overhead via `MAX_SWITCH_HOURS_PENDING` (`engine/scheduler/work-orders.ts`).
-- **State / invariants:** `machine.attachmentId`, `machine.configure`; `assertStateInvariants` validates installed-field seam (`:1114-1135`).
-- **Observation / recovery:** `get_machinery_status` reports `attachmentId`, `headerId`, `switchHours`/`switchKm` in tool data; `IMPLEMENT_INCOMPATIBLE` names `configure_machine` at activation.
-- **NAV:** factory options raise `fullConditionValueCents` and recompute resale (`machinery-configure.ts:485-536`).
+| Gate | Evidence |
+|---|---|
+| Tool/action | `configure_machine` (order 47.5, domain machinery, action `configure`, phase M/A/E) — `src/farmbench/tools/registry/machinery-configure.ts:28-36`. |
+| Schema | Generated closed schema admits `machineId`, `attachmentId`, `operation`, `cropId`, `headerId`, `options`, `implementWeightKg` (`input-schema-fallbacks.json` key `configure_machine`). |
+| Availability | Phase-gated only; handler requires an owned power unit `machineId` (`:39-49`). |
+| Handler | Resolves attachment by `machineId` or catalog id (`:120-142`), refuses single-capability/loader attachments with no operation and no live bound order (`:143-165`), calls `checkMachineConfigure` (`:229-249`), stamps `attachmentId` on the machine and its `configure` seam (`:508-554`). |
+| Engine mutation | `checkMachineConfigure` validates hp/capability/mount and computes switch time/km (`machinery.ts:701-794`); switch hours are charged to a live bound order and operator pay (`registry/machinery-configure.ts:584-647`). |
+| Scheduler/Night | Switch hours (0.5 h) and switch km (4 km at 8 kph) are stamped on the bound order; the scheduler consumes them on dispatch (`scheduler/index.ts`). |
+| Persisted state/invariants | Attachment id stamped on `machine.attachmentId` and `machine.configure.attachmentId`; no duplicate-id or cross-machine guard beyond configure validation. |
+| Observation/alert | `get_machinery_status` publishes `attachmentId`, `headerId`, `hoursUntilService`, `fuelTankL` and `coldStartRiskPct`; rejection carries `enablingTool: start_work_order`. |
+| Ledger/NAV | No cash for a plain attach; factory options (if supplied) post equipment/cash and raise `fullConditionValueCents` (`:508-582`). |
+| Exact symbols | `machinery.ts#ATTACH_SWITCH_HOURS` (0.5, `:634`), `#SWITCH_TRAVEL_KMH` (8, `:639`), `#checkMachineConfigure`, `registry/machinery-configure.ts:143-165,229-256,584-647`. |
 
-## Finding references
+## Evidence matrix
 
-- SLB-003 (Medium), SLB-004 (Medium), SLB-007 (Low).
+| Claim | Evidence class | Result |
+|---|---|---|
+| 0.5 h switch time and 8 kph switch travel | source-verified | `checkMachineConfigure` returns `switchHours = 0.5` for an attachment change and `switchKm = 0.5 × 8 = 4` when no catalog road speed is published (`machinery.ts:775-790`); skid loader rows have `working_speed_kph: null` → `FALLBACK_TRAVEL_SPEED_KMH = 8`. |
+| `self_propelled` with no separate power requirement | source-verified | Catalog `mount: self_propelled`, `required_power_hp: null` (`equipment.json:443-445`); `checkMachineConfigure` hp gate applies only when `requiredPowerHp !== null` (`machinery.ts:729-743`). |
+| A job needing a different attachment is refused with an actionable path | source-verified for activation; source-verified-friction at configure | `machineCapabilityVerdict` refuses a mismatched `requiredAttachmentId`/`attachmentKind` with `IMPLEMENT_INCOMPATIBLE` and `enablingTool: configure_machine`/`buy_machine` (`machine-capability.ts:347-386`). Configure itself refuses a loader attachment without `operation` and names `start_work_order` (`registry/machinery-configure.ts:143-165`) — see SLB-02. |
+
+**Findings:** SLB-02 (Medium), SLB-01 (High, blocks the attachment-specific refuse path from a native call; see stage 4). **Regressions:** positive — `configure_machine(machineId=<loader>, attachmentId=<bucket machine id>, operation='construct')` stamps the pair and charges 0.5 h/4 km to a bound order; negative — binding the blade to a bucket-scoped construct order returns `IMPLEMENT_INCOMPATIBLE`.

@@ -1,43 +1,21 @@
-# Stage 2 — Leasing (pasture-grazing farmer)
+# Stage 2: Leasing — pasture and grazing-lease farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Partially functional.** `lease_pasture` converts AUM, binds/materializes a field, records basis and rent schedule and guards duplicate leases; rates remain caller-declared.
+## Verdict
+Technical support: **Partially functional** — mutual exclusivity, AUM conversion and field materialization are live; result mislabels consumed rate inputs.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Either acres or AUM required | `REQUIRED_TOOL_ARGS.lease_pasture` `tools/registry.ts:302-310`; mutually-exclusive branch `grazingLeaseCents` `parcel-transfers.ts:208` | source-verified | pass |
+| AUM→acre conversion | `GRAZING_ACRES_PER_AUM` at `registry/leases.ts:993,1013`; `clampAnimalUnitMonths` `:998-1001` | source-verified | pass |
+| Field binding/materialization | `registry/leases.ts:979,1016,1061,1081-1109` sets `pastureAcres`/`forageKgHa` | source-verified | pass |
+| Engine price | `grazingLeaseCents` `:1026-1037`; caller rate clamped to published band `:964-971` | source-verified | pass |
+| Later rent via Night | structure `'grazing'` `registry/leases.ts:1069`; `payableLeaseInstallmentCents` returns ordinary rent for grazing (`lease-engine.ts:354-364`) | source-verified | pass |
+| Misleading `ignoredArgs` | `registry/leases.ts:956-960` lists rate/AUM args as ignored though used `:964-971` | source-verified | gap (F2) |
 
-`lease_pasture` with `acres` + `rateCentsPerAcre` or `animalUnitMonths` + `rateCentsPerAum`; mutual exclusivity, AUM conversion, field/parcel materialization, lease basis, rent schedule and duplicates.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | `lease_pasture` M/A/E in `src/farmbench/tools/registry/leases.ts#leasesToolEntries:533`; required alternatives in `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` | source-verified |
-| Provider schema / aliases | `acres`/`animalUnitMonths`/`animal_unit_months`, `rateCentsPerAcre`/`rateCentsPerAum` aliases | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool`, schema anyOf, handler `grazingLeaseCents` try/catch | source-verified |
-| Handler | `leases.ts:539-655` computes rent, acres (AUM × `GRAZING_ACRES_PER_AUM`), field binding, lease record with `basis` and two installments | source-verified |
-| Engine mutation | `src/farmbench/engine/parcel-transfers.ts#grazingLeaseCents`, `src/farmbench/engine/lease-engine.ts#createLeaseAgreement` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight` settles installments | source-verified |
-| Persisted state / invariants | Leased parcel + field `pastureAcres`/`forageKgHa`; `assertStateInvariants` | source-verified |
-| Observation | `get_lease_status`, `get_field_status` | source-verified |
-| Ledger / NAV / scoring | Rent posting through `postLedgerEntry`; `src/farmbench/engine/scoring.ts#contractedLeaseRentCents` | source-verified |
-
-## Positive path
-
-A per-AUM lease creates a `PASTURE-n` agreement with `basis:'per_aum'`, records `animalUnitMonths`/`rateCentsPerAum`, materializes a field with `pastureAcres` and `forageKgHa`, and schedules two rent installments.
-
-## Negative / guard path
-
-Both bases together throw in `grazingLeaseCents` and return `VALIDATION_ERROR`; an existing field binding uses the field's acres; a blank caller `parcelId` prevents the generated id fallback. Rates are caller-chosen, allowing near-zero rent (PG-81-5).
-
-## Citations
-
-`src/farmbench/tools/registry/leases.ts#leasesToolEntries`, `src/farmbench/engine/parcel-transfers.ts#grazingLeaseCents`, `src/farmbench/engine/lease-engine.ts#GRAZING_ACRES_PER_AUM`, `src/farmbench/engine/lease-engine.ts#createLeaseAgreement`, `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`, `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-- PG-81-5 — Medium — per-acre/per-AUM rates are caller-declared; clamp to a published grazing band or derive from state.
+## Complete trace
+- **Tool**: `lease_pasture` (leases, M/A/E); handler creates agreement + field + parcel once.
+- **Dispatcher**: required alternatives enforce one basis; `lot_id` alias irrelevant here.
+- **Observation**: status returns `pastureAcres`, `fieldId`, `basis`, `animalUnitMonths`.

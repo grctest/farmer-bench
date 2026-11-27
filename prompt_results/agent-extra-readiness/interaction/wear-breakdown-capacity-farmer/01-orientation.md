@@ -1,31 +1,17 @@
 # Stage 1 — Orientation
 
-## Question
+Persona step: read condition, hours, `outOfService`, grounding and fleet-derived slots before working the fleet.
 
-Do `get_machinery_status`, `get_action_capacity` and `buildObservation` show condition, engine hours, `outOfService`, grounded state, and fleet-derived schedulable slots?
+## Source-verified
 
-## Intended contract (docs)
+`get_machinery_status` (`src/farmbench/tools/registry/machinery.ts:694`) publishes per machine: `condition`, `engineHours`, `outOfService`, `grounded: machineGrounded(machine)`, `readyTick`, `partsStatus`, `repairTimeDays`, `fuelTankL`, `usableFuelL`, `lowFuelReserve`, freezing/cold-start context, and `hoursUntilService`. `get_action_capacity` (`tools/registry/scheduler.ts:176`) publishes `machines`, `crew`, `trucks`, `overheadReserveHours`, `availableCrewHours` and paused/resumed queue data, derived from `capacityResourcesForState` (189–193). `buildObservation` (`engine/observe.ts#buildObservation`) emits `capacity.machineSlots`/`crewSlots` from the same model (`observe-views.ts:3080-3093`).
 
-`lat.md/machinery-labor.md#Machinery wear` (line 11) names `applyMachineWear`, `breakdownHazard`, `rollBreakdown`, `repairMachine`, `machineGrounded` and `repairQuoteCents` as the live wear/repair chain. `lat.md/scheduler.md#Capacity` (lines 27–29, 65–67) says `capacityResourcesForState` derives slots from the "serviceable fleet" and that `get_action_capacity` "reports the same slots". `lat.md/tools.md#Observations` (lines 21–24) says `buildObservation` projects work orders, notices, postings and capacity into one view. `lat.md/simulation.md#Phase clock` fixes the four-phase day and read-only tool visibility.
+## Runtime probe (seed 1)
 
-## What works
+`get_machinery_status` opening fleet: 10 machines; sample `utility_tractor_75 condition:65, grounded:false, out:false, tank:70, usable:65`; `row_crop_tractor_150 condition:55`. `get_action_capacity`: `{crew:1, machines:10, trucks:1, overheadReserveHours:1.36, availableCrewHours:5.66}`. After synthetic grounding of all 10 machines (`condition:39, outOfService:true, readyTick:1000` injected before `createSession`), the status view showed `grounded:true` and capacity showed `{machines:1, trucks:0, crew:1}`.
 
-- `get_machinery_status` (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries:148`) is live and rich: probe1 returned 10 opening machines with `machineId`, `condition`, `engineHours`, `outOfService`, `grounded` (`machineGrounded`), `delivered`, `readyTick`, `partsStatus`, `repairTimeDays`, `repairVendor` — exactly the fields an agent needs to plan around real slots.
-- `get_action_capacity` (`src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries:149`) reports `machines`, `schedulableMachines`, `boundMachines`, `pausedOrders` and `resumeTelemetry`; opening probe1 showed `machines: 10`, `schedulableMachines: 10`.
-- `buildObservation` (`src/farmbench/engine/observe.ts#buildObservation:667`) calls `capacityResourcesForState(state)` at line 1111 and publishes `capacity.machineSlots` at line 1117; probe1's `get_observation` returned `machineSlots: 10`, matching the tool.
-- In a crafted seed-1 breakdown state, `buildObservation` surfaces the stalled operation as an explicit recovery alert: `"till order WO-BREAK is paused by a machine breakdown — call repair_machine, then activate_work_order …"` (probe3), matching `lat.md/tools.md#Observations`.
+## What works / what is broken
 
-## What is broken or missing for an AI agent
-
-- **No per-machine condition/grounded detail in the observation.** `buildObservation`'s published keys (probe5: `activity, alerts, capacity, cashCents, ..., workOrders`) contain only the aggregate `capacity.machineSlots`; there is no `machines` view. The agent must call a separate tool to learn *which* machine is grounded.
-- **The capacity figure carries a floor-1 lie.** `capacityResourcesForState` (`src/farmbench/engine/scheduler/capacity.ts:55`) returns `Math.max(base.machines, serviceableMachines)` with `DEFAULT_CAPACITY_RESOURCES.machines = 1` (line 40); probe1's floor case put all 10 machines at condition 0 / `outOfService` and both the helper and `get_action_capacity` still reported **1** slot. `buildObservation.machineSlots` inherits the same value.
-- **No breakdown notice in the observation.** probe3 showed `noticeDelta: 0` at the breakdown moment and no breakdown code among observation notices; only the paused-order alert fires.
-
-## Fix
-
-1. Add a compact `machinery` view to `buildObservation` (near line 1117) listing each machine's `machineId`, `condition`, `outOfService`, `grounded` and `readyTick`, so the agent can see grounding without a second tool call.
-2. Report the true serviceable count alongside the floored slot count (e.g. `capacity.serviceableMachines` from `capacityResourcesForState`'s internal filter) and drive agent-facing slot reporting from the true count when the fleet is non-empty (see F3).
-
-## Evidence citations
-
-`src/farmbench/tools/registry/machinery.ts:148-216`, `src/farmbench/tools/registry/scheduler.ts:149-236`, `src/farmbench/engine/observe.ts#buildObservation:667,1111,1117`, `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState:55,40`; `--seed 1` probes `probe1.ts` (`snapshots[0]`, `floorProbe`), `probe3.ts` (`breakdownFinance.observationAlerts`), `probe5b.ts` (`obsKeys`).
+- **Works**: condition, hours, grounding and slots are public and agree with the capacity model; a single grounded machine reduced slots 10→9 (probe).
+- **Broken**: the all-grounded case floors at 1 machine slot, so the agent cannot see "no serviceable fleet" in `machineSlots`; it must cross-check `grounded` flags itself.
+- **Fix**: expose `serviceableMachines` count alongside `machines` in `get_action_capacity` (`tools/registry/scheduler.ts#get_action_capacity`) and in `Observation.capacity` (`engine/observe.ts#Observation`), so the phantom floor is visible even if kept for compatibility.

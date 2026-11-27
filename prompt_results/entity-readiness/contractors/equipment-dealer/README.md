@@ -1,61 +1,57 @@
-# Equipment dealer — individual-entity readiness audit
+# Equipment dealer — individual-entity audit
 
-Standalone source-first audit of the `equipment_dealer` advice-and-sales counterparty in FarmBench. Scope is exactly the dealer: its published advice source, the advice/quote surface, new/used machine acquisition with lead times, factory options and calibration, repair quotes, auction/relist fees, and the 800 bps / 365-day equipment loan. Everything else is in scope only where a dealer interaction directly depends on it.
+## Verdict
 
-## Verdicts
+- Overall: **Partially functional**
+- Technical support: **Advice source parameters, equipment recommendation, new/used lead times, factory options, calibration kits and financing are live through `get_advice`/`buy_machine`. Gaps: the caller-proof single quote authority `src/farmbench/engine/quote.ts#equipmentDealerQuote` does not exist, the advertised 800 bps / 365-day equipment loan is actually dealer_financing at 1,050-1,400 bps / 1,095 days, and the seller-conflict bias is a hard new/used branch rather than a graded draw.**
+- Economic viability: **Not established. Price, options, kit, interest and auction/relist fees are source-derived; no fixed-seed season measured the machine's net value.**
 
-| Result | Verdict |
+This is a **source-only** audit of one narrow entity. No dispatcher probe,
+`bun test`, full check chain, or live model provider was run. Runtime success is
+not claimed anywhere in this folder. Findings are labeled **source-verified**
+where read from current source and **source-derived** where arithmetic or
+control-flow follows from source without execution.
+
+## Persona / fixed parameters
+
+| Parameter | Value |
 |---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** |
-| Economic viability | **Not verifiable** (source-only audit; no dispatcher/native provider probe, no fixed-seed 365-day run) |
+| Seed | `1` (fixed; used only for source-level stream/date reasoning) |
+| Ruleset | `standard` |
+| Opening scenario | canonical standard opening (`CANONICAL_OPENING_ID`) |
+| Horizon | 365 days / 4 phases per day / 1,460 ticks |
+| Runtime re-probe | **Not authorized — not performed** |
 
-No runtime success is claimed. Source arithmetic establishes a real lead-time queue, real ledger/NAV settlement, and at least one harness-crash path; it cannot prove a dispatcher call succeeds or that the counterparty is profitable in a season.
+## Entity scope
 
-## Findings
-
-Critical 1 · High 4 · Medium 6 · Low 3 (14 total). See [findings-and-fixes.md](findings-and-fixes.md) for ranked IDs, exact fix symbols, and positive/negative regression scenarios.
-
-## Evidence contract
-
-- **Persona / evidence parameters (recorded, not executed):** seed `equipment-dealer-audit-2026` (fixed), ruleset `standard` (`engine/run-config.ts`), opening scenario `standard` / canonical `buildStartingState` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days / 4 phases per day / 1460 ticks (`engine/clock.ts`, `engine/tick.ts#runTick`). No runtime evidence was produced with these parameters; they are the recorded frame for source-derived arithmetic.
-- **Source-first:** current `src/` was traced before consulting any prior audit. Prior reports were not used to establish status.
-- **Labels used in this folder:** `source-verified` (read from current source/catalog), `committed-artifact` (dated doc/reference artifact, not proof of today's behavior), `runtime-probed` (none in this audit — dispatcher probes were not authorized), `historical` (prior-audit claim, never used as status).
-- **Not run:** `bun test`, the full `bun run check` chain, live providers, and dispatcher probes. No `bun`/CLI command was executed against the simulation.
+Only the equipment dealer: info source identity, advice/quote tools, new/used lead-time queues, factory options and calibration kits, repair quotes, auction/relist fees, equipment financing, counterparty standing and the declared seller conflict. The full machinery model and all other advice sources are out of scope.
 
 ## Stage index
 
-| Stage | Document | Gate result |
-|---|---|---|
-| 1 Identity, service ID, discovery | [stage-1-identity-service-id-discovery.md](stage-1-identity-service-id-discovery.md) | Partially functional |
-| 2 What it does vs. what it records | [stage-2-effective-action-vs-record.md](stage-2-effective-action-vs-record.md) | Partially functional |
-| 3 Best time to engage | [stage-3-best-time-to-engage.md](stage-3-best-time-to-engage.md) | Not functional |
-| 4 Worst time / lead-time consequences | [stage-4-worst-time-and-lead-time.md](stage-4-worst-time-and-lead-time.md) | Partially functional |
-| 5 Booking, lead time, capacity | [stage-5-booking-lead-time-capacity.md](stage-5-booking-lead-time-capacity.md) | Partially functional |
-| 6 Pricing, fees, reputation | [stage-6-pricing-and-reputation.md](stage-6-pricing-and-reputation.md) | Partially functional |
-| 7 Service quality and gates | [stage-7-service-quality-and-gates.md](stage-7-service-quality-and-gates.md) | Partially functional |
-| 8 Cancellation, penalties, failures | [stage-8-cancellation-and-failures.md](stage-8-cancellation-and-failures.md) | Partially functional |
-| 9 Interaction with fields/herds/machines/staff | [stage-9-interaction-with-farm-systems.md](stage-9-interaction-with-farm-systems.md) | Fully functional (with discovery caveat) |
-| 10 Settlement, ledger, NAV | [stage-10-settlement-ledger-nav.md](stage-10-settlement-ledger-nav.md) | Fully functional |
-| 11 Standing and reputation | [stage-11-standing-and-reputation.md](stage-11-standing-and-reputation.md) | Fully functional (standing-neutral by design) |
-| 12 Profit and repeatability | [stage-12-profit-and-repeatability.md](stage-12-profit-and-repeatability.md) | Partially functional / economic not verifiable |
-| 13 Invariants, guards, 365-day durability | [stage-13-invariants-and-365-day-durability.md](stage-13-invariants-and-365-day-durability.md) | Partially functional (ED-01 crash path) |
+| # | Stage document | Bottom line | Findings |
+|---|---|---|---|
+| 1 | [Identity, service ID and discovery](stage-1-identity-service-id-discovery.md) | Source row exact; get_advice once; conflict visible | H-2 |
+| 2 | [What it actually does vs what it only records](stage-2-effective-action-vs-record.md) | Recommendation persisted and consumed by buy_machine | H-1 |
+| 3 | [Best time to engage](stage-3-best-time-to-engage.md) | 0-day advice but 0/7/14/21/35-day delivery; lead visible | — |
+| 4 | [Worst time and lead-time consequences](stage-4-worst-time-and-lead-time.md) | Late tier-3 order cannot be backdated | H-2 |
+| 5 | [Booking, lead time and capacity](stage-5-booking-lead-time-capacity.md) | Catalog lead times, used immediate at condition 58 | — |
+| 6 | [Pricing and reputation](stage-6-pricing-and-reputation.md) | Missing single quote authority; 800bps/365d claim stale | H-1, M-2 |
+| 7 | [Service quality and gates](stage-7-service-quality-and-gates.md) | 0.65/0.20 shapes quality; conflict is hard new/used branch | M-3 |
+| 8 | [Cancellation, penalties and failure modes](stage-8-cancellation-and-failures.md) | No cancel tool; failed purchase leaves cash intact | — |
+| 9 | [Interaction with fields, herds, machines and staff](stage-9-interaction-with-farm-systems.md) | Machine becomes usable asset bound to work orders | — |
+| 10 | [Settlement, ledger and NAV](stage-10-settlement-ledger-nav.md) | Purchase/loan/fees post once; NAV counts asset+debt | — |
+| 11 | [Standing and reputation](stage-11-standing-and-reputation.md) | Standing-neutral; COUNTERPARTY has no dealer | — |
+| 12 | [Profit and repeatability](stage-12-profit-and-repeatability.md) | Value unproven; repeat quote works | — |
+| 13 | [Invariants, guard paths and 365-day durability](stage-13-invariants-and-365-day-durability.md) | Invariants cover machine/loan; no run executed | — |
 
-## Gate definitions applied
+## Findings index
 
-Exposed; Reachable; Executed; Effective; Observable and recoverable; Settled and durable; Repeatable and economical. A helper, constant, state field, or notice with no live caller is not treated as an implemented loop.
+| ID | Severity | Stages | Finding |
+|---|---|---|---|
+| H-1 | High | 2, 6 | No `src/farmbench/engine/quote.ts#equipmentDealerQuote` exists; there is no single caller-proof quote authority |
+| M-2 | Medium | 6 | Advertised 800 bps / 365-day equipment loan does not exist; dealer_financing is 1,050-1,400 bps / 1,095 days |
+| M-3 | Medium | 7 | Seller conflict is a hard new/used branch, not a graded bias draw |
 
-## Source anchors (primary)
-
-- `src/farmbench/engine/info-network.ts:48` `PUBLISHED_ADVICE_SOURCES`; `:297` `adviceObservation`; `:331` `adviceBiasScore`; `:339` `adviceConflictDiscount`; `:350` `adviceQualityMultiplier`
-- `src/farmbench/tools/registry/info-advice.ts:44` `infoAdviceToolEntries` (`get_advice`)
-- `src/farmbench/tools/registry/machinery.ts:180` `machineryToolEntries` (`buy_machine`, `sell_machine`, `lease_machine`)
-- `src/farmbench/engine/machinery.ts:335` `USED_MACHINE_CONDITION`; `:348` `equipmentLeadTimeDays`; `:605` `dealerRepairQuoteCents`; `:1107` `AUCTION_COMMISSION_RATE`; `:1115` `AUCTION_RELIST_COST_CENTS`; `:1300` `auctionSettlement`
-- `src/farmbench/engine/equipment-acquisition.ts:17` `buyMachine`; `:47` `sellMachine`
-- `src/farmbench/engine/finance.ts:368` `issueTermLoan`
-- `src/farmbench/engine/ledger.ts:132` `postLedgerEntry`; `src/farmbench/engine/effects.ts:104` `applyEffects`
-- `src/farmbench/engine/tick.ts:80` `runTick`; `src/farmbench/engine/machinery-system.ts:843` `applyDeliveryNotices`
-- `src/farmbench/engine/scoring.ts:813` `scoreFarmRun`; `:461` machinery NAV; `:501` term-loan debt
-- `src/farmbench/engine/state/invariants.ts:89` `assertStateInvariants`
-- `src/farmbench/tools/registry.ts:380` `TOOL_REGISTRY`; `:498` `availableToolsForState`; `:520` `providerVisibleTools`; `:586` `exportToolSchemas`
-- `src/farmbench/runner/dispatcher.ts:775` `idempotencyKey`; `:798` `invokeTool`; `:1387` `normalizeToolArgKeys`; `src/farmbench/runner/tool-validation.ts:39` `validateToolArgs`
+See [findings-and-fixes.md](findings-and-fixes.md) for evidence, exact fixes and
+positive/negative regression scenarios, and [verification.md](verification.md)
+for method, sources read, evidence labels and non-probes.

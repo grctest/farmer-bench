@@ -1,43 +1,58 @@
-# Skid loader (`skid_loader`) — FarmBench individual-entity audit
+# FarmBench individual-entity audit — skid loader (`skid_loader`)
 
-Standalone execution of `plan-prompt/equipment-09-skid-loader.md`. This folder is the only output target. No source, test, catalog, config, or `lat.md/` file was modified; sibling entity folders were not touched.
+Overall verdict: **Partially functional**.
+Technical support: **Partially functional (0-day acquisition, loader-family fuel stamp, construct work orders and the `repair_structure` consumer are live; attachment/config observability and the structure-gate seam have gaps)**.
+Economic result: **Not verifiable from source alone; structure-resale benefit requires a probe**.
 
-## Persona / evidence framing
+## Audit basis
 
-- **Fixed seed:** `7` (source-derived arithmetic anchor only; not a runtime result).
-- **Ruleset:** `standard` (default); `realism_v1`-only seams are called out explicitly.
-- **Opening scenario:** canonical standard opening (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`); the skid loader is **not** in `starting_fleet`, so it must be bought or leased.
-- **Horizon:** one 365-day crop year / 1460 phase ticks; a second season is considered for repeatability.
-- **Runtime:** **not re-probed.** Dispatcher probes were not authorized; no `bun test`, full `check` chain, or live provider was run. Every material claim is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`; no runtime success is asserted from source-only inspection. Prior audits were consulted for neither status nor findings (none mention `skid_loader`); `lat.md/*.md` was read for design intent only.
+- Prompt: `prompts/plan-prompt/` entity audit for this machine (§1–§6).
+- Persona framing: **source-only** audit. Seed, ruleset, opening scenario and horizon are **not claimed** for any runtime evidence because no run was executed; source arithmetic is labelled `source-verified` and dated design docs `committed-artifact`. Catalog facts come from `equipment.json:412-437`.
+- Design map: all non-test top-level `lat.md/*.md`, root `README.md`, `CHANGELOG.md`; current status from `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, not `plans/` or `deferred/`.
+- Source-first: every finding was derived from current `src/farmbench/**` before consulting any prior audit. Prior entity folders were not used to establish status.
+- Runtime: **not re-probed**. No `bun test`, no check chain, no live provider, no public-dispatcher run.
 
-## Verdicts
+## Evidence classes
 
-| Dimension | Verdict |
+| Class | Meaning |
 |---|---|
-| **Overall** | **Partially functional** |
-| Technical support | **Partially functional** — acquisition, fuel, wear, service, breakdown, lay-up, repair, resale and auction are source-wired and settle once, but the loader's advertised construction output is inert: `construct` work orders never change structure condition/resale, and `repair_structure` is not a consumer of loader work. |
-| Economic viability | **Not verifiable** from this source-only audit. No dispatcher season was executed; generic reference profitability (seed 3) does not establish this entity's profitability. Source-derived cost/price arithmetic is presented in stage 12 but is not a P&L result. |
+| `source-verified` | Direct read of current `src/` at the cited `file:line`. |
+| `committed-artifact` | Dated design/catalog document; not runtime proof. |
+| `runtime-probed` | Executed dispatcher/engine call — **none in this audit**. |
+| `historical` | Prior report; not used as proof here. |
 
-Ranked findings: **1 Critical, 4 High, 5 Medium, 2 Low** (12 total; IDs `SL-001`–`SL-012`). No source-verified harness crash or money-mint was found; the Critical is a core-loop blocker (construction produces no fixed-asset effect).
+## Gate key
 
-## Stage documents
+Exposed · Reachable · Executed · Effective · Observable+recoverable · Settled+durable · Repeatable+economical. A stage is *fully functional* only when all applicable gates pass; a helper, constant, state field or notice without a live caller is not a loop.
 
-| Stage | File | Technical verdict |
+## Findings summary
+
+Counts: Critical 0 · High 0 · Medium 2 · Low 2 (4 total). Exact fixes and positive/negative regressions in `findings-and-fixes.md`.
+
+| ID | Severity | One-line defect |
 |---|---|---|
-| 1 Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Functional (used-unit NAV-basis caveat `SL-007`) |
-| 2 Work enabled / compatibility | `stage-2-work-enabled-compatibility.md` | Partially functional (`SL-001`, `SL-003`, `SL-004`) |
-| 3 Best/worst field conditions | `stage-3-field-conditions.md` | Functional (source-verified mechanics) |
-| 4 Settings and calibration | `stage-4-settings-calibration.md` | Partially functional (`SL-004`, `SL-008`) |
-| 5 Operation, capacity, refuelling | `stage-5-operation-capacity-refuelling.md` | Functional (post-progress fuel gate caveat `SL-010`) |
-| 6 Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Functional (500 km seam caveat `SL-011`) |
-| 7 Repair and parts | `stage-7-repair-parts.md` | Partially functional (`SL-006`) |
-| 8 Winter lay-up and cold start | `stage-8-winter-layup-cold-start.md` | Functional |
-| 9 Interaction with storage/enterprise | `stage-9-enterprise-interaction.md` | **Not functional** (`SL-001`, `SL-002`) |
-| 10 Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Partially functional (`SL-005`, `SL-007`) |
-| 11 Failure modes and recovery | `stage-11-failure-modes-recovery.md` | Partially functional (`SL-009`, `SL-010`) |
-| 12 Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Partially functional / economic not verifiable |
+| config-obs | Medium | Configured state is written but not published by `get_machinery_status` |
+| struct-spread | Medium | Structure repair requires a completed loader construct order but not the loader's condition |
+| odom-drift | Low | Design doc says the 500 km odometer is realism-only; source runs it in every ruleset |
+| auction-fee | Low | The 7,500¢ fee is charged on a failed settlement, not when relisting |
 
-## Cross-cutting
+## Stage index
 
-- `findings-and-fixes.md` — 12 ranked findings, each with exact file/symbol fix and positive/negative regression scenarios.
-- `verification.md` — contract coverage, evidence-label ledger, gate-by-gate summary, callers/rollback/duplicate/schema/units checks, and what was explicitly not run.
+| Stage | Document | Verdict | Findings |
+|---|---|---|---|
+| 1 Identity, catalog and acquisition | `stage-01-identity-catalog-acquisition.md` | Partially functional | config-obs |
+| 2 Work enabled and compatibility | `stage-02-work-enabled-compatibility.md` | Fully functional | — |
+| 3 Best and worst field conditions | `stage-03-field-conditions.md` | Fully functional | — |
+| 4 Settings and calibration | `stage-04-settings-calibration.md` | Partially functional | config-obs |
+| 5 Operation, capacity, buffers and refuelling | `stage-05-operation-capacity-refuelling.md` | Fully functional | — |
+| 6 Wear, service and breakdown | `stage-06-wear-service-breakdown.md` | Fully functional | odom-drift |
+| 7 Repair and parts | `stage-07-repair-parts.md` | Partially functional | struct-spread |
+| 8 Winter lay-up and cold start | `stage-08-winter-layup-cold-start.md` | Fully functional | — |
+| 9 Interaction with the enterprise it serves | `stage-09-storage-handling-interaction.md` | Partially functional | struct-spread |
+| 10 Resale, auction and NAV value | `stage-10-resale-auction-nav.md` | Fully functional | auction-fee |
+| 11 Failure modes and recovery | `stage-11-failure-modes-recovery.md` | Partially functional | config-obs |
+| 12 Profit, invariants and repeatability | `stage-12-profit-invariants-repeatability.md` | Not verifiable (economic) / Partially functional (technical) | config-obs, struct-spread, odom-drift, auction-fee |
+
+## Scope guardrails observed
+
+Dependencies (structures, elevators, buyers, dryer, contractors, herds, fields, labour) were traced only where this asset's action directly depends on them. Advisory-only helpers and notices without a live caller are reported as gaps; no source, test, catalog, config or `lat.md/` file was modified.

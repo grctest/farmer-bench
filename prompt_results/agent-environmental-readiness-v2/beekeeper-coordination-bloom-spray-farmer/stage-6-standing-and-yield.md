@@ -1,24 +1,9 @@
 # Stage 6 — Standing and yield (beekeeper coordination)
 
-**Status: working.** Standing is docked and the bee-hazard yield factor is passed live state, though it is boolean rather than count-based.
+**Intent.** Is standing docked and is the bee-hazard yield factor passed live colonies?
 
-## Design intent
+**Source-verified chain.** `apiary-quality.ts#beekeeperFallout:913` returns 12 standing points and 0.25 fee dock for an uncoordinated bloom spray with hives adjacent. `bees.ts:1630-1645` converts the accumulated `beekeeperHit` into `recordNeighbourComplaint` calls against the nearest beekeeper (`community.ts#recordNeighbourComplaint`), which docks standing; `BEEKEEPER_FALLOUT` notice is emitted (`:1679-1694`). Delivered contracts instead gain up to 5 standing points (`:1613-1629`). `crop-quality.ts#beeHazardYieldFactor:1708` returns 0.88 for `sprayedAtBloom && coloniesForaging`; `crop-completion.ts:2088-2104` supplies `bloomSpray` from persisted work orders and `coloniesForaging` from live `state.apiary` (population > 0, plus active contract IDs).
 
-`lat.md/community-welfare.md#Community standing` defines complaint-driven standing loss; prompt §3.6 asks whether `beekeeperFallout`, `beeHazardYieldFactor` and `nearestSensitiveNeighbour` are live with real colonies.
+**Finding (Medium).** `coloniesForaging` is a boolean `state.apiary.some(...)`, not the live hive count or health-weighted `effectiveHives`; the 12 % yield haircut is all-or-nothing. The old "placeholder constant" claim is stale — live state is used — but the dose response is missing. **Fix:** pass `effectiveHives(state.apiary, foragingIds) > 0 ? ...` with a graded factor.
 
-## What works
-
-- `beekeeperFallout` (`src/farmbench/engine/apiary-quality.ts:859-875`) returns `standingHit 12` and `feeDockShare 0.25` only for uncoordinated bloom spray with adjacent hives; it is called in both the drift roll (`bees.ts:898-906`) and settlement (`bees.ts:1320-1324`).
-- `nearestSensitiveNeighbour(state)` (`community.ts:331`) is used for siting proximity (`bees.ts:835-843`) and label/drift checks (`work-order-label-checks.ts:128`). The catalog includes a `beekeeper` neighbour (`catalog/data/community/neighbours.json:28-38`).
-- `recordNeighbourComplaint` docks standing per hit (`bees.ts:1412-1426`), and standing modifies NAV (`scoring.ts:330-341`).
-- `beeHazardYieldFactor` (`crop-quality.ts:786-792`, 0.88 when sprayed at bloom with foraging colonies) is applied at harvest settlement in `crop-completion.ts:1054-1070`. `coloniesForaging` is derived from **live** apiary population and active contract colony ids (`:1056-1066`), not a placeholder. This closes the prior "yield debit never lands" gap.
-
-## What is broken / missing
-
-- `coloniesForaging` is a boolean; one colony triggers the full 12% debit, and 100 colonies trigger the same 12%. No gradation by hive count or health.
-- The standing hit is conditional on a neighbour of kind `beekeeper` existing (`bees.ts:1408`); otherwise only a notice is produced.
-- `bloomSpray` in `crop-completion.ts:1054` is `hasInsecticide && cumulativeQuality < 1`, which can mark any insecticide spray as a bloom spray even outside the flowering stage.
-
-## How to fix
-
-Pass `effectiveHives(state.apiary)` (or a count/health-weighted value) into `beeHazardYieldFactor` and make the factor gradated; fall back to generic community standing when no beekeeper neighbour exists; derive `bloomSpray` from the stand's stage at application time.
+**Verdict:** standing and yield effects are real and state-derived; only the colony-dose resolution is coarse.

@@ -1,38 +1,39 @@
-# Stage 7 — Profit
+# Stage 7: Profit — colostrum-neonatal-farmer
 
-## Stage verdict: Not verifiable
+## Stage verdict
 
-Neonatal care changes survival and treatment cash, but no weaned-head pricing, neonatal counterfactual or persona profitability floor exists; source-only audit cannot claim the strategy pays.
+Not verifiable (source-only).
 
 ## Scope
 
-Compare timely, missed, poisoned and unassisted births through surviving productive head, treatment cost, withdrawals, cash and NAV.
+Comparing timely, missed, poisoned and unassisted births through surviving productive head, treatment cost, withdrawals, cash and NAV.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | colostrum/mineral/assist-birth tools, sale and processing tools | source-verified |
-| Provider schema/fallback/aliases | product/head/lot aliases normalized | source-verified |
-| Dispatcher validation | `livestockSaleGate` and withdrawal checks | source-verified |
-| Handler | treatment and vet fees post ledger with ledger-derived cash | source-verified |
-| Engine mutation | neonatal mortality term changes surviving head; poisoning posts vet cost and deaths | source-verified |
-| Scheduler/Night caller | Night herd tick applies births, deaths, gestation and disease | source-verified |
-| Persisted state/invariants | cash/ledger agreement, bounded treatment records | source-verified |
-| Observation | colostrum/withdrawal alerts | source-verified |
-| Ledger/NAV/scoring | `scoreFarmRun`, `livestockNavValueCents`; committed reference seeds 1/2/3 = −2,095,172 / −3,531,137 / +1,315,119¢ | committed-artifact |
+| Treatment costs | Assisted births/copper poisoning post fees via the treatment path | source-verified |
+| Colostrum cost | No ledger or replacer consumption on `give_colostrum` (**CN-D**) | source-verified |
+| Benefit channel | Survival and weaned head reach sale lots and NAV | source-verified |
+| Sale gates | Withdrawals block treated products at specific outlets | source-verified |
+| Ledger / NAV | `postLedgerEntry`, `scoreFarmRun`, `computeNav` are posting/valuation authorities | source-verified |
+| Persona counterfactual | No timely-vs-missed colostrum lens is published; reference baseline is dated and seed 1 unprofitable | committed-artifact |
+| Seed/ruleset/horizon | Intended seed 1, `standard` herd detail, 365 days; no run performed | source-verified |
 
-## Positive path
+## Positive path (proposed, not run)
 
-Timely colostrum and clean minerals keep more productive head, avoid vet fees and withdrawals, and raise terminal herd NAV.
+A paired timely-vs-missed lens would show higher surviving weaned head and NAV net of treatment costs.
 
-## Negative/guard path
+## Negative / guard path
 
-Missed windows, copper poisoning and unassisted dystocia cost head and cash; no measured delta is claimed.
+A poisoned or unassisted birth arm should show head loss and withdrawal blocks. No arm was measured.
 
-## Findings
+## Exact source citations
 
-- **CN-G (Low):** no neonatal counterfactual/profitability floor. Fix: add a paired timely-vs-missed colostrum lens through `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` and a reviewed floor; do not invent constants.
-- **CN-D/CN-E (Medium):** uncharged colostrum and absent weaned-head pricing distort the cost/revenue sides of this persona.
+- src/farmbench/engine/ledger.ts#postLedgerEntry
+- src/farmbench/engine/scoring.ts#scoreFarmRun#computeNav
+- src/farmbench/runner/scenario-library.ts#runLensCounterfactual
 
-Source label: source-verified for mechanics; committed-artifact for baseline. No runtime probe was run.
+## Evidence labels
+
+**source-verified** wiring; **committed-artifact** baseline. No **runtime-probed** claim and no profitability conclusion.

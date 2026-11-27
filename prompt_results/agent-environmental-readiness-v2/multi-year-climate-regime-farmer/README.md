@@ -1,40 +1,29 @@
-# Audit v2 — the multi-year-climate-regime farmer
+# Audit: The multi-year-climate-regime farmer
 
-**Verdict: Partially ready.** Core gap: catalog-backed wet/drought/heat regimes are now live, persistent and whiplash-suppressed in daily weather, but `cool` is unreachable (catalog probability 0), the named coherent-sequence helper is dead code, there is no forward outlook or regime-control tool, and no fixed-seed climate counterfactual proves profit.
+## Verdict
 
-Lens: catalog-backed multi-year wet/dry/heat/cool regimes and whiplash suppression shifting the season baseline, audited end-to-end through the public tool surface over a 365-day season (analysis only; no code, no `lat.md`, no live provider).
+**Partially ready.** Climate regimes are genuinely catalog-backed, seeded, persistent across years, whiplash-suppressed in the live climate system, and they shift daily weather and thermal time. The weak points are API coherence and agent control: `weatherYear()` ignores regimes entirely, the prompt-cited `climateRegimeSequence()` has **no live caller**, the public surface exposes only a read tool (`get_climate`) with a stale "neutral year zero" description, and the published profit evidence is a declarative yield patch rather than a season played under regimes.
+
+- **Lens:** catalog-backed multi-year wet/dry/heat/cool regimes and whiplash suppression shifting the season baseline.
+- **Method:** source-first. Read root `README.md` and the non-test `lat.md/` docs, then traced every cited symbol in `src/`. **Runtime-probed: none** (`bun` not installed). All claims are **source-verified** code traces.
+- **Scope:** regime baselines and sequence generation; individual extremes, irrigation hardware and marketing excluded except where a regime changes them.
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md) — `get_field_status`, `get_climate`, catalog outlook visibility.
-2. [Regime selection](stage-2-regime-selection.md) — catalog draw vs. one-off random label.
-3. [Persistence](stage-3-persistence.md) — duration bounds and whiplash suppression across years.
-4. [Weather application](stage-4-weather-application.md) — regime shifts on daily temperature/rainfall.
-5. [Advanced tools](stage-5-advanced-tools.md) — regime controls on the public surface.
-6. [Planning response](stage-6-planning-response.md) — crop/planting choice and yield.
-7. [Profit](stage-7-profit.md) — fixed-seed consequence and NAV.
+| Stage | Doc | Verdict |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Works (with stale description) |
+| 2. Regime selection | [stage-2-regime-selection.md](stage-2-regime-selection.md) | Works |
+| 3. Persistence | [stage-3-persistence.md](stage-3-persistence.md) | Works (with dead helper) |
+| 4. Weather application | [stage-4-weather-application.md](stage-4-weather-application.md) | Works (`weatherYear` exception) |
+| 5. Advanced tools | [stage-5-advanced-tools.md](stage-5-advanced-tools.md) | Partial |
+| 6. Planning response | [stage-6-planning-response.md](stage-6-planning-response.md) | Weak |
+| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Unproven |
 
-[Findings and fixes](findings-and-fixes.md) — severity-ranked, with resolved-since-prior-audit notes.
+## Primary evidence
 
-## Key design docs (read first)
+- Design: `lat.md/weather#Climate regimes`, `lat.md/catalog-domains`, `lat.md/information-programs`, `lat.md/tool-domains`, `lat.md/tool-catalog`.
+- Engine: `src/farmbench/engine/weather.ts#climateRegimeForYear` (:837), `#advanceClimateState` (:1011), `#createClimateSystem` (:1065), `#applyClimateRegime` (:1104), `#weatherForRunDay` (:1586); `src/farmbench/engine/calibrated-weather.ts#coherentRegimeSequence` (:112), `#WET_DRY_MARKOV` (:139); `src/farmbench/catalog/climate.ts#loadClimateCatalog` (:9).
+- Tools: `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries` (:1918) and `climateTool` (:1791-1822).
 
-`README.md`, `lat.md/weather.md#Climate regimes`, `lat.md/catalog-domains.md`, `lat.md/information-programs.md`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md`, `lat.md/architecture.md`, `lat.md/simulation.md`, `lat.md/state-model.md`, `lat.md/scoring.md`.
-
-## Key symbols traced
-
-- `src/farmbench/engine/weather.ts#climateRegimeForYear` (716), `#climateRegimeSequence` (759), `#advanceClimateState` (890), `#createClimateSystem` (944), `#applyClimateRegime` (983), `#applyClimateRegimeState` (1401), `#weatherForRunDay` (1465), `#weatherYear` (1265).
-- `src/farmbench/engine/calibrated-weather.ts#isWhiplashSequence` (94), `#coherentRegimeSequence` (111), `#WET_DRY_MARKOV` (138).
-- `src/farmbench/catalog/climate.ts#loadClimateCatalog` (9); `src/farmbench/catalog/data/climate/regimes.json`.
-- `src/farmbench/engine/systems.ts#catalogSystemOptions` (69), `#createStandardSystems` (157).
-- `src/farmbench/engine/agronomy.ts#createAgronomySystem` (569, weather at 584).
-- `src/farmbench/tools/registry/advanced-systems.ts#climateTool` (1667, registration at 1773).
-- `src/farmbench/engine/observe-views.ts#climateView` (1053); `src/farmbench/engine/observe.ts#buildObservation` (climate block 933/1323).
-- `src/farmbench/tools/input-schema-fallbacks.ts` (no regime/outlook keys).
-
-## What works
-
-Year 0 now gets a real regime; `catalogSystemOptions` supplies the climate catalog to `standard` runs; `advanceClimateState` applies whiplash suppression and bounded durations; `weatherForRunDay` is the single weather fold used by agronomy, events, bees, livestock, machinery and tools; `get_climate` exposes regime, history and catalog definition; `buildObservation` carries a climate view.
-
-## What is broken / missing
-
-`climate-cool` has `annual_probability: 0` and so is never drawn; `climateRegimeSequence`/`coherentRegimeSequence` have no production caller (whiplash is enforced instead by `isWhiplashSequence` in the tick); no forward multi-year outlook or regime-setting tool is exposed; `growingSeasonShiftDays` is persisted but never applied; no climate lifecycle driver, NAV counterfactual or profitability floor; seed 1 of the published reference year loses ~$4.7k.
+Full ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

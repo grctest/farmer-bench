@@ -1,54 +1,46 @@
-# Stage 4 — Scheduling, capacity, and fatigue
+# Stage 4: Scheduling, capacity and fatigue
 
-**Stage verdict:** Partially functional. The foreman is real schedulable headcount and skill-scored work is live; however supervisory span adds no slots, fatigue has no automatic nightly recovery, and span assignment ignores the manager's own fatigue/injury.
+## Auditor stance
 
-## What the stage must do
+Persona: seed `farmbench-audit-049-foreman` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus one hired/promoted foreman with hands beneath, horizon 365 days / M-A-E-N. The foreman is working capacity that arrives on time and disappears at day end.
 
-`capacityResourcesForState` must include the foreman, `workerSkillFactor` must scale assigned work, and `updateWorkerDay` must accrue fatigue with nightly recovery through `runNightDomainPasses`. A foreman at high fatigue must not silently take more reports, the span cap must be enforced in `orgChart`, and work orders must bind to the foreman only where the task kind is allowed by `TASK_KIND_SPECS`.
+**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `capacityResourcesForState` derives `crew = 1 + employed`, so the foreman is live headcount | `scheduler/capacity.ts:80-109` (`:101`) | source-verified |
-| Span of control does **not** add schedulable slots beyond headcount | `scheduler/capacity.ts:101`; `lat.md/scheduler.md:69` (design caveat) | source-verified |
-| `workerSkillFactor` scales chore hours and graded harvest settlement | `workforce.ts:650-661`; `tools/registry/labor.ts:851`; `crop-completion.ts` | source-verified |
-| `updateWorkerDay` accrues fatigue only for hours >8 in one call; no automatic nightly recovery exists | `engine/labor.ts:82-102`; `labor-system.ts:713-725,734-740` | source-verified |
-| Only `timeOffDays` reduces worker fatigue (−12/night), set via `set_worker_schedule` | `labor-system.ts:713-725`; `tools/registry/labor.ts:595-649` | source-verified |
-| Span cap enforced in org chart; manager fatigue/injury is **not** checked by `assignReport`/`canSupervise` | `delegation.ts:73-76,130-188,51-59` | source-verified |
-| Work-order binding uses operation qualification (`SPECIALTY_FOR_OPERATION`, certs), not `TASK_KIND_SPECS` or the foreman blocklist | `scheduler/index.ts:209-307`; `delegation.ts:475-477` | source-verified |
-| Runtime 365-day fatigue curve | none — no authorized probe | not re-probed |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Capacity | capacityResourcesForState (scheduler/capacity.ts:194-244) counts employed workers | source-verified | foreman contributes crew hours |
+| Skill scaling | workerSkillFactor (workforce.ts:1114); WORKER_SPECIALTIES floors | source-verified | binding respects specialty floor |
+| Night recovery | runNightDomainPasses (labor-system.ts:678,1256); NIGHT_FATIGUE_RECOVERY_POINTS (labor.ts:141) | source-verified | 12 points per rested night |
+| Span cap | assign_report spanFor/directReports (delegation.ts:190-203) | source-verified | SPAN_EXCEEDED at five direct reports |
 
-## Full trace
 
-**Public tool / action + exact schema.** `set_worker_schedule` (domain `labor`, action `schedule`, `tools/registry/labor.ts:595-603`) generated schema admits `workerId`/`worker_id`, `shiftHours`/`shift_hours`, `timeOffDays`, `housing`, `escalationContact` (`input-schema-fallbacks.json` `set_worker_schedule`; COMMON keys at `input-schema-fallbacks.ts:422-443`). `assign_report` (domain `labor`, `tools/registry/delegation.ts:26-35`) generated schema admits `workerId`/`worker_id`, `managerId`/`manager_id`. `delegate_work_order` (`:244-252`) as in stage 2.
+## Complete trace (all gates, source-verified)
 
-**Registration / availability predicate.** Single registrations; `assign_report.available` requires an employed hand (`delegation.ts:33-34`); `set_worker_schedule` has no state predicate. Provider visibility via `registry.ts:520-522,586-599`. No duplicate names (`registry.ts:432-441`).
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-**Handler.** `assignReport` rejects unknown worker/owner report, non-foreman manager and over-span (`delegation.ts:165-188`) — but never reads `worker.fatigue` or `worker.injury` for the manager (FW-06). `set_worker_schedule` sets `timeOffDays` (0..60) and `shiftHours` (`labor.ts:603-649`). `delegate_work_order` calls `delegateWorkOrder` with `operatorQualifiedForOperation` (`delegation.ts:255-268`).
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
 
-**Engine mutation.** `upsertWorkerSeam(state,{workerId,managerId})` persists the report (`delegation.ts:181`; `task-assignments.ts` `upsertWorkerSeam`). `updateWorkerDay` writes `fatigue` and `payAccruedCents` (`labor.ts:97-101`); assignment writes `plan.fatigueGain` directly (`tools/registry/labor.ts:960-970`). Night `timeOffDays` branch decrements fatigue by 12 (`labor-system.ts:713-725`).
 
-**Scheduler / Night caller.** `capacityResourcesForState` is called by `get_action_capacity` and the dispatcher session (`scheduler/capacity.ts:80`; `dispatcher.ts:1371`). `createSchedulerSystem` / `runScheduler` consumes slots and `operatorQualifiedForOperation` (`scheduler/index.ts:369,1317`). Night `runNightDomainPasses` (`labor-system.ts:583-614`) advances delegation, reliability and performance, but performs **no** general fatigue recovery for hired hands (`:734-740` re-derives fatigue with `hoursWorked = 0`, which `updateWorkerDay` maps to no change). Recovery exists only through the `timeOffDays` branch at `:713-725`.
+## Stage-specific trace
 
-**Persisted state + invariants.** `state.labour.workers[].fatigue` bounded to [0,100] by `updateWorkerDay` (`labor.ts:93-96`); org hierarchy checked by `assertOrgHierarchy` (`delegation.ts:130-158`) via `assertStateInvariants` (`invariants.ts:89,104`); `get_action_capacity` reports the same slots the dispatcher binds (source parity, `remediation-state.md:27`).
+A fatigued foreman remains in `workerAvailable` only below 90 fatigue; `managerFor` heals to owner if the foreman is not an employed supervisor. Span is recomputed from state at each assignment.
 
-**Observation / alert.** `readiness.crew` publishes `fatigue` and `qualifiedOperations` per hand (`observe.ts:733-752`; `observe-views.ts:1920-1934`). `delegate_work_order` rejects an exhausted/injured target with `OPERATOR_EXHAUSTED` + `enablingTool:'rest_until_fit'` (`delegation.ts:287-289`), though `rest_until_fit` is owner-recovery-only (`labor.ts:491-512`) — a misleading enabling tool for a fatigued foreman.
+## Stage findings and fixes
 
-**Ledger / NAV settlement.** Work-order fuel/wear costs post through `postWorkOrderCosts` (`scheduler/index.ts:1212`); chore fatigue/pay accrue to `payAccruedCents` and settle Nightly (`labor-system.ts:861-869`). No cash mint on capacity derivation. `postLedgerEntry` (`ledger.ts:132`) is the single balanced writer.
 
-**Exact source symbols.** `capacityResourcesForState` `scheduler/capacity.ts:80`; `phaseCapacity` `:124`; `operatorQualifiedForOperation` `scheduler/index.ts:239`; `workerSkillFactor` `workforce.ts:650`; `updateWorkerDay` `labor.ts:82`; `assignReport` `delegation.ts:161`; `runNightDomainPasses` `labor-system.ts:583`; `createLaborSystem` `:623`. All `source-verified`.
 
-## Gate detail
+## Positive / negative regression scenarios
 
-- **Exposed:** pass — capacity and schedule tools registered once with complete schemas.
-- **Reachable:** pass — the foreman is included as hired headcount in every capacity read.
-- **Executed:** pass — scheduler and Night run through `createStandardSystems` / `runTick` (`tick.ts:26-43,80-106`).
-- **Effective:** partial — skill scaling and fatigue accrual are live; no automatic recovery (FW-07), and supervisory span is not a capacity multiplier.
-- **Observable and recoverable:** partial — fatigue visible; recovery lever hidden in `set_worker_schedule` and the advertised `rest_until_fit` hint does not serve hired hands.
-- **Settled and durable:** pass — fatigue/pay/seam state persist across ticks; ledger balanced.
-- **Repeatable and economical:** technical partial (fatigue ratchet across a 365-day season without a discovered rest tool); economic Not verifiable.
-
-## Findings touching this stage
-
-FW-04 (Medium), FW-06 (Medium), FW-07 (Medium). See `findings-and-fixes.md`.
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

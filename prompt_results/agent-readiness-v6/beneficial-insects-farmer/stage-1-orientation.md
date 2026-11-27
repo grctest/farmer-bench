@@ -2,46 +2,42 @@
 
 ## Stage verdict
 
-Partially functional (source-verified)
+Partially functional (source-verified).
 
 ## Scope
 
-Discovery of target pest guilds, field pest pressure, active releases, remaining persistence and the next enabling tool from public reads rather than hidden constants.
+Discovering target guilds, field pressure, active releases, remaining persistence and the next enabling tool from public reads rather than hidden constants.
 
 ## Evidence chain
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `get_field_status` and `get_observation` (`*`), `manage_greenhouse action=status` (`M/A/E`) are registered | source-verified |
-| Provider schema / fallback / aliases | Read-only field/observation keys; no beneficial-specific schema | source-verified |
-| Dispatcher validation | Read-only | source-verified |
-| Handler | `get_field_status` publishes crop/pest quality but no beneficial list; `manage_greenhouse status` publishes `beneficialReleases` count only | source-verified |
-| Engine mutation | None | source-verified |
-| Scheduler / Night caller | `createAgronomySystem` consumes `fieldPestSuppression` from persisted releases | source-verified |
-| Persisted state / invariants | `field.beneficials` holds dated `BeneficialRelease` records; greenhouse counter holds a number | source-verified |
-| Observation / alert | `buildObservation` has no beneficial-specific block; `BENEFICIAL_PROFILES` is not exposed (M-61-2) | source-verified |
-| Ledger / NAV / scoring | No settlement effect from reads | source-verified |
+| Read surface | `buildObservation` publishes a `v6` block with `catalogues.beneficials` (id, targets, efficacy, cost/acre, persistence) and `enablingTool: 'release_beneficials'` | source-verified |
+| Static authority | `BENEFICIAL_PROFILES` is the single source for those catalogue rows | source-verified |
+| Field projection | `fieldDecisionProjection.beneficialReleases` uses `activeBeneficialReleaseView` with id, targets, `daysRemaining`, suppression and enabling tool | source-verified |
+| Pest pressure | Pests/observability reads publish field pressure; release suppression is not published as hidden truth | source-verified |
+| Freshness | Active view uses `isActiveBeneficialRelease` (same predicate as settlement), so expired records disappear | source-verified |
+| Dispatcher | Reads are phase `*` and `readOnly`; `providerVisibleTools` includes them | source-verified |
+| Ledger / NAV | Reads post nothing | source-verified |
 
 ## Positive path
 
-An agent can see that a field has a crop stand and can request greenhouse status; it cannot see which beneficials are active or when they expire.
+An agent lists the four beneficials with targets/cost/persistence and reads each field's active releases and days remaining before spending.
 
 ## Negative / guard path
 
-No published read names the target guilds, remaining persistence or the enabling `release_beneficials`/`manage_greenhouse` action, so discovery depends on hidden constants or prompt prose (M-61-2).
+A field with no release publishes an empty active list and no suppression claim. The prior v6 finding that no public read exposed profiles or active releases is **closed**.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/observability.ts#get_field_status
-- src/farmbench/tools/registry/observe.ts#get_observation
-- src/farmbench/tools/registry/greenhouse.ts#manage_greenhouse
-- src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES
-- src/farmbench/engine/observe.ts#buildObservation
+- src/farmbench/engine/observe.ts#buildObservation#catalogues
+- src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection
+- src/farmbench/engine/beneficials.ts#activeBeneficialReleaseView#isActiveBeneficialRelease#BENEFICIAL_PROFILES
 
 ## Evidence labels
 
-**source-verified** for all traced rows. No **runtime-probed** claim.
+**source-verified** for all rows; prior report **historical**. No **runtime-probed** claim.
 
 ## Stage-specific findings
 
-- **M-61-2 (Medium)** — beneficial state and profiles are not discoverable from public reads.
+None open at this stage.

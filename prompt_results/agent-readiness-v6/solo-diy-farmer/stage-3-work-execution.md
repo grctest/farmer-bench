@@ -1,31 +1,43 @@
-# Stage 3 — Work execution (solo)
+# Stage 3 — Work execution
 
-**Stage verdict:** Partially functional.
+**Question:** Can a single owner bind and execute work orders, advance phases/days, reflect and close the day without silent crew supplementation or round-budget truncation?
 
-**Scope:** `start_work_order`/`activate_work_order` with only the owner as operator, `get_action_capacity`, qualification gates, `verify_field`, `manage_*` chores, `end_phase`, `advance_one_day`, `reflect`, `end_day`; one-person capacity and round budgets.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry-work-order-activation.ts`, `src/farmbench/tools/registry/clock.ts#clockToolEntries` | source-verified | Activation/clock tools registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` | source-verified | machine/operator aliases. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore` (881) | source-verified | Activation validation. |
-| Handler | `src/farmbench/tools/registry-work-order-activation.ts:146-189` | source-verified | Machine binding, operator existence, owner injury/fatigue checks. |
-| Engine mutation | `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder`, `#advanceWorkOrder` | source-verified | Order lifecycle. |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler`, `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | source-verified | Owner + serviceable fleet slots. |
-| Persisted state / invariants | `src/farmbench/engine/scheduler/work-orders.ts#ALLOWED` | source-verified | Terminal states enforced. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Resume conditions. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Fuel/wear postings. |
+| `PHASE_WINDOWS`, `MAX_ROUNDS_PER_DAY`, `MAX_REFLECTION_ROUNDS` defined | `src/farmbench/engine/clock.ts` lines 20,54,52 | source-verified | Pass |
+| `parseSleepRequest`, `MAX_END_DAY_TRANSITIONS` defined and used | `src/farmbench/runner/phase-controller.ts` lines 53,26; `runner/dispatcher.ts:1519,1319` | source-verified | Pass |
+| `invokeToolCore` applies guards including owner-injury capability | `runner/dispatcher.ts#invokeToolCore`; `lat.md/tools.md#Dispatcher sessions` | source-verified | Pass |
+| Clock tools register end_phase/end_day/reflect | `src/farmbench/tools/registry/clock.ts#clockToolEntries` (orders 78–80) | source-verified | Pass |
+| `advance_one_day` registered | `tools/registry/labor.ts#laborToolEntries` (v4 fix) | source-verified | Pass |
+| `rest_until_fit` is dispatcher-owned | `tool-catalog.md:47` | source-verified | Pass |
+| Owner-only slots derive from owner hours and serviceable fleet | `engine/scheduler/capacity.ts#capacityResourcesForState` line 194, `#ownerHoursForState` line 370; `remediation-state.md` states crew = 1 + employed | source-verified | Pass |
+| Night automations and carry-over run in scheduler | `engine/scheduler/index.ts#runScheduler` line 599; `runNightAutomations` at line 1858 | source-verified | Pass |
 
-## Positive path
+## Trace
 
-Owner activation binds an owned machine and the owner operator, rejects an unavailable/exhausted owner with `OPERATOR_EXHAUSTED`, and scheduler capacity derives from owner hours plus the serviceable fleet.
+- **Public tools/actions:** `start_work_order`/`activate_work_order` with `operatorId` = owner, `get_action_capacity`, `verify_field`, `manage_*` chores, `end_phase`, `advance_one_day`, `reflect`, `end_day`.
+- **Schema:** clock tools have closed schemas; `wake_in_days` validated as integer 1–30 and clamped to horizon (`dispatcher.ts#clampSleepToHorizon`).
+- **Handler/dispatcher:** guards in fixed order (call-id, serializability, size, 3-strike lock, phase, external labor, dry-run, undefined, owner injury, domain, bankruptcy, schema), then handler result committed.
+- **Engine mutation:** owner hours consumed, machine/fuel bound, work-order progress advanced at scheduler dispatch.
+- **Night caller:** scheduler Night automations plus labor Night passes (`labor-system.ts#runNightDomainPasses`).
+- **Observation:** phase locks report `lockedUntilPhase`; round budgets surfaced in the prompt.
+- **Ledger/NAV:** owner labor cost is zero (`engine/labor.ts#OWNER_LABOR_COST_CENTS_PER_HOUR = 0` line 280), so the constraint is hours, not wages.
 
-## Negative / guard path
+## What works
 
-`operatorExists` accepts any employed worker id (`activation.ts:150-157`), so qualification for hired hands is enforced elsewhere; for a solo run only `W-owner` is present. Direct `manage_*` chores are not work orders and therefore do not consume a scheduler slot or owner hour (SOL-02).
+The clock and dispatcher enforce real time accounting: multi-day sleep is clamped to the horizon, reflection is capped at three rounds, and an identical failing call is locked after three strikes. Owner-only capacity is derived from owner hours and the serviceable fleet, so a solo farm is not silently given phantom crew slots.
 
-## Findings
+## What is broken or missing
 
-- SOL-02 (Medium): direct chores bypass owner-hour accounting — [findings-and-fixes.md](findings-and-fixes.md).
+Round budgets can truncate work if an agent spends calls on discovery; `MAX_ROUNDS_PER_DAY` is a fixed constant and no tool reports remaining rounds. `advance_one_day` skips interactive phases by design, so an agent that overuses it can miss per-phase opportunities (events, market windows). No runtime probe confirmed terminal-day reachability for a no-hire season.
+
+## Fix
+
+Add `roundsRemaining` and `phaseRoundsRemaining` to `get_action_capacity`, and include a `skippedPhases` preview in `advance_one_day` results.
+
+## Regression scenarios
+
+- **Positive:** owner-operated `activate_work_order` succeeds with capacity derived from owner hours and a bound machine.
+- **Negative:** a 31-day `wake_in_days` is rejected/clamped, and an identical failing call three times returns `LIMIT_REACHED` with `lockedUntilPhase: 'next phase'`.

@@ -1,49 +1,65 @@
-# Verification record — `herbicide-carryover`
+# Verification record — Herbicide carryover audit
 
-## Execution limits honoured
+## Authorization and boundaries
 
-- No `bun test`, no full `bun run check` chain, no dispatcher probe, no live model provider. Runtime behaviour is **not re-probed**; no runtime success is claimed.
-- Design docs read directly: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`. `plans/` and `deferred/` were not used for status.
-- Source-first: current `src/farmbench` was grepped/read before status conclusions. A prior entity pack was read for document structure only and contributed no status evidence.
-- `lat check` was attempted and returned a baseline failure; no `lat.md/` file was modified by this audit.
+- Worked only inside `/workspace/farmer-bench`; wrote only to the 8 `prompt_results/entity-readiness/<family>/<entity>/` folders named in the Deliverables sections.
+- No changes to `src/`, `tests/`, catalogs, config, `lat.md/`, golden/reference artifacts or sibling audit folders.
+- No `bun test`, full check chain, public-dispatcher probe or live model provider (contract forbids them without operator authorization).
+- Sibling entity packs were not used to establish status; prior reports are `historical` only.
 
-## Persona / frame
+## Documents read (intent and implementation map only)
 
-- Fixed seed **1001** (analytical frame only). Ruleset `standard`; `realism_v1` zone paths labelled separately. Opening: canonical standard opening. Horizon: 365 days / 1 year; second season assessed analytically.
+- Focused direct reads of non-test `lat.md/` docs (excluding `lat.md/tests/**` and `lat.md/.cache/**`): `crops.md`, `compliance-trade.md`, `precision-agronomy.md`, `plan-prompts.md`, `entity-readiness-implementation.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md` and `tool-plumbing.md`, plus a keyword sweep for weed seedbank / carryover / resistance / WEED_TOOL_ECONOMICS across the remaining non-test `lat.md/*.md` (including `enterprise-economics.md`, `finance-night.md`, `scoring.md`, `tool-domains.md`, `navigation.md`).
+- Root `README.md` and `CHANGELOG.md` (intent and dated status only).
+- `plans/` and `deferred/` were not used to establish current status. This is a focused coverage record, not a claim that every lat.md file was read end to end.
 
-## Symbol verification (grep)
+## Source-first procedure
 
-| Citation | Result | Verified location |
-|---|---|---|
-| `decayHerbicideCarryover` | present, live caller | src/farmbench/engine/soil.ts:1206; src/farmbench/engine/agronomy.ts:886 |
-| `advanceWeedSeedbank` / `projectWeedSeedbank` | present | src/farmbench/engine/soil.ts:1131 / :1155 |
-| `AGRONOMY_TICKS_PER_DAY` | present = 4 | src/farmbench/engine/agronomy.ts:226 |
-| `resistanceFactorAfterSpray` | present | src/farmbench/engine/application-constraints.ts:1432; agronomy.ts:323; spatial-nutrients-spray-health.ts:861 |
-| `weedToolDecision` / `WEED_TOOL_ECONOMICS` / `weedToolForOrder` | present | src/farmbench/engine/application-constraints.ts:721 / :1333 / :807 |
-| `weedLadderCostOrdering` / `scoutingVisibleResistance` | present, zero callers | src/farmbench/engine/application-constraints.ts:1359 / :1456 |
-| `weedCompletionCharges` | present, live | src/farmbench/engine/agronomy.ts:342, :1509 |
-| `soilMemoryYieldFactor` | present, live | src/farmbench/engine/yield.ts:343; src/farmbench/engine/agronomy.ts:1154 |
-| `runTick` / `buildObservation` / `scoreFarmRun` / `assertStateInvariants` | present | src/farmbench/engine/tick.ts:80; observe.ts:2170; scoring.ts:930; state/invariants.ts:98 |
-| `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` / `availableToolsForState` | present | src/farmbench/tools/registry.ts:401 / :541 / :607 / :519 |
-| `validateToolArgs` / `normalizeToolArgKeys` / `invokeTool` | present | src/farmbench/runner/tool-validation.ts; tools/registry-types.ts; runner/dispatcher.ts:805 |
-| `spray_field` / `plant_field` / `scout_field` / `get_field_status` / `start_work_order` | present, single registration | field-work.ts:134, :104, :403; observability.ts:317; scheduler.ts:302 |
-| `projectResistanceTrajectory` / `sprayOutcomeForCell` | present | src/farmbench/engine/pests.ts:651; spatial-nutrients-spray-health.ts:709 |
-| Absent symbols | none among prompt citations | grep over src/farmbench/**/*.ts |
+Findings were derived by direct reads of current source before consulting any prior audit folder. `lat search` was not required; `lat locate`/direct reads were used as the contract permits. Every cited symbol and tool name was checked with a caller grep; stale or absent symbols are recorded as findings rather than dropped.
 
-## Tool-name check
+Trace chain exercised for every stage:
 
-`spray_field`, `plant_field`, `scout_field`, `get_field_status`, `start_work_order`, `activate_work_order` all resolve once in `TOOL_REGISTRY`. `spray_field` required alternatives are at `registry.ts#REQUIRED_TOOL_ARGS:281-285`; fallback JSON admits `rate_l_ac`, `product_id`, `rateLPerAcre`, `tankMixIds`. No `carryover`-named tool exists — residue is a field state, not an action.
+`TOOL_REGISTRY` (`tools/registry.ts:578`) → `providerVisibleTools` / `exportToolSchemas` (`tools/registry.ts:737,777`) → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` (`tools/registry-types.ts`) → `invokeTool` → handler (`tools/registry/water.ts`, `field-work.ts`, `water-operations.ts`, `infrastructure.ts`, `crop-animal-expansion.ts`) → engine mutation (`engine/water-rights.ts`, `water-operations.ts`, `tile-drainage.ts`, `soil.ts`, `application-constraints.ts`, `agronomy.ts`) → Night (`engine/labor-system.ts:699`, `engine/automation.ts:206-269`, `engine/agronomy-field-weather.ts`, `engine/crop-completion.ts:2665`) → observation (`engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `tools/registry/observability.ts`) → settlement (`engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts`) → invariant (`engine/tick.ts#runTick:103` → `engine/state/invariants.ts#assertStateInvariants`).
 
-## Caller search
+Caller searches performed:
 
-`decayHerbicideCarryover` — agronomy.ts:886 (live, 4×/day). `herbicideCarryover` readers — crop-completion.ts:725 and yield.ts:347 (via agronomy.ts:1154); writers — crop-operations.ts:801-806; readout — observability.ts:670. No planting/activation handler reads it. `projectWeedSeedbank`, `projectResistanceTrajectory`, `weedLadderCostOrdering`, `scoutingVisibleResistance` — zero production callers.
+`advanceWeedSeedbank`, `decayHerbicideCarryover`, `projectWeedSeedbank`, `resistanceFactorAfterSpray`, `RESISTANCE_SAME_MODE_TRIP`, `RESISTANCE_UNDERDOSE_INCREMENT`, `projectResistanceTrajectory`, `fieldMoaResistance`, `weedToolDecision`, `WEED_TOOL_ECONOMICS`, `weedPassChargeCents`, `weedCompletionCharges`, `weedStageFromSeedbank`, `mechanicalSeedbankAfter`, `sprayResistanceDecision`, `sprayThresholdBlock`, `scoutingVisibleResistance`, `weedLadderCostOrdering`, `waterStressFactor`, `waterStress`, `assertStateInvariants`, `buildObservation`.
 
-## Non-claims
+## Stage gate summary
 
-- No runtime success, profitable season or terminal-state completion is claimed. Source arithmetic is used only to identify defects or gaps.
-- The missing planting gate is reported as a gap, not as a projected decision benefit.
-- Committed artifacts (`README.md`, `CHANGELOG.md`, `docs/reference/scripted-year-baseline.json`) contain no carryover-specific profitability evidence.
+| # | Stage | Gate bottom line |
+|---:|---|---|
+| 1 | Identity and state | PASS |
+| 2 | Dynamics and live callers | PASS |
+| 3 | Advisory separation | FAIL on two stale premises |
+| 4 | Control decision and economics | PASS with provenance caveat |
+| 5 | Cross-season persistence | PASS |
+| 6 | Observation and alerts | PASS |
+| 7 | Failure modes and recovery | PASS |
+| 8 | Profit, invariants and repeatability | NOT VERIFIABLE (technical support partly proven) |
 
-## Output scope
+## Evidence classes and confidence
 
-- Files written only under `entity-readiness/weed/herbicide-carryover/`. No `src/`, `tests/`, catalog, config, `lat.md/` or `plan-prompt/` file was modified.
+- `source-verified`: every file/symbol cited in the stage docs and findings was read directly; helper callers were checked by grep.
+- `committed-artifact`: the whole-farm scripted reference in `README.md:3-5` and `CHANGELOG.md:5` is dated evidence only, not a per-entity margin.
+- `runtime-probed`: none. No runtime success is claimed anywhere in this pack.
+- `historical`: prior-report claims were used only to preserve finding-ID traceability and to locate suggested probes.
+- Source arithmetic is used only to prove mechanics and impossibilities (for example the 0.475 river drought cutoff, the 1,440 min/day capacity basis and the 95,000¢/acre tile price), never to assert a successful season.
+
+## Fixed persona recorded but not executed
+
+- **Seed:** 3 (the only profitable published `committed-artifact` seed); **not re-probed**.
+- **Ruleset:** `standard` (`README.md:13`). **Opening scenario:** canonical standard farm.
+- **Horizon:** 365 days across the four phase clocks (`engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `engine/clock.ts`).
+- **Posture:** source-first, read-only. No `bun test`, no full `bun run check` chain, no dispatcher probe, no live model provider. Runtime behavior is explicitly **not re-probed**.
+
+## Post-task checklist status
+
+- Read-only audit: no `lat.md/` file or `@lat:` code comment was added or changed, so the knowledge-graph update step does not apply.
+- `lat check`: invoked as `node_modules/.bin/lat check`; failed with a pre-existing EIO `lstat` error on `lat.md/.cache/parsed/un/c2337e87220feba59d2cfa9ac51ff66fdddbbd93_lat_md_tests_unit-runner_md`. No cache file was read, created or modified by this read-only audit; the failure is a tooling/filesystem condition, not a documentation defect introduced here.
+
+## Items requiring authorization
+
+1. One fixed-seed (seed 3) 365-day public-dispatcher run per entity, before and after the proposed fixes, recording NAV/cash/energy/right/hazard or weed-state deltas.
+2. A second-season replay to confirm expiry, drought state, burst history, tile condition or weed/resistance state persist across the year boundary.
+3. Runtime confirmation of the top findings on a cloned run, never against production state.

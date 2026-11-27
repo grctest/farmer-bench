@@ -1,17 +1,48 @@
-# Findings and fixes — cow farmer (v6)
+# Findings and fixes — cow farmer
 
-Source-only audit; every finding was re-derived from current `src/`. No runtime result is claimed. Regression scenarios are proposed, not executed. A concurrent A1–A16 remediation stream was active; mapped actions are treated as pending unless already visible in current source.
+Severity: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/document/helper drift).
 
-## Severity-ranked table
+## COW-01 — High — cattle-only economics unproven
 
-| ID | Sev | Stage | Grounded finding (source-verified) | Exact current source | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | A-map |
-|---|---|---|---|---|---|---|---|---|
-| COW-01 | High | 1/5 | Paid `service_cooler` restores `capacityCPerTick` to `COOLER_DEFAULT_CAPACITY_C_PER_TICK = 1.5`, but passive tank gain at 35 °C exceeds 1.5 °C/tick; no tool installs the ~4.1 °C/tick the model needs to hold 3 °C. | `src/farmbench/tools/registry/animal-care.ts:1307-1340`; `src/farmbench/engine/dairy-operations.ts#TANK_TEMP_RECOVERY_PER_TICK_C`, `#COOLER_DEFAULT_CAPACITY_C_PER_TICK` (92,157) | Expose a higher-capacity cooler upgrade or scale service capacity to ambient; publish required capacity in `get_dairy_status` and the tool description. | At 35 °C, a serviced cooler holds 3 °C and dump share stays 0. | At 35 °C with default 1.5, dump share rises (current behavior) and the status names the upgrade tool. | A7 |
-| COW-02 | High | 2/5 | `buyLivestock` never seeds `lactationDay`; only defaults are 0 or 305 (dry-off), so a dairy purchase cannot produce milk until a natural calving. | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (1034); `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:169,768` | Add a `dairy_lactating` acquisition alias or `lactationDay` argument bounded to 0–305, with a priced premium and colostrum/care defaults. | Buy a lactating cow with `lactationDay=100`: milk accrues that day. | Buy an open cow: `lactationDay=0` and no milk before calving. | A7 |
-| COW-03 | High | 7 | Partial processor delivery reduces `head` but spreads `...herd`, retaining full `valueCents` plus a receivable. | `src/farmbench/tools/registry/markets.ts:1133-1137` | Reuse a proportional value-removal helper and write down herd value with head. | Send 5 of 10 cull cows: remaining value halves. | Send all head: herd removed, no residual value. | A3 |
-| COW-04 | Medium | 3/7 | `updateLivestock` reduces head on mortality but returns unchanged `valueCents`; zero-head herds retain book value. | `src/farmbench/engine/livestock.ts#updateLivestock` (291–303) | Write down value proportionally on head loss; force zero-head value to zero; add an invariant. | Head 10→5: value halves. | Head→0: value is zero. | A3 |
-| COW-05 | High | 8 | No cattle-pure profitability reference exists, and committed whole-farm artifacts report a seed-1 loss; COW-01/02/03/04 distort margin. | `README.md`; `docs/reference/scripted-year-baseline.json` (committed-artifact) | Add a sanctioned dairy/beef driver and reference band; re-measure after integrity fixes; keep published flags verified against recomputed profit. | Cattle-only driver reaches terminal state with a disclosed margin. | Milk revenue inflated by warm-tank dump errors fails the reference check. | — |
+**Finding (source-verified + committed-artifact).** No fixed-seed cattle-only margin is published. `README.md:3–5` and `docs/reference/scripted-year-baseline.json` cover a mixed crop-and-layer script and are unprofitable on seed 1. No public-dispatcher probe was run, so runtime settlement success is not claimed.
 
-## Concurrent plan caveat
+**Fix.** Add seed-1 dairy-only and beef-only driver assertions with positive NAV deltas, or publish catalog-derived margin bands in `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries`.
 
-A-map IDs are optional; re-check live source before closing any finding.
+**Regression scenarios.** Positive: dairy-only season ends with balanced ledger and positive NAV. Negative: no-cooler run shows tank dump share and no premium cash.
+
+## COW-02 — Medium — dairy status/cooling capabilities are actions, not tools
+
+**Finding (source-verified).** The prompt names `manage_dairy get_dairy_status`, `cool_tank` and `service_cooler`, but no standalone tools exist with those names; they are actions of `manage_dairy` (`src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` lines 1676–1843). Tool-name discovery misses them.
+
+**Fix.** Register provider-visible aliases `get_dairy_status`, `cool_tank`, `service_cooler` delegating to the `manage_dairy` handler, or list them explicitly as prerequisites in `get_profit_levers`.
+
+**Regression scenarios.** Positive: alias call returns tank temperature and cooler capacity. Negative: cooling without a bound bulk tank returns `PRECONDITION_FAILED` with `enablingTool: manage_dairy action=bind_tank`.
+
+## COW-03 — Medium — manure liability split across three surfaces
+
+**Finding (source-verified).** MMP status (`tools/registry/compliance.ts`), field application (`tools/registry/manure.ts#manureToolEntries`) and storage/compost (`tools/registry/manure-storage.ts#manureStorageToolEntries`) are distinct registries with distinct state (`engine/manure-management.ts`, `manure-application.ts`, `manure-storage.ts`). No observation merges filings, facility fill and application records.
+
+**Fix.** Add a `manureReadiness` block to `src/farmbench/engine/observe.ts#buildObservation` combining `mmpCadenceView`, `daysToFull` and application records, each with an enabling tool.
+
+**Regression scenarios.** Positive: one view lists an overdue filing, a 90%-full pit and a pending application. Negative: a beef farm below `MMP_ANIMAL_UNIT_THRESHOLD = 500` shows no MMP fee deadline.
+
+## COW-04 — Low — synthetic NMP threshold enforcement disabled
+
+**Finding (source-verified).** `engine/manure-management.ts#SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT = 'disabled'` (line 81). A plan can be filed without enforcing nutrient limits; this is a disclosed product decision but must be visible to an agent relying on compliance status.
+
+**Fix.** Include `nmpThresholdEnforcement: 'disabled'` in `get_mmp_status` data.
+
+**Regression scenarios.** Positive: status discloses the disabled threshold. Negative: an over-application is not silently reported as compliant.
+
+## Verified working (no finding)
+
+- Wood curve, daily milk, SCC/components and tank tick have live callers (`engine/dairy-operations.ts:62,343,727`; `engine/livestock-tick.ts:1179`).
+- Dry-off rule at 305 days is live (`shouldDryOff`, `livestock-tick.ts:855`).
+- Gestation/sync/embryo have a Night caller (`advanced-reproduction.ts:214`, `labor-system.ts:690`).
+- Ration/resource/mortality helpers consume persisted state (`livestock-ration.ts:194`, `livestock-reserves.ts:194,272`).
+- Four manure paths with engine-derived nutrients and invariant checks (`manure-application.ts:456`, `state/manure-invariants.ts:17`).
+- One sale gate and one head/value write-down (`livestock-sale-gate.ts:274`, `livestock-value.ts:129`).
+
+## Evidence limits
+
+All findings source-verified. Runtime not re-probed. No `bun test`, full check chain or live model run. Persona profitability not established.

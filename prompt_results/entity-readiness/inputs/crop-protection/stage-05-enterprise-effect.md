@@ -1,33 +1,31 @@
 # Stage 5 — Interaction with the enterprise — `crop protection SKUs`
 
-Spray effects reach pest pressure, crop quality, residue/PHI grade and resistance from persisted work-order and field state; dependent reads do not trust caller claims.
+Spray efficacy, pest pressure and quality reach yield through completed work orders, not caller claims.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Spray efficacy feeds pest quality | source-verified | PASS | src/farmbench/engine/agronomy.ts#fieldPestQuality; crop-completion.ts:2364 |
-| PHI violation downgrades harvest lot | source-verified | PASS | src/farmbench/engine/crop-completion.ts:1417-1430 |
-| Resistance affects later spraying | source-verified | PARTIAL | src/farmbench/engine/agronomy.ts:318-328 |
-| Herbicide carryover decays and is observable | source-verified | PASS | src/farmbench/engine/soil.ts#decayHerbicideCarryover:1206 |
+| Efficacy from completed spray orders | source-verified | PASS | agronomy-spray-efficacy.ts:16-29; agronomy.ts:323-430 |
+| PHI gate at harvest | source-verified | PASS | crop-completion.ts:1705-1715 |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `spray_field`, `scout_field`, `harvest_field`.
-- **Registration/availability.** As prior stages.
-- **Handler.** Completion persists spray effect; harvest reads PHI from work orders.
-- **Engine mutation.** Pest quality, carryover, residue, resistance.
-- **Scheduler/Night caller.** `runTick:80`, `systems.ts:144`.
-- **Persisted state/invariants.** `field.cropStand`, `workOrders`, inventory lots.
-- **Observation/alert.** Scout/field status/withdrawal.
-- **Ledger/NAV.** Graded lots priced from persisted truth.
-- **Exact source symbols.** `crop-completion.ts:2364,1417`; `agronomy.ts:318`; `soil.ts:1206`.
-- **Evidence class.** Source-verified.
+- **Tool/action + schema.** `spray_field` (field_id, product_id, rate_l_ac + aliases; optional nozzle/pressure/tank-mix/read-back/strictLabelMode) and `order_input` for catalog SKUs; required alternatives at registry.ts:281-285.
+- **Registration/availability.** field-work tool entries (registry/field-work.ts:142) merged once into TOOL_REGISTRY (registry.ts:145,578-644); provider-visible; phase M/A/E.
+- **Handler.** registry/field-work.ts:152-208 checks label rate, duplicate spray, threshold, then createSprayWorkOrder; work order may be QUEUED with activation path.
+- **Engine mutation.** `applySprayWorkOrderCore` (crop-operations.ts:532-900) consumes spray inventory (578-622,845) and posts ledger; efficacy/resistance consumed by agronomy (agronomy.ts:393) via resistanceFactorAfterSpray (application-constraints.ts:1527).
+- **Scheduler/Night caller.** crop-completion.ts:2662 dispatches to applySprayWorkOrder; runTick → crop completion; Night efficacy reads completed orders.
+- **Persisted state/invariants.** Completed spray work orders carry effectData.kind `spray_field`; PHI/REI/plant-back stamps persisted (application-constraints.ts:343-493); assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** observe-alerts.ts:1998,2102 spray alerts with enablingTool; application label checks published in observation.
+- **Ledger/NAV.** Inventory debit at completion; expense posted once; scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `CROP_PROTECTION_LABELS`, `checkApplicationLabel`, `labelRateExceeded`, `duplicateSprayForField`, `applySprayWorkOrder`, `resistanceFactorAfterSpray`.
+- **Evidence class.** source-verified; runtime not probed.
 
-## Gate notes
+## Gates
 
-Exposed n/a. Reachable PASS. Executed PASS. Effective PARTIAL. Observable PASS. Settled/durable PASS. Repeatable PASS.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS (structural).
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — effect chain mostly source-complete; resistance partial.
+**Fully functional** — dependent reads consume persisted work-order truth.

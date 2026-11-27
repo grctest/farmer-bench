@@ -1,24 +1,21 @@
-# Stage 6 — Reputation and standing (crop insurance) — pass by design
+# Stage 6 — Reputation and standing (`crop insurance policy`)
 
-Verdict: **pass (not applicable by design)** — the insurance adjuster is explicitly standing-neutral; there is no caller-supplied reputation path into premiums or indemnities. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional (standing-neutral by design; CI-04).**
+
+| Gate | Evidence |
+|---|---|
+| Engine | `INSURANCE_ADJUSTER_SERVICE` declares `standingNeutral: true` with `expectedTools` (`insurance-engine.ts:57-68`); `get_insurance_status` publishes the descriptor (`observe.ts:1198`). |
+| Handler | No reputation score is read by enrollment, billing, indemnity or claim tools. |
+| Scheduler/Night | Night settlement uses persisted policy/acreage/harvest truth, not standing. |
+| State/invariants | Reputation graph exists but has no insurance counterparty key (`reputation.ts#COUNTERPARTY`). |
+| Observation/alert | Adjuster descriptor explicitly labels standing neutrality. |
+| Ledger/NAV | No reputation-driven price change. |
+| Symbols | `insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE`; `reputation.ts#COUNTERPARTY`. |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `INSURANCE_ADJUSTER_SERVICE.standingNeutral = true` | source-verified | `insurance-engine.ts:36-53` | pass |
-| `COUNTERPARTY`, `reputation*Multiplier`, `recordDefaultReputation` exist | source-verified | `reputation.ts:18,75,81,93,209` | pass |
-| No caller score/premium multiplier in insurance tools | source-verified | `insurance.ts#enroll_insurance` (`ignoredArgs`) | pass |
-| `recordDefaultReputation` on a denied insurance claim | source-verified | not called (standing-neutral by design) | pass (documented) |
+| Prompt claim | Evidence class | Result |
+|---|---|---|
+| `reputationPriceMultiplier`/`reputationTermsMultiplier`/`recordDefaultReputation` change insurance terms | source-verified refutation | Adjuster service is deliberately `standingNeutral`; no insurance tool reads reputation. CI-04 (Low — prompt/design drift, not a code defect). |
 
-## Full trace
-
-- **Public tool/action + schema:** `get_insurance_status` reports `adjusterService` with `standingNeutral: true` and `expectedTools`.
-- **Registration/availability:** read tool phase `*`.
-- **Handler:** `observe.ts#get_insurance_status:1118-1180`.
-- **Engine mutation:** none.
-- **Scheduler/Night:** none reputation-linked.
-- **Persisted state/invariants:** reputation state separate from insurance state.
-- **Observation/alert:** status discloses the standing-neutral decision.
-- **Ledger/NAV:** premiums/indemnities derive only from catalog APH/price/coverage.
-- **Fix refs:** F-13 noted as cross-cutting (credit terms only); no insurance-specific fix.
+**Finding CI-04 (Low):** update the prompt to state that the insurance adjuster is standing-neutral, or add a published standing-linked premium adjustment with a live caller. **Regressions:** positive — status discloses the neutral descriptor; negative — a default elsewhere cannot silently reprice an insurance policy.

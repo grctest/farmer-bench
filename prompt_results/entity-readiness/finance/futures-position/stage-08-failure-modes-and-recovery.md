@@ -1,27 +1,25 @@
-# Stage 8 — Failure modes and recovery (futures position)
+# Stage 08 — Failure modes and recovery
 
-Verdict: **pass** — all enumerated failures are specific and non-destructive; adverse P&L is booked rather than throwing an unbalanced-ledger error. Evidence: source-verified; runtime not re-probed.
+**Verdict: Functional for the enumerated guards.**
 
 ## Evidence matrix
 
-| Failure | Class | Source symbol | Result |
+| Forced guard | Code / path | Behavior | Class |
 |---|---|---|---|
-| Insufficient cash for margin | source-verified | `markets.ts:856-862` (`INSUFFICIENT_FUNDS`) | pass |
-| Ineligible collateral / no quote | source-verified | `INVALID_HEDGE`, `UNKNOWN_COLLATERAL` | pass |
-| Missed notice / forced liquidation | source-verified | `enforceFuturesMaintenance` notice (non-destructive) | pass |
-| Covenant breach | source-verified | `lender.ts#checkLenderCovenants:781` | pass |
-| Caller-forged price | source-verified | engine `futuresQuoteCents`, no caller price field | pass |
-| Duplicate settlement | source-verified | position removed after close/liquidation | pass |
-| Loss past margin | source-verified | `accounts_payable` branch at `market-system.ts:929-936` | pass |
+| Insufficient cash | `tools/registry/markets.ts:903-909` | `INSUFFICIENT_FUNDS`, original state returned | S |
+| Ineligible (bunch) crop | `markets.ts:847-850` via `engine/market-sale-paths.ts#bushelOnlyCropBlock` (`43-76`) | `NON_BUSHEL_LOT` with expected `bu` | S |
+| No engine quote | `markets.ts:878-883` | `INVALID_HEDGE`, no posting | S |
+| Missed close / covenant breach | `market-system.ts#enforceFuturesMaintenance` (`997-1030`) + `lender.ts#checkLenderCovenants` | Forced liquidation posts balanced entries; `MARGIN_LIQUIDATION` notice; no exception | S |
+| Caller-forged price | `markets.ts:870-877` (`futuresQuoteCents`), `IGNORED_SALE_PRICE_ARGS` (`markets.ts:118-130`) | Caller price never enters entry/close mark | S |
+| Duplicate settlement | `markets.ts:995` `UNKNOWN_POSITION`; `market-system.ts:1015-1017` filter | Second close rejected; no double posting | S |
+| Blocked sale | `engine/lender.ts#pledgedSaleAllowed` (`679-691`), call sites enumerated in stage 05 | `SALE_REQUIRES_LIEN_RELEASE` with `release_lien` hint, no cash moved | S |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + schema:** `buy_futures`, `close_position`, sale tools.
-- **Registration/availability:** single registrations.
-- **Handler:** rejection arms leave state unchanged; settlement always builds balanced entries.
-- **Engine mutation:** `postLedgerEntry` guards balance; no partial writes.
-- **Scheduler/Night:** forced liquidation posts and notifies in one pass.
-- **Persisted state/invariants:** `market.positions`, ledger balance.
-- **Observation/alert:** codes in canonical vocabulary.
-- **Ledger/NAV:** no mint; losses become real payables.
-- **Fix refs:** none blocking.
+- **Registry / availability**: guard codes registered in `tools/tool-codes.ts#TOOL_RESULT_CODES` (e.g. `SALE_REQUIRES_LIEN_RELEASE` at `398`); `toolStatusForCode` maps to `rejected`, not a harness error.
+- **Handler**: all rejection branches return the unchanged `state` object; no ledger writes precede them.
+- **Engine mutation on success only**: `postLedgerEntry` after all gates (`markets.ts:936`).
+- **Scheduler / Night**: `market-system.ts:328`; rejection never cancels the night pass.
+- **Persistence / invariants**: no partial position without margin; ledger balanced by `assertLedgerBalanced` (CA `finance.md#Ledger`).
+- **Observation / recovery**: each rejection names the fix (`enableTool`/`reason`); agent can add cash, correct crop/qty, record lien release, or let Night liquidate.
+- **Evidence class**: S; no runtime probe. Guard paths were read, not executed.

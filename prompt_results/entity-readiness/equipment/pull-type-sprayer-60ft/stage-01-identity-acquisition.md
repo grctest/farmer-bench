@@ -1,45 +1,53 @@
 # Stage 1 — Identity, catalog and acquisition
 
-**Stage verdict:** Fully functional (advertised catalog identity, prices, lead-time gate and cash-accurate single-posting purchase/lease are all source-verified). One economic caveat is recorded separately as SPS-60-05 (starting-fleet basis), which belongs to stage 10 but is flagged here.
+**Scope:** the single `sprayer_pull_60ft` machine (`Pull-type sprayer (60 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-**Evidence class:** source-verified throughout; committed-artifact only where the published reference is mentioned; no runtime probe.
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| # | Material claim | Class | Source symbol (file:line) | Gate | Result |
-|---|---|---|---|---|---|
-| 1.1 | `sprayer_pull_60ft` loads exactly once with name/kind/tier/mount | source-verified | `src/farmbench/catalog/data/equipment.json:140-157`; `equipment.ts#parseEquipmentCatalog:164` (`byId` duplicate throw at :172-174) | Exposed | Pass |
-| 1.2 | `spray` is a valid operation; implement is a sprayer T1 | source-verified | `equipment.ts#EQUIPMENT_OPERATIONS:8-29` (`spray` at :12); `equipment.json:141-143,157` (kind `sprayer`, tier `T1`, `capabilities:["spray"]`) | Exposed | Pass |
-| 1.3 | Prices 2,200,000¢ new / 1,155,000¢ used / 49,500¢ lease; 7-day lead | source-verified | `equipment.json:154-156,163` | Exposed | Pass |
-| 1.4 | 75 hp required, 18.3 m width, 7 ac/h, null onboard fuel capacity | source-verified | `equipment.json:145-151,164` | Reachable | Pass (catalog); consumed later — see stages 2 and 5 |
-| 1.5 | Parser validates machine ranges, tractor-implement power chain, operation coverage | source-verified | `equipment.ts#validateMachine:200`, `#assertNoOrphanImplements:224`, `#assertOperationCoverage:245` | Executed | Pass |
-| 1.6 | Starting fleet unit condition 60, 800,000¢ catalog resale anchor, null engine hours | source-verified | `equipment.json:925-929`; `scenario.ts:346-374` | Settled | Pass as catalog; basis caveat SPS-60-05 |
-| 1.7 | `buy_machine` presents used condition 58 / 2,000 h and new condition 100 / 0 h | source-verified | `registry/machinery.ts:333-355,430-445`; `machinery.ts#USED_MACHINE_CONDITION:335` (=58) | Effective | Pass |
-| 1.8 | 7-day lead gates activation and emits a Night delivery notice | source-verified | `machinery.ts#equipmentLeadTimeDays:348`, `#machineDelivered:390`; `registry/machinery.ts:426-429,453-461`; `machinery-system.ts#applyDeliveryNotices:843-859` | Executed | Pass |
-| 1.9 | Cash debited exactly once; `buyMachine` reuses `cashAlreadyPosted` | source-verified | `registry/machinery.ts:463-483`; `equipment-acquisition.ts#buyMachine:17-44` | Settled | Pass |
-| 1.10 | Lease posts month 1, schedules months 2–12, lead time applied | source-verified | `registry/machinery.ts:682-838` (`leaseMachineCostCents` at :71-76) | Settled | Pass (expiry gap SPS-60-08) |
-| 1.11 | Duplicate IDs and insufficient cash are non-destructive rejections | source-verified | `registry/machinery.ts:359-363,418-424` | Observable+recoverable | Pass |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| sprayer_pull_60ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full end-to-end trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-**Public tool/action + exact schema.** `buy_machine` (domain `machinery`, action `buy`, phase `M/A/E`, order 44), `lease_machine` (action `lease`, phase `M/A/E`, order 68), `sell_machine` (action `sell`, phase `M/A/E`, order 45), `get_machinery_status` (action `status`, phase `*`, order 43) in `registry/machinery.ts:180-184,306-315,511-516,681-688`. Schemas are generated closed-shaped but `additionalProperties: true` with `machine_id`/`equipment_id` aliases (`tools/input-schema-fallbacks.ts:404-436,774`; `registry.ts#TOOL_REGISTRY:380-428`). Required key `equipmentId` is admitted.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-**Registration / availability predicate.** `TOOL_REGISTRY` assembled once from `machineryToolEntries` (`registry/machinery.ts:180`; `registry.ts:60,169,380`); uniqueness asserted at `registry.ts#TOOL_BY_NAME:432-441`; `providerVisibleTools()` hides only `placeholder === true` (`registry.ts:520`), and these tools are not placeholders; `availableToolsForState()` filters by phase and `available`/`prerequisite` (`registry.ts:498-516`) — none restrict machinery by opening state, so the starting fleet is reachable. No second `buy_machine`/`spray` registration exists (source-verified by name scan).
+## Stage notes
 
-**Handler.** `buy_machine.invoke` looks up catalog equipment, computes `costCents`, `leadTimeDays`, `machineId`, optional financing and posts via `applyEffects` before calling `buyMachine` with `cashAlreadyPosted: true` (`registry/machinery.ts:315-504`). `lease_machine.invoke` posts month 1 rent, schedules 11 `lease_payment` items and stamps the machine (`registry/machinery.ts:689-838`).
+- Single `sprayer_pull_60ft` row: T1, tractor mount, 75 hp, 18.3 m, 7 ac/h, 7-day lead, three published prices (`src/farmbench/catalog/data/equipment.json`); validated by `parseEquipmentCatalog` (`src/farmbench/catalog/equipment.ts:177-210`).
+- Starting fleet row condition 60 / 800,000¢ is the NAV anchor; `src/farmbench/engine/scenario.ts:389-434` derives the full-condition basis by dividing out condition and asserts the anchor at opening.
+- Buy debits cash once and stamps lead ordinals (`src/farmbench/tools/registry/machinery.ts:872-885,1183-1187,1284-1302`); lease carries expiry stamps and zero leased NAV (`:1880-1893`, `src/farmbench/engine/machinery.ts:482`).
+- Used unit arrives condition 58 / 2,000 h immediately (finding S2; source-derived resale ≈ 334950¢ for the 1,155,000¢ used price).
 
-**Engine mutation.** `buyMachine` appends a `MachineState` and records purchase basis (`equipment-acquisition.ts:17-44`); `withRecomputedResale` / `recordPurchaseBasis` keep resale and tax basis consistent (`machinery.ts#withRecomputedResale:286`).
+## Linked findings
 
-**Scheduler/Night caller.** Lead-time arrival is predicate-gated (`machineDelivered`); the Night machinery tick emits `MACHINE_DELIVERED` when the available ordinal equals today (`machinery-system.ts:843-859`). No acquisition helper runs in the tick loop — `equipment-acquisition.ts:1` declares acquisition helpers intentionally tool/test-driven (source-verified).
-
-**Persisted state + invariants.** `machineId`/`equipmentId`, `condition`, `engineHours`, `fullConditionValueCents`, `resaleValueCents`, `leadTimeDays`, `orderedYearIndex/Day`, `availableYearIndex/Day` on `MachineState` (`engine/state/land-state.ts:36-51`; `foundation-seams.ts:290-294`); `assertStateInvariants` enforces machine-ID uniqueness and safe-integer fields (`state/invariants.ts:795`; `invariants-foundation.ts:302-305`).
-
-**Observation/alert.** `get_machinery_status` reports condition, hours, grounded/delivered, availableDay, readyTick and calibrationDays (`registry/machinery.ts:239-259,288`); delivery notice above names the machine.
-
-**Ledger/NAV settlement.** `buy_machine` posts `equipment` debit / `cash` credit once (`:463-480`); `sell_machine` posts cash/equipment/gain/loss once (`:559-610`); `scoreFarmRun` folds `machine.resaleValueCents` into the machinery bucket and `receivables` separately (`scoring.ts:461-488`). Starting-fleet value factor 0.6 (`scenario.ts:42,356-364`) is finding SPS-60-05.
-
-**Exact source symbols.** `catalog/equipment.ts#parseEquipmentCatalog:164`, `#EQUIPMENT_OPERATIONS:8`, `#MachineSchema:87`, `#StartingMachineSchema:128`; `catalog/data/equipment.json:140-165,925-929`; `engine/equipment-acquisition.ts#buyMachine:17`, `#sellMachine:47`, `#leaseMachineCostCents:71`; `engine/machinery.ts#USED_MACHINE_CONDITION:335`, `#equipmentLeadTimeDays:348`, `#machineDelivered:390`; `tools/registry/machinery.ts#machineryToolEntries:180`; `engine/scenario.ts:346-374`; `engine/scoring.ts:461`.
-
-## Findings raised here
-- SPS-60-05 (High) — starting-fleet basis caveat (carried to stage 10).
-- SPS-60-08 (Medium) — lease term expiry not persisted/consumed (carried to stage 10).
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

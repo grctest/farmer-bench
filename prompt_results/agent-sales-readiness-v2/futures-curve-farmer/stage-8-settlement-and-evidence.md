@@ -1,24 +1,26 @@
 # Stage 8 — Settlement and evidence
 
-The final question is whether a fixed-seed year shows curve/carry value landing in cash, NAV or buyer standing. A committed futures scenario exists now, but it exercises one expiry and no spread, so no carry value is demonstrated.
+CURVE IS REAL; published lens is a spot-price proxy..
 
 ## What works
 
-- `docs/reference/scripted-year-baseline.json:95-124` is a real seed-1 `futures_options_settlement` scenario: `buy_futures(crop:'corn', qty:100, side:'long', deliveryDay:200)` then `close_position`, both `OK`, `ledgerBalanced:true`, `targetValueFlowCents:3572`, `profitCents:-3`. Driver steps at `src/farmbench/runner/scripted.ts:1038-1055`.
-- Margin is a scored NAV asset (`src/farmbench/engine/scoring.ts:408,436,473,494,515`), so an open deferred position does not silently depress NAV (v1 F-09 partially fixed).
-- The three-seed reference year is reproducible with checked profitability flags (`docs/reference/scripted-year-baseline.json:16-44`). [[lat.md/validity-evidence#Baselines]]
+- Committed artifact: seed 3 `futures-curve-farmer` cash delta +14,950c, `pass: true` (no `proxy` flag).
+- Mechanic `futures_options_settlement` seed 1 shows ledgerBalanced true with 3,572c cash flow.
 
 ## What is broken or missing for an AI agent
 
-- The scenario uses a **single** delivery day (200) and no near/deferred pair, so it proves margin settlement, not curve value. No counterfactual shows `futuresQuoteCents(day≈60)` differing from `futuresQuoteCents(day≈200)` in cash/NAV.
-- No published metric attributes any P&L to carry vs directional spot movement; `futuresSettlementEntries` takes only `(marginCents, pnlCents)` (`src/farmbench/engine/market-system.ts:780-783`) and baseline fields are NAV/profit/hash/lots only (`:14-45`).
-- There is no `futures_curve_year` driver/scenario; `CONTRACT_FEE_BANDS` excludes futures fees (Stage 5), so even a correct spread would be gross, not net.
+- Lens is `marketLens("futures-curve-farmer","market.corn price",545,305,["contango","backwardation"])` with `sell_spot` steps — no expiry is chosen, no curve is read (`lifecycle-drivers-environmental.ts:630-655,1087-1090`).
+- Seed 1 scripted year is −20,105,289c and unprofitable.
 
 ## How to fix
 
-Add a `futures_curve` fixed-seed scenario entering a near and a deferred contract on the same day, rolling via a new `roll_futures` tool, and publishing the spread net of the engine roll fee plus a `carryPnlCents`/`curveSpreadCents` counterfactual. Regenerate the reference and add a metamorphic test that two expiries quote differently on seed 1. [[lat.md/validity#Exploits, metamorphic, and counterfactual]]
+- Add a curve-led counterfactual entering near vs deferred contracts and asserting a signed cash delta at close/expiry; flag proxy lanes.
 
 ## Evidence
 
-- `docs/reference/scripted-year-baseline.json:14-45,95-124`; `src/farmbench/runner/scripted.ts:1038-1055`; `src/farmbench/engine/scoring.ts:408,436,473,494,515`; `src/farmbench/engine/market-system.ts:780-783`.
-- Probe unavailable: all `--seed 1` bun invocations failed with EIO/`Input/output error`; no runtime result fabricated.
+- Source-verified: `lifecycle-drivers-environmental.ts:630-655,1087-1090`; committed artifact lens row; `README.md:3-5`.
+- Source-verified: Runtime-probe limitation: see verification.md.
+
+Lens: Every futures entry uses spot regardless of expiry, so a term structure or carry trade is impossible.
+
+Persona: Seed-1 agent reading a term structure, comparing near and deferred contracts and trying to roll a carry position.

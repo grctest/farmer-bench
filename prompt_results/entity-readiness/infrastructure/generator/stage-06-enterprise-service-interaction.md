@@ -1,27 +1,19 @@
 # Stage 06 — Interaction with the enterprise it serves — generator
 
-Gate classification: **Not functional (no live service consumer)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Pass (bridge present; see F-G1) (source-verified).**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: `structureProvidesService` live callers are barn and shed only | `src/farmbench/tools/registry/housing.ts:185; tools/registry/machinery-logistics.ts:1109` |
-| source-verified: `failedStorageSpoilageFactor` live callers are storage and market only | `src/farmbench/tools/registry/storage.ts:1446; engine/market-system.ts:380` |
-| source-verified: `failedInfrastructureCount` live kinds are barn/grain_bin/silo | `src/farmbench/tools/registry/housing.ts:325-326; infrastructure-assets.ts:625-628` |
-| source-verified: entity-specific service consumer status | `grep of src/farmbench/engine and src/farmbench/tools` |
-| committed-artifact: design intent claims per-kind service | `lat.md/land-water.md#Farm utilities` |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Condition-derived service factor is live | source-verified | infrastructure-service.ts:110-138 `infrastructureServiceFactor` |
+| Per-kind failure floor published | source-verified | infrastructure-service.ts:147-162 `INFRASTRUCTURE_SERVICE_DERATES` |
+| One live consumer changes persisted state | source-verified | see trace below |
 
-## Full implementation trace
+## Trace
 
-Public tool/action: none dedicated; the service claim is tested through dependent engine reads.
-Registration/availability: the generic field gate is live (stage 04); it does not encode a per-kind service.
-Executed/effective: NO live consumer of this infrastructure asset. `power-system.ts#generatorUsable` reads `extendedSystems.power` plus the `generator_auto_transfer` AUTOMATION asset (power-system.ts:83-99); `powerAvailable` (:125) reads the same power seam; `refuel_generator` (tools/registry/infrastructure.ts:536) mutates `extendedSystems.power.generatorFuelL`, not the infrastructure `generator` asset. `lowGeneratorReserveAlert` (power-system.ts:523) has NO live caller. The only live consequence of a failed infrastructure generator is the generic work-order/pasture block.
-Dependent reads and settlement consume persisted truth where a consumer exists; for this asset there is no persisted service value that changes with condition, so the advertised interaction is a notice-only/generic-gate effect at best (finding F-04).
-Evidence class: source-verified for absence of consumers (grep across src); no runtime probe.
+generatorInfrastructureFactor (power-system.ts:112-123) reads all infrastructure 'generator' assets and returns 0 if any is failed or condition <= GENERATOR_FAILED_CONDITION_PCT (20). It is consumed by generatorUsable (power-system.ts:124-141) and powerAvailable (power-system.ts:155-164); those are live in automation.ts:610 (asset power gating), herd-work.ts:446 and settlePowerExport (power-system.ts:490). This is the required bridge between the infrastructure generator asset and the power seam. IMPORTANT scope: the bridge only DERATES an existing power seam. register_infrastructure_asset for a generator does not call installGenerator (power-system.ts:322-366); capacity/fuel/autoTransfer come from buying a generator_auto_transfer automation asset (automation-assets.ts:213). Fuel burn is GENERATOR_BURN_L_PER_KW_NIGHT = 0.05 (power-system.ts:81) through generatorNightFuelLitres (power-system.ts:218-225), posted at Night by advancePowerNight (automation.ts:638); lowGeneratorReserveAlert (power-system.ts:605-628, threshold GENERATOR_LOW_RESERVE_NIGHTS=2) is surfaced by get_power_status (operations.ts:1034) and observation (observe-views.ts:2866).
 
-## Entity-specific conclusion (generator, due day 100)
+`structureProvidesService` (infrastructure-assets.ts:684-688) is only called for structures (`tools/registry/housing.ts:185`, `machinery-logistics.ts:1109`) and `failedStorageSpoilageFactor` (:700-719) only for a linked `grain_bin`/`silo` (`market-system.ts:388`, `tools/registry/storage.ts:1563`). Neither is the consumer for `generator`; the consumer above is distinct. Service changes are consumed from persisted asset condition/failure state, not a caller label.
 
-NO live consumer of this infrastructure asset. `power-system.ts#generatorUsable` reads `extendedSystems.power` plus the `generator_auto_transfer` AUTOMATION asset (power-system.ts:83-99); `powerAvailable` (:125) reads the same power seam; `refuel_generator` (tools/registry/infrastructure.ts:536) mutates `extendedSystems.power.generatorFuelL`, not the infrastructure `generator` asset. `lowGeneratorReserveAlert` (power-system.ts:523) has NO live caller. The only live consequence of a failed infrastructure generator is the generic work-order/pasture block.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+No runtime probe.

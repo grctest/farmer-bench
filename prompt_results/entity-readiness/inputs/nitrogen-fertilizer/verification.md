@@ -1,47 +1,20 @@
-# Verification — `fertilizer-n`
+# Verification — fertilizer-n input audit
 
-## Symbol grep ledger (all source-verified by direct grep against current `src/`)
+## Scope
 
-| Symbol / artifact | Result | Location |
-|---|---|---|
-| `fertilizer-n` catalog product | present | src/farmbench/catalog/data/products/fertilizer.json:5-16 |
-| `ProductCatalogSchema` | present | src/farmbench/catalog/products.ts:177 |
-| `loadProductCatalog` | present | src/farmbench/catalog/products.ts:211 |
-| `CROP_IDS` | present | src/farmbench/catalog/schemas.ts:43 |
-| `isFertilizerProductId` | present + callers | src/farmbench/engine/fertilizer.ts:17; registry-work-orders.ts:855; invariants.ts:717 |
-| `isNitrogenFertilizerProductId` | present + caller | src/farmbench/engine/fertilizer.ts:24; crop-operations.ts:278 |
-| `fertilizerNutrientApplication` | present + callers | src/farmbench/engine/fertilizer.ts:32; crop-operations.ts:259; spatial-nutrients-spray-health.ts:519 |
-| `applyNutrients` | present + callers | src/farmbench/engine/soil.ts:636; crop-operations.ts:264; crop-completion.ts:1412 |
-| `applyLime` | present | src/farmbench/engine/soil.ts:672 (lime entity) |
-| `phQualityFactor` | present + callers | src/farmbench/engine/soil.ts:687; agronomy.ts:1403; nutrient-demand.ts:675 |
-| `AMENDMENT_PROFILES` / `applySoilAmendment` | present | src/farmbench/engine/soil-amendments.ts:14, :99 (engine-only, other entities) |
-| `varietiesForCrop` / `rankVarieties` | present | src/farmbench/engine/varieties.ts:189, :197 |
-| `seedRateSeedsPerAcre` / `seedPopulationForCrop` | present | src/farmbench/catalog/seed-populations.ts:193, :214 |
-| `runTick` | present | src/farmbench/engine/tick.ts:80 |
-| `postLedgerEntry` | present | src/farmbench/engine/ledger.ts:141 |
-| `scoreFarmRun` | present | src/farmbench/engine/scoring.ts:930 |
-| `assertStateInvariants` | present | src/farmbench/engine/state/invariants.ts:98 |
-| `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` / `availableToolsForState` | present | src/farmbench/tools/registry.ts:401, :541, :607, :519 |
-| `validateToolArgs` / `normalizeToolArgKeys` / `invokeTool` | present | src/farmbench/runner/tool-validation.ts:39; src/farmbench/tools/registry-types.ts:311; src/farmbench/runner/dispatcher.ts:805 |
-| `fertilise_field` (not `fertilize_field`) | present once | src/farmbench/tools/registry/field-work.ts:364 |
-| `order_input` | present once | src/farmbench/tools/registry/inputs.ts:140 |
-| `placeInputOrder` / `deliverDueInputOrders` | present | src/farmbench/engine/input-market.ts:488, :912 |
-| `splitNitrogenEfficacy` | present + caller | src/farmbench/engine/nutrient-timing.ts:206; crop-operations.ts:248 |
-| `burnFactorsForSoil` / N burn constants | present + callers | src/farmbench/engine/spatial-nutrients-spray-health.ts#N_BURN_RATIO_TRIGGER:77; crop-nutrients.ts:292 |
-| `buildObservation` | present | src/farmbench/engine/observe.ts:2170 |
+Single input `fertilizer-n`. Audit performed source-first; no source, test, config, catalog or `lat.md/` file was modified. Only this output folder was written.
 
-Absent-symbol checks: `fertilize_field` (exact) is **absent** — finding F-03. No other prompt-cited symbol for this entity is absent.
+## What was read (direct reads)
 
-## Evidence classes used
+- Design docs: `lat.md/crops.md` (Nutrients and fertilizer; Soil amendments), `lat.md/catalog-domains.md`, `lat.md/enterprise-economics.md`, `lat.md/land-water.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, plus root `README.md`/`CHANGELOG.md`.
+- Catalog/source: `catalog/data/products/fertilizer.json`, `catalog/data/products/soil_amendment.json`, `catalog/products.ts`, `catalog/schemas.ts`, `engine/fertilizer.ts`, `engine/soil.ts`, `engine/nutrient-timing.ts`, `engine/soil-amendments.ts`, `engine/input-market.ts`, `engine/crop-operations.ts`, `engine/crop-completion.ts`, `tools/registry/inputs.ts`, `tools/registry-work-orders.ts`, `tools/registry-work-order-lime.ts`, `tools/registry/markets.ts`, `tools/registry/observability.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.json`, `engine/agronomy.ts`, `engine/nutrient-demand.ts`, `engine/observe-views.ts`, `engine/state/invariants.ts`, `engine/tick.ts`, `engine/ledger.ts`, `engine/scoring.ts`.
 
-- **source-verified** — every wiring/authority/state claim in this pack, derived by direct read and grep of current `src/`.
-- **committed-artifact** — `docs/reference/scripted-year-baseline.json` and CHANGELOG entries are dated evidence only; not used as proof of current runtime behavior.
-- **runtime-probed** — none. No dispatcher probe, `bun test`, live provider or full check chain was run.
-- **historical** — none used as proof.
+## Verified vs not
 
-## Execution limits and non-claims
+- **Source-verified:** catalog identity/pricing, integer-quantity purchase, one-time cash/inventory settlement, nutrient/pH mutation, enterprise-effect consumers, tool rejection codes.
+- **Runtime-probed:** none. No dispatcher probe, `bun test`, check chain or fixed-seed season was executed; no runtime success is claimed.
+- Stale/absent symbols recorded: caller-declared expiry (no persisted lot expiry), no upper rate bound, unresolved `lime` ton unit, five (not one) soil amendments, over-advertised fallback schemas.
 
-- Persona: seed 1001 / `standard` / canonical opening / 365-day horizon is an analytical frame, not a completed run.
-- No claim of runtime success, terminal-state arrival, or positive N profitability is made.
-- Source-only arithmetic establishes wiring and guard presence, not that a dispatcher path succeeds on any fixed seed.
-- No source, test, catalog, config or `lat.md/` file was modified during this audit.
+## Confidence
+
+Structural/arithmetic claims are high-confidence source reads with exact citations. Guard-rail reachability (F-I1/F-I2) is source-derived from caller arguments. Economic viability is Not verifiable.

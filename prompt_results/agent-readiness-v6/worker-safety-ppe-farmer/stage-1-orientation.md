@@ -1,39 +1,23 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (worker-safety and PPE farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** All four status reads are provider-visible, phase `'*'`, and state-derived; `get_safety_status` now discloses PPE stock, heat factor and strain exposure. No runtime probe; source-verified.
 
-Partially functional. All four status tools are registered and read persisted safety/labour/wellbeing/bin state, but `get_safety_status` exposes only incident count, certifications and notices (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `get_safety_status`, `get_labour_compliance_status`, `get_wellbeing_status` and `get_bin_safety_status`: required certifications, worker coverage, incidents, PPE stock, fatigue/injury capability blocks, filing deadlines and entry hazards.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `get_safety_status` | read | `observeToolEntries` `src/farmbench/tools/registry/observe.ts:1359` | `hazards`, `ppeStock`, `heatFactor`, `strainExposure`, `enablingTool:'buy_ppe'` (:1381-1387) | — | names enabling tool | source-verified |
+| `get_labour_compliance_status` | read | `complianceToolEntries` `src/farmbench/tools/registry/compliance.ts` | filing/coverage/payroll truth | Night compliance pass | deadlines | source-verified |
+| `get_wellbeing_status` | read | `observeToolEntries` | owner/worker wellbeing | Night wellbeing pass | recovery guidance | source-verified |
+| `get_bin_safety_status` | read | `src/farmbench/tools/registry/infrastructure.ts` | bin oxygen/crust/harness/observer state | — | `enablingTool` hints | source-verified |
+| `get_observation` | read, paged | `observeToolEntries` order 0 | `buildObservation` (`src/farmbench/engine/observe.ts:2280`) | — | v6 observation views include PPE readiness (`lat.md/v6-remediation.md`) | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `get_safety_status`/`get_wellbeing_status` in `src/farmbench/tools/registry/observe.ts#observeToolEntries`; `get_labour_compliance_status` in `complianceToolEntries`; `get_bin_safety_status` in `infrastructure.ts`. | source-verified |
-| Provider schema / fallback / aliases | Fallback keys for status reads. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | Observe/compliance/infrastructure invokes. | source-verified |
-| Engine mutation | Read-only; `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/safety.ts`. | source-verified |
-| Scheduler / Night caller | None for reads. | source-verified |
-| Persisted state / invariants | `state.safety`, labour filings, wellbeing, bin state; `assertStateInvariants`, `assertBinEntryState`. | source-verified |
-| Observation | `get_safety_status` at `observe.ts:1152-1185` (`hazards: state.safety?.incidents ?? 0` at :1162); named safety deadlines in `observe-alerts.ts:539`. | source-verified |
-| Ledger / NAV / scoring | None for reads. | source-verified |
+Each status entry resolves through the single `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:578`) and is provider-visible because `placeholder !== true` (:736). `invokeTool` normalizes aliases and validates before invoking at `dispatcher.ts:1434`. `get_safety_status` derives its heat factor from live `weather.tMaxC` via `heatInjuryFactor` (`src/farmbench/engine/safety-system.ts:73`) and per-worker strain via `workerStrainExposure` (:42), so the readout and Night rolls share one authority. No caller-supplied hazard label is trusted.
 
-## Positive path
+## Findings raised in this stage
 
-The agent reads the four status tools to see certifications, incident count, filing deadlines and bin hazards.
-
-## Negative / guard path
-
-Unknown field/asset ids return specific codes without mutation. The caveat is diagnostic depth (WSP-6).
-
-## Citations
-
-`src/farmbench/tools/registry/observe.ts#observeToolEntries` (:1152-1185); `src/farmbench/tools/registry/compliance.ts#complianceToolEntries`; `src/farmbench/tools/registry/infrastructure.ts`; `src/farmbench/engine/observe-alerts.ts:539`.
-
-## Stage findings
-
-- **WSP-6 — Low — still-open:** `hazards` is an incident count; see findings-and-fixes.md.
+- None. WSP-6 is closed in current source.

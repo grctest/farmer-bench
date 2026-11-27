@@ -1,32 +1,52 @@
 # Stage 6 — Operation, capacity, buffers and refuel
 
-Stage verdict: **Partially functional**. Evidence class: **source-verified**.
+**Scope:** the single `roller` machine (`Roller`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-The roller has no seed/grain buffer; diesel is the consumable. Pricing (120¢/L + 15¢ delivery, 2% @500 L, 5% @1000 L), the 5 L reserve, work-rate degradation, partial-field boundaries and dry-tank pausing are live. The defect is that `refuel` manufactures a tank for a catalog-null-capacity implement, fabricating a fuel/cold regime on the roller (R-08).
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol / file:line | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Diesel 120 + 15, tiers 2%/5%, reserve 5 L | source-verified | `src/farmbench/engine/fuel-pricing.ts:4-12`; `src/farmbench/engine/machinery.ts:819,912-932` | Effective |
-| Bulk tiers applied to `refuel` and work-order burn | source-verified | `machinery.ts:797-808`; `src/farmbench/engine/scheduler/index.ts:1203-1229`; `src/farmbench/tools/registry/machinery-logistics.ts:358,506-526` | Effective |
-| `machineWorkRateFactor` + condition drive ac/h and hours | source-verified | `scheduler/index.ts:598-620`; `machinery.ts:214-221` | Effective |
-| Partial fields stop at stored capacity boundary | source-verified | `src/farmbench/engine/scheduler/work-orders.ts:832-1099`; `scheduler/index.ts:621-665` | Effective |
-| Dry tank queues refuel, not silent completion | source-verified | `src/farmbench/engine/machinery-system.ts:253-288` | Recoverable |
-| `refuel` manufactures 100 L tank for null-capacity roller | source-verified | `machinery-logistics.ts:240-243`; `src/farmbench/engine/machinery-system.ts:400-413` | Effective (R-08) |
+| roller catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool / action + exact schema:** `refuel` (domain `machinery`, action `refuel`, phase `M/A/E`, generated schema with `machineId`, `litres` (safe integer > 0), `source` (yard|pump), `grade` (summer|winter), `dry_run`); `get_action_capacity`; `schedule_maintenance`.
-- **Registration / availability predicate:** `refuelToolEntry` `machinery-logistics.ts:182`; no availability predicate; dry-run wrapped via `DRY_RUN_DOMAINS`.
-- **Handler:** `refuel.invoke` `machinery-logistics.ts:191-468`; `orderYardFuel` / `scheduleFuelDelivery` helpers in same file.
-- **Engine mutation:** `consumeDiesel` debits inventory `machinery-logistics.ts:369-372`; stamps `fuelTankL`/`fuelCapacityL`/`winterDiesel` `machinery-logistics.ts:377-394`; `fuelBurnAgainstReserve` draws above 5 L `machinery.ts:912-932`; `machineFuelBurnL` `machinery.ts:971`.
-- **Scheduler / Night caller:** `postWorkOrderCosts` `scheduler/index.ts:1212`; `createMachinerySystem.run` tank draw `machinery-system.ts:192-258`; `deliverDueFuel` `machinery-system.ts:536-612`.
-- **Persisted state + invariants:** `machine.fuelTankL`, `fuelCapacityL`, `winterDiesel`, `lowReserve`; `FUEL_RESERVE_LOW_ALERT_CODE` `machinery.ts:877`; cash/ledger equality `invariants.ts:89`.
-- **Observation / alert:** `lowFuelReserveObservation` `machinery.ts:889`; `applyFuelReserveNotices` `machinery-system.ts:923-953`; `get_machinery_status` `usableFuelL`/`lowFuelReserve` `machinery.ts:265-275`.
-- **Ledger / NAV settlement:** pump path posts `fuel_expense` debit / `cash` credit `machinery-logistics.ts:274-290`; yard path posts `fuel_expense`/`inventory` `machinery-logistics.ts:399-416`; work-order burn posts `fuel` debit + `cash` credit `scheduler/index.ts:1232-1253`.
-- **Exact source symbols:** `machineFuelBurnL` `machinery.ts:971`; `fuelBurnAgainstReserve` `machinery.ts:912`; `FUEL_TANK_RESERVE_L` `machinery.ts:819`; `fuelBulkDiscountRate` `fuel-pricing.ts:15`; `refuel` `machinery-logistics.ts:185`; `fuelCapacityFor` `machinery-system.ts:407`.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Result
+## Stage notes
 
-Fuel math and recovery are live. The roller-specific gap is R-08 (Medium): a null-capacity implement is pulled into the fuel regime by a kind-agnostic fallback, contradicting the engine's explicit `fuelCapacityFor` contract.
+- No seed or grain buffer exists; diesel is the consumable on the power unit only (`src/farmbench/engine/machinery-system.ts:326-352`).
+- 120¢/L base + 15¢/L delivery and the 2%/5% bulk tiers are enforced in `fuelDeliveryCostCents`/`deliveredFuelPriceCentsPerL` (`src/farmbench/engine/fuel-pricing.ts`, `src/farmbench/engine/machinery.ts:1099-1110`); the 5 L reserve is `FUEL_TANK_RESERVE_L` (`:1121,1221-1241`).
+- 6.1 m width drives capacity through the catalog row in `createOperationWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:673-767`); a dry tank pauses before wear (`src/farmbench/engine/machinery-system.ts:353-415`).
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

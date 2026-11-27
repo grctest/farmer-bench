@@ -1,25 +1,20 @@
 # Stage 7 — Profit
 
-**Verdict: Partially ready.** Fixed-seed profitability now exists on two of three published seeds, and heat mechanics settle real cash/NAV channels, but no counterfactual isolates heat mitigation and seed 1 stays unprofitable.
+**Question:** does a fixed-seed 365-day year reward heat mitigation and punish unmitigated heat through gains, milk and calves?
 
-## What works
+## Source-verified consequentiality
 
-- Settlement reaches cash and NAV: heat cuts `productUnitsPerHead`/gain (`livestock-tick.ts:962-1039`), which feeds milk/livestock sales and herd value; dual-basis NAV is computed in `src/farmbench/engine/scoring.ts#scoreFarmRun` (`lat.md/scoring#NAV and outcomes`).
-- Published reference year: `docs/reference/scripted-year-baseline.json:14-45` now records profitCents −470,673 (seed 1), +883,993 (seed 2), +1,511,275 (seed 3) with `profitable:false/true/true` verified against recomputed profit (`README.md:3-7`). This resolves the prior “no profitable seed” finding for seeds 2–3.
-- A counterfactual harness exists in `src/farmbench/runner/lifecycle-drivers-environmental.ts#environmentalLensCounterfactual` (`:98-124`) and paired scenarios `environmental_steward`/`environmental_neglect` (`runner/lifecycle-drivers.ts:186-198`, `runner/scenario-library.ts:153-164`).
+- Heat cuts `gainMultiplier` and `yieldMultiplier` (`livestock-husbandry.ts:284-285`), which directly scale live-weight gain (`livestock-tick.ts:506`) and milk (`livestock-tick.ts:1239-1240` via `herdSufficiency`).
+- Heat raises `thermalMortality` and `thermalHealthPenalty` (`livestock-ration.ts:917-933`), which flow into condition drift and mortality (`livestock-reserves.ts:136-188,194-269`).
+- Heat lowers conception probability (`heatFertilityFactor`), changing calf counts in timed AI and service tool paths (stage 5). Shelter/airflow are paid, persisted mitigations. These are real state and NAV effects.
 
-## What is broken / missing for an agent
+## Evidence limitation
 
-- `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:6-12`) covers only `structure_condition`, `soil_fertility`, `compaction_stone`, `standing`, `honey_grade` — **no heat-load lens**. `heat_dome_response` (`lifecycle-drivers.ts:207-212,694-698`) only doubles `shockFrequencyMultiplier`; it does not arm shelter/cooling or compare a mitigated arm against a control.
-- `src/farmbench/engine/scoring.ts:392-393` sums `herd.valueCents` directly; the live tick never rescales that value when heat mortality reduces `head`. Avoided heat deaths therefore do not lift the livestock NAV bucket (only future lost product revenue is visible).
-- On seed 1 the scripted year still loses money, so a heat-resilient driver cannot claim a profitable fixed-seed season.
+- The persona counterfactual is `herdLens('livestock-heat-load-farmer', 'herd health + value', HEALTHY, WEAK, ['cooled','heat-stressed'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:818-821`). It patches opening herd health (`:473-487`) then computes NAV (`:120-136`); it does not play a hot season with and without cooling.
+- Root `README.md` reports the shipped scripted driver unprofitable on seeds 1–3 and the benchmark partial.
 
-## How to fix
+## Runtime status
 
-1. Add a `heat_load` lens to `ENVIRONMENTAL_LENSES` with careful = barn/shelter + cool breeding days vs control = open, assert `carefulNavCents > controlNavCents`, and publish a DRIVER_BAND.
-2. Scale `herd.valueCents` by `head / priorHead` in `updateLivestock` (or reprice the livestock NAV bucket as `valueCentsPerHead * head`) with a monotone-value invariant.
-3. Keep seed 1 unprofitable if intentional, but publish a profitable heat-response arm or document the floor.
+**Runtime-probed: none.** `bun` unavailable; no seed-1 run, dispatch or lens execution was performed. All statements are source-verified.
 
-## Citations
-
-`lat.md/scoring#NAV and outcomes`; `lat.md/validity-evidence#Baselines`; `lat.md/agent-readiness#Environmental-effect prompts`; `src/farmbench/engine/scoring.ts:392-393,1201-1212`; `src/farmbench/runner/lifecycle-drivers-environmental.ts:6-12,98-124`; `src/farmbench/runner/lifecycle-drivers.ts:186-212,694-698`; `docs/reference/scripted-year-baseline.json:14-45`; `README.md:3-7`.
+**Verdict:** mechanically consequential; end-to-end profit reward for heat mitigation is **unproven**.

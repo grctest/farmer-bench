@@ -1,9 +1,19 @@
 # Stage 4 — Pasture failure
 
-**Design intent.** `lat.md/livestock-systems.md#Housing and grazing` says `isPastureGrowingSeason`, `paddockGrowthKgHa`, rest and residual limits bound grazing; the prior audit found a declared drought never withered pasture and `pastureAcres` had no writer.
+**Question:** does declared drought wither pasture through growing-season and growth functions?
 
-**Exposed / reachable / functional (fixed).** `DROUGHT_FORAGE_FACTOR` and `droughtForageFactor` (`grazing.ts:106-111`) zero regrowth under a declared drought; `paddockGrowthKgHa` (`:150-171`) multiplies seasonal regrowth by it, and `grazePaddock`/`checkRotation` pass the `drought` flag through (`:304-317`). `livestock.ts:399` passes `droughtForageFactor(drought)` into feed sharing, and `livestock-tick.ts:727-749` computes `pastureFeedKgPerHead` from `pastureIntake` over fields with `pastureAcres > 0`, applying stocking pressure and overgrazing. `pastureAcres` now **has writers**: `manage_pasture action=assign` (`tools/registry/field-work.ts:978-1072`), `assign_pasture` (`tools/registry/housing.ts:622-651, 756`) and `lease_pasture` (`tools/registry/leases.ts:627-676`); the fallback schema includes `pastureAcres`/`pasture_acres`. `isPastureGrowingSeason` (`grazing.ts:132-137`) remains a static Mar–Oct calendar gate, but drought now zeroes growth inside that window.
+**Design intent:** `lat.md/livestock-systems.md#Housing and grazing` describes paddock rest/growth; `lat.md/weather.md#Climate regimes` lists drought regime bands.
 
-**Broken / missing.** `housing-grazing.ts:2-7` still carries a stale banner describing its helpers as having "no tick/tool callers" and "no parcel carries pasture" — misleading for a now-live seam. Observed `droughtForageFactor` uses the climate regime, not the declared event (see stage 1), so the agent can be told pasture is healthy while the engine withers it. No `pastureAcres`/`standingKgHa` view appears in the per-herd observation despite `manage_pasture action=status` being available.
+**Source-verified mechanics:**
+- `src/farmbench/engine/grazing.ts:133-145` — `isPastureGrowingSeason(cropYearDay)` is true only inside `PASTURE_GROWTH_START_DAY..END_DAY` (Mar–Oct).
+- `src/farmbench/engine/grazing.ts:108-113` — `DROUGHT_FORAGE_FACTOR = 0.1`, `droughtForageFactor(drought)` returns 0.1 or 1.
+- `src/farmbench/engine/grazing.ts:151-174` — `paddockGrowthKgHa` returns 0 outside the season and multiplies water/nitrogen-limited regrowth by `droughtForageFactor(input.drought)`.
+- `src/farmbench/engine/livestock.ts:425` — the nightly pasture update scales `forageKgHa` by `droughtForageFactor(drought)` for fields with `pastureAcres > 0`.
+- `src/farmbench/engine/livestock-tick.ts:942-949,988` — `pastureIntake` feeds `pastureFeedKgPerHead`; winter/top-up paths consider `!isPastureGrowingSeason(cropYearDay)`.
+- `src/farmbench/engine/forage.ts:140-151` — a declared drought also reduces standing grazed forage via `droughtWitheredForage`.
 
-**Fix.** Remove the stale banner; unify observed drought source; add `pastureAcres`, `standingKgHa` and `grazingDaysAvailable` to the herd/field observation view with `enablingTool: 'manage_pasture'`.
+**Assessment:** Fully live and correctly tied to the calendar. A drought inside the growing season cuts daily regrowth to 10%; outside it, growth is already zero, so the mechanic is date-bounded as documented.
+
+**Caveat:** the livestock path keys on the event flag while `forage.ts:592-594` also accepts the climate regime — the same authority split as F1. No source defect beyond that.
+
+**Fix:** resolved by the shared `droughtActiveForState` helper in F1.

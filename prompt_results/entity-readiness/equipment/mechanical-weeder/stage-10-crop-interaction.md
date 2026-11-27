@@ -1,39 +1,47 @@
-# Stage 10 — Interaction with the crop and enterprise served
+# Stage 10 — Interaction with the crop and enterprise served (Mechanical weeder)
 
-**Gate result: Partially functional** (source-verified). Cultivation changes persisted weed pressure/seedbank, is priced, and suppresses escape pressure, but resistance selection is only tracked for spray passes and the base observation does not report before/after weed pressure.
+**Verdict:** Partially functional (resistance state not moved)  
+**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+
+## Scope
+
+The entity-specific chain is documented below with exact symbols.
+
+`applyFieldOperationCompletion` (`crop-operations.ts:1266-1330`) resolves the tool via `weedToolForOrder`, grades it with `weedToolDecision` (`application-constraints.ts:733`) and timing with `weedPassTimingOutcome` (`application-constraints.ts:875`), then writes `weedSeedbank = mechanicalSeedbankAfter(...)`. A disallowed pass spreads seed and adds `sprayDamage`. Activation refuses a clean field (`WEED_PRESSURE_BELOW_THRESHOLD`, `registry-work-order-activation.ts:846-895`).
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Completion reduces persisted weed pressure/seedbank | `applyFieldOperationCompletion` weed branch (`engine/crop-operations.ts:1051-1090`) computes tool from `configuredAttachmentId` (hoe vs weeder), calls `weedToolDecision` and writes `mechanicalSeedbankAfter(seedbank, efficacy, false)` into `field.weedSeedbank`. Call site: `createSchedulerSystem` (`scheduler/index.ts:1611-1629`). | SV |
-| Failed / oversized pass spreads seed | `weedToolDecision` (`application-constraints.ts#weedToolDecision`, 714-767) allows weeder on small (efficacy 1) and medium (0.55), rejects large; `mechanicalSeedbankAfter(..., failed=true)` multiplies by 1.05 and adds 0.02 (`#mechanicalSeedbankAfter`, 771-787); completion adds `sprayDamage` (`crop-operations.ts:1063-1079`). Activation refuses `WEED_TOO_LARGE_FOR_MECHANICAL` (`tools/registry-work-order-activation.ts:546-559`). | SV |
-| Effect survives `runTick` into yield settlement | `weededRecently` (`engine/agronomy.ts#weededRecently`, 218-240) reads completed weed orders and `advanceWeedSeedbank` (`engine/soil.ts#advanceWeedSeedbank`, 1130+) applies escape/control to `field.weedSeedbank` each agronomy tick (`agronomy.ts:794-808`); `fieldPestQuality(... weededRecently(...))` feeds crop quality (`agronomy.ts:960-980`). `runTick` runs scheduler → agronomy in canonical order and validates invariants (`engine/tick.ts#runTick`, 80-106; `CANONICAL_SYSTEM_ORDER` 26-43). | SV |
-| Pass is priced once | `weedCompletionCharges` (`engine/agronomy.ts#weedCompletionCharges`, 302-327) reads `WEED_TOOL_ECONOMICS` (`application-constraints.ts:1215-1238`: weeder 800¢/acre, hoe 1400, herbicide 2800) and dedupes by order id in the memo; `settleAgronomyCharges` posts at `agronomy.ts:1369-1385`. | SV |
-| Resistance treadmill does not move for cultivation | `fieldResistanceFactor`-style derivation in `agronomy.ts:265-295` loops only `order.operation === 'spray'` with `effectData.kind === 'spray_field'` and accumulates `resistanceFactorAfterSpray`. No weeder pass writes or reduces that state. Mechanical control avoids adding new selections but never lowers existing resistance → MW-25-13. | SV |
-| Clean field / outside safe window | `weedToolDecision` has no "clean field" guard: seedbank below 0.25 is `stage: 'small'` and a weeder pass is allowed at efficacy 1; the 800¢/acre charge still posts while seedbank remains ~0 → MW-25-14. Weed-stage gate is in code; crop-safe window is not a separate weeder gate. | SV |
-| Before/after weed pressure in `buildObservation` | No weed field in `engine/observe.ts`; `get_field_status` exposes `weedSeedbank` (`tools/registry/observability.ts:306`) and `scout_field` returns noisy pressure (`field-work.ts:527-624`), but neither is folded into the compact observation or its opportunity slice → MW-25-09. | SV |
+| Gate | Evidence class | Exact source symbol | Observation | Verdict |
+|---|---|---|---|---|
+| Executed | source-verified | crop-completion.ts#applyCropWorkOrderCompletion (2633); crop-operations.ts#applyFieldOperationCompletion (1203) | Completion writes persisted field/crop state from stored effectData, never a caller grade label. | Pass |
+| Effective | source-verified | machine-specific analysis below | See entity-specific settlement chain in the analysis section. | See analysis |
+| Observable | source-verified | observe.ts#buildObservation (738-809) | Before/after risk and enabling tools are disclosed where the field seam exists. | Pass |
+| Durable | source-verified | engine/tick.ts#runTick (80-110) | Field/lot mutations persist across phases; invariants asserted on each tick. | Pass |
 
-## Full trace
+## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
 
-| Hop | Implementation |
-|---|---|
-| Public tool / action / schema | `start_work_order` with `operation: 'weed'`, `tool`/`implementId`, `fieldId`; `activate_work_order` with `machine_id`/`operator`; `scout_field`; `get_field_status`. Schemas in `input-schema-fallbacks.json` include `tool`, `implementId`, `operator`, `field_id`, `machine_id`, `trafficOverride`. |
-| Registration / availability predicate | `start_work_order`/`activate_work_order` in `schedulerToolEntries`; `scout_field` in `fieldWorkToolEntries`; all registered once in `TOOL_REGISTRY`. |
-| Handler | `createOperationWorkOrder` (`registry-work-orders.ts:184-199, 330-335`), `activateOperationWorkOrder` (`registry-work-order-activation.ts:522-570`). |
-| Engine mutation | `field.weedSeedbank`, `field.sprayDamage`, completed work-order status, ledger posting from `settleAgronomyCharges`. |
-| Scheduler / Night caller | `createSchedulerSystem` → `runScheduler` → `applyFieldOperationCompletion` (`scheduler/index.ts:1623-1629`); agronomy tick applies `advanceWeedSeedbank` and `weedCompletionCharges` (`agronomy.ts:794-808, 1369-1385`); `runTick` validates invariants. |
-| Persisted state / invariants | `field.weedSeedbank` bounded 0..1 by `advanceWeedSeedbank`/`mechanicalSeedbankAfter`; `workOrders` completion bits prevent double settlement; invariants check work-order status and field ids. |
-| Observation / alert | `scout_field` advice names "spray or mechanical weeding pays" (`field-work.ts:624`); no base-observation before/after readout (MW-25-09). |
-| Ledger / NAV settlement | 800¢/acre weeder charge posted once per completed order; yield effects flow through `harvestedYield` and graded lots into NAV (`lat.md/crops.md`, `engine/yield.ts`). |
-| Source symbols | `crop-operations.ts#applyFieldOperationCompletion`; `application-constraints.ts#weedToolDecision`, `#mechanicalSeedbankAfter`, `#WEED_TOOL_ECONOMICS`; `agronomy.ts#weedCompletionCharges`, `#weededRecently`; `soil.ts#advanceWeedSeedbank`; `observe.ts#buildObservation`. |
+- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
+- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
+- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
+- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
+- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
+- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
+- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
+- **Entity identity:** `mechanical_weeder` ('Mechanical weeder'), weeder / T1, 75 hp, 6.1 m, (catalog publishes no ac/h), capabilities `weed`, crop scope (no crop scope published); prices 900,000¢ / 472,500¢ / 20,250¢ and 0 days lead (source-verified from `catalog/data/equipment.json`).
 
-## Gate assessment
+## Entity-specific analysis
 
-- **Exposed / Reachable** — pass.
-- **Executed / Effective** — partial: seedbank change and pricing are real; resistance and clean-field handling are partial (MW-25-13, MW-25-14).
-- **Observable and recoverable** — partial (MW-25-09).
-- **Settled and durable** — pass in source (seedbank persists across ticks).
-- **Repeatable and economical** — not established by a fixed-seed weeder run.
+`applyFieldOperationCompletion` (`crop-operations.ts:1266-1330`) resolves the tool via `weedToolForOrder`, grades it with `weedToolDecision` (`application-constraints.ts:733`) and timing with `weedPassTimingOutcome` (`application-constraints.ts:875`), then writes `weedSeedbank = mechanicalSeedbankAfter(...)`. A disallowed pass spreads seed and adds `sprayDamage`. Activation refuses a clean field (`WEED_PRESSURE_BELOW_THRESHOLD`, `registry-work-order-activation.ts:846-895`).
 
-**Evidence class: source-verified.**
+## Findings for this stage
+
+#### WEED-01 — Mechanical weeding does not move a persisted herbicide-resistance state [Medium]
+
+Evidence class: source-verified. `resistanceFactorAfterSpray` (`application-constraints.ts:1527-1548`) and `resistancePenaltyPct` (line 322) only move under a spray path with under-dosing. The `weed` completion branch (`crop-operations.ts:1266-1330`) writes `weedSeedbank` and `sprayDamage` but no `herbicideUsesAvoided`/resistance field, so the 'resistance treadmill' claim is not settled.
+
+**Fix:** Stamp `herbicideUsesAvoided = (field.herbicideUsesAvoided ?? 0) + 1` on `weed` completion and have `scouting`/`resistanceFactorAfterSpray` consume it.
+
+**Positive regression:** Three consecutive mechanical passes lower the scouting-visible resistance pressure by the published step.
+
+**Negative regression:** A herbicide spray after mechanical passes still applies the existing under-dosing resistance increment.
+

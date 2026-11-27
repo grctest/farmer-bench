@@ -1,65 +1,55 @@
-# Stage 13 — Invariants, guard paths and 365-day durability
+# Stage 13: Invariants, guard paths and 365-day durability
 
-**Stage verdict: Partially functional.** The fee post, Night reply and tick all
-hold the consultation and ledger invariants, and too-early/too-late/
-insufficient-cash/duplicate guards fail safely. No source-level 365-day run was
-executed, so terminal-state durability is source-reasoned only, not runtime
-proven.
+Checks that the fee, tick and year boundary preserve a valid consultation seam.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_consultation` (order 92.6, domain `observe`, phase `M/A/E`; actions request/status/apply_advice/cancel/resolve_second_opinion) and `consult_union_rep` (order 92.65, domain `observe`, phase `M/A/E`); alias `request_consultation` → `manage_consultation` via `CONSULTATION_TOOL_ALIASES` |
+| Exported schema | `manage_consultation` has a hand-written closed schema admitting action/verb, specialistId/specialist_id, topic/subject, brief/question, requestKey/key, id variants with conditional required clauses. `consult_union_rep` declares no inputSchema; `TOOL_REGISTRY` generates a closed fallback from `fallbackArgKeysFor('consult_union_rep')` = `['action'] + COMMON_TOOL_ARG_KEYS`, which does not contain brief/question/requestKey/letterId (H-1). Dispatcher validation uses the broad open `validationInputSchema`, so direct calls still pass. |
+| Registration / availability | `consultationToolEntries` spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` throws on duplicate names at module load; no `available`/`prerequisite` filter, so both entries are provider-visible and phase-available in M/A/E. |
+| Handler | `manage_consultation` case 'request' → `requestConsultation`; case 'cancel' → `cancelConsultation`; `consult_union_rep` → `requestConsultation(state,'union_rep','labour',brief,...,requestKey)`; `pay_payroll` → `unionRepLabourBlock`. |
+| Engine mutation | Appends a `ConsultationRecord` to `extendedSystems.consultations.requests`, posts a balanced `professional_fees` debit / `cash` credit of 5,000c, and recomputes `finance.cashCents` from the ledger. |
+| Scheduler / Night caller | `advanceConsultationNight` is called from `src/farmbench/engine/finance-system.ts#createFinanceSystem` on Night; resolves due replies on the isolated `consult.reliability` stream. |
+| Persisted state / invariants | `extendedSystems.consultations.requests`; caps `MAX_CONSULTATIONS`=24 and `MAX_CONSULTS_PER_SPECIALIST`=6/year; validated by `assertConsultationState` in `invariants-extra.ts`, reached from `assertStateInvariants`. |
+| Observation / alert | `consultationAlerts` (pending/ready/expired, deadlineDay=arrivalDay) is spread into observation via `observe-views.ts#buildObservationContext`; `CONSULT_REPLY_READY` notice on resolution; `manage_consultation status` publishes fee, lag, accuracy, bias, topics, confidence, suggestion and expiry. |
+| Ledger / NAV settlement | `postLedgerEntry` debits `professional_fees` 5,000c / credits `cash`; cancel refunds by crediting `professional_fees` and debiting `cash` for union_rep; `scoreFarmRun` reads `computeNav` from ledger-derived cash. |
+| Exact source symbols | `invariants.ts#assertStateInvariants`; `invariants-extra.ts#assertConsultationState`; `tick.ts#runTick`; `consultation.ts#requestConsultation#advanceConsultationNight` |
+
+## Stage-specific reality
+
+`assertConsultationState` validates id/specialist/topic/brief/fee/day/caps and is called directly by `assertStateInvariants` (`invariants.ts:161`; `invariants-extra.ts:1269-1310`). `runTick` advances the clock, runs systems in canonical order and calls `assertStateInvariants` (`tick.ts:80-105`). `addInfoDays` wraps arrival/expiry into the next year, and `requestConsultation` refuses an arrival in a later year, so a year-boundary close cannot mint a reply outside the run. Insufficient cash, duplicate key, short brief, wrong topic and horizon overflow all return with unchanged state. No 365-day run was executed.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `assertStateInvariants` calls `assertConsultationState` in fixed order | `src/farmbench/engine/state/invariants.ts:89-144` (call at :133) | source-verified |
-| Consultation validator checks cap, id uniqueness, enums, day ranges, confidence/suggestion bounds, per-specialist cap | `src/farmbench/engine/state/invariants-extra.ts:1006-1044` | source-verified |
-| `runTick` checks invariants after all systems each tick | `src/farmbench/engine/tick.ts:99-104` | source-verified |
-| Night reply is idempotent (already-resolved records skipped; one notice per id) | `src/farmbench/engine/consultation.ts:291-297,325-344` | source-verified |
-| Year-boundary date math uses safe integers and 365-day wrap | `src/farmbench/engine/info-state.ts:185-205` | source-verified |
-| Rejected requests leave state unchanged; no phantom debit | `consultation.ts:190-226` | source-verified |
-| Tick/persistence commit uses canonical hashes and validated reads | `lat.md/simulation.md:25-29`; `lat.md/persistence-formats.md:19-23` | committed-artifact |
-| Fixed-seed 365-day terminal state was not executed in this audit | `verification.md` | source-verified (this audit) |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Consultation seam validated on every tick | invariants.ts:161; invariants-extra.ts:1269-1310 | source-verified | full |
+| Year-boundary reply guarded | consultation.ts:404-420; info-state.ts#addInfoDays | source-verified | full |
+| Fixed-seed 365-day run reaches terminal state | not executed | runtime-probed | not performed |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `manage_consultation{action:'request'|
-  'status'}` and `manage_mail{action:'receive'|'list'|'open'|'flag'|'route'}`;
-  schemas as stages 1/5.
-- **Registration / availability predicate.** Phase `M/A/E`; Night mutations
-  blocked at the dispatcher (`dispatcher.ts:1014-1035`), so a tick cannot be
-  forced through a tool during Night.
-- **Handler.** `registry/consultation.ts:27-87`; `registry/letters.ts:69-171`.
-- **Engine mutation.** Fee posts once (`consultation.ts:246-262`); reply writes
-  bounded fields only (`:319-323`); no mutation occurs on rejection
-  (`:190-226`). Year-boundary crossings keep arrival days in 1..365 via
-  `addInfoDays` (`info-state.ts:196-205`).
-- **Scheduler / Night caller.** `runTick` advances the phase, runs the canonical
-  system set including `createFinanceSystem` (which calls
-  `advanceConsultationNight` at `finance-system.ts:139`), then asserts
-  invariants (`tick.ts:99-104`). This repeats every tick of the 365-day run.
-- **Persisted state + invariants.** The hub
-  (`invariants.ts:89-144`) checks ledger/cash consistency (`:96`, `:123`) and
-  the consultation seam (`:133`); the detail validator
-  (`invariants-extra.ts:1006-1044`) enforces ≤24 records, unique ids, closed
-  specialist/topic/suggestion vocabularies, 1..365 day ranges, confidence in
-  0..1 and ≤6 per specialist. Snapshots re-validate state on read
-  (`lat.md/persistence-formats.md:19-23`, committed-artifact).
-- **Observation / alert.** `CONSULT_REPLY_READY` notices use the unique
-  `NOTICE-CONSULT-<id>` key (`consultation.ts:336`), avoiding the duplicate-notice
-  invariant class; `consultationAlerts` feeds each round
-  (`observe-views.ts:2147`).
-- **Ledger / NAV settlement.** Balanced posting at request; no Night ledger
-  effect; NAV via cash (`scoring.ts:508,865-886`). No money mint on any guard
-  path (early returns precede posting).
-- **Exact source symbols.** `assertStateInvariants` (`invariants.ts:89`),
-  `assertConsultationState` (`invariants-extra.ts:1006`), `runTick` (`tick.ts:80`),
-  `createFinanceSystem` (`finance-system.ts:86`), `advanceConsultationNight`
-  (`consultation.ts:282`), `addInfoDays` (`info-state.ts:196`).
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Findings referenced
+## Findings
 
-- **M-2** — letter route can mark a failed debit as dispatched; the state stays
-  invariant-valid but agent-visible recovery information is wrong.
-- **M-3** — duplicate requests remain invariant-valid (unique ids, caps) while
-  double-billing; the invariant layer cannot detect economic duplication.
-- **Economic/runtime limit** — no fixed-seed 365-day terminal run was executed;
-  durability beyond the source-level invariant chain is **not re-probed**.
+L-1
+
+## Stage verdict
+
+Structural durability is source-verified; terminal-state reachability is not runtime-proven.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

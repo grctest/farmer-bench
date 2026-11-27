@@ -1,25 +1,17 @@
-# Stage 7 — Observation and alerts (option position)
+# Stage 7 — Observation and alerts (`option position`)
 
-Verdict: **partial** — `get_options` discloses position/mark values, but neither it nor `buildObservation` publishes expiry, next enabling tool, or a margin-call deadline. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `get_options` (phase `*`, action `get_positions`), `get_observation` deadlines/opportunities. |
+| Handler | Publishes positions with engine marks, margin, unrealized P&L; `settle_option` result reports ignored caller mark/exercise. |
+| Engine | `optionMarkValueCents` (`:318-328`), `optionTimeValueCents` (`:282-315`), `optionDaysUntilExpiry` views. |
+| Scheduler/Night | Margin-call notices and auto-settlement notices feed observation. |
+| State/invariants | Read-only. |
+| Ledger/NAV | No posting from reads. |
+| Symbols | `advanced-systems.ts#get_options:167+`; `options.ts#optionMarkValueCents`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `get_options` returns positions, intrinsic/mark values, mark source | source-verified | `advanced-systems.ts:196-226` | pass |
-| `buildObservation` alerts/notices validated | source-verified | `observe.ts:338-341` | pass |
-| `get_futures_positions` style enabling tool on option read | source-verified | `quotes.ts:...` (`enablingTool: 'close_position'`) | n/a |
-| `get_options` names `settle_option` | source-verified | absent | **fail (F-09)** |
-| Option expiry in `namedDeadlines` | source-verified | `observe-alerts.ts:378` | **fail (F-09)** |
+**Evidence matrix:** position/terms/next deadline/collateral (margin) and enabling tools disclosed — source-verified. Note OP-02: the displayed `premiumCentsPerUnit` may disagree with the ledger premium at non-neutral standing.
 
-## Full trace
-
-- **Public tool/action + schema:** `get_options`, `get_observation`.
-- **Registration/availability:** phase `*`.
-- **Handler:** `buildObservation`, `get_options`.
-- **Engine mutation:** none.
-- **Scheduler/Night:** nightly marks reflected in `markDay`/`markSource`.
-- **Persisted state/invariants:** persisted reads re-run invariants.
-- **Observation/alert:** `OPTION_AUTO_SETTLED` notice exists, but expiry/margin call are not named deadlines.
-- **Ledger/NAV:** no divergence.
-- **Fix refs:** F-09.
+**No new finding** (OP-02 recorded in stage 3). **Regressions:** positive — status premium equals ledger charge at neutral standing; negative — a forged caller price appears only in `ignoredArgs`.

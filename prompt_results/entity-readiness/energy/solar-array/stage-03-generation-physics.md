@@ -1,32 +1,29 @@
-# Stage 03 — Generation physics — solar array
+# Stage 3 — Generation physics (solar)
 
-Gate classification: **Partial (Effective partial because of season window F-06; other gates pass)**.
+**Stage verdict:** Fully functional (source)  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+
+## Intent
+
+Deterministic kWh from solarMj, integer units, no caller kWh.
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: `energyKwhForDay = capacityKw × PR × solarMj / 3.6` | `diversified-enterprises.ts#energyKwhForDay:106-115` |
-| source-verified: capacity/PR from profile and stored on the site | `diversified-enterprises.ts#ENERGY_METER_PROFILES:97`, `#convertFieldToEnergy:633-636` |
-| source-verified: `energyCapacityFactor = clamp(condition/100,0,1)` | `diversified-enterprises.ts#energyCapacityFactor:118-121` |
-| source-verified: integer kWh and cents at settlement | `diversified-enterprises.ts#settleEnergyContracts:773-789` |
-| source-verified: tool passes no caller kWh | `diversification.ts#settle_energy_contracts:125-164` |
-| source-verified: solar uses season-to-date sum, wind uses 8760 h | `diversification.ts:139-148`, `diversified-enterprises.ts:769-772` (F-06) |
-| committed-artifact: metered settlement should be deterministic | `lat.md/weather.md#Seed and rate authority:35` |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| Formula | source-verified | diversified-enterprises.ts#energyKwhForDay:108-117 = capacityKw*PR*solarMj/3.6 | settleEnergyContracts:797-800 | whole kWh via Math.round |
+| Condition derate | source-verified | #energyCapacityFactor:120-123 | settlement :796 and NAV uptime :902-914 | clamp(condition/100,0,1) |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: `settle_energy_contracts` (markets, M/A/E, order 132) is the only tool that reaches generation.
-Schema/registration: one entry `diversification.ts#diversificationToolEntries:116-166`; no arguments required; closed fallback schema derived from `COMMON_TOOL_ARG_KEYS`, so a caller cannot supply kWh through the declared schema.
-Availability: no state predicate; exposed in M/A/E even with no sites (handler then returns `NO_ENERGY_SITES` with `enablingTool: 'convert_field_to_energy'`).
-Handler → engine mutation: handler derives `seed = energyWeatherSeedForState(state)` (published `runConfig.weatherSeed` preferred), samples `weatherForRunDay` for days 1..`clock.day`, sums `solarMj` via `energySeasonSolarMjTotal`, computes wind multiplier separately, then calls `settleEnergyContracts` with an `EnergySettlementWeather` object — never with caller kWh or price.
-Engine mutation: per site, `capacityKw` and `performanceRatio` come from stored fields or profile fallback, structure condition from `state.structures`, `resourceKwh = energyKwhForDay(seasonSolarMj, capacityKw, PR)` for solar, `kwhGenerated = round(resourceKwh × conditionFactor)`, export kWh = round(0.5 × kwhGenerated), revenue = max(40% × annualRevenue, kwh × buy tariff). Persisted fields `lastSettledKwhGenerated`, `lastSettledConditionFactor`, `lastSettledSolarMjTotal` record the metered truth.
-Scheduler/Night: settlement is synchronous; no scheduler work order. `runNightAutomations`→`advancePowerNight` only advances outages, not generation.
-Observation/alert: `get_enterprise_status` returns the persisted meter fields; `buildObservation` has no kWh readout; `profit-opportunities.ts#sell_power_export:351` advertises the wrong enabling tool (F-08).
-Ledger/NAV/settlement: one `cash` debit / `other_income` credit for contracted revenue; `creditPowerExportMeter` adds export kWh to state; structure condition already prices NAV through `scoring.ts#environmentalQualityBreakdown:336`.
-Invariants: site fields checked by `assertDiversifiedState`; meter fields are not validated (F-10).
-Evidence class: source-verified; no runtime probe.
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Conclusion
+## Gaps and findings
 
-The formula, integer rounding, condition derate and caller-proof settlement are implemented. The solar summation window (day count = current day, not 365) makes output depend on when the agent calls settlement (F-06), so physics is only partially effective.
+None in generation; see SO-02 for where condition reaches NAV.

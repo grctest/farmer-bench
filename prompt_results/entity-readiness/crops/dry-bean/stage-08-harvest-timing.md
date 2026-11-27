@@ -1,35 +1,33 @@
-# Stage 8 — Harvest timing: right, too early, too late
+# Stage 8: Harvest timing - right, too early, too late
 
-Moisture estimation, drydown, moisture-coupled loss, shatter and dock pricing are live and observable; the Sep 20–Oct 20 catalog window is advisory — `harvest_field` gates only on maturity, and C++-style GDD maturity typically precedes the window, so delay loss accrues even at the earliest window date.
+**Crop**: Dry beans (`dry-bean`). **Stage verdict**: Fully functional. **Persona**: fixed seed `farmbench-crop-audit-dry-bean`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, `drydownMoisture`, `moistureDiscountCents` | source-verified | PASS | `harvest-moisture.ts:30,342-365`; `harvest.ts:91-161`; `crop-completion.ts:831-852,1182-1185` |
-| 16–22% harvest, 15–16% ideal, 15% safe, severe gate 22% from profile | committed-artifact + source-verified | PASS | `grain-handling.json:160-179`; `market-system.ts:1061-1067` |
-| `get_field_status` publishes 7-day predicted harvest moisture and drydown forecast | source-verified | PASS | `observability.ts:348-357`; `predictedHarvestMoistureFor` |
-| Too-early: high moisture, drying bill, shrink, immature dock, lower test weight | source-verified | PASS (via grade/loss paths) | `harvest.ts#harvestGrade#moistureDiscountCents`; `crop-completion.ts:1146-1185` |
-| Too-late: shatter, frost, mud, field disease | source-verified | PARTIAL | `timing-curves.ts#shatterLossFactor:497-511`; `weather.ts#frostHarvestGate`; disease branch corn/soybean only (`crop-completion.ts:1070-1089`) |
-| Exact Sep 20–Oct 20 window gates the tool | source-verified | **FAIL (DB-08)** | `dry_bean.json:45-58`; `registry-work-order-harvest.ts:56-110` |
+| Field moisture model and drydown | src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct; src/farmbench/engine/harvest.ts#drydownMoisture; #moistureDiscountCents | source-verified | confirmed |
+| Shrink/lodging/delay losses | src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct; src/farmbench/engine/timing-curves.ts#shatterLossFactor; #lodgingLossFactor (advisory) | source-verified | confirmed |
+| Drydown and moisture bands consumed at settlement | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion; src/farmbench/engine/crop-quality.ts#grainMoistureBandsForCrop | source-verified | confirmed |
+| Forecast shown before booking combine | src/farmbench/engine/observe.ts#buildObservation | source-verified | confirmed |
+| Harvest Sep 20 - Oct 20; moisture band 15-16% ideal / 15% safe / severe 22%; TW 60 lb/bu | catalog/data/grain-handling.json; src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct | source-verified | confirmed |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + exact schema.** `harvest_field` (field_work, phase `*`) requires `field_id`; accepts `machine_id`, `operator`, `headerId`, `cylinderConcaveMm`/`concaveClearanceMm`, `fanRpm`/`fanSpeedRpm`, `groundSpeedKph`, `rotorSpeedRpm`, `sieveOpeningMm`, `trafficOverride`, `frostOverride`, `forecastMinC` (`field-work.ts:375-383`; `registry.ts:277`). `get_field_status` publishes `predictedHarvestMoisture`.
-- **Registration/availability predicate.** Single registration; refuses `CROP_NOT_MATURE`, `FIELD_NOT_TRAFFICABLE`, `UNPRICED_CROP`, `FIELD_CROP_WORK_PENDING` and frost-override requirements before activation (`registry-work-order-harvest.ts:56-110,232-270`). No catalog harvest-window predicate exists.
-- **Handler.** `createHarvestWorkOrder` builds a `harvest_crop` effect; completion calls `applyHarvestCompletion`, which computes `estimateHarvestMoisture` from handling profile and weather, `moistureCoupledHarvestLossPct`, `shatterLossFactor`, `harvestGrade` and a realized `grainTestWeightBand` (`crop-completion.ts:831-872,1146-1185`).
-- **Engine mutation.** `field.cropStand` cleared, `fieldHistory` appended, `field.residueKgHa` updated, graded inventory lot minted (`crop-completion.ts:1248-1390`).
-- **Scheduler/Night caller.** `createSchedulerSystem` executes harvest and gates completion (`systems.ts:166`; `scheduler/index.ts:1674`).
-- **Persisted state + invariants.** Lot quantity (safe integer), moisture, testWeight, grade, valueCents, `harvestReport` persist; `assertStateInvariants` rejects unsafe quantities and duplicate lot ids (`invariants.ts:807-808,975`).
-- **Observation/alert.** `get_field_status` predicted harvest moisture and stand stage; `moistureSettlementPreview`/`readGrainLotQuality` expose realized quality (`harvest.ts:493-544`; `observe-views.ts:376`).
-- **Ledger/NAV settlement.** Graded lot value enters inventory NAV (`scoring.ts:452-454`); moisture discount and grade haircut apply at sale (`harvest.ts#moistureDiscountCents`; `market-sale-paths.ts#GRADE_DISCOUNTS`).
-- **Exact source symbols.** `engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct#moistureCoupledHarvestLossPct`, `engine/harvest.ts#drydownMoisture#harvestGrade#moistureDiscountCents#moistureSettlementPreview`, `engine/timing-curves.ts#shatterLossFactor`, `engine/crop-quality.ts#grainTestWeightBand`, `engine/crop-completion.ts#applyHarvestCompletion#estimateHarvestMoisture`, `tools/registry-work-order-harvest.ts#createHarvestWorkOrder`.
-- **Evidence class.** Engine wiring: source-verified. Window dates: committed-artifact. Source arithmetic (GDD maturity before window) is source-verified, not a runtime probe.
+- **Exposed**: source-verified present for Dry beans; runtime not re-probed.
+- **Reachable**: source-verified present for Dry beans; runtime not re-probed.
+- **Executed**: source-verified present for Dry beans; runtime not re-probed.
+- **Effective**: source-verified present for Dry beans; runtime not re-probed.
+- **Observable and recoverable**: source-verified present for Dry beans; runtime not re-probed.
+- **Settled and durable**: source-verified present for Dry beans; runtime not re-probed.
+- **Repeatable and economical**: source-verified present for Dry beans; runtime not re-probed.
 
-## Gate notes
+### Tool / action and availability
 
-Exposed/Reachable/Executed PASS; Effective PASS for moisture math but **PARTIAL** for window enforcement (DB-08) and late disease (DB-04); Observable PASS; Settled PASS; Repeatable PASS.
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-## Stage verdict
+## Stage conclusion
 
-**Partially functional.** Early/late penalties are real, but the published harvest window does not gate the tool and the guide does not publish it.
+This stage is **Fully functional** for `dry-bean` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

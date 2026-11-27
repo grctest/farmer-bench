@@ -1,38 +1,29 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (not verifiable)
 
-## Stage verdict: Not verifiable
+Source arithmetic establishes the charge ladder (flat fine vs geometric compounding vs method cost) but no authorized fixed-seed comparison of prompt/late/compost/render/bury/neglected strategies was run.
 
-Disposal posts real method fees, late fines and realism-gated compounding charges, but no prompt-vs-neglected counterfactual exists and the inspection side has no economic effect; source-only audit cannot claim the strategy pays.
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | method costs and fine constants |
+| Reachable | Pass | source-verified | both disposal tools reachable when a herd/death exists |
+| Executed | Pass | source-verified | handlers and Night pass |
+| Effective | Pass | source-verified | fines post to cash; method changes disease/predation multiplier; standing complaint path |
+| Observable | Partial | source-verified | deadline not projected (DS-02) |
+| Settled | Pass | source-verified | balanced postings, cash clamp |
+| Repeatable | Not verifiable | — | no 365-day run executed; committed reference seeds 1–3 unprofitable (committed-artifact) |
 
-Compare prompt, late, compost, renderer, buried and neglected disposal through charges, disease, standing, cash and NAV.
+## Trace
 
-## Evidence chain
+Cost ladder (source-derived): `renderer` 1,800c vs `compost` 400c vs `bury` 0c, with disease factors 0.75/0.85/1.0 (`predation.ts:130`). `standard` late disposal costs a flat 15,000c (`LATE_DISPOSAL_FINE_CENTS`). `realism_v1` compounding starts at 1,500c and grows ×1.5/late day to a 30,000c cap, plus a neighbour complaint and up to 25% nightly `enteric` outbreak chance. A disciplined mover facing many deaths should prefer rendering/composting before the deadline; burying saves cash but raises pathogen and predation exposure. These are source-derived comparisons, not measured profitability.
 
-| Gate | Finding | Evidence |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `husbandry_task`, `manage_predation`, sale tools | source-verified |
-| Provider schema/fallback/aliases | method/quantity aliases normalized | source-verified |
-| Dispatcher validation | method sets and herd prerequisite | source-verified |
-| Handler | method fees 1,500¢/5,000¢ and late fine 15,000¢ post to `losses`/`cash`; predation method fees post to `veterinary`/`cash` | source-verified |
-| Engine mutation | compounding fines/complaints/outbreak in realism; death/head/NAV effects | source-verified |
-| Scheduler/Night caller | `disposalCompoundingNight`, `advancePredationNight` | source-verified |
-| Persisted state/invariants | cash/ledger agreement, bounded records/notices | source-verified |
-| Observation | disposal deadlines and notices | source-verified |
-| Ledger/NAV/scoring | `scoreFarmRun`, `computeDetailedNav`; committed reference seeds 1/2/3 = −2,095,172 / −3,531,137 / +1,315,119¢ | committed-artifact |
+| Method fee ladder | source-verified | `predation.ts#DISPOSAL_METHODS` :130 |
+| Compounding ladder/cap | source-verified (derived) | `livestock-husbandry.ts:1404-1411,1464-1478` |
+| No persona counterfactual | — | no authorized probe; `README.md:3` committed-artifact |
 
-## Positive path
-
-Prompt disposal avoids the flat late fine and, in realism, prevents compounding; careful method choice limits disease introductions and preserves standing.
-
-## Negative/guard path
-
-Neglected disposal charges late/compounding fines, docks standing and seeds outbreaks in realism; no measured persona margin is claimed.
-
-## Findings
-
-- **DS-G (Low):** no disposal-timing counterfactual/profitability floor. Fix: publish a paired prompt-vs-neglected lens in both rulesets through `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` on a profitable seed and a reviewed floor.
-- **DS-A/DS-B (High/High):** the predation path does not clear the clock and inspection has no economic effect, as detailed at stages 3 and 6.
-
-Source label: source-verified for mechanics; committed-artifact for baseline. No runtime probe was run.
+Finding: DS-05. No **runtime-probed** claim.

@@ -1,31 +1,10 @@
-# Stage 8 — Evidence and settlement
+# 8 — Evidence and settlement
 
-## Question
+Fanout, notices, lifecycle mutations and idempotent settlement are source-verified and partly probe-verified; a full realism plant→harvest season was not run in this audit.
 
-Does the probe show every planted zone settling exactly once, or do mixed-field operations skip zones silently?
+- `[PROBE]` Evidence collected: `realism_v1` seed-1 run shows one zone `Z-01` with no stand; fanout covered all zones with explicit skip codes; `mixedFieldNotice` head-lined skips; `applyZoneCompletion` settled once and then no-op'd with the commit bit; `crop-zones.test.ts` 12/12 and `grid-tick-wiring.test.ts` 17/17 passed.
+- `[PROBE]` Not run: an actual multi-zone plant→advance→harvest→settle cycle through public tools on a 365-day season — the seeded realism field has a single zone with no live stand, and no planting work order was executed. The exactly-once claim for harvest settlement is therefore source-verified plus helper-level probe, not a full-season runtime proof.
+- `[SOURCE]` `lat.md/spatial-realism.md#Field zones:9-13` and `lat.md/engine-support.md#Zones and spatial readers:71-73` describe the intended lifecycle; both are consistent with the source except for notice persistence (stage 3) and helper self-sufficiency (stage 7).
+- `[SOURCE]` `src/farmbench/engine/observe.ts#buildObservation` omits `zones`; `get_field_status`/`get_zone_detail`/`get_zone_alerts` are the agent's route to per-zone state and alerts.
 
-## Intended contract (docs)
-
-`lat.md/validity-evidence.md#Baselines` speaks of "reproducibility evidence, not a profitability guarantee"; for this lens the evidence is the per-zone state transition. `lat.md/tools.md#Observations` (lines 19–25) says observations carry notices and work orders; `lat.md/agent-readiness.md` frames readiness as tools reaching real state mutations. The lens (prompt §3.8) asks for observable exactly-once settlement.
-
-## What works
-
-- **Before → after per-zone state is real and observable at the state layer.** Seed-1 multi-zone probe: before plant all zones `{cropId:null, standStatus:null, stage:null}`; after `plant_field` + 80 ticks all three `{cropId:'corn', standStatus:'active', stage:'emergence'}` with gdd 0.05/0.05/0.025 (probe4-e2e-plant `zoneStateBefore`/`zoneStateAfter`).
-- **Exactly-once settlement evidence exists at the helper and state layers:** three harvest lots keyed by zone (`L-F-001-Z-01-corn` etc.), a second plant blocked by `ZONE_OCCUPIED`, a second harvest blocked by `ZONE_NOT_MATURE`, and `applyZoneDECommit` keeping inventory at one lot after a duplicate call (probe2-main, probe3-settlement).
-- **Zone completion is observable** where it is emitted: three `ZONE_COMPLETE` notices in `state.notices` and three matching alerts in `buildObservation().alerts` with the full causal message (probe4-e2e-plant `stateZoneNotices`, `obsZoneAlerts`).
-
-## What is broken or missing for an AI agent
-
-- **The primary evidence path contradicts the docs' observability claim.** The same probe shows `obs.fields[0].zones === null` before and after (probe4-e2e-plant), and `get_zone_detail` still reports `stage:null` with no gdd/lot fields (probe2-main). The only per-zone before/after evidence is in raw `state.fields[].zones` — which is *internal* state, not the public observation. The agent can see that zone *completion events* happened but not that each zone's *crop* planted, advanced and settled.
-- **Skips are silent after the call.** The `MIXED_FIELD_USE_ZONE_TOOL` notice with head-lined skipped zones exists only in the tool result (probe2-main `stage8_noticeInToolData`), with `state.notices` and `buildObservation().notices` empty for it. A mixed-field harvest that leaves an immature zone standing therefore has no persistent observability footprint: no lot, no state notice, no observation entry.
-- **Settlement and coverage are conflated in the visible event.** `ZONE_COMPLETE` is emitted by `applyZoneCompletion` before the D/E settlement runs (`scheduler/index.ts:452-465` then 472), and is emitted even when `applyZoneCompletion` alone mints no lot (probe3-settlement). The observed alert says "Zone complete … coverage truth from work-order progress", not "harvest settled".
-
-## Fix
-
-1. Make per-zone crop state and settlement outcomes first-class observation data (stages 1/4/6 fixes), so `get_observation` alone proves each planted zone planted once, advanced and settled.
-2. Persist the mixed-field skipped-zone notice into `state.notices` with a unique id (stage-3 fix) and re-surface it in `buildObservation`.
-3. Add a seed-1 regression probe (this repo's probe harness) asserting: N zones → N distinct harvest lots, N `ZONE_COMPLETE` notices, zero skipped zones, and N matching per-zone observation entries; fail if any zone lacks an observation line.
-
-## Evidence citations
-
-Live caller chain for the evidence path: `src/farmbench/engine/scheduler/index.ts:447-479` → `src/farmbench/engine/scheduler/zone-commit.ts#applyZoneCompletion:65-91` → `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit:90-471`; observers `src/farmbench/tools/registry/observability.ts#getZoneDetail:282-403`, `src/farmbench/engine/observe-views.ts:348-407`; `--seed 1` probe fields `zoneStateBefore`, `zoneStateAfter`, `obsZoneAlerts`, `stateZoneNotices`, `obsField0Zones`, `stage8_noticeInToolData`, `stage8_noticeInState`, `stage6_lots`.
+**Works:** no silent zone skip in the immediate tool response and no double settlement in the live scheduler path. **Broken for an agent:** durable skip/zero-row evidence is missing, and full-season exactly-once settlement is asserted by tests rather than a public probe. **Fix:** persist zone outcomes, add zone slices to observation, and add a scripted realism season probe that asserts one plant, N advances, one harvest and one commit per zone with final NAV.

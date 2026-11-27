@@ -1,36 +1,33 @@
-# Stage 10 — Observation and alerts
+# Stage 10 — Observation and alerts — `river_bottom_80 (River bottom 80)`
 
-Entity: **river bottom 80** (`river_bottom_80`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: F-10.
+Status, auction and observation tools disclose parcel features, notices and near-term deadlines.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | get_field_status/get_land_auctions exposed phase * | `tools/registry/observability.ts#get_field_status; land-auctions.ts#get_land_auctions` | source-verified | PASS |
-| 2 | buildObservation, MAX_OBSERVED_NOTICES=100, NEAR_TERM_DEADLINE_DAYS=3 live | `engine/observe.ts#buildObservation; observe-views.ts#MAX_OBSERVED_NOTICES/#NEAR_TERM_DEADLINE_DAYS` | source-verified | PASS |
-| 3 | Lease notice alerts and zoneBriefingAlerts live | `engine/observe-alerts.ts#514; realism/zone-observation.ts#zoneBriefingAlerts` | source-verified | PASS |
-| 4 | Parcel features disclosed | `tools/registry/observability.ts#get_field_status` | source-verified | FAIL — F-10 |
+| Claim | Class | Status | Source |
+|---|---|---|---|
+| `get_field_status` / `get_land_auctions` | source-verified | PASS | observability.ts:435; land-auctions.ts:121 |
+| `MAX_OBSERVED_NOTICES` / `NEAR_TERM_DEADLINE_DAYS` | source-verified | PASS | observe-views.ts:17,20; observe.ts:2263-2264 |
+| Lease notice + zone alerts | source-verified | PASS | observe-alerts.ts; realism/zone-observation.ts:36 |
+| `floodRisk: true` published in auction/status | source-verified | PASS | land-auctions.ts:192; observability.ts:534-538 |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Trace
 
-1. TOOL_REGISTRY: observe tools registered; buildObservation used by runner/session.
-2. Schema: cursor/limit <=25 and field_ids aliases admitted.
-3. Availability: phase-* readers; no prerequisites.
-4. Handler: field/lot rows assembled from state and catalog context.
-5. Engine mutation: none.
-6. Scheduler/Night: observation built after each phase/day.
-7. Observation: notices capped at 100, near-term deadlines <=3 days, enablingTool fields on rejections.
-8. Ledger/NAV: none directly.
-9. Invariants: notice ids deduplicated via uniqueNoticeId.
+- **Tool/action + schema.** `get_field_status` / `get_land_auctions` (read-only), `buy_land` (parcelId/parcel_id), `sell_land`, `bid_on_land_auction` (auctionId, bidCents/bidCentsPerAcre/bid), `create_lease`, `give_lease_notice`, `request_rent_renegotiation`; required groups at registry.ts:301-318,365.
+- **Registration/availability.** Lease entries (tools/registry/leases.ts:502,739) and auction entries (land-auctions.ts:121,234) merged once into TOOL_REGISTRY (registry.ts:169,198,578-644); provider-visible; `availableToolsForState` (714-733).
+- **Handler.** buy/sell settle parcel economics (lease-engine.ts / parcel-transfers.ts); bid enforces reserve (land-auctions.ts:300-375) then calls settleLeaseAuction (lease-engine.ts:809); lease timing in lease-engine.ts.
+- **Engine mutation.** Tenure flag, NAV/mortgage, soil/history/zone/drainage state mutated by live helpers; Night posting via finance/lending-night.ts:128-129 and systems/tick.ts.
+- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → lease rent installments, notice-day renewal, renegotiation expiry (financial-lifecycle.ts:343), drainage night effects.
+- **Persisted state/invariants.** `LandParcelState` (state/land-state.ts:17), `FieldState`, lease records, landAuctions; `assertStateInvariants` (state/invariants.ts:104).
+- **Observation/alert.** `get_field_status` (observability.ts:435), `get_land_auctions` (land-auctions.ts:121), `buildObservation` (observe-views.ts:2353), MAX_OBSERVED_NOTICES/NEAR_TERM_DEADLINE_DAYS (17,20), zoneBriefingAlerts (realism/zone-observation.ts:36).
+- **Ledger/NAV.** `computeNav` (scoring.ts:744) / `computeDetailedNav` (1484), parcel closing/gain/net (parcel-transfers.ts:65,74,118,129), lien guard; scoreFarmRun (968).
+- **Exact symbols.** `parseParcelCatalog`, `LandParcelState`, `parcelClosingCostsCents`, `parcelCapitalGainCents`, `settleLeaseAuction`, `createSoil`, `withFieldHistory`, `assertFieldZones`, `tileDrainageForSoilWater`, `computeNav`, `assertStateInvariants`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Entity-specific notes
-A soil-A rent reserve would be 1.07x the rate via SOIL_RENT_MULTIPLIER, but no lot invokes it for this parcel.
-Deadline and next-tool disclosure is live; parcel feature disclosure is not.
+## Gates
 
-## Stage findings
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
 
-- **F-10** (Medium) — Observation does not expose parcel-level features or auction soil class
+## Verdict
 
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Fully functional** — deadlines and features are disclosed.

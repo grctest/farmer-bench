@@ -1,20 +1,25 @@
 # Stage 5 — Nightly progression
 
-**Question:** do unmitigated incidents worsen and damage assets (`advanceIncidentsNight`)?
+Question: do unmitigated incidents worsen and damage assets each night?
 
-## What works
+## Design intent
 
-- `advanceIncidentsNight` is wired into the shared night domain pass and runs on both owner-only and crewed farms (`src/farmbench/engine/labor-system.ts` night pass; see `lat.md/machinery-labor.md# Labor`). It computes elapsed days against `deadlineDays`, scales the loss by containment, posts a balanced `losses`/`cash` ledger entry, and marks the incident `escalated` with `lossPosted`/`lastLossDay` (`emergency-response.ts:411-467`).
-- The flood-specific nightly loop also applies physical exposure: at night, while a flood event is active and a flood incident is still `open`, `events.ts:540-559` calls `applyFloodAssetExposure` with the event severity (`infrastructure-assets.ts:461-509`). Protected assets are skipped (`:475,491`).
-- Late response is allowed on `escalated` with a 1.5× action cost (`emergency-response.ts:328-335`), so there is a recovery path after the deadline.
+`lat.md/environmental-systems.md` says scheduled obligations have penalties and notices; `lat.md/events-markets.md#Events` says events settle at night.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- The cash loss is **one-shot**: `advanceIncidentsNight` posts once then flips to `escalated` (`:425-455`), and `respondToIncident` rejects only `contained`/terminal states, so an escalated incident never accrues further `lossPerDayCents`. The name implies per-day loss but `deadlineDays: 2` produces a single $22k × containment debit regardless of flood length (F-48-05).
-- Physical exposure uses `eventSeverityMagnitude` (a fixed 0.4/0.7/1 mapping, `events.ts:88-97`) rather than the calibrated flood magnitude, so a "major flood" and an ordinary flood damage the same share when both have the same catalog severity.
+- `src/farmbench/engine/emergency-response.ts#advanceIncidentsNight` (`:412-467`) computes `now - opened` and, for an `open` incident past `deadlineDays` (2 for flood), posts one `losses`/`cash` charge of `round(22_000 * (1 - containment * 0.75))` cents, sets `status: 'escalated'`, `lossPosted: true` and `lastLossDay` (`:425-455`). Partial mitigation reduces loss proportionally to actions completed (`:161-167`).
+- It is wired into the shared Night pass: `src/farmbench/engine/labor-system.ts:14` imports it and `:689` calls `advanceIncidentsNight(next, clock)`, so owner-only farms also progress incidents.
+- `incidentAlerts` (`:469-496`) surfaces open/escalated incidents with remaining actions and a high severity; `incidentContainmentRate` (`:498-505`) reports a bounded 0–100 share.
+- Escalation raises subsequent response cost by 1.5× (`respondToIncident`, `:335`).
+
+## What is broken / missing for an AI agent
+
+- `advanceIncidentsNight` posts the loss **once** and then never again (status becomes `escalated`, and `:425` returns early for non-`open` incidents). Despite `lossPerDayCents` being named "per day", an indefinitely ignored incident costs 22,000 cents once, not 22,000 per day. This materially weakens the "punish neglect" claim.
+- There is no nightly re-escalation for an already-escalated incident, so mitigation after the deadline still works (at 1.5×) with no compounding.
+- `lossPosted` is set but not published in `observe.ts#buildObservation` incident rows (`:2032-2040`), so the agent cannot tell whether the loss already hit cash.
 
 ## How to fix
 
-Charge the containment-scaled loss on every overdue night while the incident is `open`/`escalated`, expose `daysOverdue`/`nextLossCents` in `incidentAlerts`, and scale `applyFloodAssetExposure` with `eventMagnitude('flood', severity)` so the calibrated band reaches the nightly debit.
-
-**Docs:** `lat.md/events-markets.md#Event magnitude and breadth`, `lat.md/machinery-labor.md# Labor`, `lat.md/finance-night.md#Transfers and compliance`.
+- Either post the loss on each night past the deadline (with a cap) or rename the field to `lossOnEscalationCents` and document one-shot semantics.
+- Publish `lossPosted` and `lastLossDay` in the incident observation block.

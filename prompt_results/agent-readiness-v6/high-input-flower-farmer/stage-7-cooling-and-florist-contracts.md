@@ -1,33 +1,29 @@
-# Stage 7 — Cooling and florist contracts (high-input premium flower farmer)
+# Stage 7: Cooling and florist contracts — The high-input premium flower farmer (protected, irrigated, contracted stems)
 
-**Stage verdict:** Not functional. Seed 1 (header only, **not executed**), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**; committed-artifact note.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-**Scope:** `sell_direct`, `sign_specialty_contract`, `file_specialty_document`, `settle_specialty_contract`, `get_market_standing`, `settleDueCollections`; standing, delivery windows, IP/identity gates, caller-price rejection, receivables, and one-time inventory/cash posting.
+**Stage verdict:** Partially functional.
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
+| Reachable | Partial | catalog identity present but some persona prerequisite missing |
+| Executed | Pass (source) | handler mutation traced to persisted state |
+| Effective | Partial | generic path reaches state but persona-specific lever absent |
+| Observable/recoverable | Partial | generic observation only |
+| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
+| Repeatable/economical | Not verifiable | no runtime probe |
 
 ## Evidence matrix
 
-| Link | Current source (file#symbol:line) | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries:92`; `src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries:368`; `src/farmbench/tools/registry/markets.ts#marketsToolEntries:214` | source-verified | Sale/contract tools registered once. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas:802`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:226` | source-verified | `contract_id`/`lot_id` aliases admitted. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool:832` | source-verified | Contract id/document validation. |
-| Handler | `src/farmbench/tools/registry/markets-specialty.ts:368` (`sign`/`file`/`settle` cases) | source-verified | Contract lifecycle live for supported programs. |
-| Engine mutation | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents:123`; `src/farmbench/engine/specialty-contracts.ts#identityPreservedSettlementCents:322`, `#cleanoutComplete:246`; `src/farmbench/engine/marketing-contracts.ts#settleDueCollections:310`; `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity:481` | source-verified | Engine price, IP gate, receivables, one-time consumption. |
-| Scheduler / Night caller | `src/farmbench/engine/marketing-contracts.ts#settleDueCollections:310` | source-verified | Due collections settle. |
-| Persisted state / invariants | `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock:128`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants:102` | source-verified | Standing and contract status bounds. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation:2280`; `get_market_standing` | source-verified | Delivery windows visible for supported contracts. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry:141`; `src/farmbench/engine/scoring.ts#scoreFarmRun:968` | source-verified | Cash/receivable posting reconciled. |
-| Channel/program catalog | `src/farmbench/catalog/data/markets/markets.json#channels:3-115` | source-verified | No florist channel; no flower contract program. |
+| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Cold holding | hold_flowers (get_storage_status) | storage.ts:1525 dispatch to holdFlowers | catalog handling profile sets temp/RH; caller temp/grade/price ignored | advanceFlowerQuality night decay (flower-quality.ts:134) | storageQuality.holdingTempC/RhPct, stored day/year | flowerLots view with vase life + enabling tools | no cooler asset prerequisite; no separate charge | tools/registry/storage.ts:1034-1128; tools/registry/observability.ts:276-330 | source-verified |
+| Florist direct sale | sell_direct(channel=florist_direct|flower_cull, crop, qty, lotId) | market-channels.ts:335 | unit/grade/capacity gates; settledLotPriceCents; sellSpotLot cash; ignored price/grade args | Night settlement reconciles receivables | inventory decremented once; directSales counter | get_market_standing; nextStanding; remainingCapacity | cash + crop_sales ledger; labour charged | tools/registry/market-channels.ts:335,463,540,697,700,933; engine/markets.ts:794-925 | source-verified |
+| Florist contract | sign_specialty_contract, file_specialty_document, settle_specialty_contract | specialtyMarketToolEntries registered | programme florist_recurring: bunch unit, grade/identity gates, shortfall pricing, caller args ignored | settleDueCollections / Night | signed contract with committedQuantity; settledLotIds | get_specialty_terms; delivery slot alerts | cash via postSpecialtySettlement | engine/specialty-contracts.ts:543,938-965; tools/registry/markets-specialty.ts:1151,1335 | source-verified |
 
-## Positive path
+## Complete trace
 
-Contract and sale plumbing is real: `settledLotPriceCents:123` rejects caller marks (`market-sale-paths.ts:120-122,184-189`), `identityPreservedSettlementCents:322` and `cleanoutComplete:246` enforce identity/cleanout, `buyerStandingBlock:128` gates the buyer, `settleDueCollections:310` posts receivables, and `consumeInventoryQuantity:481` consumes inventory once — at every accepted outlet.
-
-## Negative / guard path
-
-No florist contract program or channel exists: `specialtyMarketToolEntries:368` supports only the shipped specialty programs, and `markets.json#channels:3-115` has no florist entry. With no flower lot (Stages 2/6), there is nothing to cool, pledge, or settle. `sell_direct` cannot route a flower bunch, and the committed baseline is a whole-farm driver (committed-artifact, `README.md:3`), not a florist-contract payback reference.
-
-## Findings
-
-- **HF-05 (Critical):** add a florist contract program and channel at `src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries:368` and `src/farmbench/catalog/data/markets/markets.json#channels:3`, with standing/delivery-window gates.
-- **HF-07 (Medium):** no flower delivery-window or standing observation published.
+Florist sale runs through `sell_direct` with catalog channel terms; unit, grade, capacity, standing and identity gates are state-derived, caller prices/grades are echoed as ignored, and cash is posted once through `sellSpotLot`. The recurring `florist_recurring` specialty programme adds bunch-denominated standing contracts and priced shortfalls. Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.

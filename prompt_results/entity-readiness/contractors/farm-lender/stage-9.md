@@ -1,41 +1,54 @@
-# Stage 9 — Interaction with fields, herds, machines and staff
+# Stage 9: Interaction with fields, herds, machines and staff
 
-**Bottom line:** Credit touches ledger, collateral, liens and sale eligibility; it does not mutate crop biology, herd state, machine capacity or labour. Pledging resolves machine/structure/lot ids without changing crop inventory. The lien sale gate is wired at most outlets, but `sell_structure` and `settle_specialty_contract` omit it, so a pledged structure or pledged grain lot can be sold without lender consent. **Partially functional.**
+Checks credit touches ledger/collateral/liens/sale eligibility, not biology or work orders.
 
-## Full trace
+## Complete trace
 
-| Trace element | Reality | Exact source symbols | Evidence class |
-|---|---|---|---|
-| Public tool / action + exact schema | `pledge_collateral(collateralId)`, `release_lien`, `pay_off_lien`, plus sale tools `sell_spot`, `sell_direct`, `sell_forage`, `sell_product`, `sell_machine`, `sell_structure`, `sell_land`, `settle_elevator`, `settle_specialty_contract`, `sell_fish`, `sell_bulk_lot`, `sell_perennial_fruit` | `finance-credit.ts:528-796`; `tools/registry/{markets,market-channels,machinery,structures,leases,logistics,markets-specialty,crop-animal-expansion,manure,perennial-blocks,machinery-auction}.ts` | SV |
-| Registration / availability predicate | Credit tools M/A/E with no machine/labour prerequisite; sale tools carry their own gate predicates | `finance-credit.ts:528-534`; `registry.ts:498-517` | SV |
-| Handler | `resolveCollateralValueCents` reads machine/structure/lot only; sale handlers call `lienSaleGuard(applications, lot.id)` where wired; blocked attempts in some outlets also write `collateral_sold_without_consent` | `lender.ts:472-494`; `markets.ts:117-119,490-497,620-627`; `machinery.ts:526-533`; `market-channels.ts:315-322`; `logistics.ts:969-976`; `leases.ts:373-380`; `manure.ts:50-54`; `crop-animal-expansion.ts:514-521`; `perennial-blocks.ts:536-538` | SV |
-| Engine mutation | Pledging writes marker + funds key; no field/herd/machinery-hour writes; `sell_structure` removes a structure and posts cash/structures/other_income with no lien check; `settle_specialty_contract` consumes an inventory lot with no lien check | `finance-credit.ts:571-599`; `structures.ts:63-150`; `markets-specialty.ts:762-845` | SV |
-| Scheduler / Night caller | No scheduler dependency; Night only settles pending pledges and covenant checks | `finance.ts:630-676`; `lending-night.ts:131-177` | SV |
-| Persisted state + invariants | `collateral_value` keys rebuilt from live assets; structure/lot ids remain unique; no biology fields touched | `lender.ts:496-513`; `invariants.ts:806-809,902-905` | SV |
-| Observation / alert | Pledge/release notices; blocked sales return `SALE_REQUIRES_LIEN_RELEASE` with enabling path via payoff/release | `finance-credit.ts:588-597,675-685`; `tool-codes.ts:344` | SV |
-| Ledger / NAV settlement | Sale proceeds settle once at each wired outlet; NAV counts pledged assets unchanged (lien-agnostic scoring) | `scoring.ts:656-678`; `lender.ts:496-513` | SV/CA |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
+| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
+| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
+| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
+| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
+| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
+| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
+| Exact source symbols | `finance-credit.ts#financeCreditToolEntries`; `lender.ts#lienSaleGuard`; `market-system.ts`, `machinery.ts`, `logistics.ts`, `leases.ts`, `diversification.ts` callers |
+
+## Stage-specific reality
+
+Credit handlers write `programsState.applications`, `finance.termLoans`, `finance.cashCents` and ledger postings; no field/herd biology or work-order is created by `request_credit`, `file_lender_package` or `pledge_collateral`. The lien gate is enforced at crop, livestock, machinery, lease, manure and energy sale outlets via `lienSaleGuard`. No hidden machine/labour capacity gates credit.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| No hidden machine/labour dependency | SV | `pledge_collateral` handler at `finance-credit.ts:534-612`; no capacity argument read |
-| Pledging does not mutate crop inventory | SV | `lender.ts:472-513` writes only `programsState` |
-| Lien gate at every sale outlet | **Fails** | `structures.ts:63-150` and `markets-specialty.ts:762-845` have no `lienSaleGuard` |
-| Gate present at other outlets | SV | 12 guard call sites enumerated above |
-| Perennial lot sale guarded | SV | `engine/perennial-blocks.ts:536-538` |
-| Livestock sales need no lien gate | SV (safe) | `resolveCollateralValueCents` cannot pledge a herd (`lender.ts:472-494`) |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| No biology/work-order mutation | finance-credit.ts:141-1189 | source-verified | full |
+| Sale gate reused at many outlets | lienSaleGuard caller scan | source-verified | full |
 
-## 7 gates
+## Gate assessment
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass | — |
-| Reachable | Pass | — |
-| Executed | Pass | Pledge/sale handlers execute |
-| Effective | Partial | Gate enforced at most, not all, outlets (FL-06) |
-| Observable/recoverable | Pass | Explicit rejection and enabling tools |
-| Settled/durable | Pass | — |
-| Repeatable/economical | Partial | Unguarded outlet can realise pledged value early |
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Related findings: **FL-06**.
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Cross-domain effects are limited to sale eligibility on pledged collateral.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

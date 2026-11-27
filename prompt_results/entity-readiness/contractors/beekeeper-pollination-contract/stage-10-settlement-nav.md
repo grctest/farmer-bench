@@ -1,31 +1,55 @@
-# Stage 10 — Settlement, ledger and NAV
+# Stage 10: Settlement, ledger and NAV
 
-**Stage verdict: Partially functional.** Settlement posts once at Night after `endDay`, is flowering/window gated, is integer-safe, and persists across ticks — but it books the fee as cash **revenue** to the farm and does not record the offer's risk string.
+Checks that the fee posts once at Night and that cash/NAV consume it.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_bees` (order 82, domain `apiary`, phase M/A/E) dispatch in `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool` routes actions `offers`, `accept_contract`, `inspect_contracts`, `cancel_contract` to `manageApiaryContracts`; no separate apiary-contract tool is registered. |
+| Exported schema | `manage_bees` has no hand-written inputSchema; registry fallback admits `action`, `offerId`, `hiveCount`, `fieldId`, `cropId` via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:678-834`). Handler validates `hiveCount` as a positive safe integer only in `accept_contract` (`registry-apiary-contracts.ts:384-390`). |
+| Registration / availability | Exactly one `manage_bees` registration repo-wide (`tools/livestock/apiary.ts:45`); `TOOL_BY_NAME` enforces uniqueness. No `available`/`prerequisite` predicate; apiary actions appear wherever the tool is phase-available. |
+| Handler | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`, with private `pollinationOffers` (`:67`), `pollinationOfferKey` (`:50`) and accept branch (`:316-470`). |
+| Engine mutation | `accept_contract` appends one `ApiaryPollinationContract` with bounded colony IDs and upserts `apiarySeams` field bindings; no ledger entry at signing. Night settlement in `src/farmbench/engine/bees.ts#createApiarySystem` flips status to `settled`, posts the fee and moves standing. |
+| Scheduler / Night caller | `createApiarySystem` is wired in `src/farmbench/engine/systems.ts#createStandardSystems` and runs in the `apiary` slot of `CANONICAL_SYSTEM_ORDER`. |
+| Persisted state / invariants | `state.apiaryContracts` and `state.apiarySeams`; `assertApiaryContracts` in `invariants-livestock.ts` validates settlement kind, fee arithmetic, unique colonies and year overlap; reached from `assertStateInvariants`. |
+| Observation / alert | `offers` action returns offer rows with startDay/endDay, fee, maxHives and settlementRisk; `inspect_contracts` returns persisted contracts; apiary observations publish bloom/colony state. |
+| Ledger / NAV settlement | Night posting `contractor_expense` debit / `cash` credit in `bees.ts:1591-1609`; full fee factor when colonies delivered, `POLLINATION_BOOKING_FEE_SHARE = 0.25` when none (`apiary-booking-fee.ts:2`). Cash recomputed from ledger (`bees.ts:1697-1703`). |
+| Exact source symbols | `bees.ts#createApiarySystem`; `apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE`; `invariants-livestock.ts#assertApiaryContracts`; `ledger.ts#postLedgerEntry`; `scoring.ts#scoreFarmRun` |
+
+## Stage-specific reality
+
+`createApiarySystem` accumulates `pollinationCostCents` for accepted contracts in their window and posts one aggregated `contractor_expense` debit / `cash` credit (`bees.ts:1591-1609`), recomputing cash from the ledger (`:1697-1703`). Settlement kind `delivery` uses `feeCentsPerHive * fulfilledColonies * feeFactor`; `booking` uses `feeCentsPerHive * colonyIds.length * 0.25` (`apiary-booking-fee.ts:2`). `assertApiaryContracts` re-derives settlement cents by kind (`invariants-livestock.ts`). `scoreFarmRun` reads ledger-derived cash (`scoring.ts:968-1009`). No posting at accept, so no double-charge through two tool calls.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| One fee = `fee × fulfilled × feeFactor` (delivery) or `fee × colonies × 0.25` (booking) | source-verified | `bees.ts:1370-1380`; `apiary-booking-fee.ts:1` | PASS |
-| Cash and NAV reflect it once | source-verified | Single `postLedgerEntry` per settlement batch (`bees.ts:1423-1441`); `finance.cashCents = accountBalanceCents(ledger,'cash')` (`:1511-1517`); scoring cash `scoring.ts:508` | PASS |
-| Risk string recorded is the one earned | source-verified | No `settlementRisk` on contract (`bees.ts:263-285`); `deliveryBasis` recomputed at settlement (`bees.ts:1401-1406`) | **FAIL (BP-04)** |
-| Flowering + window overlap gating before full fee | source-verified | `deliveredColonyIds` requires flowering, `bloomOverlapDays > 0`, live colony (`bees.ts:1322-1346`); overlap accumulated in-window (`1216-1227`) | PASS |
-| Settlement integer-safe / no money mint | source-verified | `Number.isSafeInteger` guards (`bees.ts:1381-1385,1415-1417`); invariant recomputes expected settlement (`invariants-livestock.ts:470-494`) | PASS (bounded) |
-| Persistence across `runTick` / year boundary | source-verified | `createApiarySystem` returns `apiaryContracts` (`bees.ts:1518`); `runTick` chains systems (`tick.ts:99-105`); year check `contract.yearIndex === completedClock.yearIndex` (`bees.ts:1316`) | PASS |
-| Fee is a buyer cost | source-verified | `debit cash` → asset increases (`ledger.ts:208-210`; `bees.ts:1430-1432`) | **FAIL (BP-03)** |
+| One Night posting per settled contract | bees.ts:1591-1609 | source-verified | full |
+| Cash recomputed from ledger | bees.ts:1697-1703 | source-verified | full |
+| Risk string does not gate the amount | bees.ts:1533-1580 | source-verified | defect — H-2 |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** No settlement tool; settlement is system-driven at Night. Contract fields set at accept (`registry-apiary-contracts.ts:284-296`).
-- **Registration/availability predicate.** Apiary system in standard set (`systems.ts:188`); `runTick` validates system set (`tick.ts:87-90`).
-- **Handler.** Settlement block `bees.ts:1312-1441`; `postLedgerEntry` balanced double entry `ledger.ts:132-191`.
-- **Engine mutation.** Contracts flipped to `status:'settled'` with `fulfilledColonies`, `settlementCents`, `settlementKind`, `feeFactor`, `deliveryBasis` (`bees.ts:1387-1413`); derived buyer standing refreshed (`:1418-1422`); beekeeper standing complaints on fallout (`:1442-1460`).
-- **Scheduler/Night caller.** `endPhase` → `runTick` (`facade.ts:319`); Night validation (`facade.ts:305-311`).
-- **Persisted state + invariants.** `assertApiaryContracts` settlement-shape checks (`invariants-livestock.ts:470-494`); called `invariants.ts:119`.
-- **Observation/alert.** Settlement fields read via `inspect_contracts` (`registry-apiary-contracts.ts:192-198`) and per-colony join (`observe-views.ts:1831-1845`).
-- **Ledger/NAV settlement.** `Settle apiary pollination contracts` posting (`bees.ts:1427`); cash credited to farm; scoring `apiary` NAV is colony values only (`scoring.ts:482-485`), contracts are not a separate asset/liability.
-- **Evidence class:** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **BP-03 (High)** — fee direction inverted (cash inflow). **BP-04 (Medium)** — risk string not persisted.
+H-1, H-2
+
+## Stage verdict
+
+Settlement is single-shot and invariant-checked; risk-string fidelity is the remaining gap.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

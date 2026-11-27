@@ -1,28 +1,21 @@
-# Stage 11 — Profit, invariants and repeatability — lane
+# Stage 11 — Profit, invariants and repeatability
 
-Gate classification: **Partially functional (state persists and invariants hold; economics not verifiable)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Partial — state durable; economics not probed.**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: asset state lives in `extendedSystems.infrastructure.assets` | `src/farmbench/engine/infrastructure-assets.ts:15-23,281-287` |
-| source-verified: `assertInfrastructureState` wired to hub and every tick | `src/farmbench/engine/state/invariants.ts:26,165; tick.ts:99-104` |
-| source-verified: registration/repair costs are engine-derived and cash-settled | `src/farmbench/engine/infrastructure-assets.ts#infrastructureRegistrationCostCents:238-246; tools/registry/infrastructure.ts:118-158` |
-| source-verified: no persisted benefit read for this kind outside generic gates | `grep of src/farmbench/engine and tools` |
-| source-verified: night overdue clock disagrees across year boundary for never-inspected assets | `src/farmbench/engine/infrastructure-assets.ts:1214-1217 vs 429-436` |
-| committed-artifact: published reference year is scripted-driver reproducibility, not entity profitability | `README.md; docs/reference/scripted-year-baseline.json` |
+| Claim | Source symbol | Current source behavior | Class |
+|---|---|---|---|
+| Costs | 100,000¢ registration (`infrastructure.ts:124-165`), 15% repair (`164`), construct order (`crop-operations.ts:1211-1219`) | Balanced postings; no double charge | S |
+| Benefit prevented | field access block in `scheduler/index.ts`, drainage derate 0.75 (`infrastructure-service.ts:152`) | Real machinery/field consequence | S |
+| Second year | `registeredYearIndex`/`lastInspectedYearIndex`, `infrastructureOverdueDays:89-101` | Condition, due day, failures persist | S |
+| Invariants | `assertStateInvariants:175` → `assertInfrastructureState:1293-1352` | Per-tick bounds | S |
+| Profitability | none computed | No fixed-seed season | S |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: whole-season run/advance tools; no entity-specific profit tool.
-Reachable/executed: a fixed seed, `standard` ruleset, an opening that must register `lane` (no opening asset of this kind), and a 365-day horizon are required by the persona; this audit did not execute a run (no dispatcher probe, no bun test).
-Persisted/durable: asset records persist through `extendedSystems.infrastructure` across ticks and phase/year boundaries; `assertStateInvariants` validates bounds, field references, id uniqueness, inspection and failure stamps on every tick and snapshot read (invariants.ts:98-169; tick.ts:99-104). The night overdue formula undercounts a never-inspected asset in year 2 (finding F-05).
-Settled/economic: registration charges a published engine quote and repair charges the recorded cost; neither has an offsetting asset value or persisted service benefit in source, so a source-only audit cannot establish entity profitability. Technical support and economic viability are reported separately in README.md; neither generic reference profitability nor one seed establishes this entity's profitability.
-Evidence class: source-verified for persistence and costs; committed-artifact for the reference baseline; no runtime-probed evidence; economic viability not verifiable.
-
-## Entity-specific conclusion (lane, due day 150)
-
-NO live consumer of the lane condition for machinery reach. Machinery gating is by work-order field scope via `infrastructureBlocksField` (scheduler/index.ts:828,1062,1422,1480), which treats any failed asset identically; there is no lane-specific capacity or travel-time read. The pasture gate also treats it generically.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+- **Tools → handler → engine**: stages 01–10.
+- **Night**: `automation.ts:383`, `events.ts:611-644`.
+- **Scoring**: `scoring.ts#computeDetailedNav:557-565`.
+- **Technical verdict**: **Partially functional**. **Economic verdict**: **Not verifiable (source-only)**.
+- **Evidence class**: S; R none.

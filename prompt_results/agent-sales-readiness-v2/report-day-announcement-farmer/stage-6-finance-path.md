@@ -1,23 +1,35 @@
-# Stage 6 — Finance path
+# Stage 6: Finance path
 
-The post-report quote must flow through a real sale into cash or a receivable, not merely a notice.
+## Claim under audit
 
-## What works
+Does `createFinanceSystem` settle the announcement-driven price change into cash/receivables?
 
-- `sell_spot` is an evening tool (`markets-tool-sell-spot.ts:107-113`) and takes its price from `counterpartySalePriceCents` (`:150-160`), which reads `state.market.pricesCents` (`market-system.ts:890-904`) — i.e. the post-report price after the nightly step. `[[lat.md/marketing-channels#Elevator and freight]]`
-- `settledLotPriceCents` applies grade/reputation/friction (`market-sale-paths.ts:101-194`); `sellSpotLot` debits cash/receivables, credits `crop_sales`, consumes the lot and posts a balanced ledger entry (`markets.ts:567-681`).
-- Receivables are collected on Night sweeps (`market-system.ts`, finance lifecycle) and NAV includes cash/receivables (`observe.ts:1273`, `scoring.ts#scoreFarmRun`). `[[lat.md/finance#Ledger]]`
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Rhythm vs settlement | source-verified | `advanceMarketRhythmNight` changes `pricesCents` and posts a notice only (`market-rhythm.ts:110-133`); cash changes when a sale tool or Night limit fill consumes that close (`markets-tool-sell-spot.ts:206-214`, `market-system.ts:1347-1376`). |
+| Sale settlement authority | source-verified | `sell_spot` rejects caller prices with `CALLER_PRICING_IGNORED` (`tools/registry/markets-tool-sell-spot.ts:187-199`) and quotes via `counterpartySalePriceCents` (`:206-210`). `sellSpotLot` posts inventory/ledger (`markets.ts:794+`); `recordBuyerSale` moves buyer standing (`buyer-standing.ts:139-144`). |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- Tool-layer friction (`spotSaleFrictionCents`, `markets-tool-sell-spot.ts:502-536`) plus drying/queue debits (`:348-382,537-567`) can fully erode a 90–180 bps one-evening step on a marginal lot, and the sale result carries no report/step provenance (`:615-661`). `[[lat.md/validity#Publication gates]]`
-- Because the step is overwritten at the next evening close (Stage 5), the "finance path" for a report is effectively a one-day price bump that must be sold before recomputation.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Finance | `sell_spot` / `place_limit_order` | registry gated | price change is consumed at sale time | finance Night applies step; markets Night fills orders | cash/standing persist | notice + sale result | cash + buyer standing | `market-rhythm.ts#advanceMarketRhythmNight`, `markets-tool-sell-spot.ts` | source-verified |
 
-- Persist the step as a decaying basis (Stage 5) and add `appliedReportId`, `stepBps`, `spotBefore/After` and `netCaptureCents` to the `sell_spot` result; add a seeded test that a favourable report raises net cash for the same lot.
+## Verdict
 
-## Evidence
+**Partially functional.** The rhythm system itself does not post cash; the downstream sale path does. No runtime probe.
 
-- `markets-tool-sell-spot.ts:150-160,348-382,502-567,615-661`; `market-system.ts:890-904`; `market-sale-paths.ts:101-194`; `markets.ts:567-681`; `observe.ts:1273`.
-- Probe unrun (EIO); settlement verified by caller chain and committed baseline cash-flow scenarios.
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: a post-report sale realizes the stepped close. Negative: the report night alone does not move cash (by design).
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

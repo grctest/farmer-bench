@@ -1,47 +1,57 @@
-# Field verification inspector — standalone FarmBench audit
+# Field verification inspector — individual-entity audit
 
-**Entity under audit:** the `field_verification_inspector` verification service only — `verify_field`, its eight check kinds, the `verify_ecosystem_credits` operations-log evidence gate, rework hours, and the 5,000¢ clean-audit credit. Everything else is out of scope except where a check directly depends on it.
+## Verdict
 
-**Overall verdict: Partially functional.** The service is exposed once, executes a real handler, compares persisted work-order effect data against `COMBINE_BOUNDS`/`SPRAYER_BOUNDS`, planter depth and skill, persists PASS/ISSUE outcomes, prices several downstream responses, and moves book NAV by 5,000¢ when every gate is clean. It is not a fully settled, observable, or trustworthy loop: the credit never posts to cash or the ledger, two check kinds grade caller-supplied readings instead of persisted truth, the quality gates are graded on caller-chosen inspector resources rather than the resources that did the work, a check can PASS on a work order that never completed, and no agent-facing tool exposes verification outcomes or audit readiness.
+- Overall: **Partially functional**
+- Technical support: **All eight check kinds are admitted and compare persisted work-order effect data; the 5,000c clean-audit credit is gated on PASS outcomes, log coverage and chain traceability. Gaps: the credit gate uses only the latest outcome per (work order, check kind), so a re-run PASS can supersede an ISSUE, and the verify work order is created and completed synchronously with a literal `STANDALONE-AUDIT` machine id, bypassing scheduler capacity.**
+- Economic viability: **Not established. The credit and rework pay are source-verified; effort to keep all gates clean versus 5,000c was not measured in a fixed-seed season.**
 
-**Technical support: Partially functional** — the dispatcher path and engine evaluation are live, but the Effective, Observable+recoverable, and Settled+durable gates are not satisfied.
-**Economic result: Partially viable / not proven** — the 5,000¢ credit is a real NAV bucket but not cash; it is cheaply earnable (one clean owner-inspected check can qualify), while rework costs re-post on repeated calls across rounds. No fixed-seed 365-day probe was run, so no profitability claim is made.
+This is a **source-only** audit of one narrow entity. No dispatcher probe,
+`bun test`, full check chain, or live model provider was run. Runtime success is
+not claimed anywhere in this folder. Findings are labeled **source-verified**
+where read from current source and **source-derived** where arithmetic or
+control-flow follows from source without execution.
 
-## Method and evidence policy
+## Persona / fixed parameters
 
-- Seed / ruleset / opening / horizon: **not probed**. Design frame is the `standard` ruleset, canonical opening, 365-day / 1460-tick horizon (`src/farmbench/core/calendar.ts`). No seed-specific evidence is used; no `bun test`, full check chain, live provider, or dispatcher probe was run.
-- Every material claim is labelled `source-verified` (read from current `src/`), `committed-artifact` (dated design doc/README/CHANGELOG), `runtime-probed` (none here), or `historical` (prior remediation note).
-- Source-first: findings were formed from current `src/` before consulting prior audits; no prior audit folder contained this entity, so no prior finding IDs were inherited.
-- The `lat` CLI was unavailable on PATH and semantic `lat_search` returned no results; grounding used `lat.md` direct reads and source grep, per the prompt's fallback.
-- Gate set applied per stage: Exposed, Reachable, Executed, Effective, Observable+recoverable, Settled+durable, Repeatable+economical.
+| Parameter | Value |
+|---|---|
+| Seed | `1` (fixed; used only for source-level stream/date reasoning) |
+| Ruleset | `standard` |
+| Opening scenario | canonical standard opening (`CANONICAL_OPENING_ID`) |
+| Horizon | 365 days / 4 phases per day / 1,460 ticks |
+| Runtime re-probe | **Not authorized — not performed** |
 
-## Stage documents
+## Entity scope
 
-| Stage | Document | Stage verdict |
-|---|---|---|
-| 1. Identity, service ID and discovery | [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | Partially functional |
-| 2. What it does vs what it records | [stage-02-effective-outcome-vs-record.md](stage-02-effective-outcome-vs-record.md) | Partially functional |
-| 3. Best time to engage | [stage-03-best-time-to-engage.md](stage-03-best-time-to-engage.md) | Partially functional |
-| 4. Worst time and gate consequences | [stage-04-worst-time-and-gate-consequences.md](stage-04-worst-time-and-gate-consequences.md) | Partially functional |
-| 5. Booking, lead time and capacity | [stage-05-booking-lead-time-capacity.md](stage-05-booking-lead-time-capacity.md) | Partially functional |
-| 6. Pricing and reputation | [stage-06-pricing-and-reputation.md](stage-06-pricing-and-reputation.md) | Partially functional |
-| 7. Service quality and gates | [stage-07-service-quality-and-gates.md](stage-07-service-quality-and-gates.md) | Partially functional |
-| 8. Cancellation, penalties, failure modes | [stage-08-cancellation-penalties-failures.md](stage-08-cancellation-penalties-failures.md) | Partially functional |
-| 9. Interaction with fields, herds, machines, staff | [stage-09-interaction-with-fields-herds-machines-staff.md](stage-09-interaction-with-fields-herds-machines-staff.md) | Partially functional |
-| 10. Settlement, ledger and NAV | [stage-10-settlement-ledger-nav.md](stage-10-settlement-ledger-nav.md) | Not functional (credit settlement) |
-| 11. Standing and reputation | [stage-11-standing-and-reputation.md](stage-11-standing-and-reputation.md) | Partially functional |
-| 12. Profit and repeatability | [stage-12-profit-and-repeatability.md](stage-12-profit-and-repeatability.md) | Not verifiable (economic) |
-| 13. Invariants, guard paths, 365-day durability | [stage-13-invariants-guard-paths-365-day.md](stage-13-invariants-guard-paths-365-day.md) | Partially functional |
+Only the verification service: `verify_field`, `verify_ecosystem_credits`, eight check kinds, effect-data comparisons, rework outcomes, clean-audit credit and ecosystem evidence. Full machinery calibration and precision agronomy are out of scope except where a check depends on them.
 
-## Supporting documents
+## Stage index
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings (0 Critical / 4 High / 6 Medium / 3 Low) with exact file/symbol fixes and positive + negative regression scenarios.
-- [verification.md](verification.md) — verdicts, evidence-class ledger, what was and was not verified, and the un-run probe list.
+| # | Stage document | Bottom line | Findings |
+|---|---|---|---|
+| 1 | [Identity, service ID and discovery](stage-01-identity-discovery.md) | Both tools once; all eight check kinds admitted | L-2 |
+| 2 | [What it actually does vs what it only records](stage-02-effective-outcome-vs-record.md) | PASS/ISSUE from persisted effect data gates credit | H-1 |
+| 3 | [Best time to engage](stage-03-best-time-to-engage.md) | Condition 50 / dig skill 0.5 / bin moisture 15 gates | — |
+| 4 | [Worst time and gate consequences](stage-04-worst-time-and-gate-consequences.md) | Low condition/skill/wet grain fail; no backdate | H-1 |
+| 5 | [Booking, lead time and capacity](stage-05-booking-lead-time-capacity.md) | Synthetic *-V work order bypasses scheduler capacity | M-1 |
+| 6 | [Pricing and reputation](stage-06-pricing-and-reputation.md) | 5,000c credit only when all gates clean | H-1 |
+| 7 | [Service quality and gates](stage-07-service-quality-and-gates.md) | All eight kinds compare real data; evidence required | — |
+| 8 | [Cancellation, penalties and failure modes](stage-08-cancellation-penalties-failures.md) | No destructive cancel; ISSUE gives priced rework | — |
+| 9 | [Interaction with fields, herds, machines and staff](stage-09-interaction-with-fields-herds-machines-staff.md) | Reads field/herd/machine effects, binds no new work | — |
+| 10 | [Settlement, ledger and NAV](stage-10-settlement-ledger-nav.md) | Credit posts once with marker; cash from ledger | H-1 |
+| 11 | [Standing and reputation](stage-11-standing-and-reputation.md) | Pass side neutral; spray-card failure docks standing | — |
+| 12 | [Profit and repeatability](stage-12-profit-and-repeatability.md) | Value unproven; repeat checks work | — |
+| 13 | [Invariants, guard paths and 365-day durability](stage-13-invariants-guard-paths-365-day.md) | Invariants guard credit; no run executed | — |
 
-## Top findings by ID
+## Findings index
 
-- **FVI-01 (High)** — 5,000¢ clean-audit credit never posts to cash or the ledger; NAV bucket only.
-- **FVI-02 (High)** — `feed_audit` and `bin_probe` grade caller-supplied readings, not persisted truth.
-- **FVI-03 (High)** — skill/condition/calibration gates use the caller-chosen inspector's resources, not the work's resources.
-- **FVI-04 (High)** — a check can PASS on a `proposed`/incomplete work order.
-- **FVI-05 (Medium)** — no agent-facing verification/credit/readiness status surface.
+| ID | Severity | Stages | Finding |
+|---|---|---|---|
+| H-1 | High | 2, 4, 6, 10 | Clean-audit credit gate uses only the latest outcome per (work order, check kind), so a later PASS can supersede an ISSUE |
+| M-1 | Medium | 5 | verify_field creates and completes a synthetic work order with literal STANDALONE-AUDIT machine id, bypassing scheduler capacity |
+| L-2 | Low | 1 | Compliance docs list six check kinds while the tool admits eight |
+
+See [findings-and-fixes.md](findings-and-fixes.md) for evidence, exact fixes and
+positive/negative regression scenarios, and [verification.md](verification.md)
+for method, sources read, evidence labels and non-probes.

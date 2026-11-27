@@ -1,50 +1,33 @@
-# Audit — weather-spray-stop-breaches farmer (`agent-environmental-readiness-v2`)
+# Audit: weather-spray-stop-breaches farmer (v2)
 
-## Verdict
+**Verdict: Mostly ready, with two real gaps.** Stop cutoffs, breach pricing, drift deposition and complaint routing are live and settled. But the stop rule is evaluated at work-order completion rather than as a live mid-job halt, and `rainfastMet` is a pre-application dry-hours gate — post-spray rain does not revoke efficacy or force rework.
 
-**Partially ready.** Core gap: rain/wind breaches now record real violations, drift complaints and a debited rebook fee, and drift/setback physics are live — but there is no automatic mid-job stop gate, `rainfast` is still a same-day 0-or-48 synthetic flag with no post-spray efficacy revoke, and two named ticket helpers remain dead.
+**Lens:** rain and wind spray stops; the edge is obeying stop-spray rules and understanding breach pricing and drift physics. Scope excludes nutrient rates, machinery upkeep and marketing except where a spray-stop decision changes them.
 
-**Lens:** whether stop rules genuinely halt a spray job, breach pricing and drift terms are consequential, and rainfast rework is real — or advisory notices only. Fixed seed reference: `--seed 1`; no live model provider invoked.
+**Method:** source-first. Intent from non-test `lat.md/*.md` + root `README.md`; behavior from direct `src/farmbench/**` reads plus a Node 26 `--experimental-strip-types` runtime probe of pure helpers (no file writes, no live provider). **`S` = source-verified, `R` = runtime-probed.** No full CLI season run (`bun` unavailable).
 
 ## Stage documents
 
-- [stage-1-orientation.md](stage-1-orientation.md) — spray ticket, stop rules, drift terms
-- [stage-2-stop-rules.md](stage-2-stop-rules.md) — `weatherForSprayStop`, `sprayStopBreach`
-- [stage-3-breach-pricing.md](stage-3-breach-pricing.md) — `priceSprayStopBreach`
-- [stage-4-drift-term.md](stage-4-drift-term.md) — `applySprayTicketDriftTerm`, `driftDepositionFactor`
-- [stage-5-job-wiring.md](stage-5-job-wiring.md) — crop-operations / crop-interventions enforcement
-- [stage-6-rainfast.md](stage-6-rainfast.md) — `rainfastMet`
-- [stage-7-profit.md](stage-7-profit.md) — fixed-seed reward for compliance
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and fix order
+1. [Orientation](stage-1-orientation.md)
+2. [Stop rules](stage-2-stop-rules.md)
+3. [Breach pricing](stage-3-breach-pricing.md)
+4. [Drift term](stage-4-drift-term.md)
+5. [Job wiring](stage-5-job-wiring.md)
+6. [Rainfast](stage-6-rainfast.md)
+7. [Profit](stage-7-profit.md)
 
 ## Key design docs
 
-- `lat.md/compliance-trade.md#Application label checks`, `lat.md/weather.md#Field weather`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md#Work-order tools`, `lat.md/simulation#Tick ordering`, `lat.md/scoring#NAV and outcomes`.
+- `lat.md/compliance-trade.md` — spray rules, breaches, drift terms and penalties.
+- `lat.md/weather.md#Field weather` — field wind/rain and drift deposition.
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md` — spray and compliance tool groups.
 
 ## Key source symbols
 
-- `src/farmbench/engine/spray-ticket-terms.ts#weatherForSprayStop:226`, `#sprayStopBreach:241`, `#priceSprayStopBreach:266`, `#applySprayTicketDriftTerm:167`, `#sprayTicketDriftMultiplier:148`, `#sprayTicketReworkHours:201`
-- `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` (stop wiring `:753-832`)
-- `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints:215` (roll at `:288`)
-- `src/farmbench/engine/weather.ts#driftDepositionFactor:1219`, `#driftSetbackDistanceM:1252`
-- `src/farmbench/engine/application-constraints.ts#rainfastMet:134`, `#checkApplicationLabel:340`
-- `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks:85` (synthetic rain at `:110`), `#BLOCKING_LABEL_REASONS:226`
-- `src/farmbench/tools/registry/observability.ts#get_spray_stop_status:1327`
-- `src/farmbench/engine/compliance.ts#recordSprayStopBreachViolations:790` (night sweep at `:251`)
+`engine/spray-ticket-terms.ts#weatherForSprayStop` (`:226`), `#sprayStopBreach` (`:241`), `#priceSprayStopBreach` (`:266`), `#applySprayTicketDriftTerm` (`:167`), `#sprayTicketDriftMultiplier` (`:149`); `engine/crop-operations.ts` spray completion (`:685-930`); `engine/crop-interventions.ts:294,327`; `engine/weather.ts#driftDepositionFactor` (`:1340`); `engine/application-constraints.ts#rainfastMet` (`:136`); `tools/registry/observability.ts:2525`.
 
-## What works
+## Bottom line
 
-- `priceSprayStopBreach` is wired at settlement: a worked-through wind/rain cutoff records a `spray_drift` violation, routes into drift complaints, emits a `SPRAY_STOP_BREACH` notice, and posts a real `SPRAY_STOP_COST_HOURS × hourly-cost` debit to `crop_protection`/`cash`; the nightly compliance sweep adds a `spray_stop_breach` violation.
-- Precision ticket + wind-scaled setback + physical deposition are live: `sprayTicketDriftMultiplier` halves/quarters complaint odds, `driftSetbackDistanceM` widens with wind, and `driftDepositionFactor` measures downwind deposition into both efficacy loss and neighbour complaints.
-- `get_spray_stop_status` exposes work-window status and a breach check; `spray_field` schema exposes `stopRule`, `bufferM`, `mapRef`, `rateCardId`, `readBack`, `driftOverride`, `sprayNowOverride`.
+**Works:** weather-derived stop cutoffs, real breach penalties with complaint routing, ticket-precision drift modifiers, physical deposition, and settlement inside the actual spray work-order loop.
 
-## What is broken or missing
-
-- No automatic mid-job halt: the spray completes in full and the breach is priced afterward; the agent can only proactively `pause_work_order(reason:'weather')`. Label cuts (rainfast, wind, drift, rate) are advisory/priced-only, not blocks.
-- `applySprayTicketDriftTerm` and `sprayTicketReworkHours` have no live callers; vague-ticket rework hours are never charged.
-- `rainfastMet` is fed `hoursSinceRain = precipMm > 0 ? 0 : 48`; there is no post-spray rain accumulator, efficacy revoke or rework requirement.
-- `buildObservation` has no `sprayStop` view; breach/cutoff state is only available through the explicit read tool.
-
-## Method / limitations
-
-Original docs→source→caller→schema→settlement→driver trace; read-only. Profit evidence from the committed reference baseline and driver/scenario registration; no fixed-seed dispatcher probe or live provider was run.
+**Broken/missing:** no live mid-job stop action — the rule is checked after the job completes; no post-spray rain washoff/rework; the `get_spray_stop_status` read is the only forecasting aid.

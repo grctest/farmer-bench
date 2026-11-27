@@ -1,22 +1,24 @@
 # Stage 1 — Orientation
 
-**Question:** does the agent see flood risk, incident status and at-risk equipment or cold stores?
+Question: does the agent see flood risk, incident status and at-risk equipment/cold stores?
 
-## What works
+## Design intent
 
-- `get_incident_status` is registered and read-only (`src/farmbench/tools/registry/emergency-response.ts:82-101`); it returns open incidents, `incidentAlerts(state)` and a containment percentage with `enablingTool: 'respond_to_incident'`.
-- Incident alerts are wired into the daily observation: `incidentAlerts` is imported and spread into the alert assembly (`src/farmbench/engine/observe-views.ts:57,1764`), with `remainingActions`, `deadlineDay` and `enablingTool` (`emergency-response.ts:469-496`).
-- Asset protection flags are observable in a view (`src/farmbench/engine/observe-views.ts:966-972` reports counts of `floodSafe` machines and `floodProtected` structures) and via infrastructure reads (`src/farmbench/tools/registry/infrastructure.ts:241`, `registry/machinery.ts:287`).
-- Tool descriptions now publish playbook ids: `respond_to_incident` explicitly lists flood actions `move_machinery`, `sandbag`, `pump` (`registry/emergency-response.ts:50-51`), fixing the old undiscoverable-action finding.
-- Fallback schemas expose `kind`/`incidentKind`, `incidentId`, and `action`, so the tools are expressible.
+`lat.md/tool-catalog.md#Info, compliance, and systems` lists emergency-response tools in the operations domain; `lat.md/weather.md#Climate regimes` exposes regime and extreme-pack state.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- There is **no pre-flood risk signal**. No `floodwater`, rain-accumulator, inundation or at-risk-asset count appears in `FieldObservation` or the observation views; the only structured flood signal is the incident alert, which appears *after* the event has already opened. The `CALIBRATED_EXTREMES.major_flood` trigger ("over 48-hour inundation", `calibrated-weather.ts:295-302`) has no observable counterpart (F-48-04).
-- `coldStore` is set only by the `power_outage` playbook's `check_cold_chain` action (`emergency-response.ts:196-204`), not by any flood action; there is no way to see which structures are cold stores at flood time.
+- `src/farmbench/engine/observe.ts#buildObservation` publishes `externalities.incidents[]` with `id`, `kind`, `status`, `remainingActions`, `deadlineDay`, `lossPerDayCents` and optional `responseScore` (`:2032-2040`), plus `floodProtected: {machines, structures}` (`:2041-2044`) and `structures[].floodProtected` (`:1955-1963`).
+- `src/farmbench/tools/registry/emergency-response.ts` registers `open_incident` (`:22`), `respond_to_incident` (`:46`) and `get_incident_status` (`:84`); fallback schemas include `incidentKind`, `incidentId`, `action` and `kind` (`input-schema-fallbacks.json`).
+- `get_climate` (via `advancedSystemsToolEntries`, `lat.md/weather.md#Climate regimes`) exposes the active regime and `enabledExtremePack`; event notices carry `EVENT_FLOOD` and `INCIDENT_FLOOD_OPENED` codes (`events.ts:520-529,561-579`).
+- `infrastructure.assets` expose condition/failure state through observability (`lat.md/land-water.md#Drainage`), and `get_field_status` exposes flood-driven trafficability (`agronomy.ts:966-970`).
+
+## What is broken / missing for an AI agent
+
+- There is no observation field identifying **cold stores**: `coldStore` is declared on `StructureState` (`emergency-response.ts:20-25`) and stamped by `applyPlaybookAssetEffect` (`:196-205`) but appears in no observation block and no damage path (grep across `engine/` and `tools/` finds only the declaration and that stamp). An agent cannot see which structures are cold stores or whether they are at risk.
+- `floodProtected` counts are aggregate; no per-asset id list is published in observation, so triage must rely on `get_incident_status` result data or the structure rows' boolean.
 
 ## How to fix
 
-Add a `floodRisk` field to `buildObservation` driven by a bounded 48-hour rain accumulator (see stage 2), listing `atRiskMachineIds`/`atRiskStructureIds`, `floodwaterMm`, `enablingTool: 'open_incident'`, and a `floodAlerts()` source that warns before the threshold is crossed.
-
-**Docs:** `lat.md/tools#Observations`, `lat.md/environmental-systems.md#Environmental readiness integration`, `lat.md/weather.md#Climate regimes`.
+- Publish `coldStore: true` per structure in `infrastructure.structures` and add `atRiskAssetIds` to the incident observation block.
+- Add a per-asset `floodProtected` id list rather than only counts.

@@ -1,58 +1,46 @@
-# Mechanical weeder — individual-entity readiness audit
+# Individual-entity audit — Mechanical weeder (`mechanical_weeder`)
 
-Standalone FarmBench audit of the single catalog entity `mechanical_weeder` ("Mechanical weeder"), run source-first with **no runtime dispatcher probes** and no changes to source, tests, catalogs, configuration or `lat.md/`.
+**Overall verdict: Partially functional.** Technical support is source-verified across the operational chain; economic viability is **not verifiable** from source or a committed reference alone, and no dispatcher probe was run.
 
-## Persona and evidence base
+**Technical support:** supported, with documented gaps (COMMON-01, COMMON-06, COMMON-07, COMMON-08).  
+**Economic viability:** not verifiable — no fixed-seed 365-day entity run was executed and the scripted reference is unprofitable on seeds 1–3.
 
-| Item | Choice |
-|---|---|
-| Agent persona | AI farmer owning/hiring one 6.1 m weeder in a 365-day crop season |
-| Seed | `3` (published profitable reference seed; **not** assumed to prove this entity profitable) |
-| Ruleset | `standard` (no zones/grid/cohort detail) |
-| Opening scenario | canonical standard opening (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1460 phase ticks |
-| Prompt | `plan-prompt/equipment-25-mechanical-weeder.md` |
-| Design map | all non-test `lat.md/*.md` + root `README.md` + `CHANGELOG.md` |
-| Runtime | **not re-probed**; dispatcher probes not authorized |
-| Evidence classes | `source-verified` (SV), `committed-artifact` (CA), `runtime-probed` (RP, none), `historical` (H, not used for status) |
+## Persona and evidence contract
 
-A source-only audit can prove an absent caller, an inconsistent formula, a schema gap or an unreachable guard. It cannot prove a dispatcher call succeeds on any seed. No "runtime success" is claimed anywhere in this folder.
+Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-## Verdicts
+**source-verified** = read directly from current `src/` and `lat.md/` files at audit time. **source-derived** = deterministic arithmetic over source literals (can prove an impossibility, never runtime success). **committed-artifact** = dated evidence in the repo (README/CHANGELOG/lat.md reports); not proof of today's behaviour. **runtime-probed** = a probe actually executed by this auditor: **none were run in this audit**.
 
-| Dimension | Result |
-|---|---|
-| **Overall** | **Partially functional** |
-| **Technical support** | Partially functional — the catalog identity, buy/lease, wear, breakdown, repair, auction, weed physics and setter tools exist and are wired, but several load-bearing gates are absent, mis-scaled or permanent. |
-| **Economic viability** | **Not verifiable** from source alone. No fixed-seed weeder-specific cycle was run and no weeding lens exists in the counterfactual harness; one source-verified NAV-mint path and one fuel double-post path are documented. |
+## Scope
 
-## Stage documents
+One implement only: `mechanical_weeder` ('Mechanical weeder'), weeder / T1, 75 hp, 6.1 m, (catalog publishes no ac/h), operations `weed`, crop scope (no crop scope published), prices 900,000¢ / 472,500¢ / 20,250¢, lead 0 days. Its purpose in this audit: cut the weed seedbank without a herbicide pass. Adjacent systems were read only where this machine depends on them (tractor, operator, work order, fuel, field, crop, buyer).
 
-| Stage | File | Gate result |
+## Stage index
+
+| Stage | Document | Verdict |
 |---|---|---|
-| 1 Identity, catalog, discovery | `stage-01-identity-catalog.md` | Fully functional |
-| 2 Acquisition: cash, lease, used | `stage-02-acquisition.md` | Partially functional |
-| 3 Work enabled and compatibility | `stage-03-work-compatibility.md` | Partially functional |
-| 4 Best/worst field conditions | `stage-04-field-conditions.md` | Partially functional |
-| 5 Settings and calibration | `stage-05-calibration.md` | Partially functional |
-| 6 Operation, buffers, refuel | `stage-06-fuel-capacity.md` | Partially functional |
-| 7 Wear, service, breakdown | `stage-07-wear-service.md` | Partially functional |
-| 8 Repair and parts | `stage-08-repair.md` | Partially functional |
-| 9 Winter lay-up and cold start | `stage-09-layup-cold.md` | Partially functional |
-| 10 Crop/enterprise interaction | `stage-10-crop-interaction.md` | Partially functional |
-| 11 Resale, auction, NAV | `stage-11-resale-nav.md` | Fully functional |
-| 12 Failure modes and recovery | `stage-12-failure-recovery.md` | Partially functional |
-| 13 Profit, invariants, repeatability | `stage-13-profit-repeatability.md` | Not verifiable |
-
-## Supporting documents
-
-- `findings-and-fixes.md` — ranked findings MW-25-01 … MW-25-17, each with exact fix symbol and positive/negative regression scenarios.
-- `verification.md` — what was verified, evidence labels, what was deliberately not run, and the post-task Lat status.
+| 01 | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) | Fully functional (source-verified) |
+| 02 | [stage-02-acquisition-cash-lease-used.md](stage-02-acquisition-cash-lease-used.md) | Partially functional (duplicate-purchase guard missing) |
+| 03 | [stage-03-work-compatibility.md](stage-03-work-compatibility.md) | Fully functional (source-verified) |
+| 04 | [stage-04-field-conditions.md](stage-04-field-conditions.md) | Fully functional (source-verified) |
+| 05 | [stage-05-settings-calibration.md](stage-05-settings-calibration.md) | Fully functional (source-verified) |
+| 06 | [stage-06-operation-capacity-refuel.md](stage-06-operation-capacity-refuel.md) | Partially functional (power-unit fuel only) |
+| 07 | [stage-07-wear-service-breakdown.md](stage-07-wear-service-breakdown.md) | Fully functional (source-verified) |
+| 08 | [stage-08-repair-parts.md](stage-08-repair-parts.md) | Fully functional (source-verified, documentation drift) |
+| 09 | [stage-09-winter-layup-cold-start.md](stage-09-winter-layup-cold-start.md) | Partially functional (shed prerequisite) |
+| 10 | [stage-10-crop-interaction.md](stage-10-crop-interaction.md) | See entity-specific analysis |
+| 11 | [stage-11-resale-auction-nav.md](stage-11-resale-auction-nav.md) | Fully functional (source-verified) |
+| 12 | [stage-12-failure-recovery.md](stage-12-failure-recovery.md) | Partially functional (source-only verification) |
+| 13 | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) | Not verifiable (no runtime probe, no per-entity profit evidence) |
+| — | [findings-and-fixes.md](findings-and-fixes.md) | severity-ranked, each with fix + regressions |
+| — | [verification.md](verification.md) | evidence labels, probes not run, symbol drift |
 
 ## Top findings
 
-1. **MW-25-01 (Critical)** — `calibrate_equipment` without `kind` grants unlimited free +1 condition, inflating weeder resale/NAV across rounds.
-2. **MW-25-02 (High)** — `machineCapabilityVerdict` gates `weed` on the *catalog-wide* capability set, not the owned/bound implement; a tractor with no weeder attached can complete a weed order.
-3. **MW-25-03 (High)** — `laidUp` is never cleared: no un-lay transition, permanent cold-soak immunity.
-4. **MW-25-04 (High)** — diesel is booked to cash at refuel *and* again at work-order settlement; implements with `fuel_capacity_l: null` still accrue a 12 L/h phantom burn.
-5. **MW-25-05 (Medium)** — `coldStartRiskPct` stores 0.25 but the alert fires only at `>= 25`, so the disclosed cold-start alert never appears.
+- **Medium — COMMON-01:** A second purchase of the same equipment id is not refused
+- **Medium — COMMON-06:** `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema
+- **Medium — COMMON-07:** Implement has no onboard tank; the 5 L reserve is enforced on the tractor only
+
+## Verification boundary
+
+All material claims in this folder are tagged `source-verified` (or `source-derived` arithmetic). **No runtime probe was executed**, so no claim of dispatcher success, end-to-end profit or fixed-seed reachability is made. Stale or absent symbols are listed in `verification.md`.

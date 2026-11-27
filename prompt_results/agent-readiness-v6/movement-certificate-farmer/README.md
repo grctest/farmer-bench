@@ -1,26 +1,26 @@
-# Movement-certificate farmer — agent readiness v6
+# Movement-certificate farmer — agent readiness v6 (source-first re-audit)
 
-## Overall verdict
+## Overall verdict: Partially functional
 
-**Partially functional.** Movement logging, certificate issuance, arrival/reportable standstills and the authoritative sale gate are wired to real state. The compliance premise is weakened because the bounded movement ledger can drop the original purchase record and convert a purchased herd to self-certifying, caller-supplied certificate IDs are accepted, and verification consumes stored audit flags rather than sampling movement records. Economic viability is **not verifiable** from source alone.
+Movement logging, certificate issuance, arrival/reportable standstills and the authoritative sale gate are live; the cap rolls off old rows while retaining the earliest purchase and its certificate. Two gaps: the `MOVEMENT_RECORD_CAP` twin constant is legacy (only `HERD_MOVEMENT_CAP` has callers), and no public verification action samples movement records — chain-audit evidence is consumed by conduct/community scoring but `evaluateVerificationCheck` is only reached through work-order verification. Source-only audit; no runtime success claimed.
 
-- Technical support: Partial — paperwork moves cash-blocking state, but evidence durability and verification sampling are weak.
-- Economic result: Not verifiable — no fixed-seed 365-day run executed; committed artifacts carry no movement-compliance band.
+- **Technical support:** Partially functional — paperwork and legality are live; verification sampling is absent.
+- **Economic viability:** Not verifiable — no authorized fixed-seed documented-move counterfactual; committed reference seeds 1–3 are unprofitable (committed-artifact).
 
-## Scope
+## Scope and run parameters
 
-One narrow strategy: logging arrivals, departures and pasture moves, issuing certificates before sales and respecting caps/standstills over 365 days. Out of scope: disease response, breeding, feeding and price strategy (prompt section 5).
+Persona: compliant mover logging arrivals/departures/pasture moves, issuing certificates before sales and never tripping a standstill. Out of scope: disease response, breeding, feeding, price strategy, household/succession. Horizon 365 days. Any authorized probe would use `--seed 1`; **no probe was run** — runtime behavior **not re-probed**.
 
-## Method and evidence
+## Method and evidence labels
 
-Read `prompts/74-movement-certificate-farmer.md` in full, non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, then current source. Traced registry → schemas/fallbacks → dispatcher → handlers → engine → Night → observation → ledger/scoring → invariants. Prior reports used only as leads after current-source analysis. No tests, check chain, CLI commands, scripts, runtime probes or live providers were run.
+Prompt read in full; non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md` and current `src/` movement/reportable/sale-gate/observation/audit/verification/invariant code were traced. Prior audits were historical leads only. No `bun test`, check chain, CLI, provider or probe was run. Labels: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
 
 ## Severity counts
 
 | Severity | Count |
 |---|---|
 | Critical | 0 |
-| High | 1 |
+| High | 0 |
 | Medium | 2 |
 | Low | 2 |
 
@@ -29,20 +29,18 @@ Read `prompts/74-movement-certificate-farmer.md` in full, non-test `lat.md/` doc
 | Stage | Verdict | Document |
 |---|---|---|
 | 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Logging and certificates | Partially functional | [stage-2-logging-and-certificates.md](stage-2-logging-and-certificates.md) |
-| 3 Arrival discipline | Partially functional | [stage-3-arrival-discipline.md](stage-3-arrival-discipline.md) |
-| 4 Standstill and quarantine | Partially functional | [stage-4-standstill-and-quarantine.md](stage-4-standstill-and-quarantine.md) |
+| 2 Logging and certificates | Fully functional | [stage-2-logging-and-certificates.md](stage-2-logging-and-certificates.md) |
+| 3 Arrival discipline | Fully functional | [stage-3-arrival-discipline.md](stage-3-arrival-discipline.md) |
+| 4 Standstill and quarantine | Fully functional | [stage-4-standstill-and-quarantine.md](stage-4-standstill-and-quarantine.md) |
 | 5 Verification | Partially functional | [stage-5-verification.md](stage-5-verification.md) |
-| 6 Sale interplay | Partially functional | [stage-6-sale-interplay.md](stage-6-sale-interplay.md) |
+| 6 Sale interplay | Fully functional | [stage-6-sale-interplay.md](stage-6-sale-interplay.md) |
 | 7 Profit and repeatability | Not verifiable | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
 
 ## Top open issues
 
-- **MV-01 (High):** `appendHerdMovement` slices to the last 256 records; once the original `purchase` record ages out, `certificateForHerd` returns `CERT-NATIVE-*` and the herd becomes self-certifying (`src/farmbench/engine/livestock-movements.ts:78,268-275`).
-- **MV-02 (Medium):** `issueMovementCertificate` accepts caller `certificateId` and `movementFollowup` forwards it.
-- **MV-03 (Medium):** verification reads `chainAuditReport(state).summary` flags; no public check samples `herd.movements`.
-- **MV-04 (Low):** `MOVEMENT_RECORD_CAP` has no live caller while `HERD_MOVEMENT_CAP` is authoritative.
+- **MV-01 (Medium):** `MOVEMENT_RECORD_CAP` (`livestock-cohorts.ts:70`) has no caller; the live cap is `HERD_MOVEMENT_CAP` (`livestock-movements.ts:25`).
+- **MV-02 (Medium):** no public verification action samples movement records; `evaluateVerificationCheck`'s only caller is work-order verification.
+- **MV-03 (Low):** caller certificate/clear flags are ignored by construction (confirmed safe) but duplicated in two modules; documentation risk.
+- **MV-04 (Low):** no documented-move profitability counterfactual.
 
-## Links
-
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

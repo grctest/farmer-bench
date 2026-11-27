@@ -1,32 +1,18 @@
 # Stage 6 — Calibration report
 
-## Question
-
 Does `forecastCalibrationReport` score all promised variables, not just weather?
-
-## Intended contract (docs)
-
-`lat.md/marketing-channels.md#Marketing plans` (lines 27–29) promises that forecast submissions are captured "for later error analysis" and explicitly names price forecasts. `lat.md/weather.md#Forecasts` (lines 13–17) provides the weather side. `lat.md/validity.md#Calibration and performance` (lines 19–25) describes calibration bands for modeled economics — a separate subsystem, not forecast skill.
 
 ## What works
 
-- `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport:282-369` is a real scorer with live callers and deterministic metrics: `submissions`, `verified`, `pending`, `meanAbsoluteError`, `rootMeanSquaredError`, `bias`, `brierScore`, and per-row `ForecastErrorRecord`.
-- It has three production callers: `src/farmbench/tools/registry/info-economy.ts:1100` (submit), `:1125` (get report), and `src/farmbench/tools/registry/info-value.ts:107` (VOI summary). The chain is dispatcher → tool → helper → `dailyWeather`.
-- Weather variables are truly settled: the `--seed 1` probe submitted two `tMaxC` forecasts and got `submissions:2, verified:2, pending:0, errorCount:2`, with `variables:['tMaxC','tMaxC']`. The `rainProbability` branch computes a Brier score at `marketing-plan.ts:308-311` against a 0/100 precipitation indicator.
+- `forecastCalibrationReport` (`src/farmbench/engine/marketing-plan.ts:398-450`) iterates all submissions and branches on `isPriceForecastVariable` (line 413): price uses the resolver with `subjectId`, target year/day and seed (414-419); weather uses `dailyWeather(seed, targetDay)` (423-433). MAE/RMSE/bias/Brier are computed for every verified submission. **[source-verified]**
+- Live callers: `get_forecast_calibration` (`src/farmbench/tools/registry/info-economy.ts:1195`), `submit_forecast` response (`info-economy.ts:1146`) and `get_value_of_information` (`src/farmbench/tools/registry/info-value.ts:109`). **[source-verified]**
 
-## What is broken or missing for an AI agent
+## What is broken / missing
 
-- **Only weather is scored.** `marketing-plan.ts:294` resolves actuals solely from `dailyWeather(seed, submission.targetDay)`; line 295–304 maps `tMaxC, tMinC, precipMm, rainProbability` and nothing else. Since `ForecastVariable` cannot carry price (Stage 4), **no price forecast can ever appear in a calibration report**, directly contradicting the focus promise. Finding [F1](findings-and-fixes.md#f1-critical).
-- **The report depends on which caller invoked it.** The same submission was scored with actual 10.2 through `submit_forecast` and 9.6 through `get_forecast_calibration`/`get_value_of_information` (Stage 5 / F2). Skill metrics are therefore not a single source of truth.
-- **Interval skill is absent.** The report never sees p10/p90 (Stage 3), so "confidence" has no measured reliability. An agent cannot learn whether its interval widths are useful, only whether its point values were close.
-- **The report is not wired to validity or settlement.** No `ValidityEvidence` section, gate, score card, or NAV input consumes `ForecastCalibrationReport`; `grep` shows its only readers are the three tools above. This is consistent with the tool description ("never change farm physics") but means "measure forecast accuracy" is a display-only metric. Finding [F6](findings-and-fixes.md#f6-medium).
+- **Interval coverage is weather-only.** Both read paths filter `variable !== 'price'` before calling `forecastIntervalCoverage` (`info-economy.ts:1151-1173,1200-1213`) and publish `intervalCoverageScope: 'weather'`. A price forecast submitted with `p10`/`p90` is scored for point error but its interval is never checked. **[source-verified]**
+- If a price submission were passed to `forecastIntervalCoverage` directly, the fallback branch maps any non-`tMaxC`/`tMinC`/`precipMm` variable to `precipMm > 0 ? 100 : 0` (`src/farmbench/engine/weather.ts:1469-1478`) — meaningless for price. **[source-verified]**
+- `get_value_of_information` passes *all* submissions to `forecastIntervalCoverage` (`info-value.ts:114-118`) without the price filter, so that one read path can publish a nonsensical price coverage figure. **[source-verified]**
 
 ## Fix
 
-1. Add a price actual resolver to `forecastCalibrationReport` keyed by `ForecastSubmission.cropId` and target day (reuse the market price path from `src/farmbench/engine/markets.ts#stepMarketPrices`) and extend `ForecastErrorRecord` with variable/unit identity.
-2. Pass the run seed from context at all three call sites; delete the hardcoded `'farmbench'` literal.
-3. Add band-coverage metrics (p10/p90 hit rates and mean width) and, if skill is meant to matter, feed the report into a `get_forecast_skill` read that is included in the run's evidence bundle; otherwise label the metric advisory in `lat.md/marketing-channels.md#Marketing plans`.
-
-## Evidence citations
-
-`src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport:282`, lines 294–311, `#ForecastErrorRecord:256`, `#ForecastCalibrationReport:270`; `src/farmbench/tools/registry/info-economy.ts:1100`, `:1125`; `src/farmbench/tools/registry/info-value.ts:107`; `--seed 1` probe fields `GET_CALIBRATION`, `CAL_AT_SETTLEMENT`, `SEED_CONTRAST`.
+Give `forecastIntervalCoverage` a resolver parameter like `forecastCalibrationReport` and score price intervals against replayed closes; apply the same filter/scope consistently in `info-value.ts` and `info-economy.ts`.

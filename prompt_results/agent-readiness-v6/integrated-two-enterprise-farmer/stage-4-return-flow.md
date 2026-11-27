@@ -1,33 +1,48 @@
 # Stage 4 — Return flow
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-For cattle+crop: `manage_manure` haul/compost and `apply_manure` into soil nutrients. For bees+crop: honey harvest/grading into a saleable lot. Verify real state mutation, inventory identity, and no duplicate nutrient or product credit.
+`manage_manure` haul/compost, `apply_manure` into soil nutrients, or honey harvest/grading into a saleable lot.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/manure.ts#manureToolEntries`, `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries`, `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney` | registered once |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | `fieldId`, `lotId`, `storageId` admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | typed validation |
-| Handler | manure/apiary invokes | route to engine functions |
-| Engine mutation | `src/farmbench/engine/manure-application.ts#calculateManureNutrients`, `src/farmbench/engine/manure-storage.ts#applyFinishedCompost`, `#advanceManureStorageNight`, `src/farmbench/engine/soil.ts#applyNutrients`, `src/farmbench/engine/apiary-quality.ts#honeyGrade` | nutrient ledger and graded honey lot |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (shared night domain passes); `src/farmbench/engine/finance-system.ts#createFinanceSystem` calls `advanceManureStorageNight` | compost advances at Night |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertForageState`, `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | lots/hive state valid |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | return-flow prerequisites visible |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeDetailedNav` | one nutrient credit; inventory lot valued once |
+| Exposed | `manage_manure` haul/compost, `apply_manure` into soil nutrients, or honey harvest/grading into a saleable lot. | source-verified |
+| Reachable | Manure tools (manure.ts, manure-storage.ts), apiary harvest (registry-apiary-harvest.ts). | source-verified |
+| Executed | Registered once each; capacity/compliance gates on application. | source-verified |
+| Effective | `calculateManureNutrients` and `applyFinishedCompost`/`applySoilAmendment` feed one nutrient ledger; `harvestApiaryHoney` mints graded honey lots with withdrawal holds. | source-verified |
+| Observable/recoverable | Manure nutrient value and honey grade/withdrawal are observable. | source-verified |
+| Settled/durable | No duplicate nutrient or product credit; application and sale post once. | source-verified |
+| Repeatable/economical | Haul/compost manure and apply to a field; assert one nutrient ledger credit and no double count. / Sell honey during withdrawal or apply finished compost twice; assert a specific hold/rejection with unchanged inventory. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `manage_manure` haul/compost, `apply_manure` into soil nutrients, or honey harvest/grading into a saleable lot.
+- **Registration and availability predicate:** Manure tools (manure.ts, manure-storage.ts), apiary harvest (registry-apiary-harvest.ts).
+- **Handler:** Registered once each; capacity/compliance gates on application.
+- **Engine mutation:** `calculateManureNutrients` and `applyFinishedCompost`/`applySoilAmendment` feed one nutrient ledger; `harvestApiaryHoney` mints graded honey lots with withdrawal holds.
+- **Scheduler / Night caller:** `advanceManureStorageNight` composts stockpiles at Night; honey withdrawal holds are night/tick-derived.
+- **Persisted state and invariants:** Nutrient mass balance and lot identity persist; `assertLivestock`/apiary invariants bound records.
+- **Observation / alert:** Manure nutrient value and honey grade/withdrawal are observable.
+- **Ledger / NAV / settlement:** No duplicate nutrient or product credit; application and sale post once.
+
+Exact source symbols: src/farmbench/engine/manure-application.ts#calculateManureNutrients; src/farmbench/engine/manure-storage.ts#advanceManureStorageNight; src/farmbench/engine/soil.ts#applyNutrients; src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney; src/farmbench/engine/apiary-quality.ts#honeyGrade.
 
 ## Positive path
 
-`calculateManureNutrients` derives nutrients from stored mass, `applyFinishedCompost` and `applyNutrients` mutate one soil nutrient ledger, and `advanceManureStorageNight` progresses compost once per Night. Apiary extraction mints a graded honey lot via `honeyGrade` with withdrawal-gated sale path.
+Haul/compost manure and apply to a field; assert one nutrient ledger credit and no double count.
 
 ## Negative / guard path
 
-Applying finished compost requires an available lot and a valid field; repeated same-day application is rejected. Honey lots carry withdrawal hold (`state.apiaryContracts`/withdrawal gate) before sale, so a return-flow product cannot bypass quality/withdrawal checks.
+Sell honey during withdrawal or apply finished compost twice; assert a specific hold/rejection with unchanged inventory.
 
-## Findings
+## Findings raised in this stage
 
-No stage-specific finding.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+
+## Evidence caveat
+
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

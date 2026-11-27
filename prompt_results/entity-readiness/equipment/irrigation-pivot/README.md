@@ -1,50 +1,57 @@
-# Irrigation pivot — entity readiness audit index
+# FarmBench individual-entity audit — irrigation pivot (installed per field) (`irrigation_pivot`)
 
-One standalone FarmBench individual-entity audit: the `irrigation_pivot` machine ("Irrigation pivot (installed per field)"). Source-only; no dispatcher/agent run was performed.
+Overall verdict: **Partially functional**.
+Technical support: **Partially functional (purchase lead, field binding, irrigation calibration and burst consequences are live; winterisation pricing and pivot binding diverge from the advertised machine-level seam)**.
+Economic result: **Not verifiable from source alone; no used/lease path softens the 28-day lead**.
 
-## Verdicts
+## Audit basis
 
-| Scope | Verdict |
+- Prompt: `prompts/plan-prompt/` entity audit for this machine (§1–§6).
+- Persona framing: **source-only** audit. Seed, ruleset, opening scenario and horizon are **not claimed** for any runtime evidence because no run was executed; source arithmetic is labelled `source-verified` and dated design docs `committed-artifact`. Catalog facts come from `equipment.json:520-545`.
+- Design map: all non-test top-level `lat.md/*.md`, root `README.md`, `CHANGELOG.md`; current status from `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, not `plans/` or `deferred/`.
+- Source-first: every finding was derived from current `src/farmbench/**` before consulting any prior audit. Prior entity folders were not used to establish status.
+- Runtime: **not re-probed**. No `bun test`, no check chain, no live provider, no public-dispatcher run.
+
+## Evidence classes
+
+| Class | Meaning |
 |---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially supported** — catalog identity, 12,000,000¢/28-day new acquisition with `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE`, work-order irrigation water balance, generic wear/service/breakdown/repair, generic resale/auction/NAV and the field winterisation deadline are live; the pivot-specific capability, installed-field binding, burst-pipe physical gate and irrigation calibration are dead or cosmetic. |
-| Economic viability | **Not verifiable** — no runtime-probed profitable path. A source-derived bound (§stage-12) shows 12,000,000¢ capital plus a 25% resale haircut dominating any plausible single-field water-stress yield gain. |
+| `source-verified` | Direct read of current `src/` at the cited `file:line`. |
+| `committed-artifact` | Dated design/catalog document; not runtime proof. |
+| `runtime-probed` | Executed dispatcher/engine call — **none in this audit**. |
+| `historical` | Prior report; not used as proof here. |
 
-## Persona and evidence boundary
+## Gate key
 
-- Seed **3** (the only seed with a published profitable reference year), ruleset **`standard`**, opening **`standard`** (`CANONICAL_OPENING_ID`), horizon **365 days / 4 phases per tick** (day 1 → 365, `TICKS_PER_CROP_YEAR = 1460`).
-- All claims below are **source-verified** (direct reads of current `src/farmbench/**` and the non-test `lat.md/**` docs named in the prompt) or **committed-artifact** (dated README/CHANGELOG statements). There is **no runtime-probed** claim: dispatcher probes, `bun test`, the full check chain and live providers were not run. Prior audits were not used for status.
-- A helper, constant, state field or notice without a live caller is not counted as an implemented loop; such items are called out explicitly (notably `applyBurstToField`).
+Exposed · Reachable · Executed · Effective · Observable+recoverable · Settled+durable · Repeatable+economical. A stage is *fully functional* only when all applicable gates pass; a helper, constant, state field or notice without a live caller is not a loop.
 
-## Seven-gate summary
+## Findings summary
 
-| Gate | Result | Reason |
+Counts: Critical 0 · High 0 · Medium 1 · Low 2 (3 total). Exact fixes and positive/negative regressions in `findings-and-fixes.md`.
+
+| ID | Severity | One-line defect |
 |---|---|---|
-| Exposed | Pass | One registry entry per tool; `TOOL_REGISTRY` asserts unique names; provider schemas carry handler keys. |
-| Reachable | Pass (generic) | `availableToolsForState` admits machinery/field-work tools by phase; cash/catalog gated by handlers. |
-| Executed | Pass (generic) | `invokeTool` → `validateToolArgs` → `normalizeToolArgKeys` → handler → state; scheduler/Night run. |
-| Effective | **Fail (pivot-specific)** | `irrigate_run`/`winterise_irrigation` capabilities are never read; water effect comes from water rights + any bound machine. |
-| Observable + recoverable | Partial | Deadline/breakdown/refuel/service alerts exist; installed field and burst-active state are not published by the pivot path. |
-| Settled + durable | Pass | Ledger postings, `finance.cashCents`, machinery resale in NAV, invariants on every tick. |
-| Repeatable + economical | Partial / Not verifiable | Generic second-season state persists; no auditable profitable pivot path. |
+| winter-fee | Medium | Field winterisation charges 6,000¢ and can complete without a pivot |
+| odom-drift | Low | Design doc says the 500 km odometer is realism-only; source runs it in every ruleset |
+| auction-fee | Low | The 7,500¢ fee is charged on a failed settlement, not when relisting |
 
-## Findings count
+## Stage index
 
-Critical 1 · High 3 · Medium 5 · Low 1. See `findings-and-fixes.md` (IP-01 … IP-10) for exact fix symbols and positive/negative regression scenarios.
+| Stage | Document | Verdict | Findings |
+|---|---|---|---|
+| 1 Identity, catalog and acquisition | `stage-01-identity-catalog-acquisition.md` | Fully functional | — |
+| 2 Work enabled and compatibility | `stage-02-work-enabled-compatibility.md` | Fully functional | — |
+| 3 Best and worst field conditions | `stage-03-field-conditions.md` | Fully functional | — |
+| 4 Settings and calibration | `stage-04-settings-calibration.md` | Fully functional | — |
+| 5 Operation, capacity, buffers and refuelling | `stage-05-operation-capacity-refuelling.md` | Fully functional | — |
+| 6 Wear, service and breakdown | `stage-06-wear-service-breakdown.md` | Fully functional | odom-drift |
+| 7 Repair and parts | `stage-07-repair-parts.md` | Fully functional | — |
+| 8 Winter lay-up and cold start | `stage-08-winter-layup-cold-start.md` | Partially functional | winter-fee |
+| 9 Interaction with the enterprise it serves | `stage-09-storage-handling-interaction.md` | Partially functional | winter-fee |
+| 10 Resale, auction and NAV value | `stage-10-resale-auction-nav.md` | Fully functional | auction-fee |
+| 11 Failure modes and recovery | `stage-11-failure-modes-recovery.md` | Partially functional | winter-fee |
+| 12 Profit, invariants and repeatability | `stage-12-profit-invariants-repeatability.md` | Not verifiable (economic) / Partially functional (technical) | winter-fee, odom-drift, auction-fee |
 
-## Stage documents
+## Scope guardrails observed
 
-1. `stage-1-identity-catalog-acquisition.md` — catalog identity, tier, new-only purchase, lead time, used/lease refusal, `get_machinery_status`.
-2. `stage-2-work-enabled-compatibility.md` — `irrigate_run`/`winterise_irrigation` capabilities, field binding, wrong-field irrigation.
-3. `stage-3-field-conditions.md` — trafficability, saturation, frost, wear multiplier, fuel burn.
-4. `stage-4-settings-calibration.md` — calibration kinds, application rate, uniformity, over-application.
-5. `stage-5-operation-capacity-buffers.md` — yard tank, diesel quote, bulk tiers, reserve, integer economics.
-6. `stage-6-wear-service-breakdown.md` — 100 h / 500 km, maintenance cost, hazard cap, breakdown downtime, recovery.
-7. `stage-7-repair-parts.md` — repair quote, downtime, parts delay, express/yard, NAV, burst repair.
-8. `stage-8-winter-layup-cold-start.md` — lay-up cost, Night invocation, missed-deadline burst, cold start/exposure.
-9. `stage-9-enterprise-interaction.md` — field water balance → waterStress/ET → yield; contractor fallback.
-10. `stage-10-resale-auction-nav.md` — resale, auction, commission/transport/relist, lien gate, NAV.
-11. `stage-11-failure-modes-recovery.md` — rejection codes, rollback, next enabling tools, harness safety.
-12. `stage-12-profit-invariants-repeatability.md` — 365-day reconciliation, second season, invariants, scoring.
-
-`verification.md` records the exact read set, the claim-label ledger and what was not run.
+Dependencies (structures, elevators, buyers, dryer, contractors, herds, fields, labour) were traced only where this asset's action directly depends on them. Advisory-only helpers and notices without a live caller are reported as gaps; no source, test, catalog, config or `lat.md/` file was modified.

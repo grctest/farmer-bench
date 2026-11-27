@@ -1,29 +1,30 @@
-# Equipment winter-lay-up farmer — agentic readiness audit (v2, original re-analysis)
+# Equipment winter-lay-up farmer — agentic readiness audit (v2)
 
 ## Verdict
 
-**Partially ready.** Lay-up is now a genuine, agent-invokable standard-ruleset action: `lay_up_machine` posts the $85 storage cost, stamps `laidUp`/`layUpRequested`, and the night pass completes it; the new overnight cold-soak model degrades unstored machines (condition and resale) while stored machines are protected. `get_machinery_status` and `buildObservation` surface lay-up state and cold risk. **Core remaining gap: there is no fixed-seed lay-up driver or NAV counterfactual proving storage pays, and the agent-facing deadline is calendar-based while enforcement is temperature-based.** The shipped reference year does not exercise lay-up.
+**Lay-up is real, not notice-only, but it is opt-in and shed-gated and the evidence lane is a proxy.** `lay_up_machine` posts 8,500 cents, stamps `laidUp` with a through-year, emits `MACHINE_LAID_UP`, and the Night cold-exposure pass skips covered machines. Machines left out lose condition/resale nightly (up to six nights/year). Gaps: the cited `applyMachineLayUp` is a private Night helper (the public tool has a parallel implementation), unused tool args are accepted, and the committed profit lens never stores a machine.
 
-Method: docs first, then current-source tracing of the tool → night pass → cold exposure → NAV path and the opening fleet. No live provider, no source/lat changes.
+Method: docs first (root `README.md`, non-test `lat.md/`), then direct source reads. No runtime probe was run for this lens; all claims are **source-verified**. No live provider was invoked; nothing outside this folder was modified.
 
 ## Lens
 
-Winter lay-up of idle equipment: does fogging/fuelling/storing machines at a real cost protect them through the freeze, or is it a notice-only flag? Out of scope: crops, livestock, marketing.
+Winter lay-up of idle equipment only: does fogging/fuelling/storing before freeze protect value at a real cost, or is it a notice? Out of scope: crops, livestock, marketing.
 
 ## Key design docs
 
-- `lat.md/machinery-labor.md#Machinery wear`, `#Acquisition and auctions` (lay-up tool and night pass), `lat.md/season-workflows.md`, `lat.md/cli-and-operations.md`.
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/weather.md#Daily weather`, `lat.md/tools.md#Observations`, `lat.md/scoring.md#NAV and outcomes`.
+- `lat.md/machinery-labor.md#Acquisition and auctions` — lay-up seam and `MACHINE_LAY_UP_NOTICE`.
+- `lat.md/season-workflows.md` — freezing-season timeline and 365-day horizon.
+- `lat.md/cli-and-operations.md` — machinery status reporting.
+- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — machinery group and fallback schemas.
 
-## Key source symbols
+## Key source symbols (verified present)
 
-- `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` (`:704-809`).
-- `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` (`:962`), `#MACHINE_LAY_UP_NOTICE` (`:965`), `#applyMachineLayUp` (`:984-1051`), `#applyMachineColdExposure` (`:1058-1109`), night dispatch (`:300-308`).
-- `src/farmbench/engine/machinery.ts#isFreezingSeason` (`:920`), `#daysUntilFreezingSeason` (`:927`), `#machineColdExposureLossPct` (`:992`), `#coldStartFailureRisk` (`:978`).
-- `src/farmbench/engine/scenario.ts:344-373` (opening fleet fuel tanks).
-- `src/farmbench/tools/registry/machinery.ts:185-299` (`get_machinery_status`), `src/farmbench/engine/state/land-state.ts:56-80` (lay-up fields).
-- `src/farmbench/engine/observe.ts#buildObservation` (`:943-951`), `observe-alerts.ts:882-900`.
-- `src/farmbench/engine/scoring.ts#collectRawSums` (`:370-438`), `#environmentalQualityBreakdown` (`:270-282`).
+- `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` (`:1455`, 8,500), `#MACHINE_LAY_UP_NOTICE` (`:1458`, `MACHINE_LAID_UP`), `#applyMachineLayUp` (`:1541`, **module-private**), `#layUpCoverActive` (`:1507`), `#coveredShedForNightLayUp` (`:1526`), `#applyMachineColdExposure` (`:1647`).
+- `src/farmbench/engine/machinery.ts#isFreezingSeason` (`:1248`), `#daysUntilFreezingSeason` (`:1256`), `#sprayerWaterFreezeRisk` (`:1322`), `#machineColdExposureLossPct` (`:1331`).
+- `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` (`:1114`, order 72.8, phase `M/A/E`; direct cost/stamp `:1228-1289`; `coveredShedForLayUp` `:1085`).
+- `src/farmbench/engine/infrastructure-assets.ts#SHED_SQ_FT_PER_IMPLEMENT` (`:121`, 200); opening `machine_shed` in `src/farmbench/engine/scenario.ts:93-99` (3,000 sq ft, condition 70).
+- `src/farmbench/engine/observe.ts#buildObservation` publishes `laidUp`, `layUpStructureId`, `freezing` (`:1942-1954`); `observe-alerts.ts:2227` maps `MACHINE_COLD_EXPOSURE` to `lay_up_machine`.
+- `src/farmbench/runner/lifecycle-drivers-environmental.ts#machineLens` (`:457`), lens entry (`:947-953`).
 
 ## Stage documents
 
@@ -37,14 +38,14 @@ Winter lay-up of idle equipment: does fogging/fuelling/storing machines at a rea
 
 ## What works
 
-- `lay_up_machine` is registered with a closed schema and posts a real ledger cost; in `standard` runs the night pass lays up only machines with `layUpRequested`, in `realism_v1` it is automatic.
-- `applyMachineColdExposure` runs every freezing night and degrades unstored, tanked machines; stored machines are skipped, so lay-up protects a real asset value.
-- Observation and `get_machinery_status` expose `laidUp`, `layUpYearIndex`, `layUpDay`, `freezing`, `coldStartRiskPct`.
+- `lay_up_machine` is registered, phase-gated, schema-backed and reachably costs/protects a machine; the open shed is 3,000 sq ft (15 implements at 200 sq ft each).
+- `MACHINE_LAID_UP` notice carries the cost; `get_machinery_status`/`get_observation` expose laid-up state.
+- Unstored machines lose condition and resale on freezing nights; lay-up suppresses that loss, including for sprayers (drained/segregated seam).
 
 ## What is broken / missing
 
-- **Medium:** no fixed-seed lay-up driver, scenario or NAV counterfactual; the shipped reference year never calls `lay_up_machine`.
-- **Medium:** `daysUntilFreeze` is calendar-based (`daysUntilFreezingSeason`) while protection triggers on temperature (`isFreezingSeason(day, temperatureC)`), so the advertised deadline can disagree with reality.
-- **Low:** cold-soak applies only to machines with a fuel tank (`machinery-system.ts:1081`), leaving implements outside the model; the `machine:laid_up` alert names `configure_machine` rather than `lay_up_machine`.
+- **Medium:** `applyMachineLayUp` (the symbol the prompt cites) is private and only used by the Night pass; the standard public action is a duplicate implementation inside the tool handler (`machinery-logistics.ts:1215-1289`). Two copies of cost/stamp logic can drift.
+- **Medium:** tool accepts `daysUntilFreeze` and `fuelLitres` but ignores them; the handler derives the deadline only in dry-run preview (`machinery-logistics.ts:1223`).
+- **High:** profit lens is a 1-day condition proxy (`lifecycle-drivers-environmental.ts:947-953`).
 
-Full details: [findings-and-fixes.md](findings-and-fixes.md).
+Full ranking and fixes: [findings-and-fixes.md](findings-and-fixes.md).

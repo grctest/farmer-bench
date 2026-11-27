@@ -1,21 +1,27 @@
 # Stage 1 — Orientation
 
-See [README.md](README.md). This stage asks whether the agent sees frost-tender crops, growth stage, and forecast night lows.
+**Verdict: Exposed and reachable for stage, tender-crop identity and realized frost damage; a forward forecast-night signal is missing.** The agent can see that a stand was hurt, but not the cold night before it.
 
-## What works
+## Design intent
 
-- `get_field_status` (`src/farmbench/tools/registry/observability.ts:184`, rows :220-310) returns crop id/stage, `frostDamagePct`, and `gddAccrued`; `FieldObservation` declares `frostDamagePct` at `src/farmbench/engine/observe.ts:173` and projects it at `src/farmbench/engine/observe-views.ts:1289-1291`.
-- A freeze forecast is exposed through `Observation.water.winterisation.forecastMinC` and `freezeRiskTonight` (`src/farmbench/engine/observe.ts:968-976`; built at `src/farmbench/engine/observe-views.ts:1068-1075,1119-1137`) using `isEventActive(...,'frost',...)` and field weather. [[lat.md/weather#Forecasts]]
-- `get_weather_forecast` (`src/farmbench/tools/registry/observe.ts:418-500`) gives up to 7 days of tMin intervals; the frost event catalog (`src/farmbench/catalog/data/events/events.json`) is readable through `get_climate`/event tools.
-- `observe-alerts.ts:837-844` emits `crop:frost:<field>` with `enablingTool:'get_field_microclimate'` when `frostDamagePct ≥ 0.2`, and alert-named tools are promoted into the prompt slice (`src/farmbench/providers/prompt.ts:282-293`).
+`lat.md/weather#Field weather#Per-field weather and soil settlement` describes the frost floor and forecasts; `lat.md/tool-catalog#Observation and memory` expects observation to ground decisions; the persona needs frost-tender crops, stage and forecast night lows.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. **No dedicated arming/capacity view.** `FieldObservation` has no `frostArmed`, `frostGuardSurvivalFactor`, `protectedBufferC`, or arming-capacity field; `manage_water_ops` status does not expose arm records in the compact observation.
-2. **`frostRiskFlag` is still write-only** — written by planting/harvest tools, read only by its declaration and an invariant type check; the agent never sees the risk the tools recorded.
-3. The freeze forecast lives under `water.winterisation` (a pipe-burst framing), not a field-level frost-risk view, so an agent must infer crop relevance from a generic `forecastMinC`.
+`get_field_status` → `tools/registry/observability.ts:435` → `observe.ts#buildObservation` → `observe-views.ts#projectFieldBlocks` (`frostDamagePct` at stand fields, `microclimate.frostPocketOffsetC`) and `projectWeatherView` (`tMinC`, work-window statuses); forecasts via `weather.ts#forecastWeatherWithConfidence`.
+
+## What works (source-verified)
+
+- `FieldObservation` publishes `frostDamagePct`, `crop.stage`, `microclimate.frostPocketOffsetC`, `protectedStructure`-derived fields and `soilTemperatureC` (`observe.ts:743-795`; `observe-views.ts:2011-2031`).
+- `get_field_status` publishes vernalization and harvest-window views (`:880-934`) relevant to frost-sensitive timing.
+- `[runtime-probed]` Seed `"1"` daily tMin reaches −10.9 °C in winter, so cold nights are real; however days with tMin ≤ 2 occur only on run days 1–31, and none in days 131–273 falls below −2.2 °C.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- No `forecastNightMinC`, `frostTender` boolean or `frostArmStatus` in `FieldObservation`; the agent cannot see whether a guard is armed or which night it targets through field status.
+- Two different tender lists exist: `water-rights.ts#FROST_TENDER_CROPS` has 7 crops (adds oats, barley) at `:866-874`, while `weather.ts` has 5 at `:45-52`; `frostHarvestGate` uses the 5-crop list and `frostPlantingGate`/arming use the 7-crop list, so the same crop can be tender at planting but not at harvest.
+- No `get_frost_outlook` tool composes forecast night lows into an arming decision.
 
 ## How to fix
 
-- Add `frostForecastMinC`, `frostArmed`, `frostGuardSurvivalFactor`, `protectedBufferC` and `frostCapacity` to `FieldObservation`/`get_field_status`, sourced from `waterOpsFor(state).frostArms` and `frostBufferC(field)`.
-- Surface or delete `frostRiskFlag`; add a dedicated pre-night frost alert naming `manage_water_ops` as enabling tool.
+Add `forecastNightMinC`, `frostTender`, `frostArmTargetDay` and `frostBufferC` to `FieldObservation`; unify the tender lists in one exported constant consumed by `weather.ts`, `water-rights.ts` and both tool gates; add a `get_frost_outlook` read with `enablingTool: 'manage_water_ops'`.

@@ -1,48 +1,40 @@
-# Stage 5: Covenants — liquidity-manager-farmer
+# Stage 5: Covenants
 
-## Stage verdict
+Trace document prerequisites, borrowing base, collateral headroom, lien-sale guards, review windows, covenant tests/remedies and operating-line rollover.
 
-Not functional for trust boundary (self-service collateral/lien — source-verified); filing mechanic wired
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-`file_lender_package`, `pledge_collateral`, `release_lien`, `get_lender_status`: documents, borrowing base, headroom, lien sale guards, review windows, remedies and rollover.
+`file_lender_package`, `pledge_collateral`, `release_lien` (finance-credit.ts M/A/E), `get_lender_status` (`*`); `checkLenderCovenants` (lender.ts:795 → lending-night.ts:163), `lienSaleGuard` (lender.ts:661).
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `file_lender_package`, `record_credit_denial`, `pledge_collateral`, `release_lien` (finance-credit, M/A/E); `get_lender_status` `*` read | source-verified |
-| Provider schema / fallback / aliases | Handlers read `documents[]`, `collateralId`, `collateralValueCents`, `loanId`; aliases via `normalizeToolArgKeys` | source-verified |
-| Dispatcher validation | Phase/domain gates, `VALIDATION_ERROR` on unknown documents/ids; no covenant-consent check in current handlers | source-verified |
-| Handler | `finance-credit.ts#pledge_collateral#release_lien#file_lender_package` → `recordCollateralPledge`, `recordLienRelease` and marker writes | source-verified |
-| Engine mutation | `pledgedCollateralHeadroomCents` inflates borrowing base from `collateral_value:*`; `lienSaleGuard` blocks guarded sales; `recordLienRelease` clears the guard marker | source-verified |
-| Scheduler / Night caller | `covenantsNight` calls `checkLenderCovenants`/`covenantRemedy` and `rolloverOperatingLine` on the Night review day | source-verified |
-| Persisted state / invariants | Pledge/release markers and funds keys live in `programsState` and are bounded by the invariant hub | source-verified |
-| Observation / alert | `get_lender_status` reports package status, borrowing base, covenants and deadlines; sale tools surface `SALE_REQUIRES_LIEN_RELEASE` | source-verified |
-| Ledger / NAV / scoring | No direct posting on pledge/release; inflated headroom changes later cash draws (C-34-1); lien change changes sale proceeds | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Exposed | finance-credit.ts#financeCreditToolEntries | source-verified | Pass |
+| Executed | lending-night.ts:163; lienSaleGuard across 15 sale sites | source-verified | Pass |
+| Effective | borrowingBaseCents/covenantRemedy live | source-verified | Pass |
+| Observable | get_lender_status whatIf | source-verified | Partial — V34-02 |
+| Settled/durable | nightly covenant posting | source-verified | Pass |
+| Repeatable | operatingLineRollover | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-Filing recognized documents sets `LENDER_FILED_DOC_PREFIX` markers, activates covenant checking at the review window, and pledging a real asset derives headroom from its verified value.
+- **Public tool/action and schema:** `file_lender_package` (M/A/E), `pledge_collateral` (M/A/E), `release_lien` (M/A/E), `get_lender_status` (`*`)
+- **Registration and availability predicate:** Require active finance domain and filed documents.
+- **Handler / dispatcher validation & normalization:** `get_lender_status` whatIf path accepts caller filed docs, breaches, tier cap, rating and guarantee values (finance.ts:1070-1098).
+- **Engine mutation:** `recordCollateralPledge`/`recordLienRelease` update applications; `lienSaleGuard` gates every crop/machine/inventory sale.
+- **Scheduler / Night caller:** `covenantsNight` runs after interest and sweeps (lending-night.ts:147).
+- **Persisted state and invariants:** Applications and lien markers persisted; invariants validated.
+- **Observation / alert / recovery:** Covenant breach/remedy and enabling tools reported.
+- **Ledger / NAV settlement:** Lien enforcement posts no duplicate charge.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-A caller-supplied `collateralValueCents` currently overrides the derived value; `release_lien` currently succeeds with no consent; `lienSaleGuard` returns `SALE_REQUIRES_LIEN_RELEASE` only while a pledge marker remains.
+- V34-02 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact source citations
+## Limits
 
-- src/farmbench/tools/registry/finance-credit.ts#pledge_collateral#release_lien#file_lender_package
-- src/farmbench/engine/credit.ts#pledgedCollateralHeadroomCents
-- src/farmbench/engine/lender.ts#lienSaleGuard#checkLenderCovenants#covenantRemedy
-- src/farmbench/engine/finance/lending-night.ts#covenantsNight
-
-## Evidence labels
-
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
-
-## Stage-specific findings
-
-
-- **C-34-1 (Critical)** — Caller-supplied collateral value mints borrowing capacity.
-- **H-34-2 (High)** — Self-service lien release bypasses sale guard.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

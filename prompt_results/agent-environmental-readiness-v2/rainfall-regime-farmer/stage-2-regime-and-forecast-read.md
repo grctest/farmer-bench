@@ -1,17 +1,11 @@
 # Stage 2 — Regime and forecast read
 
-**Design intent.** `lat.md/weather.md#Forecasts` states forecasts carry intervals and confidence; the prompt asks whether wet/dry state, rain bands and confidence are exposed through the forecast tool.
+**Verdict: EXPOSED and FUNCTIONAL; regime conditioning of wet/dry spells is incomplete.**
 
-**Exposed / reachable / functional**
+- The public `get_weather_forecast` tool (`src/farmbench/tools/registry/observe.ts:463-523`) calls `forecastWeatherWithConfidence` (`src/farmbench/engine/weather.ts:572-601`). The cited `src/farmbench/engine/forecastWeather.ts` is **absent** (confirmed by file scan), but the helper lives in `weather.ts`, so confidence forecasting is reachable — a stale citation, not a missing capability.
+- Forecasts are truth-anchored: `forecastWeather` (`:499-569`) reads `dailyWeather` or `weatherForField` and adds horizon-scaled noise (`forecastErrorScale = 0.05 + 0.12h`, `:1395-1397`). Intervals are p10/p50/p90 central-80 bands (`:1400-1412`). The tool gives free callers coarsened bands and `weather_premium` subscribers detailed bands (`observe.ts:507-549`), so **confidence is functionally exposed** to a non-paying agent, just at lower resolution.
+- `buildObservation` weather view publishes `isWetDay`, `pWetTomorrow`, `meteorologicalSeason` (`observe-views.ts:1460-1468`) — the Markov state an agent needs.
+- **Gap (source-verified):** the forecast response carries point + confidence but no active Gamma `band`, `wetStreakDays` or `dryStreakDays` fields; `DailyWeather` has them (`weather.ts:394-400`), but `get_weather_forecast` returns only the forecast object (`observe.ts:515-549`). An agent cannot read which rain band is active from the tool surface.
+- **Gap:** `get_climate` reports the regime but not the season-to-date precipitation gap; the two reads are not joined.
 
-- `get_weather_forecast` (`src/farmbench/tools/registry/observe.ts:421-464`) generates 1-7 day forecasts with `forecastWeatherWithConfidence` (`src/farmbench/engine/weather.ts:553-581`), returning `confidence` intervals for tMin, tMax, precip, et0, solar, wind and RH. The tool is registered in the observe domain with `phase: '*'`, and the generated schema includes `days`, `fieldId`, `field_id` (`input-schema-fallbacks.json`).
-- Prior audit flagged `src/farmbench/engine/forecastWeather.ts` as absent; **resolved** — `forecastWeather` and `forecastWeatherWithConfidence` now live in `weather.ts:491` and `:553`.
-- Wet/dry state is live in `dailyWeather`'s `isWetDay`, `wetStreakDays`, `dryStreakDays`, `pWetTomorrow`, `meteorologicalSeason` (`weather.ts:394-400`), and surfaced through `buildObservation` (`observe-views.ts:1009-1017`).
-- The rain bands themselves are named in source and consumed: `precipitationBandForMonth` → `gammaPrecipMm` (`weather.ts:337-351`, `calibrated-weather.ts:199-231`).
-
-**Broken / missing for an AI agent**
-
-- The forecast's precipitation band/intensity classification (summer convective vs spring stratiform) is **not returned** by the tool; the agent gets a point precip and a band but cannot see which calibrated regime/band produced it, so it cannot reason explicitly about "Gamma rain bands".
-- `WET_DRY_MARKOV`'s wet-after-wet / wet-after-dry interpretation is documented as provisional and awaiting source confirmation (`calibrated-weather.ts:131-148`); the forecast the agent trusts inherits that uncertainty.
-
-**Fix.** Add `band`, `wetStreakDays`, `pWetTomorrow` and `meteorologicalSeason` to the `get_weather_forecast` response and resolve the Markov convention with a documented source check.
+Design intent: `lat.md/weather.md#Forecasts`, `#Climate regimes`; `lat.md/tool-catalog.md#Info, compliance, and systems`.

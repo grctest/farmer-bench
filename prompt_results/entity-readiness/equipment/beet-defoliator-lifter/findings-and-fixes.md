@@ -1,124 +1,110 @@
-# Findings and fixes — `beet_defoliator_lifter`
+# Findings and fixes — Beet defoliator + lifter set
 
-Evidence class for every finding below: **`source-verified`** (derived from current `src/`); **no runtime probe was executed**, so no finding claims a dispatcher success or failure. Ranking: **6 High, 4 Medium, 3 Low, 0 Critical**. No state corruption, harness crash, or money mint was source-verified.
+Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-Severity key: Critical = core-loop blocker / state corruption / harness crash / money mint; High = advertised capability dead, materially misleading, economically exploitable or major compliance gap; Medium = partial mechanic, hidden state or agent friction; Low = localized schema/document/helper drift.
+**source-verified** = read directly from current `src/` and `lat.md/` files at audit time. **source-derived** = deterministic arithmetic over source literals (can prove an impossibility, never runtime success). **committed-artifact** = dated evidence in the repo (README/CHANGELOG/lat.md reports); not proof of today's behaviour. **runtime-probed** = a probe actually executed by this auditor: **none were run in this audit**.
 
----
+Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead or materially misleading; Medium = partial mechanic, hidden state or agent friction; Low = localised schema/document/helper drift.
 
-## BDL-001 — High — Bound-machine crop scope is not enforced at harvest activation
+## Ranked findings
 
-**What:** For a `harvest` order with no `headerId`, `machineCapabilityVerdict` only asks whether *any* catalog machine covers the crop (`src/farmbench/engine/scheduler/machine-capability.ts:202-217`), and `resolveMachineBinding` checks crop scope only on an explicitly supplied header (`src/farmbench/tools/registry-work-order-activation.ts:803-850`). The `beet_defoliator_lifter`'s `[sugar_beet]` scope (`catalog/data/equipment.json:791`) is therefore stored but never consulted when the set is the bound machine or the attached implement. A potato harvest can bind the beet set because the potato lifter exists in the catalog; caller labels are not the issue — the check is simply fleet-wide.
+#### BEET-01 — Co-op contract is a price fallback, not a contract-only hard gate [High]
 
-**Fix:** In `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`, when `order.operation === 'harvest' && order.effectData?.kind === 'harvest_crop'`, resolve the effective harvest implement (`headerId` ?? configured header ?? attachment equipmentId ?? `machine.equipmentId`) and require `headerCoversCrop(effectiveImplement.crop_scope, cropId)` **and** `harvest` in its capabilities; return `IMPLEMENT_INCOMPATIBLE` with `reason` and `enablingTool: configure_machine` when it fails. Apply the same check in `tools/registry-work-order-activation.ts#resolveMachineBinding` for the attachment path, so auto-dispatch and explicit activation agree.
+Evidence class: source-verified. `contractSettlementMode`/`CONTRACT_FALLBACK_FACTOR = 0.8` (`timing-curves.ts:989-1036`) are applied in `crop-completion.ts:1777-1789`; the source comment states 'no contract premium, no hard gate'. A beet can be lifted and settled without a signed co-op contract at the 0.8 factor, contradicting the prompt's contract-only gate.
 
-- **Positive regression:** activate a sugar-beet harvest with the beet set bound → `OK`/`QUEUED`; potato harvest with the potato lifter bound → `OK`.
-- **Negative regression:** potato/corn harvest with the beet set as the only effective implement → `IMPLEMENT_INCOMPATIBLE`, no work order mutated, observation names an enabling tool.
+**Fix:** If contract-only is intended, refuse `harvest` on `sugar_beet` when `hasOpenContractForCrop(state,'sugar_beet')` is false, with code `CONTRACT_REQUIRED` and enabling tool `sign_marketing_contract`; otherwise correct the design doc to 'contract premium with spot fallback'.
 
-## BDL-002 — High — Co-op-contract-only marketing is a priced fallback, not a gate
+**Positive regression:** With an open co-op contract the lot settles at the full factor; without one it settles at 0.8 (or is refused if the hard gate is chosen).
 
-**What:** `CONTRACT_GATED_CROPS` includes `sugar_beet` (`engine/timing-curves.ts:798-802`) but `contractSettlementMode` deliberately returns `spot_fallback` without a contract and `CONTRACT_FALLBACK_FACTOR = 0.8` (`:813-822`); harvest settlement applies that factor (`engine/crop-completion.ts:950-955`). The agent can lift and settle sugar beet with no co-op contract at 20% less value. The same missing-hard-gate class appears in acquisition: `buy_machine` rejects only cash/loan problems (`tools/registry/machinery.ts:418-429`), so an order placed too late for the lifting window is accepted and merely arrives next year.
+**Negative regression:** A refused/no-contract path never creates cash, a receivable or a graded lot.
 
-**Fix:** Add an explicit settlement gate for `sugar_beet` in `engine/crop-completion.ts#applyHarvestCompletion` keyed off `hasOpenContractForCrop` (`:328`), returning a specific `NO_COOP_CONTRACT` with `enablingTool` for the contract tool, or — if the 0.8× fallback is a deliberate product choice — publish it as a named alert in `engine/observe-alerts.ts` and in the tool result so the "contract-only" claim is not silently false. For the lead-time case, add a day-vs-window check in `buy_machine.invoke` (and `lease_machine.invoke`) that rejects `OUTSIDE_LIFTING_WINDOW` with the catalog window and the computed `availableDay`.
+#### COMMON-01 — A second purchase of the same equipment id is not refused [Medium]
 
-- **Positive regression:** with an open co-op contract, sugar-beet lot settles at full factor; new set ordered on day 1 with 42-day lead inside the window → `OK`.
-- **Negative regression:** no contract → explicit refusal/alert (or exactly 0.8× disclosed); day-300 order for the current lifting window → `OUTSIDE_LIFTING_WINDOW`, cash untouched.
+Evidence class: source-verified. `buy_machine` dedupes only `milking_parlor` (`src/farmbench/tools/registry/machinery.ts:989-999`); all other ids, including every machine in this batch, can be bought repeatedly because the unique `machineId` is freshly issued (line 939) and `DUPLICATE_MACHINE` only checks that id (lines 983-987). The prompt's 'refuses a second purchase' is therefore false for this entity.
 
-## BDL-003 — High — The 10–30 day clamp and frost protection do not exist as live state
+**Fix:** Generalise the `DUPLICATE_EQUIPMENT` branch in `buy_machine` (`src/farmbench/tools/registry/machinery.ts:989-999`) to any `equipmentId`, keeping `DUPLICATE_EQUIPMENT` + `enablingTool: 'sell_machine'`; keep the used/new distinction if a second used unit is intentionally legal.
 
-**What:** `rootHoldingDays` derives a 10–30 day `curingDays` from the catalog (`engine/crop-quality.ts:177-186,251-275`) and `store_root_crop` echoes it once (`tools/registry/storage.ts:1486-1491`), but there is no clamp/hold state seam: `advanceStoredCropQuality(lots, clock)` accepts only lots and a clock and ages quality by `storability` and elapsed days (`engine/crop-quality.ts:465-511`); no weather, structure temperature or `frostProtected` flag is read. `buildObservation` has no clamp-day readout.
+**Positive regression:** Buy one entity, expect OK and one owned machine; attempt a second buy of the same id, expect `DUPLICATE_EQUIPMENT` and unchanged cash.
 
-**Fix:** Add a persisted `frostProtected?: boolean` and `clampHoldDays` to `InventoryLotState.storageQuality` (or the root-storage structure), expose them through `store_root_crop` arguments and `get_storage_status`, and change `engine/agronomy.ts:1363-1366` to call `advanceStoredCropQuality(state.inventory, clock, { temperatureC, frostProtected })`. In `crop-quality.ts`, apply a bounded nightly frost haircut when `temperatureC < 0 && !frostProtected`, and reject/alert clamp holds outside 10–30 days. Add the flag to `engine/state/invariants-extra.ts`.
+**Negative regression:** Buy a different equipment id after the first, expect OK; sell the first then rebuy, expect OK.
 
-- **Positive regression:** protected clamp over three freeze nights keeps grade/sugar value; unprotected lot loses a bounded share and regrades via `regradedRootGrade`.
-- **Negative regression:** non-root lots and above-freezing nights are byte-identical; hold <10 or >30 days returns a specific validation code.
+#### COMMON-06 — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema [Medium]
 
-## BDL-004 — High — Catalog 2.5 ac/h / 3 m capacity never reaches work-order progress
+Evidence class: source-verified. `buy_machine` reads `recommendationId` (`registry/machinery.ts:1029`) and enforces freshness/match, but the generated closed fallback key set for `buy_machine` in `src/farmbench/tools/input-schema-fallbacks.json` omits it; `exportToolSchemas` (`registry.ts:802-820`) publishes that closed schema, so a provider-driven call cannot use the advice-consumption path.
 
-**What:** `acres_per_hour` is read only by advisory catalog economics (`catalog/economics.ts:148-163`). Work-order `areaRateAcH` comes from `createOperationWorkOrder`'s hardcoded `implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8` (`tools/registry-work-orders.ts:316-320`) via `engine/physics.ts:75-78`; `machineWorkRateFactor` only scales condition (`engine/scheduler/index.ts:598-602`). The advertised specialist rate is therefore not achievable by a normal tool call, and the tractor/lifter attachment does not change the plan.
+**Fix:** Add `recommendationId` (and any snake_case alias the handler accepts) to the `buy_machine` key list in `input-schema-fallbacks.json`; regenerate the schema manifest.
 
-**Fix:** In `tools/registry-work-orders.ts#createOperationWorkOrder`, resolve `implementWidthM`/`speedKmh` from the bound machine's catalog equipment and attached implement (3 m for this set) and derive `areaRateAcH` from catalog `acres_per_hour` when present, falling back to physics only when the field is silent; stamp the resolved rate on the order so scheduler and observation agree. Reject caller-supplied `implementWidthM`/`speedKmh` that contradict the bound implement (echo in `ignoredArgs`).
+**Positive regression:** A provider call with a fresh persisted `recommendationId` passes validation and returns `recommendationConsumed`.
 
-- **Positive regression:** a sugar-beet harvest with the 3 m lifter plans ≈2.5 ac/h and completes a 10 ac field in ≈4 field-hours at condition 100.
-- **Negative regression:** a non-harvest implement or missing catalog entry falls back to legacy physics unchanged; caller override cannot inflate the rate.
+**Negative regression:** A stale or mismatched id still returns `STALE_ADVICE`/`VALIDATION_ERROR` without debiting cash.
 
-## BDL-005 — High — The set itself never enters the wear / fuel / cold regime
+#### COMMON-07 — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only [Medium]
 
-**What:** The catalog gives the lifter `fuel_capacity_l: null` and `fuel_l_per_hour: null` (`catalog/data/equipment.json:783,797`). `fuelCapacityFor` returns null (`engine/machinery-system.ts:407-413`), so `machine.fuelTankL` stays undefined; burn, dry-tank pause, `coldStartFailureRisk` and `applyMachineColdExposure` all require a defined tank (`:192-203,253-258,276-288,182-185,1087`). Wear/hazard/condition are applied only to `order.machineId` (`:159-260`), and whether that is the tractor or the lifter depends on sorted machine ids (`tools/registry-work-order-zones.ts:286-326`). Consequence: lifting does not wear the lifter, does not threaten breakdown, and does not expose it to cold-start or overnight cold-soak.
+Evidence class: source-verified. Every implement in this batch publishes `fuel_capacity_l: null` in `equipment.json`, and `buy_machine` only stamps `fuelTankL` for irrigation/loader families (`registry/machinery.ts:1253-1265`). `FUEL_RESERVE_INSUFFICIENT` (`registry-work-order-activation.ts:943-970`) and `fuelBurnAgainstReserve` (`machinery.ts:1221-1241`) therefore gate the power unit; an 'empty implement tank' is not a modelled state.
 
-**Fix:** On activation, stamp the effective harvest implement id on the work order (e.g. `effectData.implementMachineId`); in `createMachinerySystem.run`, apply wear/hours/hazard/fuel to both the power unit and the stamped implement (implement wear scaled by its own `machineWorkRateFactor`/condition), and let `applyMachineColdExposure` process implements that are not laid up even without a tank using the tractor's fuel state as the winter-diesel proxy. Alternatively give specialist harvesters an explicit implement fuel/wear profile in the catalog and route them through the existing regime.
+**Fix:** Either stamp tractor-derived `fuelTankL` on the bound implement at configure time, or document in `lat.md/machinery-labor.md` that fuel is tractor-mediated and the implement refuels via its power unit.
 
-- **Positive regression:** a muddy sugar-beet lift lowers the lifter's condition and resale value, raises its `breakdownHazard`, and a freeze night with summer diesel reduces its condition unless laid up.
-- **Negative regression:** an idle, laid-up or undelivered set accumulates no hours/wear/cold loss; tractor-only tasks leave lifter condition unchanged.
+**Positive regression:** A fuelled tractor pulls the implement and the order progresses; a dry tractor pauses with `FUEL_RESERVE_INSUFFICIENT`.
 
-## BDL-006 — High — Laid-up set is still hitchable; no un-lay-up transition
+**Negative regression:** An implement with no tank can still be bound and worked when its tractor has usable litres above 5 L.
 
-**What:** `lay_up_machine` charges 8,500¢ and sets `laidUp`, `layUpRequested`, `layUpYearIndex` (`tools/registry/machinery-logistics.ts:704-810`). `laidUp` is read by observation and the night cold-soak pass only (`observe-alerts.ts:931-938`, `observe-views.ts:1211`, `machinery-system.ts:1088`); `machineCapabilityVerdict`, activation and `capacityResourcesForState` never check it. No tool clears `laidUp`, so "cannot be hitched without an activation path" and "un-lay-up is a real non-destructive transition" are both false.
+#### COMMON-08 — Night lay-up needs a covered shed and an explicit request in `standard` [Medium]
 
-**Fix:** Add a `MACHINE_LAID_UP` verdict in `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` and the early guards in `tools/registry-work-order-activation.ts#activateOperationWorkOrder`, with `enablingTool: unlay_machine`; add an `unlay_machine` tool that clears `laidUp`/`layUpRequested` for the next crop year (idempotent, no cash movement) and is provider-visible.
+Evidence class: source-verified. `applyMachineLayUp` (`machinery-system.ts:1541-1620`) skips a machine when `coveredShedForNightLayUp` returns null (lines 1520-1539) and, under `standard`, when `layUpRequested !== true` (line 1551). The 8,500¢ charge (`MACHINE_LAY_UP_COST_CENTS`, line 1455) only posts when those prerequisites hold, so a lay-up can silently not happen.
 
-- **Positive regression:** laid-up set activated → `MACHINE_LAID_UP` with enabling tool; after `unlay_machine`, activation succeeds.
-- **Negative regression:** a machine laid up in a prior year, or never laid up, activates exactly as today; repeated `unlay_machine` is a no-op `OK`.
+**Fix:** Make `lay_up_machine` return a specific `NO_COVERED_SHED`/`NOT_REQUESTED` code and publish the shed prerequisite in `buildObservation`/`get_machinery_status`.
 
-## BDL-007 — Medium — Sugar, tare, clamp days and frost risk are not observable after harvest
+**Positive regression:** With a serviceable `machine_shed` and a requested lay-up, Night posts 8,500¢ and sets `laidUp`.
 
-**What:** `sugarBeetQuality` persists sugar/tare fractions and `curingDays` on the lot (`engine/crop-quality.ts:411-437`), but `engine/observe.ts#buildObservation` / `engine/observe-views.ts` expose only field frost/trafficability, and no read tool surfaces `storageQuality`; the only echo is inside the `store_root_crop` result (`tools/registry/storage.ts:1486-1491`).
+**Negative regression:** With no shed, Night makes no posting and the unit remains bindable; agent sees an enabling code.
 
-**Fix:** Add a bounded `rootLotQuality` view to `engine/observe-views.ts` (id, cropId, sugarPct, tarePct, grade, clampDays = currentOrdinal − storedOrdinal, frostProtected, storageLossPct) and include it in `buildObservation` and `get_storage_status`; add an alert when `clampDays > 30`.
+#### COMMON-02 — Three prompt-cited machinery-system symbols are module-private, not exported [Low]
 
-- **Positive regression:** after storing a sugar-beet lot, observation reports the exact persisted sugar/tare/clamp-day values and the next enabling tool (`deliver_to_coop`).
-- **Negative regression:** grain lots and lots without `storageQuality` are unchanged and add no fields.
+Evidence class: source-verified. `applyMachineLayUp` (`machinery-system.ts:1541`), `runScheduledMaintenance` (line 1724) and `applyCalibrationConsequences` (line 931) are private `function` declarations; only `createMachinerySystem` is exported (line 217). They are live internally (call sites 511, 516, 521) but cannot be imported by the cited path.
 
-## BDL-008 — Medium — 500 km service interval is realism-only
+**Fix:** Export the three functions from `src/farmbench/engine/machinery-system.ts` (or correct the citation to `createMachinerySystem` as the live caller).
 
-**What:** `MACHINE_SERVICE_DISTANCE_KM = 500` exists (`engine/machinery.ts:338`) but `applyMachineOdometer` is gated to `realism_v1` (`engine/machinery-system.ts:973-988`), and `machineServiceOverdue` is hours-only (`:406-408`). Under the persona's `standard` ruleset the 500 km element never triggers service.
+**Positive regression:** Import `applyMachineLayUp` from the cited path in a unit fixture and call it with a clock; expect a state change.
 
-**Fix:** Either track distance for tractors/specialist sets in `standard` via the same `recordMachineDistanceKm` seam (remove the ruleset gate where the catalog supplies a width/speed plan) or make `machineServiceOverdue`/`maintenanceDue` explicitly hours-only in `standard` and document the km element as `realism_v1`-only in `lat.md/machinery-labor.md`.
+**Negative regression:** A Night tick through `createMachinerySystem` still performs lay-up/service/calibration with no duplicate charge.
 
-- **Positive regression:** 500 km of field travel marks service due in `standard` and `maintenanceDue` lists it.
-- **Negative regression:** `standard` runs without distance data remain hours-only and hash-stable for non-machinery seams.
+#### COMMON-03 — `configureToolEntries` is a barrel alias, not a second registration [Low]
 
-## BDL-009 — Medium — Which machine owns lift wear is order-dependent hidden state
+Evidence class: source-verified. `src/farmbench/tools/registry/machinery.ts:128` re-exports `configureMachineToolEntry` as `configureToolEntries`; `TOOL_REGISTRY` asserts unique names (registry.ts:633-640). No shadow tool exists.
 
-**What:** `bindRunnableCropWorkOrder` iterates sorted machine ids (`tools/registry-work-order-zones.ts:286-326`) and `machineCapabilityVerdict` lets any owned harvest-capable machine satisfy a tractor binding (`machine-capability.ts:122-140`). Buying the tractor first assigns wear/hours to the tractor; buying the lifter first assigns them to the lifter. The agent cannot see or choose the effective implement.
+**Fix:** Document the alias at `lat.md/tool-catalog.md` or rename the canonical export; do not add a second tool entry.
 
-**Fix:** Make auto-binding operation-aware: prefer an owned machine whose catalog entry has the operation capability (harvest → the beet set), bind the tractor as its attachment, and stamp the chosen `implementMachineId` on the order; expose the choice in the activation result and observation.
+**Positive regression:** `findTool('configure_machine')` resolves exactly one entry with `action: 'configure'`.
 
-- **Positive regression:** harvest always binds the beet set with a 300 hp tractor attachment regardless of purchase order; the result names both ids.
-- **Negative regression:** spray/plant continue to bind sprayer/planter by capability, not by id order.
+**Negative regression:** A second registration with the same name would throw `duplicate tool name in registry`.
 
-## BDL-010 — Medium — No defoliator-height / lifter-depth / cleaner-setting seam
+#### COMMON-04 — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` [Low]
 
-**What:** `CALIBRATION_KINDS` correctly avoids inventing a beet-specific kind (`engine/calibration.ts:35-40`), and `applyCalibrationConsequences` has sprayer/planter/tyre branches only (`engine/machinery-system.ts:620-716`); the combine kind affects fuel by +5% when overdue (`:465-490`). There is no persisted tolerance setting for defoliator height, lifter depth or cleaner, so a bad setting cannot be disclosed or penalised.
+Evidence class: source-verified. `auctionRealisedGrossCents` (`machinery.ts:1560-1616`) returns gross = book × condition × hours × age × ±10% noise. The 3% commission and 15,000¢ transport are applied by `auctionSettlement` (lines 1711-1729), called by `sell_machine` (`registry/machinery.ts:1531-1534`) and the auction tool. `lat.md/machinery-labor.md` documents this separation explicitly.
 
-**Fix:** Decide explicitly: if the capability is to be advertised, add a `specialist_harvest` calibration kind with persisted tolerances (`defoliatorHeightCm`, `lifterDepthCm`, `cleanerSetting`) and a bounded sugar/tare consequence in `harvestQualityOverlay` plus an `applyCalibrationConsequences` branch; otherwise keep the honest absence and add a short note in `lat.md/machinery-labor.md`/`crop-operations.md` that no such setting is simulated.
+**Fix:** Keep the split but correct the prompt/docs to cite `auctionSettlement` for fees; add a regression asserting net = gross − 3% − 15,000¢.
 
-- **Positive regression:** an out-of-tolerance lifter depth lowers sugar grade and posts a named notice before settlement; recalibration restores the neutral factor.
-- **Negative regression:** a calibrated or unset lifter leaves sugar/tare byte-identical; planter/sprayer/tyre branches unchanged.
+**Positive regression:** Auction quote with known book/condition; expect gross from the helper and net from settlement.
 
-## BDL-011 — Low — Leased set prices a repair at the 1¢ floor
+**Negative regression:** Zero realised gross; expect net clamped to 0 and no negative cash posting.
 
-**What:** `lease_machine` creates the machine with `resaleValueCents: 0` and `fullConditionValueCents: 0` (`tools/registry/machinery.ts:793-794`); `dealerRepairQuoteCents` → `repairQuoteCents(0, gain, express)` → `max(1, …)` (`engine/machinery.ts:590-596,605-615`), so any condition gain on a leased set costs 1–2¢.
+#### COMMON-05 — Repair downtime is not simply '2 or 4 days' [Low]
 
-**Fix:** Price leased machine repairs from the catalog `purchase_price_cents` basis stamped as `fullConditionValueCents` at lease time, or reject `repair_machine` for `leased === true` assets with a specific `LEASED_ASSET` code.
+Evidence class: source-verified. `repairDowntimeDays` (`machinery.ts:824-852`) = (2 if gain ≤20 else 4) + parts delay (0 stocked / 2 baseline / 5 peak, `repairPartsDelayDays` lines 810-816) − 1 express − 1 yard, floored at 1. The prompt's '2 or 4 days' omits the delay and discounts.
 
-- **Positive regression:** leased set repair quotes from the catalog basis and posts matching cash; owned set quotes unchanged.
-- **Negative regression:** a machine with a zero value basis and no catalog row fails closed with `VALIDATION_ERROR`, never a 1¢ charge.
+**Fix:** Update the prompt citation and add a table-driven regression over `conditionGain`, `partsInStock`, `peakSeason`, `express`, `vendor`.
 
-## BDL-012 — Low — Stale "intentional-unwired" annotation on live calibration helpers
+**Positive regression:** Gain 10, stocked, baseline, dealer, non-express → 2 days; gain 30, ordered, peak → 4+5=9 days.
 
-**What:** `engine/calibration.ts:1-2` declares all calibration helpers unwired, but `calibrationFuelUpliftPct` is consumed by `engine/machinery-system.ts#regimeFuelUplift:473-478`. The same class of drift puts the 5 L reserve in `fuelBurnAgainstReserve` while prompt/doc text attributes it to `machineFuelBurnL` (`engine/machinery.ts:912-932` vs `:971-995`).
+**Negative regression:** Gain 0 → `RangeError`; vendor other than yard/dealer → `RangeError`.
 
-**Fix:** Narrow the comment to the genuinely unwired helpers and update the `lat.md/machinery-labor.md` sentence that names `machineFuelBurnL` for reserve enforcement to name `fuelBurnAgainstReserve`/`FUEL_TANK_RESERVE_L`.
+#### COMMON-09 — Invariants are checked at effect/tick boundaries, not by every tool handler [Low]
 
-- **Positive regression:** documentation check finds no `@intentional-unwired` marker on a symbol with a live caller.
-- **Negative regression:** genuinely unwired helpers remain marked; no behavior change.
+Evidence class: source-verified. `assertStateInvariants` is called by `applyEffects` (`effects.ts:115`) and `runTick` (`tick.ts:103`); the dispatcher does not call it after each `tool.invoke` (`runner/dispatcher.ts:1420-1465`). Handlers returning a state without posting effects are validated at the next phase boundary rather than synchronously.
 
-## BDL-013 — Low — Used acquisition bypasses the 42-day lead
+**Fix:** Call `assertStateInvariants` on the post-invoke state in `invokeToolCore` when `result.stateChanged`, classifying any throw as a harness fault.
 
-**What:** `buy_machine` sets `leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)` (`tools/registry/machinery.ts:333,355`). The used condition (58, 2,000 h, 4,462,500¢) is otherwise correct (`engine/machinery.ts#USED_MACHINE_CONDITION:335`), but the used path delivers instantly, which the prompt's buy-or-lease lead expectation does not anticipate.
+**Positive regression:** A handler that would write negative cash is rejected in the same call.
 
-**Fix:** If same-tick used delivery is intended (it is documented in the handler comment at `:331-332`), publish it in the tool description and `lat.md/machinery-labor.md`; otherwise apply a shorter catalog-backed used lead instead of zero.
+**Negative regression:** Normal successful handlers remain byte-identical across a phase boundary.
 
-- **Positive regression:** `used:true` order shows `leadTimeDays` and `delivered` consistent with the documented policy; new order still shows 42.
-- **Negative regression:** new/lease acquisitions remain 42 days; no cash or id changes.

@@ -1,37 +1,44 @@
-# Stage 1 — Orientation
+# Stage 1: Orientation — body-condition-reserve-farmer
 
-## Stage verdict: Partially functional
+## Stage verdict
 
-`get_herd_status`, `get_observation` and `track_condition` expose condition, trend, reserve cover, frozen water and care-due reasons, but the feed alert names an unregistered enabling tool.
+Partially functional (source-verified).
 
 ## Scope
 
-Verify that condition, history, trend, reserve days, quality, freeze state and next actions are discoverable through public reads and `track_condition mode=start|stop`.
+`get_herd_status`, `get_observation` and `track_condition mode=start|stop` exposing condition, history, trend, reserve days, quality, freeze state, alerts and next actions.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `get_herd_status` foundation `*` (foundation.ts:99), `track_condition` animal-care `*` (animal-care.ts:567), `get_observation` observe group | source-verified |
-| Provider schema/fallback/aliases | `herdId`/`herd_id`, `mode`, `detail`, `limit`/`offset` in fallback keys | source-verified |
-| Dispatcher validation | read-only `get_` allowed at night; `track_condition` is a state-setting tool | source-verified |
-| Handler | `herdStatus` publishes `waterReserveL`, `reserves` from `reserveQualityReport`, `bcsTrend`, weather-derived `frozenFraction` and care reasons (foundation.ts:185-274); `track_condition` seeds history (animal-care.ts:544,614) | source-verified |
-| Engine mutation | `track_condition` writes `conditionScoreHistory` | source-verified |
-| Scheduler/Night caller | BCS/trend history updated in `advanceHerdForTick` via `herdSufficiency` (livestock-tick-helpers.ts:277-278) | source-verified |
-| Persisted state/invariants | `herd.conditionScoreHistory`, reserves, checked by `assertLivestock` (invariants-livestock.ts:262) | source-verified |
-| Observation | `domainObservationAlerts` spreads `reserveAlerts` (observe-alerts.ts:1210, observe.ts:1392) | source-verified |
-| Ledger/NAV/scoring | `NOMINAL_FEED_VALUE_CENTS_PER_KG` values starter feed in livestock sales | source-verified |
+| Registry | `track_condition` is a single `animal_care` entry with `action:'track_condition'`; `manage_livestock` is the livestock multi-action entry | source-verified |
+| Status payload | `herdStatus` publishes `bodyConditionScore`, `bcsTrend(conditionScoreHistory)`, `conditionScoreFromHealth` and `reserveQualityReport` | source-verified |
+| Reserve days | `reserveCoverageDaysForHerd` derives cover days from persisted feed/water and head | source-verified |
+| Alerts | `reserveAlerts` and `nutritionShareAlerts` now name `manage_livestock`/`manage_water` | source-verified |
+| Observation | `buildObservation` projects herd condition/reserve alerts with enabling tools | source-verified |
+| Freeze | `waterFreezeFraction` is reflected in reserve coverage | source-verified |
+| Ledger / NAV | Reads post nothing | source-verified |
 
 ## Positive path
 
-An agent reads a herd's BCS, falling trend, feed/water cover days, frozen fraction and care reasons; `track_condition` starts history before a freeze.
+An agent starts condition tracking, reads BCS plus trend and reserve days, and follows an alert naming the registered `manage_livestock` feed action.
 
-## Negative/guard path
+## Negative / guard path
 
-Missing history yields neutral trend; a herd with no reserve triggers a high-severity `reserve:feed` alert naming `feed_livestock` (see BC-01).
+The prior phantom `feed_livestock` enabling tool is **closed**. Standard-detail status still lacks worst-tier/affected-head counts (**BC-02**).
 
-## Findings
+## Exact source citations
 
-- **BC-01 (High, detailed at stage 6):** the feed alert's enabling tool is not registered. Fix at `src/farmbench/engine/livestock-reserves.ts#reserveAlerts`.
+- src/farmbench/tools/registry/animal-care.ts#track_condition
+- src/farmbench/tools/livestock/livestock.ts#livestockToolEntries
+- src/farmbench/tools/registry/foundation.ts#herdStatus
+- src/farmbench/engine/livestock-reserves.ts#reserveAlerts#nutritionShareAlerts#reserveCoverageDaysForHerd#waterFreezeFraction
 
-Source label: source-verified throughout. No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows; prior report **historical**. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+- **BC-02 (Medium):** standard status omits tier/head visibility.

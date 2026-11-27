@@ -1,42 +1,31 @@
 # Stage 7 — Profit
 
-**Stage verdict:** Not verifiable · **Technical:** Not verifiable · **Economic:** Not verifiable (source-only; no persona season run).
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+## Complete trace
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-
-## Scope
-
-Whether a 365-day irrigated year pays rights, pumping, service, frost protection, winterisation and avoided stress loss; second irrigation cycle; terminal water, ledger, NAV and invariants.
-
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
 |---|---|---|---|
-| Registry entry + phase | `N/A — economics is cross-stage` | no dedicated tool | source-verified |
-| Provider schema / fallback / aliases | `N/A` | no dedicated schema | source-verified |
-| Dispatcher validation | `N/A` | no dedicated validation | source-verified |
-| Handler | `water, field-work and sale tools` | costs and revenue post through handlers | source-verified |
-| Engine mutation | `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion / #fieldWaterBudgetView` | water and energy effects source-derived (budget helper unwired) | source-verified |
-| Scheduler / Night caller | `N/A — no full-season irrigation driver` | no persona probe | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | water-date invariant enforced | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | NAV and water state shown | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#computeNav / #scoreFarmRun` | NAV includes water-right/cash buckets | source-verified |
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `computeDetailedNav`, `scoreFarmRun`, `assertSensingMarketingWaterState`. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second irrigation cycle is structurally available; technical repeatability is source-verified only, economics are not verifiable. | `README.md` | source-verified / committed-artifact |
 
-## Positive path
+## Evidence matrix
 
-Rights capital, pumping cash, repair bills and avoided stress yield all have source paths into NAV/scoring.
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `get_water_status`, `get_profit_levers`, `get_nav_breakdown`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Rights and wells are valued in NAV; pumping energy posts to the ledger once per completion event. | Rights usage, energy and frost outcomes persist across ticks and year boundary. | `state.water`, `state.ledger`, NAV and invariants. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav`; `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertSensingMarketingWaterState`; `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Partially functional |
 
-## Negative / guard path
+## Gate assessment
 
-No fixed-seed irrigated season was run; profitability and terminal survival remain unverified.
+Source-verified infrastructure; F27-01 overcharges relative to delivered water. A second irrigation cycle is structurally available but not executed; economics are not verifiable.
 
-## Exact citations
+## Findings touching this stage
 
-- `src/farmbench/engine/scoring.ts#computeNav`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
+- **F27-01 (High):** `settleVariableIrrigation` computes each zone `zoneMm = appliedMm * zoneAcres / totalAcres` and `effectiveMm = zoneMm * factor`. For two equal neutral-factor zones this yields half the ordered depth, while `applyIrrigateCompletion` charges rights (`volumeMl`) and pumping energy from the full `appliedMm`. Adding management zones therefore silently under-waters the crop relative to the paid amount, and the acreage-weighted result is not the mean factor.
 
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

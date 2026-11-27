@@ -1,21 +1,56 @@
-# Findings and fixes — chicken farmer (v6)
+# Findings and fixes — chicken farmer
 
-Source-only audit. Every finding below was re-derived from current `src/`; no runtime result is claimed. Regression scenarios are proposed, not executed. A concurrent remediation stream (A1–A16) was active; a mapped action may close a finding after this snapshot.
+Severity: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/document/helper drift).
 
-## Severity-ranked table
+## CHK-01 — High — persona economics unproven; reference profitability is not persona evidence
 
-| ID | Sev | Stage | Grounded finding (source-verified) | Exact current source | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | A-map |
-|---|---|---|---|---|---|---|---|---|
-| CHK-01 | Critical | 4 | `collect_eggs` adds `round(head*0.08)*12` product units with only a broad detail-kind gate; no laying batch, light, feed, molt or withdrawal check. | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` (196–207) | Remove the `productUnits` write from `collect_eggs`; route to the inventory-backed collect path, require `speciesId==='layer'` plus an active laying batch and no withdrawal hold. | Collect on a laying flock with accrued units: no new units created beyond accrual. | Collect on broilers/rearing/molting flock: zero units, `PRECONDITION_FAILED` on same-day repeat. | A4 |
-| CHK-02 | Critical | 4 | `husbandry_task feed` credits `head*feedPerHead` kg at 30¢/kg after paying only a flat care fee; no inventory lot is consumed and no balanced feed posting exists. | `src/farmbench/engine/care.ts#creditCareReserves` (374–417); `src/farmbench/tools/registry/animal-care.ts:270-281` | Require an `inventoryLotId`, decrement the lot and its `valueCents`, and post a balanced feed expense; otherwise do not credit reserves from generic care. | Feed task with a real lot: lot quantity/value fall and NAV is unchanged net of the fee. | Feed task with no lot: rejection, no `feedReserveValueCents` change. | A4 |
-| CHK-03 | High | 2/6/7 | Partial `send_to_processing` reduces `head` but spreads `...herd`, retaining full `valueCents` plus a receivable. | `src/farmbench/tools/registry/markets.ts:1133-1137` | Use a shared proportional value-removal helper (as `process_livestock`/`removeHead` does) and update batch `birdCount` with head. | Send 5 of 10 broilers: remaining herd value halves. | Send all head: herd removed and no residual value. | A3 |
-| CHK-04 | High | 7 | Scheduled product sale removes live head when `schedulePickup` and unit `head`, with no processed-lot provenance check and no `valueCents` write-down. | `src/farmbench/tools/livestock/registry-livestock-sales.ts:794-842` | Stamp processed lots `headAlreadyRemoved`/`sourceHerdId`; skip head removal for them; route retained live sales through the shared head/value removal helper. | Process then scheduled-sell: live head unchanged. | Direct live-head scheduled sale: head and value both fall once. | A3 |
-| CHK-05 | High | 2/7 | `updateLivestock` reduces `head` on mortality but returns `...group` with unchanged `valueCents`; zero-head herds keep book value. | `src/farmbench/engine/livestock.ts#updateLivestock` (291–303) | Write down value proportionally on every head-loss path; force zero-head value to zero; add a livestock invariant. | Mortality 60→50: value falls proportionally. | Mortality to 0: `valueCents===0`. | A3 |
-| CHK-06 | Medium | 3/6 | `layerProductionFactor` selects one laying batch with `.find`, so placed or bought laying batches add no eggs; `layerLayMultiplier` hardcodes `age=1`. | `src/farmbench/engine/poultry.ts#layerProductionFactor` (403–414), `#layerLayMultiplier` (389–400) | Sum all `laying` batches, cap once by live head, reconcile `birdCount` on every head mutation; derive age from batch dates. | Two laying batches: output reflects combined capped head. | All batches finish: output zero. | A5 |
-| CHK-07 | Medium | 4 | `advanceSpeciesChoresNight` exists but is absent from the shared Night pass, so litter decay, brooder expiry and missed-chore notices never run in a dispatcher season. | `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (541–564) | Add `advanceSpeciesChoresNight` to `runNightDomainPasses` and unify `speciesDetail.brooderTempC` with `herd.brooderTempC`. | 15 dispatcher days: litter condition decays and a missed-chore notice appears. | Chore performed on day N: no decay penalty that day. | A6 |
-| CHK-08 | Low | 1/3 | `manage_poultry` has no hand-written input schema; the generated fallback types `action` as a plain string and merges broad common keys. | `src/farmbench/tools/registry/poultry.ts#poultryToolEntries` (23–33); `src/farmbench/tools/registry.ts#fallbackInputSchema` | Add a closed `action` enum with per-action required fields (`herdId`, `batchId`, `eggs`, `hours`). | Schema advertises all six actions and their required keys. | Unknown action rejected by schema validation. | A2 |
-| CHK-09 | High | 8 | No poultry-pure 365-day reference exists, and committed whole-farm artifacts show a seed-1 loss; integrity defects invalidate persona margins. | `README.md` (published reference); `docs/reference/scripted-year-baseline.json` (committed-artifact) | Add a sanctioned poultry-only driver and reference band, re-measure after CHK-01…CHK-07, and keep published flags tied to recomputed profit. | Poultry-only driver reaches terminal state with a disclosed margin. | Inflated NAV from minted feed/eggs fails the reference check. | — |
+**Finding (source-verified + committed-artifact).** The core poultry mechanics are live, but no fixed-seed layer-only or broiler-only margin is published. Root `README.md:3–5` and `docs/reference/scripted-year-baseline.json` report a mixed crop-and-layer script unprofitable on seed 1; that artifact is dated evidence, not a persona proof. No public-dispatcher probe was run in this audit, so no runtime success is claimed.
 
-## Concurrent plan caveat
+**Fix.** Add a seed-1 layer-only and broiler-only driver assertion with a positive NAV delta, or publish a catalog-derived margin band in `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries` marked as an estimate.
 
-A1–A16 mappings are optional guesses from the shared remediation vocabulary; treat them as pending unless the fix is already visible in the current tree. Re-check live source before closing any finding.
+**Regression scenarios.** Positive: 365-day layer-only run ends with a POSIX ledger-balanced, positive-NAV result. Negative: zero-feed run produces mortality alerts and no phantom egg revenue.
+
+## CHK-02 — Medium — incubator cap forces multi-batch hatchery flow
+
+**Finding (source-verified).** `src/farmbench/engine/poultry.ts#DEFAULT_INCUBATOR_CAPACITY_EGGS = 500` (line 31) vs `HERD_CAPACITY_CAPS.broiler = 2500` (`tools/livestock/registry-livestock-sales.ts:1317`). A full broiler flock needs five separate `set_eggs` calls; `poultryAlerts` emits the multi-batch guidance at `poultry.ts:602`. Reachable but repetitive, and the hatched chicks may age while waiting for later batches.
+
+**Fix.** Let `set_eggs` plan up to `MAX_POULTRY_BATCHES = 12` sequential batches in one call and return `batchesPlanned` plus expected placement days.
+
+**Regression scenarios.** Positive: one `set_eggs eggs:2500` call yields five scheduled batches and five later `place` opportunities. Negative: `eggs > 12 * capacity` returns `VALIDATION_ERROR` with the cap in `data`.
+
+## CHK-03 — Medium — care/sale actions split across tool names; advertised enum wider than handler table
+
+**Finding (source-verified).** `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` claims feed/water/collect first and delegates other actions to husbandry/follow-up/depth layers (`lat.md/tool-plumbing.md#Livestock action tables`). `manage_poultry` owns register/set_eggs/place/light/molt/status. `MANAGE_LIVESTOCK_ACTIONS` therefore overstates what the single handler table directly owns, and an agent searching only `manage_poultry` misses daily care.
+
+**Fix.** Publish a `poultryNextActions` array in `buildObservation` (`engine/observe.ts#buildObservation`) that lists due actions with their owning tool name and action, and include the owning tool in `VALIDATION_ERROR` responses from the generic router.
+
+**Regression scenarios.** Positive: a new layer herd observation names both `manage_poultry action:set_eggs` and `manage_livestock action:feed`. Negative: an unknown action returns a code naming the owning tool, not a generic `NOT_FOUND`.
+
+## CHK-04 — Medium — registered vs unregistered egg accrual is hidden state
+
+**Finding (source-verified).** `manage_poultry` description (`tools/registry/poultry.ts:31–32`) says unregistered flocks keep legacy head-count egg accrual. `layerProductionFactor` (`engine/poultry.ts:446`) is only consumed for registered cycles via `livestock-tick-helpers.ts:353` and `species-husbandry.ts:242`. An agent that never calls `register` silently loses light/molt multipliers.
+
+**Fix.** Persist `registered` on the herd and expose it in `get_herd_status` and `manage_poultry status`, with `enablingTool: 'manage_poultry action=register'` when false.
+
+**Regression scenarios.** Positive: after `register`, a 14 h light program changes egg accrual after Night. Negative: without `register`, status warns that lighting will not apply.
+
+## CHK-05 — Low — poultry health status lacks a dedicated withdrawal readout
+
+**Finding (source-verified).** Health actions are spread across the layered livestock router, `animalCareToolEntries` and `herdHealthToolEntries`; sale release relies on the shared `livestockSaleGate` (`engine/livestock-sale-gate.ts:274`). No poultry-specific status reports the withdrawal `untilDay` or standstill state before a sale attempt.
+
+**Fix.** Add `get_poultry_health_status` returning `withdrawalUntilDay`, `standstillActive`, `enablingTool` per gate.
+
+**Regression scenarios.** Positive: after treatment, status shows the exact day sales reopen. Negative: during withdrawal, every outlet returns the same gate code.
+
+## Verified working (no finding)
+
+- One provider-visible `manage_poultry` with a complete closed schema (`tools/registry/poultry.ts:23`).
+- Hatchery/layer Night passes have a live owner-only caller (`engine/labor-system.ts:694–695`).
+- Timing constants fit the horizon (21 + 126, 63 days; `poultry.ts:23–26`).
+- Egg/dozen conversion and state-derived egg quality are live (`registry-livestock-sales.ts:485–487,213,240`).
+- `process_livestock` mints `spent-hens`/`meat-chicken` lots (`animal-care.ts:1020`).
+- Shared sale gate and unique head/value write-down (`livestock-sale-gate.ts:274`, `livestock-value.ts:129`).
+
+## Evidence limits
+
+All findings source-verified; runtime not re-probed. No `bun test`, full check chain, or live model run. Persona profitability not established.

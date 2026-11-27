@@ -1,33 +1,34 @@
 # Stage 4 — Best and worst use — `compost`
 
-Good use is any active record; misuse (repeated stacking, stale timing) is only bounded by the 6-record cap and 1.2 uptake cap, with no burn/leach/waste penalty and no expiry alert beyond status.
+Good use is source-supported; "bad use" is bounded by stacking and expiry only — there is no application-window or timing quality gate. 
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Uptake stacking capped at 1.2 | source-verified | PASS | src/farmbench/engine/soil-amendments.ts#MAX_AMENDMENT_UPTAKE_FACTOR:60, :173-175 |
-| Record cap 6 per field | source-verified | PASS | src/farmbench/engine/soil-amendments.ts#MAX_AMENDMENTS_PER_FIELD:57, :111-113 |
-| No over-application/waste penalty in profile seam | source-verified | FINDING (Medium) | src/farmbench/engine/soil-amendments.ts (no burn path; cost only) |
-| Stale record returns neutral factors | source-verified | PASS | src/farmbench/engine/soil-amendments.ts#isActive:82-96, :163-204 |
+| Over-application penalty 900¢/acre past 2 active same-id records | source-verified | PASS | soil-amendments.ts:136-139,170-185 |
+| Penalty disclosed in `data` and in alerts | source-verified | PASS | soil-amendments.ts:204,235-237,270-281 |
+| Expiring alert within 30 days uses authored duration | source-verified | PASS | soil-amendments.ts:243,282-290 |
+| Correct rate/timing improves yield/water/N | source-verified | PASS | agronomy.ts:917,1271,1506 |
+| Out-of-window / stale-use penalty or waste deduction | source-verified | FAIL (absent) | no window validation in applySoilAmendment |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `apply_soil_amendment`; no timing/window argument — `clock` determines the window.
-- **Registration/availability.** As prior stages.
-- **Handler.** Repeated applications append records until cap; each charges full price.
-- **Engine mutation.** Factors multiply until capped; no negative consequence beyond cost.
-- **Scheduler/Night caller.** Night agronomy reads active records only.
-- **Persisted state/invariants.** `field.amendments` bounded.
-- **Observation/alert.** `get_amendment_status`; no expiry alert in `buildObservation`.
-- **Ledger/NAV.** Each application posts a charge; stacking beyond 1.2 yields no extra effect.
-- **Exact source symbols.** `soil-amendments.ts:57-60,82-96,111-113,163-204`; `agronomy.ts:1164`.
-- **Evidence class.** Source-verified; no paired runtime run.
+- **Tool/action + schema.** `apply_soil_amendment` with no timing/rate argument, so the agent cannot express a "wrong rate".
+- **Registration/availability.** M/A/E; no phase-window predicate beyond those three phases.
+- **Handler.** Calls engine helper directly; no crop or growth-stage check.
+- **Engine mutation.** Over-applied stacks add a cash penalty and an `overApplicationPenaltyCents` flag; aged records simply stop contributing when `isActiveAmendment` turns false.
+- **Scheduler/Night.** Agonomy reads only active records; stale records are neutral (soil-amendments.ts:5).
+- **Persisted state/invariants.** Six-record cap and 1.2 uptake cap prevent unbounded stacking.
+- **Observation/alert.** `amendmentAlerts` wired into `observe-views.ts:269` with `enablingTool: 'apply_amendment'`; note that this enabling-tool string does not match the registered `apply_soil_amendment` name (finding F-06).
+- **Ledger/NAV.** Penalty posts as part of the single application cost.
+- **Exact symbols.** `MAX_ACTIVE_AMENDMENTS_PER_ID`, `AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE`, `amendmentAlerts`, `isActiveAmendment`.
+- **Evidence class.** source-verified; runtime not probed.
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PARTIAL. Observable PARTIAL. Settled/durable PASS. Repeatable PASS. Finding: no misuse penalty.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PARTIAL. Observable PARTIAL (enabling-tool mismatch). Settled PASS. Repeatable PASS.
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — bounded benefit wired; no bad-use consequence.
+**Partially functional** — over-application is priced and observable; the documented timing/window best-vs-worst contrast is not implemented (finding F-05).

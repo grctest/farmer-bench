@@ -1,56 +1,41 @@
-# Stage 2 — What the analyst actually does versus what it only records
+# Stage 2: What it actually does versus what it only records — market analyst
 
-## Stage verdict
+**Stage verdict: Partially functional.** A fresh price signal changes a real sale; every other advertised analyst topic is advisory-only.
 
-**Not functional.** The paid read produces a noisy scalar with a published error band, but no persisted decision-usable signal, no price-spike/supply-shock/basis/HTA/options content, and no downstream consumer. It is a priced message, not a marketing decision.
-
-## Persona question
-
-After paying 50,000¢ and applying 0.60 accuracy / 0.10 bias, does a report change a sell/hold decision in code, or only display a label? Does the analyst supply forecasts, price-spike and supply-shock guidance, basis/HTA/options advice, and buyer-reputation guidance?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Trace element | Evidence (exact symbol, file:line) | Evidence class |
-|---|---|---|
-| Public tool / action + schema | `get_advice` paid branch `src/farmbench/tools/registry/info-advice.ts:84-102` (free) and `:103-273` (paid); `source`, `topic` in fallback schema | source-verified |
-| Registration / availability predicate | Single `infoAdviceToolEntries` entry `registry.ts:124`, phase `*` `info-advice.ts:51` | source-verified |
-| Handler | Truth selection `:142-154`; noise/fidelity `:155-204`; observation `:204`; result `:254-271` | source-verified |
-| Engine mutation | Only `ledger`, `finance.cashCents`, `wellbeing.workedHoursToday`, `infoNetwork.adviceVisits` `:205-252`; no signal field | source-verified |
-| Scheduler / Night caller | No advice tick system (`tick.ts:26-43`); no pending artifact resolved at Night | source-verified |
-| Persisted state + invariants | `infoNetwork` seam `src/farmbench/engine/state/types.ts:226-236` has `adviceVisits`, `subscriptions`, `knowledgeFlags` but no last signal; invariant hub has no advice field | source-verified |
-| Observation / alert | `AdviceObservation` shape `info-network.ts:274-287` (`value`, `errorBand`); `sales.marketing.adviceSignal` is metadata `observe-views.ts:919-951`; no `informationSignals` slice in `buildObservation` (`observe.ts:1669-1904`) | source-verified |
-| Ledger / NAV settlement | Fee posts once per call `info-advice.ts:205-224`; no sale value derived from advice | source-verified |
-| Exact source symbols | `adviceObservation`, `adviceQualityMultiplier`, `adviceBiasScore`, `adviceConflictDiscount`, `adjustedRiskRate`, `marketPrice`, `marketCrop`, `spotQuoteForLot` | source-verified |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| Grounded truth | src/farmbench/engine/market-advice.ts#adviceTopicTruth :213-284 | source-verified | seven grounded topics; price can reach a sale, others only produce a memo |
+| Decision consumer | src/farmbench/tools/registry/markets-tool-sell-spot.ts:129-155,568-575 | source-verified | sell_spot consumes only `topic=price` signals through the capped multiplier |
 
-## Full trace
+## Complete end-to-end trace
 
-**Public tool / action and exact schema.** Same `get_advice` entry as stage 1. The paid branch is selected by a non-empty `source` (or `sourceId`/`source_id`) string (`info-advice.ts:56,84`). `topic` defaults to `'price'` (`:142`).
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- Observation produced by `adviceObservation` (`src/farmbench/engine/info-network.ts:315-354`) with seeded noise (`src/farmbench/tools/registry/info-advice.ts:465-487`).
+- Immediate read is explicitly `decisionUsable:false`; only a delivered price signal can move a sale (`src/farmbench/tools/registry/info-advice.ts:598-607`).
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-**Registration and availability predicate.** Unchanged from stage 1: one entry, phase `*`, provider-visible. **Exposed/reachable: pass.**
+## Findings at this stage
 
-**Handler.** Truth is selected as: `topic === 'price'` → `marketPrice(market, marketCrop('corn'))`; `topic === 'yield'` → sum of `cropStand.cumulativeQuality * acres`; otherwise `state.finance.cashCents / 100` (`:143-154`). The seeded noise uses the `advice` RNG stream keyed by day/year/phase/source (`:187-203`), scaled by a fidelity multiplier that multiplies `sensorMultiplier`, `subscriptionMultiplier`, `adviceQualityMultiplier(source.id)` and `adjustedRiskRate(1, knowledgeFlags)` (`:176-185`). For the analyst, `adviceQualityMultiplier` = `adviceBiasScore(0.6, 0.1)` = 0.5 × conflict discount 1 = 0.5 (`info-network.ts:331-358`). `adviceObservation` then computes `value = truth*(1+0.1) + noise*(1-0.6)*|truth|` and a coarse `errorBand` from published parameters only (`info-network.ts:297-328`). So the 0.60/0.10 draw **does** degrade a low-quality report into a noisier, upward-biased number — that part is real and source-verified.
+### ADV-01 — High: Basis / HTA / options / supply-shock / buyer-reputation advice cannot change any settlement
 
-**Engine mutation.** The handler returns a new state with: ledger posting (`:205-224`), `finance.cashCents` refreshed from the ledger (`:230-233`), `wellbeing.workedHoursToday` increased by 0.25 (`:236-244`), and `infoNetwork.adviceVisits` incremented (`:245-250`). **There is no stored observation value, no direction, no decision record, and no `lastPriceSignal`** — repo-wide search for those names finds none. The returned `data.observation` (`:270`) lives only in the tool envelope.
+Evidence: `adviceTopicTruth` grounds all seven topics (`src/farmbench/engine/market-advice.ts:213-284`), but `adviceSalePriceMultiplier` returns 1 unless `signal.topic === 'price'` (`src/farmbench/engine/market-advice.ts:442-447`); `sell_spot` only appends a memo for other topics (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:148-155`) and applies the multiplier at `:568-575`. No HTA/basis contract tool consumes a delivered signal.
 
-**Scheduler / Night caller.** `CANONICAL_SYSTEM_ORDER` (`tick.ts:26-43`) contains no advice/info system; `runTick` (`:80-106`) advances the clock and runs the 16 systems, then asserts invariants. No Night pass resolves a pending analyst request because none is ever queued. The 1-day lag is therefore not simulated (stage 4). `market-rhythm.ts#MARKET_REPORTS` / `reportStepBps` (`:17,60`) and `supply-shocks.ts#supplyShockPriceMultiplier` (`:109`) do create real price steps/shocks, but nothing connects them to the analyst's output; `submit_forecast` (`info-economy.ts:1021-1146`) records the *agent's own* forecast and explicitly "never changes farm physics."
+Fix: Add topic-specific settlement bridges in `src/farmbench/engine/market-advice.ts` (e.g. `adviceBasisLockDecision`, `adviceHtaDecision`) consumed by the HTA/basis contract tools, or publish `advisoryOnly: true` in `get_advice` data for every non-price topic.
 
-**Persisted state and invariants.** `ExtendedSystemsState.infoNetwork` (`state/types.ts:226-236`) stores `adviceVisits`, `subscriptions`, `knowledgeFlags` and forecast date markers; no signal. `assertStateInvariants` has no advice field to validate, so nothing can become stale or invalid because advice was never stored.
+Regression (+): A fresh basis/HTA signal referenced by a contract tool changes settled terms and the ledger memo names the signal.
 
-**Observation / alert.** `AdviceObservation.value` is a single number in the same units as the chosen truth (price in cents/bu, yield sum, or cash/100) plus `errorBand`, `accuracy`, `bias`, `conflictOfInterest` (`info-network.ts:274-287`). There is no forecast horizon, no direction label, no spike/shock/basis/HTA/options field, and no buyer-reputation field. `buildObservation` has no `informationSignals`/`rumours`/advice-value field; the only advice-adjacent slice is the static metadata described in stage 1.
+Regression (-): An options-topic signal with an extreme value leaves the spot/contract quote unchanged and no cash moves.
 
-**Ledger / NAV settlement.** The 50,000¢ fee reduces cash and NAV (stage 10), but no sale path references the observation: `sell_spot` settles through `spotQuoteForLot` (`markets.ts:585-620`) and `counterpartySalePriceCents`/`settledLotPriceCents` (`market-sale-paths.ts`), both engine-state derived. A low-quality report therefore changes no executed sale.
 
-**Unsupported topics are silently mislabeled.** Any `topic` other than `'price'` or `'yield'` falls through to `cashCents/100` (`:154`) and is returned as if it were analyst advice. Asking `topic='basis'`, `'hta'`, `'options'`, `'supply_shock'`, `'price_spike'` or `'buyer_reputation'` yields a meaningless cash-derived scalar with an accuracy/bias band — materially misleading (MA-04).
-
-## Positive and negative regression scenarios
-
-- **Positive (target state):** Buy an analyst price read on day D; assert a persisted `lastPriceSignal` with value/errorBand/observedDay/expiresAt; execute `sell_spot` with a decision reference; assert the ledger memo records the signal basis and the sale timing differs from the naive control under a fixed seed.
-- **Negative (current truth, must be proven absent):** Buy an analyst read, then assert no state field contains its `value`; assert no sale handler reads advice state; call `get_advice topic='basis'` and assert the returned `value` equals `cashCents/100` rounded with bias/noise (not a basis value) — this is the regression that flags MA-01/MA-04 until fixed. After the fix, a stale or absent signal must be rejected at the sale path.
-
-## Stage findings
-
-MA-01 (Critical — paid advice never reaches a decision), MA-04 (High — advertised content absent / unsupported topics mislabeled), MA-06 (Medium — signal not observable as consumed truth).
-
-## Historical note
-
-`agent-sales-readiness-v2/advice-rumour-price-signal-farmer/findings-and-fixes.md` F-01 ("signals never reach a sale") is confirmed still present in current source. **historical** ID preserved; current status **source-verified**.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

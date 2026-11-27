@@ -1,12 +1,47 @@
-# Findings and fixes — liquidity-manager-farmer
+# Findings and fixes
 
-Severity-ranked from current source only. Fixes are proposed, not applied. Regression scenarios are proposed, not executed.
+Severity-ranked findings with exact fixes and regression scenarios.
 
-| ID | Severity | Stage | Grounded finding | Current source path / symbol | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | Plan map |
-|---|---|---|---|---|---|---|---|---|
-| C-34-1 | Critical | 5 Covenants | `pledge_collateral` writes caller-supplied `collateralValueCents` into `collateral_value:<id>` without resolving or validating the asset; `pledgedCollateralHeadroomCents` sums those keys and `borrowOperatingLine` adds the result to the operating-line ceiling, so a caller can mint cash against fictitious value. | src/farmbench/tools/registry/finance-credit.ts#pledge_collateral; src/farmbench/engine/credit.ts#pledgedCollateralHeadroomCents; src/farmbench/engine/finance.ts#borrowOperatingLine | Ignore caller value: always derive `collateralValueCents` from a real machine/structure/lot id in state (already implemented in the `undefined` branch), reject unknown `collateralId`, and report any supplied value in `ignoredArgs`. Cap the resulting headroom at the asset's resale/book value. | Pledge a real machine: headroom equals 60% of its verified resale value and a draw within it posts balanced cash/debt. | Pledge an unknown id or supply `collateralValueCents` far above asset value: rejection with `UNKNOWN_COLLATERAL` or the derived value; a draw beyond derived headroom throws `VALIDATION_ERROR`/`INVALID_AMOUNT`. | A-trust-boundary (candidate) |
-| H-34-2 | High | 5 Covenants | `release_lien` calls `recordLienRelease` with no requirement that a lender consent marker, package document, or debt repayment exist; any agent can clear a pledge and then sell the asset past `lienSaleGuard`. | src/farmbench/tools/registry/finance-credit.ts#release_lien; src/farmbench/engine/lender.ts#recordLienRelease#lienSaleGuard | Require a published consent artifact (e.g. `lender_consent:lien_release:<id>` obtained via a reviewed lender package or a posted payoff) before calling `recordLienRelease`; return a specific code when absent. | After filing the required package and obtaining consent, release the lien and sell the asset through a lien-guarded outlet. | Attempting release without consent is rejected and `lienSaleGuard` still returns `SALE_REQUIRES_LIEN_RELEASE`. | A-lender-consent (candidate) |
-| H-34-3 | High | 3 Borrowing | `record_credit_denial` lets the agent write `commercial_denial:<product>` for any product with no off-sim event, and `commercialDenialOnRecord` consumes that marker to satisfy `creditDecision` for `government_direct`. | src/farmbench/tools/registry/finance-credit.ts#record_credit_denial; src/farmbench/engine/credit.ts#commercialDenialOnRecord#creditDecision | Derive denial markers only from a recorded adverse underwriting outcome (the denied branch of `request_credit` already writes them); remove or gate `record_credit_denial` behind an actual event document and report supplied product as advisory. | A genuine commercial denial via `request_credit` unlocks `government_direct` after the filing prerequisites. | A bare `record_credit_denial` call is rejected or records a non-authoritative advisory marker that `creditDecision` ignores. | A-underwriting-authority (candidate) |
-| M-34-4 | Medium | 4 Servicing | `repayOperatingLine` reduces debt and credits `cash` with no check that `state.finance.cashCents` covers the payment; repeated repayment can drive cash arbitrarily negative up to the debt amount and feed `negativeCashDays`/distress state. | src/farmbench/engine/finance.ts#repayOperatingLine; src/farmbench/engine/credit.ts#applyOverdraftDistress | Clamp payment to `min(amount, debtCents, max(0, cashCents))` or return `INSUFFICIENT_FUNDS` when cash is short; keep the ledger posting balanced for the clamped amount. | Repay $1,000 with $2,000 cash: debt and cash each fall by $1,000 and the invariant holds next tick. | Repay $1,000 with $100 cash: clamped to $100 or rejected; cash never goes negative solely from a repayment call. | A1 crash/cash guards (candidate) |
-| M-34-5 | Medium | 7 Solvency | `get_nav_breakdown` calls `computeDetailedNav` (holding basis only). No registered tool exposes `forcedLiquidationBreakdown`/`terminalBases`, so the liquidation basis an insolvent run is scored on is hidden from the agent. | src/farmbench/tools/registry/observability.ts#get_nav_breakdown; src/farmbench/engine/scoring.ts#forcedLiquidationBreakdown#scoreFarmRun | Add `basis` and `forced` sections to `get_nav_breakdown` (or a `get_nav_bases` read) using `forcedLiquidationBreakdown`, keeping section pagination and reconciling totals. | An agent near insolvency reads both holding and forced NAV and chooses to repay rather than liquidate. | A solvent holding mark with a negative forced mark cannot be mistaken for safety; both bases always sum to their components. | A-observability (candidate) |
-| M-34-6 | Medium | 3 Borrowing | `request_credit` passes `newStorage: input['newStorage'] === true` and `promotionalRateOffered: input['promotionalRateOffered'] === true` to `creditDecision`; these unlocking prerequisites are caller-supplied rather than derived from state. | src/farmbench/tools/registry/finance-credit.ts#request_credit; src/farmbench/engine/credit.ts#creditDecision | Derive `newStorage` from a recently built storage structure in state and `promotionalRateOffered` from a recorded supplier offer; list supplied values in `ignoredArgs`. | After building a storage facility, `storage_facility` credit is approved at the state-derived down payment. | A bare `newStorage:true` with no structure is rejected or ignored; loan caps and rate bands remain state-derived. | A-trust-boundary (candidate) |
+Frame: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
+
+| ID | Severity | Title | Primary evidence |
+|---|---|---|---|
+| V34-01 | Medium | get_credit_status what-if path can display fabricated documents and rating | tools/registry/finance.ts#get_credit_status:927-1022 (whatIf override :972-998); tools/registry/finance-credit.ts:178-181 |
+| V34-02 | Medium | get_lender_status what-if path recomputes covenants from caller-supplied inputs | tools/registry/finance.ts#get_lender_status:1029-1195 (whatIf inputs :1070-1098) |
+| V34-03 | Low | project_cash_flow is payables-only despite "cash flow" name | tools/registry/finance.ts#project_cash_flow:877-919 (receivablesModeled:false :908) |
+
+## V34-01 — get_credit_status what-if path can display fabricated documents and rating (Medium)
+
+**Evidence class:** source-verified
+
+Under `whatIf:true`, `get_credit_status` replaces the recorded rating, product and amount and accepts caller `cashFlowProjectionFiled`/`farmPlanFiled` booleans that feed `creditDecision` (finance.ts:972-998). The response labels the case `whatIf` but an agent reading only the decision could mistake it for recorded underwriting. By contrast the mutating `request_credit` ignores caller rating and prime (finance-credit.ts:178-181). Read-only but materially misleading (source-verified).
+
+**Fix:** Return a `hypothetical:true` banner in the decision payload and rename caller document flags `whatIfCashFlowProjectionFiled`/`whatIfFarmPlanFiled`; never write them to state.
+
+**Positive regression:** Default `get_credit_status` call matches `request_credit` underwriting for the same farm.
+
+**Negative regression:** A what-if call with fabricated documents must not change `request_credit` outcome or any application record.
+
+## V34-02 — get_lender_status what-if path recomputes covenants from caller-supplied inputs (Medium)
+
+**Evidence class:** source-verified
+
+The what-if branch accepts caller `rating`, filed document list, `openBreaches`, `tierCapCents`, `baseRateBps`, `guaranteePct` and `guaranteedAmountCents` and recomputes borrowing base, covenant results and rollover from them (finance.ts:1070-1115). This is a read-only scenario tool, but the output shape is identical to the recorded status, so an agent can misread a hypothetical as live capacity (source-verified).
+
+**Fix:** Emit a distinct `basis: "hypothetical"` field and separate `recorded` vs `whatIf` sub-objects, mirroring the `ignoredArgs` convention used by `request_credit`.
+
+**Positive regression:** With no what-if fields the response equals the state-derived lender status.
+
+**Negative regression:** A what-if call with `openBreaches:0` must not clear a recorded covenant breach in state.
+
+## V34-03 — project_cash_flow is payables-only despite "cash flow" name (Low)
+
+**Evidence class:** source-verified
+
+The tool computes `cashCents - upcomingObligationItems(...).totalCents` and explicitly returns `receivablesModeled:false` plus a basis string (finance.ts:899-916). It does not model receivables or scheduled income. This is disclosed, but the tool name invites over-reading as a full forecast (source-verified).
+
+**Fix:** Rename the response field `projectedPayablesBalanceCents` (keep the alias) and put `receivablesModeled:false` first in the payload.
+
+**Positive regression:** With zero obligations the projected balance equals cash on hand.
+
+**Negative regression:** An agent cannot treat the projection as income forecast; the response must still say `receivablesModeled:false`.

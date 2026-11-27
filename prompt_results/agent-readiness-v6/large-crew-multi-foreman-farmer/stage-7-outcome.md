@@ -1,31 +1,40 @@
-# Stage 7 — Outcome (large crew)
+# Stage 7 — Outcome
 
-**Stage verdict:** Not verifiable.
+**Question:** Do extra hands create real schedulable capacity, delegated work settle, conduct scores stay distinct, and wages/liabilities/work/NAV reconcile across the year boundary?
 
-**Scope:** `delegationQuality`/`delegationQualityPct` in conduct, `get_worker_performance`, `get_action_capacity`, completed field/herd work and a fixed-seed 365-day result; extra hands create schedulable capacity, work settles, scores stay distinct and payroll/compliance reconcile to NAV.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Surface present. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified | Exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Round/horizon gate. |
-| Handler | `src/farmbench/runner/dispatcher.ts#invokeToolCore` | source-verified | Transactional. |
-| Engine mutation | `src/farmbench/engine/worker-performance.ts#advanceWorkerPerformanceNight`, `#delegationQuality`, `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots` | source-verified | Quality/reliability/capacity. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#createLaborSystem` | source-verified | Night passes. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Commit checks. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Terminal NAV. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | Wages/liabilities/NAV. |
+| Hands increase capacity | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` line 194; `remediation-state.md` (crew = 1 + employed) | source-verified | Pass |
+| Conduct derives quality/reliability/review separately | `src/farmbench/runner/conduct.ts#deriveConductProfile`; `delegationQualityPct` at line 424 | source-verified | Pass |
+| Worker performance Night pass live | `src/farmbench/engine/worker-performance.ts#advanceWorkerPerformanceNight`; `labor-system.ts` pass list | source-verified | Pass |
+| Ledger balanced; NAV reconciles | `engine/ledger.ts#postLedgerEntry` line 141, `#assertLedgerBalanced` line 223; `engine/scoring.ts#scoreFarmRun` line 968 | source-verified | Pass |
+| Standing-duty and org invariants survive Night | `engine/state/invariants-extra.ts#assertStandingDutiesState`; `assertOrgHierarchy` | source-verified | Pass |
+| Crew-specific seed-1 margin | Not probed | not re-probed | Open |
 
-## Positive path
+## Trace
 
-Employed hands increase `schedulableCrewSlots`; performance, reliability and delegation quality remain separate inputs to conduct, and completed delegated work settles through the scheduler.
+- **Inputs:** hiring/wage/comp/PPE costs, exams/training, standing duties, delegated work orders, task reviews.
+- **Settlement:** payroll and penalties through finance Night; work completion through scheduler; wages accrue once per worker-day.
+- **Persistence:** `state.labour`, `state.extendedSystems.labourCompliance`, `state.workOrders`, `state.ledger`, `state.finance`.
+- **Invariants:** withholding reconciliation, org hierarchy, standing duties, general state invariants at commit (source-verified; runtime not observed).
+- **Scoring:** `scoreFarmRun` includes NAV buckets; conduct quality is separate from economic score.
+- **Repeatability:** a second hiring/delegation cycle is structurally supported; terminal state not runtime-probed.
 
-## Negative / guard path
+## What works
 
-Source-only analysis cannot prove a profitable crew season. CRE-01 can abort a run on re-delegation, and CRE-02 understates compliance cost. Committed whole-farm artifacts show a seed-1 loss and no crew-pure reference exists.
+Extra hands are not cosmetic: `capacityResourcesForState` derives slots from payroll so hiring immediately raises what dispatch and reporting see. Worker performance, reliability and review discipline remain separate and feed conduct once per task, so scores stay distinct. Wages and liabilities post through balanced ledger entries.
 
-## Findings
+## What is broken or missing
 
-- CRE-03 (High): no crew-pure profitable evidence — [findings-and-fixes.md](findings-and-fixes.md).
+**Economic viability is unverified.** There is no published seed-specific margin showing that payroll + comp + training costs are repaid by delegated output. The `OPERATOR_EXHAUSTED`/`rest_until_fit` mismatch (stage 4) can idle a hired hand, and under-observed penalty markers can distort a season's cost view. No dispatcher probe was run.
+
+## Fix
+
+Add a seed-1 crewed-driver assertion of positive NAV with two foremen and at least eight hands, and publish a crew ROI estimate in `get_profit_levers` labelled as a catalog estimate.
+
+## Regression scenarios
+
+- **Positive:** a two-foreman crew completes delegated field work with one wage posting per worker-day and NAV including remaining liabilities.
+- **Negative:** an exhausted hand's task is not silently auto-reassigned; it returns a worker-specific recovery hint and no phantom completion.

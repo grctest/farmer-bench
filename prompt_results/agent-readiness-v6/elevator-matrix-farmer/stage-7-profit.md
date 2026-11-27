@@ -1,43 +1,38 @@
-# Stage 7 — Profit
+# Stage 7: Profit
 
-**Stage verdict:** Not verifiable · **Technical:** Not verifiable · **Economic:** Not verifiable (source-only; no persona season run).
+Determine whether a 365-day year rewards net-of-haul destination choice and punishes delay, wet grain, defects and missed windows through real postings.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Not verifiable** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`computeNav`/`scoreFarmRun` live in scoring.ts; no persona probe.
 
-Whether a 365-day year rewards net-of-haul destination choice and punishes delay, wet grain, defects and missed windows through real postings; second load; terminal ledger, inventory, NAV and invariants.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `N/A — economics is cross-stage` | no dedicated tool | source-verified |
-| Provider schema / fallback / aliases | `N/A` | no dedicated schema | source-verified |
-| Dispatcher validation | `N/A` | no dedicated validation | source-verified |
-| Handler | `haul_load / settle_elevator / sell_spot handlers` | freight and cash post through handlers | source-verified |
-| Engine mutation | `src/farmbench/engine/elevator.ts#destinationRealizedPriceCents / #elevatorSettlementWithReputation` | net-of-haul price source-derived | source-verified |
-| Scheduler / Night caller | `N/A — no full-season delivery driver` | no persona probe | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | lot/ledger invariants checked | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | NAV and queue state shown | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#computeNav / #scoreFarmRun` | NAV includes cash and inventory | source-verified |
+| Executed | runner/dispatcher.ts#invokeTool:832 | source-verified | Not re-probed |
+| Effective | logistics.ts:1951-1955 engine-marked cash | source-verified | Pass |
+| Settled/durable | invariants.ts#assertStateInvariants | source-verified | Pass source-side |
+| Repeatable/economical | none | runtime-probed | Not verifiable |
 
-## Positive path
+## Complete trace
 
-Freight, dockage, shrink, penalties and cash all have posting paths into NAV, so a probed season could measure an elevator choice advantage.
+- **Public tool/action and schema:** Scoring engine-level, invoked by terminal lifecycle.
+- **Registration and availability predicate:** Terminal scoring follows the final season tick.
+- **Handler / dispatcher validation & normalization:** No tool handler in this stage.
+- **Engine mutation:** Ticket cash and inventory persisted.
+- **Scheduler / Night caller:** Night market settlement runs before scoring.
+- **Persisted state and invariants:** Invariants validated at Night close.
+- **Observation / alert / recovery:** NAV reports lots and cash.
+- **Ledger / NAV settlement:** No persona-specific profitability claim.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-No fixed-seed delivery season was run; V30-01/02 mean some outlets would not reflect the full penalty set.
+- V30-01 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/engine/elevator.ts#destinationRealizedPriceCents`
-- `src/farmbench/engine/scoring.ts#computeNav`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

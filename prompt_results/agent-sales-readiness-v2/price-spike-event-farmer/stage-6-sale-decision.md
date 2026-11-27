@@ -1,24 +1,35 @@
-# Stage 6 — Sale decision
+# Stage 6: Sale decision
 
-The agent must be able to observe the spike and sell at the engine-derived bumped close.
+## Claim under audit
 
-## What works
+Can the agent observe the spike and sell at the engine-derived bumped close?
 
-- `sell_spot` is phase `'E'` (`markets-tool-sell-spot.ts:107-113`) and prices from `counterpartySalePriceCents` at call time (`:150-160`), which reads the current `state.market.pricesCents` including any overlay. `[[lat.md/marketing-channels#Elevator and freight]]`
-- A spike that rolls on any phase leaves the bumped value in `pricesCents` until the next evening close (Stage 4), so an agent that calls `sell_spot` during the next available evening — before the tick recomputes the close — realizes the bumped quote.
-- The default observation exposes the current quote on saleable lots with `enablingTool:'sell_spot'` (`observe-views.ts:325-375`).
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Sale settlement authority | source-verified | `sell_spot` rejects caller prices with `CALLER_PRICING_IGNORED` (`tools/registry/markets-tool-sell-spot.ts:187-199`) and quotes via `counterpartySalePriceCents` (`:206-210`). `sellSpotLot` posts inventory/ledger (`markets.ts:794+`); `recordBuyerSale` moves buyer standing (`buyer-standing.ts:139-144`). |
+| Structural gates | source-verified | `buyerStandingBlock` and moisture/lien/identity gates run before quote in `sell_spot` (`markets-tool-sell-spot.ts:156-199`). |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- There is no event-level `enablingTool:'sell_spot'` cue, no `magnitude`/affected crop context on the event alert (`observe-views.ts:1677-1683`), and no spike opportunity (`profit-opportunities.ts:16-300`), so the agent sees a high quote but not that a spike caused it.
-- The alert lifetime mismatch (`>=` in `observe-views.ts:1648` vs `<` in `events.ts:110`) can advertise the spike one tick after pricing stopped actively applying it.
-- For premium-graded lots the payout is `max(lot book, graded quote)` (`market-sale-paths.ts:164-185`), so a smaller bump may not change cash at all.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Sale | `sell_spot` (phase `E`) | provider-visible single entry | engine quote from bumped close | evening tool / Night limit | cash + standing persist | sale result quote | cash + buyer standing | `markets-tool-sell-spot.ts#sellSpotToolEntries` | source-verified |
 
-- Attach spike context and `enablingTool:'sell_spot'` to the event alert and add a spike-sale opportunity; align alert lifetime with `isEventActive`; echo the pricing source in the sale result.
+## Verdict
 
-## Evidence
+**Fully functional (source).** No runtime probe.
 
-- `markets-tool-sell-spot.ts:107-113,150-160`; `market-system.ts:890-904`; `observe-views.ts:325-375,1646-1683`; `events.ts:101-111`; `profit-opportunities.ts:308-313`; `market-sale-paths.ts:164-185`.
-- Probe unrun (EIO); no runtime spike-sale observed.
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: a spike-day `sell_spot` settles at the bumped quote. Negative: caller price overrides the quote; test must fail.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

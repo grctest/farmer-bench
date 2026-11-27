@@ -1,63 +1,35 @@
-# Verification — `beet_defoliator_lifter` audit
+# Verification record — Beet defoliator + lifter set
 
-## Contract coverage
+Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-| Prompt requirement | Status |
-|---|---|
-| Read `plan-prompt/equipment-30-beet-defoliator-lifter.md` in full | Done (95 lines) |
-| Read all non-test `lat.md/*.md` + root `README.md` + `CHANGELOG.md`; current map from agent-readiness / remediation-state / code-quality-improvements / tool-catalog / tool-plumbing / tools / navigation | Done; `lat.md/tests/**` and `lat.md/.cache/**` excluded; `plans/` and `deferred/` not used for status |
-| SOURCE-FIRST: findings formed from current `src/` before prior audits | Done; prior audit folders not consulted for status |
-| Persona recorded (seed / ruleset / opening / horizon) | seed `3`, `standard`, day-1 opening, 365-day horizon |
-| No `bun test`, full check chain, live providers, or dispatcher probes | Honoured — runtime marked **not re-probed** |
-| Every material claim labelled | `source-verified` throughout; no `runtime-probed` claim |
-| All 7 gates applied per stage | Yes — see gate summary below |
-| Trace TOOL_REGISTRY → providerVisibleTools/exportToolSchemas → availableToolsForState → validateToolArgs/normalizeToolArgKeys → invokeTool → handler → engine → scheduler/Night → observation → ledger/scoring → invariants | Present in each stage doc |
-| Duplicate registrations / callers / rollback / caller economics / units / id uniqueness / phase-horizon / tick persistence checked | Present in each stage doc |
-| One overall verdict + separate technical and economic results | Partially functional / Partially functional / Not verifiable |
-| Findings ranked with exact fix + positive and negative regression | 13 findings in `findings-and-fixes.md` |
-| Deliverables only in `entity-readiness/equipment/beet-defoliator-lifter/` | Yes |
-| No source/tests/catalog/config/`lat.md/`, no sibling folders touched | Yes |
+**source-verified** = read directly from current `src/` and `lat.md/` files at audit time. **source-derived** = deterministic arithmetic over source literals (can prove an impossibility, never runtime success). **committed-artifact** = dated evidence in the repo (README/CHANGELOG/lat.md reports); not proof of today's behaviour. **runtime-probed** = a probe actually executed by this auditor: **none were run in this audit**.
 
-## Evidence-label ledger
+## What was actually checked
 
-| Label | Used for | Count of material claims |
-|---|---|---|
-| `source-verified` | current `src/` reads with file:line symbols | all claims in stage docs and findings |
-| `committed-artifact` | referenced but **not** used as proof (whole-farm reference baseline) | 0 used as proof |
-| `runtime-probed` | dispatcher / seed run | 0 — explicitly not authorized |
-| `historical` | prior audit reports | 0 — not used for status |
+- Direct reads and targeted symbol searches of current source: `catalog/equipment.ts`, `catalog/data/equipment.json`, `engine/machinery.ts`, `engine/machinery-system.ts`, `engine/equipment-acquisition.ts`, `engine/calibration.ts`, `engine/scheduler/{work-orders,machine-capability,index}.ts`, `tools/registry/{machinery,machinery-repair,machinery-configure,machinery-auction,registry}.ts`, `tools/registry-work-orders.ts`, `tools/registry-work-order-activation.ts`, `engine/crop-operations.ts`, `engine/crop-completion.ts`, `engine/crop-quality.ts`, `engine/soil.ts`, `engine/forage.ts`, `engine/intercropping.ts`, `engine/harvest.ts`, `engine/storage-logistics.ts`, `engine/contractor-capacity.ts`, `engine/ledger.ts`, `engine/effects.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/tick.ts`, `runner/dispatcher.ts`, `tools/input-schema-fallbacks.json`.
+- Design-doc reads and targeted section searches (non-test, current implementation map): `README.md`, `CHANGELOG.md`, `lat.md/machinery-labor.md`, `lat.md/scheduler.md`, `lat.md/land-water.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/weather.md`, `lat.md/finance.md`, `lat.md/events-markets.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/entity-readiness-implementation.md`, `lat.md/plan-prompts.md`, `lat.md/testing-readiness.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`.
+- Symbol searches for every helper named in the prompt, with live callers identified where present.
+- `lat CLI` was not used; direct file reads were the evidence path.
 
-## Seven-gate summary
+## Probes NOT run
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable + recoverable | Settled + durable | Repeatable + economical |
-|---|---|---|---|---|---|---|---|
-| 1 Identity | Pass | Pass | Pass | Partial (`BDL-004`) | n/a | Pass | n/a |
-| 2 Acquisition | Pass | Partial (`BDL-002`) | Pass | Partial (`BDL-013`) | Pass | Pass | Not verifiable |
-| 3 Work enabled | Pass | Partial (`BDL-006`) | Pass | Fail (`BDL-001`, `BDL-004`) | Pass | Pass | Partial (`BDL-009`) |
-| 4 Field conditions | Pass | Pass | Pass | Partial (`BDL-004`) | Partial (`BDL-007`) | Pass | Not verifiable |
-| 5 Calibration | Pass | Pass | Pass | Partial (`BDL-010`) | Partial (`BDL-010`) | Pass | Not verifiable |
-| 6 Operation/buffers | Pass | Pass | Pass | Fail (`BDL-003`, `BDL-005`) | Partial (`BDL-007`) | Pass | Not verifiable |
-| 7 Wear/service | Pass | Pass | Pass | Fail (`BDL-005`) | Pass | Pass | Partial (`BDL-008`) |
-| 8 Repair | Pass | Pass | Pass | Partial (`BDL-011`) | Pass | Pass | Not verifiable |
-| 9 Lay-up/cold | Pass | Partial (`BDL-006`) | Pass | Fail (`BDL-005`, `BDL-006`) | Pass | Pass | Not verifiable |
-| 10 Crop/co-op | Pass | Partial (`BDL-002`) | Pass | Fail (`BDL-002`, `BDL-003`) | Partial (`BDL-007`) | Pass | Not verifiable |
-| 11 Resale/NAV | Pass | Pass | Pass | Pass | Pass | Pass | Not verifiable |
-| 12 Failure modes | Pass | Pass | Pass | Partial (5 guards) | Pass | Pass | Not verifiable |
-| 13 Profit/repeat | n/a | n/a | n/a | Partial | n/a | Structurally pass | **Not verifiable** |
+- No fixed-seed dispatcher probe, no `bun test`, no full check chain, no live model provider. The minimal public-dispatcher probe was **not authorised**, so runtime behaviour is explicitly **not re-probed**. No claim in this folder is labelled `runtime-probed`.
+- No 365-day profit reconciliation was executed; economic viability is `Not verifiable`.
+- The committed scripted reference (`docs/reference/scripted-year-baseline.json`) is a `committed-artifact` only; it is unprofitable on seeds 1–3 and does not establish this machine's profit.
 
-## Trace spine (canonical call chain, all source-verified)
+## Stale or absent cited symbols
 
-1. `tools/registry.ts#TOOL_REGISTRY:380-429` → `#providerVisibleTools:520-522` → `#exportToolSchemas:586-614` → `#availableToolsForState:498-517`.
-2. `runner/dispatcher.ts#invokeTool:798-869` → `#invokeToolCore:881-...` (budget, phase, bankruptcy, idempotency `idempotencyKey:774-792`, three-strike lock) → `runner/tool-validation.ts#validateToolArgs:39-71` → `tools/registry-types.ts#normalizeToolArgKeys` applied at `dispatcher.ts:1387`.
-3. Machinery handlers: `tools/registry/machinery.ts#machineryToolEntries:180` (`buy_machine:306`, `sell_machine:508`, `lease_machine:681`), `machinery-repair.ts#repairToolEntries:29`, `machinery-configure.ts#configureMachineToolEntry`, `machinery-logistics.ts#calibrateToolEntry:44 / #refuelToolEntry:185 / #layUpToolEntry:704`, `machinery-auction.ts#auctionToolEntries`.
-4. Engine mutations: `equipment-acquisition.ts#buyMachine:17 / #sellMachine:47 / #leaseMachineCostCents:71`; `machinery.ts#applyMachineWear:175 / #breakdownHazard:201 / #machineWorkRateFactor:214 / #repairMachine:244 / #resaleValueAtCondition:266 / #auctionRealisedGrossCents:1195 / #coldStartFailureRisk:998 / #machineColdExposureLossPct:1011`; `machinery-system.ts#createMachinerySystem:144 / #runScheduledMaintenance:1139 / #applyMachineLayUp:990 / #applyCalibrationConsequences:620`.
-5. Scheduler/Night: `engine/scheduler/index.ts#runScheduler` (capability verdict `:703,994`, rate `:598-602`, traffic `:549-565`, fuel posting `#postWorkOrderCosts:1212`) → `engine/tick.ts#runTick` → `engine/agronomy.ts:1363-1366` (night stored-quality aging) → `machinery-system.ts:301-314` (night maintenance/lay-up/cold exposure).
-6. Observation/alert: `engine/observe.ts#buildObservation` → `engine/observe-views.ts` / `engine/observe-alerts.ts` (enabling tools at `:1499+`).
-7. Ledger/NAV/scoring/invariants: `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun:461-462`, `engine/state/invariants.ts:699,795,842,896-904,967`.
+- `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` — present as a module-private function (line 1541), live via `createMachinerySystem` (line 521), not exported.
+- `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` — module-private (line 1724), called at line 516.
+- `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` — module-private (line 931), called at line 511.
+- `src/farmbench/tools/registry/machinery-configure.ts#configureToolEntries` — alias of `configureMachineToolEntry` declared in `tools/registry/machinery.ts:128`; the canonical definition is in `machinery-configure.ts:28`.
+- `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` fee application — gross only; fees live in `auctionSettlement` (lines 1711-1729).
 
-## Explicitly not run / not claimed
+## Finding coverage
 
-- No dispatcher probe, fixed-seed `createRun`→`createSession`→`invokeTool` call, `bun test`, `lat check`, `bun run check`, `bun run reference:year`, or live provider call.
-- No runtime success, profitability, or terminal-state claim for the beet set on any seed.
-- No modification to `src/`, `tests/`, catalogs, configuration, `lat.md/`, or sibling `entity-readiness/` folders.
-- Prior audits did not establish current status; they were not read for this audit.
+10 findings are recorded: BEET-01, COMMON-01, COMMON-06, COMMON-07, COMMON-08, COMMON-02, COMMON-03, COMMON-04, COMMON-05, COMMON-09.
+Each has an exact file/symbol fix and positive/negative regression in `findings-and-fixes.md`.
+
+## Reproduction guidance
+
+To convert the source-only verdict into a runtime verdict, replay seed 42 / `standard` / 365-day horizon through the public dispatcher with an entity-focus persona and assert: one ledger posting per acquisition/disposal, one stone/lime/weed/stand/lot state change per work order, guard codes on each forced failure, and invariants after each `runTick`.

@@ -1,49 +1,40 @@
-# Stage 2: Grain carts — harvest-logistics-farmer
+# Stage 2: Grain carts
 
-## Stage verdict
+Trace the persisted cart assignment and starvation estimate into observations and any production caller; verify capacity is tied to a real machine and duplicates are prevented.
 
-Partially functional (assignment persists; production effect absent — source-verified)
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-`manage_harvest action=cart` with orderId, cartId, capacity; trace the persisted assignment and starvation estimate into observations and any production caller.
+`manage_harvest action=cart` (harvest-logistics.ts:35-51); `assignGrainCart` (harvest-logistics.ts:80).
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `manage_harvest` single entry, `field_work`, `M/A/E` (`harvestLogisticsToolEntries#...action cart`) | source-verified |
-| Provider schema / fallback / aliases | Handler reads `orderId`/`order_id`, `cartId`/`cart_id`, `cartCapacityBu`; fallback keys via `fallbackArgKeysFor` and `normalizeToolArgKeys` | source-verified |
-| Dispatcher validation | Args normalized and schema-validated in `invokeToolCore`; unknown orderId and non-finite/negative capacity are handler-level `NOT_FOUND`/`VALIDATION_ERROR` | source-verified |
-| Handler | `registry/harvest-logistics.ts#harvestLogisticsToolEntries` case 'cart' → `assignGrainCart` | source-verified |
-| Engine mutation | `src/farmbench/engine/harvest-logistics.ts#assignGrainCart` computes `starvationRisk = clamp(1 - capacity/900)` and appends a bounded `CartAssignment` keyed by `uniqueNoticeId` | source-verified |
-| Scheduler / Night caller | No scheduler/Night caller of `carts` or `starvationRisk`: `runScheduler` and `applyCropWorkOrderCompletion` never read them | source-verified |
-| Persisted state / invariants | `extendedSystems.harvestLogistics.carts` bounded to `MAX_CART_ASSIGNMENTS=12`; `assertHarvestLogisticsState` checks id uniqueness and risk in [0,1] | source-verified |
-| Observation / alert | `harvestLogisticsAlerts` emits a medium alert for risk > 0.5, surfaced via `observe-views.ts` | source-verified |
-| Ledger / NAV / scoring | No ledger posting (`costCents:0`); starvation does not change `computeNav`/`scoreFarmRun` yield or inventory | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Exposed | harvest-logistics.ts#manageHarvest cart branch | source-verified | Pass |
+| Executed | harvest-logistics.ts#assignGrainCart:80-114 | source-verified | Pass — record persisted |
+| Caller-truth integrity | cartCapacityBu caller arg (:38/:84) | source-verified | Fail — V33-01 |
+| Effective | starvationRisk consumers | source-verified | Fail — alert/invariant only (V33-01) |
+| Observable | harvestLogisticsAlerts→observe-views.ts:2898 | source-verified | Pass |
+| Settled/durable | cart record persisted | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-Assigning a cart to an existing order with capacity 250 stores a deduplicated record; a small cart raises `starvationRisk` and produces a `harvestlog:` alert visible in `get_observation`.
+- **Public tool/action and schema:** `manage_harvest action=cart` (M/A/E) with `orderId`, `cartId`, `cartCapacityBu`
+- **Registration and availability predicate:** Requires an existing `orderId`; record cap enforced (harvest-logistics.ts:92-94).
+- **Handler / dispatcher validation & normalization:** Caller supplies `cartCapacityBu` (default 250); `assignGrainCart` computes `starvationRisk = 1 - capacity/COMBINE_THROUGHPUT_BU_H` (:95-105).
+- **Engine mutation:** Cart record appended to `HarvestLogisticsState`; `costCents: 0`.
+- **Scheduler / Night caller:** No scheduler throughput consumer found for cart records.
+- **Persisted state and invariants:** Unique bounded cart IDs validated by `assertHarvestLogisticsState`.
+- **Observation / alert / recovery:** `harvestLogisticsAlerts` surfaces high-risk carts.
+- **Ledger / NAV settlement:** No cash effect.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-Unknown `orderId` returns `NOT_FOUND`; non-finite or <1 capacity returns `VALIDATION_ERROR`; the 13th assignment returns `RECORD_CAP_EXCEEDED`. No duplicate prevention for two carts on one order.
+- V33-01 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact source citations
+## Limits
 
-- src/farmbench/engine/harvest-logistics.ts#assignGrainCart
-- src/farmbench/engine/harvest-logistics.ts#harvestLogisticsAlerts
-- src/farmbench/engine/harvest-logistics.ts#CART_CAPACITY_BU
-- src/farmbench/engine/harvest-logistics.ts#COMBINE_THROUGHPUT_BU_H
-- src/farmbench/engine/state/invariants-extra.ts#assertHarvestLogisticsState
-
-## Evidence labels
-
-**source-verified** for all registry, handler, mutation, Night, observation and scoring rows; **historical** for any prior `agent-readiness*/` lead; **committed-artifact** for the published reference baseline. No row is **runtime-probed**: no dispatcher run, test, script, provider or seed probe was executed.
-
-## Stage-specific findings
-
-
-- **H-33-2 (High)** — Starvation is an alert only; no throughput/yield caller.
-- **M-33-3 (Medium)** — Capacity caller-authored and no per-order duplicate guard.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

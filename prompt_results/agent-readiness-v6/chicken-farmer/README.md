@@ -1,46 +1,42 @@
-# Chicken farmer (layers / broilers) — agentic readiness audit (v6)
+# Chicken farmer (layers / broilers) — audit index
 
-## Overall verdict
+**Persona:** AI agent running a layer and/or broiler enterprise only, buying chicks/pullets, housing, feeding, watering, keeping birds healthy, optionally running a hatchery and layer-lighting program, collecting eggs, and selling eggs, spent hens or meat chickens. No cows, bees, orchards or grain enterprise except purchased feed.
+**Verdict:** Partially functional. Technical support for the core poultry loop is source-verified (one `manage_poultry` tool, live owner-only Night hatchery/layer passes, catalog/state-derived egg and meat pricing, shared livestock sale gate). Economic viability for this persona is **not verified** and no runtime probe was authorized.
 
-**Partially functional.** The narrow layer/broiler seam is exposed, reachable and executed through current source, but source-verified money-mint and state-corruption defects break economic and safety integrity. No runtime success is claimed; this is a source-only snapshot.
+## Evidence posture
 
-- **Technical support:** Partial. The `manage_poultry` lifecycle, acquisition, care, health, production and sale tools have live handlers and Night/tick callers, but collection/ration paths can create value ex nihilo and partial disposals retain book value.
-- **Economic viability:** Not demonstrated. Committed artifacts report a whole-farm seed-1 loss and no poultry-pure profitable reference exists; integrity defects make any persona margin unreliable.
-
-## Scope
-
-`prompts/01-chicken-farmer.md` §3 stages 1–8: orientation, acquisition, setup, daily care, health/breeding, production, harvest/sale, profit for layers/broilers only. Feed purchase, housing, predator control and sale outlets are in scope only where a poultry action depends on them.
-
-## Method and evidence labels
-
-- Read the prompt in full, all non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md`, then current `src/`. Prior `agent-readiness*/` folders were consulted only after current-source analysis and only as leads.
-- Evidence labels: **source-verified** (traced in current source), **committed-artifact** (existing repository artifact read, not recomputed), **historical** (prior audit only). Nothing is labelled runtime-probed.
-- No `bun test`, check chain, CLI command, script, runtime probe or live provider was run. No source, test, catalog, config or `lat.md/` file was modified.
-
-## Severity counts
-
-| Critical | High | Medium | Low |
-|---:|---:|---:|---:|
-| 2 | 4 | 2 | 1 |
+- Source-verified by direct reads of the non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, and current `src/` files. No `bun test`, full check chain, live model provider, or fixed-seed dispatcher probe was run (no explicit operator authorization). Runtime behavior is **not re-probed**.
+- Recorded persona parameters (for future evidence only): `--seed 1`, ruleset `standard`, default opening scenario, horizon 365 days. No seed-derived profitability is claimed.
+- Evidence labels used below: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No claim in this pack is runtime-probed.
+- One design doc, `lat.md/navigation.md`, was unreadable via filesystem `Input/output error`; see `verification.md`.
 
 ## Stage documents
 
-| Stage | Verdict | Document |
+1. [Orientation](stage-1-orientation.md) — `get_herd_status`, `manage_poultry status`, `get_profit_levers`, `get_observation`.
+2. [Acquisition](stage-2-acquisition.md) — `buy_livestock`, `order_input`, housing caps, starter reserves.
+3. [Setup](stage-3-setup.md) — `manage_poultry` register/set_eggs/place/light/molt/status and Night hatchery/layer passes.
+4. [Daily care](stage-4-daily-care.md) — feed/water/collect, species chores, husbandry, predation.
+5. [Health and breeding](stage-5-health-and-breeding.md) — treat, vet, disease report, vaccination, withdrawal/standstill gates.
+6. [Production](stage-6-production.md) — pullet timing, light/molt multipliers, shell quality, mortality, housing pressure.
+7. [Harvest and sale](stage-7-harvest-and-sale.md) — egg units, `process_livestock`, receivables, all-outlet gates.
+8. [Profit](stage-8-profit.md) — 365-day reconciliation, repeatability, invariants.
+
+## Cross-cutting
+
+- [Findings and fixes](findings-and-fixes.md) — severity-ranked findings with exact symbol fixes.
+- [Verification](verification.md) — evidence classes, symbol existence checks, limits.
+
+## Overall verdict detail
+
+| Dimension | Result |
+|---|---|
+| Technical support | Partially functional — the registered tool surface, Night wiring and sale gates exist; discovery/advisory seams and horizon limits remain. |
+| Economic viability | Not verified persona-wise; published reference is unprofitable on seed 1 (committed artifact, not persona evidence). |
+
+## Top findings
+
+| ID | Severity | Finding |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Acquisition | Partially functional | [stage-2-acquisition.md](stage-2-acquisition.md) |
-| 3 Setup | Partially functional | [stage-3-setup.md](stage-3-setup.md) |
-| 4 Daily care | Partially functional | [stage-4-daily-care.md](stage-4-daily-care.md) |
-| 5 Health and breeding | Partially functional | [stage-5-health-and-breeding.md](stage-5-health-and-breeding.md) |
-| 6 Production | Partially functional | [stage-6-production.md](stage-6-production.md) |
-| 7 Harvest and sale | Partially functional | [stage-7-harvest-and-sale.md](stage-7-harvest-and-sale.md) |
-| 8 Profit | Not verifiable | [stage-8-profit.md](stage-8-profit.md) |
-
-## Top open issues
-
-1. CHK-01 — `collect_eggs` mints saleable egg units with no laying-state gate.
-2. CHK-02 — generic `husbandry_task feed` creates feed reserve value without inventory or cash debit.
-3. CHK-03 — partial processor delivery reduces head but retains full herd `valueCents`.
-4. CHK-04 — scheduled product sale can remove live head a second time without a value write-down.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| CHK-01 | High | `get_profit_levers` and observation advertise poultry opportunities, but no fixed-seed persona margin is published; economics are not persona-proven. |
+| CHK-02 | Medium | Hatchery capacity is fixed at 500 eggs/batch (`DEFAULT_INCUBATOR_CAPACITY_EGGS`) and a 2,500-head broiler flock needs five batches; the loop is reachable but requires repeated `set_eggs` calls with an alert, not a single action. |
+| CHK-03 | Medium | `manage_poultry` handler actions and `MANAGE_LIVESTOCK_ACTIONS` overlap across layers; care/sale actions are claimed by the generic livestock router, so agent discovery must bridge two tool names. |

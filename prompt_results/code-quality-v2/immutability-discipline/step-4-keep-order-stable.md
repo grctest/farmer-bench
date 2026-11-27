@@ -1,46 +1,22 @@
 # Step 4 — Keep order stable
 
-Object-key and array order must not change during a rewrite, because hash and
-prompt bytes are observable. Analysis-only: no code changed.
+Do not reorder object keys or array elements during a rewrite; hash order is fixed and observable.
 
-## Canonical hashing
+## Source-verified ordering authorities
 
-- `src/farmbench/core/canonical.ts:146` sorts object keys with `compareStrings`
-  → `compareCodeUnits` (`:165-179`), so canonical object-key insertion order is
-  hash-neutral. Keeping insertion order stable is still required for
-  non-canonical serializers (see below).
-- `src/farmbench/core/canonical.ts:106-127` sorts `Map` entries by key and
-  `Set` values before encoding — insertion order there is also hash-neutral.
-- Array order is **not** neutral: `canonical.ts:104-105` encodes elements in
-  iteration order. All copy-rewrites found preserve order:
-  `[...arr, item]` (`src/farmbench/engine/waste-system.ts:298-311`),
-  `.map` (`src/farmbench/engine/crop-operations.ts:530`),
-  `.filter` (`src/farmbench/tools/registry/insurance.ts:650`),
-  and `.splice`/index assignment on copied arrays
-  (`src/farmbench/tools/registry/operations.ts:305-311`,
-  `src/farmbench/tools/registry/markets.ts:1127-1132`).
+- `src/farmbench/core/canonical.ts:146` sorts object keys through `compareStrings` → `compareCodeUnits` (`:165-181`), so insertion order does not affect a hash. `Map` entries (`:114`) and `Set` values (`:126`) are sorted the same way.
+- `src/farmbench/engine/tick.ts:26-43,130-149` fixes and validates system order.
+- `src/farmbench/season/orchestration.ts:408-414` sorts outcomes by `runId` with an explicit code-unit comparison; `lat.md/provenance-integrity.md:31` records `sealManifestContentHashes` sorting attempts by `runId`.
+- `src/farmbench/runner/session-snapshot.ts:141-144` restores the grid store by clearing and re-setting entries; the insertion order therefore changes on rollback, but grid serialization sorts layer names before encoding (`lat.md/persistence-formats.md:55`), so the persisted hash is unaffected.
 
-## System / night order
+## Runtime-probed
 
-- `src/farmbench/engine/tick.ts:26-43` freezes `CANONICAL_SYSTEM_ORDER`;
-  `:130-148` `validateSystemOrder` rejects out-of-order, duplicate, and
-  unknown systems; `:113-127` `assertSameSystemSet` rejects subsets/extras.
-- `lat.md/design-decisions.md#Hash order` records night finance order and
-  evidence sorting as frozen; `src/farmbench/engine/observe.ts#buildObservation`
-  sorts with `compareCodeUnits` rather than locale (per that doc).
+`bun run golden` EXIT=0 and `bun run reference:check` EXIT=0 (same evidence block as step 3). These would detect a reordering that changes canonical bytes.
 
-## Non-canonical order that reaches prompts
+## Caveat
 
-`src/farmbench/providers/prompt.ts:454` uses plain `JSON.stringify` on
-`session.run.state.memory.sections` (and `:306,428,455` on other projections),
-so **object key insertion order is observable in prompt bodies** even though
-canonical hashing sorts keys. Rewrites that rebuild memory sections must keep
-the original key order. `src/farmbench/engine/memory.ts:541-562,582-619`
-currently does so by spreading the existing object before adding/replacing
-keys, and `:612-617` restores entry ids with `Object.defineProperty`.
+Ordering that reaches **tool payload digests** is not fully code-unit stable: `src/farmbench/engine/varieties.ts:324` uses `localeCompare` in `rankVarietiesCanonical` (see determinism audit F1). That path does not mutate or hash `FarmState`, so it does not violate this immutability step, but it is a live ordering seam worth tracking.
 
-## Findings
+## Proposed changes
 
-No key-order or element-order change was found in any rewrite in scope. No
-production change is proposed for step 4; the only related hardening is the
-general state-scan test in `findings-and-fixes.md` L-03.
+None for state ordering. Cross-reference determinism audit F1 if a broader ordering cleanup is scheduled.

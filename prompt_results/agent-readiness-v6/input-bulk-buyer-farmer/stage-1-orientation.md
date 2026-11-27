@@ -1,37 +1,45 @@
-# Stage 1 — Orientation
+# Stage 1: Orientation — input-bulk-buyer-farmer
 
-## Stage verdict: Partially functional
+## Stage verdict
 
-`get_input_market` is state-grounded and publishes quotes, stock, ETAs, tiers, in-transit exposure and shock records; low fuel reserve and machinery reads are live, but shock data is empty in standard play.
+Partially functional (source-verified).
 
 ## Scope
 
-Verify current quotes, macro signals, stock, tank reserves, incoming deliveries and shock warnings before buying.
+`get_input_market`, `get_observation` and machinery/fuel reads exposing quotes, macro signals, stock, tank reserves, incoming deliveries and shock warnings before buying.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `get_input_market` markets `*` (markets.ts:1219), `refuel` machinery `M/A/E` (machinery-logistics.ts:185-188), machinery/fuel observation tools | source-verified |
-| Provider schema/fallback/aliases | `get_input_market` ignores caller args; `refuel` admits `machineId`/`machine_id`, `litres`, `source`, `grade` | source-verified |
-| Dispatcher validation | `validateToolArgs`, `normalizeToolArgKeys`, phase locks | source-verified |
-| Handler | `get_input_market` derives quotes from `inputMarketQuote` and `activeShocks` (markets.ts:1225-1265); `refuel` uses one `dieselQuoteCentsPerL` (machinery-logistics.ts:217-225) | source-verified |
-| Engine mutation | none for reads | source-verified |
-| Scheduler/Night caller | `activeShocks` empty in standard (systems.ts:81-94) | source-verified |
-| Persisted state/invariants | `state.machinery.machines[].fuelTankL`, yard diesel seam, scheduled fuel deliveries, `state.supplyShocks` | source-verified |
-| Observation | `lowFuelReserveObservation` (machinery.ts:889-897), `get_input_market` extras | source-verified |
-| Ledger/NAV/scoring | prepaid cash and delivered lots | source-verified |
+| Registry | `get_input_market`, `get_observation` and machinery/fuel status reads are single provider-visible entries | source-verified |
+| Quote projection | Observation reads the same `macroAdjustedUnitPriceCents` authority used by orders and diesel quotes | source-verified |
+| Stock / tank | `INPUT_STOCK_CAPS`, `YARD_TANK_CAPACITY_L`, `FUEL_TANK_RESERVE_L` and low-reserve observations are published | source-verified |
+| Incoming | Scheduled deliveries expose due day/ETA and quantity | source-verified |
+| Advice | `adviceObservation` publishes signals but is advisory | source-verified |
+| Shock warnings | Populated only when the `supplyShocks` seam exists | source-verified |
+| Ledger / NAV | Reads post nothing | source-verified |
 
 ## Positive path
 
-An agent reads per-product quotes with supplier tiers and macro move, yard-tank stock and low-reserve alerts, pending deliveries and any active shock warnings before deciding to buy.
+An agent sees the quote, macro signal, tank reserve and delivery ETA from one observation before deciding to buy.
 
-## Negative/guard path
+## Negative / guard path
 
-Unknown products yield catalog fallback quotes; a low tank publishes `FUEL_RESERVE_LOW` with usable litres.
+In `standard`, shock warnings are absent because the shock system is never created (**IB-01**). No caller-echo quote defect remains.
 
-## Findings
+## Exact source citations
 
-- **IB-01 (Medium here, High at stage 5):** no shock warnings appear in standard runs because the shock system is not created. Fix at `src/farmbench/engine/systems.ts#catalogSystemOptions`.
+- src/farmbench/tools/registry/markets.ts#marketsToolEntries
+- src/farmbench/tools/registry/inputs.ts#inputsToolEntries
+- src/farmbench/engine/observe.ts#buildObservation
+- src/farmbench/engine/machinery.ts#lowFuelReserveObservation#YARD_TANK_CAPACITY_L#FUEL_TANK_RESERVE_L
+- src/farmbench/engine/info-network.ts#adviceObservation
 
-Source label: source-verified throughout. No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows; prior report **historical**. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+- **IB-01 (High):** standard runs expose no shock signal.

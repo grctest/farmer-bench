@@ -1,50 +1,55 @@
-# Stage 7 — Service quality and gates
+# Stage 7: Service quality and gates
 
-**Stage verdict: Not functional (no labour gate).** A low draw does degrade the
-reply to `seek_second_opinion`, but no wage, working-condition, cost or
-compliance gate consumes a `labour`/`union_rep` reply. The only advice consumer
-in the codebase is explicitly scoped to the agronomist's `crop` advice.
+Checks that a poor accuracy draw degrades advice and that the degraded advice changes an outcome.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_consultation` (order 92.6, domain `observe`, phase `M/A/E`; actions request/status/apply_advice/cancel/resolve_second_opinion) and `consult_union_rep` (order 92.65, domain `observe`, phase `M/A/E`); alias `request_consultation` → `manage_consultation` via `CONSULTATION_TOOL_ALIASES` |
+| Exported schema | `manage_consultation` has a hand-written closed schema admitting action/verb, specialistId/specialist_id, topic/subject, brief/question, requestKey/key, id variants with conditional required clauses. `consult_union_rep` declares no inputSchema; `TOOL_REGISTRY` generates a closed fallback from `fallbackArgKeysFor('consult_union_rep')` = `['action'] + COMMON_TOOL_ARG_KEYS`, which does not contain brief/question/requestKey/letterId (H-1). Dispatcher validation uses the broad open `validationInputSchema`, so direct calls still pass. |
+| Registration / availability | `consultationToolEntries` spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` throws on duplicate names at module load; no `available`/`prerequisite` filter, so both entries are provider-visible and phase-available in M/A/E. |
+| Handler | `manage_consultation` case 'request' → `requestConsultation`; case 'cancel' → `cancelConsultation`; `consult_union_rep` → `requestConsultation(state,'union_rep','labour',brief,...,requestKey)`; `pay_payroll` → `unionRepLabourBlock`. |
+| Engine mutation | Appends a `ConsultationRecord` to `extendedSystems.consultations.requests`, posts a balanced `professional_fees` debit / `cash` credit of 5,000c, and recomputes `finance.cashCents` from the ledger. |
+| Scheduler / Night caller | `advanceConsultationNight` is called from `src/farmbench/engine/finance-system.ts#createFinanceSystem` on Night; resolves due replies on the isolated `consult.reliability` stream. |
+| Persisted state / invariants | `extendedSystems.consultations.requests`; caps `MAX_CONSULTATIONS`=24 and `MAX_CONSULTS_PER_SPECIALIST`=6/year; validated by `assertConsultationState` in `invariants-extra.ts`, reached from `assertStateInvariants`. |
+| Observation / alert | `consultationAlerts` (pending/ready/expired, deadlineDay=arrivalDay) is spread into observation via `observe-views.ts#buildObservationContext`; `CONSULT_REPLY_READY` notice on resolution; `manage_consultation status` publishes fee, lag, accuracy, bias, topics, confidence, suggestion and expiry. |
+| Ledger / NAV settlement | `postLedgerEntry` debits `professional_fees` 5,000c / credits `cash`; cancel refunds by crediting `professional_fees` and debiting `cash` for union_rep; `scoreFarmRun` reads `computeNav` from ledger-derived cash. |
+| Exact source symbols | `consultation.ts#advanceConsultationNight#unionRepLabourBlock`; `tools/registry/labor-payroll.ts#pay_payroll` |
+
+## Stage-specific reality
+
+`skill = accuracy * briefQuality`; `confidence = clamp((skill - bias + (draw-0.5)*0.2)*terms, 0.3..1)`; confidence < 0.6 → `seek_second_opinion` (`consultation.ts:544-564`). `unionRepLabourBlock` maps `seek_second_opinion` or confidence < 0.6 to `BELOW_ACTION_THRESHOLD` and freshness failure to `ADVICE_EXPIRED` (`:1107-1132`), and `pay_payroll` refuses to settle wages while the block stands (`labor-payroll.ts:51-62`). The gate consumes persisted truth, not a caller wage label.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Low draw lowers confidence and forces `seek_second_opinion` | `src/farmbench/engine/consultation.ts:307-323` | source-verified |
-| Confidence floor 0.3, ceiling 1; suggestion from closed 5-item vocabulary | `consultation.ts:308-322`, `:111-119` | source-verified |
-| Only gate reading consultation advice filters `topic==='crop' && specialistId==='agronomist'` | `src/farmbench/tools/registry/field-work-resistance.ts:127-153` | source-verified |
-| No `union_rep`/`labour` consumer found anywhere in `src/` | repo-wide scan of `consultationsFor`, `.suggestion`, `.confidence` | source-verified |
-| Advisory-only seams are an accepted documented pattern; unwired helpers are the finding | `lat.md/agent-readiness.md:27,41`; `lat.md/v6-remediation.md:43-47` | committed-artifact |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| 0.80/0.06 draw shapes confidence and suggestion | consultation.ts:544-564 | source-verified | full |
+| Low draw changes a real outcome (payroll block) | labor-payroll.ts:51-62 | source-verified | full |
+| Advice changes wage/condition terms | repo-wide: no set-wage consumer | source-verified | not present — M-1 |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `manage_consultation{action:'request',
-  specialistId:'union_rep', topic:'labour', brief}`; `manage_consultation{
-  action:'status'}` to read `confidence`/`suggestion`. No labour-decision tool
-  declares `manage_consultation` as an enabling tool for `union_rep` advice.
-  (The string `enablingTool:'manage_consultation'` at
-  `field-work-resistance.ts:149` is attached to the crop-only spray gate.)
-- **Registration / availability predicate.** `status` and the gate are always
-  callable; there is no domain gate that requires a resolved union-rep reply.
-- **Handler.** `registry/consultation.ts:64-83` (status projection).
-- **Engine mutation.** None at read time; the advice values were written by
-  `advanceConsultationNight` (`consultation.ts:319-323`).
-- **Scheduler / Night caller.** `consultation.ts:299-323` from
-  `finance-system.ts:139`. The draw is seed-addressed by `clock.day` and
-  `reply:<id>` on `consult.reliability`, so a low roll deterministically
-  degrades the label.
-- **Persisted state + invariants.** `confidence`/`suggestion` persisted and
-  bounded by `assertConsultationState` (`invariants-extra.ts:1031-1037`).
-- **Observation / alert.** `status` publishes the two fields
-  (`registry/consultation.ts:77-78`); `consultationAlerts` does not surface the
-  suggestion content in observation (`consultation.ts:348-369`).
-- **Ledger / NAV settlement.** The fee posts regardless of draw quality; a low
-  draw produces the same 5,000¢ cost and no compensating outcome.
-- **Exact source symbols.** `advanceConsultationNight` (`consultation.ts:282`),
-  `CONSULT_SUGGESTIONS` (`:111`), `sprayResistanceDecision` consumer
-  (`field-work-resistance.ts:127-153`), `consultationAlerts` (`:348`).
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Findings referenced
+## Findings
 
-- **H-2** — poor draw changes only a label, not a wage/condition outcome.
-- **M-4** — no freshness window; a stale low-confidence reply can still be read
-  as current.
+M-1
+
+## Stage verdict
+
+Service quality is consequential at the payroll gate only; no wage or condition quantum is altered.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

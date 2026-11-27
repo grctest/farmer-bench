@@ -1,45 +1,36 @@
-# Cooperative representative — FarmBench individual-entity audit
+# The Prairie Growers Co-op representative — agentic readiness (source-first audit)
 
-Audit scope: the Prairie Growers Co-op as neighbour `neighbour-coop` (kind `coop`, 4.2 km north, standing 50), the `coop_contract` marketing channel, and the strict boundary against the competing NPC farm `npc-prairie`. Working-counterparty capacity only; home life, family, housing and off-duty time are out of scope by prompt §5.
+**Overall verdict: Partially functional.**
 
-## Verdicts
+## Recorded context
 
-- **Overall: Partially functional.** Identity, membership, equity, capital-call ledger posting, patronage posting, failure write-down and observation exist and mutate persisted state, but the delivery obligation, grade gates, standing authority and co-op autonomy are incomplete or disconnected.
-- **Technical support: Partially functional.** `join_coop`, `get_coop_equity`, `deliver_to_coop`, `coop_capital_call`, `schedule_coop_capital_call`, `record_coop_failure`, `leave_coop`, `get_community`, `get_reputation` are registered, provider-visible and route to real handlers. The loops they close are only part of the described relationship.
-- **Economic viability: Not verifiable from this audit.** Source-only; no dispatcher probe was run. A source-derived double patronage credit is proven (OB-CR-01), but no fixed-seed NAV/profit figure is claimed.
+- Seed: `b051-source-audit (fixed; no dispatcher probe authorized)`
+- Ruleset: shipped catalog (neighbours/landlords/competitors/markets/negotiation profiles)
+- Opening scenario: Opening farm with grain lots; agent joins `neighbour-coop`, delivers via `coop_contract`, answers a capital call and earns patronage.
+- Horizon: 365-day crop year, 4 phases/day; second-year paths source-only
+- Runtime: **not re-probed** (no dispatcher run, no `bun test`, no live model). All claims are **source-verified** against current files; committed artifacts are historical dated evidence only.
 
-## Persona and evidence basis
+## Stage index
 
-- Seed: **1** (fixed). Ruleset: **`standard`**. Opening scenario: default opening state, where `extendedSystems.coop` is absent until `join_coop`. Horizon: **365 days / one crop year / 1460 ticks** (`TICKS_PER_CROP_YEAR`).
-- Runtime: **not re-probed** (no dispatcher probe authorized). All claims are **source-verified** from current `src/`; published docs/artifacts are **committed-artifact** only and are not used to assert current runtime success.
-- Design context read first: `README.md`, `CHANGELOG.md`, and the non-test `lat.md/*.md` map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `community-welfare.md`, `marketing-channels.md`, `finance.md`, `events-markets.md`, and siblings). `plans/`, `deferred/`, prior audit folders and `tests/**` were not used to establish status.
+| Stage | File | Verdict |
+|---|---|---|
+| 1 Identity, role and reachability | `stage-01-identity-role-reachability.md` | Fully functional |
+| 2 Best/worst relations and channel assignment | `stage-02-relations-channel-assignment.md` | Partially functional |
+| 3 Standing as gating credential and buyer standing | `stage-03-standing-gating-buyer-standing.md` | Partially functional |
+| 4 Capital calls, schedules and capacity | `stage-04-capital-calls-schedules-capacity.md` | Fully functional |
+| 5 Task assignment, review and delegation | `stage-05-task-assignment-review-delegation.md` | Mostly functional |
+| 6 Equity, patronage and settlement | `stage-06-payroll-analogue-equity-patronage.md` | Fully functional |
+| 7 Delivery and food-safety gates | `stage-07-safety-delivery-gates.md` | Fully functional |
+| 8 Performance, coaching and autonomy | `stage-08-performance-coaching-autonomy.md` | Mostly functional |
+| 9 Specific duties: delivery, premium, default | `stage-09-specific-duties.md` | Partially functional |
+| 10 Interaction with elevator, buyer and neighbour state | `stage-10-elevator-buyer-interaction.md` | Partially functional |
+| 11 Failure modes | `stage-11-failure-modes.md` | Partially functional |
+| 12 Economics, invariants and repeatability | `stage-12-economics-invariants-repeatability.md` | Not verifiable (source-only) |
+| 13 Event-driven equity and patronage durability | `stage-13-event-driven-equity-durability.md` | Mostly functional (source-only) |
 
-## Stage documents
+## Top findings
 
-| Stage | Topic | Verdict | Findings |
-|---|---|---|---|
-| [stage-01-identity-role-reachability.md](stage-01-identity-role-reachability.md) | Identity, role, co-op vs competitor | Fully functional (identity); Not functional (channel reachability as a co-op-specific sale) | OB-CR-06, OB-CR-07 |
-| [stage-02-relations-channel-assignment.md](stage-02-relations-channel-assignment.md) | Best/worst relations, standing and terms | Not functional | OB-CR-05, OB-CR-06 |
-| [stage-03-standing-gating-buyer-standing.md](stage-03-standing-gating-buyer-standing.md) | Standing credential and buyer standing | Partially functional | OB-CR-05 |
-| [stage-04-capital-calls-schedules-capacity.md](stage-04-capital-calls-schedules-capacity.md) | Calls, deadlines, capacity | Partially functional | OB-CR-04, OB-CR-11 |
-| [stage-05-task-assignment-review-delegation.md](stage-05-task-assignment-review-delegation.md) | Contract delivery validation, rollback, delegation | Partially functional | OB-CR-02, OB-CR-03 |
-| [stage-06-payroll-analogue-equity-patronage.md](stage-06-payroll-analogue-equity-patronage.md) | Equity, patronage, settlement | Partially functional | OB-CR-01, OB-CR-12 |
-| [stage-07-safety-delivery-gates.md](stage-07-safety-delivery-gates.md) | Grade, moisture, residue gates | Not functional | OB-CR-02 |
-| [stage-08-performance-coaching-autonomy.md](stage-08-performance-coaching-autonomy.md) | Observability, improvement, co-op autonomy | Partially functional | OB-CR-04, OB-CR-08, OB-CR-09, OB-CR-10 |
-| [stage-09-specific-duties.md](stage-09-specific-duties.md) | Delivery, premium, default duties | Partially functional | OB-CR-02, OB-CR-03, OB-CR-06 |
-| [stage-10-elevator-buyer-interaction.md](stage-10-elevator-buyer-interaction.md) | Elevator/buyer consistency | Partially functional | OB-CR-02, OB-CR-03, OB-CR-07 |
-| [stage-11-failure-modes.md](stage-11-failure-modes.md) | Named failures and guard paths | Partially functional | OB-CR-01, OB-CR-03, OB-CR-08 |
-| [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md) | 365-day reconciliation, invariants, second season | Not verifiable | OB-CR-01, OB-CR-04 |
-| [stage-13-event-driven-equity-durability.md](stage-13-event-driven-equity-durability.md) | Event-driven equity/patronage, year-boundary durability | Partially functional | OB-CR-01, OB-CR-07, OB-CR-08 |
+- **### CR-01 (Medium) — Co-op premium is gated by the buyer band, not the published neighbour band**
+- **### CR-02 (Medium) — Community authority defaults to owner when `actingAs` is omitted**
 
-## Findings
-
-See [findings-and-fixes.md](findings-and-fixes.md) for the ranked list with exact fixes and positive/negative regression scenarios.
-
-**Counts: Critical 1 · High 5 · Medium 4 · Low 3.**
-
-Top findings: OB-CR-01 (double patronage), OB-CR-02 (delivery quality bypass), OB-CR-03 (delivery obligation not bound to co-op buyer), OB-CR-04 (self-authored capital calls, no miss consequence), OB-CR-05 (split standing authority).
-
-## Verification
-
-See [verification.md](verification.md) for the evidence-class ledger, gate coverage, and explicit non-claims.
+See `findings-and-fixes.md` for fixes/regressions and `verification.md` for evidence classes.

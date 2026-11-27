@@ -1,47 +1,46 @@
-# Stage 8: Profit — sprayer-hygiene-farmer
+# Stage 8: Profit — sprayer-hygiene farmer
 
 ## Stage verdict
 
-Not verifiable (technical gaps open; economics unmeasured — source-verified wiring only)
+Not verifiable (source-only); technical support partial.
 
 ## Scope
 
-Whether a 365-day year rewards clean equipment and punishes contamination/violations through efficacy, yield, fines and rework; repeat a changeover/spray cycle and verify terminal hygiene, compliance, ledger, NAV and invariants.
+Whether a 365-day year rewards clean equipment and punishes contamination through efficacy, yield, fines and rework; second-cycle repeatability and terminal invariants.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | Full hygiene/field-work/community/observation tool set (single registered entries) | source-verified |
-| Provider schema / fallback / aliases | Schemas cover all handler args (verified in fallback JSON); dry_run only where supported | source-verified |
-| Dispatcher validation | Dispatcher idempotency, phase locks, bankruptcy gate and typed rejections apply across cycles | source-verified |
-| Handler | Handlers at stages 1-7 reach real hygiene, work-order, standing and fine state with the noted gaps | source-verified |
-| Engine mutation | Cash, inventory, crop quality and standing post through balanced ledger/state changes; `computeNav` consumes persisted truth | source-verified |
-| Scheduler / Night caller | Scheduler completion and Night compliance/inspection are live; rinsate detection is synchronous | source-verified |
-| Persisted state / invariants | Unique records/ids, bounds and health fields survive ticks via `assertStateInvariants`/`assertSprayerHygieneState` | source-verified |
-| Observation / alert | `buildObservation` publishes hygiene alerts, spray-stop status, fines and enabling tools | source-verified |
-| Ledger / NAV / scoring | `scoreFarmRun` returns dual-basis NAV; standing/soil quality and fines affect the score | source-verified |
+| Registry entry + phase | No profit tool; scoring is terminal | source-verified |
+| Provider schema / aliases | Not applicable | source-verified |
+| Dispatcher validation | `runner/dispatcher.ts#invokeTool` gates all hygiene actions by phase/domain; no fixed-seed run executed here | source-verified |
+| Handler | `engine/sprayer-hygiene.ts#pay` posts cleanout/rinsate costs (148-171) | source-verified |
+| Engine mutation | Cleanout 4,000 cents, legal rinsate 1,500 cents, detected illegal fine 25,000 cents; contamination efficacy cap 0.2 | source-verified |
+| Scheduler / Night caller | `compliance-night.ts#inspectionLotteryNight` prices violations at Night | source-verified |
+| Persisted state / invariants | `engine/state/invariants-extra.ts#assertSprayerHygieneState` and `state/invariants.ts#assertStateInvariants` run at commit boundaries; `drainSprayerForLayUp` preserves residue truth across the year boundary | source-verified |
+| Observation / alert | Hygiene alerts and work-window notices expose next actions | source-verified |
+| Ledger / NAV / scoring | `engine/scoring.ts#computeNav`, `#scoreFarmRun`; no hygiene-specific NAV bucket — hygiene value flows through crop yield/quality and fines | source-verified |
 
-## Positive path
+## Positive path (source-derived, not probed)
 
-A second clean changeover and spray cycle reaches terminal state with bounded hygiene records, a balanced ledger, cleared residue and a reconciled NAV.
+A clean season avoids the 25,000-cent detection fine and 4,000-cent per-changeover cleanout, and preserves the efficacy multiplier that feeds `sprayCoverageEfficacy` (`crop-operations.ts:721-726`), which in turn affects pest quality and grade. This establishes a *mechanism*, not a measured profit.
 
-## Negative / guard path
+## Negative / guard path (source-derived)
 
-Free storage seeding and global contamination clearing mean some cost/efficacy consequences are not faithfully priced; no runtime run establishes clean-equipment profitability.
+A deliberate `uncleanOverride` cycle posts a contamination debit through `recordContamination`, but because `cleanSprayer` cannot clear that debit (M-36-3), the "clean recovery" counterfactual is weaker than advertised. No claim about terminal NAV is made.
 
 ## Exact source citations
 
-- src/farmbench/engine/scoring.ts#scoreFarmRun#environmentalQualityBreakdown
-- src/farmbench/engine/state/invariants-extra.ts#assertSprayerHygieneState
-- docs/reference/scripted-year-baseline.json
+- `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun`
+- `src/farmbench/engine/state/invariants-extra.ts#assertSprayerHygieneState`
+- `docs/reference/scripted-year-baseline.json` — **committed-artifact**, scripted driver only
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified** for mechanism rows; **committed-artifact** for the published reference; no **runtime-probed** result. Economics **not verifiable** without an authorized fixed-seed persona run.
 
 ## Stage-specific findings
 
-
-- **M-36-2 (Medium)** — Storage truth gap.
-- **M-36-4 (Medium)** — Contamination clearing gap.
+- **E-36-1 (economic, not verifiable):** neither this audit nor the committed reference establishes persona profitability; reference profit flags belong to the scripted driver.
+- **M-36-3 (Medium):** the unclean→clean recovery loop is incomplete, so a second clean cycle may not restore efficacy to its pre-contamination level.

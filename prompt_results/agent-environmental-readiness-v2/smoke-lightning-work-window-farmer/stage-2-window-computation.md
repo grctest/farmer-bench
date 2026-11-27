@@ -1,20 +1,21 @@
 # Stage 2 — Window computation
 
-See [README.md](README.md). This stage asks whether the work window is a real consolidated per-day verdict from weather flags rather than a static label. **Works.**
+**Question:** is the work window a real consolidated verdict per day from weather flags, not a static label?
 
-## What works
+## Source-verified mechanics
 
-- `workWindowForDay(seed, yearIndex, day)` (`src/farmbench/engine/work-windows.ts:50-77`) derives smoke from `uniform(seed,'weather.ops',...)` scaled to 0–100 and lightning from `bernoulli(LIGHTNING_BASE_PROBABILITY × seasonalMultiplier)`, both on the isolated `weather.ops` stream. `SMOKE_RESTRICT_INDEX = 55` and `LIGHTNING_BASE_PROBABILITY = 0.06` (`:14-16`) are real, seeded drivers.
-- `workWindowForDay` now uses `rngPhaseCoordinate(yearIndex, 'work-window', 'day', String(day))` (`:55-60`), so multi-year runs no longer repeat identical flags — the prior audit's ignored-year-index defect is fixed.
-- `assessWorkWindow` (`:122-176`) consolidates smoke, lightning and field trafficability into `spray`/`harvest`/`outdoor` verdicts with `status`, `reasons`, canonical `code` and `enablingTool` ([[lat.md/weather#Work windows]]).
-- Seed-1 pure-function probe: **182** days with smokeIndex ≥ 55 and **24** lightning days — the phenomenon is present in a default year.
+- `workWindowForDay(seed, yearIndex, day)` (`src/farmbench/engine/work-windows.ts:50-77`) draws smoke as `round(uniform(seed, 'weather.ops', day, coordinate, 0) * 100)` on the isolated `weather.ops` stream, where `coordinate = rngPhaseCoordinate(yearIndex, 'work-window', 'day', String(day))`.
+- Lightning is `bernoulli(LIGHTNING_BASE_PROBABILITY * (day >= 120 && day <= 260 ? 2 : 0.4), ...)`, with `LIGHTNING_BASE_PROBABILITY = 0.06` (`work-windows.ts:16,62-69`); `restartDelayHours` is 2 on a lightning day, else 0.
+- `assessWorkWindow` (`work-windows.ts:122-176`) combines smoke bands (`>= SMOKE_RESTRICT_INDEX` 55 → closed; `>= 35` → marginal), the lightning boolean, and a `trafficable` argument into a `Record<'spray'|'harvest'|'outdoor', WindowAssessment>`.
+- Canonical codes are `LIGHTNING_WINDOW`, `SMOKE_RESTRICTED`, `TRAFFICABILITY`, `OK`; each carries `status`, `reasons`, `enablingTool` (`manage_work_windows`, or `install_tile` for a trafficability block). All four codes are in the registered tool-code vocabulary (`src/farmbench/tools/tool-codes.ts:240,319,394,746,750`).
+- `observedWorkWindow` (`work-windows.ts:211-218`) exposes the cached smoke/lightning/restart values to scheduler reads.
 
-## What is broken / missing for an agent
+## Verification of prompt-cited symbols
 
-1. `restartDelayHours` is set on lightning days (`work-windows.ts:75`) and returned by `workWindowGate` (`:199`) but never applied to resume timing (see [stage 6](stage-6-scheduling-response.md)).
-2. Smoke/lightning use `weather.ops` while spray/harvest label gates read `dailyWeather` (`work-order-label-checks.ts:105`), so the two weather channels are still not bridged — but the consolidated gate is the authoritative one now.
+All cited symbols exist in `work-windows.ts` exactly as named: `workWindowForDay` (:50), `advanceWorkWindowNight` (:104), `assessWorkWindow` (:122), `workWindowAlerts` (:221), `SMOKE_RESTRICT_INDEX` (:14), `LIGHTNING_BASE_PROBABILITY` (:16). **No stale symbol in this stage.**
 
-## How to fix
+## Gaps / broken
 
-- Implement `restartDelayHours` as a real two-tick delay on resume (stage 6), or delete the field.
-- Document that `assessWorkWindow` is the single authoritative work-window verdict; keep `dailyWeather` for physical conditions only.
+- `assessWorkWindow` assigns `spray` and `harvest` the **same object** (`work-windows.ts:155-156`); neither leg consults `trafficable`. A frozen or saturated field therefore reports an open spray/harvest window while `outdoor` reports `TRAFFICABILITY`. Other soil/order gates may still block, but the *consolidated window verdict* is internally inconsistent.
+
+**Verdict:** works as a real seeded per-day verdict; internal inconsistency on the spray/harvest trafficability leg. **Runtime-probed: none.**

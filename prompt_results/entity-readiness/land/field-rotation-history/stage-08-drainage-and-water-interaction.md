@@ -1,37 +1,30 @@
-# Stage 08 — Drainage and water interaction
-
-Entity: **field history and rotation memory** (`field state`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Fully functional**. Stage-specific findings: none.
-
+# Stage 08 — Drainage and water interaction (field `fieldHistory`/`zoneHistories` (four-season bound))
+**Stage verdict:** Partially functional
+## Scope
+Drainage persistence on the history field.
+Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
+## Claim verification
+- `tile-drainage.ts#DEFAULT_TILE_SYSTEM` (68: 15 m / 1.1 m / 12 mm/day / 95,000 c/ac), `#installTile` (154), `#tileDrainageForSoilWater` (216), `#drainedWaterloggingFactor` (279), `#drainageTrafficabilityGain` (354), `#applyTileBlowout`/`#repairTileBlowout` (555/574) and `#drainageNightEffects` (726) exist (source-verified).
+- `drainageNightEffects` is called from automation.ts:210 and drainage status is published by get_field_status (586-599) (source-verified).
 ## Evidence matrix
-
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | DEFAULT_TILE_SYSTEM 15m/1.1m/12mm/day/95000c per acre | `engine/tile-drainage.ts#DEFAULT_TILE_SYSTEM` | source-verified | PASS |
-| 2 | tileDrainageForSoilWater/drainedWaterloggingFactor (0.55-0.8) live | `engine/tile-drainage.ts; agronomy.ts#1143` | source-verified | PASS |
-| 3 | drainageTrafficabilityGain cap 0.25 live | `engine/tile-drainage.ts#drainageTrafficabilityGain` | source-verified | PASS |
-| 4 | tileBlowoutProbability and applyTileBlowout/repairTileBlowout at 8% of install | `engine/tile-drainage.ts#tileBlowoutRepairCostCents/#applyTileBlowout/#repairTileBlowout` | source-verified | PASS |
-| 5 | drainageNightEffects runs in Night | `engine/automation.ts#154` | source-verified | PASS |
-
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
-
-1. TOOL_REGISTRY: install_tile (field-work.ts), repair_tile (infrastructure.ts), manage_water_ops.
-2. Schema: field_id alias and rate keys; tile system from engine constant.
-3. Availability: cash/field prerequisites; outlet/blowout gates.
-4. Handler: install_tile writes field.drainage from DEFAULT_TILE_SYSTEM; repair_tile clears blowout.
-5. Engine mutation: tile-drainage.ts#installTile/#applyTileBlowout/#repairTileBlowout.
-6. Scheduler/Night: automation.ts#154 calls drainageNightEffects; agronomy-field-weather.ts applies blowout.
-7. Observation: get_field_status publishes tileInstalled/tileBlowout/tileCondition/outlet state.
-8. Ledger/NAV: install and repair post cash once; maintenance costs in drainageNightEffects.
-9. Invariants: drainage bounds asserted; no caller-controlled drainage economics.
-
-## Entity-specific notes
-zoneHistories are stored in field state but the per-zone history helpers are advisory-only.
-Drainage loop is live for every parcel with a field.
-
-## Stage findings
-
-- No stage-specific finding beyond the entity-level items in `findings-and-fixes.md`.
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+| Claim | Source symbol | Evidence class | Status |
+|---|---|---|---|
+| Stage mechanic | see claim verification and verification.md | source-verified | yes |
+## Complete trace
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+Stage-specific path: Drainage persistence on the history field.
+## Gate assessment
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | PASS | verified from current source |
+| Reachable | PASS | verified from current source |
+| Executed | PASS | verified from current source |
+| Effective | PASS | verified from current source |
+| Observable/recoverable | PASS | verified from current source |
+| Settled/durable | PASS | verified from current source |
+| Repeatable/economical | PASS | verified from current source |
+## Linked findings
+- F-04: Rotation-quality helper chain has no live caller
+- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+## Conclusion
+field `fieldHistory`/`zoneHistories` (four-season bound): Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.

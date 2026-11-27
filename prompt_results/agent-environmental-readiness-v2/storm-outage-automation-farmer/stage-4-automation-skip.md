@@ -4,22 +4,22 @@ Question: do standing rules genuinely skip when the grid is down?
 
 ## Design intent
 
-`lat.md/weather.md#Climate regimes`: `runNightAutomations` executes standing Night rules (irrigation timer proposes a work order below the moisture threshold). `lat.md/simulation.md#Phase clock`: night is non-interactive.
+`lat.md/weather.md#Climate regimes` says `runNightAutomations` executes standing Night rules; `lat.md/land-water.md#Farm utilities` says outages stop automation until supply returns.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/engine/automation.ts#runNightAutomations` (`:127-373`) checks `powerAvailable(next)` for the irrigation timer (`:194-220`) and for non-irrigation rules/assets (`:289-304`, `:332-347`), records `reason: 'power_unavailable'`, and emits distinct notices (`IRRIGATION_POWER_UNAVAILABLE`, `POWER_UNAVAILABLE`) that name `refuel_generator`/`buy_automation`.
-- Continuous assets also skip without power (`:329-347`); wear is charged only when an asset did real work (`executeAutomationAsset:100-123`), so a dark night does not consume condition.
-- `advancePowerNight` is invoked at `:369-371` **after** all rule evaluation, fixing the prior off-by-one: the full `outageDaysRemaining` nights are now seen as `gridUp:false`.
-- `runNightAutomations` is called by the canonical scheduler (`src/farmbench/engine/scheduler/index.ts:1273`), so it runs every night on the public path; `events` precedes `scheduler` in `systems.ts:139-153`, so a storm-reported outage is visible the same night.
+- `src/farmbench/engine/automation.ts#runNightAutomations` (`:374-640`) first runs non-rule night passes (infrastructure, drainage, waste, maintenance, labour, `:382-389`) and then iterates enabled rules (`:393`).
+- Irrigation-timer rules check `powerAvailable(next)` before proposing a work order and record `applied:false, reason:'power_unavailable'` plus an `IRRIGATION_POWER_UNAVAILABLE` notice (`:445-462`).
+- Asset-bound rules check `!powerAvailable(next) || !automationLoadWithinBackup(next)` (`:545-560`) and emit `POWER_UNAVAILABLE` with an explicit enabling hint; unbound capital assets are checked again at `:599-614`.
+- All rules are evaluated before `advancePowerNight(next)` (`:638`), so every reported down night is visible to consumers and fuel is charged for the night actually carried.
+- `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` calls `runNightAutomations` only on `phase === 'night'` (`:1844-1860`) and `src/farmbench/engine/systems.ts:174` includes the scheduler in the standard system set, so the skip path is live in normal play.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- Only `irrigation_timer` has a direct work-order effect (`:238-267`); every other rule needs a matching serviced capital asset (`:272-287` `no_execution_seam`) and remains advisory until one is bought. An agent with standing rules but no assets sees skips that change nothing but notices.
-- The "skip" notices are bounded and deduplicated but not surfaced as a structured `automation.executions` view in `buildObservation`; an agent must read notices to confirm the skip.
-- `noticeEnablingTool` in `observe.ts` maps `IRRIGATION_POWER_UNAVAILABLE` to `get_power_status` (`observe-alerts.ts:1431`) but the generic `POWER_UNAVAILABLE` path is notice-only.
+- `runNightAutomations` returns `executions` with reasons, but the tool surface publishes them only as notices; there is no `get_automation_status` read that lists the last night's `ruleId`/`reason` rows, so an agent must infer skips from notices.
+- `automationLoadWithinBackup` gates asset rules but not irrigation-timer rules; a timer can propose an irrigation work order on a generator that cannot carry the full installed load, and the order is refused later by the scheduler rather than at rule time (`:445` vs `:545`).
 
 ## How to fix
 
-- Publish `automation.executions` (ruleId, applied, reason) in `buildObservation`.
-- Add enabling tools (`refuel_generator`, `buy_automation`) to `POWER_UNAVAILABLE` notices in `noticeEnablingTool`.
+- Publish last-night `executions` through `get_power_status` or a dedicated automation status tool.
+- Apply the same `automationLoadWithinBackup` check to the irrigation-timer branch.

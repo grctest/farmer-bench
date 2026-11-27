@@ -1,31 +1,41 @@
-# Stage 1 — Orientation (biosecurity)
+# Stage 1: Orientation
 
-**Stage verdict:** Fully functional.
+## Verdict
 
-**Scope:** `get_herd_status`, `get_livestock_movements`, `manage_livestock action=inspect`/`standstill_status`/`standstill`; disease, quarantine, arrival standstill, certificate, treatment and withdrawal reads.
+**Partially functional.** Status and movement reads are live; herdDecisionProjection exposes next containment steps.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` (`get_herd_status`, `get_livestock_movements`), `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` | source-verified | Reads provider-visible `*`/M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#fallbackInputSchema` | source-verified | Read-only. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Non-mutating. |
-| Handler | `src/farmbench/tools/registry/foundation.ts` (239–336), `src/farmbench/tools/livestock/registry-livestock-followups.ts` (`standstill_status`) | source-verified | State-derived status. |
-| Engine mutation | `src/farmbench/engine/livestock-reportable.ts#standstillStatus`, `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining`, `src/farmbench/engine/livestock-movements.ts#certificateForHerd` | source-verified | Reads persisted seams. |
-| Scheduler / Night caller | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | source-verified | Disease/withdrawal advance Nightly. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Movement/disease records bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` (1393–1396), `standstill` alert (1265–1276) | source-verified | `standstill.daysRemaining`/`quarantined` published with `get_livestock_movements` enabling tool. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | No mutation on read. |
+- **Public tool / action:** get_herd_status (*), get_livestock_movements (*), manage_livestock action=inspect|standstill_status|standstill (M/A/E)
+- **Exact schema / aliases:** livestockToolEntries single manage_livestock entry with action aliases; standstill_status/reportable_disease/disease_order/depopulate aliases in followups.
+- **Registration & availability predicate:** livestockToolEntries (tools/livestock/livestock.ts:81); registry-livestock.ts dispatch to followups (registry-livestock.ts:279).
+- **Handler:** manageLivestock (tools/livestock/registry-livestock.ts), manageLivestockFollowups (:76).
+- **Engine mutation:** Reads disease quarantine, movements, treatments; standstill status from engine/livestock-reportable.ts.
+- **Scheduler / Night caller:** advanceHerdDisease via advanceHerdForTick (livestock-tick.ts:896); advanceAnimalsSeir via livestock-detail-tick.ts:233.
+- **Persisted state & invariants:** herd.disease, herd.movements, herd.treatments; programsState applications for standstill/depopulation markers.
+- **Observation / alert:** herdDecisionProjection (observe-alerts.ts), noticeEnablingTool, namedDeadlines; EVASION_SPREAD notices.
+- **Ledger / NAV settlement:** No mutation on read paths; computeNav values herds.
 
-## Positive path
+## Gate matrix
 
-`herdDecisionProjection` publishes `standstill.daysRemaining` and `quarantined` (observe-alerts.ts:1393–1396), and an arrival-standstill alert names `get_livestock_movements` (observe-alerts.ts:1265–1276); withdrawal ticks and certificate reads use persisted state, so the agent sees one consistent containment picture.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | One registry entry with action switch (source-verified). |
+| Reachable | Livestock domain prerequisite (source-verified). |
+| Executed | Dispatcher to handler (source-verified, not probed). |
+| Effective | Reads reflect persisted disease/movement state (source-verified). |
+| Observable | Decisions projected with enabling tools (source-verified). |
+| Settled | Read-only (source-verified). |
+| Repeatable | No probe (not probed). |
 
-## Negative / guard path
+## Evidence matrix
 
-No negative path blocks a correct agent from reading containment state. Certificate identity is caller-labeled at issuance but the sale gate uses state-derived certificate presence, so a forged label alone does not pass a gate.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| HERD_PATHOGENS closed set and advanceHerdDisease live | source-verified | engine/livestock-disease.ts:151; livestock-tick.ts:896 |
+| Reportable set and 30-day standstill | source-verified | livestock-reportable.ts:17, :48, :81 |
+| Advisory projection helpers are observation-only | source-verified | observe-alerts.ts herdDecisionProjection |
 
-## Findings
+## Notes
 
-None.
+No additional stage-specific notes.

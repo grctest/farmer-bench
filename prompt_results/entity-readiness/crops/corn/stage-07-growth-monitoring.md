@@ -1,60 +1,28 @@
-# Stage 7 — Growth and monitoring
+# Stage 7: Growth and monitoring — corn (field)
 
-Persona: seed `3`, ruleset `standard`, opening `standard`, horizon 365 d. Runtime not re-probed.
+**Stage verdict: Fully functional.** Stages advance from persisted stand state and the observation publishes the decision-critical fields.
 
-**Stage verdict: Fully functional (technical, source-verified).** Stand creation, stage
-advance, GDD, predicted flowering and the stage-gated quality product are live and
-published.
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| `createCropStand` opens planted stand with flowering prediction | S | `engine/phenology.ts#createCropStand:202`, `#predictedFloweringDayFor:13,227` |
-| `gddForDay` / `stageForGdd` advance the stand | S | `phenology.ts#gddForDay:254`, `#stageForGdd:280` |
-| `effectiveGddForDay`, `vernalizationProgress`, `photoperiodFactor` gate thermal advance | S | `phenology.ts` + `agronomy.ts#createAgronomySystem` (`lat.md/crops.md:17`) |
-| `dailyQualityProduct` is stage-gated | S | `phenology.ts#dailyQualityProduct` (`lat.md/crops.md:17`) |
-| `get_field_status` publishes population, stage, flowering, water/N stress, next tool | S | `tools/registry/observability.ts:295-357`; `engine/observe.ts#buildObservation:1669` |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | get_crop_guide / get_field_status / perform_work_order — tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701; src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | phase/domain-scoped tool entries; schema admits crop_id/field_id and order args |
+| Registration + availability | src/farmbench/tools/registry.ts:49,135 / availableToolsForState | source-verified | single entry per tool; domain/phase gating only |
+| Handler / mutation | engine/crop-completion.ts / engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | see trace |
+| Stage advance | engine/phenology.ts#createCropStand / #stageForGdd / #vernalizationProgress :912-965 / #advanceStandDayWithClimate | source-verified | planted → emergence → vegetative → flowering → grain fill → mature; VE/V6/VT/R1/R6 markers. |
+| Observation | tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701 | source-verified | population, stage, predicted flowering, water/N stress and next enabling tool published |
 
-## Full trace
+## Complete end-to-end trace
 
-- **Public tool / action + schema.** `get_field_status` (observe, `*`, paginated)
-  at `tools/registry/observability.ts:182-376`; `get_observation` via `observe.ts`;
-  `advance_one_day` / `end_phase` in the clock group. Registered once in
-  `tools/registry.ts#TOOL_REGISTRY:380`; schemas projected at `:586`; argument aliases
-  normalized at `tools/registry-types.ts#normalizeToolArgKeys:276`.
-- **Registration / availability predicate.** `phase:'*'`, no domain prerequisite →
-  reachable from the opening state (`registry.ts#availableToolsForState:498`). Reflection
-  window still offers memory/end_day/reflect (`registry.ts:446-450`).
-- **Handler.** `getFieldStatus.invoke` maps `field.cropStand` and `field.gddAccrued`
-  (`observability.ts:311-317`), adds `establishmentBlockFor`, `predictedHarvestMoistureFor`
-  (`:341-357`) and zone detail (`:378`). `buildObservation` assembles alerts, deadlines,
-  notices and the four-slot opportunity list (`observe.ts#buildObservation:1669`;
-  `profit-opportunities.ts#visibleProfitOpportunities`).
-- **Engine mutation.** `createCropStand:202` seeds the stand; `gddForDay:254` and
-  `stageForGdd:280` move planted→emergence→vegetative→flowering→grain_fill→mature;
-  `agronomy.ts:1280-1319` writes `waterStressKyStage`, `etDeficitFactor`,
-  `floweringHotDays`, `infectionPressure` and quality channels onto the stand; Night
-  update at `agronomy.ts:1363-1366`. `vernalizationProgress` is neutral for corn (catalog
-  `vernalization_included:false`, `corn.json:9`).
-- **Scheduler / Night caller.** `engine/tick.ts#runTick:80` runs the agronomy system each
-  tick; Night stored-quality and soil flux run in the same pass; `runNightDomainPasses`
-  (`labor-system.ts`) covers owner-only farms.
-- **Persisted state + invariants.** `field.cropStand` (stage, GDD, predicted flowering,
-  stress readouts), `field.gddAccrued` (`state/field-state.ts`); invariants guard stand
-  bounds via `invariants.ts#assertStateInvariants:89`.
-- **Observation / alert.** `predictedFloweringDay` (`:303`) lets an agent plan heat/spray;
-  `waterStressKyStage`/`etDeficitFactor` (`:304-305`) expose stress; `crewHint`,
-  `pendingInputs`, proposed-order alerts and `lockedUntilPhase` codes provide recovery
-  (`lat.md/tools.md:19-24`).
-- **Ledger / NAV settlement.** Growing-crop NAV uses
-  `engine/crop-valuation.ts#growingCropValueCents` over the persisted stand quality;
-  `scoring.ts#scoreFarmRun:813` includes standing crops. No cash posts during growth.
-- **Exact symbols.** `phenology.ts:13,202,227,254,280`; `agronomy.ts:1280-1319,1363`;
-  `observability.ts:182-376,378`; `observe.ts:1669`; `tick.ts:80`.
+- `dailyQualityProduct` is stage-gated; stress and population are published by `get_field_status`.
+- tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
+- Settlement: `engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas`; ledger `src/farmbench/engine/ledger.ts:140-199`; NAV `src/farmbench/engine/scoring.ts:968-1009`.
 
-## Gate assessment
+## Findings at this stage
 
-Exposed ✓ · Reachable ✓ · Executed ✓ · Effective ✓ · Observable+recoverable ✓ ·
-Settled+durable ✓ (stand persists across ticks/year boundary) · Repeatable+economical —
-not runtime-probed.
+No stage-specific defect found; every applicable gate is source-verified as passing.
+
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

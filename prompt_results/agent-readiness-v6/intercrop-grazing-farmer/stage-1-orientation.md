@@ -2,45 +2,46 @@
 
 ## Stage verdict
 
-Partially functional (source-verified)
+Partially functional (source-verified).
 
 ## Scope
 
-`get_intercrop_status` (`*`), `get_field_status` (`*`) and `get_herd_status` (`*`): companion identity/age, standing forage, grazing history, rest, parasite load, termination eligibility, herd feed reserves and field nutrients; alerts should name `plant_intercrop`, `graze_cover_crop` or `terminate_intercrop`.
+`get_intercrop_status`, `get_field_status` and `get_herd_status` reading companion identity/age, standing forage, grazing history, rest, parasite load, termination eligibility, feed reserves and field nutrients.
 
 ## Evidence chain
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `get_intercrop_status` in `intercroppingToolEntries` (`*`, read-only); `get_field_status` in `observabilityToolEntries` (`*`); `get_herd_status` in `foundationToolEntries` (`*`) | source-verified |
-| Provider schema / fallback / aliases | Read-only field keys; `get_intercrop_status` has no per-tool fallback (common keys only) | source-verified |
-| Dispatcher validation | Read-only; unknown field id typed rejection for field-status reads | source-verified |
-| Handler | `get_intercrop_status` maps fields with `field.intercrop`, computing year-aware age/rest, `terminationEligible`, `qualityFactor` and alert count | source-verified |
-| Engine mutation | None | source-verified |
-| Scheduler / Night caller | Read-only; herd status reads persisted Night herd state | source-verified |
-| Persisted state / invariants | `field.intercrop`, `field.forageKgHa`, `coverGrazingPaddock`, herd reserves persist | source-verified |
-| Observation / alert | `intercropAlerts` emits one low-severity "still standing" notice per unterminated companion with no enabling tool (M-60-1) | source-verified |
-| Ledger / NAV / scoring | No settlement effect from reads | source-verified |
+| Registry entry / phase / read-only | `get_intercrop_status`: one `field_work` entry, order 154, phase `*`, `readOnly: true` | source-verified |
+| Schema and aliases | `stringArgAny(input,'fieldId','field_id')` on mutations; status takes no args | source-verified |
+| Availability predicate | No `available`/`prerequisite`; `providerVisibleTools` includes it (no placeholder) | source-verified |
+| Dispatcher | `availableToolsForState` → `normalizeToolArgKeys` → `validateToolArgs` → `invokeToolCore` | source-verified |
+| Handler projection | Fields filtered on `field.intercrop !== undefined`; returns age, last-graze rest days, parasite load, `terminationEligible`, `qualityFactor`, `minimumTerminationAgeDays` | source-verified |
+| Engine truth | `coverTerminationReady` and `intercropFactor` implement the readiness/factor fields | source-verified |
+| Observation/alert | `intercropAlerts(state).length` published as a bare count; each alert message has no `requires`/enabling tool | source-verified |
+| Herd/field reads | `get_herd_status` publishes feed reserve/head; field status publishes soil/forage | source-verified |
+| Ledger/NAV | Read-only; no posting | source-verified |
 
 ## Positive path
 
-An agent reads standing companion identity, forage, rest days, parasite load, N credit and termination eligibility, plus herd feed reserves, before deciding to graze or terminate.
+A field with a companion returns identity, age, forage, rest and termination eligibility computed from the same helpers that gate mutation; the agent can see what to do next by comparing age to `minimumTerminationAgeDays`.
 
 ## Negative / guard path
 
-`get_intercrop_status` lists only fields that have a companion seam; a field with no companion is silent, and alerts never name the next tool (M-60-1).
+A field with no companion is silently omitted; a standing companion yields only a low-severity "still standing" alert with no `graze_cover_crop`/`terminate_intercrop` hint (**M-60-1**). The herd prerequisite for grazing is enforced on the mutation, not the read.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries#get_intercrop_status
-- src/farmbench/tools/registry/observability.ts#get_field_status
-- src/farmbench/tools/registry/foundation.ts#get_herd_status
+- src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries (order 154, `get_intercrop_status`)
 - src/farmbench/engine/intercropping.ts#intercropAlerts#coverTerminationReady#intercropFactor
+- src/farmbench/tools/registry.ts#availableToolsForState#providerVisibleTools#exportToolSchemas
+- src/farmbench/runner/dispatcher.ts#invokeToolCore
+- src/farmbench/engine/observe-alerts.ts#noticeEnablingTool
 
 ## Evidence labels
 
-**source-verified** for all traced rows. No **runtime-probed** claim.
+**source-verified** for all rows; **historical** for the prior v6 lead. No **runtime-probed** claim.
 
 ## Stage-specific findings
 
-- **M-60-1 (Medium)** — alerts omit enabling tools.
+- **M-60-1 (Medium):** alerts do not name the enabling tool and the status tool reduces them to a count.

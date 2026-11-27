@@ -1,32 +1,54 @@
-# Stage 13 — Invariants, guard paths and 365-day durability
+# Stage 13: Invariants, guard paths and 365-day durability
 
-**Stage verdict: Partially functional.** `assertStateInvariants` runs on every validated tick and persisted read, so ledger/cash and safe-integer invariants hold after treatment/test/fine/sale. Apiary withdrawal and buyer-standing shapes are bounded. But the persisted residue result seam and lot hold are unvalidated, residue fines have no once-only marker, and no fixed-seed 365-day run was authorized — so terminal-state durability with the lab engaged is not demonstrated.
+Checks residue/traceability state survives ticks and year boundaries.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `src/farmbench/tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries`: `run_residue_test` (order 63.71), `cancel_residue_test` (63.72), `clear_honey_residue`; read surface `get_food_safety_status` in `w3-read-tools.ts`. |
+| Exported schema | `run_residue_test` has a hand-written closed schema: `lotId` (minLength 1), `testKind` enum ['antibiotic-screen','foreign-matter'], optional `productId`, `sampleId`; required lotId+testKind. Caller result/fee/fine keys are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry registered once; `TOOL_BY_NAME` duplicate guard; domain `observe`, phase M/A/E. |
+| Handler | `run_residue_test` calls `residueTestRequired`, `matchingWithdrawalActive`, `traceabilityComplete`, `residueTestOutcome`, `withPersistedResidueResults` and `postLedgerEntry`; sale-side gates call `residueTestAcrossLots`, `lotConsumptionBlock` and `apiarySaleBlocked`. |
+| Engine mutation | Persists `residueTestResult` on the lot, posts a 1,500c `professional_fees`/`cash` pair, and recomputes cash. Sale paths persist `residueFinePosted`, violation and standing hits. |
+| Scheduler / Night caller | Withdrawal clocks advance via tick-based arithmetic (`withdrawalTicks` converted from catalog days) in livestock treatment paths; no separate Night lab queue. |
+| Persisted state / invariants | Lot `residueTestResult`, `apiaryResidueViolation`/honey hold, `extendedSystems.marketSalePaths.residueFinePosted`; `assertFoodSafetyState` and `assertApiaryContracts` validate seams from `assertStateInvariants`. |
+| Observation / alert | `get_food_safety_status` publishes residueRequired, withdrawalActive, lot hold and apiary block (`w3-read-tools.ts:420-476`); rejection codes carry enabling tools. |
+| Ledger / NAV settlement | Fee posts at test time; 30,000c fine posts at a failed livestock sale (`registry-livestock-sales.ts:639-666`) with buyer standing -10; honey holds clear through `clearApiaryResidueViolation`. |
+| Exact source symbols | `invariants.ts#assertStateInvariants#assertFoodSafetyState`; `tick.ts#runTick`; `food-safety.ts#residueTestOutcome#lotConsumptionBlock` |
+
+## Stage-specific reality
+
+`assertFoodSafetyState` in `invariants.ts:237` validates lot holds, residue results and lineage-related fields; `assertApiaryContracts` and `assertStateInvariants` cover honey holds (`invariants.ts:141`). `runTick` validates after each tick (`tick.ts:80-105`). Withdrawal is tick-based, and lot results are persisted with stable ids, so a year boundary does not re-roll the same lot. Active-withdrawal, positive-screen, missing-lineage and apiary-block paths reject before cash moves. No 365-day run was executed.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| `assertStateInvariants` holds after treatment/test/fine/sale | source-verified | `runTick` calls it (`tick.ts:102-104`); hub `invariants.ts:89` composes domain checks; ledger balance enforced (`invariants.ts:11`) | PASS (structural) |
-| Apiary withdrawal safe-integer across tick/year | source-verified | `invariants-livestock.ts:324-326`; absolute tick (`registry-livestock-bees-actions.ts:520`) | PASS |
-| Residue/fine/missing-lineage/apiary-block paths fail safely | source-verified | Specific codes (`registry-livestock-sales.ts:517`, `registry-apiary-harvest.ts:44`, `community.ts:232`, `food-safety.ts:336-337`); no revenue on failure | PARTIAL (FSL-03) |
-| Persisted residue result validated by invariants | source-verified | `residueTestResult` undeclared in `InventoryLotState` (`storage-state.ts:27-59`) and absent from invariant sweeps (`invariants.ts:807,892-894`) | **FAIL (FSL-09)** |
-| `lotHoldUntilTick` bounds validated | source-verified | declared (`storage-state.ts:58`) but no invariant reference (grep across `invariants*.ts`: none) | **FAIL (FSL-09)** |
-| Fixed-seed 365-day run reaches terminal state without harness fault | not probed | no dispatcher run authorized; horizon guard `dispatcher.ts:1195-1223`; `seasonFailureClass` (`engine/season/attempt.ts`) | NOT VERIFIABLE |
-| No money minting on repeated blocked sale | source-verified | fine re-posts on repeated attempts (FSL-03) | **FAIL (FSL-03)** |
+| Residue invariant on every tick | invariants.ts:141,237 | source-verified | full |
+| Fixed-seed 365-day run | not executed | runtime-probed | not performed |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** All sale/treatment/read tools; no test tool. Generated schemas; `assertStateInvariants` has no tool surface.
-- **Registration / availability predicate.** As prior stages; horizon guard at `dispatcher.ts:1195-1223` clamps `end_phase`/`end_day`.
-- **Handler.** `sellLivestockProduct` (`registry-livestock-sales.ts:258`), apiary forced treatment (`registry-livestock-bees-actions.ts:510-594`), `runTick` (`tick.ts:80-105`).
-- **Engine mutation.** Ledger/cash/inventory; apiary/treatment clocks; no lab mutation.
-- **Scheduler/Night caller.** `runTick` canonical order (`tick.ts:26-43`) with `assertSameSystemSet` (`:113-127`); persisted reads re-run invariants (`persistence/persisted-json.ts#parsePersistedState`, `remediation-state.md`).
-- **Persisted state + invariants.** `assertStateInvariants` (`invariants.ts:89`), `invariants-livestock.ts:324-326,355-395`, `invariants.ts:807,892-894`; unvalidated residue seam (FSL-09).
-- **Observation/alert.** Status/alert paths as prior stages; no harness fault claimed.
-- **Ledger/NAV settlement.** Fine re-post risk (FSL-03); `scoreFarmRun` (`scoring.ts`); `stateHash` recompute (`facade.ts`, `remediation-state.md`).
-- **Evidence class:** all **source-verified**; terminal run **not verifiable**; no `runtime-probed` claim.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **FSL-03 (High)** — residue fine is not once-only; repeated blocked sales drain cash.
-- **FSL-09 (Low)** — persisted residue result and lot hold are unvalidated seams.
+none recorded for this stage
+
+## Stage verdict
+
+Structural durability is source-verified; terminal-state reachability is not runtime-proven.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

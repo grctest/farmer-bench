@@ -1,31 +1,41 @@
-# Stage 7 — Profit (crops-only)
+# Stage 7 — Profit
 
-**Stage verdict:** Not verifiable.
+**Question:** Can a fixed-seed 365-day rotation reconcile seed/fertilizer/fuel/drying/freight/insurance/FSA costs to cash, receivables, inventory and NAV, and repeat with guard failures and terminal state?
 
-**Scope:** Reconcile a fixed-seed 365-day rotation through seed, fertilizer, fuel, drying, freight, insurance/FSA costs, receivables, inventory and NAV; repeat a second crop/season path and verify guard failures and terminal state.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Surface present. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified | Exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Round/horizon gate. |
-| Handler | `src/farmbench/runner/dispatcher.ts#invokeToolCore` | source-verified | Transactional. |
-| Engine mutation | `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/run-config.ts#resolveRunConfig` | source-verified | Standard/realism paths. |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler` | source-verified | Settlement runs. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Commit checks. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Terminal NAV. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | Cash/inventory/NAV. |
+| Tick clock is exactly 1460 ticks/year | `src/farmbench/engine/clock.ts#PHASE_WINDOWS` line 20; `lat.md/agent-readiness.md` crops-only section | source-verified arithmetic | Pass |
+| `resolveRunConfig` / `runTick` wired | `engine/run-config.ts#resolveRunConfig` line 247; `engine/tick.ts#runTick` line 80 | source-verified | Pass |
+| Ledger balanced, cash from ledger | `engine/ledger.ts#postLedgerEntry` line 141, `#assertLedgerBalanced` line 223 | source-verified | Pass |
+| State invariants at commit | `engine/state/invariants.ts#assertStateInvariants` line 104 | source-verified | Pass |
+| Observation and score | `engine/observe.ts#buildObservation` line 2280; `engine/scoring.ts#scoreFarmRun` line 968 | source-verified | Pass |
+| Standard vs realism comparability | `engine/run-config.ts#isCanonicalStandardConfig` line 318; `README.md` rulesets section | source-verified | Pass |
+| Crops-only seed-1 margin | Not probed; no persona margin published | not re-probed | Open |
 
-## Positive path
+## Trace
 
-A correct agent can in principle plant, tend, harvest, dry, store, haul and sell a crop with balanced postings and terminal NAV.
+- **Inputs:** seed, fertilizer/lime, crop protection, fuel, drying, freight, insurance premiums, FSA/tax obligations.
+- **Engine settlement:** work-order cost binding at activation, harvest lot mint, engine-priced sale postings, Night finance sweeps.
+- **Persistence:** `state.fields`, `state.workOrders`, `state.inventory`, `state.ledger`, `state.finance`, `state.programsState`.
+- **Invariants:** general field/chemical/NAV invariants; standard runs remain bit-identical without realism keys (`isCanonicalStandardConfig`).
+- **Scoring:** `scoreFarmRun` includes inventory, cash, receivables and liabilities; reference flags checked bidirectionally by `scripts/check-reference-year.ts` (committed artifact).
+- **Repeatability:** a second crop path is structurally supported; terminal state not runtime-probed.
 
-## Negative / guard path
+## What works
 
-Source-only analysis cannot prove profitability. CRP-01 blocks safe recovery of a failed completed haul settlement, and CRP-02 permits zero-cost drying; both distort any 365-day margin. Committed whole-farm artifacts show a seed-1 loss and no crops-pure profitable reference exists.
+The crop economy has single-writer authorities at each seam (catalog input quotes, bound work-order costs, engine sale prices, balanced ledger posts). Standard-ruleset comparability is explicitly guarded, so a crops-only run on `standard` is not perturbed by realism code.
 
-## Findings
+## What is broken or missing
 
-- CRP-03 (High): no crops-pure profitability evidence — [findings-and-fixes.md](findings-and-fixes.md).
+**Economic viability is unverified for a crops-only persona.** The published reference is a mixed crop-and-layer script and is unprofitable on seed 1; it is committed-artifact evidence only. No public-dispatcher probe was run, so no positive crops-only cash/NAV reconciliation is claimed. Provisional dryer capacity and advisory-only pest signals can further depress a real margin.
+
+## Fix
+
+Add a seed-1 crops-only driver asserting a positive NAV delta and terminal day 365, with guard-failure assertions for undelivered seed, full bins and out-of-window spraying.
+
+## Regression scenarios
+
+- **Positive:** a 365-day corn/soy rotation reaches day 365 with a balanced ledger, engine-priced sales and NAV including graded inventory.
+- **Negative:** no input delivery → planting rejected with `NEEDS_INPUT_DELIVERY`, no seed charge and no phantom crop stand.

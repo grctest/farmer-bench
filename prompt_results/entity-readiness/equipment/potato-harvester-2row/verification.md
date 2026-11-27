@@ -1,62 +1,35 @@
-# Verification — `potato_harvester_2row` audit
+# Verification record — Potato harvester (2-row trailed)
 
-## Contract coverage
+Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-| Prompt requirement | Coverage |
-|---|---|
-| Read `plan-prompt/equipment-29-potato-harvester-2row.md` in full | Yes (95 lines) |
-| Read all non-test `lat.md/*.md` (exclude `tests/**`, `.cache/**`) + root `README.md` + `CHANGELOG.md` | Yes; `lat search` returned no results (no LLM key), so `lat locate`/direct reads were used as permitted. Current map files `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` were read. `plans/`, `deferred/`, `agent-readiness*/`, `sales/`, `environmental/` were not used to establish status. |
-| Persona recorded (seed, ruleset, opening, horizon) | Yes — seed `17`, `standard`, canonical opening day 1, 365 days / 1460 ticks, second season considered |
-| Source-first | Yes — findings derived from current `src/`; prior audits read only after source analysis and only for context |
-| No `bun test`, full check chain, live providers, dispatcher probes | Honored; runtime **not re-probed** |
-| Seven gates applied to every stage | Yes — see gate summary |
-| Full trace (registry → availability → validation → handler → engine → scheduler/Night → observation → ledger/scoring → invariants) | Yes — in every stage doc |
-| Callers / rollback / duplicate registrations / schema parity / caller economics / units / ID uniqueness / phase-horizon / tick persistence | Yes — in stage "callers" trace lines and findings |
-| One overall verdict + separate technical/economic results | Yes — README |
-| Findings ranked with exact fix + positive/negative regression | Yes — 14 findings |
-| Deliverables only to `entity-readiness/equipment/potato-harvester-2row/` | Yes — README, 13 stage docs, findings, verification |
+**source-verified** = read directly from current `src/` and `lat.md/` files at audit time. **source-derived** = deterministic arithmetic over source literals (can prove an impossibility, never runtime success). **committed-artifact** = dated evidence in the repo (README/CHANGELOG/lat.md reports); not proof of today's behaviour. **runtime-probed** = a probe actually executed by this auditor: **none were run in this audit**.
 
-## Evidence-label ledger
+## What was actually checked
 
-| Label | Used for |
-|---|---|
-| `source-verified` | All current-state claims about catalog literals, registry entries, schemas, handlers, engine helpers, scheduler/Night callers, observation, ledger/scoring and invariants, with `file:line` symbols |
-| `committed-artifact` | Published whole-farm reference (`docs/reference/scripted-year-baseline.json`) referenced only to state it is not a harvester-only margin |
-| `runtime-probed` | **None** — no dispatcher probe, seed run, or live provider was executed |
-| `historical` | Prior audit families noted as historical context only; no finding's status is taken from them |
+- Direct reads and targeted symbol searches of current source: `catalog/equipment.ts`, `catalog/data/equipment.json`, `engine/machinery.ts`, `engine/machinery-system.ts`, `engine/equipment-acquisition.ts`, `engine/calibration.ts`, `engine/scheduler/{work-orders,machine-capability,index}.ts`, `tools/registry/{machinery,machinery-repair,machinery-configure,machinery-auction,registry}.ts`, `tools/registry-work-orders.ts`, `tools/registry-work-order-activation.ts`, `engine/crop-operations.ts`, `engine/crop-completion.ts`, `engine/crop-quality.ts`, `engine/soil.ts`, `engine/forage.ts`, `engine/intercropping.ts`, `engine/harvest.ts`, `engine/storage-logistics.ts`, `engine/contractor-capacity.ts`, `engine/ledger.ts`, `engine/effects.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/tick.ts`, `runner/dispatcher.ts`, `tools/input-schema-fallbacks.json`.
+- Design-doc reads and targeted section searches (non-test, current implementation map): `README.md`, `CHANGELOG.md`, `lat.md/machinery-labor.md`, `lat.md/scheduler.md`, `lat.md/land-water.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/weather.md`, `lat.md/finance.md`, `lat.md/events-markets.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/entity-readiness-implementation.md`, `lat.md/plan-prompts.md`, `lat.md/testing-readiness.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`.
+- Symbol searches for every helper named in the prompt, with live callers identified where present.
+- `lat CLI` was not used; direct file reads were the evidence path.
 
-Source-derived arithmetic used: day 1 + 35-day lead = day 36, before the Aug 15 potato lift window (lead is workable if ordered early); 3,570,000 × 58/100 = 2,070,600¢ used-unit resale mint; `machineWorkRateFactor(58)` ∈ (0.8, 0.9) and `breakdownHazard` at condition 58/hours 2000 > at new condition 100/hours 0; catalog 6 m × 6 kph default plan vs advertised 1.8 m / 2 ac/h.
+## Probes NOT run
 
-## Seven-gate summary
+- No fixed-seed dispatcher probe, no `bun test`, no full check chain, no live model provider. The minimal public-dispatcher probe was **not authorised**, so runtime behaviour is explicitly **not re-probed**. No claim in this folder is labelled `runtime-probed`.
+- No 365-day profit reconciliation was executed; economic viability is `Not verifiable`.
+- The committed scripted reference (`docs/reference/scripted-year-baseline.json`) is a `committed-artifact` only; it is unprofitable on seeds 1–3 and does not establish this machine's profit.
 
-| Gate | Result | Notes |
-|---|---|---|
-| Exposed | Pass | Single `potato_harvester_2row` entry, `harvest` in `EQUIPMENT_OPERATIONS`, all machinery tools provider-visible with no placeholder/shadow registration; duplicate-name assertion in `registry.ts:432-441`. Schema drift: `PH2-014`. |
-| Reachable | Partial | Lead/grounded/delivered gates work; crop-scope fallback (`PH2-001`), 2 ac/h rate (`PH2-002`), laid-up hitching (`PH2-003`), partial-field refusal (`PH2-011`). |
-| Executed | Partial | Dispatcher validation/normalization/idempotency live; work orders bind or queue; scheduler and night systems run; stone downtime no-op (`PH2-005`), yard skill bypass (`PH2-008`). |
-| Effective | Partial | Wear, fuel, cure grading, stone dockage, resale/auction and settlement consume persisted state; crop scope, catalog rate, storage gate and custom hire-out are ineffective (`PH2-001/002/006/009`). |
-| Observable and recoverable | Partial | Alerts, enabling tools and status exist; cold-start inversion (`PH2-004`), no cure grade risk (`PH2-010`), no un-lay-up (`PH2-003`), full-store signal absent (`PH2-006`). |
-| Settled and durable | Pass | Balanced ledger, once-only postings, NAV counts asset or proceeds, `assertStateInvariants` each tick; used-unit NAV basis drift (`PH2-013`) is localized. |
-| Repeatable and economical | Partial / Not verifiable | Seams persist across ticks and a second season; no runtime season was executed; defects above distort any hand-derived P&L. |
+## Stale or absent cited symbols
 
-## Trace spine (exact symbols)
+- `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` — present as a module-private function (line 1541), live via `createMachinerySystem` (line 521), not exported.
+- `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` — module-private (line 1724), called at line 516.
+- `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` — module-private (line 931), called at line 511.
+- `src/farmbench/tools/registry/machinery-configure.ts#configureToolEntries` — alias of `configureMachineToolEntry` declared in `tools/registry/machinery.ts:128`; the canonical definition is in `machinery-configure.ts:28`.
+- `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` fee application — gross only; fees live in `auctionSettlement` (lines 1711-1729).
 
-1. `catalog/equipment.ts#parseEquipmentCatalog:164` → `catalog/data/equipment.json#machines[id=potato_harvester_2row]`
-2. `tools/registry.ts#TOOL_REGISTRY:380` → `#providerVisibleTools:520` → `#availableToolsForState:498` → `#exportToolSchemas:586`
-3. `runner/tool-validation.ts#validateToolArgs:39` → `tools/registry-types.ts#normalizeToolArgKeys:276` → `runner/dispatcher.ts#invokeTool:1169,1385,774`
-4. `tools/registry/machinery.ts#buy_machine:309`, `#lease_machine:683`, `#sell_machine:511`, `#machineryToolEntries:180`
-5. `tools/registry-work-order-harvest.ts#createHarvestWorkOrder:32` → `tools/registry-work-orders.ts#maybeActivateCropWorkOrder:1453` → `tools/registry-work-order-activation.ts#activateOperationWorkOrder:60` → `engine/scheduler/machine-capability.ts#machineCapabilityVerdict:68`
-6. `engine/scheduler/index.ts#createSchedulerSystem:...` (`runScheduler` progress `:587-620`, settlement `:1611-1692`)
-7. `engine/machinery-system.ts#createMachinerySystem:144` (wear/breakdown `:159-260`, calibration `:297-298`, maintenance `:301-303`, lay-up/cold `:305-309`, `#applyMachineLayUp:990`, `#applyMachineColdExposure:1064`, `#runScheduledMaintenance:1139`)
-8. `engine/crop-completion.ts#applyCropWorkOrderCompletion:...` (stone `:915-949`, rock `:1003-1019`, lot `:1138-1184`, bills `:1305-1347`) → `engine/crop-quality.ts#potatoCureOutcome:89`, `#harvestQualityOverlay:376`, `#advanceStoredCropQuality:465`
-9. `engine/observe.ts#buildObservation`, `engine/observe-views.ts`, `engine/observe-alerts.ts:921-945`
-10. `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun:461-462,549,571`, `engine/state/invariants.ts#assertStateInvariants:...` via `engine/tick.ts#runTick:102-104`
+## Finding coverage
 
-## Explicitly not run
+11 findings are recorded: COMMON-01, COMMON-06, COMMON-07, COMMON-08, HARV-01, HARV-02, COMMON-02, COMMON-03, COMMON-04, COMMON-05, COMMON-09.
+Each has an exact file/symbol fix and positive/negative regression in `findings-and-fixes.md`.
 
-- `bun test`, `bun run check`, any gate/check script, `reference:check`, golden regeneration.
-- Any dispatcher probe / `createRun` → `createSession` → `invokeTool` fixed-seed run.
-- Any live model provider, web search, or network call.
-- No source, test, catalog, config, `lat.md/`, or sibling folder was modified.
+## Reproduction guidance
 
-Because runtime was not re-probed, no claim in these documents asserts that a dispatcher path succeeded. A source-only audit can establish a dead branch, a unit mismatch, or an impossible guard, but not runtime success.
+To convert the source-only verdict into a runtime verdict, replay seed 42 / `standard` / 365-day horizon through the public dispatcher with an entity-focus persona and assert: one ledger posting per acquisition/disposal, one stone/lime/weed/stand/lot state change per work order, guard codes on each forced failure, and invariants after each `runTick`.

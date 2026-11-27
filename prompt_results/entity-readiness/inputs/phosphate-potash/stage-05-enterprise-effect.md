@@ -1,34 +1,17 @@
-# Stage 5 — Interaction with the enterprise — `fertilizer-p2o5 / fertilizer-k2o`
+# Stage 05 — Interaction with the enterprise — fertilizer-p2o5 / fertilizer-k2o
 
-P/K effects reach yield and grade from persisted soil sufficiency and burn factors; dependent reads consume field truth rather than caller labels.
+**Verdict: Pass (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
-|---|---|---|---|
-| `nutrientSufficiency` 0..1 from uptake/demand | source-verified | PASS | src/farmbench/engine/soil.ts#nutrientSufficiency:748 |
-| P/K sufficiency and burn multiply crop quality | source-verified | PASS | src/farmbench/engine/crop-nutrients.ts:305-319 |
-| Agronomy folds quality into cumulative quality | source-verified | PASS | src/farmbench/engine/agronomy.ts:1164, 1403 |
-| Harvest settlement consumes persisted soil/uptake | source-verified | PASS | src/farmbench/engine/crop-completion.ts:1390-1425 |
-| Removal capped by available pool | source-verified | PASS | src/farmbench/engine/crop-nutrients.ts:357-380 |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Effect reaches yield/quality | source-verified | agronomy.ts:1510; nutrient-demand.ts:760; yield.ts |
+| Dependent reads consume persisted truth | source-verified | soil fields are read by `nutrientSufficiency`/`phQualityFactor` from `field.soil` |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** No separate enterprise tool; effect reaches `get_field_status`/harvest.
-- **Registration/availability.** As prior stages.
-- **Handler.** Completion persists soil; no caller "applied P/K" label is trusted.
-- **Engine mutation.** `crop-nutrients.ts#applyCropNutrientUptake` and `#settleCropNutrientsAtHarvest`; `agronomy.ts` quality factor.
-- **Scheduler/Night caller.** `runTick:80`, `systems.ts:144`.
-- **Persisted state/invariants.** `field.soil`, `stand.cumulativeQuality`, inventory lots.
-- **Observation/alert.** `get_field_status` soil readouts.
-- **Ledger/NAV.** Graded lots priced via `market-sale-paths.ts#settledLotPriceCents`.
-- **Exact source symbols.** `soil.ts:748`; `crop-nutrients.ts:305-319`; `agronomy.ts:1164`; `crop-completion.ts:1392`.
-- **Evidence class.** Source-verified.
+- `applyNutrients` updates `field.soil` N/P/K; `nutrientSufficiency(actual, potential)` and the beta uptake curve draw from that persisted pool, so a claimed application that did not settle cannot raise yield.
+- No caller label can substitute for the persisted soil value at these call sites.
 
-## Gate notes
-
-Exposed n/a. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled/durable PASS. Repeatable PASS.
-
-## Stage verdict
-
-**Partially functional** — effect chain source-complete; no runtime yield delta.
+No runtime probe.

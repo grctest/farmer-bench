@@ -1,26 +1,22 @@
 # Audit pack — CRP-ready strip 35 (`land/crp-ready-strip-35`)
-
-This pack audits one FarmBench entity end to end against current source. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
+Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
 ## Overall verdict
 
-**Partially functional**.
-
+**Partially functional**
 ## Technical support
 
-Sale auction and fsaEligibility through apply_grant are live. program_eligible is a catalog-only label, and programs.ts#crpEnrollmentEffects has no production caller, so the strip-specific conservation enrolment effect is dead.
-
+The program_eligible flag is disclosed by get_field_status/get_land_auctions; fsaEligibility is live from the programs tool and observe.ts:1238, and crpRentalNight posts rental. `crpEnrollmentEffects` is only re-exported, so the documented conservation effect has no production writer (F-06).
 ## Economic results
 
-Not established. A sale lot exists but quote=basis pins capital gain to zero; no FSA/CRP payment derived from the parcel feature was probed.
+Not established. CRP rental is live on the calibrated October sweep with a 25,000 c breach fine, but no fixed-seed enrollment season was probed; year-0 capital gain is zero (F-01).
+## Persona / frame
 
+AI agent on a conservation-eligible strip: choose cover/program use, file acreage by FSA deadlines, watch setbacks, decide enroll/farm/sell. Seed not probed.
 ## Entity identity
 
-35 acres, soil C, feature program_eligible, 180,000c/acre, sale auction lot auction_crp_ready_sale (opens 120, closes 135).
-
+35 acres, soil C, 180,000 c/ac, feature `program_eligible`; rent multiplier C=0.82.
 ## Stage index
-
-- [Stage 01 — Identity, catalog and discovery](stage-01-identity-catalog-discovery.md)
+- [Stage 01 — Identity, catalog and discovery](stage-01-identity-catalog-and-discovery.md)
 - [Stage 02 — Acquisition and tenure](stage-02-acquisition-and-tenure.md)
 - [Stage 03 — Lease terms and renewal](stage-03-lease-terms-and-renewal.md)
 - [Stage 04 — Soil state and quality](stage-04-soil-state-and-quality.md)
@@ -32,18 +28,15 @@ Not established. A sale lot exists but quote=basis pins capital gain to zero; no
 - [Stage 10 — Observation and alerts](stage-10-observation-and-alerts.md)
 - [Stage 11 — Sale, capital gain and lien](stage-11-sale-capital-gain-and-lien.md)
 - [Stage 12 — Profit, invariants and repeatability](stage-12-profit-invariants-and-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
+- [findings-and-fixes.md](findings-and-fixes.md)- [verification.md](verification.md)
 ## Findings summary
-
-- **F-03** [High] — Parcel feature labels flood_risk and program_eligible have no reader
-- **F-13** [High] — Documented land-rights and lease advisory helpers have no live caller
-- **F-02** [High] — Capital-gain path is structurally zero and land mortgage is never written
-- **F-06** [Medium] — Prompt-note defects are stale in current source
-- **F-12** [Medium] — Missed-notice renegotiation expiry uses pending status (verified live)
-- **F-10** [Medium] — Observation does not expose parcel-level features or auction soil class
+- **F-06** [High] — CRP enrolment effects are only re-exported; there is no production caller
+- **F-01** [High] — Capital gain is inert within the 365-day horizon; the year>=1 revaluation is an unpersisted jump
+- **F-02** [High] — Financed purchase lets the caller pick the down payment with no published LTV or lender gate
+- **F-03** [Medium] — Land-rights helpers are live only as advisory read quotes, not settlement
+- **F-04** [Medium] — Rotation-quality helper chain has no live caller
+- **F-10** [Low] — Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
 
 ## Trace convention
 
-Every stage document carries an evidence matrix and the full trace: TOOL_REGISTRY → exported schema → `availableToolsForState` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`. Advisory-only helpers with no live caller are reported as findings. No runtime success is claimed.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.

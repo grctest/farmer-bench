@@ -1,44 +1,21 @@
-# Stage 3 — Rotation and enabling (pasture-grazing farmer)
+# Stage 3: Rotation and enabling — pasture and grazing-lease farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Not functional.** Field-level assignment works, but the paddock rotation tools cannot reach a paddock from a fresh run, and one of the two assignment paths skips the failed-asset and crop-stand guards.
+## Verdict
+Technical support: **Fully functional** — paddocks can be established publicly, gates are enforced with exact aliases, and rotation rests the vacated paddock.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Public paddock creation EXISTS | `establish_paddock` `tools/registry/housing.ts:809-848` → `engine/housing.ts#establishPaddock:394` | source-verified | pass (prompt warned not to assume; it exists) |
+| Leased field becomes grazable | `lease_pasture` sets `pastureAcres`/`forageKgHa` `registry/leases.ts:1085-1086`; `assign_pasture` `housing.ts:876-883` for owned fields | source-verified | pass |
+| Rotation gates | `checkRotation` `grazing.ts:361-398`: fence down, water frozen (>=0.5), 21-day rest; `grazePaddock` `:221` residual `:264` | source-verified | pass |
+| Exact tool names | `graze_paddock:852`, `check_rotation:799`, `rotate_pasture:787`, `fence_check:775`, `heat_paddock_water:864`, `assign_pasture:876` (all `housing.ts`) | source-verified | pass |
+| Failed asset recovery | `failedInfrastructureKinds` `infrastructure-assets.ts:722` → `housing.ts:431`; `fence_check repair:true` `housing.ts:780` | source-verified | pass |
+| No public `rest_paddock` | only engine alias `restPaddock` `grazing.ts:352`; rest performed by rotation via `restGrazingPaddock` `housing.ts:14,512` | source-verified | pass (by design) |
 
-`assign_pasture`, `manage_pasture action=assign`, `check_rotation`, `rotate_pasture`, `graze_paddock`, `fence_check`, `heat_paddock_water`; how a leased field becomes grazable, how paddocks are created, rest/residual/fence/water/capacity gates and aliases.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | `assign_pasture`/`rotate_pasture`/`check_rotation`/`graze_paddock`/`fence_check`/`heat_paddock_water` M/A/E in `src/farmbench/tools/registry/housing.ts#housingToolEntries:696-756`; `manage_pasture` in `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | source-verified |
-| Provider schema / aliases | `paddockId`/`paddock_id`, `to_paddock`, `fromPaddockId`/`from_paddock`, `fieldId`/`field_id` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Handler | `invokeAssignPasture` at `housing.ts:623-652`; `invokeRotatePasture`/`invokeGrazePaddock` at `housing.ts:366,514` | source-verified |
-| Engine mutation | `src/farmbench/engine/grazing.ts#checkRotation`, `#grazePaddock`, `#restPaddockGrowth` are called through housing adapters; field assignment writes `pastureAcres`/`forageKgHa` | source-verified |
-| Scheduler / Night caller | Parasite/growth recovery in Night tick via `src/farmbench/engine/grazing.ts` | source-verified |
-| Persisted state / invariants | `state.paddocks` optional and not seeded; `src/farmbench/engine/housing.ts#validatePaddockState`; `assertStateInvariants` | source-verified |
-| Observation | `check_rotation`/`graze_paddock` return `intakeKg`/`demandKg`; no paddock observation view | source-verified |
-| Ledger / NAV / scoring | No direct posting in assignment; `src/farmbench/engine/scoring.ts#scoreFarmRun` reads field/herd state | source-verified |
-
-## Positive path
-
-On a run that already has paddocks, `rotate_pasture` moves a herd to a rested, fenced paddock within housing capacity; `manage_pasture action=assign` marks a crop-free field as pasture after checking failed fence/gate assets.
-
-## Negative / guard path
-
-No public `create_paddock`/`establish_paddock` tool exists and `state.paddocks` is absent from opening state, so all paddock tools return `UNKNOWN_ID`. `assign_pasture` accepts acres 0, sets a different default `forageKgHa` (1,200 vs 1,500), and does not check `energyUse`, `FIELD_HAS_CROP` or failed fence/gate assets that `manage_pasture action=assign` enforces.
-
-## Citations
-
-`src/farmbench/tools/registry/housing.ts#housingToolEntries`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/engine/grazing.ts#checkRotation`, `src/farmbench/engine/grazing.ts#grazePaddock`, `src/farmbench/engine/grazing.ts#restPaddockGrowth`, `src/farmbench/engine/housing.ts#validatePaddockState`, `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds`, `src/farmbench/engine/state/types.ts`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-- PG-81-1 — High — no paddock creation/seeding path; add `establish_paddock` using `validatePaddockState`, or create paddocks from `lease_pasture`/`manage_pasture assign`, or seed a grazing opening.
-- PG-81-3 — Medium — `assign_pasture` bypasses `failedInfrastructureKinds` and `FIELD_HAS_CROP` guards; route it through the `manage_pasture assign` validation or share one helper.
+## Complete trace
+- **Tools/schemas**: `assign_pasture` keys `fieldId/field_id`, `acres` per fallback; paddock tools resolve `paddockId`.
+- **Engine**: `rotate_pasture` grazes destination and rests vacated paddock (`housing.ts:512`).
+- **Observation**: `check_rotation` reports missing rest days; `security`-style alerts name enabling tools in `observe.ts`.

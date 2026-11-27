@@ -1,21 +1,24 @@
-# Verification — fuel-logistics farmer (v6)
+# Verification — fuel-logistics farmer
 
-## Docs read
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-`lat.md/machinery-labor.md`, `lat.md/scheduler.md`, `lat.md/events-markets.md`, `lat.md/environmental-systems.md`, `lat.md/land-water.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/enterprise-economics.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`; root `README.md` and `CHANGELOG.md`.
+## Overall verdict
+- Technical support: **Partially functional** (orientation pass; purchase, reserves, delivery, burn, shock partial).
+- Economic viability: **Not verifiable** — no fixed-seed protected price/stockout comparison.
 
-## Source modules read
+## Gate summary
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | pass | `refuelToolEntry` `machinery-logistics.ts:484` inside `machineryToolEntries` `registry/machinery.ts:690`; `registry.ts:181,189` |
+| Reachable | pass | no caller price arg; catalog/shock/macro quote; `POWER_UNIT_REQUIRED` guard `:542-560` |
+| Executed | pass | handlers → ledger/scheduled → `deliverDueFuel:844`; burn `machinery-system.ts:347` |
+| Effective | partial | tiers/capacity/burn live; price divergence (F1) and ration bypass (F2) |
+| Observable/recoverable | pass | low-fuel observations + enabling tools; horizon/capacity/funds codes |
+| Settled/durable | partial | prepaid/inventory ledger once; dual cash authority (F3) |
+| Repeatable/economical | not verifiable | ids unique per tick; no run |
 
-`src/farmbench/tools/registry.ts`, `src/farmbench/runner/dispatcher.ts` (symbol verification), `src/farmbench/tools/registry/machinery-logistics.ts`, `src/farmbench/tools/registry/machinery.ts`, `src/farmbench/tools/registry/inputs.ts`, `src/farmbench/tools/registry/markets.ts`, `src/farmbench/tools/registry/advanced-systems.ts`, `src/farmbench/tools/registry/scheduler.ts`, `src/farmbench/engine/fuel-pricing.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/machinery-system.ts`, `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/engine/input-market.ts`, `src/farmbench/engine/supply-shocks.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/core/ids.ts`.
+## Symbol-location audit
+All prompt-cited symbols resolved in current source; the prompt's warnings are confirmed: tier/discount/fee helpers live in `engine/fuel-pricing.ts:4,15,31` (not `machinery.ts`); `FUEL_TANK_RESERVE_L` `machinery.ts:1121`; `refuelToolEntry` `machinery-logistics.ts:484`; `deliverDueFuel` `machinery-system.ts:844`; `postWorkOrderCosts` `scheduler/index.ts:1691`; `rationedSupplyQuantity` `supply-shocks.ts:180`. No stale or absent symbols among those cited.
 
-## Evidence classes used
-
-**source-verified** for all findings. `docs/reference/scripted-year-baseline.json` was read as a **committed-artifact** and not used as runtime proof. `agent-readiness-v4/fuel-logistics-farmer/` was read after source analysis as a **historical** lead only; stale v4 claims about gross-vs-discounted affordability were re-checked and not adopted because current source charges the discounted cost.
-
-## Not run
-
-No `bun test`, full check chain, CLI command, script, runtime probe, dispatcher invocation, or live provider was run. No `lat check` was run as part of the audit.
-
-## Caveats and unresolved checks
-
-A parallel session is editing source under a consolidated A1–A16 plan; this is a working-tree snapshot with pending fixes treated as absent unless visible. Unresolved: runtime magnitude of the price divergence, whether a fuel observation view exists after the concurrent edits, and persona profitability after pricing parity. The required `lat check` validation returned `Check failed` without detail; this audit modified no `lat.md/` file, so the failure is attributed to the concurrent source-editing stream or pre-existing graph state and remains unresolved here.
+## Probe limitations
+No runtime/test/provider probe; seed/ruleset/opening/horizon not re-probed (365-day horizon is design context). Line numbers from 2026-11-27 reads; parallel edits may shift them.

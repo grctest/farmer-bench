@@ -1,15 +1,47 @@
 # Findings and fixes
 
-Current-source findings for Combine-settings (harvest-loss) farmer, ranked by severity. All source paths/symbols below were verified to exist in the tree at audit time. No fix was applied; no regression scenario was executed.
+Severity-ranked findings with exact fixes and regression scenarios.
 
-Audit frame: seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days. Evidence labels: source-verified / committed-artifact / historical; no runtime-probed claim.
+Frame: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-| ID | Severity | Stage | Grounded finding (source-verified) | Current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) | A-map |
-|---|---|---|---|---|---|---|---|---|
-| V32-01 | High | 6 Settlement | Harvest completion applies combineLossFromSettings.rotorLossPct and crackedGrainPct to the lot, then machinery-system Night processing applies combineRotorLossPct and crackedGrainDockPct again to the same L-<order id> lot, so rotor loss and cracked-grain dockage are charged twice. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion; src/farmbench/engine/harvest.ts#combineLossFromSettings; src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/machinery.ts#combineRotorLossPct / #crackedGrainDockPct` | Choose one authoritative writer: remove the Night combineRotorLossPct/crackedGrainDockPct lot write and keep the completion-time combineLossFromSettings effect (or vice versa), and persist a single `combineLossApplied` marker on the work order to make the path idempotent. | Harvest a field with out-of-band settings and confirm exactly one rotor-loss and cracked-dock reduction on the resulting lot. | Harvest with calibrated in-window settings and confirm no loss or dockage is applied at completion or at the following Night. | A13 (pending) |
-| V32-02 | Medium | 4 Header and rocks | headerMismatchOutcome is used only to attach mismatchLossPct/dockageCentsPerBu to an IMPLEMENT_INCOMPATIBLE rejection in activateOperationWorkOrder; activation always rejects an incompatible header, so the priced mismatch path in harvestToInventory (headerMismatch:true) has no live way to reach a saleable lot or cash. | `src/farmbench/engine/harvest.ts#headerMismatchOutcome; src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder; src/farmbench/engine/harvest.ts#harvestToInventory` | Either allow a priced header mismatch to activate with a recorded mismatch penalty and let harvestToInventory consume it, or remove the priced mismatch branch from harvestToInventory and document that mismatch is a hard refusal only. | Configure a compatible header and confirm a normal harvest with no mismatch loss. | Attempt to activate an incompatible header and confirm a hard IMPLEMENT_INCOMPATIBLE refusal with no lot created and no priced mismatch posted. | A13 (pending) |
-| V32-03 | Low | 3 Settings | combineSettingsInBounds is exported from harvest.ts but has no caller; createHarvestWorkOrder reimplements the same cylinder/fan/speed bounds inline, so the published bounds helper can drift from the enforced envelope. | `src/farmbench/engine/harvest.ts#combineSettingsInBounds; src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` | Call combineSettingsInBounds from createHarvestWorkOrder instead of duplicating the band checks, and return a single VALIDATION_ERROR carrying the published bounds on failure. | Submit settings inside the published band and confirm the order is created with persisted effect data. | Submit a fan speed of 2000 rpm and confirm a VALIDATION_ERROR naming the 400–1500 band. | A5 (pending) |
+| ID | Severity | Title | Primary evidence |
+|---|---|---|---|
+| V32-01 | Low | harvest_field exports no input schema for the advertised settings | tools/registry/field-work.ts#fieldWorkToolEntries:343-350; runner/tool-validation.ts#validateToolArgs:54-57; tools/registry-work-order-harvest.ts:354-395 |
+| V32-02 | Low | Two loss calculators coexist, but a flag prevents double application | engine/harvest.ts#combineLossFromSettings:248; engine/machinery.ts#combineRotorLossPct:1374/#crackedGrainDockPct:1403; engine/machinery-system.ts:1225-1248; engine/crop-completion.ts:2217 |
+| V32-03 | Low | Header mismatch loss is only live behind caller acknowledgement | tools/registry-work-order-harvest.ts#createHarvestWorkOrder:219-252; engine/scheduler/machine-capability.ts:700-725; engine/harvest.ts#headerMismatchOutcome:347 |
 
-## Notes
+## V32-01 — harvest_field exports no input schema for the advertised settings (Low)
 
-Every finding has a concrete file/symbol fix. Fixes are proposals only; the concurrent A1–A16 stream may already have landed some of them.
+**Evidence class:** source-verified
+
+The `harvest_field` definition lists `cylinderConcaveMm`, `fanRpm`, `groundSpeedKph`, `rotorSpeedRpm` and `sieveOpeningMm` in its description but declares no `inputSchema`. `validateToolArgs` returns `ok:true` when schema is undefined, so Ajv performs no structural validation; the handler bounds-checks concave 0-30, fan 400-1500 and ground speed 2-12 (registry-work-order-harvest.ts:354-395). The runtime guard exists, but exported schema parity does not (source-verified).
+
+**Fix:** Add a typed `inputSchema` to `harvest_field` mirroring the five settings and their aliases, keeping `validateToolArgs` as the first gate.
+
+**Positive regression:** A call with `fanRpm:100` fails validation with a structured issue before reaching the handler.
+
+**Negative regression:** A call with `cylinderConcaveMm:31` is rejected with `VALIDATION_ERROR` and no work order is created.
+
+## V32-02 — Two loss calculators coexist, but a flag prevents double application (Low)
+
+**Evidence class:** source-verified
+
+`combineLossFromSettings` prices loss at work-order completion while `combineRotorLossPct`/`crackedGrainDockPct` re-price it in the machinery Night pass. The `combineLossApplied` flag set by `harvestToInventory` (crop-completion.ts:2217) makes the Night pass skip already-priced lots (machinery-system.ts:1236). Verified guard, not a defect; any lot-creation path omitting the flag is charged once at Night only (source-verified).
+
+**Fix:** Keep the flag and assert it in `harvestToInventory` for every grain lot; add an invariant that a flagged lot is never re-priced by the fleet pass.
+
+**Positive regression:** A work-order harvest lot loses rotor percentage exactly once between completion and the next Night.
+
+**Negative regression:** A lot created without the flag is charged once at Night and never twice.
+
+## V32-03 — Header mismatch loss is only live behind caller acknowledgement (Low)
+
+**Evidence class:** source-verified
+
+An incompatible header is rejected with `IMPLEMENT_INCOMPATIBLE` unless the caller passes `mismatchOverride:true` (registry-work-order-harvest.ts:239-252). The priced 18% loss and dockage from `headerMismatchOutcome` therefore apply only on the acknowledged path; the rejection response also displays `mismatchLossPct`, which could be read as an already-incurred cost (source-verified).
+
+**Fix:** Relabel the rejection field `projectedMismatchLossPct` and require a catalog/field reason for the override to count as an explicit priced risk decision.
+
+**Positive regression:** A mismatched header without override leaves no work order and no loss posted.
+
+**Negative regression:** A mismatched header with override posts the published loss and dockage to the resulting lot.

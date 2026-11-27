@@ -1,25 +1,24 @@
-# Stage 1 — Identity and terms (forward contract)
+# Stage 01 — Identity and terms
 
-Verdict: **pass** — status values and terms are state-derived and exposed by `get_contract_terms`/`get_contract_settlement`. Evidence: source-verified; runtime not re-probed.
+**Verdict: Partial — terms state-derived, readout mispriced (FWD-01).**
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| Statuses `open|pending_payment|settled|defaulted` | source-verified | `engine/markets.ts:126-130` | pass |
-| `ForwardMarketingContract` fields incl. pricingVariant | source-verified | `markets.ts:133-164` | pass |
-| `get_contract_terms` single entry, phase `*` | source-verified | `tools/registry/quotes.ts:595` | pass |
-| Terms from state, spot from engine | source-verified | `quotes.ts:599-625` | pass |
-| `get_contract_settlement` single entry | source-verified | `quotes.ts:641` | pass |
+| Instrument is `forward contract` with statuses `open\|pending_payment\|settled\|defaulted` | `engine/markets.ts#ForwardMarketingContractStatus` at `149-153`, `#ForwardMarketingContract` at `156-187` | Exact union; contract carries type/pricingVariant, price, delivery, status, settlement fields | S |
+| Terms catalog-/state-derived | `tools/registry/markets.ts#sign_marketing_contract` at `454-488` | `basePriceCentsPerUnit = crop.base_price.amount_cents`; caller `price`/`priceCents` rejected at `435-445` | S |
+| Exposed by `get_contract_terms` | `tools/registry/quotes.ts#getContractTerms` at `639-683` | Returns stored contracts plus spot, offer, fee bands, claim, enabling tools | S |
+| Caller-supplied price/premium/deadline | `markets.ts:428-445,454-488` | Rejected (`VALIDATION_ERROR`); basis/floor only for matching variants and clamped in `signForwardContract` (CA `marketing-channels.md`) | S |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + schema:** `get_contract_terms` / `get_contract_terms`, `get_contract_settlement` / `get_contract_settlement`; generated schemas carry `contractId`, `contract_id`, `filed`, `inspectorSignoff`, `weatherRecord`.
-- **Registration/availability:** both registered once in `quotes.ts`; phase `*`, readOnly.
-- **Handler:** `quotes.ts#getContractTermsTool:599-626` returns contracts with spot, offer, fee bands, enabling tool; `#getContractSettlementTool:645-670` returns settlement lines.
-- **Engine mutation:** none (read path).
-- **Scheduler/Night:** `settleDueForwardContracts` in `marketing-contracts.ts` writes the statuses.
-- **Persisted state/invariants:** `state.market.contracts`; invariant hub enforces forward/deferred status rules (`invariants.md:11`).
-- **Observation/alert:** `namedDeadlines` publishes delivery/payment dates (`observe-alerts.ts:399-421`).
-- **Ledger/NAV:** settlement lines feed cash/receivables once.
-- **Fix refs:** F-14 (bad enabling tool in settlement read).
+- **Tool / schema**: `sign_marketing_contract` (`M/A/E`, order 37), `get_contract_terms` (`'*'`, readOnly, order 75.1), `get_contract_settlement` (75.2).
+- **Registration / availability**: one entry each in `TOOL_REGISTRY`; `markets` domain; `TOOL_BY_NAME` rejects duplicates.
+- **Handler**: `markets.ts:369-489` validates crop catalog row, buyer delivery slot, variant and caller price keys; delegates to `engine/marketing-contracts.ts#signForwardContract`.
+- **Engine mutation**: contract appended to `state.market.contracts` by `signForwardContract` (`marketing-contracts.ts:635-733`).
+- **Night caller**: `engine/market-system.ts#createMarketSystem` and `finance/financial-lifecycle.ts#advanceFinancialLifecycles` (CA `finance.md#Lifecycles`).
+- **Persisted state / invariants**: `state.market.contracts`; forward/deferred status rules in `state/invariants.ts#assertStateInvariants` (CA `invariants.md#Invariant hub`).
+- **Observation / alert**: `get_contract_terms`, `get_contract_settlement`, `contract_delivery:<id>` deadline with `get_contract_terms` hint (`finance.ts:219-227`).
+- **Finding FWD-01**: `quotes.ts:659` sets `spot = marketPrice(state.market, 'corn')` unconditionally, so a soybean or flower contract's `spotCents`/`offerCents` are corn-derived. Fix: resolve per `contract.cropId` via `marketPriceUnit`/`marketPrice(market, contract.cropId)` with a null/explicit fallback.
+- **Evidence class**: S; no runtime probe.

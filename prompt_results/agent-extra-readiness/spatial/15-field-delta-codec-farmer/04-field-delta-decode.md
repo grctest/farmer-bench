@@ -1,34 +1,13 @@
 # Stage 4 — Field delta decode
 
-## Question
+**Verdict: PASS for the codec in isolation — byte-identical overlay, base untouched, geometry/checksum mismatches rejected.**
 
-Does replay restore a byte-identical raster without mutating the base, rejecting geometry mismatches?
+**Doc intent.** `lat.md/spatial-internals.md#Delta encoding`: `decodeDelta` verifies the checksum before overlaying onto a copy of the base, leaving the base untouched; `lat.md/spatial-realism.md#Grid snapshots`: explicit `chunkLens` are authoritative on restore through `decodeFieldDelta`.
 
-## Intended contract (docs)
+**Source-verified.** `decodeFieldDelta` (`src/farmbench/engine/spatial/grid-tick.ts:1248-1279`) checks `base.length === record.cells === grid.cells` (`:1253-1255`) and `gridChunks.length === chunkLens.length` (`:1256-1258`), sums expected lengths, calls `decodeDelta(new Float32Array(total), record.delta)` (`:1260`), copies the base with `new Float32Array(base)` (`:1261`), re-checks per-chunk geometry `range.rows*range.cols === expected` (`:1268-1273`), and overlays cells in `cellsOfChunk` order (`:1274-1276`). The inner `decodeDelta` (`parallel/snapshot-delta.ts:94-124`) verifies FNV-1a before overlay and never mutates `base`.
 
-`lat.md/spatial-internals.md#Delta encoding:35` says `decodeDelta` restores a delta deterministically. `grid-tick.ts#GridChunkDelta` doc (978-985) promises `decodeFieldDelta` restores with the base untouched, skipping clean chunks by reference. `lat.md/spatial-realism.md#Grid snapshots:25-29` promises replay restores rasters exactly.
+**Runtime-probed.** A record produced by `encodeFieldDelta` round-tripped byte-identically (`decodeFieldDelta.roundtrip true`). A tampered `chunkLens` (one element +1) threw `"delta cells mismatch"`; a separate geometry mismatch path exists at `:1271`. The original base buffer was unchanged after decode. A **zero base** at the clean chunk returned 0 instead of the committed 77 — the bug is in the caller, not in `decodeFieldDelta`.
 
-## What works
+**Agent impact.** The decoder is trustworthy if given the right base; replay gives it the wrong base (F-15-01).
 
-- `decodeFieldDelta` (`src/farmbench/engine/spatial/grid-tick.ts:1038-1069`) copies the base (`const out = new Float32Array(base)` at 1051), so it never mutates the caller's raster. This is a code-level guarantee (the unit test at `grid-tick-wiring.test.ts:434-442` does not assert base immutability); the probes here verify the guards below, not that copy.
-- Guard rails behave as documented. Probe `p15-codec2.ts` (`tamper`):
-  - wrong `chunkLens` → `RangeError: delta cells mismatch` (via `decodeDelta`'s `delta.cells !== base.length` check at `snapshot-delta.ts:98`, because the recalculated `total` differs from declared cells);
-  - corrupted checksum → `RangeError: delta checksum mismatch` (`snapshot-delta.ts:109-110`);
-  - wrong base length → `RangeError: delta base length mismatch` (`grid-tick.ts:1043-1045`).
-- The explicit 2D geometry guard at `grid-tick.ts:1060-1063` (`range.rows * range.cols !== expected`) rejects a chunk whose `chunkLens` disagrees with the grid.
-
-## What is broken or missing for an AI agent
-
-- **It cannot restore a byte-identical raster from a multi-chunk record**, because the encoder (stage 3) hands it a truncated/garbled payload. Probe `p15-codec2.ts`: `decodeFieldDelta(new Float32Array(6480), grid, record)` → `exact: 4768`, `wrong: 1712`, first wrong cell `4768` expected `139.45` got `0`. The geometry checks pass because `chunkLens` is internally consistent; the corruption is silent.
-- **No production path reaches it.** Caller matrix: `decodeFieldDelta` appears only at `grid-tick.ts:1038`, the doc comment at 984, and `tests/unit/engine/grid-tick-wiring.test.ts:44,434,750`. `restoreFieldGrid` (`grid-tick.ts:937-976`) — the function actually called by the live session (`dispatcher.ts:384`) — uses `restoreGrid` (full raster) from `io.ts`, never `decodeFieldDelta`.
-- Its encoder partner throws at `cellM 1/10`, so for those LODs no record reaches the decoder at all.
-
-## Fix
-
-1. Apply the stage-3 codec fix, then add a regression that `decodeFieldDelta` reproduces the live `moistureMm` raster bit-for-bit for **all** dirty chunks at `cellM 1/5/10`.
-2. Route restore through the codec: in `createSession` (`dispatcher.ts:383-385`), when a persisted record has `kind === 'grid-chunk-delta-v1'`, call `decodeFieldDelta` instead of `restoreFieldGrid`; keep full-raster restore for legacy records.
-3. Export the helper on a public barrel if an agent-facing replay tool is to call it (stage 7 fix).
-
-## Evidence citations
-
-`src/farmbench/engine/spatial/grid-tick.ts#decodeFieldDelta:1038-1069`, `#restoreFieldGrid:937-976`; `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#decodeDelta:94-124`; `src/farmbench/runner/dispatcher.ts:382-385`; `tests/unit/engine/grid-tick-wiring.test.ts:416-446`; probe `p15-codec2.ts` (`roundTrip`, `tamper`); `lat.md/spatial-internals.md#Delta encoding:31-35`; `lat.md/spatial-realism.md#Grid snapshots:25-29`.
+**Fix.** No decoder change; fix `restoreGridSnapshotsForReplay` and add a test asserting `base` immutability plus clean-cell preservation.

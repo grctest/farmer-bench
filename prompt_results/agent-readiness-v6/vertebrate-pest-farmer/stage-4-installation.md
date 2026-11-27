@@ -2,7 +2,7 @@
 
 ## Stage verdict
 
-Partially functional (source-verified)
+Partially functional (source-verified).
 
 ## Scope
 
@@ -12,34 +12,34 @@ Partially functional (source-verified)
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `install_wildlife_control` in `wildlifeToolEntries` (`M/A/E`, order 91.2) | source-verified |
-| Provider schema / fallback / aliases | Closed keys `controlId`/`control_id`, `fieldId`/`field_id` | source-verified |
-| Dispatcher validation | `isWildlifeControlId` rejects unknown ids; night mutation refusal | source-verified |
-| Handler | Calls `installWildlifeControl`, returns cost, targets and treatment-decision data | source-verified |
-| Engine mutation | Prunes controls with `controlEfficacy <= 0`, checks `MAX_WILDLIFE_CONTROLS_PER_FIELD`, charges `acres * costCentsPerAcre`, posts ledger, appends `WC-year-day-n` with install dates | source-verified |
-| Scheduler / Night caller | Night damage reads installed controls via `wildlifeFieldFactor` | source-verified |
-| Persisted state / invariants | `field.wildlife.controls` persists; cash/ledger agree; `assertStateInvariants` holds | source-verified |
-| Observation / alert | Status shows control id and remaining efficacy after installation | source-verified |
-| Ledger / NAV / scoring | Cost posts once to `crop_protection`/`cash`; NAV reflects cash and later quality | source-verified |
+| Registry / phase | Single `install_wildlife_control` entry, `field_work`, `M/A/E`, order 91.2 | source-verified |
+| Aliases | `fieldId`/`field_id`, `controlId`/`control_id` | source-verified |
+| Engine mutation | `installWildlifeControl` posts cash, prunes inactive controls, caps at `MAX_WILDLIFE_CONTROLS_PER_FIELD = 4` and stores dated expiry | source-verified |
+| Unique ids | Control ids are derived from field/year/day/index with a high-water guard | source-verified |
+| Result data | Handler returns `costCents` and `WILDLIFE_CONTROLS[controlId].targetIds` | source-verified |
+| Guard paths | `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` | source-verified |
+| Dispatcher | Phase lock and schema validation via `invokeToolCore` | source-verified |
+| Invariants | Control records bounded by the invariant hub | source-verified |
+| Ledger / NAV | One cash posting per install; no phantom charge on rejection | source-verified |
 
 ## Positive path
 
-A valid, affordable control posts cash, prunes expired controls and records a unique dated installation whose efficacy decays on schedule.
+A valid, affordable control is installed once with a target list, a dated expiry and a single cash debit.
 
 ## Negative / guard path
 
-`UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` are specific and non-destructive; no duplicate ids are created after pruning because ids include the pruned length.
+A full set of still-active controls returns `RECORD_CAP_EXCEEDED` unchanged; stale controls are pruned before the cap check, so repeat seasons are possible.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/wildlife.ts#install_wildlife_control
-- src/farmbench/engine/wildlife.ts#installWildlifeControl#controlEfficacy#MAX_WILDLIFE_CONTROLS_PER_FIELD#WILDLIFE_CONTROLS
+- src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries (order 91.2)
+- src/farmbench/engine/wildlife.ts#installWildlifeControl#MAX_WILDLIFE_CONTROLS_PER_FIELD#isWildlifeControlId
 - src/farmbench/engine/ledger.ts#postLedgerEntry
 
 ## Evidence labels
 
-**source-verified** for all traced rows. No **runtime-probed** claim.
+**source-verified** for all rows. No **runtime-probed** claim.
 
 ## Stage-specific findings
 
-- No new finding unique to this stage.
+None open at this stage.

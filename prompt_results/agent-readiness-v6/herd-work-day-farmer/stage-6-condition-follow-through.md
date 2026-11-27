@@ -1,31 +1,41 @@
-# Stage 6 — Condition follow-through (herd-work day)
+# Stage 6: Condition follow-through
 
-**Stage verdict:** Partially functional.
+## Verdict
 
-**Scope:** `track_condition mode=start|stop`, `get_welfare_report`, `manage_livestock inspect/reserves/feed`, `get_herd_status` after a session; `bodyConditionScore`, `bcsTrend`, `conditionDrift`, `feedHazardTrigger` callers, bounded history, and whether real weight/condition reaches welfare/growth/sale value.
+**Partially functional.** BCS and condition drift helpers have production callers; some depth helpers remain advisory-only.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` (`track_condition`), `src/farmbench/tools/registry/foundation.ts`, `src/farmbench/tools/livestock/livestock.ts` | source-verified | M/A/E and `*`. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` (`mode`, `conditionScore`) | source-verified | Keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to handlers. |
-| Handler | `src/farmbench/tools/registry/animal-care.ts` (544,586–614), `src/farmbench/tools/registry/foundation.ts` (288) | source-verified | `bcsTrend` published. |
-| Engine mutation | `src/farmbench/engine/livestock-depth.ts#bodyConditionScore`, `#bcsTrend`, `#feedHazardTrigger` (83), `src/farmbench/engine/livestock-reserves.ts#conditionDrift`, `src/farmbench/engine/livestock-tick-helpers.ts` (278) | source-verified | BCS has production callers; `feedHazardTrigger` does not. |
-| Scheduler / Night caller | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | source-verified | Condition drift/gain settle Nightly. |
-| Persisted state / invariants | `src/farmbench/engine/state/realism-contracts.ts` (106) | source-verified | `bodyConditionScore` bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` (1377–1383) | source-verified | `conditionScore` published. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/livestock.ts` | source-verified | Weight/condition affect value. |
+- **Public tool / action:** track_condition mode=start|stop, get_welfare_report, manage_livestock action=inspect|reserves|feed, get_herd_status
+- **Exact schema / aliases:** mode aliases; no caller bodyConditionScore input accepted.
+- **Registration & availability predicate:** Foundation/animal-care registries.
+- **Handler:** animal-care.ts:776, :846 bcsTrend; foundation.ts:305.
+- **Engine mutation:** bodyConditionScore (livestock-depth.ts:18), bcsTrend (:44), feedHazardTrigger (:91), conditionDrift (livestock-reserves.ts:136).
+- **Scheduler / Night caller:** advanceHerdForTick consumes conditionDrift (livestock.ts:294).
+- **Persisted state & invariants:** herd.conditionScoreHistory, bodyConditionScore, healthPct.
+- **Observation / alert:** welfare report and herd status expose trend.
+- **Ledger / NAV settlement:** Condition affects mortality/growth and sale value via valuation.
 
-## Positive path
+## Gate matrix
 
-`bodyConditionScore` is consumed by `livestock-tick-helpers.ts:278` and `bcsTrend` by `animal-care.ts:544,614` and `foundation.ts:288`; `runWeighSession` seeds BCS history, and `conditionDrift` feeds the Night tick, so real weight/condition changes reach welfare, growth and sale value.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Multiple read tools (source-verified). |
+| Reachable | Herd state required (source-verified). |
+| Executed | Handlers live (source-verified). |
+| Effective | Condition reaches tick (source-verified). |
+| Observable | Welfare/herd status (source-verified). |
+| Settled | No direct cash (source-verified). |
+| Repeatable | History bounded (source-verified). |
 
-## Negative / guard path
+## Evidence matrix
 
-`feedHazardTrigger` (livestock-depth.ts:83) is an exported helper with no production caller: the advertised feed-hazard trigger from condition/feed does not itself change state or raise a notice. `bodyConditionScore`/`bcsTrend` are wired; only `feedHazardTrigger` is advisory-only.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| bodyConditionScore/bcsTrend have production callers | source-verified | livestock-tick-helpers.ts:289; animal-care.ts:776 |
+| conditionDrift consumed in livestock.ts | source-verified | livestock.ts:294 |
+| feedHazardTrigger caller localized in livestock-depth.ts | source-verified | livestock-depth.ts:129 |
 
-## Findings
+## Notes
 
-- HW-03 (Low): `feedHazardTrigger` advisory-only — [findings-and-fixes.md](findings-and-fixes.md).
+No additional stage-specific notes.

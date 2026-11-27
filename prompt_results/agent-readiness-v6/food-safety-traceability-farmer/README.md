@@ -1,28 +1,22 @@
-# Food-safety and traceability farmer — agent readiness v6
+# Food-safety and traceability farmer — agent readiness v6 (current-source re-audit)
 
-**Overall verdict: Partially functional**
+**Overall verdict: Partially functional** — technical support mostly present; persona economics **not verifiable** from source.
 
-This is a current-source snapshot, not a runtime benchmark result. Technical support and economic viability are reported separately; no provider, test suite, script, or runtime probe was executed.
+## Run context recorded for all evidence
+
+No dispatcher run, `bun test`, check chain, CLI command, script, or live model provider was executed. No `seed`, `rulesetId`, or opening-scenario id was recorded because no probe was run; horizon is the nominal 365-day `standard` season. Claims are **source-verified** (traced in current source), **committed-artifact** (published reference), or **historical** (prior audit). Nothing is **runtime-probed**.
 
 ## Technical support (source-verified)
 
-Source-verified: `get_food_safety_status`, `get_herd_status`, `get_observation`, `manage_livestock action=treat`, the livestock/processed/direct sale tools and `record_chain_audit`/`verify_field` are registered and reach real handlers. `recordTreatment`/`checkLivestockSaleAllowed` enforce integer withdrawal ticks; `sellLivestockProduct` runs a seeded residue test and a unified `livestockSaleGate`; `processValueAddedBatch` mints graded finished lots and `finishedGoodSaleBlock` gates their sale; `evaluateVerificationCheck` consumes operations-log actions. Gaps: the residue draw is keyed by day/phase rather than lot alone, the residue fine fires before other sale gates, the processed-product withdrawal gate is species-agnostic, and chain-audit status is self-attested. Technical support is partial.
+The gate chain reaches real state: `engine/livestock-health.ts#recordTreatment`, `#checkLivestockSaleAllowed`, `#withdrawalTicksRemaining` feed the shared `engine/livestock-sale-gate.ts#livestockSaleGate`, which has live callers in the livestock sale tools (`tools/livestock/registry-livestock-sales.ts`, `registry-livestock.ts`) and `registry/markets.ts`. `engine/food-safety.ts#residueTestOutcome` is lot-id-stable and its result is persisted by `withPersistedResidueResults`, called at the sale path (`tools/registry/markets.ts:770`) and by the residue-lab tool (`tools/registry/food-safety-residue-lab.ts:160`), so a preview cannot disagree with settlement. `traceabilityComplete` requires a non-empty origin chain (line 310-333), `finishedGoodSaleBlock` gates processed lots (342-352), `livestockSaleGate` enforces standstill/quarantine/withdrawal/certificate parity, and `lotConsumptionBlock` (437-492) gives specific, non-destructive rejections with enabling tools. Support is partial because of the identity-coarseness and processed-product-prefix gaps below.
 
 ## Economic viability (not verifiable from source)
 
-Not verifiable from source. No fixed-seed 365-day persona run was executed; blocked-versus-clean sale cash, fines and NAV outcomes are unmeasured. The published reference is a committed artifact for the scripted driver.
-
-## Scope
-
-The saleability-guardian persona: treatment records, withdrawal countdowns, seeded residue tests, lot lineage, sale gates and evidence, traced over a 365-day `standard` horizon. Ration formulation, breeding and price strategy are out of scope. No seed, ruleset or opening scenario was executed.
-
-## Method and evidence labels
-
-Prompt read in full; all non-test design and implementation-map docs plus README/CHANGELOG read; traced registry assembly, schema export and validation, dispatcher gating, handlers, engine mutation, Night settlement, observation, ledger/NAV and invariants. Searched callers of residue, withdrawal, traceability, processing and audit helpers. Prior audit reports were not used as authority. Labels: **source-verified**, **committed-artifact**, **historical**; no **runtime-probed** claim.
+No fixed-seed persona run was performed; the published reference (`docs/reference/scripted-year-baseline.json`) is a **committed-artifact** for the scripted driver, not this persona. Neither seed-1 nor generic profitability establishes this persona.
 
 ## Severity counts
 
-Critical 0; High 0; Medium 4; Low 0. Re-check live source because a concurrent remediation wave may have closed a mapped item.
+Critical 0 · High 1 · Medium 3 · Low 1
 
 ## Stage documents
 
@@ -38,10 +32,8 @@ Critical 0; High 0; Medium 4; Low 0. Re-check live source because a concurrent r
 
 ## Top open issues
 
+- **H-37-1:** `matchingWithdrawalActive` falls back to a species-wide match when a raw lot has no `sourceHerdIds`, so one treated herd can block unrelated, clean lots of the same product.
+- **M-37-2:** `processedProductResiduePossible` only recognises product ids starting with `processed_`; a value-added batch with any other id prefix is exempt from `finishedGoodSaleBlock`.
+- **M-37-3:** `finishedGoodSaleBlock` is not consumed by every sale outlet — it is observed in `community.ts` and the read tool — so processed-lot gates depend on the outlet's own caller.
 
-- **M-37-1 (Medium):** `residueTestOutcome` includes clock day/phase in its seed coordinate, so a given lot's buyer-test result changes across days/phases rather than being lot-stable.
-- **M-37-2 (Medium):** `sellLivestockProduct` posts a residue fine/violation/standing hit before `livestockSaleGate`, so a sale already blocked by standstill/quarantine/certificate still incurs the residue penalty.
-- **M-37-3 (Medium):** `finishedGoodSaleBlock` treats any herd of any species in withdrawal as blocking every `processed_*` sale.
-- **M-37-4 (Medium):** `record_chain_audit` validates the duty id against `allDuties()` but accepts a caller-supplied `status='complete'` with no completed-work check.
-
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked table and [verification.md](verification.md) for the read list and caveats.
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

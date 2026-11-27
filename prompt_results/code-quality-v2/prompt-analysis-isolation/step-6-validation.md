@@ -1,78 +1,37 @@
-# Step 6 — Validation (static only)
+# Step 6 — Validation
 
-## Operator override — validation intentionally not run
+## Commands run (read-only; exit codes)
 
-Per the hard RESOURCE RULE in the operator instructions, **no command-based
-validation was executed**: no `bun`, `bun run check`, `bun test`,
-`lat check`, docs generator, benchmark, git command, or shell grep was run. The
-prompt's step 6 and deliverables section request attaching `bun run check`,
-`bun test`, `lat check` and a final grep as evidence; those are replaced here by
-**static Grep/Glob/Read evidence**, and **the live final grep was intentionally
-skipped**. Consequently this audit makes no claim about runtime/test/lat-check
-pass rates — only about what the files statically contain at the cited lines.
-
-## Requested validation → static substitute
-
-| Prompt step 6 item | Status | Static substitute / evidence |
+| Command | Exit | Evidence file |
 |---|---|---|
-| `bun run check` | **Skipped (operator rule)** | `package.json:15` read to identify the chain; `package.json:16` `file-size` gate inspected at `scripts/check-file-length.ts:19-101`. No pass/fail asserted. |
-| `bun test` | **Skipped (operator rule)** | Test files inspected only for naming/docstrings (step 1, step 3 §3.4); no suite executed. |
-| `lat check` | **Skipped (operator rule)** | Wiki links classified by target in step 2. Note: `lat.md/agent-readiness.md:49` broken prompt-folder link is gone (prior F-02 fixed); the three `wave I` backlinks at `tests/unit/engine/wave-i-certifications-programs.test.ts:46,257,444` now have real targets at `lat.md/tests/unit-engine.md:3073,3079,3085` (prior F-05 sub-issue fixed). No overall error count asserted. |
-| Docs generator (`docs:tools`, `api:manifest`) | **Skipped (operator rule)** | Generated surfaces statically searched — step 5 (zero audit paths in `docs/**` and `src/**`). |
-| Final grep proving zero audit-folder references in production paths | **Intentionally skipped (operator rule)** | Static tool searches enumerated in step 1; residual references enumerated in `findings-and-fixes.md`. No live final grep was run. |
+| `bun run check` | 1 | `/tmp/opencode/farm-audit/check.log` |
+| `bun run lint` | 0 | `gate-lint.log` (478 warnings, 0 errors) |
+| `bun run types` | 0 | `gate-types.log` |
+| `bun run arch` | 0 | `gate-arch.log` |
+| `bun run orphans` | 0 | `gate-orphans.log` |
+| `bun run unused-exports` | 0 | `gate-unused-exports.log` |
+| `bun run floating-promises` | 0 | `gate-floating-promises.log` |
+| `bun run cycles` | 1 | `gate-cycles.log` (71-module engine cycle) |
+| `bun run catalog` | 0 | `catalog.log` |
+| `bun run api:check` | 0 | `api-check.log` (1,008 exports match) |
+| `bun run reference:check` | 0 | `reference-check.log` |
+| `bun run bench:tick` | 0 | `bench-tick.log` |
+| `node_modules/.bin/lat check` | 0 | "All checks passed in 38.0s"; no `lat.md/` edit made (the built-in `lat_check` tool reported only "Check failed" without diagnostics, so the CLI output is the evidence used) |
 
-## Static residual-reference inventory (production paths)
+`bun run check` stops at `file-size` because of the audit-output misclassification in step 5 and two unrelated one-line source growths. `bun test` was terminated by the harness timeout (SIGTERM at 600 s) during `tests/unit/cli.test.ts`; no test failure was observed before termination. These are **environmental/parallel-work blockers**, not consequences of this audit.
 
-These are the concrete audit/prompt folder or output-file references found by
-static search in product paths. Every line maps to a finding in
-`findings-and-fixes.md`.
+## Final grep — remaining audit-folder references in production paths
 
-| Location | Reference | Finding |
-|---|---|---|
-| `scripts/check-file-length.ts:22,24-30` | `AUDIT_OUTPUT_PREFIXES` + comment | F-01 (HIGH) |
-| `lat.md/environmental-systems.md:35` | `[[agent-environmental-readiness/IMPLEMENTATION-PLAN.md]]` | F-02 (MEDIUM) |
-| `lat.md/agent-readiness.md:3,7,11,13,21,35,39,43,53,55,59,61,65,67,79,81,93,101,107,115` | audit folder / output file paths (incl. nonexistent `prompts/environmental-prompts/` at `:53`) | F-04 (MEDIUM) |
-| `lat.md/testing-readiness.md:5,17` | `[[testing-readiness/README.md]]`, `[[testing_prompts/README.md]]`, `[[agent-readiness-v2/README.md]]` | F-05 (MEDIUM) |
-| `tests/unit/**` (8 first-line docstrings, 4 `describe` blocks, 14 audit-named files) | `agent-readiness`, `wave-N` lineage; `lat.md/agent-readiness.md:21` glob | F-03 (MEDIUM) |
-| `.gitignore:18` | `/agent-readiness` | F-06 (LOW / out of explicit scope) |
-| `CHANGELOG.md:23,25,26` | `agent-readiness-v2`, `tests/unit/agent-readiness-*` | F-07 (Info — keep: history) |
+Run: grep over `src scripts tests README.md CONTRIBUTING.md lat.md` (excluding cache/plans/deferred).
 
-Static per-area counts for the concrete audit-folder patterns:
-`src` **0**, `docs` **0**, root `README.md` **0**, `CONTRIBUTING.md` **0**,
-`package.json`/`biome.json`/`tsconfig.json`/`release-manifest.json` **0**,
-`scripts` **1 file** (7 literals + comment), `tests` **8 docstring files** (+ filename
-lineage), `lat.md` **4 files** (concrete references), `.gitignore` **1**,
-`CHANGELOG.md` **1 file**.
+Remaining hits (verbatim locations):
 
-## Legitimate documented concepts (distinguished, not findings)
+```
+src/farmbench/runner/lifecycle-drivers-environmental.ts:1462  sales-prompts/59-65
+scripts/check-file-length.ts:24,27,30                          agent-readiness/, agent-sales-readiness/, testing-readiness/
+lat.md/agent-readiness.md:41,57,59,63,65,69,71,121             prompt folders / audit output folders
+lat.md/testing-readiness.md:5,9                                testing_prompts/, prompt_results/testing-readiness/
+lat.md/flowers.md:55                                           sales-prompts/59-65
+```
 
-- **`scenario`** — `src/farmbench/runner/scenario-library.ts:1,30,66,463,467,524-577`,
-  `src/farmbench/core/rng.ts:20`, `src/farmbench/runner/results.ts:149`: benchmark
-  scenario definitions and RNG streams (C-01).
-- **`prompt`** — provider prompt construction under `src/farmbench/providers/**` (C-02).
-- **`audit` as verification** — `scripts/check-security.ts:42-75`,
-  `scripts/checklist-audit.ts:36,477,500`, chain/NAV audits (C-03).
-- **`readiness` as domain predicate** — `tests/unit/engine/bees.test.ts:717`,
-  `livestock-breeding-health.test.ts:677`, `phenology-maturity-sweep.test.ts:425` (C-04).
-- **Readiness as design intent** — `lat.md/lat.md:62-63`,
-  `lat.md/validity-evidence.md:19`, `lat.md/code-quality-improvements.md:3` (C-05/C-06);
-  the readiness concept docs remain sanctioned homes provided their literal
-  artifact paths are reworded (C-08).
-- **Immutable history** — `CHANGELOG.md:23,25,26` (C-07).
-
-Distinction rule (step 2): a reference is a finding only if it names/links/baselines
-a prompt folder or audit output folder/file; a word describing an implemented
-capability or verification activity is kept.
-
-## Environment / scope blockers (out of scope for this audit)
-
-- The prompt folders and audit output folders themselves are large and numerous;
-  the prompt forbids deleting or altering them, and this audit does not.
-- `scripts/file-size-baseline.json` is now clean but the skip behavior was moved
-  into a production script (F-01); fully removing audit names from product paths
-  requires the `.gitignore` consolidation, which is a config decision recorded as
-  a proposal, not an applied change.
-- Test-file renames (F-03) require a coordinated sweep of citations in other
-  audit reports; those reports are out of scope and were not modified.
-- No command validation means pass/fail status of `bun run check`, `bun test` and
-  `lat check` is **not established** by this report.
+**Zero references cannot be claimed in this analysis-only pass.** The step-3 proposals remove all six groups; after they are implemented the same grep should return only the concept-level words "readiness" and "scenario" with no folder paths. No repository file was modified to force a check to pass.

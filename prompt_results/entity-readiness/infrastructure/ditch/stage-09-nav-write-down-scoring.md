@@ -1,28 +1,24 @@
-# Stage 09 — NAV, write-down and scoring — ditch
+# Stage 09 — NAV, write-down and scoring
 
-Gate classification: **Not functional for this asset kind**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Partial — NAV bucket live; two divergent pricers.**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: NAV structures bucket prices `state.structures` only | `src/farmbench/engine/scoring.ts#collectRawSums:550-553` |
-| source-verified: structure write-down loops `state.structures` only | `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown:340-344, #structureWriteDownCents:282-295` |
-| source-verified: registration posts structures debit but creates no structure row | `src/farmbench/tools/registry/infrastructure.ts:127-159` |
-| source-verified: `FAILED_BIN_SPOILAGE_STEP = 0.25` reaches storage and sale only for bin/silo | `src/farmbench/engine/infrastructure-assets.ts:601,610-629; tools/registry/storage.ts:1446; engine/market-system.ts:380` |
-| source-verified: power availabilityFactor NAV bucket has no engine producer | `src/farmbench/engine/scoring.ts:446-453; lat.md/scoring.md#Optional NAV buckets` |
-| committed-artifact: documented single-authority write-down | `lat.md/scoring.md#Single-authority valuation adjustments` |
+| Claim | Source symbol | Current source behavior | Class |
+|---|---|---|---|
+| `computeNav` / `computeDetailedNav` apply structure write-down | `engine/scoring.ts#computeDetailedNav:540-740`; `engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents:35-48` | Registered assets priced from published registration cost × bounded condition, minus `repairCostCents` when failed; added once to `structures` at `scoring.ts:557-565` | S |
+| Write-down owned by `applyStructureWeatherDamage` | `infrastructure-assets.ts:751-866` lowers asset `conditionPct`; scoring reads condition | Single condition authority; weather path cannot reach assets from live caller (INF-01) | S |
+| Failed asset reduces NAV once, restored on repair | `infrastructureAssetNavValueCents` condition/failure read live from asset; repair sets condition 100/`failed:false` | NAV recovers on repair | S |
+| Audit bucket serialization | `runner/results.ts#NavBreakdownSchema` optional `infrastructureAssetNavCents:97`; `scoring.ts:626,725` | Exposed without double-counting | S/CA |
+| Two pricers | `infrastructure-service.ts#infrastructureAssetNavCents:299-305` uses `condition = failed ? 0 : conditionPct`; `scoring-nav-helpers.ts#...:35-48` uses condition × basis minus repair cost | Different failed-asset values; only the scoring helper is live (grep shows the service helper has no caller outside re-export) | S |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: none; NAV is computed by `computeNav`/`computeDetailedNav`.
-Executed/effective: `collectRawSums` reads cash from `state.finance.cashCents` and structures from `state.structures[*].resaleValueCents`/`fullResaleValueCents`; `environmentalQualityBreakdown` adds one condition write-down per structure. No code path reads `extendedSystems.infrastructure.assets` for value. `FAILED_BIN_SPOILAGE_STEP` is scoped to `grain_bin`/`silo` and reaches the sale side only through `market-system.ts#...`; it does not price `ditch`. The power `availabilityFactor` bucket defaults to 1 because no engine producer sets it, exactly as documented (source-verified).
-Settlement/durability: registration and repair cash move through `postLedgerEntry` and `finance.cashCents` is recomputed from the ledger, so cash post once; there is no corresponding asset credit or write-down for this asset (finding F-03).
-Observation: `get_detailed_nav`/score breakdowns contain no infrastructure-asset line.
-Evidence class: source-verified; no runtime probe.
-
-## Entity-specific conclusion (ditch, due day 90)
-
-NO live consumer of the ditch condition for drainage service. Tile drainage reads `state.fields[*].drainage.waterwayCondition` inside `effectiveDrainageCoefficientMmPerDay` (src/farmbench/engine/tile-drainage.ts), which is a separate field seam with no link to `extendedSystems.infrastructure.assets`. The only live consequences of a failed ditch are the generic work-order block (`infrastructureBlocksField`) and the generic pasture gate (`housing.ts#canAssignPasture`). `ditch_mowing` is an advisory chore (task-assignments.ts#TASK_KIND_SPECS) with no condition read.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+- **Handler / engine**: NAV aggregation is read-only; `season/attempt.ts#terminalSettlementPosting` posts terminal payout on forced basis only (CA `scoring.md`).
+- **Scheduler / Night caller**: Night failure changes condition → NAV changes at next scoring read.
+- **Persisted state / invariants**: `assertNavBreakdownReconciles`, `assertStateInvariants`.
+- **Observation / alert**: `get_nav_breakdown` (observability domain).
+- **Finding INF-05 (Low)**: align the two pricers — make `infrastructure-service.ts#infrastructureAssetNavCents` delegate to `scoring-nav-helpers.ts#infrastructureAssetNavValueCents` (or delete it and update re-exports in `infrastructure-assets.ts:13,30`).
+- **Positive regression**: a failed ditch's NAV equals `round(basis × condition/100) - repairCost`, clamped ≥0, and equals either helper's output after alignment.
+- **Negative regression**: an absent infrastructure seam contributes exactly zero to both NAV bases.
+- **Evidence class**: S/CA; no runtime probe.

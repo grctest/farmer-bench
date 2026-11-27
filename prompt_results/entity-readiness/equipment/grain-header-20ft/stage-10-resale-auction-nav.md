@@ -1,37 +1,40 @@
 # Stage 10 — Resale, auction and NAV
 
-**Verdict:** Functional for the sale mechanics: both `sell_machine` and `settle_machine_auction` derive price from engine state, post cash/receivables once, remove the header from inventory and feed NAV. The opening resale basis is misstated versus the published figure.
+**Entity:** `grain_header_20ft` · **Verdict: Mostly functional**
 
 ## Persona basis
-Seed none executed (runtime not re-probed); `standard`; opening `standard`; 365-day horizon. Evidence: source-verified + committed-artifact; arithmetic from source.
+
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
 | Trace element | Source symbol / location | Evidence class |
 |---|---|---|
-| Public tool + exact schema | `sell_machine` (`tools/registry/machinery.ts:511-632`; schema `machineId`); `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction` (`tools/registry/machinery-auction.ts:29,115,321`; schema `machineId`, `listingId`, `reservePriceCents/reserve_price_cents`) | source-verified |
-| Registration / availability | `machineryToolEntries` domain `machinery`, phase `M/A/E`; `TOOL_REGISTRY` unique; auction entries spread into registry (`machinery.ts:634-635`) | source-verified |
-| Handler | `sell_machine`: machine lookup, lien guard, in-use guard, quote, settlement, entries, removal (`:517-630`); auction settle: listing status guards (`:131-147`), lien guard (`:158-173`), engine quote (`:174-198`), reserve (`:199-222`), settlement/post (`:223-...`) | source-verified |
-| Engine mutation | `resaleValueAtCondition` (`machinery.ts:266-278`) via `fullConditionValueCents` (`:256-263`); `realisticResaleValueCents` (`:305-315`); `auctionRealisedGrossCents` (`:1195-1248`); `auctionHammerWithReserve` (`:1271-1288`); `auctionSettlement` (`:1300-1319`); `sellMachine` / `buyMachine` removal (`engine/equipment-acquisition.ts`) | source-verified |
-| Scheduler / Night caller | sale not scheduler-driven; auction listing status checked at settle; capital-gains/receivable settlement in finance night (`finance-night.md`) | source-verified |
-| Persisted state + invariants | machine removed from `state.machinery.machines`; ledger balanced (`assertLedgerBalanced`); non-negative money (`core/money.ts#assertNonNegativeInteger`); unique machine IDs (`invariants.ts:795`) | source-verified |
-| Observation / alert | `get_machinery_status` publishes `saleQuoteCents`, `bookValueCents`, `fullConditionValueCents`, `conditionAtResaleCents` (`registry/machinery.ts:291-299`); auction quote tool (`registry/quotes.ts:431`) | source-verified |
-| Ledger / NAV settlement | entries cash/equipment/other_income/equipment_disposal_loss (`machinery.ts:559-606`; auction `:232-...`); NAV machinery bucket `sum(resaleValueCents)` (`scoring.ts:461-462,510,549,571`) | source-verified |
+| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
+| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
+| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
 ## Evidence matrix
 
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| `resaleValueAtCondition` and `auctionRealisedGrossCents` are live callers of sell/market actions | `resaleValueAtCondition` at `registry/machinery.ts:296,622`; `auctionRealisedGrossCents` at `registry/machinery-auction.ts:180`, `registry/quotes.ts:431` | source-verified | Executed | PASS |
-| Auction fees/buyer terms from source truth, not caller price | book from `fullConditionValueCents(machine)` (`machinery-auction.ts:179`); condition/hours/seed/day from state (`:180-197`); commission/transport engine constants (`machinery.ts:1107-1109,1300-1319`); reserve from listing, not hammer price | source-verified | Effective | PASS |
-| Cash/receivables/NAV post once | single `applyEffects` post per sale (`machinery.ts:597-606`; auction `:232+`), machine removed via `sellMachine(cashAlreadyPosted:true)` | source-verified | Settled | PASS |
-| Worn/grounded header fetches less than a maintained one | condition/hours factors (`machinery.ts:1224-1229`) and condition-scaled quote (`:266-278`) | source-verified | Effective | PASS |
-| Header removed on sale; scoring counts disposal | `sellMachine` removal; NAV sums remaining fleet (`scoring.ts:461-462`); ledger gain/loss posted | source-verified | Settled | PASS |
-| Sale of already-sold header | machine lookup returns `UNKNOWN_MACHINE` (`registry/machinery.ts:523-525`) / auction listing status `AUCTION_CLOSED` (`:131-137`) | source-verified | Effective | PASS |
-| At condition 60 header resale = 800000¢ | catalog `resale_value_cents=800000` (`equipment.json:910`) but `scenario.ts:356-361` computes `800000*60*0.6/100 = 288000`; `fullConditionValueCents = 480000` (`:362-364`) | source-verified arithmetic | Effective | **FAIL (F-01)** |
+| Condition-driven price from source truth | `machinery.ts:1560,1648`; `machinery-auction.ts:186` | source-verified | Effective | PASS |
+| Caller price ignored | `structures.ts:189-197` `ignoredArgs` | source-verified | Effective | PASS |
+| Inventory removed + one ledger post | `structures.ts:243-260` | source-verified | Settled | PASS |
+| Published anchor vs cash realisation | `machinery.ts:477-491` | source-verified | Effective | PARTIAL |
 
 ## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS (with F-01 basis caveat) · Observable PASS · Settled PASS · Repeatable PASS.
+Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL (GH-04) · Observable PASS · Settled PASS · Repeatable PARTIAL.
 
 ## Findings
-F-01 (High). See `findings-and-fixes.md`.
+
+- **GH-04 (Medium)** — Published resale anchor is not the cash realisation for the 20 ft header. Exact fix and regression scenarios: `findings-and-fixes.md`.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

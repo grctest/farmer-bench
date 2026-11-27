@@ -1,32 +1,16 @@
 # Stage 5 — Mutation probe
 
-## Question
+**Design claim.** Altering a catalog register between sessions must not change a stored run's behavior because state holds copied ids.
 
-If a catalog register is edited between sessions, does a stored run's behavior change — and can a held reference silently mutate it?
+**Source-verified probe paths.**
+- *Catalog edit by reload:* `loadCatalogBundle` rebuilds a new `CatalogBundle` with a new `hash` when JSON changes; `restoreRun` rejects a bundle whose hash differs from the run record (`facade.ts:229-233`). The manifest check `verifyRunManifest` also compares `catalogHash` (`run-manifest.ts:61,102-104`). So a catalog edit cannot be silently substituted into an existing run without failing closed.
+- *Held object mutation:* a catalog object shared by identity with state is rejected at create/restore/tick/session (`facade.ts:186,236,246,274,322`; `dispatcher.ts:373`) and detached at tick (`facade.ts:316`). A catalog edit that mutates an object in place would therefore either be rejected before commit or the state would hold a clone immune to the edit.
+- *State fields:* state stores ids (e.g. `productId`, `cropId`, `equipmentId` across seam modules documented in `lat.md/state-seams.md`); no live catalogue object field was found in the cited paths.
 
-## Intended contract (docs)
+**What works.** Both plausible edit mechanisms are covered: hash mismatch fails reload; object sharing fails the guard/detach.
 
-`lat.md/state-seams.md#Catalog references:33` promises "a catalog edit cannot silently change a stored run." `lat.md/catalog.md#Catalog bundle:11` says bundle hashing pins the exact data every run started from so edits are visible in provenance and comparability. The persona does not hand-edit state or inject objects; it edits the catalog only.
+**What is broken/missing.** The identity-only nature of `sharedCatalogReferences` means an object from a *different* bundle instance (same data content, different object identities) is not detected — if a tool handler captured one, mutating that bundle would not be caught by this guard. No runtime probe was run, so the persona's simulated catalog edit is a source-level inference, not an observed behavior.
 
-## What works
+**Fix.** Add the structural shape check from Stage 3 and a fixed-seed golden test that edits a catalog JSON between two sessions and asserts the second session's stateHash/cash/ledger are identical.
 
-- A register edit is visible in bundle identity: product `straw-bedding` base price `12 → 1000011` changed the hash `22b2ffe4… → 2bfecfc4…`, and a rehashed edited bundle (`edited.hash = hashCatalogBundle(edited)`) restores cleanly through `restoreRun` when called directly: `restoreSucceeded: true`, `stateHashSame: true`, `idsSame: true`. The stored `productId` strings and state hash are unaffected by the price edit itself.
-- The hash-mismatch branch does throw when the catalog hash argument disagrees with `catalog.hash` (`TypeError: run snapshot catalog hash does not match loaded catalog`), so the helper is not inert when invoked.
-
-## What is broken or missing for an AI agent
-
-- **The catalog array alias silently mutates stored state.** Probe sequence: advance 200 seed-1 phases → `state.events[0].affectedSystems === catalog.events.events[23].affected_systems` (one shared object) → edit only the catalog side with `catEvent.affected_systems.push('__CATALOG_EDIT_INJECTED__')`. Result: `state.events[0].affectedSystems` became `['apiary','livestock','agronomy','__CATALOG_EDIT_INJECTED__']` with no tool call, and the marker appears in `state.events[0]`'s serialized statement (`events.ts:316` builds `affected systems: ${event.affectedSystems.join(', ')}`).
-- **The mutation is invisible to the runtime hash.** `stateHash(state)` stayed `b28cddf2…` while a fresh `canonicalHash(state)` became `3c418b2a…` because `src/farmbench/engine/facade.ts#stateHash:328-330` uses the identity-keyed `canonicalHashCached` (`SNAPSHOT_CACHE`/`NAV_CACHE` identity pattern, `facade.ts:34,312-324`). A hash-valid snapshot therefore does not prove byte-valid state after an in-place catalog edit.
-- **The guard would have caught it but is never called** (stage 4). `assertNoCatalogReferences` on the 200-tick state throws `TypeError: farm state embeds 1 catalog object reference(s)`.
-- The `get_input_market` probe showed no output change from a product-price edit (`toolBefore` and `toolAfter` both `{"available":0,"discountCents":0}`), i.e. not every catalog register is live on every tool path — but the event alias is unambiguously live.
-
-## Fix
-
-1. Apply the stage-3 fix (`affectedSystems: [...definition.affected_systems]`) so a catalog edit cannot reach state at all.
-2. Wire `assertNoCatalogReferences` into the commit boundary (stage 4) so any future alias fails before persistence.
-3. Make `stateHash` compute a fresh canonical hash at commit/snapshot boundaries (or invalidate `canonicalHashCached` when catalog data changes), so provenance hashes reflect post-edit state.
-4. Add a seed-1 regression probe that edits a catalog array in place after mid-season and asserts both `sharedCatalogReferences(...) === []` and `stateHash(state) === canonicalHash(state)`.
-
-## Evidence citations
-
-`src/farmbench/engine/events.ts#createEventSystem:137`, `#event statement:314-316`; `src/farmbench/engine/facade.ts#stateHash:328-330`, `#restoreRun:195-219`; `src/farmbench/core/canonical.ts#canonicalHashCached`; `--seed 1` probes `silentMutation.before/after`, `mutationFixed.*`, `hashCache.*`, `observable.eventStatementUsesAffectedSystems`.
+**Evidence class:** source-verified. No runtime probe run.

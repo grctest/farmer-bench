@@ -1,45 +1,53 @@
 # Stage 4 — Settings and calibration
 
-**Stage verdict:** Partially functional. The 180-day sprayer interval, overdue predicate, 15% over-application, 7.5% overlap waste, cash waste posting and `SPRAYER_UNCALIBRATED` notice are all live and source-verified, and `calibrate_equipment` stamps the debit and consumes worker hours. But the consequence is posted **only against the machine bound as `order.machineId`**; when the sprayer is the attached implement (the intended tractor-fed configuration) its calibration never fires, and over-application never reaches crop efficacy/pest/yield.
+**Scope:** the single `sprayer_pull_60ft` machine (`Pull-type sprayer (60 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-**Evidence class:** source-verified; the `@intentional-unwired` comment in `calibration.ts` is classed as stale source text, contradicted by live callers (SPS-60-12).
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| # | Material claim | Class | Source symbol (file:line) | Gate | Result |
-|---|---|---|---|---|---|
-| 4.1 | Sprayer calibration kind and 180-day interval (vs planter 365) | source-verified | `calibration.ts#CALIBRATION_KINDS:35-40`, `#CALIBRATION_INTERVAL_DAYS:56-63` | Exposed | Pass |
-| 4.2 | Overdue predicate treats never-calibrated as overdue | source-verified | `calibration.ts#calibrationOverdue:202-230` | Reachable | Pass |
-| 4.3 | Overdue sprayer posts 15% over-application + 7.5% overlap waste cash and `SPRAYER_UNCALIBRATED` | source-verified | `calibration.ts#UNCALIBRATED_SPRAY_OVERAPPLY_PCT:181`, `#LAPSED_OVERLAP_WASTE_PCT:184`, `#sprayerOverapplyPct:238`, `#overlapWastePct:243`; `machinery-system.ts#applyCalibrationConsequences:620-689` | Effective | Pass **only if sprayer is `order.machineId`** — SPS-60-01 |
-| 4.4 | `calibrate_equipment` stamps calibrationDays[kind], consumes worker hours, posts nothing to cash | source-verified | `machinery-logistics.ts#calibrateToolEntry:41-169` (`stamped` at :143-149) | Executed | Pass |
-| 4.5 | Freshly calibrated sprayer applies the labelled rate (no waste) | source-verified | derived from 4.2 + `applyCalibrationConsequences` overdue guard at `machinery-system.ts:645-649` | Effective | Pass |
-| 4.6 | 1 h calibration cost posts once per interval | source-verified | `calibration.ts#CALIBRATION_WORKER_HOURS.sprayer:50` (=1); `calibrateToolEntry:102-142` charges labour via `updateWorkerDay`; no ledger cash posting for owner | Settled | Pass (labour, not cash) |
-| 4.7 | Consequence requires `machine.calibrationDays` on the **bound machine** | source-verified | `machinery-system.ts:637-644` (finds `order.machineId`; `if machine.calibrationDays === undefined continue`) | Effective | **Fail** — SPS-60-01 |
-| 4.8 | Over-application/overlap do not reach crop efficacy/pest/yield | source-verified | `agronomy-spray-efficacy.ts#sprayEfficacyForField:5-23`; `agronomy.ts#fieldPestQuality:424-489` (no calibration input); no `overapply` reference in crop-operations/crop-completion/agronomy | Effective | **Fail** — SPS-60-04 |
-| 4.9 | `SPRAYER_UNCALIBRATED` notice carries no enabling tool | source-verified | `machinery-system.ts:679-688`; `observe-alerts.ts:1533` maps only SPRAY_STOP_BREACH | Observable | **Fail** — SPS-60-11 |
-| 4.10 | Stale `@intentional-unwired` comment contradicts live callers | source-verified | `calibration.ts:2` vs `machinery-system.ts:6-9,297,620-651` | Repeatable | **Fail** — SPS-60-12 |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| sprayer_pull_60ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full end-to-end trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-**Public tool/action + exact schema.** `calibrate_equipment` (domain `machinery`, action `calibrate`, phase `M/A/E`, order 69) takes `machineId`, `kind` (`planter|sprayer|combine|tyres`), optional `workerId`/`operatorId` (`machinery-logistics.ts:41-49,95-102`). Generated schema admits aliases.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-**Registration / availability predicate.** Registered once via `calibrateToolEntry` (also spread into `machineryToolEntries` at `registry/machinery.ts:73,841`); `TOOL_REGISTRY` uniqueness guard (`registry.ts:432-441`); phase-filtered only.
+## Stage notes
 
-**Handler.** `calibrateToolEntry.invoke` finds the machine, validates kind, optionally updates a named worker's pay/fatigue through `updateWorkerDay`, then stamps `calibrationDays[kind] = dayOrdinal(yearIndex, day)` on that machine (`machinery-logistics.ts:50-169`). With no `kind`, it only applies +1 condition (legacy path, :64-75).
+- `CALIBRATION_KINDS` includes `sprayer` (180 days, 1 worker-hour) (`src/farmbench/engine/calibration.ts:45-58,67,86`); `calibrate_equipment` requires a catalog-applicable kind (`src/farmbench/tools/registry/machinery-logistics.ts:64-103,130-161`).
+- Overdue sprayer over-application is real: `sprayerOverapplyPct(true)` → 15% and `overlapWastePct(true)` → 7.5% (`src/farmbench/engine/calibration.ts:281-284,337-359`); `applyCalibrationConsequences` posts the waste cash entry, stamps the order with the error and emits `SPRAYER_UNCALIBRATED` (`src/farmbench/engine/machinery-system.ts:970-1022,1128-1142`).
+- The crop-effect side uses the same applied rate for label, carryover and resistance (`src/farmbench/engine/crop-operations.ts:557-571,634-657,767-812`), but inventory consumption uses the booked rate (`:572-575`) — finding S-01.
+- `overlapWastePct` is passed literal `true` regardless of published RTK status (`src/farmbench/engine/machinery-system.ts:976`) — finding S-02.
 
-**Engine mutation.** Stamped `calibrationDays` is machine state; overdue debits are computed in `applyCalibrationConsequences` for active orders whose `lastProgressTick === clock.ticks` and `machine.calibrationDays !== undefined` (`machinery-system.ts:628-649`). `extraL = lastProgressHours × areaRateAcH × rateLPerAcre × (overapply + overlap)`; waste posted to `crop_protection`/`cash`; notice added once by id.
+## Linked findings
 
-**Scheduler/Night caller.** `createMachinerySystem.run` calls `applyCalibrationConsequences` every tick at `machinery-system.ts:297`; `runScheduledMaintenance` at :302; the interval itself is read in `calibration.ts#calibrationOverdue`.
-
-**Persisted state + invariants.** `MachineState.calibrationDays` (optional, per kind) is persisted; `invariants-foundation.ts:302-305` validates optional lead/available dates; calibration bounds are not separately invariant-checked, so a stale/forged stamp is bounded only by tool validation.
-
-**Observation/alert.** Notice `SPRAYER_UNCALIBRATED` with message disclosing 15%/7.5% (`machinery-system.ts:684-688`); `get_machinery_status` exposes `calibrationDays` (`registry/machinery.ts:288`); notice is not mapped to an enabling tool (SPS-60-11).
-
-**Ledger/NAV settlement.** Waste cash posting is `crop_protection` debit / `cash` credit (`machinery-system.ts:660-677`); calibration labour accrues to worker pay when a named worker is used (`machinery-logistics.ts:128-133`); no double-post guard beyond `addNoticeOnce` and applyEffects ledger balance.
-
-**Exact source symbols.** `engine/calibration.ts#CALIBRATION_INTERVAL_DAYS:56`, `#calibrationOverdue:202`, `#sprayerOverapplyPct:238`, `#overlapWastePct:243`; `engine/machinery-system.ts#applyCalibrationConsequences:620`; `tools/registry/machinery-logistics.ts#calibrateToolEntry:41`; `engine/agronomy-spray-efficacy.ts#sprayEfficacyForField:5`; `engine/agronomy.ts#fieldPestQuality:424`.
-
-## Findings raised here
-- **SPS-60-01 (Critical)** — calibration consequences bound to wrong machine.
-- **SPS-60-04 (High)** — over-application does not reach crop outcome.
-- **SPS-60-11 (Low)**, **SPS-60-12 (Low)**.
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

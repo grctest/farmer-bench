@@ -1,21 +1,27 @@
 # Stage 5 — Forecast arming
 
-See [README.md](README.md). This stage asks whether the agent can arm protection ahead of a cold night and whether the night advances consume it correctly.
+**Verdict: Arming is paid and resolves into a real guard, but it has no forecast lead time and targets the current day.** The description says "for the following night"; the implementation resolves the same night from the same temperature reading.
 
-## What works
+## Design intent
 
-- `water-operations.ts#armFrostProtection` (`:120-165`) checks cash, de-duplicates by field/target ordinal, charges `FROST_PROTECTION_COST_CENTS = 18_000` through a balanced ledger entry (`:97-117`), and stores an unresolved `FrostArmRecord`. The `manage_water_ops action='frost'` tool (`src/farmbench/tools/registry/water-operations.ts:43-56`) mutates real state. [[lat.md/land-water#Water operations]]
-- `advanceWaterOpsNight` (`:168-213`) resolves due arms, writes `FROST_PROTECTION_RESULT` notices, and stamps `frostGuardOrdinal`/`frostGuardSurvivalFactor` on the field; `runNightDomainPasses` calls it on owner-only and crewed farms ([[lat.md/crops#Crops and soil#Greenhouse climate and IPM]], `src/farmbench/engine/labor-system.ts`).
-- The guard is consumed correctly on the following day: `agronomy.ts:1040-1057` tests `frostGuardOrdinal === yearIndex*365 + day - 1` and adds `FROST_GUARD_BUFFER_C = 3` to the kill gate.
+`lat.md/land-water#Water operations` says `armFrostProtection` books a priced Evening arm and `advanceWaterOpsNight` resolves it against actual temperature; the persona arms ahead of a forecast cold night.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. **No forecast input and wrong-night pricing.** `armFrostProtection(state, fieldId, clock)` takes no `forecastMinC`/`targetDay` (`water-operations.ts:120-124`), the tool passes only `fieldId` (`registry/water-operations.ts:44-45`), and the arm's `targetDay` is the arming day (`:148`). `advanceWaterOpsNight` resolves with `dailyWeather(seed, clock.day).tMinC` (`:179-183`) — the night just closed — while the guard applies to the next day. Survival factor is therefore priced from the wrong night.
-2. **Arming can be net-negative on a warm night.** `frostProtectionOutcome` returns `survivalFactor` 0.7 or 0.85 (`water-rights.ts:834-844`) and `agronomy.ts:1204-1208` multiplies `thermalQuality` by `frostSurvivalFactor` unconditionally, so a warm protected night cuts quality 15–30% with no frost to offset.
-3. Two sources of truth for cost: `FROST_PROTECTION_COST_CENTS` (`water-operations.ts:25`) and the unread `costCents: 18_000` in `frostProtectionOutcome` (`water-rights.ts:843`).
+`manage_water_ops` action `frost` (`tools/registry/water-operations.ts:49-82`) → `frostProtectionEligibility({cropId, forecastMinC: dailyWeather(seed, state.clock.day).tMinC})` (`water-rights.ts:988-1004`) → `armFrostProtection(state, fieldId, clock, cropId)` (`water-operations.ts:272-319`, sets `targetDay = clock.day`, charges 18,000¢) → `advanceWaterOpsNight(state, clock, seed)` (`:322-394`) resolves due arms using `dailyWeather(seed, clock.day).tMinC` and stamps `frostGuardOrdinal`/`frostGuardSurvivalFactor`.
+
+## What works (source-verified)
+
+- Eligibility is bounded: only a tender standing crop with forecast ≤ hardiness + 3 °C can buy a guard (`water-rights.ts:988-1004`).
+- `frostProtectionOutcome` lifts survival to at most 0.85 (0.5 + 0.35 on a freeze) for the published 18,000-cent price (`water-rights.ts:1007-1020,962`).
+- Re-resolution cannot overwrite a stronger previous-night guard (`water-operations.ts:333-343,377-391`), so a stale arm cannot weaken protection.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- No target-night argument: the tool never accepts a `forecastMinC`/`targetDay`, and `armFrostProtection` sets `targetDay = clock.day` (`water-operations.ts:281,300-301`). The "next night" promise in the tool description (`registry/water-operations.ts:38`) is not implemented; the arm resolves in the same night's `advanceWaterOpsNight`.
+- Both eligibility and resolution read `dailyWeather(seed, day).tMinC` (`registry/water-operations.ts:56`, `water-operations.ts:343`), not `forecastWeather`: an Evening arm cannot use a forecast of tomorrow night's low.
+- `[runtime-probed]` No frost event on seed `"1"` and tMin ≤ 2 only on days 1–31, so the arm is rarely purchasable.
 
 ## How to fix
 
-- Add `forecastMinC`/`targetDay` to `armFrostProtection` and the tool, persist them on `FrostArmRecord`, and resolve against the **target** night's weather (`dailyWeather(seed, targetDay)`) or the stored forecast.
-- Apply `frostSurvivalFactor` only when the target night actually crossed the kill/graded-frost threshold; otherwise leave thermal quality unchanged.
-- Unify on one shared cost constant and remove the duplicate.
+Add `targetDay` and a forecast-sourced `forecastMinC` argument to `manage_water_ops frost`; set `targetDay = clock.day + 1` when armed in Evening/Afternoon and resolve against the target night's actual tMin. Keep the stronger-guard invariant. Add a band test showing an arm bought on a forecast night changes survival versus no arm.

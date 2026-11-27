@@ -1,40 +1,54 @@
-# Stage 11 — Standing and reputation
+# Stage 11: Standing and reputation
 
-**Stage verdict: Not functional (standing-neutral by design, explicitly flagged).** No claim, denial, appeal outcome or non-crop payout writes a counterparty standing or reputation band. Only the indirect cash effect on `get_standing`'s financial inputs exists.
+Checks whether claims/denials move standing bands.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `insuranceToolEntries`: `enroll_insurance`, `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `get_non_crop_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `claim_non_crop_loss`, `get_insurance_status`. |
+| Exported schema | Generated fallback schemas (no hand-written entries found in `insurance.ts`) admit policyId, claimId, noticeId, lossDay, reportedDay, evidence keys via `COMMON_TOOL_ARG_KEYS`; caller date/amount/evidence overrides are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; `get_insurance_status` phase '*' via observe group, mutations phase M/A/E. |
+| Handler | `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries`; engine authority `src/farmbench/engine/insurance-engine.ts` and `src/farmbench/engine/non-crop-insurance.ts`. |
+| Engine mutation | `report_crop_loss` writes claim fields on the policy plus a notice id; appeal grants post a cash/other_income ledger pair; year-end settlement writes settledYear/settledCents and indemnity entries. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` runs only on day 365; `insuranceBillingNight` bills on premiumDueDay; claim readiness is checked there. |
+| Persisted state / invariants | `state.insurance.policies` plus notices; `assertInsuranceState` in `invariants-insurance.ts` validates claim days, hold bounds and paid-claim prerequisites; reached from `assertStateInvariants`. |
+| Observation / alert | `get_insurance_status` reports policies, totals, decoded non-crop policies, claim counts and `adjusterService: INSURANCE_ADJUSTER_SERVICE` (`observe.ts:1198`); notice codes carry enabling tools (`observe-alerts.ts:2291-2292`). |
+| Ledger / NAV settlement | `postLedgerEntry` posts indemnity (`insurance` credit / `cash` debit at year end) and appeal payout (`other_income` credit / `cash` debit); cash recomputed from ledger. |
+| Exact source symbols | `insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE`; `observe.ts:1198`; repo-wide reputation scan |
+
+## Stage-specific reality
+
+No `adjustReputation` call exists in `insurance-engine.ts` or `non-crop-insurance.ts`; `INSURANCE_ADJUSTER_SERVICE.standingNeutral = true` records the product decision and is published through `get_insurance_status`. A livestock residue rejection (a different, sale-side gate) docks buyer standing by 10 (`registry-livestock-sales.ts:700`), but that is not an insurance claim effect.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / location |
-|---|---|---|
-| No insurance handler writes standing, reputation or credit-rating state | source-verified | `tools/registry/insurance.ts:57-878`; `engine/insurance-engine.ts:1-703`; `engine/non-crop-insurance.ts:1-729`; `engine/finance/insurance-night.ts:1-277` contain no `applyRatingEvent`, `standing`, `reputation`, or `community` writes |
-| `get_standing` derives standing from cash/debt/operating line only | source-verified | `tools/registry/observe.ts#get_standing` :1127-1150 (`standingRating({cashCents,debtCents,operatingLineCents})`) |
-| Reputation report is a read of existing reputation state, unaffected by claims | source-verified | `tools/registry/observe.ts:1146`; `engine/state/invariants-community.ts#assertReputation` validates but is not written by insurance |
-| Insurance fraud does not lower standing; it only posts a fine and notice | source-verified | `engine/finance/insurance-night.ts:130-175` (no standing/rating call) |
-| Denied/lapsed claims have no reputational consequence | source-verified | `tools/registry/insurance.ts:409-453` (APPEAL_DENIED returns state unchanged), :788-815 (CLAIM_DENIED returns state unchanged) |
-| Cash inflows from claims can indirectly move the standing band | source-verified | `get_standing` cash input at `observe.ts:1133-1137`; claim cash posting at `insurance.ts:479-482,837-842` and `insurance-engine.ts:306-309` |
-
-## Complete end-to-end trace
-
-- **Public tool/action + exact schema:** `get_standing` (`phase:'*'`), `get_insurance_status`, all claim tools. No standing argument is accepted by any insurance handler.
-- **Registration / availability predicate:** `get_standing` registered in `observeToolEntries`, phase `*`; insurance tools M/A/E.
-- **Handler:** `observe.ts:1127-1150`; `insurance.ts:67-876`.
-- **Engine mutation:** none for standing/reputation; only cash/ledger mutations that are inputs to `standingRating`.
-- **Scheduler / Night caller:** none for standing; Night fraud pass posts a fine only.
-- **Persisted state + invariants:** `assertReputation` (`invariants-community.ts`) guards reputation but insurance never writes it.
-- **Observation / alert:** `state.notices` includes denial/lapse codes; `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts:1495-1547`) maps no insurance code to a standing or remedy tool.
-- **Ledger / NAV settlement:** claim cash affects NAV and the cash input to standing; no separate reputation settlement.
-- **Exact source symbols:** `TOOL_REGISTRY` → `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` → `invokeTool` → insurance handlers → `postLedgerEntry`/`accountBalanceCents` → `get_standing`/`buildObservation` → `scoreFarmRun` → `assertStateInvariants`.
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Claims and denials are standing-neutral | insurance-engine.ts:64-81; no adjustReputation in claim modules | source-verified | full |
+| Documented, not cosmetic | observe.ts:1198 | source-verified | full |
 
 ## Gate assessment
 
-- **Exposed — PASS** for `get_standing`.
-- **Reachable — PASS.**
-- **Executed — PASS for cash-driven standing; no claim-specific execution.**
-- **Effective — NOT APPLICABLE:** no standing variable is intended to change in the shipped implementation.
-- **Observable and recoverable — PARTIAL:** standing is observable but a denial does not disclose a reputational consequence because none exists.
-- **Settled and durable — PASS for the absence of reputation writes.**
-- **Repeatable and economical — NOT VERIFIED.**
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Finding links
+## Findings
 
-- **IA-09 (Medium):** discovery gap — no named counterparty and no standing/reputation band; the relationship is explicitly standing-neutral. No fix is proposed to invent a cosmetic reputation effect; the fix is to disclose the neutrality in the tool description/status readout.
+none recorded for this stage
+
+## Stage verdict
+
+Standing-neutral explicitly flagged; no silent band movement claimed.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

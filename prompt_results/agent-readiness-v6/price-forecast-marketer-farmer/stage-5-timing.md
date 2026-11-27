@@ -1,39 +1,24 @@
-# Stage 5 — Timing
+# Stage 5 — Timing (price-forecast marketer farmer)
 
-## Stage verdict
+**Stage verdict: Partially functional.** Market rhythm is opt-in, applied once per report per year by a live Night caller, and observed. Supply shocks still report `salePriceEffect:'none'`.
 
-Partially functional. Market rhythm opt-in, once-per-year report steps and price movement are implemented with a live Night caller; observation does not expose bid/price-path/forecast variance, and shocks are input-cost-only (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed example `1`, ruleset `standard`, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `manage_markets action=enable`, Night `advanceMarketRhythmNight`, `stepMarketPrices` and `seasonalMarketFactor`: opt-in, once-per-year report steps, report/crop mapping, shocks, competitor effects and alerts before sale.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `manage_markets action=enable` | `action`/`verb` | `marketRhythmToolEntries` :20, order 114 | `enableMarketRhythm` writes `extendedSystems.marketRhythm` | required for Night steps and alerts | `calendar` lists reports/alerts | source-verified |
+| `advanceMarketRhythmNight` | engine helper | caller `src/farmbench/engine/finance-system.ts:148` inside `createFinanceSystem` (:89) | filters `MARKET_REPORTS` for `report.day === clock.day` and unapplied `id@year`; applies `reportStepBps` per crop to `market.pricesCents`; appends applied markers and `MARKET_REPORT` notices | Night-only, once per report per year | `marketRhythmAlerts` gives 7-day warning; `buildObservation` view | source-verified |
+| `stepMarketPrices`, `seasonalMarketFactor` | engine helpers | `src/farmbench/engine/markets.ts:460,433` | daily market path; `seasonalMarketFactor` shapes the base path | consumed by quote/settlement | market reads | source-verified |
+| `supplyShockReadContext` | engine helper | `src/farmbench/engine/market-rhythm.ts:195` | computes `priceMultiplier` but returns `salePriceEffect:'none'` | input-cost context only | read via info tools | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `manage_markets` in `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `action=enable`, crop/date keys in fallback schemas. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `marketRhythmToolEntries` enable invoke. | source-verified |
-| Engine mutation | `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight`; `src/farmbench/engine/markets.ts#stepMarketPrices`, `#seasonalMarketFactor`; `src/farmbench/engine/finance-system.ts#createFinanceSystem` Night wiring. | source-verified |
-| Scheduler / Night caller | `runNightDomainPasses` invokes the market-rhythm Night pass. | source-verified |
-| Persisted state / invariants | `marketRhythm.enabled`, `appliedReports`, market price path. | source-verified |
-| Observation | `marketReport` limited to enabled/appliedReports; supply shocks report `salePriceEffect:'none'` at `market-rhythm.ts:214-216`. | source-verified |
-| Ledger / NAV / scoring | Market price path feeds spot quote/settled value. | source-verified |
+Opt-in is the gate: `advanceMarketRhythmNight` returns unchanged state when `extendedSystems.marketRhythm === undefined` (`:85`), and `marketRhythmAlerts` is silent until the domain is enabled (`:177-185`). The Night caller is concrete at `finance-system.ts:148`, so this is a real loop, not an unwired helper. Report markers are `id@yearIndex`, which prevents a second application in the same year; `MARKET_REPORT` notices are unique per report and year. The seed controls `reportStepBps`, so report moves are deterministic and replayable.
 
-## Positive path
+PFM-09 detail: `supplyShockReadContext` accepts `category`/`productId` and computes both `rationingPct` and `priceMultiplier`, yet hard-codes `context:'input-cost'` and `salePriceEffect:'none'` in its return type (`:199-200`). A seller therefore cannot use a shock as a sale-price expectation through this read. This is a localized economic-scope gap, not a crash.
 
-An agent opts into market rhythm; each report day applies one report step, moving the seasonal price path before a timed sale.
+## Findings raised in this stage
 
-## Negative / guard path
-
-Without opt-in no report step applies; duplicate same-day steps are guarded. Competitor/shock context is not exposed as sale-price context (PFM-09).
-
-## Citations
-
-`src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`; `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight` (:214-223); `src/farmbench/engine/markets.ts#stepMarketPrices`, `#seasonalMarketFactor`; `src/farmbench/engine/finance-system.ts#createFinanceSystem`.
-
-## Stage findings
-
-- **PFM-07 (Low), PFM-09 (Low):** see findings-and-fixes.md.
+- **PFM-09 (Low):** computed supply-shock price multiplier is not exposed to sale-price expectations.

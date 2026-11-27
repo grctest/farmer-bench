@@ -1,39 +1,19 @@
 # Stage 2 — Certification
 
-Stage verdict: Partially functional — application, record logging, status, and sale-path premium gating are wired; the multi-year organic premium is unreachable within 365 days and the nightly audit hook is unwired.
+Verdict: **Partially functional** (audit hook is now live; headline premium is horizon-blocked).
 
-## Scope
+## Evidence matrix
 
-`apply_certification`, `log_certification_record`, transition arithmetic, `auditCertificationsNight`, suspension, and `certificationPremiumPct`, contrasting `organic_transitional` with multi-year `organic`.
-
-## Evidence chain
-
-| Gate | Evidence | Label |
+| Gate | Status | Evidence |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/certification.ts#certificationToolEntries`: `apply_certification`, `log_certification_record`, `get_certifications`, phase `M/A/E` / `*` | source-verified |
-| Provider schema / fallback / aliases | `certification` / `certificationId` / `certification_id` / `program` and `applicationId` / `application_id` / `id` aliases accepted in `src/farmbench/tools/registry/certification.ts#certificationToolEntries`; closed schema export via `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | `apply_certification` checks catalog id, duplicate, acres <= total, cash, posts fee ledger; `log_certification_record` calls `recordCertificationPractice` | source-verified |
-| Engine mutation | `src/farmbench/engine/certifications.ts#createCertificationApplication`, `#recordCertificationPractice`, `#suspendCertification`, `#certificationStatus` | source-verified |
-| Scheduler / Night caller | **none** for `src/farmbench/engine/certifications.ts#auditCertificationsNight` (only definition found); sale-path audit is live via `resolveCertificationSale` | source-verified |
-| Persisted state / invariants | `extendedSystems.certifications.applications` with safe-integer fee (`src/farmbench/engine/certifications.ts#createCertificationApplication`); state seam validated at commit boundaries | source-verified |
-| Observation | `get_certifications` reports `unreachableThisRun`, `daysRemaining`, `recordsComplete`, audit history | source-verified |
-| Ledger / NAV / scoring | fee posts `marketing` debit / `cash` credit; premium applied in sale paths via `resolveCertificationSale` | source-verified |
+| Exposed | Pass | `apply_certification`, `log_certification_record` — one entry each (`certification.ts`) (source-verified) |
+| Reachable | Pass | Catalog certification ids, acres, crops, cash, owner hours, explicit unused-fee confirmation (source-verified) |
+| Executed | Pass | `createCertificationApplication` (`certifications.ts:697`) persists; `auditCertificationsNight` now called by `finance/lending-night.ts:132` (source-verified) |
+| Effective | Partial | `organic_transitional` (0 years, 9%) and `local_csa` (0 years, 12% on declaring channels) reachable; `organic` (3 years, 18%) unreachable (source-verified) |
+| Observable/recoverable | Pass | `unreachableThisRun`, suspension/reinstatement days, specific rejection codes (source-verified) |
+| Settled/durable | Pass | `assertCertificationState` bounds; `suspendCertification` persists status (source-verified) |
+| Repeatable/economical | Not verifiable | No fixed-seed season run; no 18% premium inside horizon |
 
-## Positive path
+## Trace
 
-`organic_transitional` has `transition_years: 0`, so `createCertificationApplication` sets status `certified` immediately (`src/farmbench/engine/certifications.ts#ORGANIC_TRANSITIONAL_DEFINITION`, `#createCertificationApplication`); `certificationDaysRemaining` returns 0, `certificationPremiumPct` can return 9 once `annual_record_requirement: 2` records are filed, and `certificationRecordsComplete` gates the paid premium. `log_certification_record` increments `recordCount`.
-
-## Negative / guard path
-
-Catalog `organic` declares a 3-year transition: `certificationOrdinal` arithmetic gives 1095 days > 365, and `certificationUnreachableThisRun` flags it (`src/farmbench/engine/certifications.ts#certificationUnreachableThisRun`). Applying with excessive acres returns `VALIDATION_ERROR`; insufficient cash returns `INSUFFICIENT_FUNDS`; duplicate returns `ALREADY_ENROLLED`. A sale with incomplete records and a failed audit draws `certificationPremiumPct(..., {requireRecords:true})` of 0 and posts `CERTIFICATION_PREMIUM_WITHHELD` (`#resolveCertificationSale`). Nightly suspension from `auditCertificationsNight` never runs.
-
-## Source citations
-
-- `src/farmbench/engine/certifications.ts#ORGANIC_TRANSITIONAL_DEFINITION`, `#certificationOrdinal`, `#certificationStatus`, `#certificationDaysRemaining`, `#certificationUnreachableThisRun`, `#certificationPremiumPct`, `#certificationRecordsComplete`, `#certificationAuditFires`, `#auditCertificationsNight`, `#createCertificationApplication`, `#recordCertificationPractice`, `#suspendCertification`, `#resolveCertificationSale`
-- `src/farmbench/tools/registry/certification.ts#certificationToolEntries`
-
-## Findings
-
-- **F09-01 (High)** — `src/farmbench/engine/certifications.ts#auditCertificationsNight` is never called by any Night system or tool; nightly fraud detection/suspension is dead. See findings-and-fixes.md.
-- **F09-03 (Medium)** — multi-year `organic` premium unreachable in 365 days by catalog arithmetic; only the reduced `organic_transitional` profile pays inside the horizon.
+`certificationUnreachableThisRun` (`:176`) returns `definition.transition_years * 365 > 365 - clock.day`; with catalog `organic.transition_years = 3`, `1095 > 365 - day` always holds, so the 18% tier cannot certify within the run. `certificationsWithTransitional` (`:161`) appends `organic_transitional` only when the catalog omits it; the catalog includes it (0 years, 9%). `local_csa` (0 years, 12%) requires an outlet whose `requires_certification` matches (catalog markets.json:160). `auditCertificationsNight` (`certifications.ts:592`) is wired from `lending-night.ts:132`, so nightly suspension now fires. Finding **F09-01 (Medium)** and stale-doc **F09-03 (Low)** are recorded in [findings-and-fixes.md](findings-and-fixes.md). No runtime probe was run.

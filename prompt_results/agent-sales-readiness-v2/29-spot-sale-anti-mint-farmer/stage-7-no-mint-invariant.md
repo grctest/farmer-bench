@@ -1,26 +1,17 @@
 # Stage 7 — No-mint invariant
 
-There is no transition observed on the live tool path where cash appears without inventory leaving — cash comes from `sellSpotLot`'s balanced postings and friction reduces it. But the engine primitive itself trusts its price argument, and the invariant checks only ledger/cash equality, so an inflated price through a public `sellSpotLot` caller would remain "balanced" and undetected.
+**Status: cash is always backed by inventory; one engine-level price lever remains.**
 
-## What works
+`sellSpotLot` (`src/farmbench/engine/markets.ts:794-928`) is the single cash writer for the spot path:
 
-- `sellSpotLot` (`engine/markets.ts:567-750`) validates positive safe amounts (`:587-613`), consumes the exact lot via `consumeInventoryQuantity` (`:623`), posts a `cash` debit and inventory/other-account credits (`:625-649`) and recomputes `finance.cashCents` from the ledger (`:618-622`).
-- `assertLedger` enforces ledger-cash equality on every tick (`engine/state/invariants.ts`), and `computeNav` folds cash and inventory book values (`scoring.ts:371-546`), so mid-season minting would at least be observable as a cash/NAV jump if compared to book.
-- Caller prices are rejected at the tool boundary (`markets-tool-sell-spot.ts:132-144`; `registry-livestock-sales.ts:215-227`), which is why the shipped surface is mint-safe. [[lat.md/validity#Validity#Exploits, metamorphic, and counterfactual]]
-- `docs/reference/scripted-year-baseline.json:57` marks the spot-sale scenario `ledgerBalanced:true`.
+- It validates positive whole-cent price and quantities (`:815-827`).
+- It resolves the authoritative quote via `spotQuoteForLot` and refuses an unpriced crop (`:838-848`).
+- It caps the settlement price at 2× the quote and forces sample-grade lots to the quote (`:849-856`).
+- It computes `grossRevenueCents = paidQuantity × settlementPriceCents`, subtracts the drying fee, and debits `cash`/`receivables` while crediting `crop_sales` (`:857-904`) — a balanced `postLedgerEntry` (`:905-910`).
+- It consumes exactly `quantity` from the named lot via `consumeInventoryQuantity` (`:870`), so cash cannot rise without a matching asset leaving inventory.
 
-## What is broken or missing for an AI agent
+Tool-layer friction posts an additional `marketing`/`cash` pair (`markets-tool-sell-spot.ts:649-675`), which only reduces cash. The committed reference case `docs/reference/scripted-year-baseline.json:47-74` records `pulse_grain_sale` with `ledgerBalanced: true` after `sell_spot OK` (documented evidence, not a probe run here).
 
-- **`sellSpotLot` is a price-trusting primitive**: `grossRevenueCents = paidQuantity × priceCentsPerUnit` (`:610`) and no state-derived quote is enforced inside it. Public re-exports (`src/farmbench/public/engine.ts`, `public/engine-markets.ts`) expose it to callers outside the dispatcher. (F-04)
-- All eight in-repo callers happen to derive a price, but nothing prevents a new caller from inflating revenue; the ledger stays balanced because the offset is inventory book value, so `assertLedger` cannot detect it. (F-04)
-- No engine-level metamorphic relation asserts "cash delta ≤ engine quote × quantity" for a sale. [[lat.md/invariants]]
+**Finding (medium, source-verified):** the 2× tolerance at `markets.ts:849-856` means a direct call to the publicly re-exported `sellSpotLot` with a caller price inside that band credits more cash than the authoritative quote while consuming the same inventory; NAV rises without a matching asset value. The dispatcher tool blocks this, so no public-tool caller can exploit it, but the invariant is not engine-wide. Fix: settle unconditionally at `authoritativeQuote.priceCentsPerUnit` and keep any desired premium as an explicitly engine-derived input to `spotQuoteForLot`.
 
-## How to fix
-
-1. Compute or validate the price inside `sellSpotLot` from a declared state-derived source; narrow the public re-export.
-2. Add an adversarial seeded test that attempts an inflated price through every caller (including the public API) and asserts no extra cash.
-3. Add a metamorphic relation bounding cash delta by the engine quote for every sale tool.
-
-## Evidence
-
-`engine/markets.ts:567-750`; `markets-tool-sell-spot.ts:132-144,476-536`; `scoring.ts:371-546`; `docs/reference/scripted-year-baseline.json:47-74`; `src/farmbench/public/engine.ts`, `public/engine-markets.ts`. Probe unavailable (EIO); the invariant claim is source-verified, not runtime-probed.
+Live-caller chain: `sell_spot` (`:613-635`) → `sellSpotLot` (`markets.ts:794`) → `spotQuoteForLot` (`:838`) → `postLedgerEntry` (`:905`) and `consumeInventoryQuantity` (`:870`). Source-verified, not runtime-probed.

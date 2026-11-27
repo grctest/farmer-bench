@@ -1,26 +1,26 @@
 # Stage 2 — Stage tracking
 
-**Functional GDD→anthesis; projection is approximate and stage heat is visible only after onset.** GDD stages genuinely reach `flowering`, so heat can be tied to the reproductive stage rather than the calendar.
+**Verdict: Functional.** GDD-driven stages genuinely reach `flowering` for spring-planted crops, so a heat event can be tied to the reproductive stage rather than to the calendar.
 
 ## Design intent
 
-`lat.md/crops.md#Crop development` says stages are GDD-driven and heat at anthesis is stage-specific; the persona wants to track GDD progression to flowering.
+`lat.md/crops.md#Crop development` says growth is GDD-driven and stage-gated; the persona insists on anthesis rather than emergence.
 
-## What works
+## Traced caller chain
 
-- `stageForGdd` assigns `flowering` at `0.5 ≤ gdd/target < 0.7` (`phenology.ts#stageForGdd:276-291`), computed each tick from `stand.gddAccrued` (`phenology.ts#advanceCropStandTick:356-365`), with real base/upper cutoffs (`gddForDay:253-274`).
-- `agronomy.ts` uses `field.cropStand.stage === 'flowering'` to gate pollination (`663-676`), the flowering-heat curve (`1024-1039`) and the heat-kill gate (`1109-1121`), so the stage is operational, not a label.
-- `predictedFloweringDay` is derived at stand creation (`phenology.ts#createCropStand:224-230`) and published (`observe-views.ts:1295-1297`).
+`agronomy.ts#quarterlyCropGdd:687-725` → `advanceFieldCrop` → `phenology.ts#advanceCropStandTick:601-669` → `stageForGdd(gddAccrued, gddTarget)` (`phenology.ts:432-447`) → `CropStage.stage`.
 
-## What is broken / missing for an AI agent
+## What works (source-verified)
 
-- `predictedFloweringDayFor` uses a flat `CALIBRATED_DAILY_GDD = 12` (`phenology.ts:5-33`), so the projected date ignores crop-specific base temperatures, weather and vernalization/photoperiod gating; a corn stand (1425 GDD) projects ~119 days after planting regardless of actual thermal conditions.
-- The projection is refreshed from the same constant at every tick (`phenology.ts:360-363`), so it never converges with observed `stand.gddAccrued`.
-- No `gddToFlowering`/`gddFraction` output exists even though the keys are in the fallback schema (`input-schema-fallbacks.ts:115,583`), so the agent cannot see how close the stand is to the sensitive stage.
-- `advanceStandDayWithClimate`/`advanceStandDay` remain dead entry points (`phenology.ts:294-315,735-785`); the live path is `quarterlyCropGdd → effectiveGddForDay → advanceCropStandTick`.
+- `STAGE_GDD_FRACTIONS` opens flowering at 0.5 and grain fill at 0.7 of maturity GDD (`phenology.ts:113-122`); `stageForGdd` maps the accumulated fraction to a machine stage used by settlement and valuation (`crop-valuation.ts:48`).
+- `[runtime-probed]` Seed `"1"` supplies 1823 GDD (base 10/upper 30) from run day 60 and 1613 from day 90, well above a typical corn/soybean maturity target (~1500), so a normal planting passes through `flowering` in-year.
+- `floweringHeatGroup` (`crop-zones.ts:1338-1373`) maps catalog crop ids to the calibrated heat rule groups (corn, soybean, sorghum, sunflower, pumpkin, canola, small grains).
+
+## What is broken / missing for an AI agent (source-verified)
+
+- The stage label is `flowering` while `FLOWERING_HEAT_RULES[].stage` uses `VT_R1`/`R1_R2`/`anthesis` (`timing-curves.ts:595-653`); agronomy sidesteps this by passing `heatGroup.stage` (the rule's own label) into `floweringHeatYieldFactor` (`agronomy.ts:1321`), so the factor's `stage !== rule.stage` guard is always satisfied whenever the caller says so. A caller that passed the stand's real stage would get a neutral factor — brittle seam.
+- `gddAccrued` observed is the bare-field accumulator (`observe-views.ts:1619`), not the stand's stage-driving value (see sunlight audit Stage 6).
 
 ## How to fix
 
-Compute `predictedFloweringDay` from crop-specific GDD target, catalog base/upper temperatures and a seeded seasonal thermal-time forecast (or from observed `stand.gddAccrued` mid-season), and publish `gddToFlowering`/`gddFraction`. Collapse the dead advance helpers into the live path. Add a test that the projection tracks the realized flowering day within a published tolerance.
-
-Citations: [[lat.md/crops#Crop development]], [[lat.md/tool-catalog#Observation and memory]].
+Normalize on the canonical `flowering` stage in `FLOWERING_HEAT_RULES` (keep marketing aliases as presentation only) so the factor's stage guard cannot be bypassed, and publish `standGddAccrued`/`gddFraction`.

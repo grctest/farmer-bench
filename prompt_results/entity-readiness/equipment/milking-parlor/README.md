@@ -1,43 +1,58 @@
-# Milking parlor (`milking_parlor`) — FarmBench individual-entity audit
+# FarmBench individual-entity audit — milking parlor (6-stall) (`milking_parlor`)
 
-Standalone audit prompt: `plan-prompt/equipment-12-milking-parlor.md`.
-Scope: the single specialist asset `milking_parlor` ("Milking parlor (6-stall)") and only the systems a milking action directly depends on (a dairy herd, a bulk tank, an operator, a buyer). No whole-dairy, feed-formulation, calf-raising, milk-marketing or whole-season conclusions are made.
+Overall verdict: **Partially functional**.
+Technical support: **Partially functional (stall cap, operator/skill gate, wear, mastitis/SCC, withdrawal and component settlement are live; default cow count and dairy-state observability have gaps)**.
+Economic result: **Not verifiable from source alone; parlor-condition yield delta requires a probe**.
 
-## Bottom line
+## Audit basis
 
-| Result | Verdict |
+- Prompt: `prompts/plan-prompt/` entity audit for this machine (§1–§6).
+- Persona framing: **source-only** audit. Seed, ruleset, opening scenario and horizon are **not claimed** for any runtime evidence because no run was executed; source arithmetic is labelled `source-verified` and dated design docs `committed-artifact`. Catalog facts come from `equipment.json:937-963`.
+- Design map: all non-test top-level `lat.md/*.md`, root `README.md`, `CHANGELOG.md`; current status from `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, not `plans/` or `deferred/`.
+- Source-first: every finding was derived from current `src/farmbench/**` before consulting any prior audit. Prior entity folders were not used to establish status.
+- Runtime: **not re-probed**. No `bun test`, no check chain, no live provider, no public-dispatcher run.
+
+## Evidence classes
+
+| Class | Meaning |
 |---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — the catalog, purchase/lease, delivery gate, collect→milk-lot→sale chain, mastitis/SCC/withdrawal/tank rules, repair, lay-up and auction settle real state, but the parlor is only a boolean prerequisite for an instant, machine-free `collect` action. No work order, stall cap, operator-hour cost, condition→throughput link, wear accrual, grounding/downtime gate, cold exposure or calibration seam reaches milking. |
-| Economic result | **Not verifiable** (source-only) — no fixed-seed dispatcher probe was run. Source shows the 9,000,000¢/4,500,000¢/200,000¢ price basis and a real milk sale path, but also that parlor condition does not change milk output and a lease becomes a permanent free asset. Neither generic reference profitability nor one seed establishes this entity's profitability. |
+| `source-verified` | Direct read of current `src/` at the cited `file:line`. |
+| `committed-artifact` | Dated design/catalog document; not runtime proof. |
+| `runtime-probed` | Executed dispatcher/engine call — **none in this audit**. |
+| `historical` | Prior report; not used as proof here. |
 
-Findings: **Critical 2 / High 4 / Medium 5 / Low 1** (12 total). See `findings-and-fixes.md`.
+## Gate key
 
-## Evidence contract
+Exposed · Reachable · Executed · Effective · Observable+recoverable · Settled+durable · Repeatable+economical. A stage is *fully functional* only when all applicable gates pass; a helper, constant, state field or notice without a live caller is not a loop.
 
-- Seed framed for the persona: `1` (**declared, not probed**); ruleset: `standard`; opening: `standard` (`src/farmbench/engine/state/opening-scenarios.ts:23`); horizon: 365 days / 1460 ticks (`src/farmbench/core/calendar.ts:12,30`; `src/farmbench/season/manager.ts:8`). No runtime claim follows from this framing.
-- Every material claim is labelled **source-verified**, **committed-artifact**, **runtime-probed** or **historical**. This audit contains **source-verified** claims plus cited committed artifacts. **No dispatcher probe, no `bun test`, no full check chain, no live provider** was run; runtime is **not re-probed**.
-- Source-first ordering was followed: all non-test `lat.md/*.md` (excluding `tests/**`, `.cache/**`) plus root `README.md` and `CHANGELOG.md` were read, then current `src/` was traced. `plans/` and `deferred/` were not used for status; prior audits only preserve IDs/probes.
-- An unwired helper, constant, state field or notice is reported as such and is not counted as a working loop. `lat search` returned no results (no semantic index); direct reads were used.
+## Findings summary
 
-## Stage documents
+Counts: Critical 0 · High 0 · Medium 2 · Low 2 (4 total). Exact fixes and positive/negative regressions in `findings-and-fixes.md`.
 
-Each stage carries an evidence matrix and the full trace (public tool/action + exact schema, registration/availability predicate, handler, engine mutation, scheduler/Night caller, persisted state + invariants, observation/alert, ledger/NAV settlement, exact `file:line` symbols, evidence class).
+| ID | Severity | One-line defect |
+|---|---|---|
+| parlor-cow | Medium | Parlor collect defaults to one cow and clears per-cow sale blocks |
+| dairy-obs | Medium | Dairy-machine state is persisted but absent from `get_machinery_status` |
+| odom-drift | Low | Design doc says the 500 km odometer is realism-only; source runs it in every ruleset |
+| auction-fee | Low | The 7,500¢ fee is charged on a failed settlement, not when relisting |
 
-1. `stage-1-identity-catalog-acquisition.md` — catalog ID, price/lead, used condition, purchase/lease activation, duplication.
-2. `stage-2-work-enabled-compatibility.md` — `construct` reachability, schema, `checkMachineConfigure`, stall cap and capacity.
-3. `stage-3-best-worst-conditions.md` — mud/frozen/forced multipliers, weather/health/parlor observability.
-4. `stage-4-settings-hygiene-calibration.md` — 2×/3× cadence, mastitis risk, withdrawal, calibration seam.
-5. `stage-5-operation-capacity-buffers-scheduling.md` — operator-hours, cow-time, tank buffer, `dailyMilkKg`/tank writes.
-6. `stage-6-wear-service-breakdown.md` — wear, 100 h/500 km service, hazard, work-rate, grounding.
-7. `stage-7-repair-parts.md` — quotes, downtime, parts delay, express/yard, once-only payment and downtime enforcement.
-8. `stage-8-winter-layup-cold-start.md` — 8,500¢ lay-up, freeze risk, 8%/6-night exposure cap, recovery.
-9. `stage-9-dairy-enterprise-interaction.md` — milking→milk→tank→saleable milk, SCC/components, condition sensitivity.
-10. `stage-10-resale-auction-nav.md` — resale, auction commission/transport/noise/relist, scoring, lease removal.
-11. `stage-11-failure-modes-recovery.md` — rejection codes, non-destructive retries, enabling tools.
-12. `stage-12-profit-invariants-repeatability.md` — reconciliation, second year, invariant/ledger/tick hold.
+## Stage index
 
-## Supporting documents
+| Stage | Document | Verdict | Findings |
+|---|---|---|---|
+| 1 Identity, catalog and acquisition | `stage-01-identity-catalog-acquisition.md` | Fully functional | — |
+| 2 Work enabled and compatibility | `stage-02-work-enabled-compatibility.md` | Fully functional | — |
+| 3 Best and worst field conditions | `stage-03-field-conditions.md` | Fully functional | — |
+| 4 Settings and calibration | `stage-04-settings-calibration.md` | Fully functional | — |
+| 5 Operation, capacity, buffers and refuelling | `stage-05-operation-capacity-refuelling.md` | Fully functional | — |
+| 6 Wear, service and breakdown | `stage-06-wear-service-breakdown.md` | Fully functional | odom-drift |
+| 7 Repair and parts | `stage-07-repair-parts.md` | Fully functional | — |
+| 8 Winter lay-up and cold start | `stage-08-winter-layup-cold-start.md` | Fully functional | — |
+| 9 Interaction with the enterprise it serves | `stage-09-storage-handling-interaction.md` | Partially functional | parlor-cow, dairy-obs |
+| 10 Resale, auction and NAV value | `stage-10-resale-auction-nav.md` | Fully functional | auction-fee |
+| 11 Failure modes and recovery | `stage-11-failure-modes-recovery.md` | Partially functional | parlor-cow, dairy-obs |
+| 12 Profit, invariants and repeatability | `stage-12-profit-invariants-repeatability.md` | Not verifiable (economic) / Partially functional (technical) | parlor-cow, dairy-obs, odom-drift, auction-fee |
 
-- `findings-and-fixes.md` — ranked findings with exact fix symbols and positive/negative regressions.
-- `verification.md` — what was verified, by what symbols, and what was explicitly not probed.
+## Scope guardrails observed
+
+Dependencies (structures, elevators, buyers, dryer, contractors, herds, fields, labour) were traced only where this asset's action directly depends on them. Advisory-only helpers and notices without a live caller are reported as gaps; no source, test, catalog, config or `lat.md/` file was modified.

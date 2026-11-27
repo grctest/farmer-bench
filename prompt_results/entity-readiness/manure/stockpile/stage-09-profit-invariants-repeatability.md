@@ -1,42 +1,26 @@
-# Stage 09 — Profit, invariants and repeatability — manure stockpile
+# Profit, invariants and repeatability — Manure stockpile (`stockpile`)
 
-Gate classification: **Invariants Partial (F-07, F-10); Economics source-derived only**.
+Evidence matrix (stage 9 of 9). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| NAV includes facility | scoring-nav-helpers.ts:58-70; scoring.ts:558 | source-verified | present |
+| Invariant caps use constants | invariants-extra.ts:1132-1137 | source-verified | hardcoded (Low) |
+| MMP filing invariant precondition | manure-invariants.ts:203-215 | source-verified | conditional crash |
+| 365-day terminal state / second season | source reasoning only | not probed | no runtime success claimed |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: 0.4¢/kg cheapest capacity, 8,000¢ smallest fine | `manure-storage.ts:208-214`, `:41`, `:384-390` |
-| source-verified: catalog manure 2¢/kg | `catalog/data/products/livestock.json` |
-| source-verified: no NAV bucket | `scoring.ts#navCore:722-743` |
-| source-verified: hardcoded caps | `state/invariants-extra.ts:1067-1099` |
-| source-verified: tick validates invariants | `tick.ts:99-105` |
-| committed-artifact: seed-specific reference profitability | `README.md:3-5` |
+- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
+- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
+- **Engine mutation:** entity Manure stockpile (`stockpile`): `MANURE_STORAGE_KINDS.stockpile = { label: "Solid stockpile", overflowFineCents: 8_000 }` (`manure-storage.ts:78-82`); `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY.stockpile = 0.4` (`:266-272`) — the cheapest capacity and the smallest overflow fine among the three kinds. `registerManureFacility` accepts `kind:"stockpile"` (`tools/registry/manure-storage.ts:48`).
+- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
+- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
+- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
+- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
+- **Evidence class:** source-verified throughout; no runtime probe run.
 
-## Full implementation trace
-
-Public tool/action: full loop via `manage_manure`, `apply_manure`, `file_report`, `sell_bulk_lot`.
-
-Schema/registration: all single, no placeholders.
-
-Availability: cash + M/A/E gates.
-
-Handler → engine mutation: registration expense, nightly fines, sale cash, amendment cost, MMP/waste fines.
-
-Scheduler/Night: four manure/waste Night systems live.
-
-Observation/alert: partial (stage 07).
-
-Ledger/NAV/settlement: balanced postings; facility absent from NAV.
-
-Invariants: caps enforced; mass balance not invariant-checked.
-
-Evidence class: source-verified arithmetic; no runtime probe.
-
-## Economics (source-derived, not runtime)
-
-100,000 kg of stockpile capacity costs 100,000 × 0.4 = **40,000¢** (cheapest band) with no NAV offset; one over-capacity night costs 8,000¢ (smallest band). A 10,000 kg catalog sale grosses 20,000¢ less freight, but the lot-resale path can double that credit (F-02). No fixed-seed stockpile-specific margin was measured; generic reference-year profitability does not establish entity profitability.
-
-## Conclusion
-
-Cash/state survive a tick; second-season repeatability is capped by never-reset haul records and economics are cash-negative at registration. No runtime success claimed.
+## Stage-specific trace — profit, invariants, repeatability
+- Cost 0.4¢/kg capacity debited once through `pay` (`manure-storage.ts:199-246`); capitalized into `structures` at cost × condition (`scoring-nav-helpers.ts:58-70`, `scoring.ts:558-565`). Cheapest capacity/fine combination is source-verified; profitability from one seed is not established (no runtime probe).
+- Mass balance: one debit owner per application — synchronous `drawManureFromStorage` (`:695`) stamps `storageDrawn`, and `appliedTodayKg` skips flagged records at Night (`:424-441`), so the same kg is not debited twice. `haulsForYear` resets the 24-haul cap by `yearIndex` (`:572-579`). `manureStorageLastHerdKg` persists across the year boundary (`:539-542`).
+- Invariants: `assertManureStorageState` hardcodes `12/12/24` caps (`invariants-extra.ts:1132-1137`) rather than importing the named constants, and does not reconcile windrow feedstock against facility level (Low). MMP filing invariant requires `facilityInstanceIds.length > 0` and `animalUnitCapacity > 500` (`manure-invariants.ts:203-215`); a run with an explicitly empty `compliance.manureFacilities` seam can file a receipt that the next tick rejects (source-verified conditional).
+- Separate results: **technical support** — partial (live loops present, with the notice/invariant/schema gaps above); **economic viability** — not demonstrated by this source-only audit and no single seed was run.

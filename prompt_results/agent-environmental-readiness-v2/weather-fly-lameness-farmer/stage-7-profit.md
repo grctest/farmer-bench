@@ -1,11 +1,14 @@
 # Stage 7 — Profit
 
-**Design intent.** `lat.md/scoring.md#NAV and outcomes` makes NAV the single source of truth; the root `README.md:3-5` publishes a 365-day reference result; `lat.md/validity-evidence.md` describes profitability flags.
+**Question:** does a fixed-seed 365-day year reward shearing/hygiene and punish fly/lameness?
 
-**What actually reaches cash/NAV.** Husbandry penalties are not cosmetic: `gainMultiplier`/`yieldMultiplier` reduce milk/egg/wool output (`livestock-tick.ts:400, 973`), welfare premium multiplies sale revenue (`registry-livestock-sales.ts:557-572, 707`), mortality reduces head count and future production, and `dip_footbath`/`fly_control`/`husbandry_task shear`/`checkBarnHygiene` post real ledger costs. Wool from shearing lands in a saleable product line. So a fixed-seed year can reward prevention and punish neglect at the margin.
+**Status:** source-derived prediction only; **no runtime probe was executed**, no provider invoked. `README.md` warns the scripted driver is a regression tool, not an AI evaluation.
 
-**What breaks the profit proof.** (1) No lens-specific driver: `lifecycle-drivers.ts` defines `environmental_steward`/`environmental_neglect` but its counterfactuals (`lifecycle-drivers-environmental.ts:6-12`) cover only structure condition, soil fertility, compaction/stone, standing and honey grade — no fly/lameness/shear lens. (2) NAV ignores herd health/condition (`scoring.ts:392-395, 270-362`), so a carefully managed herd's terminal score is not higher except through accumulated cash and volume. (3) The reference year is seed-dependent: `docs/reference/scripted-year-baseline.json` records profitCents −470,673 / +883,993 / +1,511,275 for seeds 1/2/3; seed 1 is explicitly unprofitable and `reference:check` only enforces flag consistency, not a profitability floor. (4) The scripted driver is crop-and-layer only; it never exercises fly control, footbath or shear.
+**Source-verified profit levers:**
+- Reward: `shearReliefActive` halves heat-intake loss (`livestock-husbandry.ts:230-239`) and cuts sheep strike 0.4→0.15 with zero mortality (`:814-816`); `dip_footbath` clears the 0.25 wet-month penalty for 21 days (`animal-care.ts:1627-1655`); `checkBarnHygiene` reduces disease introduction (`predation.ts:718`); `shearingYield` sells 8 lb/ewe (`livestock-husbandry.ts:1591`).
+- Punish: unmanaged sheep fly season adds `0.4` health/day + `0.001` mortality (`livestock-husbandry.ts:814-816`) and wet months add `0.25` health/day (`:831`) when a programme exists; health loss flows into `finalizeHerdTick` (`livestock-tick.ts:355-362`) and mortality into `settleMortality` (`:1195-1215`), then into live weight, product units and cull value.
+- Caveat: for a herd with no programme, non-sheep species take none of these penalties (F2), so a "do nothing" beef herd can outscore a "partially managed" one (F1).
 
-**Verdict for this stage.** Mechanics settle, but there is no published fixed-seed season in which this husbandry strategy is shown to earn a profit or clear a floor.
+**Verdict:** Consequences are real where the gates engage, but the gate asymmetry means the year does not reliably reward active husbandry across species. No paired counterfactual for fly/lameness is published in `lat.md/environmental-systems.md#Environmental readiness integration`.
 
-**Fix.** Add a `fly_lameness` careful/control driver and NAV counterfactual; make the scripted or a new scenario driver actually call `fly_control`, `dip_footbath`, `husbandry_task shear` and `manage_predation action=hygiene`; price herd health/condition into NAV or the environmental-quality adjustment.
+**Fix:** apply F1/F2 first, then add a `managed_husbandry` vs `unmanaged_husbandry` fixed-seed lens to prove NAV divergence.

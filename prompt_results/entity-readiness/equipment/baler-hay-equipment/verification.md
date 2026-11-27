@@ -1,46 +1,44 @@
-# Verification record — baler and hay equipment audit
+# Verification — Baler + hay equipment audit
 
-## Method and constraints
+## Posture
 
-- Worked only inside `/workspace/farmer-bench`. Output confined to `entity-readiness/equipment/baler-hay-equipment/`; no sibling audit folder was read or modified for status.
-- Prompt §1 read set: all non-test Markdown directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Semantic `lat_search` and CLI `lat locate` were unavailable/empty, so `lat.md` was read directly as permitted by §2.
-- Source-first: all findings were derived from current `src/` before any prior audit was consulted. Prior audits were not used to establish status. `plans/` and `deferred/` were not used for status.
-- No `bun test`, no full `check` chain, no live model provider, and **no dispatcher probes** (not authorized). Runtime behavior is **not re-probed**; no runtime success is claimed anywhere.
-- No source, test, catalog, config, or `lat.md/` file was modified. Only the four requested deliverable types were written here.
+- Read-only, source-first. All non-test `lat.md/*.md` files (excluding `lat.md/tests/**` and `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md` were read for intent; the implementation map used was `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `navigation.md`. No `plans/` or `deferred/` status was used.
+- Persona inputs recorded: seed **3**, ruleset **`standard`**, opening **`CANONICAL_OPENING_ID`**, horizon **365 days / 1460 ticks**. No seed-1 or generic reference profitability is inferred for this entity.
+- **Runtime: not re-probed.** No dispatcher invocation, `bun test`, full check chain or live provider was run. No runtime success is claimed.
+- Writes were confined to `prompt_results/entity-readiness/equipment/baler-hay-equipment/`.
 
-## Persona parameters recorded
+## Claim classification
 
-| Parameter | Value | Evidence use |
-|---|---|---|
-| Seed | 1 (selected) | No dispatcher probe executed; no seed-1 result asserted |
-| Ruleset | `standard` (default) | Source predicates read under standard ruleset; `realism_v1`-only seams marked as such |
-| Opening scenario | canonical (`CANONICAL_OPENING_ID`) | Starting fleet contains no baler; acquisition is required |
-| Horizon | 365 days / four phases / 1,460 ticks | Source-derived phase/horizon reasoning only |
+| Class | Used for |
+|---|---|
+| **source-verified** | All findings, catalog literals, helper call graphs, registrations, gates, ledger/NAV/invariant wiring in this folder. |
+| **committed-artifact** | Published reference seeds/profitability/horizon statements in `README.md`, `CHANGELOG.md` and `lat.md/`. Dated evidence only. |
+| **historical** | Prior audit IDs or probe hints, never used to establish current status. |
+| **runtime-probed** | **None.** |
 
-## Evidence labels used
+## Gate coverage
 
-- **[source-verified]** — current `src/farmbench/**` symbol read directly; file:line cited in every stage doc.
-- **[committed-artifact]** — prompt §1–5 intent, `lat.md/*.md`, `README.md`, `CHANGELOG.md`, published reference baseline; dated evidence, not proof of today's runtime.
-- **[runtime-probed]** — none. No such claim appears in this audit.
-- **not re-probed** — every runtime/dispatcher-dependent conclusion.
+| Gate | Coverage |
+|---|---|
+| Exposed | PASS — `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL — `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS — `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL — engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL — `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS — `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL — year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
-## Gates applied (§3)
+## Symbol checks named in the prompt
 
-All seven gates were applied to each of the 12 stages: Exposed, Reachable, Executed, Effective, Observable+recoverable, Settled+durable, Repeatable+economical. A helper, constant, state field or notice with no live caller was **not** counted as a loop. Specific unwired seams reported as such: `forageCutWindow` (BALER-011), `storageCapacityAvailable` for bales (BALER-010), lease expiry fields (BALER-007), baler calibration (BALER-009), combustion (BALER-003).
+Every cited symbol was searched in current `src/`: `parseEquipmentCatalog`/`EQUIPMENT_OPERATIONS` (`src/farmbench/catalog/equipment.ts`), `buyMachine`/`leaseMachineCostCents` (`src/farmbench/engine/equipment-acquisition.ts`), `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts`), `applyMachineWear`/`weatherWearMultiplier`/`machineWorkRateFactor`/`machineGrounded`/`GROUNDED_CONDITION`/`checkMachineConfigure`/`machineHoursUntilService`/`breakdownHazard`/`repairDowntimeDays`/`repairQuoteCents`/`resaleValueAtCondition`/`auctionRealisedGrossCents`/`machineFuelBurnL`/`dieselQuoteCentsPerL`/`coldStartFailureRisk`/`machineColdExposureLossPct` (`src/farmbench/engine/machinery.ts`), `createMachinerySystem`/`runScheduledMaintenance`/`applyMachineLayUp`/`applyCalibrationConsequences` (`src/farmbench/engine/machinery-system.ts`, where the latter three are module-local functions with live call sites), `CALIBRATION_KINDS`/`CALIBRATION_INTERVAL_DAYS` and the named consequence helpers (`src/farmbench/engine/calibration.ts`), `repairToolEntries`/`configureToolEntries`, `applyFieldOperationCompletion`/`applyCropWorkOrderCompletion`, `buildObservation`, `runTick`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`. Stale or absent symbols are recorded as findings; a definition with no caller is not counted as an implemented loop.
 
-## Trace coverage
+## Verdicts
 
-Each stage doc records: public tool/action + schema source, registration/availability predicate, handler, engine mutation, scheduler/Night caller, persisted state + invariants, observation/alert, ledger/NAV settlement, exact source symbols with file:line, and evidence class. Cross-cutting path verified: `TOOL_REGISTRY` (`tools/registry.ts:380-441`) → `providerVisibleTools`/`exportToolSchemas` (`:520-522,586-...`) → `availableToolsForState` (`:498-517`) → dispatcher validation/normalization (`runner/tool-validation.ts`, `tools/registry-types.ts#normalizeToolArgKeys`) → `invokeTool` (`runner/dispatcher.ts:798-867`) → handler → engine mutation → `runTick`/Night systems (`engine/tick.ts:26-43`) → `buildObservation` → `postLedgerEntry`/`scoreFarmRun` → `assertStateInvariants`.
+- **Overall: Partially functional**.
+- **Technical support: Partially functional.**
+- **Economic: Not verifiable.**
 
-Checked specifically: duplicate registrations (none; uniqueness asserted at `registry.ts:432-441`), dispatch idempotency (`dispatcher.ts:774-867`), schema parity gaps (BALER-016), caller-controlled economics (BALER-004/005/008), units and integers (litres/cents/kg guards in handlers), ID uniqueness (`invariants.ts:795,807`), phase/horizon boundaries (`clock.ts`/`calendar.ts`), and tick persistence (`runTick` invariant check).
+## Not claimed
 
-## Deliverables
-
-- `README.md` — index and bottom line.
-- `stage-01-identity-catalog-acquisition.md` … `stage-12-profit-invariants-repeatability.md` — one document per §3 stage, each with evidence matrix, full trace, gate table and stage verdict.
-- `findings-and-fixes.md` — 19 ranked findings with exact file/symbol fixes and positive/negative regression scenarios.
-- `verification.md` — this record.
-
-## Bottom line
-
-Overall **Partially functional** (source-verified wiring, no runtime probe). Technical support **Partially functional**. Economic viability **Not verifiable** — no authorized fixed-seed run, and the committed scripted-year reference does not buy or operate the baler. Counts: Critical 3, High 5, Medium 7, Low 4.
+- No runtime success, dispatcher result, test result, full-check result, NAV delta, profit figure or acreage/yield figure is attributed to this machine.
+- No claim that a committed artifact proves today's source behaves identically.

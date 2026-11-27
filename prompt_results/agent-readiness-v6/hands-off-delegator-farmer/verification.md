@@ -1,30 +1,29 @@
-# Verification — hands-off delegator farmer (v6)
+# Verification — the hands-off delegator farmer
 
-## Docs read
+## Audit parameters
 
-`agent-readiness-v6/README.md`; prompt `prompts/88-hands-off-delegator-farmer.md`; root `README.md` and `CHANGELOG.md`; non-test `lat.md/` docs including `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`, `navigation.md`, `machinery-labor.md`, `scheduler.md`, `community-welfare.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`. Prior v3/v4 and v2 large-crew reports were read only after current-source analysis and only as leads.
+- **Seed:** 1 (recorded example seed; no probe executed). Committed reference baseline covers seeds 1–3.
+- **Ruleset:** standard (default); `realism_v1` opt-in where a stage names it.
+- **Opening scenario:** canonical `survivalist-year` opening state via `buildStartingState` (4 phases M/A/E/N; 365 days / 1,460 ticks per year).
+- **Horizon:** 365 days / one crop year, terminal phase N.
+- **Runtime probe:** none. No `bun test`, no full check chain, no live model provider, no fixed-seed dispatcher probe. All behavioral claims are **source-verified**; committed reference figures are **committed-artifact**; prior audit claims are **historical** leads only.
 
-## Source modules read / verified
+## Method
 
-`tools/registry.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `tools/registry/delegation.ts`, `tools/registry/labor.ts`, `tools/registry/labor-performance.ts`, `tools/registry/scheduler.ts`, `engine/delegation.ts`, `engine/worker-performance.ts`, `engine/workforce.ts`, `engine/task-assignments.ts`, `engine/labor.ts`, `engine/labor-system.ts`, `engine/wellbeing-system.ts`, `engine/owner-exposure.ts`, `engine/scheduler/index.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `runner/conduct.ts`, `runner/rankability.ts`, `docs/reference/scripted-year-baseline.json`.
+Read the full prompt, the current non-test `lat.md/` design map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` and the domain docs named by the prompt), root `README.md` and `CHANGELOG.md`, then re-derived behavior from current `src/`. Every cited symbol was checked for a definition and for callers outside its defining file; a helper with no live caller is reported as a finding, not quoted as an implemented loop.
 
-## Evidence classes used
+All prompt-88 cited symbols are present with live callers where expected: `delegationToolEntries` -> registry.ts, `canSupervise` -> labor.ts/community.ts, `orgChart` -> delegation.ts/observe.ts/observe-views.ts, `assignReport` -> tools/registry/delegation.ts, `assertOrgHierarchy` -> invariants-extra.ts, `setAutonomyPolicy` -> labor-performance.ts, `taskReviewScore` -> delegation.ts/observe.ts/observe-views.ts, `performanceScore` -> 4 files, `delegationQuality` -> conduct.ts/labor-performance.ts, `advanceWorkerPerformanceNight` and `advanceDelegationNight` -> labor-system.ts, `delegateWorkOrder`/`foremanCanAssign`/`FOREMAN_BLOCKED_OPERATIONS` -> labor.ts/delegation.ts/observe-views.ts, `withinSpendAuthority`/`setSpendLimit` -> index.ts/delegation.ts/workforce.ts, `operatorQualifiedForOperation` -> 4 files, `planChore`/`gradeTaskWork`/`reliabilityScoreFor`/`verifyTask`/`reinstructTask` -> labor.ts/delegation.ts/worker-performance.ts, `failedReviewWithholdingCents` -> labor-system.ts/labor-performance.ts, `runScheduler`/`postWorkOrderCosts` -> engine.ts/index.ts. `verificationProfile` is confined to conduct.ts (D-01). Auto-verification is critical-only, owner-excluded and threshold-gated in `advanceDelegationNight` (delegation.ts:379-421).
 
-- **source-verified** — every finding traced to a current source symbol and line.
-- **committed-artifact** — reference-year figures from the committed JSON.
-- **historical** — prior audit statuses used only as leads.
-- No **runtime-probed** evidence is claimed.
+## Evidence classification
 
-## Explicit non-execution statement
+- **source-verified** — read directly in current `src/farmbench` during this audit.
+- **committed-artifact** — a dated repository artifact (e.g. `docs/reference/scripted-year-baseline.json`); dated evidence, not proof of today's runtime.
+- **historical** — a prior audit report used only as a lead.
+- **runtime-probed** — none in this audit.
 
-No `bun test`, full check chain, CLI command, script, runtime probe, dispatcher probe, or live model provider was run. All conclusions are source-only; no runtime success is claimed.
+## Limitations
 
-## Source-snapshot caveat
+- Source-only arithmetic can establish a defect or an impossibility; it cannot prove a fixed-seed dispatcher path succeeds or that this persona is profitable.
+- No persona-pure A/B season exists for this narrow strategy; seed-1 reference profitability does not establish it.
+- Intermittent filesystem I/O contention during the audit was handled with retries; any file that could not be re-read is not claimed as verified.
 
-A separate parallel session is editing source under a consolidated remediation plan (A1–A16). Two v4 still-open items are visibly closed in this snapshot; any finding mapped to a plan action may change after it. Re-check live source before claiming an item remains open.
-
-## Unresolved checks
-
-- Whether a fixed-seed delegation counterfactual is profitable (not probed).
-- Whether an autonomy read tool was added after this snapshot (not present here).
-- Whether delegated cost/reassignment settlement holds across a full season (not probed).

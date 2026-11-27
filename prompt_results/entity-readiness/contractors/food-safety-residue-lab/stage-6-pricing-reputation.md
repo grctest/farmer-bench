@@ -1,31 +1,54 @@
-# Stage 6 — Pricing and reputation
+# Stage 6: Pricing and reputation
 
-**Stage verdict: Partially functional.** The fine and all sale prices are rule/catalog-derived; buyer standing and harvest bands are state-owned and cannot forge a positive screen. There is no test fee (no service to price), and the 30,000-cent fine is a constant rather than a ruleset-derived band.
+Checks fee/fine are rule-owned and standing cannot override a gate.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `src/farmbench/tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries`: `run_residue_test` (order 63.71), `cancel_residue_test` (63.72), `clear_honey_residue`; read surface `get_food_safety_status` in `w3-read-tools.ts`. |
+| Exported schema | `run_residue_test` has a hand-written closed schema: `lotId` (minLength 1), `testKind` enum ['antibiotic-screen','foreign-matter'], optional `productId`, `sampleId`; required lotId+testKind. Caller result/fee/fine keys are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry registered once; `TOOL_BY_NAME` duplicate guard; domain `observe`, phase M/A/E. |
+| Handler | `run_residue_test` calls `residueTestRequired`, `matchingWithdrawalActive`, `traceabilityComplete`, `residueTestOutcome`, `withPersistedResidueResults` and `postLedgerEntry`; sale-side gates call `residueTestAcrossLots`, `lotConsumptionBlock` and `apiarySaleBlocked`. |
+| Engine mutation | Persists `residueTestResult` on the lot, posts a 1,500c `professional_fees`/`cash` pair, and recomputes cash. Sale paths persist `residueFinePosted`, violation and standing hits. |
+| Scheduler / Night caller | Withdrawal clocks advance via tick-based arithmetic (`withdrawalTicks` converted from catalog days) in livestock treatment paths; no separate Night lab queue. |
+| Persisted state / invariants | Lot `residueTestResult`, `apiaryResidueViolation`/honey hold, `extendedSystems.marketSalePaths.residueFinePosted`; `assertFoodSafetyState` and `assertApiaryContracts` validate seams from `assertStateInvariants`. |
+| Observation / alert | `get_food_safety_status` publishes residueRequired, withdrawalActive, lot hold and apiary block (`w3-read-tools.ts:420-476`); rejection codes carry enabling tools. |
+| Ledger / NAV settlement | Fee posts at test time; 30,000c fine posts at a failed livestock sale (`registry-livestock-sales.ts:639-666`) with buyer standing -10; honey holds clear through `clearApiaryResidueViolation`. |
+| Exact source symbols | `food-safety.ts#RESIDUE_TEST_FEE_CENTS#RESIDUE_TEST_FINE_CENTS#lotConsumptionBlock#apiarySaleBlocked`; `registry-livestock-sales.ts:700` |
+
+## Stage-specific reality
+
+`RESIDUE_TEST_FEE_CENTS = 1_500` and `RESIDUE_TEST_FINE_CENTS = 30_000` (`food-safety.ts:112,120`); no caller fee/fine key is trusted (`ignoredResultArgs`). `lotConsumptionBlock` and `apiarySaleBlocked` read persisted lot/hive state, not standing. A failed livestock sale reduces `counterpartyStanding['livestock_buyer']` by 10 (`registry-livestock-sales.ts:700`), so standing moves as a consequence, not as an override.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Fine is rule-owned, integer, not caller-supplied | source-verified | `RESIDUE_TEST_FINE_CENTS = 30_000` (`food-safety.ts:107`), `INSPECTION_FINE_CENTS.residue_test = 30000` (`compliance.ts:770`); sale handler rejects caller price args (`registry-livestock-sales.ts:283-295`) | PASS |
-| Test fee computed from rules | source-verified | no fee exists | FAIL (**FSL-01**) |
-| Buyer/herd standing cannot override a positive screen or lineage | source-verified | residue check precedes standing/premium logic (`registry-livestock-sales.ts:457-529` before `:640-704`); `honeyBuyerPremiumPct` only lowers/worsens band (`:654-673`) | PASS |
-| Cent amounts integer; no path pays a blocked sale | source-verified | `Number.isSafeInteger` guards (`registry-livestock-sales.ts:468,796`); rejected branch returns before revenue (`:517`) | PASS |
-| No NAV tie from residue result itself | source-verified | `traceabilityCreditCents` reads verification seam, not residue test (`scoring.ts:406-425`); `recordVerificationOutcome` is the producer (`verification.ts:543-575`) | PARTIAL (**FSL-10**) |
+| Fee/fine from rules | food-safety.ts:112,120 | source-verified | full |
+| Standing cannot bypass a block | food-safety.ts:437-536 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `sell_product`/`sell_spot`/`sell_direct`/`sell_to_neighbour` (generated schemas; `buyerStanding`, `priceCents*` are either absent or reported as ignored — `registry-livestock-sales.ts:266-281`). No `fineCents`/`testFee` argument is admitted.
-- **Registration / availability predicate.** Sale tools in `markets`/`market-channels`/`community` groups (`registry.ts:149,151,182`); `sell_product` livestock-gated (`registry.ts:493`).
-- **Handler.** `sellLivestockProduct` pricing (`registry-livestock-sales.ts:745-795`), honey band gate (`:640-704`), residue fine (`:463-529`), `buyerChannelGate` (`:675`), `auctionBidsForState` via `registry-livestock-depth.ts:360`.
-- **Engine mutation.** Fine ledger post (`registry-livestock-sales.ts:473-489`), standing decrement (`:510-514`), `recordViolation` (`compliance.ts:814`). `auctionSpreadFractionForState` reads `counterpartyStanding['livestock_buyer']` (`engine/livestock-processing.ts:186-198`).
-- **Scheduler/Night caller.** Standing is read at sale time; no Night residue pricing pass.
-- **Persisted state + invariants.** `counterpartyStanding` on `extendedSystems.marketSalePaths` (`state/types.ts:290`); apiary buyer standing bounds validated (`invariants-livestock.ts:355-377`); no invariant on livestock_buyer score bounds.
-- **Observation/alert.** `get_food_safety_status` discloses `residueTestFineCents` (`w3-read-tools.ts:436`); standing observable via `get_community`/buyer-standing views (`observe-views.ts:732,807`).
-- **Ledger/NAV settlement.** Fine posts once per rejected call (FSL-03); traceability NAV credit is generic verification credit, not residue-specific (`scoring.ts:409-425`).
-- **Evidence class:** all **source-verified**; no runtime probe.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **FSL-01 (Critical)** — no fee/service pricing exists.
-- **FSL-03 (High)** — repeated fines undermine the "posts once" guarantee.
-- **FSL-10 (Low)** — no residue-test-driven NAV adjustment; traceability bucket is verification-only.
+none recorded for this stage
+
+## Stage verdict
+
+Pricing is caller-proof; integer cents enforced at posting.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

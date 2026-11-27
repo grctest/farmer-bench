@@ -1,47 +1,41 @@
-# Stage 5: Sufficiency — lime-ph-farmer
+# Stage 5: Sufficiency
 
-## Stage verdict
+## Verdict
 
-Partially functional (source-verified)
+**Partially functional.** phQualityFactor and nutrientSufficiency feed agronomy growth/yield; pH change reaches persisted soil and production, not only a recommendation.
 
-## Scope
+## Public surface and trace
 
-`phQualityFactor` and `nutrientSufficiency` through `createAgronomySystem` into growth/yield, then `get_nutrient_status` and `get_field_status`; pH changes must alter persisted soil and production rather than only a recommendation.
+- **Public tool / action:** get_nutrient_status, get_field_status, createAgronomySystem reads
+- **Exact schema / aliases:** Read-only.
+- **Registration & availability predicate:** observe registries.
+- **Handler:** agronomy.ts:1510 phQualityFactor; crop-nutrients.ts:269 nutrientSufficiency.
+- **Engine mutation:** None at read; growth model consumes factors.
+- **Scheduler / Night caller:** Agronomy ticks.
+- **Persisted state & invariants:** field.soil ph.
+- **Observation / alert:** sufficiency in status.
+- **Ledger / NAV settlement:** Yield at harvest.
 
-## Evidence chain
+## Gate matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `get_nutrient_status`, `get_field_status` (`*`); no direct sufficiency mutation tool | source-verified |
-| Provider schema / fallback / aliases | Read-only field/nutrient keys | source-verified |
-| Dispatcher validation | Read-only | source-verified |
-| Handler | Reads publish `soil.ph` and nutrient pools from persisted state | source-verified |
-| Engine mutation | `applyLime` mutates `soil.ph`; `phQualityFactor` is consumed by `createAgronomySystem` and `nutrient-demand`; `nutrientSufficiency` is consumed by `crop-nutrients`/`nutrient-demand` on live uptake | source-verified |
-| Scheduler / Night caller | Night agronomy pass computes growth stress from state-derived pH and sufficiency | source-verified |
-| Persisted state / invariants | `field.soil.ph`, pools and `field.lime` persist across ticks | source-verified |
-| Observation / alert | `get_nutrient_status` and `buildObservation` disclose pH/pools; no explicit sufficiency delta line | source-verified |
-| Ledger / NAV / scoring | Sufficiency affects yield, which affects graded sale value and NAV at harvest | source-verified |
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Read tools (source-verified). |
+| Reachable | Field state (source-verified). |
+| Executed | N/A. |
+| Effective | pH change affects production (source-verified). |
+| Observable | Status (source-verified). |
+| Settled | Yield settlement (source-verified). |
+| Repeatable | No probe. |
 
-## Positive path
+## Evidence matrix
 
-An acid field corrected by lime raises `phQualityFactor` toward 1 in the next Night pass, increasing yield and grade relative to an unlimed control.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| phQualityFactor consumed in agronomy | source-verified | agronomy.ts:1510 |
+| nutrientSufficiency consumed in nutrient-demand | source-verified | nutrient-demand.ts:738 |
+| soilGradingQualityFactor separates class/pH/staleness/compaction | source-verified | soil-grading.ts:437-461 |
 
-## Negative / guard path
+## Notes
 
-Neutral soils (pH 6–7) get factor 1 and are unaffected; the fixed soil-class ceiling stays separate from pH, so liming cannot lift a class-capped ceiling. Lime applied without incorporation earns only ~30% immediate credit until a tillage pass.
-
-## Exact source citations
-
-- src/farmbench/engine/soil.ts#applyLime#phQualityFactor#nutrientSufficiency
-- src/farmbench/engine/agronomy.ts#createAgronomySystem
-- src/farmbench/engine/nutrient-demand.ts
-- src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake
-- src/farmbench/engine/soil-grading.ts#soilGradingQualityFactor#LIME_STALE_SEASONS
-
-## Evidence labels
-
-**source-verified** for all traced rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- No new finding unique to this stage.
+No additional stage-specific notes.

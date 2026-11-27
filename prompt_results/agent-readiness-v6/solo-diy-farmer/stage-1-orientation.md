@@ -1,31 +1,40 @@
-# Stage 1 — Orientation (solo)
+# Stage 1 — Orientation
 
-**Stage verdict:** Partially functional.
+**Question:** Does the solo owner see hours, fatigue, blocked capabilities, payable wall, queue state, resume conditions and next enabling tools without a crew view?
 
-**Scope:** `get_observation`, `get_action_capacity`, `get_owner_status`, `get_work_orders`, `get_profit_levers`: hours, fatigue, blocked capabilities, payable wall, queue state, resume conditions and next enabling tools without a crew view.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/observe.ts#observeToolEntries`, `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`, `src/farmbench/tools/registry/labor.ts#laborToolEntries` | source-verified | Read tools registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified | Exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Read-only tools. |
-| Handler | `src/farmbench/tools/registry/scheduler.ts:934-1004` (`get_work_order_resume`), `src/farmbench/tools/registry/labor.ts:445-472` | source-verified | Resume forecast and owner reads. |
-| Engine mutation | `src/farmbench/engine/observe-views.ts` | source-verified | Read-only. |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`, `#ownerHoursForState`, `#schedulableCrewSlots` | source-verified | Single-source capacity. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Persisted read re-validated. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities` | source-verified | Opportunities labeled with tool/requires. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | No orientation posting. |
+| `get_observation` registered, phase `*` | `src/farmbench/tools/registry/observe.ts#observeToolEntries` | source-verified | Pass |
+| `get_action_capacity` registered | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | source-verified | Pass |
+| `get_owner_status` registered | `observeToolEntries` (`name: 'get_owner_status'`) | source-verified | Pass |
+| `get_work_orders` registered | `observeToolEntries` | source-verified | Pass |
+| `get_profit_levers` registered | `tools/registry/profit-levers.ts#profitLeversToolEntries` | source-verified | Pass |
+| Owner wellbeing and blocked capabilities are published | `engine/observe.ts#buildObservation` publishes owner work capability when injury active; `engine/owner-exposure.ts#ownerStatusPayload` | source-verified | Pass |
+| Payable wall / 14-day cash runway published | `lat.md/tools.md#Observations` | source-verified | Pass |
 
-## Positive path
+## Trace
 
-The solo owner sees owner status (fatigue/injury), action capacity, payable runway, work orders with resume conditions and labeled profit opportunities; `crewHint` is advice, not a prerequisite.
+- **Public tools:** the five named reads plus `get_observation({mode:'delta'})` and `get_notices`.
+- **Schema:** read-only; `get_observation` supports cursor/limit and `mode`.
+- **Handler:** engine observation builders; no mutation.
+- **Observation:** owner fatigue/hours, `blockedCapabilities`, work orders with `resumeConditions`, payable wall, opportunities with `tool`/`requires`.
+- **Settlement:** none.
 
-## Negative / guard path
+## What works
 
-`blockedCapabilities` are not published as a dedicated read field in current tools; owner unavailability is disclosed through `ownerStatusPayload` and activation result codes instead. No crew view is required for solo play.
+A solo agent has a complete read surface for its own constraints. `buildObservation` includes owner capability when an injury is active, so a blocked tool is discoverable rather than a silent rejection. The payable wall and queue state are available without hiring a foreman.
 
-## Findings
+## What is broken or missing
 
-- None stage-unique source-verified; see [findings-and-fixes.md](findings-and-fixes.md).
+The owner capability map is separately owned by `owner-exposure.ts` (`OWNER_CAPABILITY_TOOLS` at line 137), and the dispatcher consumes it through an owner-injury guard (`tools.md#Dispatcher sessions`). If a tool name drifts from that map, a hazardous call can be blocked or wrongly allowed without a test signal. `crewHint` points at `hire_worker`, which is deliberately out of scope for this persona and can mislead an agent that treats it as a prerequisite.
+
+## Fix
+
+Add a `blockedReason`/`enablingTool` to each `blockedCapabilities` entry and label `crewHint` as `optionalAdvice: true` in observation so a no-hire agent can ignore it safely.
+
+## Regression scenarios
+
+- **Positive:** an injured owner observation names the blocked tool and `rest_until_fit` as the enabling tool.
+- **Negative:** a non-injured owner sees no blocked capabilities and a `crewHint` labelled optional.

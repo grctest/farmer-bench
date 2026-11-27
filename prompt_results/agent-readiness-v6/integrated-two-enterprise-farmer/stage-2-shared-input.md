@@ -1,33 +1,48 @@
 # Stage 2 — Shared input
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-For cattle+crop: `manage_forage` or a hay lot into `manage_livestock action=feed` (or `mix_tmr` for a compatible ration). For bees+crop: `manage_bees action=place` into the live crop pollination factor. Verify exact action names and the receiving domain's persisted input.
+Cattle+crop: `manage_forage`/hay lot into `manage_livestock feed`; bees+crop: `manage_bees place` into the live crop pollination factor.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries`, `src/farmbench/tools/livestock/registry-livestock.ts`, `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace` | `manage_forage`/`manage_bees` registered once; `mix_tmr` is livestock-gated in `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | `operation`, `fieldId`, `action` admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | action/operation enums validated in handlers |
-| Handler | forage/livestock/bee invokes | route to engine seam functions |
-| Engine mutation | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion`, `src/farmbench/engine/livestock-ration.ts#evaluateRation`, `src/farmbench/engine/bees.ts#effectiveHives`, `#pollinationFactor` | lots created, feed consumed, hives persisted |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses`, `src/farmbench/engine/labor-system.ts` (`advanceForageNight`) | forage advances at Night |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertForageState`, `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | lots and hives validated |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | seam prerequisites observable |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#computeDetailedNav`, `#scoreFarmRun` | feed and hive inputs affect production/cash |
+| Exposed | Cattle+crop: `manage_forage`/hay lot into `manage_livestock feed`; bees+crop: `manage_bees place` into the live crop pollination factor. | source-verified |
+| Reachable | `manage_forage` (registry-work-order-forage.ts:35), `manage_livestock` (livestock.ts:85), `manage_bees` (apiary.ts:45). | source-verified |
+| Executed | Registered once each; ration components validated against `SPECIES_RATIONS`; pollination actions are catalog-gated. | source-verified |
+| Effective | Forage work-order completion mints hay/silage lots; feed draws inventory via `evaluateRation`; `manageBeesPlace` persists hives read by `effectiveHives`. | source-verified |
+| Observable/recoverable | Feed components, pollination need and hive sites are observable. | source-verified |
+| Settled/durable | Feed and hive costs post once; no parallel feed economy is created. | source-verified |
+| Repeatable/economical | Complete a forage order, feed the resulting hay to cattle, or place hives before bloom; assert the receiving domain's persisted input. / Feed a forbidden component or place hives without a stand plan where required; assert a specific rejection and no phantom benefit. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** Cattle+crop: `manage_forage`/hay lot into `manage_livestock feed`; bees+crop: `manage_bees place` into the live crop pollination factor.
+- **Registration and availability predicate:** `manage_forage` (registry-work-order-forage.ts:35), `manage_livestock` (livestock.ts:85), `manage_bees` (apiary.ts:45).
+- **Handler:** Registered once each; ration components validated against `SPECIES_RATIONS`; pollination actions are catalog-gated.
+- **Engine mutation:** Forage work-order completion mints hay/silage lots; feed draws inventory via `evaluateRation`; `manageBeesPlace` persists hives read by `effectiveHives`.
+- **Scheduler / Night caller:** Forage work orders complete through the scheduler night path; hive placement persists across ticks.
+- **Persisted state and invariants:** Lot identity and hive seams pass invariants; `assertApiaryContracts` bounds contracts.
+- **Observation / alert:** Feed components, pollination need and hive sites are observable.
+- **Ledger / NAV / settlement:** Feed and hive costs post once; no parallel feed economy is created.
+
+Exact source symbols: src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion; src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries; src/farmbench/engine/livestock-ration.ts#evaluateRation; src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace.
 
 ## Positive path
 
-`manage_forage` scheduling creates windrows/lots via `applyForageWorkOrderCompletion`; `manage_livestock action=feed` consumes a `feed`-category inventory lot through the care path. `manage_bees action=place` persists hive placement in `state.apiary`; `effectiveHives` counts live colonies and `pollinationFactor` reads them during flowering-stage crop work-order completion in `src/farmbench/engine/agronomy.ts` (`pollination` telemetry input).
+Complete a forage order, feed the resulting hay to cattle, or place hives before bloom; assert the receiving domain's persisted input.
 
 ## Negative / guard path
 
-`mix_tmr` and other livestock-only tools are hidden from a non-livestock state by `LIVESTOCK_ONLY_TOOLS` in `availableToolsForState`. Missing lots or hives yield specific rejection codes rather than a fabricated input. No parallel feed economy is created: both feed and forage use the same inventory pool.
+Feed a forbidden component or place hives without a stand plan where required; assert a specific rejection and no phantom benefit.
 
-## Findings
+## Findings raised in this stage
 
-No stage-specific finding; the pollination timing limitation is tracked at [stage 3](stage-3-partner-enterprise-work.md) as F19-01.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+
+## Evidence caveat
+
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

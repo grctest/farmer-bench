@@ -1,45 +1,41 @@
-# Stage 3: Recommendation — lime-ph-farmer
+# Stage 3: Recommendation
 
-## Stage verdict
+## Verdict
 
-Partially functional (source-verified)
+**Partially functional.** recommend_lime produces per-zone t/ac; variable_rate_apply returns UNSUPPORTED_PRODUCT for lime and redirects to apply_lime rather than settling a prescription.
 
-## Scope
+## Public surface and trace
 
-`recommend_lime` (`*`) with `field_id`/`fieldId`, required `targetPh`, optional `bufferPh`, per-zone t/ac output versus precision-grid prescriptions; `variable_rate_apply` returns an `UNSUPPORTED_PRODUCT` line for lime and redirects to `apply_lime` rather than settling a lime prescription.
+- **Public tool / action:** recommend_lime (*) with field_id/fieldId, targetPh, optional bufferPh; variable_rate_apply lime redirect
+- **Exact schema / aliases:** targetPh required; bufferPh optional; VRA zoneRates rejected for lime.
+- **Registration & availability predicate:** observability/w3-read registries; observability-variable-rate.ts:18.
+- **Handler:** limeRecommendationsByZone (soil-variable-rate.ts:173), variableRateApply (observability-variable-rate.ts:27).
+- **Engine mutation:** Recommendation read only; VRA lime request returns UNSUPPORTED_PRODUCT with redirect apply_lime (:110-121).
+- **Scheduler / Night caller:** N/A for recommendation.
+- **Persisted state & invariants:** Management zones/prescriptions read from state.
+- **Observation / alert:** Per-zone tons/acre; redirect array.
+- **Ledger / NAV settlement:** No cash for recommendation.
 
-## Evidence chain
+## Gate matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `recommend_lime` in `w3ReadToolEntries` (`*`, read-only); `variable_rate_apply` in `observability-variable-rate.ts` | source-verified |
-| Provider schema / fallback / aliases | Fallback keys for `recommend_lime` resolve to common keys (`fieldId`, `targetPh`, `bufferPh`); `variable_rate_apply` admits `productId`, `zoneRates` | source-verified |
-| Dispatcher validation | Closed schema; read-only recommendation; `variable_rate_apply` validation for lime product | source-verified |
-| Handler | `recommend_lime` builds `limeRecommendationTonsPerAcre`, `limeRecommendationsByZone` and an `apply_lime` enabling tool; `variableRateApply` emits `UNSUPPORTED_PRODUCT` with `redirect: ['apply_lime']` for lime | source-verified |
-| Engine mutation | None from `recommend_lime`; `variable_rate_apply` performs no lime soil mutation on the rejected path | source-verified |
-| Scheduler / Night caller | No scheduler caller; recommendations are advisory reads | source-verified |
-| Persisted state / invariants | Recommendation is computed from persisted soil/prescription; no prescription id is stored on the eventual work order | source-verified |
-| Observation / alert | Recommendation result includes zone rates and the `apply_lime` enabling tool | source-verified |
-| Ledger / NAV / scoring | No settlement effect; the agent must translate recommendation into an `apply_lime` call itself | source-verified |
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Recommendation + VRA tools (source-verified). |
+| Reachable | Completed test/zones (source-verified). |
+| Executed | Handlers live (source-verified). |
+| Effective | Lime rate not settled by VRA (source-verified). |
+| Observable | Redirect disclosed (source-verified). |
+| Settled | No cash (source-verified). |
+| Repeatable | No probe. |
 
-## Positive path
+## Evidence matrix
 
-A soil test yields zones, `recommend_lime` returns per-zone t/ac from `limeRecommendationsByZone`, and the agent calls `apply_lime` with those rates.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| VRA lime rejection with redirect | source-verified | observability-variable-rate.ts:110-121 |
+| limeRecommendationTonsPerAcre/ByZone live | source-verified | soil-variable-rate.ts:153, :173 |
+| applyVariableRateToField has a field caller only in soil.ts | source-verified | soil.ts:665; no VRA lime settlement |
 
-## Negative / guard path
+## Notes
 
-`variable_rate_apply` cannot settle a lime prescription and says so with `UNSUPPORTED_PRODUCT` + redirect; a caller-supplied `targetPh`/`bufferPh` is accepted as a scenario assumption and is not checked against a completed soil test.
-
-## Exact source citations
-
-- src/farmbench/tools/registry/w3-read-tools.ts#recommend_lime
-- src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply
-- src/farmbench/engine/soil-variable-rate.ts#limeRecommendationTonsPerAcre#limeRecommendationsByZone#buildManagementZones#applyVariableRateToField#applyVariableRatePrescription
-
-## Evidence labels
-
-**source-verified** for all traced rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- No new finding; the redirect is correct and explicit.
+No additional stage-specific notes.

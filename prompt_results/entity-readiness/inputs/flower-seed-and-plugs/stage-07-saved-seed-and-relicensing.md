@@ -1,34 +1,32 @@
-# Stage 7 — Saved seed and relicensing
+# Stage 7 — Saved seed and relicensing — `flower_seed_and_plugs`
 
-**Gate result:** Exposed ✓ (generic paths) · Reachable ✗ · Executed ✗ · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional** (SEED-08).
-
-## Persona
-
-Seed `1`, `standard`, default opening, 365-day horizon. **source-verified** current code; **committed-artifact** intent from `lat.md/enterprise-economics.md`, `lat.md/catalog-domains.md`. Runtime not re-probed.
+Saved-seed share and relicensing are live, and saved lots default to `traitLicensed:false` with a licence gate at planting.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| `SAVED_SEED_PRICE_SHARE` prices saved seed at 30% of list | `input-market.ts#SAVED_SEED_PRICE_SHARE:285` | source-verified | Effective ✓ (generic) |
-| `relicenseSeedLot` returns a new lot with `traitLicensed:true` | `input-market.ts#relicenseSeedLot:465-467` | source-verified | Executed ✓ (generic) |
-| Saved seed defaults to untested/vigor 0.8 until a germination test | `input-market.ts#mintOrderedSeedLot:480-528` | source-verified | Effective ✓ (generic) |
-| `refugeOrderGate` fails closed for refuge-requiring programmes | `input-market.ts#refugeOrderGate:1178-1229` | source-verified | Effective ✓ (generic) |
-| No flower programme row → no trait/relicensing requirement | `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS:610` | source-verified | **Effective ✗** (SEED-08) |
-| No flower SKU/lot can be saved or relicensed today | `catalog/data/products/`; `input-market.ts:453,1255` | source-verified | Reachable ✗ (SEED-01) |
+| `SAVED_SEED_PRICE_SHARE` / `relicenseSeedLot` | source-verified | PASS | input-market.ts:285,465 |
+| `LICENSE_REQUIRED` enabling relicense_seed | source-verified | PASS | registry-work-order-planting.ts:874-886 |
+| Flower-specific saved-seed ban | source-verified | FAIL (absent) | no flower-specific identity/expense restriction |
 
-## Full trace
+## Trace
 
-- **Public tool / action + schema.** `order_input` with `savedSeed`/`traitLicensed`/`germTested` options; `relicense_seed_lot` tool if registered in `tools/registry/inputs.ts`. No flower SKU or programme.
-- **Registration / availability predicate.** `registry.ts:714`; refuge gate reads signed specialty contracts (`input-market.ts:1103-1130`); no flower contract.
-- **Handler.** `relicenseSeedLot:465` clones the lot with the licence flag; `mintOrderedSeedLot:475` defaults saved seed to poorer quality; both generic.
-- **Engine mutation.** Generic lot seam mutation only; no flower lot.
-- **Scheduler / Night caller.** `deliverDueInputOrders:976` mints lots; no flower delivery.
-- **Persisted state and invariants.** `SeedLotState.traitLicensed`/`germTestYearIndex` validated at `state/invariants.ts:102`; no flower lot.
-- **Observation / alert.** `refugeOrderGate` emits `REFUGE_REQUIRED`/`REFUGE_SHORTFALL` for known programmes; no flower notice.
-- **Ledger / NAV settlement.** Saved-seed cleaning share applies only to resolvable SKUs; no flower posting.
-- **Exact symbols.** `input-market.ts:285,334,359,465,475,1084,1178`; `specialty-contracts.ts:610`.
+- **Tool/action + schema.** `order_input` (product, quantity, supplier, variety, seed-lot options) and `plant_field` (field_id, crop, seed_units, seedLotId); closed schemas with required groups at registry.ts:271-415.
+- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
+- **Handler.** inputs.ts:148-470 validates catalog product, variety crop match, refuge and COD before placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
+- **Engine mutation.** placeInputOrder (input-market.ts:532) posts deposit/prepaid once; deliverDueInputOrders (976) mints one inventory lot with seedLot identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
+- **Scheduler/Night caller.** inputDeliveryEtaTick (954) and market-system.ts:715 deliver at Morning; runTick (tick.ts:19); crop-completion.ts:1012 creates the stand.
+- **Persisted state/invariants.** `state.inventory` lots keyed `seed-<crop>`; `inputMarketSeedConsumption.workOrderIds` dedupes; assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), shortage alerts (1421), REFUGE_ENABLING_TOOL (1084).
+- **Ledger/NAV.** Deposit/prepaid at order, inventory debit at delivery, seed expense at planting; seedCostCentsPerAcre (economics.ts:76) and scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `loadProductCatalog`, `CROP_IDS`, `FLOWER_CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`, `relicenseSeedLot`, `buildObservation`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Defects
+## Gates
 
-SEED-08 (Medium): no flower saved-seed/relicensing or refuge enforcement. The generic paths are live and would need explicit flower programme rows before being safe.
+Exposed PASS. Reachable PASS. Executed PARTIAL. Effective PARTIAL. Observable PASS. Settled PASS. Repeatable PASS.
+
+## Verdict
+
+**Partially functional** — generic licence gate is live; no flower-specific saved-seed rule (F-04).

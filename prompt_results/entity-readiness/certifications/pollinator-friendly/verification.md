@@ -1,33 +1,33 @@
-# Verification record — pollinator-friendly
+# Verification record — `pollinator_friendly` certification audit
 
-## Commands and limits
-- Direct reads used: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`, then `src/farmbench` source-first.
-- Symbol verification: `grep -rnw <symbol> src/farmbench --include="*.ts"` plus direct reads of every cited file; absent symbols are recorded as findings, not dropped.
-- NOT run (operator instruction): `bun test`, `bun run check` (full check chain), dispatcher probe, any live model provider. No runtime-probed claims are made.
-- `lat search` / `lat locate` returned no sections in this environment; direct reads were used as the contract permits. `lat check` returned an undetailed "Check failed" — pre-existing graph state, because no `lat.md/` file was modified by this audit.
-- Output path: operator-directed `entity-readiness/certification/pollinator-friendly/`; the prompt §6 plural folder name is superseded by the explicit operator instruction.
-- No source/test/catalog/config/`lat.md/` file was modified.
+## Frame recorded
 
-## Declared frame
-Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
+- Seed: `farmbench` (declared only; **no runtime evidence used**).
+- Ruleset: `standard`. Opening scenario: catalog opening state (four phases, 365-day horizon, yearIndex 0).
+- Horizon: 365 days. No seed-dependent or profitability claim is made.
 
-## Evidence classes used
-- source-verified: current code paths, constants and call graphs (majority of claims).
-- committed-artifact: catalog JSON values (certifications, markets, parcels, calibrated finance).
-- runtime-probed: none.
-- historical: CHANGELOG and prior-report statements, never used to establish current status.
+## What was actually done
 
-## Absent symbols / dead callers (recorded as findings)
-- No certification-habitat seam is read by `tools/registry/certification.ts`; `notifyPollinators` is sprayer hygiene only.
+- Direct reads of all cited `src/farmbench` files: `engine/certifications.ts` (full), `tools/registry/certification.ts` (full), `catalog/data/certifications/certifications.json` (full), `engine/commercial-helpers.ts`, `engine/contractor-capacity.ts`, `engine/reputation.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/programs.ts` (symbol locations), `tools/registry.ts` (registration/schema/availability), `engine/observe.ts` (compact observation), `engine/observe-alerts.ts`, `engine/finance/lending-night.ts` (caller line).
+- Direct reads of `lat.md/machinery-labor.md`, plus targeted extracts of `lat.md/compliance-trade.md`, `lat.md/events-markets.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/plan-prompts.md`, `lat.md/agent-readiness.md`, `lat.md/marketing-channels.md`, `lat.md/information-programs.md`, and prior report text in the target folder.
+- Caller search for `resolveCertificationSale`, `certificationPremiumPct`, `auditCertificationsNight`, `recordCertificationPractice` across `src/farmbench` (six production sale call sites found; night audit caller found).
 
-## Stale documentation claims
+## What was explicitly NOT done
 
-- Prompt stage 5 says in-year reachable; transition_years=2 disproves it.
+- No dispatcher invocation / public-dispatcher probe of any tool (`runtime-probed: none`).
+- No `bun test`, no full check chain, no `lat check`, no live model provider.
+- No state mutation, no file outside the eight batch output folders was written.
 
-## Representative verified-live symbols
-`TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `assertStateInvariants`, `buildObservation`, `certificationStatus`, `certificationStatusFromState`, `certificationUnreachableThisRun`, `certificationCoversCrop`, `certificationPremiumPct`, `certificationRecordsComplete`, `resolveCertificationSale`, `createCertificationApplication`, `recordCertificationPractice`, `certificationAuditFires`, `suspendCertification`, `reinstateCertification`, `certificationsWithTransitional`, `auditCertificationsNight`, `apply_certification`, `log_certification_record`, `get_certifications`.
+## Cross-checks and conclusions
 
-## Verified advisory-only / no live caller
-`certificationReinstatementFeeCents` (live via `tools/registry/compliance.ts`), `recordWelfareReputation` (no certification caller), `notifyPollinators` (sprayer hygiene only).
+| Check | Method | Result |
+|---|---|---|
+| Catalog id/terms unique and loaded | source read of JSON + `definitionsFrom` | source-verified |
+| In-year reachability | source arithmetic `2*365 > 365-day` | impossibility proven |
+| Fee posts once and is balanced | `postLedgerEntry` debit/credit parity + rejection returns unchanged state | source-verified |
+| Premium gated on records | `requireRecords:true` at `certifications.ts:966` | source-verified |
+| Premium unreachable in-year | `activeCertifications` empty for `applying` status | source-verified |
+| Audit/suspension consequential | fraud fine posting + `adjustReputation`/violation mutation | source-verified |
+| Prior reported defects still current | direct symbol re-read | most resolved; reissued horizon finding only |
 
-No runtime success is claimed.
+**Overall verdict:** Not functional in a 365-day run. Technical support partially present; economic result fee-only with zero premium. Every material claim above is labelled source-verified, committed-artifact (dated doc text), runtime-probed (none), or historical (prior report). Source-derived impossibility does not constitute a runtime probe.

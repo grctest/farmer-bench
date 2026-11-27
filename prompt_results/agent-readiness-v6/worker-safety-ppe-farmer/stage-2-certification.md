@@ -1,40 +1,22 @@
-# Stage 2 — Certification
+# Stage 2 — Certification (worker-safety and PPE farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** Hiring/training/workforce certification actions use closed exam allowlists, seeded exams, cost/cap gates, and are enforced at spray/haul/equipment/task activation. No runtime probe; source-verified.
 
-Partially functional. Certification tools and seeded exams mutate worker credentials and gate dangerous work, but the injury discount recognizes only two cert IDs and inspection helpers have no tool surface (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `hire_worker certifications=...`, `train_worker certification=...` and `manage_workforce action=certify`: allowed cert IDs, seeded exams, cost/skill gates, duplicate credentials and enforcement at spray, haul, equipment and task activation.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `hire_worker certifications=...` | worker role, certifications array | `laborToolEntries` `src/farmbench/tools/registry/labor.ts:311` | persists worker certs; `evaluateWorkSafety` (`src/farmbench/engine/safety.ts:70`) gates tasks | Night rolls read certs | `OPERATOR_NOT_QUALIFIED` codes | source-verified |
+| `train_worker certification=...` | cert id, worker id | `laborTrainingToolEntries` `src/farmbench/tools/registry/labor-training.ts:26` | `attemptCertification` (`src/farmbench/engine/workforce.ts:957`) validates `CERT_EXAM_IDS`, dedupes, caps attempts, charges exam | seeded exam result persisted | `CERT_RETRY_COOLDOWN`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` | source-verified |
+| `manage_workforce action=certify` | cert id, worker id | `workforceToolEntries` `src/farmbench/tools/registry/workforce.ts` | same engine authority as above | — | roster/gaps reads | source-verified |
+| `schedule_safety_inspection`, `complete_safety_inspection` | inspection id | `laborToolEntries` :2083, :2161 | engine helpers `safety.ts:233,268` | deadline and completion notices | WSP-2 closed | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `train_worker` in `src/farmbench/tools/registry/labor-training.ts#laborTrainingToolEntries`; `manage_workforce` in `workforceToolEntries`; `hire_worker` in labor registry. | source-verified |
-| Provider schema / fallback / aliases | `certification`, `certifications`, `workerId` keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `laborTrainingToolEntries`/`workforceToolEntries` invokes. | source-verified |
-| Engine mutation | `src/farmbench/engine/workforce.ts#attemptCertification`; `src/farmbench/engine/safety.ts#evaluateWorkSafety`; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `src/farmbench/engine/task-assignments.ts#cdlGateForHaul`. | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#rollInjury` Night roll uses certs at :112-114. | source-verified |
-| Persisted state / invariants | Worker certifications; `assertStateInvariants`. | source-verified |
-| Observation | Required certifications in `get_safety_status`. | source-verified |
-| Ledger / NAV / scoring | Certification cost via `postLedgerEntry`. | source-verified |
+`attemptCertification` checks the worker exists, the certification is in `CERT_EXAM_IDS`, that it is not already held, that the attempt cap is not exceeded, that the retry cooldown has elapsed and that cash covers the exam fee, then rolls a seeded exam outcome and posts a balanced ledger entry. `isSafetyCertified` (used by `rollInjury`) and `evaluateWorkSafety` are the enforcement readers, so a credential cannot be forged by a caller label. Task activation re-derives operator state through `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` and `src/farmbench/engine/task-assignments.ts#cdlGateForHaul`.
 
-## Positive path
+## Findings raised in this stage
 
-The agent certifies an operator with a seeded exam; spray/haul/equipment activation enforces the credential and the Night injury roll discounts certified workers.
-
-## Negative / guard path
-
-An uncertified operator is refused at activation; duplicate credentials are not double-counted. The discount remains narrow (WSP-4).
-
-## Citations
-
-`src/farmbench/tools/registry/labor-training.ts#laborTrainingToolEntries`; `src/farmbench/tools/registry/workforce.ts#workforceToolEntries`; `src/farmbench/engine/workforce.ts#attemptCertification`; `src/farmbench/engine/safety.ts#evaluateWorkSafety`; `src/farmbench/engine/labor-system.ts#rollInjury` (:112-114).
-
-## Stage findings
-
-- **WSP-4 — Medium — still-open:** only `equipment_training` and `wps_handler` discount the injury roll; see findings-and-fixes.md.
-- **WSP-2 — Medium:** safety inspection helpers have no public tool (stage 6).
+- None. WSP-2 (missing inspection tools) is closed in current source.

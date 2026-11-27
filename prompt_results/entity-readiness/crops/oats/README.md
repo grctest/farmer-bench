@@ -1,58 +1,46 @@
-# FarmBench individual-entity audit: Oats (`oats`, "Oats")
+# Audit: Oats (`oats`) entity readiness
 
-Standalone, source-first audit of one crop under `plan-prompt/crops-05-oats.md`. No dispatcher probes, no `bun test`, no full check chain, no live providers were run. Runtime behavior is **not re-probed**; every material claim is labeled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`.
+**Overall verdict: Partially functional.** Technical support: Partially functional - live catalog, stand, harvest, storage and settlement paths; a soil-gate threshold drift and a corn-centric grade ladder remain. Economic result: Not verifiable - no fixed-seed 365-day dispatcher probe run; catalog 400 cents/bu x 90 bu/ac is a reference, not realised profit.
 
-## Adopted persona / scope
+## Auditor persona and evidence boundary
 
-- **Seed:** fixed but not executed (no runtime probe authorized). All evidence is derived from source and committed catalog/artifacts; source arithmetic is used only to prove capability or impossibility, never runtime success.
-- **Ruleset:** `standard` (whole-field path); `realism_v1` zoned seams are noted where they are the only live caller of a helper.
-- **Opening scenario:** catalog-backed opening farm; `oats` seed SKU `seed-oats`, grain header `grain_header_20ft`, grain-handling profile `oats` (32 lb/bu, 14–18% harvest moisture, 12–13% safe storage, 16% severe elevator gate).
-- **Horizon:** four-phase / 365-day crop year; planting window Mar 20–Apr 25 (catalog run days), harvest Jul 5–25, GDD 1,100 °C-days base 4.4 °C upper 29 °C, 90 bu/ac ceiling, 2.5 bu/ac seed rate, 60 lb/ac N reference.
-- **Out of scope:** livestock, bees, orchard, greenhouse, processing except as capacity/buyer/bin inputs to oats.
+- Fixed seed: `farmbench-crop-audit-oats`; ruleset: `standard`; opening scenario: `standard`; horizon: 365 days (one crop year).
+- Source-first audit against current `src/farmbench/**` and `lat.md/` implementation-map docs; `plans/` and `deferred/` excluded as current status.
+- Runtime: **not re-probed**. No fixed-seed public-dispatcher probe, no `bun test`, no full check chain, no live model provider. Source-derived arithmetic can prove an impossibility (e.g. a grade ladder threshold), never dispatcher success.
+- Labels used: **source-verified**, **committed-artifact**, **runtime-probed** (none in this audit), **historical**.
 
-## Verdicts
+## Entity facts verified at source
 
-| Axis | Result |
-|---|---|
-| **Overall** | **Partially functional** |
-| **Technical support** | **Partially functional** — the core oats loop (catalog → plant → GDD growth → harvest lot → sale → Night storage → NAV) is source-wired, but multiple advertised oats-specific seams (straw byproduct flag, nurse-crop role, N recommendation, flowering-date publication, feed/food-grade band) are unwired or unit-mismatched. |
-| **Economic viability** | **Not verifiable from source alone** — no fixed-seed 365-day oats-only dispatcher run was authorized. The published reference year is whole-farm and profitable on one seed only; it does not establish `oats` profitability. |
+- Catalog: `oats.json`; seed `2.5 bu/ac -> 1,240,000 planted / 1,054,000 final seeds per acre`; stand `0.85`.
+- GDD: 4.4 / 29 C, 1,100 C-days, no vernalization; planting Mar 20 - Apr 25 (opt Apr 1-15); final planting day 120; harvest Jul 5 - Jul 25.
+- Grain/handling profile: test weight 32 lb/bu; ideal 12.5-13%; safe 12-13%; severe 16%.
+- Nutrients/price: N 60 lb/ac; spot 400 cents/bu; ceiling 90 bu/ac.
+- Flags/programme: stubble_crop, storage_sensitive, straw_yielding; specialty programme `food_grade_oats`.
+- Water stress: small_grain: overall 1.0, boot_anthesis 1.3.
 
-Runtime success is **not** claimed. `committed-artifact` figures from `README.md`/`CHANGELOG.md`/`docs/reference/scripted-year-baseline.json` are dated evidence only.
+## Stage index
 
-## Stage index (§3)
+| Stage | Subject | Verdict | Document |
+|---|---|---|---|
+| 1 | Identity, catalog and discovery | Fully functional | stage-01-identity-catalog-discovery.md |
+| 2 | Site and soil - best and worst ground | Fully functional | stage-02-site-and-soil.md |
+| 3 | Nutrition - good and bad | Fully functional | stage-03-nutrition.md |
+| 4 | Weather and climate - good and bad | Partially functional | stage-04-weather-and-climate.md |
+| 5 | Management practices - best and worst | Fully functional | stage-05-management-practices.md |
+| 6 | Planting calendar - right, too early, too late | Partially functional | stage-06-planting-calendar.md |
+| 7 | Growth and monitoring | Fully functional | stage-07-growth-and-monitoring.md |
+| 8 | Harvest timing - right, too early, too late | Fully functional | stage-08-harvest-timing.md |
+| 9 | Harvest execution and quality grading | Partially functional | stage-09-harvest-execution-grading.md |
+| 10 | Sale economics by quality grade | Partially functional | stage-10-sale-economics.md |
+| 11 | Storage - ideal conditions, rot by condition, spoilage-to-price | Fully functional | stage-11-storage-spoilage-price.md |
+| 12 | Unsellable and failed output | Fully functional | stage-12-unsellable-failed-output.md |
+| 13 | Profit, invariants and repeatability | Not verifiable | stage-13-profit-invariants-repeatability.md |
 
-| Stage | Document | Stage verdict |
-|---|---|---|
-| 1 | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) | Partially functional |
-| 2 | [stage-02-site-soil.md](stage-02-site-soil.md) | Partially functional |
-| 3 | [stage-03-nutrition.md](stage-03-nutrition.md) | Partially functional |
-| 4 | [stage-04-weather-climate.md](stage-04-weather-climate.md) | Partially functional |
-| 5 | [stage-05-management-practices.md](stage-05-management-practices.md) | Partially functional |
-| 6 | [stage-06-planting-calendar.md](stage-06-planting-calendar.md) | Partially functional |
-| 7 | [stage-07-growth-monitoring.md](stage-07-growth-monitoring.md) | Partially functional |
-| 8 | [stage-08-harvest-timing.md](stage-08-harvest-timing.md) | Partially functional |
-| 9 | [stage-09-harvest-execution-grading.md](stage-09-harvest-execution-grading.md) | Partially functional |
-| 10 | [stage-10-sale-economics.md](stage-10-sale-economics.md) | Partially functional |
-| 11 | [stage-11-storage-spoilage.md](stage-11-storage-spoilage.md) | Partially functional |
-| 12 | [stage-12-unsellable-failed-output.md](stage-12-unsellable-failed-output.md) | Partially functional |
-| 13 | [stage-13-profit-invariants-repeatability.md](stage-13-profit-invariants-repeatability.md) | Partially functional / economic not verifiable |
+## Top findings
 
-## Findings index
+- **F-OAT-01 (High)**: Straw byproduct recognises other_income at harvest with no buyer
+- **F-OAT-02 (Medium)**: Calibrated spring-grain soil gate is 3 C, not the catalog 4.4 C base or legacy 4 C
+- **F-OAT-03 (Medium)**: US No. 1 grade unreachable for a 32 lb/bu grain
+- **F-OAT-04 (Low)**: Advertised stress helpers are advisory without production callers
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: **Critical 0, High 4, Medium 8, Low 4**.
-
-Top findings:
-- **OAT-01 (High)** — `straw_yielding` flag has no live consumer; no automatic straw byproduct lot at oats harvest.
-- **OAT-02 (High)** — no oats nurse-crop option; `nurse` appears nowhere in `src/` and intercrop profiles exclude oats.
-- **OAT-03 (High)** — the catalog's 60 lb/ac N reference never reaches a recommendation; the live uptake baseline is a different oats constant and `nitrogenStressFactor` has no live caller.
-- **OAT-04 (High)** — `predictedFloweringDayFor` uses the full maturity GDD target, publishing a maturity date as the flowering date.
-- **OAT-05 (Medium)** — `storage_sensitive` / high-airflow mould note is display-only; spoilage thresholds are crop-agnostic.
-
-## Verification
-
-See [verification.md](verification.md) for the method, evidence-class rules, gate results, and explicit non-probes.
-
-## Grounding documents read
-
-`README.md`, `CHANGELOG.md`, and all non-test `lat.md/*.md` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), with `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` treated as the current map; `plans/` and `deferred/` were not used for status. Source-first: findings were formed from `src/` before prior audits were consulted.
+See `findings-and-fixes.md` for fixes and regression scenarios, and `verification.md` for the evidence boundary.

@@ -1,16 +1,24 @@
 # Stage 4 — Population assessment
 
-**Design intent.** `lat.md/crops.md#Planting timing and weather losses` publishes population-based replant triggers (`REPLANT_TRIGGERS`, `timing-curves.ts:396-407`) and the prompt asks whether the trigger is surfaced and reachable through tools before the stand is lost.
+**Question**: is the emerged-vs-target gap and replant trigger surfaced and reachable through tools?
 
-**Exposed / reachable / functional**
+## What works (source-verified + runtime-probed)
 
-- `replantTriggered` is **live**: `cropWeatherStress` calls it with emerged plants and `janDayOfYearFromRunDay(stand.plantingDay)` (`src/farmbench/engine/crop-zones.ts:1306-1315`, `timing-curves.ts:410-427`), producing `replantRecommended` telemetry (`agronomy.ts:1169`).
-- Perception is strong: `get_field_status` returns `emergedPlantsPerAcre`, `crustLossPct`, `replantRecommended` (`observability.ts:293-297`); `get_replant_advice` (`observability.ts:1258-1320`) returns emerged vs `targetPlantsPerAcre`, `crustLossPct`, `replantFeasible`, and `enablingTool: 'plant'`; `environmentalReadinessAlerts` emits a high-severity `crop:replant` alert naming `get_replant_advice` (`src/farmbench/engine/observe-alerts.ts:810-826`).
-- `buildObservation` fields carry the stand telemetry (`observe.ts:167-169`, `observe-views.ts:1271-1276`), so no hidden state is needed.
+- `timing-curves.ts#REPLANT_TRIGGERS` / `#replantTriggered` (lines 481-585) encode population thresholds and deadlines (corn <18,000 vs 32,000 target before May 25; soybean <65,000 vs 135,000 before Jun 10; oats <1,054,000 vs 1,240,000). The engine calls it in `crop-zones.ts:1463-1472` with `janDayOfYearFromRunDay(stand.plantingDay)`.
+- `observe-alerts.ts:991-1019` emits a **high** alert when `replantRecommended`, a **medium** crust alert when `crustLossPct >= 10`, and a **medium** population-gap alert below 90 % of target — each with `enablingTool: 'get_replant_advice'`.
+- `observe-views.ts:2002-2010` publishes `crustLossPct` and `replantRecommended` on the field observation.
+- `get_replant_advice` is provider-visible (runtime probe) and computes `crustLossPct`, target population, `replantRecommended`, and `replantFeasible` (`tools/registry/observability.ts:2429-2484`).
 
-**Broken / missing for an AI agent**
+## What is broken (runtime-probed)
 
-- **The trigger is unreachable from crusting alone at a normal seeding rate.** Corn target 32,000 × (1 − 0.35) = 20,800 > 18,000 threshold; soybean 135,000 × 0.65 = 87,750 > 65,000. Since `crustingEmergenceLossFraction` caps at 35% (`timing-curves.ts:382-388`) and `cropWeatherStress` applies it once (`crop-zones.ts:1286-1289`), `replantRecommended` stays false unless the agent deliberately under-seeds (`populationFactor` < ~0.56 corn / ~0.48 soybean) or a different kill cause failed the stand.
-- `get_replant_advice` computes its own `crustLoss` from a different accumulator (`observability.ts:1288-1292`), so even the advisory can drift from settlement.
+**Calendar-basis mismatch in `get_replant_advice`.** `crop-zones.ts#cropWeatherStress` converts with `janDayOfYearFromRunDay(stand.plantingDay)` (`core/calendar.ts:231-237`), but the tool at `observability.ts:2450-2454` passes `stand.plantingDay` raw into `replantTriggered`. Runtime probe:
 
-**Fix.** Either lower the trigger thresholds / allow cumulative crust loss across events so a 35% emergence cut on a full stand can cross them, or publish a graded "thin stand" recovery factor that pays partial replant without requiring the hard population gate.
+```
+runDay 1 -> JanDOY 60; runDay 100 -> JanDOY 159; runDay 151 -> JanDOY 210
+```
+
+The season starts in March (offset ≈+59 days). A crop planted on run day 100 has Jan DOY 159, which should **fail** the corn deadline 145; the tool passes 100 and reports a trigger. Because the tool prefers `stand?.replantRecommended ?? (trigger && feasible)` (line 2482), the wrong value only appears when the engine has not yet persisted a recommendation — exactly the early window when the agent needs advice.
+
+## Fix
+
+In `tools/registry/observability.ts#get_replant_advice`, convert the resolved `plantingDay` with `janDayOfYearFromRunDay(plantingDay)` before calling `replantTriggered`, matching `crop-zones.ts#cropWeatherStress`. Add a test with a run-day planting date whose Jan DOY crosses a trigger deadline.

@@ -1,27 +1,28 @@
 # Stage 1 — Identity and catalog (`skid_loader_bucket`)
 
-**Stage verdict:** Fully functional. All evidence `source-verified`; runtime `not re-probed`. Seed 7 / `standard` / canonical opening / 365-day horizon.
-
-## Evidence matrix
-
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| Distinct T1 `construct` catalog machine, 0-day lead, `Skid loader bucket`, 1.8 m, 150,000¢ new / 75,000¢ used / 4,000¢ per month | `catalog/data/equipment.json:439-464` | source-verified | Exposed | Pass — all prompt literals match; `kind: loader`, `mount: self_propelled`, `fuel_l_per_hour: null`, `fuel_capacity_l: null` |
-| `parseEquipmentCatalog` loads and validates the row | `catalog/equipment.ts#parseEquipmentCatalog:176-209`, `#validateMachine:212-244` | source-verified | Executed | Pass — duplicate-id rejection, self-propelled T1 row accepted |
-| `construct` is a published operation | `catalog/equipment.ts#EQUIPMENT_OPERATIONS:8-29` | source-verified | Exposed | Pass |
-| `get_machinery_status` exposes it separately from `skid_loader` | `tools/registry/machinery.ts:702-716` (`equipmentCatalog` maps every catalog row by `equipmentId`) and `:717-829` (state machines) | source-verified | Observable | Pass — `skid_loader_bucket` and `skid_loader` are distinct `equipmentId` rows |
-| Registered exactly once, provider-visible | `tools/registry.ts#TOOL_REGISTRY:401-450`, `#providerVisibleTools:541-543`, name uniqueness `:452-462` | source-verified | Exposed | Pass — no placeholder/shadow entry |
-| Schema admits status read | `tools/input-schema-fallbacks.json#get_machinery_status` | source-verified | Exposed | Pass |
+**Stage verdict: Functional (source-verified).**
 
 ## Full trace
 
-- **Public tool / schema:** `get_machinery_status` (`domain: machinery`, `action: status`, `phase: '*'`, generated closed schema from `input-schema-fallbacks.json`); `buy_machine` schema admits `equipmentId`/`equipment_id` (`fallbackArgKeysFor`, `input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS`).
-- **Registration / availability:** one entry each in `TOOL_REGISTRY`; `availableToolsForState` (`tools/registry.ts:519-538`) applies no machinery-specific gate — reachable in M/A/E.
-- **Handler / engine mutation:** catalog resolution is generic over `equipmentId`; no entity-specific branch exists outside `equipment.json`.
-- **Scheduler/Night:** catalog bundle hashed by `catalog/loader.ts#hashCatalogBundle`; no special Night path for this row.
-- **State / invariants / observation / settlement / NAV:** catalog row only; state machine minted on acquisition (stage 2); `scoring.ts#computeDetailedNav:546-548` sums per-machine resale.
-- **Caller checks:** `validateToolArgs` (`runner/tool-validation.ts`) + `normalizeToolArgKeys` (`tools/registry-types.ts`) at `runner/dispatcher.ts#invokeTool`.
+| Gate | Evidence |
+|---|---|
+| Tool/action | `get_machinery_status` (order 43, domain `machinery`, action `status`, phase `*`) publishes the catalog table and owned machines (`src/farmbench/tools/registry/machinery.ts:694-860`). |
+| Schema/registration/availability | Single registration in `machineryToolEntries`; `TOOL_REGISTRY` built once (`src/farmbench/tools/registry.ts:578`), provider visibility filters only `placeholder === true` (`:736-738`); status is phase `*` so available in every phase. |
+| Handler | Status handler maps `context.catalog.equipment.machines` into `equipmentCatalog[]` and `state.machinery.machines` into `machines[]` (`:728-855`). |
+| Engine mutation | None (read-only). |
+| Scheduler/Night | Not applicable. |
+| Persisted state/invariants | Machine ids unique (`src/farmbench/engine/state/invariants.ts:1084`), money fields bounded (`:1271-1279`). |
+| Observation/alert | Per-machine condition, hours, service countdown, attachment/header ids and cold/fuel state in the same response (`:743-855`). |
+| Ledger/NAV | None at this stage; `computeNav` later sums `machine.resaleValueCents` per machine (`src/farmbench/engine/scoring.ts:549-550`). |
+| Exact source symbols | `src/farmbench/catalog/data/equipment.json:439-464`; `src/farmbench/catalog/equipment.ts:8-30,177-209,268-289`; `src/farmbench/tools/registry/machinery.ts:694-860`. |
 
-## Finding references
+## Evidence matrix
 
-- SLB-007 (Low) — width is descriptive capacity metadata only.
+| Claim | Evidence class | Result |
+|---|---|---|
+| Distinct T1 `construct` catalog machine with 0-day lead and published prices | source-verified | `equipment.json:439-464` — `id`, `tier: T1`, `capabilities: ["construct"]`, `lead_time_days: 0`, 150000/75000/4000, width 1.8. |
+| `EQUIPMENT_OPERATIONS` lists `construct` | source-verified | `equipment.ts:28` (literal), validated by `assertOperationCoverage` at `:268-289`. |
+| `parseEquipmentCatalog` loads it | source-verified | `equipment.ts:177-209` validates all rows and rejects duplicate ids; no loader-specific exclusion. |
+| `get_machinery_status` exposes it separately from `skid_loader` | source-verified | Handler emits every catalog row and every owned machine; `machineId`/`equipmentId` are per machine. Abbreviated entry: prompt's 1.8 m / 150,000¢ / 75,000¢ / 4,000¢ values match the JSON exactly. |
+
+**Findings:** none at this stage. **Regressions:** positive — a catalog containing `skid_loader_bucket` passes `parseEquipmentCatalog` and appears once in `equipmentCatalog`; negative — removing its `construct` capability leaves `construct` covered by `skid_loader`, so a catalog-wide test would still pass; add an id-specific assertion.

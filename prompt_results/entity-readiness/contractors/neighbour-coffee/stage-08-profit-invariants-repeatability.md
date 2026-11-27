@@ -1,41 +1,41 @@
-# Stage 8 — Profit, invariants, repeatability
+# Stage 12: Profit, invariants and repeatability — neighbour coffee
 
-## Stage verdict
+**Stage verdict: Not verifiable.** A second season works mechanically; owner-hour economics are not measurable from source.
 
-**Partially functional.** Owner-hours and advice state survive the tick under invariants and the free read never posts cash, but no advice-led economic delta is measurable from source and a full-season repeat was not runtime-probed.
-
-## Persona question
-
-Does a fixed-seed year of free reads post once, keep invariants across tick/phase/year boundaries, and change profit? Can a second season repeat the lag and persistence path?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Trace element | Evidence (exact symbol, file:line) | Evidence class |
-|---|---|---|
-| Public tool / action + schema | phase-`*` `get_advice` `info-advice.ts:201-212` | source-verified |
-| Registration / availability predicate | `availableToolsForState` `registry.ts:519-538` | source-verified |
-| Handler | owner-hours `:514-524`; no fee posting `:481-484` | source-verified |
-| Engine mutation | `chargeAdviceHours` `market-advice.ts:142-166`; wellbeing nightly consumption `labor-system.ts:363-371,485-489` | source-verified |
-| Scheduler / Night caller | `advanceAdviceNight` `finance-system.ts:146`; `runTick`+invariants `tick.ts:99-104` | source-verified |
-| Persisted state + invariants | `assertAdviceState` `invariants.ts:152`; `assertSensingMarketingWaterState` `invariants.ts:162`; ledger balance `invariants.ts:906` | source-verified |
-| Observation / alert | `buildObservation` `observe.ts:2281-2290`; stale alert `observe-alerts.ts:1579-1601` | source-verified |
-| Ledger / NAV settlement | no cash entry; `sell_spot` memo-only `markets-tool-sell-spot.ts:126-133,579-601`; `scoreFarmRun` `scoring.ts` has no advice bucket | source-verified |
-| Persona seeds / horizon | `docs/reference/scripted-year-baseline.json` (`standard`, 365 days, seeds 1–3, `scripted_farm_year`) | committed-artifact |
-| Exact source symbols | `runTick`, `assertStateInvariants`, `postLedgerEntry`, `scoreFarmRun`, `advanceAdviceNight` | source-verified |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| Repeat | src/farmbench/tools/registry/info-advice.ts:367-376,569-576 | source-verified | dedupe key includes day; next day is a new key |
+| Economics | src/farmbench/engine/market-advice.ts:68,438-455 | source-verified | 1% cap; no measured advice-led profit |
 
-## Full trace
+## Complete end-to-end trace
 
-**Settlement/durability.** For this source `visitCostCents <= 0`, so `state.ledger` is returned unchanged (`info-advice.ts:481-484`) — no cash mint and no double posting. The only state mutations are the 0.25 owner-hour charge and the retained/pending advice records. `runTick` calls `assertStateInvariants` every tick (`tick.ts:102-104`), which invokes `assertAdviceState` and the advice-read shape check (`invariants.ts:152,162`) and verifies the ledger stays balanced (`:906`). `assertStateInvariants` also runs on persisted reads (documented in `invariants.ts:1-10`). Year rollover resets the visit counter via `resetAdviceVisitsForYear` (`market-advice.ts:168-181`); `adviceReads` carry `expiresAt` and are filtered by `infoNotExpired` (`info-state.ts:239-253`).
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- No runtime probe was authorized or run.
+- Committed baseline artifacts are dated and not attributed to this provider.
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-**Repeatability.** A second cycle is structurally supported: `recordAdviceRead` replaces same-day ids, `makePendingAdviceRequest` creates a fresh `dueAt=current+1` per read, and the labor nightly pass resets `workedHoursToday` to 0 (`labor-system.ts:488`). **No fixed-seed 365-day dispatcher run with `get_advice` was executed**; the committed reference artifact's scripted driver contains no `get_advice` call. Second-season lag/persistence is therefore **source-verified for structure, not runtime-probed**.
+## Findings at this stage
 
-**Economics separated.** Technical support is partially functional as above. Economic viability is **not verifiable**: 0.25 h per read does consume capacity/fatigue (stage 2), but the signal only annotates a sale memo and never changes price/quantity/NAV (`markets-tool-sell-spot.ts:579-601`), and `scoreFarmRun` has no advice bucket (`scoring.md#Optional NAV buckets...`). Neither a generic reference profit nor seed 1–3 establishes entity profitability *because of* neighbour coffee advice.
+### ADV-04 — Medium: Economic value of a noisy free read is not verifiable from source
 
-## Positive and negative regression scenarios
+Evidence: No fixed-seed A/B dispatcher comparison was run; the capped price drift may not exceed the decision cost in owner-hours.
 
-- **Positive:** A fixed-seed two-season run with one `neighbour_coffee` read per day must keep `assertStateInvariants` green, post zero advice fees, and produce one fresh signal per read that expires 3 days after its due day.
-- **Negative:** Assert no ledger row mentions `Advice visit: neighbour_coffee` (no fee), and changing the seed still yields a bounded `errorBand >= 0`; after NC-03 is fixed, a signal-led decision must show a positive/negative cash delta in a paired counterfactual.
+Fix: Add a fixed-seed comparison of NAV with and without the free signal, net of owner-hours.
 
-## Stage findings
+Regression (+): A free signal improves a marketing decision in a fixed-seed season.
 
-NC-03 (High — advisory-only economics, see stage 4). No new structural invariant defect found; 365-day repeatability **not runtime-probed**.
+Regression (-): It does not; owner-hours are spent for no cash benefit.
+
+
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

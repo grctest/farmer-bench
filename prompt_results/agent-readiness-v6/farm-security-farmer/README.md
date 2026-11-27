@@ -1,42 +1,23 @@
-# Farm-security farmer — agent readiness v6
+# Farm-security farmer — agent-readiness audit (v6)
 
-## Overall verdict
+Overall verdict: **Partially functional**. Technical support: **partially functional** — five tools, paid patrols/alarms, serviced-and-powered camera check, and a live Night theft pass exist; but the 12-alarm cap has no recovery path, patrols are farm-wide despite a `siteId`, and theft losses are capped by current cash. Economic viability: **Not verifiable** without a fixed-seed protected/unprotected comparison.
 
-**Partially functional.** The five security tools are live, deterrence genuinely scales the posted theft loss, and alarms/investigations settle real cash; site-targeted protection, status detail and economic payoff remain incomplete or unverified.
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-- **Technical support:** Partially functional. All five tools, site validation, unique ids, paid patrol/investigation, camera/control deterrence and theft settlement are wired. Deterrence is farm-wide despite site arguments, and status/observation omit coverage and wear detail.
-- **Economic viability:** Not verifiable. No protected-versus-unprotected fixed-seed comparison was run; theft loss bands are far below control costs.
+Scope: deterrence and theft settlement only. Production depth, insurance claims and community relations are out of scope except where an alarm changes them.
 
-## Scope
-
-Loss-prevention strategy: install lights/alarms/locks/GPS, patrol on schedule, answer alarms with paid investigations, and scale theft loss through a single deterrence factor. Out of scope: production depth, insurance claims, community relations beyond alarms, home life and succession.
-
-## Method and evidence
-
-Source-only trace of prompt 79 through non-test `lat.md/` docs (`land-water.md`, `machinery-labor.md`, `scheduler.md`, `enterprise-economics.md`, `finance.md`, `finance-night.md`, `scoring.md`, `events-markets.md`, `tool-catalog.md`, `tool-plumbing.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`), root `README.md`/`CHANGELOG.md`, then current `src/`. Prior v4 material was read after source analysis as a lead only. No tests, check chain, CLI, scripts, probes or providers were run. Evidence labels: **source-verified** plus **historical** lead only.
-
-## Severity counts
-
-Critical 0 · High 0 · Medium 4 · Low 1.
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
+## Stages
+| # | Stage | File | Technical verdict |
 |---|---|---|---|
-| 1 | Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Installation | Functional | [stage-2-installation.md](stage-2-installation.md) |
-| 3 | Patrols | Partially functional | [stage-3-patrols.md](stage-3-patrols.md) |
-| 4 | Alarms | Functional | [stage-4-alarms.md](stage-4-alarms.md) |
-| 5 | Deterrence math | Partially functional | [stage-5-deterrence-math.md](stage-5-deterrence-math.md) |
-| 6 | Losses | Functional | [stage-6-losses.md](stage-6-losses.md) |
-| 7 | Profit and repeatability | Not verifiable | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
+| 1 | Orientation | stage-1-orientation.md | Fully functional |
+| 2 | Installation | stage-2-installation.md | Partially functional |
+| 3 | Patrols | stage-3-patrols.md | Partially functional |
+| 4 | Alarms | stage-4-alarms.md | Not functional after cap |
+| 5 | Deterrence math | stage-5-deterrence-math.md | Partially functional |
+| 6 | Losses | stage-6-losses.md | Partially functional |
+| 7 | Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
 
-## Top open issues
+Supporting: findings-and-fixes.md, verification.md.
 
-- FS-79-1 (Medium): `theftDeterrenceFactor(state)` has no site parameter; patrols/controls protect the whole farm regardless of `siteId`.
-- FS-79-2 (Medium): `get_security_status` omits control coverage/power/persistence and patrol days remaining; observation publishes only alarm alerts.
-- FS-79-3 (Medium): a worn-out security camera voids deterrence; `get_automation_status` has a service hint but observation has no high-severity deterrence-loss alert.
-- FS-79-4 (Medium): theft bands (2,500/10,000/25,000 c) cannot be shown to repay control+camera+patrol costs.
-- FS-79-5 (Low): installed control `conditionPct` is stamped 100 and never decays; only `persistenceDays` expires coverage.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Current symbol owners
+`engine/farm-security.ts`: `SECURITY_CONTROLS:22`, `installSecurityControl:188`, `runSecurityPatrol:247`, `raiseSecurityAlarm:284`, `investigateSecurityAlarm:341`, `theftDeterrenceFactor:425`, `securityStatusView:459`, `securityAlerts:504`. `engine/automation-assets.ts#installedSecurityCameras:277`; `engine/power-system.ts#powerAvailable`; `engine/finance/transfers-night.ts#theftNight:155` called from `engine/finance-system.ts:133`; registry `tools/registry/farm-security.ts:18`; invariant `state/invariants-extra.ts#assertSecurityState:1559`.

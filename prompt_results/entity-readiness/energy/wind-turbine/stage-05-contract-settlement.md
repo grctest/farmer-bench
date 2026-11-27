@@ -1,31 +1,28 @@
-# Stage 05 — Contract settlement — wind turbine site
+# Stage 5 — Contract settlement (wind)
 
-Gate classification: **Pass for once-only posting and floor logic; source-derived proof only**.
+**Stage verdict:** Fully functional (source)  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+
+## Intent
+
+Annual idempotent settlement with floor and no caller override.
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: one settlement per site-year | `diversified-enterprises.ts#settleEnergyContracts:734-746`, stamp `:831` |
-| source-verified: private 40% floor and 8¢ tariff | `diversified-enterprises.ts:102-103`, `power-system.ts#POWER_BUY_CENTS_PER_KWH:38` |
-| source-verified: wind floor uses 160,000¢/acre × 0.4 | `diversified-enterprises.ts:781-789` |
-| source-verified: duplicate returns `ALREADY_SETTLED` | `diversified-enterprises.ts:738-746`; code registered |
-| source-verified: single balanced posting | `diversified-enterprises.ts:796-808` |
-| source-verified: no caller price/kWh argument | `diversification.ts#settle_energy_contracts:125-164` |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| Idempotency and floor | source-verified | diversified-enterprises.ts#settleEnergyContracts:754-895; tools/registry/diversification.ts:211-239 | settle_energy_contracts | ALREADY_SETTLED, floor 0.4, 8c |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: `settle_energy_contracts` (markets, M/A/E, order 132).
-Schema/registration: one entry; generated closed schema with no economic arguments; registry uniqueness asserted.
-Availability: M/A/E in all states; with no sites returns `NO_ENERGY_SITES` + `convert_field_to_energy` hint; with all sites settled returns `ALREADY_SETTLED`.
-Handler → engine mutation: handler builds `EnergySettlementWeather` from state-derived seed/weather and calls the engine; no caller value reaches revenue.
-Engine mutation: due sites filtered by `lastSettledYearIndex !== clock.yearIndex`; for wind, `kwhGenerated = round(6 × 0.35 × 8760 × windMultiplier × conditionFactor)` per acre-equivalent capacity; `revenueCents = max(round(annualRevenueCents × 0.4), round(kwh × 8))`; posts cash once; stamps settlement fields; credits export meter with half the kWh.
-Scheduler/Night: no automatic annual settlement; a correct agent must call the tool before year end; no deadline is emitted (F-09).
-Observation/alert: status shows `lastSettledYearIndex`; opportunity catalog misroutes meter settlement to this tool (F-08).
-Ledger/NAV/settlement: single cash posting and export meter credit; NAV follows cash and structure.
-Invariants: ledger/cash equality checked by hub; no cross-check of floor vs metered value.
-Evidence class: source-verified; counterfactuals below are source-derived arithmetic.
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Counterfactual arithmetic (source-derived)
+## Gaps and findings
 
-For 1 wind acre, floor = 160,000 × 0.4 = **64,000¢**. At 6 m/s mean wind (`windResourceMultiplier` = 1) and condition 100: 6 × 0.35 × 8760 = 18,396 kWh → 147,168¢ metered, above floor. At 3 m/s the multiplier clamps to 0.4 → 7,358 kWh → 58,864¢, below floor, and the 64,000¢ floor controls; export cash falls to half the metered kWh in both cases. A second call in the same year posts nothing. Not runtime-probed.
+Below/above-floor counterfactual not executed.

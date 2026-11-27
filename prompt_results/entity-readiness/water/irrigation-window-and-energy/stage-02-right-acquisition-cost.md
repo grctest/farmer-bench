@@ -1,43 +1,32 @@
-# Stage 2 — Right acquisition and cost
+# Stage 02 — Right acquisition and cost
 
-**Entity:** Irrigation window, stage weights and energy · **Evidence class:** `source-verified` for every row unless explicitly labelled otherwise · **Runtime behavior:** not re-probed.
+**Gate bottom line:** PASS except for a caller-controlled acres exploit.
 
-Right/grid acquisition and cost — one scheduling decision: window advice, stage weight, litres, source tariff, field-water change and the energy bill. Verify the purchase price and expiry are handler-derived from catalog and persisted state, not caller labels, and that a rejected purchase posts nothing.
+Read the whole loop as: a stage-weighted mm decision is converted to litres, kWh and cents, persisted as field water, and priced once at the catalog tariff.
+
+## Trace
+
+- **Exposed** — `buy_water_right` is registered once with aliases `sourceId/source_id/source` and `fieldId/field_id` (`water.ts:208-217`); the fallback schema admits the same aliases (`tools/input-schema-fallbacks.ts:83`) and `REQUIRED_TOOL_ARGS` has an entry (`tools/registry.ts:334`).
+- **Reachable** — Cash is checked before the write (`water.ts:266-275`); years are bounded by `MAX_WATER_RIGHT_YEARS = 10` (`:36,237-249`); a drought-unavailable source is rejected before the engine write (`:276-306`).
+- **Executed** — Price `annual_limit_ml*2,500*years + max_flow_lpm*100*years + acres*1,000` is computed at `:251-255` with a safe-integer guard; `acquireWaterRight` validates capacity >0 (`water-rights.ts:218-223`).
+- **Effective** — A caller-supplied electricity tariff is ignored and recorded in `ignoredArgs` (`water.ts:378-381`); the catalog tariff is persisted on the right (`:334-343`) and read at settlement (`water-rights.ts:1230-1242`).
+- **Observable** — Return data includes costCents, annualLimitMl, capacityLpm, parityBasisLpm, droughtSeverity, availabilityFactor and energyCostCentsPerKwh (`water.ts:364-398`).
+- **Settled** — One balanced ledger posting plus a single cash decrement (`water.ts:344-362`); failed funds/validation return unchanged state.
+- **Repeatable** — Buying again replaces the same id without minting a second right (`water-rights.ts:250-256`); guard paths return typed domain codes (`SOURCE_UNAVAILABLE_DROUGHT` is registered in `tools/tool-codes.ts:649`).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | buy_water_right registered once at tools/registry/water.ts:95; generated closed schema admits core args (WF-17 alias gap). |
-| Reachable | PARTIAL | Drought-zero capacity can crash the next invariant (WF-01); 150 LPM well always regresses from default (WF-11). |
-| Executed | PASS | Handler derives price from catalog, writes right+well, posts balanced ledger exactly once. |
-| Effective | PARTIAL | Price/expiry state-derived; tariff dropped from the persisted right (WF-06); years unbounded (WF-20). |
-| Observable / recoverable | PASS | UNKNOWN_FIELD, UNKNOWN_SOURCE, INSUFFICIENT_FUNDS, VALIDATION_ERROR and capacity-regression warning are specific. |
-| Settled / durable | PARTIAL | Cash/ledger post once, but a zero-capacity write breaks assertWater at the next boundary (WF-01). |
-| Repeatable / economical | UNVERIFIED | No fixed-seed probe authorized (WF-99). |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| Formula is handler-derived | `tools/registry/water.ts:251-255` | source-verified | PASS |
+| Years bounded and price safe-integer checked | `tools/registry/water.ts#MAX_WATER_RIGHT_YEARS:36; :237-265` | source-verified | PASS |
+| Zero-capacity drought purchase is refused | `tools/registry/water.ts:288-306; water-rights.ts:218-223` | source-verified | PASS (prior Critical fixed) |
+| Catalog tariff persists and settles once | `water.ts:334-343; water-rights.ts:1230-1242` | source-verified | PASS (prior High fixed) |
+| Paid acres equal entitled acres | `water.ts:229,254,325-333 vs water-rights.ts:232` | source-verified | FAIL — WF-01 |
 
-## Full trace
+## Findings raised in this stage
 
-| Trace element | Reality (exact source symbol / file:line) |
-|---|---|
-| Public tool / exact schema | `get_water_status` (order 103, domain `water`, action `get_status`, phase `*`, generated closed fallback schema, no REQUIRED_TOOL_ARGS) — tools/registry/water.ts:41-91; `buy_water_right` (order 104, M/A/E, generated fallback admits acres/sourceId/years/fieldId/allowCapacityRegression) — :92-217; `test_well` (order 105, M/A/E) — :218-290; `irrigate_field` (field_work, action `irrigate`, M/A/E, required alternatives field_id|fieldId and mm|depthMm|depth_mm) — tools/registry/field-work.ts:152-263; `winterise_irrigation` — :268-273; `inspect_pivot` — :277-334; `install_tile` (phase `*`) — :918-1062; `manage_water_ops` (water, action `manage_water`, M/A/E, fallback action/verb/fieldId/herdId/mode) — tools/registry/water-operations.ts:23-188; `get_winterisation_status` (operations, `*`) — tools/registry/infrastructure.ts:373-432; `repair_burst_pipe` (M/A/E) — :434-531; `get_drainage_status` (`*`) — :709-787; `repair_tile` (M/A/E) — :790-839; `schedule_irrigation` and `set_variable_irrigation` — tools/registry/crop-animal-expansion.ts:196-285. |
-| Registration / availability | `TOOL_REGISTRY` built once from orderedTools (water groups spread at tools/registry.ts:196-197), sorted and schema-wrapped at :401-450; duplicate names throw at :452-462; `providerVisibleTools` hides only placeholders at :541-543; `exportToolSchemas` projects provider schemas at :607-...; phase index at :473-489; `availableToolsForState` filters phase, `available`, `prerequisite` and livestock-only sets at :519-538. Water is not in DRY_RUN_DOMAINS (:210-222). No water tool declares a placeholder or duplicate registration. |
-| Dispatch validation / normalization | `validateToolArgs` uses validationInputSchema (broad for generated tools) — runner/tool-validation.ts:39-71; `normalizeToolArgKeys` with TOOL_ARG_ALIASES mirrors source_id->sourceId and field_id->fieldId — tools/registry-types.ts:215-...; `invokeTool` (runner/dispatcher.ts:805), `invokeToolCore` (:888), validation at :1191, catalog passed in context at :1390, handler invoked at :1409, idempotency keyed on name+args+phase+round at :805-828. |
-| Handler | Water catalog/status/purchase: tools/registry/water.ts#waterToolEntries:41-291 (sourceToEngine:21-37 drops reliability_pct and tariff; cost formula :124-128; capacity :140-146; acquire :167-175; ledger :176-194). Irrigation/work orders: tools/registry/field-work.ts#irrigate_field:155-263, #winterise_irrigation:268-273, #inspect_pivot:280-334, #install_tile:920-1062. Ops/hazards/drainage reads: tools/registry/water-operations.ts#waterOpsToolEntries:23-188, tools/registry/infrastructure.ts#get_winterisation_status:376-432 / #repair_burst_pipe:436-531 / #get_drainage_status:712-787 / #repair_tile:778-839. Scheduling: tools/registry/crop-animal-expansion.ts#schedule_irrigation:245-283. |
-| Engine mutation | engine/water-rights.ts#acquireWaterRight:203-252, #wellCapacityMm:256-268, #droughtSeverityForState:271-273, #checkIrrigationFeasibility:328-457, #irrigationVolumeLitres:460-468, #irrigationEnergyKwh:471-483, #irrigationEnergyCostCents:486-502, #IRRIGATION_STAGE_WEIGHTS:505-518, #irrigationStageWeight:525-535, #irrigationWindowAdvice:549-562, #pivotUniformityFactor:569-587, #walkPivotInspection:590-610, #winterisationStatus:634-650, #burstPipeOutcome:666-685, #applyBurstToField:698-707, #burstActive:710-718, #clearBurstFromField:726-733, #applyWinteriseCompletion:795-817, #frostPlantingGate:856-908, #frostProtectionOutcome:911-921, #fieldWaterSetbackCheck:936-972, #applyIrrigateCompletion:978-1249, #frostGuardActiveOn:1261-1270, #fieldWaterBudgetView:1290-1350. Tile: engine/tile-drainage.ts#DEFAULT_TILE_SYSTEM:52-57, #installTile:95-102, #effectiveDrainageCoefficientMmPerDay:119-135, #tileDrainageForSoilWater:155-170, #drainedWaterloggingFactor:218-255, #drainageTrafficabilityGain:293-305, #tileReopensField:312-339, #stormTileBlowoutProbability:426-465, #applyTileBlowout:478-494, #repairTileBlowout:497-505, #decayTileCondition:508-521, #tileAnnualMaintenanceCents:567-571, #waterwayAnnualMaintenanceCents:574-578, #drainageNightEffects:643-677. Night ops: engine/water-operations.ts#armFrostProtection:235-280, #advanceWaterOpsNight:283-328, #setDrainageOutlet:475-512, #setDrainageBlocked:515-545. |
-| Scheduler / Night caller | engine/water-rights.ts#applyIrrigateCompletion and #applyWinteriseCompletion are called from engine/crop-completion.ts#applyCropWorkOrderCompletion:2366-2370. engine/water-operations.ts#advanceWaterOpsNight is called by engine/labor-system.ts:647. Burst is seeded in engine/agronomy-field-weather.ts:199-245, stamped in engine/agronomy.ts:1477-1490 and billed by engine/agronomy-charges.ts#settleAgronomyCharges:12-58. Tile Night runs via engine/automation.ts#advanceDrainageNight:143-232 called from runNightAutomations:318,330, which runScheduler invokes at engine/scheduler/index.ts:1847. engine/tick.ts#runTick:80-103 asserts invariants on every tick. |
-| Persisted state + invariants | engine/state/water-state.ts#WaterAllocationState:8-21, #WellCapacityState:24-35, #IrrigationEventState:44-53, #WaterState:56-62; field burst/winterisation/VRI/setback/drainage seams in engine/state/field-state.ts:177-208; engine/state/invariants.ts#assertStateInvariants:98 delegates at :162; water bounds in engine/state/invariants-sensing-marketing-water.ts#assertWater:350-423 (well.capacityLpm > 0 at :375, event IDs and integer cents at :401-421); called from tick.ts:103, engine/effects.ts:115, scheduler/index.ts:1257, persistence/snapshot-storage.ts:344. |
-| Observation / alert | get_water_status data tools/registry/water.ts:57-87; get_winterisation_status tools/registry/infrastructure.ts:382-429 (deadline 280, 65,000 c, enablingTool); get_drainage_status :716-786; engine/observe.ts#FieldObservation.waterBudget:772-778 populated at engine/observe-alerts.ts:1848-1861, winterisation forecast block engine/observe.ts:1865-1872; winterisation overdue alert engine/observe-alerts.ts:906-923; burst notice engine/agronomy-field-weather.ts:239-245; water-ops alerts engine/water-operations.ts#waterOpsAlerts:563-599. |
-| Ledger / NAV settlement | engine/ledger.ts#postLedgerEntry:141-... with #validateEntries:398-416 (positive safe integer, balanced). Right purchase ledger tools/registry/water.ts:176-194; well test :252-263; irrigation energy water-rights.ts:1232-1248 (utilities debit / cash credit); burst agronomy-charges.ts:44-58 (repairs debit); tile install field-work.ts:1001-1026 (structures debit); tile repair infrastructure.ts:795-826; tile/waterway annual maintenance automation.ts:172-212 (utilities debit, day 1). NAV engine/scoring.ts#waterRightCapitalCents:227-232 at 1,000 c/acre :202, summed at :578 and in computeDetailedNav:1446; obligation basis :1001 and liquidation :1324. No water-source capital bucket; tile cost lands in structures. |
-| Evidence class | All rows are source-verified from direct reads of current src/ and catalog files on 2026-11-26. No runtime-probed claim: no dispatcher probe, bun test, check chain or live model was run. Published reference economics are committed-artifact only; no historical prior-report claim establishes status. |
-| Purchase formula / expiry | `buy_water_right` handler derives costCents = round(annual_limit_ml*2500*years + max_flow_lpm*100*years + acres*1000) from the catalog row (tools/registry/water.ts:124-128); acres is caller-supplied but bounded to field.acres (:115-122); years is unbounded (WF-20). `acquireWaterRight` writes id WR-<fieldId>, sourceType from catalog, annualLimitMl from catalog, and expiresYearIndex = yearIndex + max(1, years) (water-rights.ts:217-225). The WELL-<fieldId> id belongs to WellCapacityState (:226-236, :90-92), not to the right (prompt wording drift). Cash and ledger post once (:176-194). |
+- **WF-01 (High)** — A caller can understate acres and buy a full-field right at a discounted price See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-08 (Verdict-level)** — Economic viability is not verifiable without an authorized fixed-seed dispatcher probe See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Findings at this stage
-
-- **WF-01 (Critical)** — Buying a surface right during an active drought writes a zero-capacity well and crashes invariants. Full fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-17 (Low)** — Provider-facing schemas omit handler aliases and required arguments. Full fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
-- **WF-20 (Low)** — Unbounded right years can produce an unsafe-integer cash posting. Full fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
-
-## Positive / negative regression scenarios (proposed, not executed)
-
-Positive: buy_water_right {sourceId:'domestic_well', years:2} posts 25*2500*2 + 150*100*2 + acres*1000 once and sets expiresYearIndex=year+2. Negative: a drought-active river purchase either returns SOURCE_UNAVAILABLE_DROUGHT or persists capacity >=1 with invariants intact.
+No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

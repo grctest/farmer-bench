@@ -1,130 +1,45 @@
 # Findings and fixes — layer-inventory farmer
 
-Severity order: Critical → High → Medium → Low. Every finding cites a file/symbol pair with its live-caller chain (including the caller) or a fixed-seed `--seed 1` probe that produced the observed result. Probe outputs are summarized in [README.md](README.md) and captured verbatim under `/tmp/opencode/probe-spatial-14/`.
+Severity ordered. Every finding has a source-verified chain and/or a recorded runtime probe. Probes were run with Node 26 native TS loading from `/tmp/opencode/fb-probe-spatial.mjs`; `bun` is absent from PATH so the prescribed `bun run farmbench smoke --seed 1` / `bun test` / `bun scripts/bench/tick-bench.ts` probes could **not** be executed (see blocker at end).
 
----
+## F-14-01 (HIGH) — most declared layers are never advanced or read
 
-## F1 — Critical: `ensureFieldGrid` reallocates the grid every tick at coarsened cellM, destroying advancement
+**Claim under audit:** `lat.md/spatial-realism.md#Grid truth` says rasters "hold per-cell layers advanced on a fixed grid cadence in dirty chunks" and names 18 layers; `lat.md/spatial-internals.md#Cell kernels` says the kernels advance water/nutrient/quality.
 
-**File/symbol:** `src/farmbench/engine/spatial/grid-tick.ts#ensureFieldGrid:299-318` — line 302–303 computes `estCellsFor(cellM) = floor(base1mCells / (cellM*cellM))`, but `src/farmbench/engine/spatial/grid.ts#createGridRef:63-78` allocates `ceil(widthM/cellM) * ceil(lengthM/cellM)` cells. For F-001 (200×809 m) at 10 m: 1618 estimate vs 1620 actual. The reuse guard at lines 312–318 therefore always fails and line 319 re-allocates.
+**Source-verified chain:** `allocFieldGrid` (`src/farmbench/engine/spatial/layers.ts:97-129`) allocates all 18 names from `LAYER_NAMES` (`:36-55`). The only live per-cell writer is `updateDirtyChunks` (`src/farmbench/engine/spatial/grid-tick.ts:519-669`), called from `applyGridTickToState` (`:930-946`). It writes `moistureMm` (`:591`), reads N/P/K via `nutrientCellTick` (`:599-615`), reads `compaction01` as a modifier (`:589`), and accumulates the six `runningDayQ` channels plus weights (`:642-662`). `closeNightChunks` (`:677-800`) closes `qDay` from those accumulators, never from the `qWater…qManagement` layer rasters. Repo-wide grep over `src/farmbench/engine/**/*.ts` finds **zero** live reads/writes of `organicMatterPct`, `emergence01`, `gddAccum`, `sprayDeposit`, `weedSeedbank01`, `damage01`, or `qWater/qNutrient/qThermal/qPest/qPhysical/qManagement` outside allocation (`layers.ts:109-117`), hashing (`hashCells` layer map), and snapshot/restore (`io.ts:47-52,102-118`). `ph` appears only in the allocation fill. `sprayDepositCell` is explicitly advisory-only in `lat.md/spatial-internals.md#Cell kernels`.
 
-**Live-caller chain:** `src/farmbench/engine/agronomy.ts#createAgronomySystem().run:1271-1277` → `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState:693` → `ensureFieldGrid`; reached from `src/farmbench/engine/tick.ts#runTick` ← `src/farmbench/engine/facade.ts#endPhase` ← `src/farmbench/runner/phase-advance.ts#advanceSessionPhase:105` ← `src/farmbench/runner/dispatcher.ts#invokeTool` (`end_phase`) and from `scripts/bench/tick-bench.ts:144`.
+**Runtime-probed:** a freshly allocated grid has `qWater` all zeros (`qWaterAllZero:true`); changing `phosphorusKgHa[7]` flips `hashCells` (`4aa19dc5`→`df893379`), proving the hash is live while the q-channel rasters are not.
 
-**`--seed 1` probe:** `probe3.ts#identity-cellM10` — `estimateFormulaCells: 1618`, `actualCells: 1620`, `mismatch: true`, `distinctEntryObjects: 12` over 12 ticks, `lastNightClosed: null` on M/A/E ticks, `qDay0: 0` after Night close. Contrast `probe3.ts#identity-cellM1`: `mismatch: false`, `distinctEntryObjects: 1`, `lastNightClosed` advancing day 1/2/3, `qDay0: 1`.
+**Agent impact:** 13 of 18 declared layer rasters sit at seed values for all 1,460 ticks; the "full layer inventory" is a storage/hash/persistence inventory, not a simulated one. An agent cannot make a decision from most of it.
 
-**Impact:** Every LOD-downgraded run (5 m / 10 m, including any run that trips the documented downgrade ladder) re-seeds rasters from scalar soil every tick; per-cell accumulators, dirty bits, LOD warning state, thermal fallback history, `qDay` and `lastNightClosed` are wiped. Quality channels never accumulate across a day, `q_day` collapses to 0 (zero-unweighted-sample fallback), and snapshot/delta/replay describe a per-tick reseed rather than a simulation. This defeats the entire layer-inventory guarantee under the exact coarsening the docs advertise.
+**Fix:** either (a) wire `ph`, OM, emergence, GDD, spray deposit, weed seedbank, damage and the six `q*` layers into `updateDirtyChunks`/`closeNightChunks` (e.g. write closed `qDay` per channel into `layers.qWater…` at Night), or (b) remove unadvanced names from `LAYER_NAMES` and document them as reserved. Add a unit test asserting every `LAYER_NAMES` entry changes at least once over 4 seeded phases.
 
-**Fix:** Replace `estCellsFor` with the authoritative geometry: `const expected = createGridRef(input.fieldId, input.widthM, input.lengthM, decision.cellM)` and require `existing.field.grid.cells === expected.cells` **and** matching `widthM/lengthM/cellM/fieldId` in the reuse guard. Add a regression test for a 200×809 m field at cellM 10 asserting one entry object and one moisture buffer across 12 ticks, and `qDay` parity between cellM 1 and 10.
+## F-14-02 (HIGH) — persisted replay zeroes clean chunks
 
----
+**Source-verified chain:** `persistGridSnapshots` (`src/farmbench/persistence/grid-snapshots.ts:35-64`) stores the full raster in `record.layers` plus per-layer dirty-chunk deltas from `encodeRecordFieldDelta` (`grid-tick.ts:1217-1245`). `restoreGridSnapshotsForReplay` (`:163-187`) first restores the full raster via `restoreFieldGrid` (`:174`), then for every delta calls `decodeFieldDelta(new Float32Array(entry.field.grid.cells), …)` (`:177-180`) — a **zero base** — and overwrites the entire restored layer with `.set(data)` (`:182`). `decodeFieldDelta` (`grid-tick.ts:1248-1279`) copies the base and overlays only dirty chunks, so clean chunks become 0. `grid-tick.ts:1214-1215` states base rasters are retained "only for clean chunks", confirming the intended semantics.
 
-## F2 — Critical: checksum hashes six dead buffers and omits every live quality array
+**Runtime-probed:** 1000×1000 m / 10 m grid (4 chunks), all `phosphorusKgHa = 77`, only chunk 0 dirty. `decodeFieldDelta` with a zero base returns `0` at clean cell 64; with the full raster as base returns `77`. After a real `persistGridSnapshots` → `readLatestGridSnapshots` → `restoreGridSnapshotsForReplay` cycle, `gridEntryFor(...).field.layers.phosphorusKgHa[64] === 0` while the committed snapshot held `77`. All 18 layer deltas were written and the record hash verified — the loss is in replay, not storage.
 
-**File/symbol:** `src/farmbench/engine/spatial/grid.ts#hashCells:274-314` is called with only `LAYER_NAMES.map(...)` at `src/farmbench/engine/spatial/grid-tick.ts#ensureFieldGrid:329-332`, `#refreshChecksum:361-368` and `src/farmbench/engine/spatial/io.ts#snapshotGrid:71-74`, `#restoreGrid:122-125`. `LAYER_NAMES:49-54` includes `qWater…qManagement`, which have **no writer in `src/`** (repo-wide grep). The live data — `FieldGrid.runningDayQ` (6 arrays), `tickWeight`, `tickWeightThermal`, `qDay` (`layers.ts:87-91`) and the entry-local `thermalUnweighted`/`thermalCount` (`grid-tick.ts:139-140`) — is never mixed into the digest.
+**Fix:** pass the restored raster as the base: `decodeFieldDelta(entry.field.layers[delta.layer], entry.field.grid, delta)` (the function already guarantees base immutability), or skip the overlay entirely when `delta.gridChunks` is empty. Add a round-trip test with a deliberately clean chunk and assert numeric equality for every cell.
 
-**Live-caller chain:** `hashCells` ← `refreshChecksum` ← `applyGridTickToState:736` (Night close) ← `createAgronomySystem().run` ← `runTick`/`endPhase`; and `hashCells` ← `snapshotGrid` ← `snapshotFieldGrid:921` ← `snapshotSessionGrid:28` ← `commitSessionPhase:79` ← `RunStore.commitPhase` → `writeSnapshotImpl:96` → `persistGridSnapshots`; `hashCells` ← `restoreGrid` ← `restoreFieldGrid:942` ← `createSession:384`.
+## F-14-03 (MEDIUM) — `get_grid_status` exposes a stale checksum, no layer values, and lives in a different file than cited
 
-**`--seed 1` probe:** `probe2.ts#checksum-scope` — source checksum `9279cd5e`; `tamper layer moistureMm` → `rejected: true` (`grid snapshot checksum mismatch`); `tamper runningDayQ.water`, `tamper qDay`, `tamper tickWeight`, `tamper thermalUnweighted` → all `rejected: false`. `probe.ts#snapshot-tamper` confirms a `phosphorusKgHa` tamper *is* rejected. `probe2.ts#year-planted-layers` shows all six `q*` buffers at 0 after 1460 ticks.
+**Source-verified chain:** the audit prompt cites `src/farmbench/tools/registry/observability.ts#get_grid_status`; the tool is actually `gridToolEntries` in `src/farmbench/tools/registry/grid.ts:78-184` (registered at `tools/registry.ts:43,126`). It returns geometry, work orders, `dirtyZones`, `liveGrid` and per-layer `snapshotLayers` (`:143-168`). `liveGridSummary` (`grid.ts:36-72`) returns `checksum: entry.checksum` — the value refreshed only at Night close (`grid-tick.ts:870`) or allocation (`:419`) — plus moisture means; M/A/E ticks deliberately do **not** refresh it (`grid-tick.ts:947-950`). No per-layer/channel values are returned.
 
-**Impact:** The documented "archive checksum over all rasters" (`grid-tick.ts:33-36`, `lat.md/spatial-internals.md#Cell addressing and hashing:13-17`) is untrue: one third of the hashed arrays are permanently zero while the six live quality channels, `qDay` and the weights are unprotected. A tampered or drifted quality channel passes the restore integrity gate, so realism replay cannot be trusted for the very channels this audit targets.
+**Runtime-probed:** after `phosphorusKgHa[64] += 5`, `entry.checksum` stayed `2b0de751` while `gridLiveChecksum(world)` changed to `d8475a98`.
 
-**Fix:** Hash the live ordered set at all four call sites: `LAYER_NAMES` buffers, then `QUALITY_CHANNELS.map(c => field.runningDayQ[c])`, then `tickWeight`, `tickWeightThermal`, `qDay`, `thermalUnweighted`, `thermalCount`. Bump `GridSnapshot.version` from 1 to 2 so old records fail closed, and add a `checksumCovers: string[]` field surfaced by `get_grid_status`. Add seed-1 tamper tests for each newly covered array.
+**Fix:** expose `gridLiveChecksum(world)` alongside `entry.checksum` in `liveGridSummary`, and add a paginated `layers` view (layer name → sampled values per dirty chunk). Update the stale citations in `lat.md` if the doc names `observability.ts`.
 
----
+## F-14-04 (MEDIUM) — checksum covers 18 layers but not the six accumulators/weights/dirty bits
 
-## F3 — High: four of six quality channels are hardcoded neutral and `q_day` has no consumer
+**Source-verified chain:** every `hashCells` call site (`grid.ts:291`, `io.ts:72,123`, `grid-tick.ts:220,419,452`) passes `LAYER_NAMES.map(name => layers[name])`. `runningDayQ`, `tickWeight`, `tickWeightThermal`, `qDay`, dirty bits and the thermal-fallback arrays (`grid-tick.ts:141-142`) are persisted (`io.ts:50-68`, `:1053-1059`) but excluded from the digest. A corruption in any of those is detected only by structure/length checks in `restoreGrid` (`:102-120`), not by hash mismatch.
 
-**File/symbol:** `src/farmbench/engine/spatial/grid-tick.ts#updateDirtyChunks:497-505` passes `waterQuality: 1`, `thermalQuality: 1`, `pestQuality: 1`, `managementQuality: 1` to `src/farmbench/engine/spatial/kernels.ts#accumulateQualityTick:239-260`; only `nutrientQuality` (from `nutrientCellTick`) and `physicalQuality` (hail) vary. The resulting `qDay` (`grid-tick.ts:625`) and `qDayByZone`/`fieldQDay` (652–663) are exposed only through `grid-tick.ts#lastGridTickStats:166`, whose callers are tests only (grep: `grid-tick-wiring.test.ts`, `realism-materialization.test.ts`); no production code reads `.qDay` or `qDayByZone` to settle crops or price lots.
+**Fix:** extend `hashCells` input (or add a second digest) to cover `runningDayQ`, weights, `qDay` and dirty bits; bump the snapshot `version` or add `checksumV2` so old records still load.
 
-**Live-caller chain:** `accumulateQualityTick` ← `updateDirtyChunks` ← `applyGridTickToState` ← `createAgronomySystem().run` ← `runTick`/`endPhase`; output `$qDay$` → `closeNightChunks` → `lastStats` → **no production caller** (dead end). Contrast `DEFAULT_SENSITIVITIES` (`kernels.ts:305-312`) assigning 0.25/0.20/0.15/0.10 weight to the four pinned channels.
+## F-14-05 (LOW) — LOD estimate divergence is with the bench, not with allocation
 
-**`--seed 1` probe:** `probe2.ts#year-planted-samples` — at ticks 365/730/1095: `water {min:1,max:1}`, `pest {min:1,max:1}`, `physical {min:1,max:1}`, `management {min:1,max:1}`; `nutrient {min:0.3,max:0.3}`; `thermal` varies (1.36→3.22); `qDay {min:1,max:1,mean:1}` at every sample.
+`GRID_ESTIMATE_LAYERS = LAYER_NAMES.length + QUALITY_CHANNELS.length + 3` (`grid-tick.ts:120-121`) = **27**, exactly matching allocation (18 layers + 6 `runningDayQ` + `tickWeight`, `tickWeightThermal`, `qDay`). The documented divergence is the bench's 12-layer estimate (`scripts/bench/parallel-bench.ts:363`) vs 27 — **runtime-probed**: `GRID_ESTIMATE_LAYERS 27`, `alloc.allLayersFloat32 true`, `runningDayQ` six arrays of 1,024 cells. No fix required; only clarify the comment at `grid-tick.ts:117-118`.
 
-**Impact:** The docs' "all running-day quality channels and weights per cell" (`lat.md/spatial-internals.md#Cell kernels:9-11`) is only arithmetically true: four channels carry literal 1s, and even the two that vary produce a `q_day` that cannot change crop grade, NAV, or any decision. This is the advisory-only seam the prompt flags as a finding rather than a pass.
+## Blocker / non-finding
 
-**Fix:** Derive the four channel inputs from live state (water sufficiency from `waterCellTick`, thermal from the per-cell temperature/GDD profile, pest from `pestPressure`, management from tillage/residue/fertigation state). Consume `qDayByZone`/`fieldQDay` in crop quality or harvest settlement, and surface them in `buildObservation`/`get_grid_status`. Add a seed-1 assertion that each channel produces at least one non-neutral sample and that a `q_day` change reaches settlement.
-
----
-
-## F4 — High: `get_grid_status` does not surface the layer/channel inventory (paged)
-
-**File/symbol:** `src/farmbench/tools/registry/observability.ts#liveGridSummary:411-448` returns only `{ cellM, checksum, moistureMm, zoneMoistureMm }`; `get_grid_status:450-538` pages *fields* at 25 (`readCursorLimit:82-95`) but never layers or channels. `ToolInvocationContext` does supply `gridWorld`/`seed`/`rollupCache` from `src/farmbench/runner/dispatcher.ts:1308-1318`, so the tool is reachable but shallow.
-
-**Live-caller chain:** `get_grid_status` ← `observabilityToolEntries:1425` ← `src/farmbench/tools/registry.ts#TOOL_REGISTRY` ← `invokeTool` (probe A called it via `invokeTool(session, 'get_grid_status', { fieldId })`, `ok: true`). `liveGridSummary` ← `gridEntryFor`/`gridMoistureMean`/`cachedZoneMean` — but none of `LAYER_NAMES` or `QUALITY_CHANNELS` values.
-
-**`--seed 1` probe:** `probe.ts#orientation` — `dataTopLevelKeys: ['grids','total','nextCursor']`, `gridRowKeys: ['fieldId','grid','liveGrid','activeOrders','dirtyZones']`, `liveGridKeys: ['cellM','checksum','moistureMm','zoneMoistureMm']`, `exposesAllLayerValues: false`. `probe4.ts` confirmed the geometry block is correct but the live block stays shallow.
-
-**Impact:** The prompt's explicit condition — "`get_grid_status` must surface the per-field checksum and all layer/channel values (paged) so a missing layer is observable in a seeded run" — is unmet. An agent cannot see 17 of 18 layers or any of the six channels, so it cannot detect the dormant layers (F3/F5) or the coarsened-LOD reset (F1) through its only grid tool.
-
-**Fix:** Add `inventory: { layers: LAYER_NAMES, channels: QUALITY_CHANNELS }` plus a paged `layers` and `channels` section (per-field means from `field.layers` and `runningDayQ`/`qDay`, same 25-item cursor) to `liveGridSummary`; add a `section` argument to `get_grid_status`, include `lastNightClosed`/`dirtyChunks`, and add a seed-1 tool probe asserting all 18 layer names and 6 channels appear across pages.
-
----
-
-## F5 — High: ten soil layers are seeded once and never advanced
-
-**File/symbol:** `src/farmbench/engine/spatial/grid-tick.ts#updateDirtyChunks:385-533` — the only layer write is `layers.moistureMm[cellIndex] = water.waterMm` at line 455; N/P/K are read at 463–477 but `nutrientCellTick`'s `uptakeN/P/K` results are discarded (only `nutrientQuality` is used, line 478). `ph`, `organicMatterPct`, `compaction01`, `emergence01`, `gddAccum`, `sprayDeposit`, `weedSeedbank01`, `damage01` are never referenced by the tick at all. `src/farmbench/engine/spatial/layers.ts#seedSoils:137-159` sets N and moisture noise once at alloc; `#allocFieldGrid:109-114` fills P/K/pH/OM once.
-
-**Live-caller chain:** same tick chain as F1/F3 (`createAgronomySystem().run` → `applyGridTickToState` → `updateDirtyChunks`). Readers: `nutrientCellTick` in `kernels.ts:132-175` reads N/P/K; `fieldMean`/`zoneMean`/`hashCells`/snapshot loops read all names but do not advance them.
-
-**`--seed 1` probe:** `probe2.ts#year-planted-layers` (1460 ticks, cellM 10) — `phosphorusKgHa {min:33.384624,max:33.384624}`, `potassiumKgHa {min:179.849777,max:179.849777}`, `ph {min:6.5,max:6.5}`, `organicMatterPct {min:4.168521,max:4.168521}` identical across all 1,620 cells; `compaction01`, `emergence01`, `gddAccum`, `sprayDeposit`, `weedSeedbank01`, `damage01` all `{min:0,max:0}`. `probe.ts#year-10m-layers` shows the same at a 1-zone field with no crop.
-
-**Impact:** Allocation covers all 18 names, but only moisture is a live raster. The "full set of rasters that constitute grid truth" (`lat.md/spatial-realism.md#Grid truth:13-17`) is misleading: 10 soil layers are static seed values for the whole season, so no agent action or weather event can move them.
-
-**Fix:** Write N/P/K depletion from `nutrientCellTick`'s `uptakeN/P/K`; advance `compaction01` from field compaction/tillage state, `emergence01` from stand emergence, `gddAccum` from the thermal tick, `sprayDeposit` from `sprayDepositCell` on spray work-order settlement, `weedSeedbank01` from `advanceWeedSeedbank`, and `damage01` from hail/pest damage. Add a seed-1 year test asserting each soil layer changes in ≥1 cell.
-
----
-
-## F6 — Medium: published spatial helpers have no live production caller
-
-**File/symbol:** `scripts/unused-exports-baseline.json:161-170` explicitly lists `coverage.ts:fullCoverPasses`, `grid-tick.ts:gridMemoryMBForEstimate`, `io.ts:benchNightClose`, `io.ts:headlandMask`, `io.ts:workedMean`, `kernels.ts:clampQuality`, `kernels.ts:sprayDepositCell`, `layers.ts:readCell`, `layers.ts:resampleLayer`. Additionally `src/farmbench/engine/spatial/parallel/lod.ts#enforceLOD:69` is called only by `tests/unit/parallel-rollup-cache.test.ts:118,133`, and `src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta:1000-1035` / `#decodeFieldDelta:1038-1069` are called only by `tests/unit/engine/grid-tick-wiring.test.ts:430,434` despite being advertised in `lat.md/spatial-realism.md#Grid truth:17`.
-
-**Live-caller chain:** none in `src/` or `scripts/` for `readCell`, `resampleLayer`, `sprayDepositCell`, `headlandMask`, `workedMean`, `benchNightClose`, `fullCoverPasses`, `gridMemoryMBForEstimate`, `encodeFieldDelta`, `decodeFieldDelta`; `enforceLOD` only from a test. (Live contrasts: `zoneMean`/`fieldRollup` via `rollup-cache.ts:126,149`; `nightCloseSync`/`nightCloseShardedInline` via `validity/performance.ts` and `scripts/bench/*`; `rasterizePasses`/`workedFraction` via `work-orders.ts`.)
-
-**`--seed 1` probe:** repository-wide `grep -rl --include='*.ts'` over `src scripts` for each symbol returned only its own definition file (e.g., `readCell` → `layers.ts`), with test-file counts of 0 for the nine baseline entries; `encodeFieldDelta` matched only `grid-tick.ts` in `src`/`scripts`.
-
-**Impact:** `lat.md/spatial-internals.md#Cell kernels/#Coverage masks/#Delta encoding/#Level of detail` and `lat.md/engine-support.md#Zone commits and spatial health` describe these helpers as implemented capabilities. An agent reading the docs will expect a per-cell spray deposit, headland-aware roll-up, LOD thumbnail, or replay delta codec that does not exist on any live path.
-
-**Fix:** Wire them into production where the lens needs them (`sprayDepositCell` → spray settlement; `headlandMask`/`workedMean` → zone rollups; `resampleLayer` → LOD observer; `encodeFieldDelta`/`decodeFieldDelta` → session snapshot replay; `enforceLOD` → `ensureFieldGrid`) or delete the declarations and update the lat.md anchors; remove wired entries from `scripts/unused-exports-baseline.json` and add `lat check`-visible `@lat:` backlinks.
-
----
-
-## F7 — Low: the "seed a field under smoke" baseline is a no-op clock check
-
-**File/symbol:** `src/farmbench/cli/commands/smoke.ts#runSmokeCommand` (named by `lat.md/cli-commands.md#Catalog and smoke:7-11` as checking only the phase clock).
-
-**Live-caller chain:** `src/farmbench/cli.ts#runCli` → `runSmokeCommand`; output `kind: 'm0_noop_clock_smoke'` with `phasesAdvanced: 4`.
-
-**`--seed 1` probe:** `bun run farmbench smoke --seed 1` → `{"kind":"m0_noop_clock_smoke","phasesAdvanced":4,"finalClock":{...,"ticks":4},"notice":"This smoke test does not run farm mechanics and is not a scored benchmark run.","stateHash":"e4f7b0d0…"}` — no field, zone, grid, layer, or checksum in the output.
-
-**Impact:** The prompt's orientation step ("Seed a field under `bun run farmbench smoke --seed 1`") cannot be satisfied by the shipped smoke command; an agent following it would conclude no layers exist. No real gameplay is blocked, so Low severity.
-
-**Fix:** Add a `--grid` option to smoke that allocates a realism field and prints `LAYER_NAMES.length`, `QUALITY_CHANNELS.length`, the checksum, and `liveGrid` shape; otherwise document in `lat.md/cli-commands.md#Catalog and smoke` that layer orientation requires `createRun`/`createSession`, not smoke.
-
----
-
-## F8 — Low: LOD estimate divergence is documented ambiguously
-
-**File/symbol:** `src/farmbench/engine/spatial/grid-tick.ts#GRID_ESTIMATE_LAYERS:118-119` = `LAYER_NAMES.length + QUALITY_CHANNELS.length + 3` = 27, with the comment at lines 112–116 saying "bench docs count logical layers differently". `scripts/bench/tick-bench.ts:21` sets `LAYERS = 3`. `lat.md/spatial-internals.md#Level of detail:25-29` describes the estimate without naming the divergence.
-
-**Live-caller chain:** `GRID_ESTIMATE_LAYERS` ← `ensureFieldGrid:306` (LOD decision) and `gridMemoryMBForEstimate:892` (no production caller); `LAYERS=3` ← `buildRasters` in the bench only.
-
-**`--seed 1` probe:** `probe.ts#inventory` — `layerCount: 18`, `qualityChannelCount: 6`, `gridEstimateLayers: 27`; `allocation-1m` — `layersAllocated: 18`, `runningDayQAllocated: 6`, plus 3 scratch arrays = 27. `tick-bench --seed 1 --ticks 40` — `syntheticRealism.layers: 3`.
-
-**Impact:** The estimate actually equals the real array count (27), so the "deliberate divergence" is only with the 3-layer perf harness, not with persisted inventory. An auditor could wrongly conclude the estimate overstates what is stored. The count is also coincidental: 6 dead `q*` buffers are counted while 2 live thermal arrays are omitted (stage 6).
-
-**Fix:** Reword the `grid-tick.ts` comment and `lat.md/spatial-internals.md#Level of detail` to say the estimate counts 27 real resident arrays and that the divergence is with the bench harness's 3 synthetic layers; after F2/F5, assert `GRID_ESTIMATE_LAYERS` still equals the resident array count in a test.
-
----
-
-## Severity summary
-
-| ID | Severity | One-line |
-|---|---|---|
-| F1 | Critical | `ensureFieldGrid` cell-count mismatch re-seeds the grid each tick at cellM 5/10; `q_day` collapses to 0 |
-| F2 | Critical | Checksum hashes six dead `q*` buffers, omits `runningDayQ`/`qDay`/weights; tampering live state passes restore |
-| F3 | High | Four of six quality channels hardcoded to 1 and `q_day` has no production consumer |
-| F4 | High | `get_grid_status` exposes only checksum + moisture; 17 layers and 6 channels invisible |
-| F5 | High | Ten soil layers stay at seed values across a 1460-tick year (only moisture written) |
-| F6 | Medium | Nine baseline-confirmed + three test-only spatial helpers have no live caller |
-| F7 | Low | `smoke --seed 1` is a no-op clock check; it seeds no field or layer |
-| F8 | Low | LOD "divergence" is with the 3-layer bench harness, not the 27-array allocation |
+`bun` is not installed in this environment (`bun: command not found`). `bun run farmbench smoke --seed 1`, `bun test tests/unit/engine/grid-tick-wiring.test.ts` and `bun scripts/bench/tick-bench.ts` were **not run**. Importing runner modules under Node fails with `ERR_UNSUPPORTED_ESM_URL_SCHEME` for `bun:` specifiers, so no 365-day dispatcher probe is claimed. All "seed 1" statements here are **source-verified intent**, and numeric results shown are from the Node probes listed above.

@@ -1,16 +1,19 @@
 # Stage 6 — Stand recovery and yield effect
 
-**Design intent.** `lat.md/crops.md#Yield and harvest` says final population/quality feed yield factors and harvest settlement; the prompt asks whether the crust penalty is real, reconciled and settled.
+**Question**: does final population feed yield, and is the crust penalty reconciled and settled at harvest?
 
-**Exposed / reachable / functional**
+## What works (source-verified)
 
-- `crustEmergenceFactor` multiplies `physicalQuality` on every tick (`src/farmbench/engine/agronomy.ts:1000-1003`), and `physicalQuality` is passed into `advanceFieldCrop` (`agronomy.ts:1190-1210`), which accumulates `dailyQuality`/`cumulativeQuality` used by harvest to derive biological yield (`lat.md/crops.md:23`; `src/farmbench/engine/yield.ts`, `src/farmbench/engine/crop-valuation.ts`).
-- Stand telemetry (`emergedPlantsPerAcre`, `crustLossPct`, `targetPlantsPerAcre`) persists on the stand (`withStandTelemetry`, `crop-zones.ts:1243-1254`) and survives completion (`crop-completion.ts:1163-1169`) and observation (`observe-views.ts:1271-1276`).
-- A successful replant re-enters the same stand pipeline with fresh planting-day/window effects (`crop-completion.ts:580-646`), so recovery is a genuine state reset rather than a notice.
+- `agronomy.ts#cropWeatherStress` returns `emergedPlants` (prior emerged × (1 − crust loss)) and `crustEmergenceFactor`; `agronomy.ts:1279` applies `Math.min(1, physicalQualityRaw * crustEmergenceFactor)`.
+- Stand telemetry (`agronomy.ts:1450-1463`) persists `crustLossPct`, `emergedPlantsPerAcre`, `targetPlantsPerAcre`, `crustRain48hMm`, and `replantRecommended` — so the penalty survives to harvest rather than being a transient notice.
+- `crop-completion.ts:2303-2310` carries `crustLossPct`/`replantRecommended` into harvest reporting; `crop-operations.ts:1634-1671` models rolling as a partial recovery that halves accumulated loss and recomputes emerged plants from persisted truth.
+- `engine/phenology.ts:183-192` types `emergedPlantsPerAcre`, `crustRain48hMm`, `crustLossPct`, `replantRecommended` on the stand, so replanting starts a fresh stand with fresh window effects.
 
-**Broken / missing for an AI agent**
+## What is broken / missing
 
-- The yield debit is applied through the generic quality accumulator with no explicit population-yield curve: `yield.ts#populationFactor` exists but the crust path does not write `emergedPlantsPerAcre` into the yield factor directly, so a thin stand's final population is not independently reconciled at harvest.
-- Because stand telemetry is only written when `crustLossFraction > 0` (`agronomy.ts:1156-1169`), an agent cannot audit the final population-versus-target outcome from a post-emergence observation unless a crust event actually fired.
+- Recovery arithmetic in `crop-operations.ts:1652-1661` divides by `Math.max(0.01, 1 - oldLossPct/100)`. When `oldLossPct` approaches 100 the ratio can exceed the prior emerged population; the `Math.max(0, …)` floor prevents negatives but not implausible increases. Not observed at runtime; flagged as a numerical edge case.
+- A full 365-day fixed-seed harvest comparison (replant vs no replant, same seed) was **not run** — it would write run artifacts outside the assigned output folder. The yield effect is established structurally (source-verified settlement path), not numerically.
 
-**Fix.** Feed `emergedPlantsPerAcre / targetPlantsPerAcre` into `yieldPotential`/`harvestedYield` as an explicit stand-density factor and publish a final stand-recovery line in `get_field_status` at/after harvest.
+## Fix
+
+Clamp the rolling recovery ratio to ≤1 of target population at `crop-operations.ts#applyRollingOperation` recovery patch. Document in `lat.md/crops.md` that crust loss is applied to emerged population and to `crustEmergenceFactor` at quality settlement, so the two channels are not mistaken for double counting.

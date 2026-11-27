@@ -1,29 +1,41 @@
-# Verification — mixed flower + oilseed sunflower farmer (v6)
+# Verification — The mixed flower + oilseed sunflower farmer (bunches and pounds)
 
-## Documents read
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-- `prompts/95-mixed-flower-oilseed-farmer.md` (full).
-- All non-test `lat.md/*.md` (excluding tests/cache), notably `crops.md`, `catalog-domains.md`, `enterprise-economics.md`, `land-water.md`, `crop-operations.md`, `machinery-labor.md`, `scheduler.md`, `marketing-channels.md`, `events-markets.md`, `invariants.md`, `scoring.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `finance.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`.
-- `README.md`, `CHANGELOG.md`.
-- Current source traced: `tools/registry.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `catalog/schemas.ts`, `catalog/seed-populations.ts`, `catalog/data/markets/markets.json`, `engine/varieties.ts`, `engine/timing-curves.ts`, `engine/crop-plan.ts`, `engine/field-history.ts`, `engine/crop-quality.ts`, `engine/labor-system.ts`, `engine/scheduler/index.ts`, `engine/worker-performance.ts`, `engine/yield.ts`, `engine/postharvest.ts`, `engine/value-added-processing.ts`, `engine/storage-logistics.ts`, `engine/market-sale-paths.ts`, `engine/specialty-contracts.ts`, `engine/marketing-contracts.ts`, `engine/buyer-standing.ts`, `engine/crop-completion.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/nav.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `engine/state/storage-state.ts`, plus registry entry files `observability.ts`, `farm-plan.ts`, `markets.ts`, `market-channels.ts`, `markets-specialty.ts`, `registry-work-order-zones.ts`, `registry-work-order-harvest.ts`, `profit-levers.ts`.
+## Evidence labels actually used
 
-## Evidence classes used
+- **source-verified** — symbol read and traced in the current working tree during this audit.
+- **committed-artifact** — dated repository artifact read (`README.md:3` reference-year figures, `CHANGELOG.md:7` flower-enterprise entry).
+- **historical** — prior `agent-readiness-v6` report used only as a lead, never as current status.
+- **runtime-probed** — **none**. No dispatcher probe, CLI run, `bun test`, check chain or model provider was run.
 
-- **source-verified** for all evidence rows/findings, each with a current `file#symbol:line`.
-- **committed-artifact** for the scripted-year baseline (`README.md:3`): seed 1 −2,103,118, seed 2 −2,968,792, seed 3 +431,722 cents — whole-farm, not a mixed flower/sunflower comparator.
-- **historical** for reused prior IDs after independent confirmation.
-- **source-derived arithmetic** used only for absence (e.g. no flower branch in a crop union), never to assert runtime success. **Nothing runtime-probed.**
+## Claim verification
 
-## Explicit non-execution
+| Claim | Label | Basis |
+|---|---|---|
+| Distinct crop ids for flower vs oilseed | source-verified | schemas.ts:43-61 |
+| Bunch vs lb/bu units kept distinct | source-verified | flower-contract.ts:25; market-sale-paths.ts:38-60 |
+| Channel rejects wrong enterprise lot | source-verified | market-channels.ts:516-535 |
+| Shared field history once per crop year | source-verified | crop-completion.ts:1398-1409 |
+| Per-enterprise profit allocation | not runtime-probed | no paired dispatcher run |
+| Published reference profitability | committed-artifact | README.md:3 |
+| Old audit finding set | historical | superseded by current source |
 
-No `bun test`, check chain, CLI command, script, fixed-seed dispatcher probe, or live provider was run; no probe authorization was given. No repository file outside `agent-readiness-v6/mixed-flower-oilseed-farmer/` was modified. Source, tests, `lat.md/`, `AGENTS.md`, prompts, the v6 README index and all other folders are untouched.
+## Stage coverage
 
-## Source-snapshot caveat
+1. Orientation — stage document with evidence matrix written.
+2. Separate IDs — stage document with evidence matrix written.
+3. Shared field and rotation — stage document with evidence matrix written.
+4. Shared labor and scheduling — stage document with evidence matrix written.
+5. Bunch versus pound inventory — stage document with evidence matrix written.
+6. Channel separation — stage document with evidence matrix written.
+7. Profit allocation — stage document with evidence matrix written.
+8. Repeatability — stage document with evidence matrix written.
 
-Findings reflect the working tree at read time; older postharvest defects are closed (`postharvest.ts#lotQuantityKg:166`, `#pruneProcessedDays:235`) and not reopened.
+## Not proven by this audit
 
-## Unresolved checks
+No claim of runtime success, dispatcher path completion, 365-day terminal state, persona profitability, grade-price realization under a fixed seed, or year-boundary survival is made. Source-derived arithmetic (for example, catalog cut-window and GDD relationships) can show tightness or absence of a symbol but cannot establish that a dispatcher call succeeds.
 
-- No fixed-seed mixed run executed; no flower id, namespace, stem unit, or florist channel exists to run one.
-- Two-enterprise channel separation, per-enterprise NAV allocation, and paired year-boundary repeatability are unobserved.
-- Lint, typecheck and `lat check` were not run per the source-only instruction.
+## No modifications
+
+No source, test, config, `lat.md/`, benchmark golden/reference artifact or other audit folder was modified. Deliverables were written only to this scenario folder.

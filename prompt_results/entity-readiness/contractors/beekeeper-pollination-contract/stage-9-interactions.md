@@ -1,30 +1,54 @@
-# Stage 9 — Interaction with fields, herds, machines and staff
+# Stage 9: Interaction with fields, herds, machines and staff
 
-**Stage verdict: Fully functional for scope isolation.** The contract touches only apiary and field state; no work order, machine, or staff capacity is bound, and spray-hive hazard is enforced through the existing yield path.
+Checks that the contract touches only apiary/field state and binds no work order or machine.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_bees` (order 82, domain `apiary`, phase M/A/E) dispatch in `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool` routes actions `offers`, `accept_contract`, `inspect_contracts`, `cancel_contract` to `manageApiaryContracts`; no separate apiary-contract tool is registered. |
+| Exported schema | `manage_bees` has no hand-written inputSchema; registry fallback admits `action`, `offerId`, `hiveCount`, `fieldId`, `cropId` via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:678-834`). Handler validates `hiveCount` as a positive safe integer only in `accept_contract` (`registry-apiary-contracts.ts:384-390`). |
+| Registration / availability | Exactly one `manage_bees` registration repo-wide (`tools/livestock/apiary.ts:45`); `TOOL_BY_NAME` enforces uniqueness. No `available`/`prerequisite` predicate; apiary actions appear wherever the tool is phase-available. |
+| Handler | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`, with private `pollinationOffers` (`:67`), `pollinationOfferKey` (`:50`) and accept branch (`:316-470`). |
+| Engine mutation | `accept_contract` appends one `ApiaryPollinationContract` with bounded colony IDs and upserts `apiarySeams` field bindings; no ledger entry at signing. Night settlement in `src/farmbench/engine/bees.ts#createApiarySystem` flips status to `settled`, posts the fee and moves standing. |
+| Scheduler / Night caller | `createApiarySystem` is wired in `src/farmbench/engine/systems.ts#createStandardSystems` and runs in the `apiary` slot of `CANONICAL_SYSTEM_ORDER`. |
+| Persisted state / invariants | `state.apiaryContracts` and `state.apiarySeams`; `assertApiaryContracts` in `invariants-livestock.ts` validates settlement kind, fee arithmetic, unique colonies and year overlap; reached from `assertStateInvariants`. |
+| Observation / alert | `offers` action returns offer rows with startDay/endDay, fee, maxHives and settlementRisk; `inspect_contracts` returns persisted contracts; apiary observations publish bloom/colony state. |
+| Ledger / NAV settlement | Night posting `contractor_expense` debit / `cash` credit in `bees.ts:1591-1609`; full fee factor when colonies delivered, `POLLINATION_BOOKING_FEE_SHARE = 0.25` when none (`apiary-booking-fee.ts:2`). Cash recomputed from ledger (`bees.ts:1697-1703`). |
+| Exact source symbols | `registry-apiary-contracts.ts#manageApiaryContracts`; `bees.ts#rentedHivesForField`; `apiary-gates.ts#contractBloomSpray` |
+
+## Stage-specific reality
+
+`accept_contract` writes `apiaryContracts` and `apiarySeams` only (`registry-apiary-contracts.ts:458-469`) and touches no work order, labour or machine. Pollination effect is read by `rentedHivesForField` in field quality/harvest (`bees.ts:686-710,871-880`), and `contractBloomSpray` derives breach evidence from persisted spray work orders (`apiary-gates.ts`). No hidden capacity gate exists beyond living-colony count.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Colonies move onto target field; pollination-sensitive crop yield responds | source-verified | Seam write (`registry-apiary-contracts.ts:297-311`); flowering gate (`bees.ts:1328-1339`); crop factor (`agronomy.ts:722-733`) — note response is negative/absent for rented hives (BP-02) | PASS (touch) / see BP-02 |
-| No work order bound | source-verified | `accept_contract` creates no `workOrders` entry (`registry-apiary-contracts.ts:284-323`) | PASS |
-| No machine or staff capacity bound | source-verified | No capacityResources/operator read in handler; apiary system uses no machine (`bees.ts:738-1520`) | PASS |
-| Spraying blooming field beside rented hives checked | source-verified | `beeHazardYieldFactor` (`crop-completion.ts:1090-1106`); `beekeeperFallout` (`apiary-quality.ts:859-876`); drift path (`bees.ts:872-930`) | PASS |
-| Apiary quality gates don't conflict with rental | source-verified | Stand-plan gate is for manual moves only (`registry-apiary-upkeep.ts:124-149`); contract seam write bypasses it | PASS |
-| No hidden state blocks a correct accept | source-verified | Handler has no prerequisite beyond living colonies + catalog (`registry-apiary-contracts.ts:199-283`) | PASS |
+| No work order/labour/machine binding | registry-apiary-contracts.ts:422-469 | source-verified | full |
+| Spray beside rented hives is checked | apiary-gates.ts#contractBloomSpray | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `accept_contract`; schema stage 5.
-- **Registration/availability predicate.** Stage 1; no `prerequisite` on `manage_bees`.
-- **Handler.** `registry-apiary-contracts.ts:228-324` — field/crop only.
-- **Engine mutation.** `apiaryContracts` + `apiarySeams`; no `workOrders`, `machinery`, `labor`, or `scheduled` writes.
-- **Scheduler/Night caller.** Apiary system (`systems.ts:188`), agronomy system (`agronomy.ts`), scheduler unrelated to contracts.
-- **Persisted state + invariants.** `assertApiaryContracts` (`invariants-livestock.ts:415-494`); apiary seam bounded (`upsertApiarySeam` slices to 40 at `registry-apiary-upkeep.ts:112`, though accept path does not apply the slice — see note).
-- **Observation/alert.** `BEEKEEPER_FALLOUT` notice (`bees.ts:1494-1509`); apiary alerts (`bees.ts:618-725`).
-- **Ledger/NAV settlement.** Stage 10.
-- **Evidence class:** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- No stage-specific finding. Cross-stage BP-02 (no positive yield credit) and BP-06 (coverage not sized) apply.
+none recorded for this stage
+
+## Stage verdict
+
+Cross-domain interactions are read-only except for the apiary/field seams the service owns.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

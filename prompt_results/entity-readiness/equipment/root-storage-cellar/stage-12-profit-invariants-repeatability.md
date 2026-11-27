@@ -1,34 +1,39 @@
 # Stage 12 — Profit, invariants and repeatability
 
-Verdict: **Partially functional.** State, lots and receivables survive ticks and the year boundary under the canonical invariant gate; a second storage cycle is mechanically possible. No root-specific fixed-seed 365-day profitability evidence is committed and no runtime probe was run, so economics are not verifiable.
+**Entity:** `ROOT-STORAGE-n / ROOT-STORE-n` · **Verdict: Partial**
 
-## Evidence matrix
+## Persona basis
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `runTick` advances systems then asserts invariants | `src/farmbench/engine/tick.ts:80,103`; `CANONICAL_SYSTEM_ORDER:26` | source-verified |
-| Persisted reads re-assert invariants | `src/farmbench/engine/facade.ts:187,247,309` | source-verified |
-| Root lots/value/quality are plain persisted fields that survive serialization | `src/farmbench/engine/state/storage-state.ts:27-78` | source-verified |
-| Base costs post once: build ledger, bin prep, repair, dryer/freight via sale | `tools/registry/operations.ts:423-437`; `tools/registry/storage.ts:301-317`; `machinery-repair.ts:370-392` | source-verified |
-| NAV includes cellar basis/write-down, inventory and receivables | `src/farmbench/engine/scoring.ts:259-281,452-488` | source-verified |
-| Reference baseline is seed-specific and non-root (scripted corn/soybean rotation) | `README.md:3-5`; prior audit `agent-readiness-v4/root-crop-storage-farmer/findings-and-fixes.md:15-19` | committed-artifact + historical |
-| Published profitability flags are checked bidirectionally; seed 1 unprofitable, seeds 2–3 profitable | `lat.md/agent-readiness.md:83`; `lat.md/remediation-state.md:33` | committed-artifact |
-| No root-specific 365-day baseline committed | prior audit residual (historical); no new artifact produced (no runtime authorized) | source-verified + historical |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-- **Public tool / action + exact schema.** Full season path: `build_root_storage` → `store_root_crop` → (Night decay) → `get_structure_status`/`get_storage_status` → `maintain/repair_structure` → `sell_spot`. Schema gaps at build/repair are recorded in stages 1 and 7.
-- **Registration / availability predicate.** `TOOL_REGISTRY` (`registry.ts:380`), phase gating (`registry.ts:452-468`), `availableToolsForState` (`:498-517`), dispatcher use (`runner/dispatcher.ts:481`).
-- **Handler / engine mutation / Night.** Mutations traced in stages 1–10. Night decay writers: `agronomy.ts:1363-1366`, `market-system.ts:254-377`. Storm/flood: `events.ts:608-636`.
-- **Scheduler / Night caller.** `runTick` (`tick.ts:80`) canonical order; 1460 ticks per 365-day year (`lat.md/simulation.md`).
-- **Persisted state + invariants.** `assertStateInvariants` hub (`invariants.ts`) including structure-id uniqueness (`:803`), storage assignments (`:371-440`), cash/ledger reconciliation, and safe-integer checks; re-run at tick and persisted read.
-- **Observation / alert.** `buildObservation` (`engine/observe.ts`) with `StorageObservation` (`observe-views.ts:282-330`); alerts from `observe-alerts.ts#noticeEnablingTool`.
-- **Ledger / NAV settlement.** Build/prep/repair/sale post once; `scoreFarmRun`/`computeDetailedNav` (`scoring.ts`) fold cash, inventory, structures, receivables and quality write-downs. Holding-basis attempts post no terminal settlement (`lat.md/scoring.md:19`).
-- **Exact source symbols.** `engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`; `engine/state/invariants.ts#assertStateInvariants`; `engine/facade.ts#endPhase`; `engine/scoring.ts#scoreFarmRun`, `#computeDetailedNav`; `runner/dispatcher.ts#invokeTool`.
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `operations#build_root_storage` (`tools/registry/operations.ts:489`), `store_root_crop` (`storage.ts:1864`), `configure_root_store` (`storage.ts:2260`), `repair_structure`; keys `capacityUnit`, `capacity`, `structureId` in `input-schema-fallbacks.json#build_root_storage` | source-verified |
+| Handler | `tools/registry/operations.ts:489+` build with `rootStoreBuildQuoteCents`, `DUPLICATE_ID` guard, owner-hour gate; `storage.ts#storeRootCrop`/`#configureRootStore` | source-verified |
+| Engine mutation | `storage-logistics.ts#rootQuantityCwt` (`:79`), `#rootOccupancyCwt` (`:190`), `#storageCapacityAvailable` (`:371`), `#storageOverflowBu` (`:546`); `crop-quality.ts#potatoCureOutcome` (`:213`), `#rootHoldingWindowStatus` (`:353`), `#advanceStoredCropQuality` (`:1005`); `infrastructure-assets.ts#failedStorageSpoilageFactor` (`:700`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Gaps
+## Evidence matrix
 
-- **RSC-02/RSC-03/RSC-06 (High):** caller-chosen build cost, dual ID spaces and double nightly shrink prevent a clean cost reconciliation for a root-only year.
-- **NEW-5 (Medium, preserved from v3/v4):** no root rotation or root-specific three-seed baseline; the published reference is not root-storage profitability evidence. Fix requires external calibration, not an arbitrary constant.
-- **RSC-04/RSC-05 (High):** settings and failed-cellar condition do not affect decay, so "careful vs neglectful root storage" is not fully separable in the score.
-- **No runtime-probed claim:** no dispatcher/CLI run, no `bun test`, no full check chain, no live provider.
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Cure/storability/failure memory durable | `storage-state.ts` `storageQuality`; `crop-quality.ts:1862` | source-verified | Settled | PASS |
+| One-seed profitability | No probe; build-domain/cure doc gaps remain | source-verified | Repeatable | FAIL |
+
+## Gate summary
+Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL · Observable PASS · Settled PASS · Repeatable PARTIAL.
+
+## Findings
+
+- **RC-01 (Medium)** — `build_root_storage` is exposed in the `operations` domain, not `storage`. Exact fix and regression scenarios: `findings-and-fixes.md`.
+- **RC-03 (Medium)** — Root cure/hold timers are lot-level day arithmetic, not a timed structure action. Exact fix and regression scenarios: `findings-and-fixes.md`.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

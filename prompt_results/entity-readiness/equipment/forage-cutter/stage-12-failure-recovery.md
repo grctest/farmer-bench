@@ -1,50 +1,38 @@
-# Stage 12 — Failure modes and recovery
+# Stage 12 — Failure modes and recovery (Forage cutter/mower)
 
-Verdict: **Partially functional**. Most hard guards are specific and non-destructive (cash, duplicate id, out-of-service, grounding, delivery, dry tank, lien, in-use, rejected repair quote). Four required guards are soft or absent: late lead-time order, out-of-scope crop for mow/rake/terminate, full storage, and laid-up hitching.
+**Verdict:** Partially functional (source-only verification)  
+**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-## Seven gates
+## Scope
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | All guard codes come from registered tool handlers |
-| Reachable | Pass | Errors returned before mutation in each handler |
-| Executed | Pass | `applyEffects` is transactional; rejected paths return unchanged `state` |
-| Effective | Partial | Some guards queue rather than refuse, so the job can remain stranded |
-| Observable + recoverable | Partial | Many rejections name enabling tools; four do not disclose next tool or refuse |
-| Settled + durable | Pass | No cash mint or duplicate asset found on rejection paths in current source |
-| Repeatable + economical | Partial | Retry works for hard guards; queued orders need carry-over/cancel |
+Guard codes and non-destructive returns are source-verified; no failure probe was executed.
 
-## Guard matrix (source-verified)
+Traceable guards: seven-day lead, out-of-scope crop (`CROP_SCOPE_MISMATCH`), mud/frost, rain hits, full store at bale time, missing/unqualified operator, dry tank, grounding, overdue service, cold start, rejected quote/sale.
 
-| Forced guard | Code / result | Non-destructive? | Next enabling tool | Source symbol |
+## Evidence matrix
+
+| Gate | Evidence class | Exact source symbol | Observation | Verdict |
 |---|---|---|---|---|
-| Seven-day lead not cleared | No refusal; `availableYearIndex/availableDay` stamped | Yes, but job unavailable | `MACHINE_DELIVERED` notice only | `registry/machinery.ts:425-429` |
-| Out-of-scope crop (harvest w/ header) | `IMPLEMENT_INCOMPATIBLE` | Yes | none | `registry-work-order-activation.ts:834-849` |
-| Out-of-scope crop (mow/rake/terminate) | no check; `manage_forage` rejects `cover_mix` as `UNKNOWN_PRODUCT` | Yes | none | `registry-work-order-forage.ts:48-52`, `machine-capability.ts:74-219` |
-| Failed activation | `QUEUED` + `queuedReason` | Yes | `activate_work_order` | `registry-work-orders.ts:1517-1532` |
-| Mud / frozen / forced wear | wear/fuel uplift, `WORK_ORDER_PAUSED` on untrafficable field | Yes | work-window tools | `machinery-system.ts:168-203`, `scheduler/index.ts:550-565` |
-| Rain on windrow | quality −6, moisture +9, `forage:rain` alert | Yes | `manage_forage status` | `forage.ts:304-333,792-799` |
-| Full storage | no gate on bale | — | none | `forage.ts:448-560` |
-| Missing/unqualified operator | `NO_OPERATOR`/`INSUFFICIENT_SKILL`/queued | Yes | `hire_worker`, `promote_worker` | `scheduler/index.ts:751-778`, `machinery-repair.ts:108-115` |
-| Dry tank | paused `machine refuel — tank dry`, `FUEL_RESERVE_LOW` | Yes | `refuel` | `machinery-system.ts:253-288,923-951` |
-| Grounded machine | `MACHINE_OUT_OF_SERVICE` reason `grounded_until_serviced` | Yes | `repair_machine`/`schedule_maintenance` | `machine-capability.ts:81-92` |
-| Overdue service | `due_service` alert; maintenance can be deferred for cash `MAINTENANCE_DEFERRED` | Yes | `schedule_maintenance` | `observe-alerts.ts:717-721`, `machinery-system.ts:1165-1188` |
-| Cold start | `FUEL_GELLING_RISK`, `coldStartRiskPct` | Yes | `refuel(grade:'winter')`, `lay_up_machine` | `machinery-system.ts:867-917` |
-| Rejected quote | `INSUFFICIENT_CASH`/`PARTS_UNAVAILABLE`/`INSUFFICIENT_SKILL`, no mutation | Yes | `order_parts`, `hire_worker` | `machinery-repair.ts:98-199` |
-| Lien / in-use sale | `SALE_REQUIRES_LIEN_RELEASE` (`release_lien`), `MACHINE_IN_USE` | Yes | `release_lien` | `registry/machinery.ts:526-547` |
+| Specific rejections | source-verified | tool-codes.ts#TOOL_RESULT_CODES; handlers cited in analysis | Each guard returns an unchanged state with a specific code and, where modelled, an enabling tool. | Pass |
+| No mint / no half-apply | source-verified | effects.ts:115; ledger.ts#postLedgerEntry (141-180) | Balanced postings only; work-order pauses do not settle partial production. | Pass |
+| Invariants | source-verified | engine/tick.ts:103; effects.ts:115 | Asserted at effect and tick boundaries; not per tool handler (COMMON-09). | Pass (with COMMON-09) |
+| Retry | source-verified | runner/dispatcher.ts#invokeTool (832-870) | Idempotency cache returns the cached result for identical calls; guards are non-destructive. | Pass |
 
-## Full trace
+## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
 
-1. **Public tool/action + schema.** Every guard is reached through `invokeTool` (`dispatcher.ts:798-879`) which validates args, enforces phase/bankruptcy/idempotency and normalizes aliases.
-2. **Registration/availability.** Same registry as stages 2–11; no separate guard tools.
-3. **Handler.** Guards are early returns with unchanged `state` (verified at each symbol above).
-4. **Engine mutation.** Successful paths use `applyEffects`/direct state spreads; failures never reach them.
-5. **Scheduler/Night caller.** Weather/dry/breakdown pauses are tick-driven (`machinery-system.ts:159-309`).
-6. **Persisted state + invariants.** `assertStateInvariants` (`invariants.ts`), `assertLedgerBalanced`, `assertForageState`, unique notice ids (`core/ids.ts#uniqueNoticeId`).
-7. **Observation/alert.** `observe-alerts.ts` maps codes to enabling tools (`MACHINE_BREAKDOWN→repair_machine`, `shop:service-due→schedule_maintenance`).
-8. **Ledger/NAV settlement.** No posting on rejection; no asset duplication or half-applied cut found in the traced paths.
-9. **Evidence class.** Source-verified; no runtime probe, so "no crash" is not claimed as runtime-tested.
+- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
+- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
+- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
+- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
+- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
+- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
+- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
+- **Entity identity:** `forage_cutter` ('Forage cutter/mower'), mower / T1, 75 hp, 4.6 m, 5.5 ac/h, capabilities `harvest`, `terminate_cover`, `mow_forage`, `rake_forage`, crop scope `[alfalfa, cover_mix]`; prices 1,200,000¢ / 630,000¢ / 27,000¢ and 7 days lead (source-verified from `catalog/data/equipment.json`).
 
-## Findings
+## Entity-specific analysis
 
-FC-02, FC-04, FC-06, FC-07, FC-10 are the soft/absent guards; see `findings-and-fixes.md` for fixes and regression scenarios.
+Traceable guards: seven-day lead, out-of-scope crop (`CROP_SCOPE_MISMATCH`), mud/frost, rain hits, full store at bale time, missing/unqualified operator, dry tank, grounding, overdue service, cold start, rejected quote/sale.
+
+## Findings for this stage
+
+No stage-specific finding. All applicable gates are source-verified with no drift from the prompt claim.

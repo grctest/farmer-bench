@@ -1,31 +1,24 @@
-# Stage 03 — Night failure and notices — ditch
+# Stage 03 — Night failure and notices
 
-Gate classification: **Partially functional (Night caller and notices live; due notice lacks enabling tool)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Partial — failure/writes live; notice repetition is agent friction.**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: night risk `min(0.9, ((100-condition)/100)*0.2 + overdueDays*0.002)` | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight:1218-1221` |
-| source-verified: seeded `infrastructure-night:<year>:<id>` draw | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight:1222-1228` |
-| source-verified: failure stamps plus -15 condition on a failed draw | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight:1229-1237` |
-| source-verified: emits `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight:1267-1283` |
-| source-verified: live Night caller with run seed | `src/farmbench/engine/automation.ts#runNightAutomations:318-329` |
-| source-verified: <=100 bounded inventory and invariant gate each tick | `src/farmbench/engine/infrastructure-assets.ts#assertInfrastructureState:1100-1160; tick.ts#runTick:99-104` |
-| source-verified: `INFRASTRUCTURE_FAILED` maps to `repair_infrastructure_asset`, due notice has no mapping | `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE:1989-2080` |
+| Claim | Source symbol | Current source behavior | Class |
+|---|---|---|---|
+| `advanceInfrastructureNight` called from `automation.ts` | `engine/automation.ts:22,383` | Live Night call with seed | S |
+| Risk `min(0.9, ((100−condition)/100)×0.2 + overdueDays×0.002)` | `infrastructure-assets.ts:1408-1418` | Exact formula, seeded `infrastructure-night:<year>:<id>` on `machinery` stream | S |
+| Applies to uninspected overdue assets | `infrastructure-assets.ts:1404-1406` | Skips failed, already-inspected-this-year, and not-yet-due assets | S |
+| Emits `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` | `infrastructure-assets.ts:1457-1494` | Kind-specific code via `infrastructureFailureCode`, `failedAssetIds`, `enablingTool:'repair_infrastructure_asset'` | S |
+| Notice with no state change? | No: failure path writes `failed` + `conditionPct - 15` (`1420-1427`); due-only notice has no state change by design | Silent failure is not the case; due notice repetition is INF-04 | S |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: none (Night system). The enabling surface is `get_infrastructure_status` (phase `*`) and the notice code→tool map.
-Registration/availability: `advanceInfrastructureNight` is not a tool; it is a pure Night mutation called unconditionally at the head of `runNightAutomations` (automation.ts:326-329), which the scheduler invokes on the night phase (scheduler/index.ts:1847).
-Executed: when `seed` is non-empty, for each non-failed asset not inspected this year and past its due day it rolls a seeded draw; failure writes `failed`, `failedYearIndex`, `failedDay` and `conditionPct = max(0, condition-15)` (infrastructure-assets.ts:1209-1238). The `seed === undefined` path emits notices but performs no failure mutation, so a seedless caller would be notice-only (source-verified); the live Night caller always supplies one (default `'farmbench'`).
-Persisted state/invariants: notices carry unique ids via `uniqueNoticeId` (:1270-1276); asset stamps satisfy the invariant contract.
-Observation/alert: notices are projected into `NoticeObservation` with `enablingTool` from `noticeEnablingTool` (observe-views.ts:2867-2880); the failed code resolves, the due code does not (finding F-06).
-Ledger/NAV: no posting at Night for infrastructure failure and no NAV bucket (finding F-03).
-Evidence class: source-verified; no runtime probe.
-
-## Entity-specific conclusion (ditch, due day 90)
-
-NO live consumer of the ditch condition for drainage service. Tile drainage reads `state.fields[*].drainage.waterwayCondition` inside `effectiveDrainageCoefficientMmPerDay` (src/farmbench/engine/tile-drainage.ts), which is a separate field seam with no link to `extendedSystems.infrastructure.assets`. The only live consequences of a failed ditch are the generic work-order block (`infrastructureBlocksField`) and the generic pasture gate (`housing.ts#canAssignPasture`). `ditch_mowing` is an advisory chore (task-assignments.ts#TASK_KIND_SPECS) with no condition read.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+- **Scheduler / Night caller**: `automation.ts#runNightAutomations` at `383` → `advanceInfrastructureNight(state, clock, seed)`.
+- **Engine mutation**: asset failure stamps and condition loss; `applyInfrastructureServiceDerates`.
+- **Persisted state / invariants**: `assertInfrastructureState` validates failure dates.
+- **Observation / alert**: `INFRASTRUCTURE_FAILED`, `INFRASTRUCTURE_INSPECTION_DUE`, `INFRASTRUCTURE_FAILED_DITCH` (`infrastructureFailureCode` at `infrastructure-service.ts:238-242`).
+- **Finding INF-04 (Medium)**: `flagged` at `infrastructure-assets.ts:1431-1436` re-selects a due-but-uninspected asset every night, and `uniqueNoticeId` (`core/ids.ts`) derives a fresh id from day, so a `INFRASTRUCTURE_INSPECTION_DUE` notice spams each night until inspection. Fix: stamp `lastDueNoticeYearIndex` on first emission and suppress repeats within the same year.
+- **Positive regression**: day 90 emits exactly one due notice; day 91 emits none until inspection or next year.
+- **Negative regression**: a failed asset still emits its `INFRASTRUCTURE_FAILED` notice and kind-specific notice regardless of the due-notice marker.
+- **Evidence class**: S; no runtime probe.

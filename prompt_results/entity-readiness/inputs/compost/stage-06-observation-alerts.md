@@ -1,32 +1,34 @@
 # Stage 6 — Observation and alerts — `compost`
 
-Compost is disclosed through `get_amendment_status` and an `amendmentCount` observation field, but there is no dedicated expiry/uptake alert in the daily observation.
+Observation is adequate for the amendment seam: a dedicated status tool publishes records and recomputed factors, and amendment alerts are wired into the observation view. 
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| `get_amendment_status` reports records, uptake, water, N credit | source-verified | PASS | src/farmbench/tools/registry/soil-amendments.ts:49-75 |
-| `Observation.amendmentCount` present | source-verified | PARTIAL | src/farmbench/engine/observe.ts:707 |
-| No amendment expiry/uptake alert kind | source-verified | FINDING (Medium) | src/farmbench/engine/observe.ts#buildObservation:2170; observe-alerts.ts |
+| `get_amendment_status` read-only, phase `*` | source-verified | PASS | registry/soil-amendments.ts:47-74 |
+| Reports records, uptake, water, N-credit | source-verified | PASS | registry/soil-amendments.ts:63-72 |
+| Expiry/over-application alerts wired into observation | source-verified | PASS | soil-amendments.ts:251-294; observe-views.ts:269 |
+| Unknown field yields specific code | source-verified | PASS | registry/soil-amendments.ts:59-62 |
+| Inventory/price/window disclosure for compost | source-verified | FAIL (N/A) | no inventory/price/window fields in status |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `get_amendment_status` (readOnly, phase `*`), daily `observe`.
-- **Registration/availability.** Provider-visible read tool.
-- **Handler.** `buildObservation:2170` exposes count only.
-- **Engine mutation.** None.
-- **Scheduler/Night caller.** Refreshed per tick.
-- **Persisted state/invariants.** Reads `field.amendments`, clock.
-- **Observation/alert.** Gap: hidden expiry unless the status tool is called.
-- **Ledger/NAV.** `navCents` in observation.
-- **Exact source symbols.** `soil-amendments.ts:49-75`; `observe.ts:707,2170`.
-- **Evidence class.** Source-verified; runtime not probed.
+- **Tool/action + schema.** `get_amendment_status` with `fieldId/field_id`; no price or inventory argument.
+- **Registration/availability.** Registered once at order 24.96 (registry/soil-amendments.ts:47), provider-visible, all phases.
+- **Handler.** Reads `field.amendments ?? []` and recomputes factors.
+- **Engine mutation.** None (read-only).
+- **Scheduler/Night.** Alerts built from state, no mutation.
+- **Persisted state/invariants.** Records are the single source for both status and effect.
+- **Observation/alert.** `amendmentAlerts` emits `amendment:expiring:*` and `amendment:over_applied:*` with enablingTool `apply_amendment` (string drift, F-06).
+- **Ledger/NAV.** No posting.
+- **Exact symbols.** `get_amendment_status`, `amendmentAlerts`, `observe-views.ts#buildObservation`, `AMENDMENT_EXPIRY_ALERT_DAYS`.
+- **Evidence class.** source-verified; runtime not probed.
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed n/a. Effective PARTIAL. Observable PARTIAL. Settled/durable PASS. Repeatable n/a.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled PASS. Repeatable PASS.
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — status disclosure present; proactive alert absent.
+**Partially functional** — state and expiry are disclosed, but the advertised enabling-tool string points at a non-registered tool name.

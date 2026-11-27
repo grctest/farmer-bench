@@ -1,31 +1,40 @@
-# Stage 7 — Profit (crew-development)
+# Stage 7: Profit
 
-**Stage verdict:** Not verifiable.
+## Verdict
 
-**Scope:** reconcile hiring, training, certification, wages, review withholding, incidents and work quality against output and terminal NAV; repeat assignment-review-payroll cycles and cross a year boundary.
+**Not verifiable.** Costs and quality effects are source-verified; persona profitability requires a fixed-seed season run that was not performed.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Labour tools provider-visible M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` | source-verified | Keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Settlement routes. |
-| Handler | `src/farmbench/tools/registry/labor.ts`, `src/farmbench/tools/registry/labor-payroll.ts` | source-verified | Hiring/payroll. |
-| Engine mutation | `src/farmbench/engine/labor-system.ts#runNightDomainPasses`, `src/farmbench/engine/labour-management.ts#jobSatisfaction`, `src/farmbench/engine/task-assignments.ts#gradeTaskWork` | source-verified | Wages/quality settle. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#createLaborSystem` | source-verified | Night payroll/delegation. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Finance invariants. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#crewPayRampProjection` | source-verified | Payroll/ramp readouts. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `docs/reference/scripted-year-baseline.json` (committed-artifact) | source-verified / committed-artifact | Published seed flags checked bidirectionally. |
+- **Public tool / action:** Aggregate reads
+- **Exact schema / aliases:** Read-only.
+- **Registration & availability predicate:** N/A
+- **Handler:** computeNav (scoring.ts:757).
+- **Engine mutation:** None.
+- **Scheduler / Night caller:** All listed Night jobs.
+- **Persisted state & invariants:** ledger, worker seams.
+- **Observation / alert:** computeNav.
+- **Ledger / NAV settlement:** postLedgerEntry.
 
-## Positive path
+## Gate matrix
 
-Hiring/training/certification costs, wages and withheld pay post through `postLedgerEntry`; work quality feeds `gradeTaskWork` and harvest completion; NAV recomputes from canonical buckets. The committed reference verifies published `profitable` flags against recomputed profit (committed-artifact, not recomputed here).
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | N/A. |
+| Reachable | N/A. |
+| Executed | N/A. |
+| Effective | Source-verified. |
+| Observable | Source-verified. |
+| Settled | Source-verified. |
+| Repeatable | Not probed. |
 
-## Negative / guard path
+## Evidence matrix
 
-No fixed-seed season was executed, so no crew-persona terminal NAV is observed. The committed reference leaves seed 1 unprofitable and no crew-specific band with skill/cert/factor actuals exists; CD-01/CD-02 limit realized crew payoff. Economic viability is not demonstrated.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| Wages/training/withholding affect ledger | source-verified | labor-system.ts payroll paths |
+| No fixed-seed result | source-verified | no probe executed |
 
-## Findings
+## Notes
 
-- CD-06 (High): no crew profitability band; committed seed 1 unprofitable — [findings-and-fixes.md](findings-and-fixes.md).
+No additional stage-specific notes.

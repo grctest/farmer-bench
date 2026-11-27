@@ -1,52 +1,43 @@
-# Irrigation and water-rights farmer — agent readiness v6 (source-only)
+# Irrigation and water-rights farmer — agent readiness v6
 
-A current-source audit of the constrained-water tech tree through the public tool surface. Findings were re-derived from source; no runtime success is claimed.
+One overall verdict: **Partially functional**.
 
-**Overall verdict: Partially functional**
+Water-right acquisition, well capacity/drought math, irrigation work-order completion, VRI/fertigation, frost/winter operations and yield/energy settlement are wired in current source; prior schema and budget-view findings are remediated. One current arithmetic defect remains: `settleVariableIrrigation` apportions the applied depth across zones, so a zoned field receives roughly 1/n of the ordered millimetres while right usage and pumping energy are charged on the full depth. No runtime success is claimed.
 
-- **Technical support:** Partially functional — rights purchase, well feasibility, work-order irrigation, per-zone VRI settlement, paired fertigation rollback, frost arming and winterisation are wired to live handlers and Night passes; exported schemas and per-field budget observation lag the handler surface.
-- **Economic viability:** Not verifiable — no fixed-seed 365-day irrigated season was run; avoided stress loss is not measured.
+## Technical support
+
+**Partially functional.** All water tools resolve once; `buy_water_right` now admits `allowCapacityRegression` in its fallback schema and `fieldWaterBudgetView` is published through observability; `advanceWaterOpsNight` resolves frost arms at Night and `applyIrrigateCompletion` enforces rights/capacity/burst gates.
+
+## Economic result
+
+**Not verifiable, with a water-depth/charge mismatch.** Pumping energy and annual-right usage are computed from `appliedMm`, but the zoned settlement divides that depth by zone acreage share before applying VRI factors, under-watering the crop relative to what was paid for (F27-01). No fixed-seed run was executed; reference baseline is unprofitable on seeds 1-3 (committed-artifact).
 
 ## Scope
 
-The seven stages of prompts/27-irrigation-water-rights-farmer.md §3: orientation, rights, scheduling, precision water, frost/winter, settlement and profit. Land expansion, livestock water beyond stock checks, market trading and rainfed depth are excluded.
+Constrained water timing, rights, precision application, frost protection and winterisation only; land acquisition, livestock water beyond stock checks and market trading out of scope.
 
-## Method and evidence
+## Audit frame and evidence labels
 
-- Read the assigned prompt in full, the non-test `lat.md/` implementation map, root `README.md` and `CHANGELOG.md`, then traced current `src/` source only. Prior `agent-readiness*/` reports were consulted, where available, only after current-source analysis and only as leads; no v1–v5 verdict was copied as authority.
-- No `bun test`, full check chain, CLI command, script, runtime probe, or live provider was run. Dispatcher/schema success is **not** claimed; a source-only audit can establish a defect or impossibility but cannot prove runtime success.
-- Evidence labels: source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
-- Audit frame recorded in every document: seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-- Concurrent-remediation caveat: a parallel session was editing source under consolidated plan A1–A16. Planned fixes were treated as pending unless already visible in this snapshot; a finding mapped to an action ID may be closed later. Re-check live source before claiming any item remains open.
+seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Labels used: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
 ## Severity counts
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 1 |
+Critical 0, High 1, Medium 0, Low 0.
 
 ## Stage documents
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Rights | Partially functional | [stage-2-rights.md](stage-2-rights.md) |
-| 3 | Scheduling | Partially functional | [stage-3-scheduling.md](stage-3-scheduling.md) |
-| 4 | Precision water | Partially functional | [stage-4-precision-water.md](stage-4-precision-water.md) |
-| 5 | Frost and winter | Partially functional | [stage-5-frost-winter.md](stage-5-frost-winter.md) |
-| 6 | Settlement | Partially functional | [stage-6-settlement.md](stage-6-settlement.md) |
-| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 Rights | [stage-2-rights.md](stage-2-rights.md) | Fully functional |
+| 3 Scheduling | [stage-3-scheduling.md](stage-3-scheduling.md) | Fully functional |
+| 4 Precision water | [stage-4-precision-water.md](stage-4-precision-water.md) | Partially functional |
+| 5 Frost and winter | [stage-5-frost-winter.md](stage-5-frost-winter.md) | Fully functional |
+| 6 Settlement | [stage-6-settlement.md](stage-6-settlement.md) | Partially functional |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Partially functional |
 
 ## Top open issues
 
-- **V27-01 (Medium)** — src/farmbench/tools/registry/water.ts#buy_water_right; src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor; src/farmbench/tools/input-schema-fallbacks.json#buy_water_right
-- **V27-02 (Medium)** — src/farmbench/engine/water-rights.ts#fieldWaterBudgetView; src/farmbench/tools/registry/water.ts#get_water_status; src/farmbench/tools/registry/w3-read-tools.ts#waterBudgetFor
-- **V27-03 (Low)** — src/farmbench/tools/input-schema-fallbacks.json#set_variable_irrigation; src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema; src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation
+- **F27-01 (High):** `settleVariableIrrigation` computes each zone `zoneMm = appliedMm * zoneAcres / totalAcres` and `effectiveMm = zoneMm * factor`. For two equal neutral-factor zones this yields half the ordered depth, while `applyIrrigateCompletion` charges rights (`volumeMl`) and pumping energy from the full `appliedMm`. Adding management zones therefore silently under-waters the crop relative to the paid amount, and the acreage-weighted result is not the mean factor.
 
-## Detail
-
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and proposed regressions.
-- [verification.md](verification.md) — documents/source read, evidence classes, limits and unresolved checks.
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

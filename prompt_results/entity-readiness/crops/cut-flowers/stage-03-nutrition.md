@@ -1,36 +1,29 @@
-# Stage 3 — Nutrition: good and bad across four cuts
+# Stage 3 — Nutrition across four cuts (cut_flowers)
 
-**Gate result:** Exposed ✓ (generic fertilizer tools) · Reachable ✗ · Executed ✗ (for flowers) · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional** (CF-01, CF-04).
+**Stage verdict:** Fully functional (source)  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
 
-## Persona
+## Intent
 
-Seed `1`, `standard`, default opening, 365-day horizon. **source-verified** current code; **committed-artifact** intent from `lat.md/crops.md#Nutrients and fertilizer`, `lat.md/nutrient-herd-detail.md`. Runtime not re-probed.
+N/P/K uptake and per-cut nutrient debit.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
-|---|---|---|---|
-| Fertilizer products convert to N/P/K applications | `engine/fertilizer.ts#fertilizerNutrientApplication`, `#isFertilizerProductId`; `lat.md/crops.md:41` | source-verified | Exposed ✓ |
-| Uptake is spread over thermal time by a beta curve | `engine/nutrient-demand.ts#cumulativeBetaUptake:532`, `#betaUptakePeak`; `engine/crop-nutrients.ts#applyCropNutrientUptake:187` | source-verified | Effective (generic) |
-| Live crop nutrient settlement reads stand GDD progress | `engine/crop-nutrients.ts:201-202,236` (`stand.gddAccrued / stand.gddTarget`) | source-verified | Effective (generic) |
-| N fruit-set/quality coupling exists only for `pumpkin`/`dry_bean` | `engine/crop-nutrients.ts#nitrogenFruitSetFactor:87` | source-verified | Effective ✗ (no flower branch) |
-| N stress reaches yield via `nitrogenStressFactor` | `engine/yield.ts#nitrogenStressFactor:97`; `engine/agronomy.ts` nutrientQuality channel | source-verified | Effective (generic) |
-| Wet-ground N loss and mass balance are live soil physics | `engine/soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`; `lat.md/crops.md:11` | source-verified | Effective (generic) |
-| Per-cut nutrient export debit has no flower implementation | `crop-completion.ts#applyCropWorkOrderCompletion:2394` (perennial/alfalfa branch only) | source-verified | **Settled ✗** (CF-04) |
-| No `cut_flowers` N/P/K recommendation, lime requirement or reference row | `catalog/data/crops/` (15 files); `catalog/economics.ts#nitrogenCostCentsPerAcre:123` returns 0 when reference is null | source-verified | Reachable ✗ (CF-01) |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| Uptake and settlement | source-verified | crop-nutrients.ts#applyCropNutrientUptake:187 / #settleCropNutrientsAtHarvest:336 | crop-completion.ts#applyFlowerHarvestCompletion:1349-1356 | debited each cut |
+| Beta curve | source-verified | nutrient-demand.ts#cumulativeBetaUptake:617 / cut_flowers baseline :113 | recommendation | N reference 130 in catalog |
 
-## Full trace
+## Complete trace
 
-- **Public tool / action + schema.** `fertilise_field` and `apply_lime` (field_work domain) in `tools/registry/field-work.ts`; inputs purchased through `tools/registry/inputs.ts#inputsToolEntries`. Schemas are generated closed fallbacks merged by `tools/input-schema-fallbacks.ts#fallbackArgKeysFor:881` and validated at `runner/tool-validation.ts:39`.
-- **Registration / availability predicate.** `tools/registry.ts#TOOL_REGISTRY:578`; availability requires a field/stand whose `cropId` passes catalog validation — no flower id passes.
-- **Handler.** `crop-completion.ts#applyCropWorkOrderCompletion:2394` handles `fertilize`/`plant`/`harvest` completions; `engine/crop-nutrients.ts#applyCropNutrientUptake:187` and `engine/nutrient-demand.ts#cumulativeBetaUptake:532` compute uptake; `engine/soil.ts#applyNutrients`/`#applyLime` mutate pools.
-- **Engine mutation.** Nutrients persist on `field.soil` and `field.cropStand.soilNutrientUptakeKgHa` (initialized in `phenology.ts#createCropStand:329-333`). A flower stand is never created, so nothing persists.
-- **Scheduler / Night caller.** `agronomy.ts#createAgronomySystem:775` night pass and `crop-nutrients.ts` settlement; no flower stand reaches them.
-- **Persisted state and invariants.** `assertStateInvariants:102` validates nutrient pools and stand uptake; no flower values exist to validate.
-- **Observation / alert.** `buildObservation:2280` and `get_field_status` disclose water/nitrogen stress for existing crops; no split-feeding or per-cut removal readout for flowers.
-- **Ledger / NAV settlement.** Fertilizer expense posts at work-order completion; there is no flower cut to debit removal four times.
-- **Exact symbols.** `fertilizer.ts#fertilizerNutrientApplication`; `crop-nutrients.ts:87,187,201`; `nutrient-demand.ts:532`; `yield.ts:97`; `crop-completion.ts:2394`; `phenology.ts:329`.
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Defects
+## Gaps and findings
 
-CF-04 (Critical): no per-cut nutrient removal; a flower enterprise cannot be fed and harvested four times. CF-01 (Critical): no crop row means no N recommendation and a null/`0` nitrogen cost.
+No 'no N' substitution: catalog N reference 130 is live.

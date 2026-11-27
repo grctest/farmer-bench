@@ -1,31 +1,54 @@
-# Stage 4 — Worst time to engage and window consequences
+# Stage 4: Worst time to engage
 
-**Stage verdict: Not functional on the late-accept path.** Accepting once a crop is in bloom (or inside the calendar nectar season) writes a contract that violates `assertApiaryContracts` on the next validated tick, crashing the run. Settlement-risk strings exist but are advisory-only.
+Checks late/early acceptance and the consequence of a wrong risk string.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_bees` (order 82, domain `apiary`, phase M/A/E) dispatch in `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool` routes actions `offers`, `accept_contract`, `inspect_contracts`, `cancel_contract` to `manageApiaryContracts`; no separate apiary-contract tool is registered. |
+| Exported schema | `manage_bees` has no hand-written inputSchema; registry fallback admits `action`, `offerId`, `hiveCount`, `fieldId`, `cropId` via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:678-834`). Handler validates `hiveCount` as a positive safe integer only in `accept_contract` (`registry-apiary-contracts.ts:384-390`). |
+| Registration / availability | Exactly one `manage_bees` registration repo-wide (`tools/livestock/apiary.ts:45`); `TOOL_BY_NAME` enforces uniqueness. No `available`/`prerequisite` predicate; apiary actions appear wherever the tool is phase-available. |
+| Handler | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`, with private `pollinationOffers` (`:67`), `pollinationOfferKey` (`:50`) and accept branch (`:316-470`). |
+| Engine mutation | `accept_contract` appends one `ApiaryPollinationContract` with bounded colony IDs and upserts `apiarySeams` field bindings; no ledger entry at signing. Night settlement in `src/farmbench/engine/bees.ts#createApiarySystem` flips status to `settled`, posts the fee and moves standing. |
+| Scheduler / Night caller | `createApiarySystem` is wired in `src/farmbench/engine/systems.ts#createStandardSystems` and runs in the `apiary` slot of `CANONICAL_SYSTEM_ORDER`. |
+| Persisted state / invariants | `state.apiaryContracts` and `state.apiarySeams`; `assertApiaryContracts` in `invariants-livestock.ts` validates settlement kind, fee arithmetic, unique colonies and year overlap; reached from `assertStateInvariants`. |
+| Observation / alert | `offers` action returns offer rows with startDay/endDay, fee, maxHives and settlementRisk; `inspect_contracts` returns persisted contracts; apiary observations publish bloom/colony state. |
+| Ledger / NAV settlement | Night posting `contractor_expense` debit / `cash` credit in `bees.ts:1591-1609`; full fee factor when colonies delivered, `POLLINATION_BOOKING_FEE_SHARE = 0.25` when none (`apiary-booking-fee.ts:2`). Cash recomputed from ledger (`bees.ts:1697-1703`). |
+| Exact source symbols | `registry-apiary-contracts.ts#manageApiaryContracts#pollinationOfferKey`; `bees.ts#createApiarySystem` |
+
+## Stage-specific reality
+
+`POLLINATION_WINDOW_ELAPSED` is returned when `observationOnly` or `startDay <= today` for the current year (`registry-apiary-contracts.ts:369-383`); `STALE_OFFER` names a fresh offer ID when the GDD window shifted (`:330-349`). Early accept before living colonies exist returns `NO_LIVING_COLONIES`/`OVER_CAPACITY` (`:391-420`). A late or mismatched-risk contract still settles: `riskMismatch` only annotates the note (`bees.ts:1533-1580`) — H-2.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Risk strings distinguish real bloom vs. calendar guess | source-verified | `registry-apiary-contracts.ts:103-108` (`crop in bloom`, `projected window elapsed`, `projected bloom from <stage>`), `:176-178` (`calendar bloom fallback`, `nectar season fallback`) | PASS (strings emitted) |
-| Late accept after bloom has a defined, non-crashing outcome | source-verified | For `stage==='flowering'`, `startDay = today-7` (`:84-85`); invariant `acceptedDay >= startDay` throws (`invariants-livestock.ts:441-447`) | **FAIL (BP-01, Critical)** |
-| Calendar-season accept (day 60–240) is safe | source-verified | `startDay = 60`, acceptedDay ≥ 60 → `acceptedDay >= startDay`, same year → invariant throws | **FAIL (BP-01)** |
-| Late accept cannot be backdated | source-verified | Handler writes `acceptedDay = state.clock.day`, no backdate arg (`registry-apiary-contracts.ts:291-292`) | PASS |
-| `endDay` closes the opportunity at a phase boundary | source-verified | Settlement fires at Night with `day >= endDay` (`bees.ts:1313-1321`); offers for a used year advance yearIndex (`registry-apiary-contracts.ts:126-128`) | PASS |
-| Settlement risk string is recorded and consumed by settlement | source-verified | `settlementRisk` only on `PollinationOffer` (`:30,103,163,176`); no field on `ApiaryPollinationContract` (`bees.ts:263-285`); settlement recomputes `deliveryBasis` (`bees.ts:1401-1406`) | **FAIL (BP-04)** |
+| Late accept cannot be backdated | registry-apiary-contracts.ts:330-383 | source-verified | full |
+| Risk-string mismatch has no fee consequence | bees.ts:1533-1580 | source-verified | defect — H-2 |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `manage_bees action=accept_contract {offerId, hiveCount, fieldId?, cropId?}`; `offers` returns the risk strings. Schema `input-schema-fallbacks.ts:462-463`; validation `dispatcher.ts:1156-1179`.
-- **Registration/availability predicate.** M/A/E; no phase-specific accept lock — a wrong-phase call is rejected by the dispatcher tool set, not by a contract-specific code (`dispatcher.ts:479-493`).
-- **Handler.** `registry-apiary-contracts.ts:228-324`; the in-bloom branch is reached because `pollinationOffers` still emits an offer when `stand.stage === 'flowering'` (`:93-109`).
-- **Engine mutation.** Contract + seams appended (`:312-323`). The contract carries `startDay = today-7` for an in-bloom crop, which is exactly the invalid shape.
-- **Scheduler/Night caller.** `endPhase` validates at Night (`facade.ts:305-311`) and `runTick` validates (`tick.ts:102-104`); `assertApiaryContracts` throws `TypeError: pollination contract … is invalid` (`invariants-livestock.ts:447`). Dispatcher commits tool state without invariant check (`dispatcher.ts:1439-1459`), so the fault surfaces on the next tick.
-- **Persisted state + invariants.** `assertApiaryContracts` condition `acceptedYearIndex === yearIndex && acceptedDay >= startDay` (`invariants-livestock.ts:441-442`); settlement-shape checks `:461-494`.
-- **Observation/alert.** No warning that an in-bloom accept is unsafe; offers advertise `crop in bloom` with no enabling hint to accept earlier.
-- **Ledger/NAV settlement.** In-bloom contracts never reach a valid settled state because Night validation throws first.
-- **Evidence class:** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | partial |
+| Repeatable | source-only |
 
 ## Findings
 
-- **BP-01 (Critical)** — in-bloom / calendar-season accept writes invalid contract state → harness fault at next Night. Fix and regression scenarios in `findings-and-fixes.md`.
-- **BP-04 (Medium)** — risk string never persisted/consumed.
+H-2
+
+## Stage verdict
+
+Timing guards are closed; the risk taxonomy is not a gate.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

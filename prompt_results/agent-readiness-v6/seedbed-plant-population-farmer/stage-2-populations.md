@@ -1,48 +1,41 @@
-# Stage 2: Populations — seedbed-plant-population-farmer
+# Stage 2: Populations
 
-## Stage verdict
+## Verdict
 
-Partially functional (source-verified)
+**Partially functional.** Population targets are accepted by planting and capped by a factor; catalog seed rates are the unit authority and seed cost follows inventory units.
 
-## Scope
+## Public surface and trace
 
-`get_seed_population_guide` (`*`), then `plant_field` (`*`) with `seed_units`/`seedUnits` and optional `targetPopulationPerAcre`/`targetPopulation`; catalog seed-rate units, population-factor capping, out-of-band warnings, seed inventory availability and seed-cost math.
+- **Public tool / action:** get_seed_population_guide (*); plant_field with seed_units/seedUnits and targetPopulationPerAcre/targetPopulation
+- **Exact schema / aliases:** seedUnits whole integer >0; population aliases; out-of-band warnings.
+- **Registration & availability predicate:** fieldWorkToolEntries; seed-populations catalog.
+- **Handler:** createPlantingWorkOrder (registry-work-order-planting.ts) with population effect fields.
+- **Engine mutation:** Work-order effectData population; seed rate conversion at completion (crop-completion.ts:730).
+- **Scheduler / Night caller:** Scheduler activates bound orders.
+- **Persisted state & invariants:** field stands with emerged population.
+- **Observation / alert:** Seed population guide; warnings for out-of-band settings.
+- **Ledger / NAV settlement:** Seed inventory debit once at completion.
 
-## Evidence chain
+## Gate matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `get_seed_population_guide` in `w3ReadToolEntries` (`observe`, `*`, read-only); `plant_field` in `fieldWorkToolEntries` (`*`) | source-verified |
-| Provider schema / fallback / aliases | `plant_field` required alternatives include `seed_units`/`seedUnits`; `targetPopulationPerAcre`/`targetPopulation`/`target_population` present | source-verified |
-| Dispatcher validation | Closed required-alternative `anyOf`; non-positive target population returns `VALIDATION_ERROR` in the handler | source-verified |
-| Handler | `get_seed_population_guide` publishes `band`, `plantedSeedsPerAcre`, `finalStandSeedsPerAcre`, `accepted`; `createPlantingWorkOrder` computes `populationFactor = min(1, seedUnits/targetUnits)` and an out-of-band warning | source-verified |
-| Engine mutation | `yieldPotential` receives `effectData.populationFactor`; `plantingSeedbedFactor` applies `populationYieldFactor` when a target is supplied; seed is debited only for a bound order | source-verified |
-| Scheduler / Night caller | `runScheduler`/Night completion create the stand | source-verified |
-| Persisted state / invariants | Stand stores population inputs; inventory lots debited once; `assertStateInvariants` checks integer/quantity bounds | source-verified |
-| Observation / alert | Out-of-band population surfaces as a `population_out_of_band` warning in the plant result | source-verified |
-| Ledger / NAV / scoring | Seed cost posts via inventory or provisional cash path; stand value via `growingCropValueCents` | source-verified |
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | One plant_field entry (source-verified). |
+| Reachable | Seed inventory (source-verified). |
+| Executed | Handler live (source-verified). |
+| Effective | Population affects establishment (source-verified). |
+| Observable | Guide/warnings (source-verified). |
+| Settled | Debit once (source-verified). |
+| Repeatable | No probe. |
 
-## Positive path
+## Evidence matrix
 
-A within-band population with a matching target is accepted, priced from inventory when available, and writes a population factor that scales yield potential.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| seedRateSeedsPerAcre is catalog authority | source-verified | catalog/seed-populations.ts:203 |
+| seedUnits must be safe integer | source-verified | registry-work-order-planting.ts:724-742 |
+| Population factor capped at completion | source-verified | crop-completion.ts:925 plantingSeedbedFactor |
 
-## Negative / guard path
+## Notes
 
-`seedUnits <= 0` or missing rate returns `VALIDATION_ERROR`; out-of-band populations warn rather than block (free will); over-seeding is capped at a factor of 1 and cannot buy extra establishment. No fixed-seed proof of the margin is available.
-
-## Exact source citations
-
-- src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries#get_seed_population_guide
-- src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre#seedPopulationBandFor#seedPopulationForCrop
-- src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder
-- src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor
-- src/farmbench/engine/timing-curves.ts#populationYieldFactor
-- src/farmbench/engine/yield.ts#yieldPotential
-
-## Evidence labels
-
-**source-verified** for all traced rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- No new finding; population capping and warnings are wired as documented.
+No additional stage-specific notes.

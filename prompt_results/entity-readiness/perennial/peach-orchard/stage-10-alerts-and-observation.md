@@ -1,19 +1,22 @@
-# Stage 10 — Alerts and observation (`peach`)
+# Alerts and observation — Peach orchard block (`peach`)
 
-**Verdict: Partially functional.** Care alerts actionable; age/load absent from compact observation.
+Evidence matrix (stage 10 of 12). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
-
-| Claim | Class | Source | Result |
+| Claim | Source symbol / location | Evidence class | Result |
 |---|---|---|---|
-| Prune/thin alerts with field-scoped ids | S | `perennial-blocks.ts#perennialBlockAlerts:711–740` | pass |
-| `late > 30` severity (prune high, thin medium) | S | `perennial-blocks.ts:719`, `:734` | pass |
-| Enabling tools registered | S | `registry/perennial-blocks.ts:102`, `:131`, `:723`, `:738` | pass |
-| Alerts reach `buildObservation` | S | `observe-views.ts:2794`; `observe.ts#buildObservation:2170` | pass |
-| Payback warning | S | `observe-alerts.ts#perennialPaybackAlerts:824–851`; `observe-views.ts:2795` | pass |
-| Care windows on tool results | S | `registry/perennial-blocks.ts#careWindowData:29–53` | pass |
-| `FieldObservation` carries age/load | S | `observe.ts#FieldObservation:674–740`; age/load only at `registry/perennial-blocks.ts:349–363` | fail P-08 |
+| Care alerts | :818-880; observe-views.ts:2876 | source-verified | actionable with enabling tools |
+| Block view in observation | observability.ts:504-516 | source-verified | age/load/nextTool |
 
-## Trace
+- **Public tool/action + schema:** `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `record_block_yield`, `remove_perennial_block`, `get_perennial_profiles`, `get_perennial_status` — all in `tools/registry/perennial-blocks.ts#perennialBlockToolEntries:117-555`, registered once via `TOOL_REGISTRY` (`tools/registry.ts:151`). Establish and thin carry declared `inputSchema` (`:127-179`, `:261-288`); others use generated schemas from `input-schema-fallbacks.json`. Provider-visible (no `placeholder`) and exported via `exportToolSchemas()` (`tools/registry.ts:736-738`, `:802-859`).
+- **Registration/availability:** orders 147–150.85, domain `field_work`, phase `M/A/E` (`*` for the two read tools); `availableToolsForState` phase filter at `tools/registry.ts:714-733`. No hidden prerequisite gates the tools.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates/normalizes (`runner/dispatcher.ts:1218`, `:1436`) → registry invoke → engine function.
+- **Engine mutation:** `PERENNIAL_PROFILES.peach` (`perennial-blocks.ts:69-84`): chillHours 800, dormant 350-60, thin 90-150, bearingAgeYears **3**, biennialStrength **0.12**, targetCropLoadPct 60, establishment 1,500,000¢/acre, prune 22,000¢/acre, thin 30,000¢/acre, 15,000 lb/acre at bearing, 50¢/lb.
+- **Scheduler/Night:** paid actions are synchronous, with `perennialCapacityGate`/`chargePerennialHours` using `PERENNIAL_OWNER_HOURS` and `OWNER_OPERATOR_BANDS.maxHoursPerDay` (`tools/registry/perennial-blocks.ts:31-87`); the gate is a no-op when `extendedSystems.wellbeing` is absent. Night `structuresWearNight` decays `PERENNIAL-*` structures (`finance/household-night.ts`).
+- **Persisted state/invariants:** `field.perennialBlock` (cropId, trainingSystem, establishedYearIndex/Day, cropLoadPct, yieldHistory ≤`MAX_BLOCK_YIELD_HISTORY=4`, lastPrune/lastThinYearIndex), `structures` entry `PERENNIAL-<fieldId>`, `inventory` lot `FRUIT-<fieldId>-<year>`. `assertCropAnimalCareState` (`invariants-extra.ts#assertCropAnimalCareState:382-464`, called `invariants.ts:118`) enforces crop id/training system, `establishedDay 1..365`, `cropLoadPct 0..100`, `yieldHistory.length ≤ 4` and **every `score ≤ 1`** (`:456-460`).
+- **Observation/alert:** `perennialBlockAlerts` (`perennial-blocks.ts:818-880`) joined at `observe-views.ts:2876`; `perennialBlockView` + `perennialQualityFactorForField` on compact field status (`tools/registry/observability.ts:504-516`); `perennialPaybackAlerts` at `observe-views.ts:2877`.
+- **Ledger/NAV settlement:** `establishBlock` debits `equipment`/credits `cash` once (`perennial-blocks.ts:259-271`); work debits `labor` (`:396-403`); sale debits `cash`/credits `crop_sales` (`:602-614`); removal debits `cash`/credits `equipment` at structure resale (`:675-687`). Structure basis enters `computeNav` via `structures` bucket (`scoring.ts:559-565`, `:276-282`).
+- **Evidence class:** source-verified; no runtime probe run.
 
-`perennialBlockAlerts` → `buildObservationTail` `allAlerts` (`observe-views.ts:2785–2805`) → provider prompt → registered enabling tools → no ledger/NAV → invariants unchanged. Recovery is explicit via `nextOpenDay`; `perennialPaybackAlerts` lacks an enabling tool (minor).
+## Stage-specific — alerts/observation
+- `perennialBlockAlerts` emits `perennial:prune:<fieldId>` / `perennial:thin:<fieldId>` with severity `high/medium > 30 days late`, `expectedWindow`, `nextOpenDay/nextOpenYearIndex`, enabling tools `prune_perennial_block` / `thin_perennial_fruit` (`:848-877`), joined into `buildObservation` (`observe-views.ts:2876`).
+- `perennialBlockView` (`perennial-blocks.ts:754-790`) surfaces cropId, ageYears, yearsToBearing, cropLoadPct, last prune/thin and `nextTool`; projected on compact field status (`tools/registry/observability.ts:504-516`) and used by `observe-alerts.ts:2077`.

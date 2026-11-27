@@ -1,19 +1,55 @@
-# Findings and fixes — flower-zone specialist farmer (v6)
+# Findings and fixes — The flower-zone specialist farmer (per-zone cuts and lot integrity)
 
-Source-only audit; findings re-derived from current `src/`. No runtime result claimed; regression scenarios are proposed, not executed. Prior IDs are leads only, independently confirmed. Older postharvest defects are **closed** in current source (`postharvest.ts#lotQuantityKg:166`, `#pruneProcessedDays:235`) and not reopened. Zone mechanics are acknowledged as implemented for catalog crops; every finding concerns the missing flower-specific seam or the failed per-zone isolation test.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-## Severity-ranked table
+Findings are ranked Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), and Low (localized schema/document/helper drift). No fix below was applied during this audit.
 
-| ID | Sev | Stage | Grounded finding (source-verified) | Exact current source | Proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|
-| FZ-01 | Critical | 1,3,8 | No flower crop id, so no zone can be planted to a bloom crop. | `src/farmbench/catalog/schemas.ts#CROP_IDS:43-59`; `src/farmbench/engine/crop-zones.ts#validateZonePlant:294` | Add a `flower` id, crop data row, varieties and seed rate; keep `validateZonePlant` catalog-gated. | Two zones plant to `flower` and produce distinct stands. | Unknown `flower_x` zone plant returns a specific code and no stand. |
-| FZ-02 | Critical | 5 | No per-zone stem/bunch unit; lot `unit` is a free string with no zone or enterprise tag. | `src/farmbench/engine/state/storage-state.ts#InventoryLotState:39`; `src/farmbench/engine/crop-zones.ts#withStandTelemetry:1259` | Add a `stem`/`bunch` unit plus a `zoneId` tag on zone lots, written by `withStandTelemetry`. | Each zone's cut lot carries a stem unit and its zone id. | A lot without a zone tag is rejected by the zone sale gate. |
-| FZ-03 | Critical | 4,7 | No zone cut counter or cut-number argument; harvest settles terminally. | `src/farmbench/engine/crop-zones.ts#harvestZone:822`; `src/farmbench/engine/crop-completion.ts#applyHarvestCompletion:1209`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:226` | Add `cutCount`/`lastCutDay` to the stand, a `cutNumber` arg, and per-zone per-cut settlement. | Two cuts in every zone yield matched counts and unique lots. | A third cut past regrowth returns a specific code without consuming the stand. |
-| FZ-04 | Critical | 4,6 | `fieldRollupCropId` returns one crop id across zones, collapsing distinct zone stands and losing provenance at rollup. | `src/farmbench/engine/crop-zones.ts#fieldRollupCropId:998-1015` | Preserve per-zone identity in the rollup (e.g. list of `{zoneId, cropId}`) instead of one id. | A rollup of two flower zones keeps two provenance entries. | A mixed-crop rollup no longer overwrites one crop id with another. |
-| FZ-05 | High | 5,6 | No bushel-fallback guard tying a zone cut lot to a non-grain unit; weight-only converters accept any unit string. | `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity:481`, `#isRootWeightUnit:74`; `src/farmbench/engine/postharvest.ts#kgToLotUnit:197` | Add a zone-unit gate in `consumeInventoryQuantity` that rejects `bu` for a flower zone lot. | A flower zone lot consumes only as stems/bunches. | A `bu` lot on a flower zone returns `INVALID_UNIT` with no silent conversion. |
-| FZ-06 | High | 8 | No per-zone flower NAV or ledger line, so per-zone labor/revenue cannot be reconciled. | `src/farmbench/engine/scoring.ts#computeDetailedNav:1484`, `#scoreFarmRun:968`; `src/farmbench/engine/ledger.ts#postLedgerEntry:141` | Add zone-tagged NAV/ledger lines derived from persisted zone lot tags. | A zoned run reports each flower zone's revenue and labor separately. | A lot without a zone tag cannot be attributed to a zone. |
-| FZ-07 | Medium | 1 | Zone status publishes soil/acres but no flower cut count, stem unit, or next enabling tool. | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries:2536`; `src/farmbench/engine/zone-observability.ts#buildZoneAlerts:484` | Add `cutCount`, `stemUnit`, and `redirect` hints to `get_zone_detail`/`get_zone_alerts`. | Zone orientation shows cut state and the next tool before cut 1. | Unknown zone id returns a specific code naming eligible zones. |
+## AUD-01 — High
 
-## Concurrent plan caveat
+Stale premise / prior-report drift (source-verified): the prompt text and the older `agent-readiness-v6` flower reports assert that FarmBench has no flower crop id, no stem/bunch unit, no florist channel and no cut-flower tool. Current source contradicts all four claims (see evidence above and the channel/market citations below). The prompt's warning against citing hypothetical symbols is honored: every flower symbol used in this audit exists in the current tree. Prior reports are consulted only as **historical** leads. Fix (proposal, not applied): regenerate the prompt premise and the prior audit folders from current source before they are used as status evidence. Positive regression: a source scan finds each cited flower symbol. Negative regression: a scan of an earlier commit finds none.
 
-No remediation claim is made; every row is grounded in the current tree at read time. Re-check live source before closing any finding.
+**Fix (exact symbol):** Update the prompt premise and supersede the dated flower audit folders in `prompt_results/agent-readiness-v6/` once current-source re-audits are published; keep `lat.md/flowers.md` as the current design map.
+
+**Positive regression:** A fresh source scan resolves every cited flower symbol and shows florist channels in `markets.json`.
+
+**Negative regression:** A scan against the pre-flower commit resolves none of them and the old verdict is the correct one there.
+
+## AUD-02 — Medium
+
+`floweringHeatGroup` (`src/farmbench/engine/crop-zones.ts:1338-1372`) has no branch for either flower id and returns `undefined`; `FLOWERING_HEAT_RULES` (`src/farmbench/engine/timing-curves.ts:595`) has no flower key. Flower heat pressure therefore reaches quality only through the generic sensitivity weights (`phenology.ts:745-746`) and `dailyQualityProduct`, not through the dedicated flowering-heat gate used by corn/soybean/sunflower.
+
+**Fix (exact symbol):** Add flower branches to `floweringHeatGroup` in `src/farmbench/engine/crop-zones.ts` and flower keys to `FLOWERING_HEAT_RULES` in `engine/timing-curves.ts`, then wire the result into `flowerHarvestGrade` inputs.
+
+**Positive regression:** A hot flowering window on `cut_flowers` reduces graded price versus a cool control at the same seed.
+
+**Negative regression:** A hot flowering window leaves grade and price unchanged, proving the gate is still dead.
+
+## AUD-03 — Medium
+
+`sell_direct` resolves `getBuyerStanding(state, channelId)` and feeds standing into `directSalePriceCents` and delivery-miss penalty (`tools/registry/market-channels.ts:725-735,933-946`), but it never calls `buyerStandingBlock` (`engine/buyer-standing.ts:129`), which is only used by the elevator/spot/processor paths. A blacklisted florist buyer therefore still receives bunches at a reputation-discounted price rather than being blocked.
+
+**Fix (exact symbol):** Call `buyerStandingBlock(state, channelId)` in the `sell_direct` handler in `src/farmbench/tools/registry/market-channels.ts` before capacity/price is applied, with `BUYER_SUSPENDED` and `appeal_contract_default` as the recovery path.
+
+**Positive regression:** A blacklisted florist buyer rejects a bunch sale with `BUYER_SUSPENDED`.
+
+**Negative regression:** A blacklisted florist buyer still settles cash at a discounted price.
+
+## ZO-04 — High
+
+Zones are an opt-in `realism_v1` capability (`README.md:14`). Under the recorded `standard` ruleset the zone tool surface is not the canonical path; the whole-field flower cycle in `applyFlowerHarvestCompletion` is. Zone findings are therefore evaluated against `realism_v1` as a secondary configuration, explicitly labeled. Under the recorded `standard` ruleset the zone path is not the canonical route; if the persona is graded on `standard`, its zone-cut claims are not reachable through the published tool surface.
+
+**Fix (exact symbol):** Record `realism_v1` explicitly in the scenario config for this persona, or expose zone scope tools under `standard` in `src/farmbench/tools/registry.ts#availableToolsForState`.
+
+**Positive regression:** With `realism_v1` and `--cellM 5`, per-zone flower cuts return distinct lot ids and counts.
+
+**Negative regression:** With `standard`, a zone-scoped flower cut is unavailable or ignored.
+
+## ZO-05 — Medium
+
+`buildZoneAlerts` (`src/farmbench/engine/zone-observability.ts`) has no flower cut-count, grade or vase-life alert line, and `domainObservationAlerts` (`engine/observe-alerts.ts`) has no flower-specific alert. Zone flower state is observable only through generic stand/lot views (`tools/registry/observability.ts:276-330`). No flower cut counter is exposed in `get_zone_detail` output beyond generic stand state, so per-zone cut parity must be reconstructed from lots rather than read directly.
+
+**Fix (exact symbol):** Add flower cut count, grade and vase-life fields to `src/farmbench/engine/zone-observability.ts#buildZoneAlerts` and to the zone detail view in `tools/registry/observability.ts`.
+
+**Positive regression:** A second cut in zone B increases that zone’s reported cut count to 2 while zone A stays at 1.
+
+**Negative regression:** Zone detail does not change after a second cut in one zone.

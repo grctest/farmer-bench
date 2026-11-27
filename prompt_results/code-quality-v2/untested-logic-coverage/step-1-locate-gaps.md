@@ -1,52 +1,25 @@
 # Step 1 — Locate gaps
 
-This document implements prompt §3.1 ("Locate gaps") as read-only analysis. No test was added; gaps are identified from coverage output, zero-reference greps, and source reads against the current tree.
+Coverage output could not be produced (`bun` missing), so gaps were located by searching all 741 `tests/**/*.test.ts` files for direct references to the source symbols and by reading the implementation branches. All results are **source-verified static findings**, not runtime coverage probes.
 
-## Method
+## Already covered — do not duplicate
 
-1. Read design docs first: `README.md`, `CONTRIBUTING.md`, `lat.md/testing.md`, `lat.md/tests/tests.md`, the `lat.md/tests/**` per-suite specs, `lat.md/design-decisions.md`, `lat.md/error-model.md`, plus `lat.md/core-primitives.md`, `lat.md/providers.md`, `lat.md/code-quality-improvements.md`.
-2. Ran focused `bun test --coverage` over the suites that own the load-bearing contracts (core, tools boundary, providers, persistence, runner dispatcher, calendar, tick/invariants). Full output is in [validation-evidence.md](validation-evidence.md).
-3. Cross-checked every suspicious uncovered line with `grep -rn <symbol> tests --include=*.ts` to avoid claiming a gap that another suite already covers (focused coverage under-reports; e.g. `core/ids.ts` helpers looked uncovered but are covered by `p0-canonical-persistence.test.ts`, `tier0-notice-id.test.ts`, and `w1b-livestock-tool-fixes.test.ts`).
-4. Ran read-only `bun -e`/`bun <probe>` probes for candidate branches to capture exact thrown messages/return values.
-
-## Coverage evidence (focused runs, current tree)
-
-| Module | Run | Result | Uncovered lines of interest |
-|---|---|---|---|
-| `core/errors.ts` | core+tools+providers+persistence | 100% funcs / 100% lines | none — prior HarnessError gap closed |
-| `core/fallback-warnings.ts` | same | 100% / 100% | none — prior gap closed |
-| `persistence/persisted-json.ts` | same | 100% / 100% | none — prior gap closed |
-| `providers/types.ts` | same + providers-only | 100% / 100% | none — taxonomy + injected clock landed |
-| `tools/registry-types.ts` | same | 100% / 100% | none — prior arg-reader gap closed |
-| `tools/tool-codes.ts` | boundary run | 88.89% / 97.40% | 120–133 (`blockedAlternatives`) |
-| `tools/tool-codes.ts` | 6 injury-related suites combined | 80% / 95.55% | **127–132** still uncovered (crew-hired branch) |
-| `core/rng.ts` | core run | 100% / 97.68% | 140, 336–339, 395, 512–513 (defensive); prefix cache 166–167 covered only when property suite included |
-| `core/rng.ts` | core+property run | 100% / 95.16% | prefix-cache lines covered by `rng-calibration.test.ts:173` |
-| `core/money.ts` | money-only run | 100% / 94.31% | **61, 72, 75**, 143, 154–156 |
-| `core/canonical.ts` | core run | 100% / 94.78% | **110, 131, 136, 150–152** |
-| `core/first.ts` | grep of all tests | no references | whole module effectively untested (local `first` helper in `state-canonical.test.ts` is unrelated) |
-| `core/calendar.ts` | 5 calendar suites combined | 100% / 93.96% | **96, 99, 124, 160**, plus defensive 114, 137, 166, 206 |
-| `core/numerics.ts` | core run | 100% / 90.48% | 38, 45–47 (finite-overflow guards) |
-| `providers/prompt.ts` | providers-only run | 100% / 98.47% | **517–522, 610–611** |
-| `engine/tick.ts` | tick/invariants run | 100% / 100% | none |
-| `engine/state/invariants.ts` | tick/invariants run | 57.41% / 40.90% | under-reported; 63 test files reference `assertStateInvariants` with explicit reject assertions, so not counted as a gap |
-
-## Zero-reference / source-verified gaps
-
-| Gap | Evidence |
+| Symbol | Existing evidence |
 |---|---|
-| `core/first.ts#firstOrThrow` throw branch | `grep -rn "firstOrThrow\|\bfirst(" tests` → only a local helper in `tests/property/engine/state-canonical.test.ts:25`. Production caller: `src/farmbench/engine/livestock-detail-tick.ts:437`. Documented in `lat.md/core-primitives.md:35`. |
-| `core/money.ts#roundHalfEvenRatio` non-tie branches | `tests/unit/core/money.test.ts:18-21` uses only `5/2, 7/2, -5/2, -7/2` — all exact ties. Lines 72/75 (`<`/`>` half comparisons) never executed. |
-| `core/canonical.ts#encode` typed rejections | `tests/unit/core/canonical.test.ts` covers NaN/unsafe-int/undefined/bigint/cycle/reserved-key only; four documented rejections have no assertion. |
-| `tools/tool-codes.ts#blockedAlternatives` crew branch | Injury suites assert only the solo branch (`agent-readiness-v2-crew-solo.test.ts:228`, `agent-readiness-wave-h.test.ts:275`, `w3-runner.test.ts:75`); combined coverage leaves 127–132 red. |
-| `providers/prompt.ts#buildDayPrompt` late trims | No test constructs an observation with >25 postings or a `yesterday` field while the prompt exceeds `maxPromptChars`. |
-| Property seeds | 35 `fc.assert` calls; only one (`rng-calibration.test.ts:182`) passes `{ seed: 1 }`. |
-| `core/calendar.ts` boundary rejects | No test asserts `absoluteRunDay(-1,1)`, `absoluteRunDay(0,366)`, `weekdayForRunDay(1,-1)`, or `runDayFromCalendarDate(13,1)` throws. |
+| `core/errors.ts#errorMessage` | `tests/unit/core/errors.test.ts:83-88` asserts non-`Error` values (`'plain'`, `null`, `undefined`, `42`); `// @lat:` at :18/:60 with spec leaves in `lat.md/tests/unit-core.md:21,31`. |
+| `tools/tool-codes.ts#canonicalToolCode` | `tests/unit/tools/boundary.test.ts:154-156,325-355` covers aliases and canonical identity; `// @lat:` at :52/:160/:260/:289/:325; spec leaves in `lat.md/tests/unit-tools.md:17,29,33,41`. |
+| `core/rng.ts#uniform` | `tests/unit/core/rng.test.ts:13-46,77-95` covers seed/stream/day/phase/index addressing, invalid input and cross-process determinism; property suite `tests/property/core/rng-calibration.test.ts` and `tests/unit/rng-isolation.test.ts`. |
+| `engine/tick.ts#runTick`, `#assertSameSystemSet` | `tests/unit/engine/tick-completeness.test.ts:20-88` covers missing/extra/duplicate systems and validation flag; `// @lat:` at :20. |
 
-## Verified already fixed (light cross-check only)
+## Confirmed gaps
 
-The prior audit's findings F-01 through F-09 were re-verified against current source and are **fixed**: `boundary.test.ts:100-114` (HarnessError), `persisted-json-boundaries.test.ts` (all parsers), `provider-paths.test.ts:94-232` (taxonomy, retry-after with fixed `nowMs`, token redaction), `provider/types.ts:107,135` (injected clock), `rng-calibration.test.ts:173-183` (cache eviction with `{ seed: 1 }`), `fallback-warnings.test.ts`, `boundary.test.ts:308-348` (predicates + full alias table), `tool-arg-keys.test.ts` + `p0-canonical-persistence.test.ts` (arg readers / non-negative integer).
+| Gap | Source evidence | Why it matters |
+|---|---|---|
+| `cli/commands/run.ts#persistScoredRun` | No file in `tests/` references the symbol; function at :76-140 writes snapshot, terminal commit, score, run manifest and archive, and swallows storage errors into a `warn` log at :316-321 | A silent persistence failure changes what an operator can verify but leaves the CLI exit code at 0. |
+| `engine/crop-completion.ts#applyHarvestCompletion` | No file in `tests/` references the symbol; 1,193-line function at :1438 with cover-termination branch, `stones.damage` draw at :2448 and three ledger postings at :2462/:2494/:2515 | Largest function in the tree; a branch regression would only surface in a golden hash. |
+| `runner/dispatcher.ts#invokeToolCore` | No direct symbol reference; 663-line guard body at :915 with round budget, JSON/arg-size limits, unknown-tool 3-strike lock, external-labor gate and dry-run handling | Guard order is part of the agent contract; a reorder can change result codes or round charges. |
+| `season/orchestration.ts#orchestrateSeason` | Exists at :177; suites cover season flows broadly but no direct symbol-level guard test was found for `maxParallel` / `daysPerAttempt` validation (:178-186) | Input validation is cheap to pin at unit level. |
 
-## Accepted gaps (no test proposed)
+## Suite shape (source-verified)
 
-Defensive guards that cannot fail at valid inputs remain uncovered and are recorded, not chased: `rng.ts` 140 (>4 GiB frame), 336–339 (Poisson non-convergence), 395 (beta normalization), 512–513 (gamma attempts); `canonical.ts` 114/137/166/206; `money.ts` 143/154–156; `numerics.ts` 38/45–47. These are implementation-fault guards rather than domain behaviors.
+741 test files across `tests/unit`, `tests/unit/{catalog,cli,core,engine,entity-readiness,persistence,providers,runner,scoring,scripts,season,tools,validity}`, `tests/property/{core,engine}`, `tests/integration`, `tests/golden`. Spec index: `lat.md/tests/tests.md:5-20` lists 16 suite families; 15 leaf-bearing spec files carry `require-code-mention: true`.

@@ -1,37 +1,23 @@
 # Audit index — heat-milk-cold-chain farmer
 
-**Verdict: Partially ready.** Ambient heat now warms the bulk tank through a working cooler, graded dumps and spoilage discounts reach cash, and `manage_dairy` provides real cooling actions; the loop still lacks a cooler-capacity investment lever, the tank alert points at the wrong tool, and there is no cold-chain profit counterfactual.
+Source-first audit of the dairy cold-chain tech tree through the public tool surface (persona: fixed-seed, 365-day agent). **No runtime probe was run**; every claim below is source-verified from `src/` and cross-checked against the non-test `lat.md/` docs. Profit statements are source-derived predictions, not observed run outcomes.
 
-**Lens:** ambient heat and the milk cold chain; tank warming, dumps, quality and cooling only (heat intake/fertility, winter rationing, marketing strategy out of scope).
+**Overall verdict: PARTIALLY READY / LOOP LIVE BUT UNDER-OBSERVED.** Ambient heat reaches the bulk tank, graded dumps remove saleable milk, and `manage_dairy` cooling actions are real mutations with priced settlement. The critical gaps are observation timing (the high-severity warm-tank alert hard-codes `dumpShare: 0`, so WARM_TANK never fires from alerts) and a stale enabling-tool pointer.
 
 ## Stage documents
 
-- [Stage 1 — Orientation](stage-1-orientation.md)
-- [Stage 2 — Tank warming](stage-2-tank-warming.md)
-- [Stage 3 — Dump decisions](stage-3-dump-decisions.md)
-- [Stage 4 — Quality](stage-4-quality.md)
-- [Stage 5 — Mitigation](stage-5-mitigation.md)
-- [Stage 6 — Settlement](stage-6-settlement.md)
-- [Stage 7 — Profit](stage-7-profit.md)
-- [Findings and fixes](findings-and-fixes.md)
+1. [Orientation](stage-1-orientation.md) — tank temp, cooling capacity, dump share, heat signal.
+2. [Tank warming](stage-2-tank-warming.md) — `dairyTankTick` / `nextTankTempC` and ambient wiring.
+3. [Dump decisions](stage-3-dump-decisions.md) — `tankDumpNotice`, forced dumps, real milk removal.
+4. [Quality](stage-4-quality.md) — grade vs dump/spoilage haircuts.
+5. [Mitigation](stage-5-mitigation.md) — `service_cooler`, `cool_tank`, `bind_tank`.
+6. [Settlement](stage-6-settlement.md) — milk sale revenue and realized dump cost.
+7. [Profit](stage-7-profit.md) — fixed-seed season consequence (source-derived).
 
-## Key docs and symbols
+## Top findings
 
-- Design: `lat.md/livestock.md` (Dairy and processing), `lat.md/crops.md` (Yield and harvest/postharvest fallback), `lat.md/enterprise-economics.md` (saleable milk, quality discounts), `lat.md/weather.md`, `lat.md/tool-domains.md`/`lat.md/tool-catalog.md` (dairy operations tool group), `lat.md/tools.md`, `lat.md/scoring.md`.
-- Source: `src/farmbench/engine/dairy-operations.ts#dairyTankTick`/`#nextTankTempC`/`#tankDumpNotice`/`#tankDumpShare`/`#milkSpoilageShare`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/weather.ts#weatherForRunDay`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/registry/animal-care.ts#manage_dairy`, `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`.
+See [findings-and-fixes.md](findings-and-fixes.md). Highest severity: F1 warm-tank alert dead code; F2 missing coolable-capacity investment path; F3 stale `check_cooler` enabling tool.
 
-## What works
+## Design intent sources
 
-- `nextTankTempC` now has a passive ambient-conduction term that applies even with a working cooler, and the Night tick passes `ambientC: runWx.tMaxC` plus the herd's cooler capacity (`livestock-tick.ts:920-935`).
-- Probe with the default cooler: ambient 20 °C → tank 5.1 °C after 5 ticks (dump share 0.22); ambient ≥30 °C → full-dump within 4–5 ticks; a capacity of 5 °C/tick holds 3 °C even at 35 °C ambient. Heat severity is consequential.
-- `manage_dairy` exposes `cool_tank`, `service_cooler` and `get_dairy_status` with real state mutations and cash postings (`tools/registry/animal-care.ts:1275-1380`).
-- `sellLivestockProduct` derives tank temperature from persisted herd state (caller override ignored), applies graded `tankDumpShare` and `milkSpoilageShare` to revenue and applies SCC/component pricing (`registry-livestock-sales.ts:498-505,714-753`).
-- Observation publishes `tankTempC`, `coolerWorking`, `coolerCapacityCPerTick`, `dumpShare` and a dairy tank alert.
-
-## What is broken / missing
-
-1. No cold-chain counterfactual/driver; seed 1 unprofitable.
-2. The tank alert says “call cool_tank” but sets `enablingTool: 'manage_livestock'` — the action lives on `manage_dairy`.
-3. No tool can raise cooler capacity above the default 1.5 °C/tick, so hot days force repeated emergency resets rather than a capital solution.
-4. Dumps/spoilage reduce revenue but post no explicit ledger loss or persisted dump value; alerts pass `dumpShare: 0`.
-5. Collect still honours a caller-supplied `tankTempC` override while sale ignores it, creating inconsistent gates.
+`lat.md/livestock.md#Dairy and processing`, `lat.md/enterprise-economics.md`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/simulation.md`, `lat.md/architecture.md`, root `README.md`.

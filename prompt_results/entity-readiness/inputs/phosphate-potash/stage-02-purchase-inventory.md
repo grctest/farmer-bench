@@ -1,36 +1,21 @@
-# Stage 2 — Purchase and inventory — `fertilizer-p2o5 / fertilizer-k2o`
+# Stage 02 — Purchase and inventory — fertilizer-p2o5 / fertilizer-k2o
 
-Purchase derives price from catalog/state, enforces positive integer quantity and supplier lead time, debits cash once, and posts nothing on rejection. Inventory lands on the delivery tick.
+**Verdict: Pass (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
-|---|---|---|---|
-| Product resolved from catalog context; no caller price | source-verified | PASS | src/farmbench/tools/registry/inputs.ts:146-159 |
-| Positive safe-integer quantity | source-verified | PASS | src/farmbench/engine/input-market.ts#placeInputOrder:509-515 |
-| Catalog base price + macro/shock/bulk | source-verified | PASS | src/farmbench/engine/input-market.ts:637-712 |
-| Single ledger debit (`prepaid_expenses`/`cash`) | source-verified | PASS | src/farmbench/engine/input-market.ts:800-812 |
-| Lead time (`next_morning` = 1 day) | source-verified | PASS | src/farmbench/engine/input-market.ts:547-552, 777-785 |
-| Rejection posts nothing | source-verified | PASS | src/farmbench/engine/input-market.ts:509-515, 719-728 |
-| Delivery mints inventory lot once | source-verified | PASS | src/farmbench/engine/input-market.ts#deliverDueInputOrders:912-937 |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Cash debited once | source-verified | input-market.ts:764-800 (insufficient-funds gate), ledger posting in same function |
+| Integer units added to inventory | source-verified | input-market.ts:548-555, inventory lot creation |
+| Lead time / delivery ETA | source-verified | input-market.ts:576-583 (`leadDays`), tool description inputs.ts:145 |
+| Rejected purchase posts nothing | source-verified | all rejection returns use unchanged `state` |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `order_input` (`product`/`item`, `quantity`/`qty`, optional supplier/deliveryDay); supplier must offer the `fertilizer` category.
-- **Registration/availability.** Single registration `inputs.ts:140`; phase M/A/E; domain `inputs`.
-- **Handler.** `inputs.ts:146-467` → `placeInputOrder:488`; `cancel_input_order:473` refunds non-seed in full.
-- **Engine mutation.** Schedules `input_delivery` with `unit: lb`; posts ledger once; duplicate lot throws fail-closed.
-- **Scheduler/Night caller.** `deliverDueInputOrders:912` on morning phase.
-- **Persisted state/invariants.** `scheduled`, `inventory`, `ledger`, `cash`; invariants check integer safe quantities.
-- **Observation/alert.** `get_input_market`, `get_inventory`, pending inputs in observation.
-- **Ledger/NAV.** `prepaid_expenses` at par in `scoreFarmRun:574,763`.
-- **Exact source symbols.** `placeInputOrder:488`, `deliverDueInputOrders:912`, `cancelInputOrder:321`.
-- **Evidence class.** Source-verified; runtime not re-probed.
+- `order_input` (inputs.ts:140-468) resolves catalog product + supplier, validates variety/seed-lot options (non-seed products reject seed-only args, :340-352), COD rating, then calls `placeInputOrder`.
+- `placeInputOrder` validates integer quantity (:548-555), supplier category (:557-567), stock/rationing (:600-683), derives price (:685-735), checks cash (:764-771) and returns `INSUFFICIENT_FUNDS` with no state change on failure.
+- Delivery is next-morning for `coop_standard`; inventory arrives on the delivery tick, and the tool reports `dueDay/dueYearIndex/etaTick`. A plant order before delivery cannot consume the lot.
+- `cancel_input_order` (inputs.ts:472-491) refunds from state-derived price; it is a distinct recovery path.
 
-## Gate notes
-
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled/durable PASS. Repeatable PASS.
-
-## Stage verdict
-
-**Partially functional** — purchase mechanics source-complete; no runtime order placed.
+No runtime probe.

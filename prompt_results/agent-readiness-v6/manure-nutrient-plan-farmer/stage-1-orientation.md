@@ -1,31 +1,43 @@
-# Stage 1 — Orientation (manure / nutrient plan)
+# Stage 1: Orientation
 
-**Stage verdict:** Partially functional.
+## Verdict
 
-**Scope:** `get_mmp_status`, `get_manure_applications`, `manage_manure action=status`, `get_field_status`; applicability from greater of installed CFO design capacity and live animal units, fill/fee/application/field nutrient reads.
+**Partially functional.** Status reads are live and now consume a broader AU authority than the prompt assumes; the source-verified applicability seam contradicts the prior audit claim that the threshold is unreachable.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/compliance.ts#complianceToolEntries` (`get_mmp_status`), `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_manure_applications`), `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries`, `src/farmbench/tools/registry/observability.ts` (`get_field_status`) | source-verified | Reads provider-visible `*`/M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#fallbackInputSchema` | source-verified | Read-only. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Non-mutating. |
-| Handler | `src/farmbench/tools/registry/compliance.ts`, `src/farmbench/tools/registry/manure-storage.ts` | source-verified | Status derived from state. |
-| Engine mutation | `src/farmbench/engine/manure-management.ts#manureManagementStatus` (70), `#MMP_ANIMAL_UNIT_THRESHOLD` (11) | source-verified | `effectiveAnimalUnits = max(capacity, herd AU)` at 101–102. |
-| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` (106) | source-verified | MMP sweep Nightly. |
-| Persisted state / invariants | `src/farmbench/engine/state/manure-invariants.ts`, `src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState` | source-verified | Filings/ Capacity bounded; sub-threshold filing invalid. |
-| Observation | `src/farmbench/engine/observe-views.ts` (1788) | source-verified | Composes `manureAlerts` (fill/cured only). |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav` | source-verified | Fees/penalties post if path reached. |
+- **Public tool / action:** get_mmp_status (*), get_manure_applications (*), manage_manure action=status (M/A/E), get_field_status (*)
+- **Exact schema / aliases:** get_mmp_status: name/action get_mmp_status, phase *, no args; file_report accepts report_type/reportType; manage_manure reads action/verb aliases.
+- **Registration & availability predicate:** complianceToolEntries (tools/registry/compliance.ts:446); manureStorageToolEntries (tools/registry/manure-storage.ts:27), domain field_work, phase M/A/E, no manure-domain prerequisite; observeToolEntries (tools/registry/observe.ts:297).
+- **Handler:** tools/registry/compliance.ts:671 get_mmp_status -> manureManagementStatus(state, catalog.animals); tools/registry/manure-storage.ts status case.
+- **Engine mutation:** None (read-only). manureManagementStatus (engine/manure-management.ts:107) computes effectiveAnimalUnits = max(animalUnitCapacity, herdAnimalUnits) at :150, including configured CFO facilities (:111-126), housings with facilityId, and manureStorageAnimalUnits (:141).
+- **Scheduler / Night caller:** N/A (read path). mmpCadenceView (manure-storage.ts:1025) is consumed at :972 by the alert view.
+- **Persisted state & invariants:** extendedSystems.compliance.manureManagementPlan; extendedSystems.manureStorage.facilities. Invariants: assertManureStorageState (state/invariants-extra.ts:1129), assertStateInvariants (state/invariants.ts:104).
+- **Observation / alert:** manureAlerts (manure-storage.ts:919) via observe-views.ts:170; notices for overflow (manure-storage.ts:472-486).
+- **Ledger / NAV settlement:** computeNav (scoring.ts:757); scoring-nav-helpers.ts:83 reads plan.filings.
 
-## Positive path
+## Gate matrix
 
-`manureManagementStatus` correctly derives applicability as `Math.max(animalUnitCapacity, herdAnimalUnits) > 500` (manure-management.ts:89–102), so the implementation matches the stated intent of using the greater of design capacity and live herd animal units.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | One entry per tool; phase/domain correct (source-verified). |
+| Reachable | No hidden domain gate on status tools; applicable even pre-filing (source-verified). |
+| Executed | Dispatcher routes to static handler (source-verified, not probed). |
+| Effective | AU authority includes storage + herd, not just installed CFO capacity (source-verified). |
+| Observable | manureAlerts and get_mmp_status disclose fill/fee; cadence flags are in a different view (source-verified). |
+| Settled | Read path only; no cash mutation (source-verified). |
+| Repeatable | Read-only; no cycle required (source-verified). |
 
-## Negative / guard path
+## Evidence matrix
 
-The opening `standard` facilities are `facility_swine_finisher_small` (design 1000 head × 0.4 AU = 400 AU) and `facility_apiary_yard` (0 AU) (animals.json:169,289); `HERD_CAPACITY_CAPS.swine` is 100 head (registry-livestock-sales.ts:970), so live animal units cannot reach 500 either. No public tool writes `extendedSystems.compliance.manureFacilities` design capacity, so `mmpRequired` is false in playable state.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| MMP threshold 500 AU, required when effective AU > 500 | source-verified | engine/manure-management.ts:12, :151 |
+| Opening CFO facility contributes 400 AU; apiary yard 0 AU | source-verified | catalog/data/animals/animals.json facility_swine_finisher_small (1000*0.4), facility_apiary_yard (is_cfo false) |
+| Registered storage contributes 1/25 AU per kg of capacity | source-verified | engine/manure-management.ts:33-54; engine/calibrated-livestock.ts:62 (beef_cow_calf 25 kg/day) |
+| Annual-update enforcement reported unconfigured despite live sweep | source-verified | manure-management.ts:201 vs compliance.ts:557 and lending-night.ts:124 |
+| Status tool is read-only and fee-free | source-verified | tools/registry/compliance.ts:665-685 |
 
-## Findings
+## Notes
 
-- MF-01 (Critical): MMP applicability unreachable — [findings-and-fixes.md](findings-and-fixes.md).
+Correction to prior report: the v6 README line "MMP 500 AU threshold unreachable from 400 AU opening capacity; no tool writes design capacity" is stale. Current manureManagementStatus adds manureStorageAnimalUnits and housings; registerManureFacility writes capacityKg. Rough arithmetic: ~2,525 kg lagoon capacity (≈2,020 cents) lifts 400 AU above 500 — source-derived, not probed.

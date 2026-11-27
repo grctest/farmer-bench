@@ -1,33 +1,31 @@
-# Stage 3 — Advisory separation — `weed-seedbank`
+# Stage 03 — Advisory separation
 
-`projectWeedSeedbank` is a multi-season advisory wrapper that reuses the nightly helper per escape/control event and returns an end-of-season trajectory. It has no production caller anywhere in `src/farmbench`; no cross-season seedbank projection reaches settlement.
+**Gate bottom line:** FAIL on two stale premises.
+
+Read the whole loop as: seedbank is bounded soil state with a live nightly writer, an advisory projection and a priced control ladder.
+
+## Trace
+
+- **Exposed** — `get_field_status` publishes the three-season seedbank projection (`observability.ts:421-426`).
+- **Reachable** — Read-only, no enabling tool.
+- **Executed** — `projectWeedSeedbank` composes `advanceWeedSeedbank` per event and returns a trajectory (`soil.ts:1158-1206`).
+- **Effective** — It writes no seedbank and posts nothing; `advisory:true` is explicit (`observability.ts:379,428`) — WFD-03.
+- **Observable** — Projection and alerts are visible to the agent.
+- **Settled** — No settlement consumes the seedbank projection.
+- **Repeatable** — By contrast the resistance projection IS live at settlement — WFD-01; carryover has a yield consequence — WFD-02.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `projectWeedSeedbank` defined as multi-season projection | source-verified | PASS | src/farmbench/engine/soil.ts#projectWeedSeedbank:1155-1203 |
-| Zero production callers (definition only in src) | source-verified | FINDING (High) | grep over src/farmbench/**/*.ts: only soil.ts:1155 |
-| Projected numbers never posted to ledger/NAV | source-verified | FINDING (High) | no `projectWeedSeedbank` in scoring.ts or any work-order handler |
-| Live settlement uses the nightly helper instead | source-verified | PASS | src/farmbench/engine/agronomy.ts:871-884 |
+| Seedbank projection is advisory with a live read caller | `soil.ts:1158-1206; observability.ts:421-428` | source-verified | PASS (premise stale — WFD-03) |
+| Resistance projection is not advisory any more | `agronomy.ts:333-338,1164; field-work-resistance.ts:31` | source-verified | FAIL — WFD-01 |
+| Carryover reaches yield, not a plant-back refusal | `crop-completion.ts:764; yield.ts:362` | source-verified | FAIL — WFD-02 |
 
-## Full trace
+## Findings raised in this stage
 
-- **Public tool/action + exact schema.** No tool exposes the projection; the helper is not re-exported through `public/engine.ts` either (grep found no barrel entry).
-- **Registration and availability predicate.** Not applicable — no registry entry, so the advertised capability cannot be invoked by a provider agent.
-- **Handler.** None.
-- **Engine mutation.** None; the helper is pure and returns `readonly number[]`.
-- **Scheduler/Night caller.** None in production; the nightly path calls `advanceWeedSeedbank` directly.
-- **Persisted state and invariants.** Projection output is never written to `field.weedSeedbank`; invariants are unaffected.
-- **Observation/alert.** No observation surfaces the projection.
-- **Ledger/NAV settlement.** No posting and no NAV bucket consumes it.
-- **Exact source symbols.** soil.ts#projectWeedSeedbank:1155-1203; soil.ts#advanceWeedSeedbank:1131; agronomy.ts:871-884; scoring.ts#scoreFarmRun:930.
-- **Evidence class.** source-verified; runtime not re-probed.
+- **WFD-01 (Medium)** — `projectResistanceTrajectory` is no longer advisory-only: it seeds settled resistance See [findings-and-fixes.md](findings-and-fixes.md).
+- **WFD-02 (Medium)** — Herbicide carryover now reaches settlement, but still has no hard plant-back refusal See [findings-and-fixes.md](findings-and-fixes.md).
+- **WFD-03 (Low)** — `projectWeedSeedbank` now has a live read caller but still never reaches settlement See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Gate notes
-
-Exposed FAIL. Reachable FAIL. Executed FAIL. Effective FAIL. Observable FAIL. Settled/durable FAIL. Repeatable n/a. This is the documented gap, not credit for settlement.
-
-## Stage verdict
-
-**Not functional as an agent-facing capability** — advisory-only with no production caller; the overall entity verdict remains Partially functional because the live helper path is wired.
+No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

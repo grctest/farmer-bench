@@ -1,46 +1,45 @@
-# Stage 1: Orientation — resilient-power-automation-farmer
+# Stage 1: Orientation — resilient-power automation farmer
 
 ## Stage verdict
 
-Partially functional (status reads source-verified; runtime not re-probed)
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
 Grid state, generator capacity/fuel, installed load, rule/asset condition, service deadlines and next enabling tools.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `get_power_status`, `get_automation_status`, `get_infrastructure_status`, `get_machinery_status` — registered `*` reads | source-verified |
-| Provider schema / fallback / aliases | Reads take optional ids/cursors; aliases mirrored at dispatch; no caller-supplied grid/fuel truth accepted | source-verified |
-| Dispatcher validation | Dispatcher phase/shape validation; read-only in reflection | source-verified |
-| Handler | `operations.ts#operationsToolEntries` and `infrastructure.ts#infrastructureToolEntries` reads → `powerAvailable`, `installedAutomationLoadKw`, `assetForRule` | source-verified |
-| Engine mutation | No mutation on reads | source-verified |
-| Scheduler / Night caller | Night power/automation pass persists outage/fuel/condition that these reads project | source-verified |
-| Persisted state / invariants | Optional power/automation/infrastructure seams bounded by `assertAdvancedSystemsState`/`assertInfrastructureState` | source-verified |
-| Observation / alert | `buildObservation.infrastructure.power`, `WorkOrderObservation.automation.{loadKw,withinBackup}` and `lowGeneratorReserveAlert` name enabling tools | source-verified |
-| Ledger / NAV / scoring | Reads do not post cash; NAV buckets for capital are scored but not all exposed (M-39-2) | source-verified |
+| Registry entry + phase | `get_power_status` (`tools/registry/operations.ts:996`), `get_automation_status`, `get_infrastructure_status`, `get_machinery_status` — all phase `'*'` | source-verified |
+| Provider schema / fallback | Read-only ids registered | source-verified |
+| Dispatcher validation | No mutation on status reads | source-verified |
+| Handler | `powerAvailable`, `generatorUsable`, `installedAutomationLoadKw` (`power-system.ts:117-156`) | source-verified |
+| Engine mutation | None on reads | source-verified |
+| Scheduler / Night caller | Night power pass advances outage/fuel state consumed by status | source-verified |
+| Persisted state / invariants | Optional `extendedSystems.power` and `automationAssets`; `assertInfrastructureState` for condition | source-verified |
+| Observation / alert | Low-reserve alert threshold `GENERATOR_LOW_RESERVE_NIGHTS=2`; `buildObservation` publishes enabling tools | source-verified |
+| Ledger / NAV / scoring | No posting on reads | source-verified |
 
 ## Positive path
 
-An agent reads grid-up state, generator kW/fuel, installed automation load, asset conditions and service due days before an outage.
+The agent sees grid state, fuel, transfer switch, installed asset condition and the low-reserve alert before relying on backup.
 
 ## Negative / guard path
 
-On a fresh farm the power seam is absent and `powerAvailable` returns true; no hidden generator is assumed.
+With no power seam, `powerAvailable` returns true (legacy default) and the status read reports no generator — no hidden outage is inferred.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/operations.ts#operationsToolEntries
-- src/farmbench/engine/power-system.ts#powerAvailable#installedAutomationLoadKw
-- src/farmbench/engine/observe.ts#buildObservation
+- `src/farmbench/tools/registry/operations.ts#get_power_status`
+- `src/farmbench/engine/power-system.ts#powerAvailable`, `#generatorUsable`, `#installedAutomationLoadKw`
+- `src/farmbench/engine/infrastructure-assets.ts#assertInfrastructureState`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe.
 
 ## Stage-specific findings
 
-
-No source-verified finding at this stage; see `findings-and-fixes.md` for cross-stage items.
+No source-verified defect at this stage.

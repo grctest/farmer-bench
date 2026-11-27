@@ -2,45 +2,43 @@
 
 ## Stage verdict
 
-Not functional for single-release suppression (source-verified)
+Partially functional (source-verified).
 
 ## Scope
 
-Active releases through pest-specific suppression, crop quality, agronomy ticks, harvest yield and settlement; non-target guilds must not be accidentally suppressed; strongest-efficacy math and no-release factor exactly one.
+Active releases through pest-specific suppression, crop quality, agronomy ticks, harvest yield and settlement; non-target guilds must not be accidentally suppressed.
 
 ## Evidence chain
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | No dedicated suppression tool; `fieldPestQuality` is consumed by a field-work read and `createAgronomySystem` | source-verified |
-| Provider schema / fallback / aliases | Read-only quality keys; no caller-supplied suppression factor | source-verified |
-| Dispatcher validation | Read-only | source-verified |
-| Handler | `get_field_status`-style read calls `fieldPestQuality(..., beneficialFieldFactor(field, clock, profileId))` for one profile | source-verified |
-| Engine mutation | `fieldPestSuppression` min-reduces `beneficialSuppression` over all three guild ids and passes the result to `fieldPestQuality`; `withBeneficials` uses `1 - (1 - quality) * factor` | source-verified |
-| Scheduler / Night caller | `createAgronomySystem` calls `fieldPestSuppression` each Night for each planted field | source-verified |
-| Persisted state / invariants | Releases persist with dates; suppression is computed from state | source-verified |
-| Observation / alert | `release_beneficials` reports `suppression` from the first target only, which can disagree with live quality (H-61-1) | source-verified |
-| Ledger / NAV / scoring | Quality changes yield/grade at harvest and thus sale cash and NAV | source-verified |
+| Pest-specific math | `beneficialSuppression(field, pestId, clock)` uses only releases whose profiles target that id | source-verified |
+| Crop-aware math | `cropRelevantBeneficialSuppression` min-reduces over `cropRelevantPestIds(cropId)` and returns exactly 1 with no relevant guild / no release | source-verified |
+| Optional narrowing | Same helper accepts `activePestIds` to narrow to pressure actually present | source-verified |
+| Live settlement caller | `fieldPestSuppression` delegates to the crop-aware helper with three arguments (no `activePestIds`) | source-verified |
+| Quality path | `fieldPestQuality` applies `withBeneficials` to reduce existing damage by the factor | source-verified |
+| Agronomy caller | `createAgronomySystem` passes `fieldPestSuppression(field, cropId, clock)` into `fieldPestQuality` | source-verified |
+| Strongest efficacy | Efficacy is maxed per pest and floored at `MIN_SUPPRESSION = 0.4` | source-verified |
+| No-release neutrality | With no active release, factor is exactly 1 | source-verified |
 
 ## Positive path
 
-If releases cover every published target guild (e.g. lady beetle + parasitic wasp + predatory mite), `fieldPestSuppression` drops below 1 and improves crop quality and yield.
+A lady-beetle release on an aphid-pressured soybean field lowers the factor to 0.65 and improves quality-driven yield; a parasitic-wasp release covers corn rootworm.
 
 ## Negative / guard path
 
-**H-61-1:** a single release (e.g. `lady_beetle`, `efficacy 0.35`) yields `beneficialSuppression` 0.65 for `soybean_aphid` but 1 for `corn_rootworm` and `gray_leaf_spot`; the min across all three is 1, so `fieldPestQuality` is unchanged while the tool result advertises `suppression: 0.65`. Non-target guilds are correctly left unsuppressed, but the advertised benefit is not realised. No-release factor is exactly 1 as documented.
+A release never suppresses a non-target guild (per-pest matching). **M-61-1:** production does not use the supported `activePestIds` narrowing, so the reported suppression can reflect a guild with no active pressure; actual quality gain is still proportional to real damage. The earlier catalog-wide minimum (H-61-1) is **closed**.
 
 ## Exact source citations
 
+- src/farmbench/engine/beneficials.ts#beneficialSuppression#cropRelevantBeneficialSuppression#cropRelevantPestIds#MIN_SUPPRESSION
 - src/farmbench/engine/agronomy.ts#fieldPestSuppression#fieldPestQuality#createAgronomySystem
-- src/farmbench/engine/beneficials.ts#beneficialSuppression#beneficialFieldFactor#BENEFICIAL_PROFILES#MIN_SUPPRESSION
-- src/farmbench/tools/registry/field-work.ts#release_beneficials
-- src/farmbench/engine/pests.ts#pestQuality
+- src/farmbench/engine/pests.ts#PEST_PROFILES
 
 ## Evidence labels
 
-**source-verified** for all traced rows. No **runtime-probed** claim.
+**source-verified** for all rows. No **runtime-probed** claim.
 
 ## Stage-specific findings
 
-- **H-61-1 (High)** — single-release suppression is advertised but does not reach live crop quality.
+- **M-61-1 (Medium):** settlement omits active-pressure narrowing.

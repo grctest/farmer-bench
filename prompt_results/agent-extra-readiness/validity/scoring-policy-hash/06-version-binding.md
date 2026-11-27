@@ -1,27 +1,9 @@
 # Stage 6 — Version binding
 
-How a version change alters the sealed binding identity without editing a runtime haircut knob.
+Trace how a version change would alter the sealed binding identity without editing a runtime knob.
 
-## Mechanism
+**Source-verified [S].** `SCORING_POLICY_VERSION` (`src/farmbench/engine/scoring.ts:829`) is an input to `SCORING_POLICY_HASH` (`:839-841`), which is written to `provenance.scoringHash` at `src/farmbench/season/attempt.ts:351`, which is in turn covered by `resultProvenanceFingerprint` (`src/farmbench/runner/results.ts:586-590`) and verified at `:602-609`. So a version bump changes the digest, and a previously sealed record's fingerprint still verifies against its *own* (old) provenance — it does not become invalid. `lat.md/provenance-integrity.md:15` and `lat.md/design-decisions#Hash order:41` state that a policy edit invalidates provenance.
 
-`SCORING_POLICY_VERSION` (`scoring.ts:381`) is an input to `SCORING_POLICY_HASH` (`scoring.ts:391-396`). The hash is embedded once, at `season/attempt.ts:291`, into `ResultProvenance.scoringHash`; the fingerprint (`results.ts:564-568`) then covers it. Therefore a version bump changes the hash, which changes the fingerprint, which changes the sealed identity.
+**What is broken [S].** "Invalidates provenance" is not implemented as a release decision: `verifySealedRunResultRecord` never compares `provenance.scoringHash` with the live `SCORING_POLICY_HASH`, and caller grep found `SCORING_POLICY_HASH` only in `scoring.ts` and `attempt.ts:25,351`. No gate, publication command or observation exposes `scoringPolicyCurrent`. An old-policy record can be re-published with a valid seal under a new policy.
 
-## Probe (no source edit)
-
-`.audit-harness2.ts` recomputed the canonical hash with only the version string changed:
-
-```
-HASH_RECOMPOSITION_MATCHES=true
-VERSION_BUMP_CHANGES_HASH=true
-HAIRCUT_CHANGE_CHANGES_HASH=true
-```
-
-`VERSION_BUMP_CHANGES_HASH=true` is the direct evidence that a version-only change moves the binding identity. `HAIRCUT_CHANGE_CHANGES_HASH=true` confirms the same for the haircut tables, matching the prompt's instruction not to probe via a runtime knob.
-
-## Gap
-
-The sealed record stores only the hash, not `SCORING_POLICY_VERSION` itself (`ResultProvenanceSchema:156-213` has no version field). A verifier that wanted to report "this result was scored by policy v1" cannot read the version from the artifact; it can only compare a hash to a compiled constant. Combined with F1 (no authoritative comparison at verification), there is no version-audit trail that survives a policy bump. Fix: add `scoringPolicyVersion` to provenance and compare both fields in `verifySealedRunResultRecord`.
-
-## Live-caller chain
-
-`SCORING_POLICY_VERSION` → `SCORING_POLICY_HASH` (`scoring.ts:392`) → `season/attempt.ts#buildAttemptProvenance:291` → `results.ts#buildResultProvenance:527` → `results.ts#resultProvenanceFingerprint:564` → `createSealedRunResultRecord:753` → persisted v2 record.
+**Fix.** Add `assertCurrentScoringPolicy(provenance)` to `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate:26-65` and to `scripts/validity-gates.ts#runCollection`, comparing against the live constant and failing closed with the two hashes in the evidence string.

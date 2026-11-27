@@ -1,25 +1,25 @@
-# Stage 1 — Identity and terms (crop insurance)
+# Stage 1 — Identity and terms (`crop insurance policy`)
 
-Verdict: **pass** — deadlines and prevented-planting factor are published and state-derived; a caller cannot set rate/price/premium. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional (source-verified; CI-01).**
+
+| Gate | Evidence |
+|---|---|
+| Tools | `enroll_insurance` (order ~23.1, phone M/A/E), `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `get_insurance_status`. |
+| Registration | One entry each; `get_insurance_status` is phase `*` in the observe group (`observe.ts:1133-1139`). |
+| Handler | Enrollment resolves the crop from `RMA_CROP_PROFILES`, coverage from `[65,75,80,85]`, and passes RMA deadlines (`tools/registry/insurance.ts:147-229`). |
+| Engine | `createInsurancePolicy` defaults deadlines 15/137/200 (`insurance-engine.ts:171-175`) and accepts explicit overrides; `RMA_INSURANCE_DEADLINES` forwards calibrated 74/196/227 (`:50-55`; `calibrated-finance.ts:215-225`); `preventedPlantingCents` default factor 0.55 (`:239-245`). |
+| Scheduler/Night | Billing/settlement use the persisted policy deadlines. |
+| State/invariants | `assertInsuranceState` validates unique ids, non-negative money, notice/document coherence (`invariants-insurance.ts`). |
+| Observation/alert | `get_insurance_status` publishes `rmaDeadlines` (`observe.ts:1199`) and decoded policies. |
+| Ledger/NAV | Premiums/indemnities post balanced entries at Night. |
+| Symbols | `insurance-engine.ts#createInsurancePolicy/#RMA_INSURANCE_DEADLINES/#preventedPlantingCents`; `calibrated-finance.ts#RMA_DEADLINES`. |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `createInsurancePolicy` defaults 15/137/200 | source-verified | `engine/insurance-engine.ts:134-138` | pass |
-| `preventedPlantingCents` factor 0.55 | source-verified | `insurance-engine.ts:202-208` | pass |
-| `RMA_INSURANCE_DEADLINES` from `RMA_DEADLINES` | source-verified | `insurance-engine.ts:22-27` | pass |
-| `get_insurance_status` single entry, phase `*` | source-verified | `tools/registry/observe.ts:1118` | pass |
-| Caller `aph`/`projectedPriceCents`/`premiumRate`/`subsidyPct` ignored | source-verified | `tools/registry/insurance.ts:97-101` | pass |
+| Prompt claim | Evidence class | Result |
+|---|---|---|
+| Deadlines 15/137/200 | source-verified refutation for live path | Those are only defaults at `insurance-engine.ts:171-175`; the public tool passes `RMA_INSURANCE_DEADLINES` = 74/196/227 (`calibrated-finance.ts:215-225`), which status publishes. CI-01. |
+| `preventedPlantingCents` factor 0.55 | source-verified | Default parameter 0.55 (`insurance-engine.ts:239-245`) and calibrated crop factor 55/60% (`:248-258`). |
+| Terms state-derived, caller price/deadline rejected | source-verified | `insurance.ts:187-192` echoes ignored `aph`, `projectedPriceCents`, `premiumRate`, `subsidyPct`; deadlines are not read from args. |
 
-## Full trace
-
-- **Public tool/action + schema:** `get_insurance_status` / `get_insurance`; generated schema carries `policyId`, `crop`, `coverageLevel`, `insuredAcres` but not `premiumRate`/`premiumCents`/deadlines (F-01, low impact because those are ignored).
-- **Registration/availability:** `insuranceToolEntries` and `observeToolEntries`, each spread once; no availability predicate.
-- **Handler:** `insurance.ts#enroll_insurance:66-165`, `observe.ts#get_insurance_status:1118-1180`.
-- **Engine mutation:** none on read; enrollment writes `state.insurance.policies`.
-- **Scheduler/Night:** `insuranceBillingNight`/`insuranceSettlementNight` consume persisted policy.
-- **Persisted state/invariants:** `InsurancePolicy` fields incl. claim workflow markers (`insurance-engine.ts:67-104`).
-- **Observation/alert:** status returns `rmaDeadlines`, policies, hold flags, premiums, non-crop policies.
-- **Ledger/NAV:** premium posted on due day; indemnity at year end.
-- **Fix refs:** F-01 (schema).
+**Finding CI-01 (Medium):** correct the prompt/design doc to the calibrated deadlines or make the fallback explicit as legacy. **Regressions:** positive — status and enrollment agree on 74/196/227; negative — a caller `premiumDueDay` cannot change the stored policy deadline.

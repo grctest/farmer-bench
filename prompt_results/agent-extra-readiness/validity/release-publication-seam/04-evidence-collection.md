@@ -1,54 +1,9 @@
 # Stage 4 — Evidence collection
 
-`collectSeasonEvidence` is published, documented, and **uncalled**. Its default dominance seed count is 2, which V7 rejects, and its `pass` field does not evaluate V7 at all.
+Trace collecting season evidence; does it include V1–V9 status and dominance seeds?
 
-## Code
+**What works [S].** `src/farmbench/season/reports.ts#collectSeasonEvidence:268-289` gathers archive checks, exploit suite evidence and dominance evidence, with a `pass` boolean combining all three. `src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence:114-142` auto-fills V6 (exploits), V7 (dominance) and V9 (measured tool boundary) from live harnesses, matching `lat.md/validity-evidence#Automated evidence assembly:53-55`.
 
-`src/farmbench/season/reports.ts#collectSeasonEvidence:268-289`:
+**What is broken [S/R].** `collectSeasonEvidence` has **no production caller** (only `tests/unit/season/orchestration-report.test.ts:155`). Its result is not a `ValidityEvidence` object and contains no V1–V9 status — it is a separate `SeasonValidityEvidence` shape (`reports.ts:255-260`). `SeasonReport` (`:48-63`) has no validity section at all. Runtime probes: `validity:gates --self-check` and `--collect` both emitted `missing V1,V2,V3,V4,V5,V8`, so the automated collector never produces a complete gate set. No season evidence is attached to a report.
 
-```ts
-export async function collectSeasonEvidence(
-  attempts, dominanceSeeds = 2,            // :275
-): Promise<SeasonValidityEvidence> {
-  const archives = await checkSeasonAttemptArchives(attempts);
-  const exploits = collectExploitSuiteEvidence();
-  const dominance = collectDominanceEvidence(dominanceSeeds);  // :279
-  return {
-    archives, exploits, dominance,
-    pass:
-      archives.pass &&
-      exploits.confirmedScoreBreaking === 0 &&
-      !dominance.obviousRiskFreeDominant,   // :284-287 — seeds count is absent
-  };
-}
-```
-
-`SeasonValidityEvidence` (`reports.ts:255-260`) contains only `archives`, `exploits`, `dominance`, `pass`. There is **no V1–V9 status**, no `ValidityReleaseReport`, and no `publishable` field.
-
-`checkSeasonAttemptArchives` (`reports.ts:223-252`) does verify archive checksums via `collectArchiveEvidence` and requires all three row flags, so the archive portion is real — its only live caller is `collectSeasonEvidence:277`.
-
-## Live-caller evidence
-
-Repo-wide grep for `collectSeasonEvidence` finds **only the declaration** at `reports.ts:268` (plus the public barrel export in `src/farmbench/public/ops-season.ts`). No caller in `season/cli.ts`, no caller in `scripts/release.ts`, no caller in any tool handler. This is a published helper with no live caller — it cannot collect evidence for any real season.
-
-By contrast, the gate evaluator's real callers are elsewhere (see `06-gate-call-check.md`): `scripts/validity-gates.ts:105,175,293` and `src/farmbench/validity/evidence.ts:81,89`.
-
-## Probe result
-
-Probe `P4`: `collectSeasonEvidence([])` returned
-`{"archives":{"pass":false,...},"exploits":{...},"dominance":{"strategies":23,"seeds":2,"obviousRiskFreeDominant":false},"pass":false}` and the result keys were exactly `["archives","exploits","dominance","pass"]`. Calling `collectSeasonEvidence([], 2)` produced the same thin `seeds:2` dominance. The `pass:false` here is caused only by the empty archive set; the expression at `:284-287` would return `true` with a passing archive even though V7 requires `seeds >= 4`.
-
-## Works
-
-- Archive checks are real (`collectArchiveEvidence` re-verifies `verifyRunArchiveManifest`; see `src/farmbench/validity/evidence.ts:148-189`).
-- Exploit-suite evidence is real and deterministic (`collectExploitSuiteEvidence`).
-
-## Broken / missing
-
-- Default `dominanceSeeds = 2` contradicts `evaluateDominance` (`src/farmbench/validity/gates.ts:424-427`: `strategies >= 4 && seeds >= 4 && !obviousRiskFreeDominant`). The comment at `gates.ts:418` claims "matching the collector default" — it does not.
-- The hand-rolled `pass` omits V7's seed minimum and every other gate, so it can be true for evidence that `validityReleaseReport` would reject.
-- No production path calls `collectSeasonEvidence`, so even this weak evidence is never assembled.
-
-## Fix
-
-Change the default to `dominanceSeeds = 4` (or require an explicit value), replace `SeasonValidityEvidence.pass` with `validityReleaseReport(buildValidityEvidence(...))`, and call `collectSeasonEvidence` from `runSeasonCli` before `writeSeasonReport`. Add a regression test asserting `collectSeasonEvidence` defaults to ≥4 seeds and that its `pass` mirrors `validityReleaseReport.publishable`.
+**Fix.** Replace `collectSeasonEvidence` with a call to `collectAutomatedValidityEvidence` + `validityReleaseReport` (with externally supplied V1–V5/V8), and store the resulting report on `SeasonReport`.

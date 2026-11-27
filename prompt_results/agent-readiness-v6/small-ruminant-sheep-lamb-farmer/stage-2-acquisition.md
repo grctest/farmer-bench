@@ -1,40 +1,48 @@
 # Stage 2 — Acquisition
 
-Stage verdict: Fully supported by source — canonical species/aliases, starter reserves, pasture/fence and housing gates, cash checks, and unique herd ids are wired.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`buy_livestock` for `sheep` and aliases, separate `guardian_dog` herd where supported, `order_input` feed/`sheep-mineral`, `manage_pasture` assign/status/cut, `lease_pasture`, and housing capacity.
+`buy_livestock` for `sheep` and aliases, `guardian_dog` herd, `order_input` for feed/`sheep-mineral`, `manage_pasture`/`lease_pasture`, housing capacity.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`, `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`, `src/farmbench/tools/registry/predation.ts#predationToolEntries`, `src/farmbench/tools/registry/leases.ts#leasesToolEntries` | source-verified |
-| Provider schema / fallback / aliases | `species`/`head`/`unit` aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; livestock prerequisite `buy_livestock` enabling in rejection data | source-verified |
-| Handler | `buyLivestock` validates species, cash, head limits, and sets adult purchase birth date/feed defaults | source-verified |
-| Engine mutation | `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts`; `src/farmbench/engine/species-husbandry.ts#detailKindFor` (guardian_dog -> working_dog) | source-verified |
-| Scheduler / Night caller | arrival standstill via `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill` in Night tick | source-verified |
-| Persisted state / invariants | unique herd ids; `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` | source-verified |
-| Observation | `get_herd_status`, `get_species_status` | source-verified |
-| Ledger / NAV / scoring | purchase posts cash/feed; herd value bucket in `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Exposed | `buy_livestock` (livestock.ts:99), `order_input` (inputs.ts), `lease_pasture` (registry.ts alias table:302), `manage_pasture` (registry-work-order-forage.ts:35). | source-verified |
+| Reachable | Registered once; livestock mutation tools gated on `hasDomain(state,'livestock')`; input quote is catalog-derived. | source-verified |
+| Executed | `buyLivestock` applies `HERD_CAPACITY_CAPS` and `PURCHASE_STARTER_RESERVE_DAYS`; `manageForage`/lease handlers post capital and field seams. | source-verified |
+| Effective | Arrivals write standstill (`arrivalStandstill`); feed/water reserves persist across the next tick. | source-verified |
+| Observable/recoverable | `get_herd_status`, `get_observation` expose new herd, reserves and standstill. | source-verified |
+| Settled/durable | Purchase debits cash via ledger; input orders are payables with `dueDay`/`etaTick`. | source-verified |
+| Repeatable/economical | Buy sheep with a positive head count and starter feed/water; assert unique herd id and arrival standstill in observation. / Buy beyond `HERD_CAPACITY_CAPS` or with insufficient cash; assert a specific rejection, unchanged herd list and unchanged ledger. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `buy_livestock` (livestock.ts:99), `order_input` (inputs.ts), `lease_pasture` (registry.ts alias table:302), `manage_pasture` (registry-work-order-forage.ts:35).
+- **Registration and availability predicate:** Registered once; livestock mutation tools gated on `hasDomain(state,'livestock')`; input quote is catalog-derived.
+- **Handler:** `buyLivestock` applies `HERD_CAPACITY_CAPS` and `PURCHASE_STARTER_RESERVE_DAYS`; `manageForage`/lease handlers post capital and field seams.
+- **Engine mutation:** Arrivals write standstill (`arrivalStandstill`); feed/water reserves persist across the next tick.
+- **Scheduler / Night caller:** No Night mutation beyond reserve draw; new herd is simulated because `createSession` always supplies `animals: catalog.animals` (dispatcher.ts:401).
+- **Persisted state and invariants:** Herd-state and expansion invariants (`assertLivestock`, `assertExpansionState`) run at commit/tick.
+- **Observation / alert:** `get_herd_status`, `get_observation` expose new herd, reserves and standstill.
+- **Ledger / NAV / settlement:** Purchase debits cash via ledger; input orders are payables with `dueDay`/`etaTick`.
+
+Exact source symbols: src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock; src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill; src/farmbench/runner/dispatcher.ts#createSession; src/farmbench/engine/state/invariants-livestock.ts#assertLivestock.
 
 ## Positive path
 
-Buying sheep creates a herd with safe birth dates and short feed/water reserves; `order_input` schedules feed/mineral delivery; `manage_pasture assign` and `lease_pasture` supply grazing; guardian dogs form a compatible `working_dog` detail herd.
+Buy sheep with a positive head count and starter feed/water; assert unique herd id and arrival standstill in observation.
 
 ## Negative / guard path
 
-Unknown species returns `UNKNOWN_SPECIES`; insufficient cash returns `INSUFFICIENT_FUNDS`; incompatible species detail returns `WRONG_SPECIES`; capacity/fence failures reject before mutation.
+Buy beyond `HERD_CAPACITY_CAPS` or with insufficient cash; assert a specific rejection, unchanged herd list and unchanged ledger.
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`
-- `src/farmbench/engine/species-husbandry.ts#detailKindFor`
-- `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`
-- `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-No stage-specific finding.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

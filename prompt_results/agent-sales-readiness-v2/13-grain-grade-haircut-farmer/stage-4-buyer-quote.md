@@ -1,24 +1,15 @@
 # Stage 4 — Buyer quote
 
-The agent must confirm the engine-derived quote is authoritative and a caller-supplied price is rejected. `sell_spot` fails closed on every caller price alias and settles from `settledLotPriceCents` over the engine quote; the reputation and certification adjustments are engine-derived too.
+Check: Call `sell_spot`; confirm the engine-derived quote is authoritative and a caller-supplied price is rejected.
 
-## What works
-
-- `get_market_offers` side: `marketPrice(state.market ?? createMarketState(), crop)` supplies the live quote (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:150-153`), with `counterpartySalePriceCents` applying `reputationPriceMultiplier` from buyer standing (`src/farmbench/engine/market-system.ts:890-905`).
-- Caller-price rejection: `attemptedSpotPriceArgs` filters `IGNORED_SALE_PRICE_ARGS` (`markets-tool-sell-spot.ts:98-100`) and any hit returns `INVALID_SALE`, `rejectionCode: 'CALLER_PRICING_IGNORED'`, `field` and `reason: 'spot price is engine-controlled'` (`:132-143`); the alias list is at `src/farmbench/engine/markets.ts:91-102`. [[lat.md/tool-domains#Result codes]]
-- `settledLotPriceCents` receives `marketPriceCentsPerUnit: price` and the lot's own value/factor/index signals only from state (`markets-tool-sell-spot.ts:398-427`); `effectivePrice` then applies the certification premium from state (`:432-436`). No caller mark enters.
-- The reputation-adjusted net quote is visible pre-sale in `saleableLots` (`src/farmbench/engine/observe-views.ts:341-350`).
+**Works (source-verified call chain).** The public tool is `sell_spot` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:99-109`, action `sell_spot`, phase E); `sellSpotToolEntries` is imported and spread into the registry at `src/farmbench/tools/registry/markets.ts:94,217`, so it is exposed and dispatcher-reachable. The base price is engine-derived from `counterpartySalePriceCents(state, elevator, crop)` (`:206-215`) or the catalog base price, never from arguments. Caller price marks are refused before any mutation: `attemptedSpotPriceArgs` (`:91-96`) filters `IGNORED_SALE_PRICE_ARGS` from the input and `:187-199` returns `INVALID_SALE` / `CALLER_PRICING_IGNORED`. The lot's payable price comes from `settledLotPriceCents` (`:522-557`) using that engine price (`:550`, `:554`), buyer reputation and delivery penalty (`:555-556`). `src/farmbench/engine/markets.ts:838-856` independently re-derives `spotQuoteForLot` and forces a sample-grade lot to the authoritative quote; unpriced crops throw `UNPRICED_CROP` (`:844-848`).
 
 ## What is broken or missing for an AI agent
-
-- **F-06:** `get_market_offers` itself still returns the raw `spotPriceCents` (`src/farmbench/tools/registry/observe.ts:1324-1360`) and does not apply buyer standing or grade, so an agent comparing tools sees two different "prices" for the same crop.
-- The rejection is a hard error rather than an ignored-with-report result; an agent that includes a harmless `priceCents` hint gets no sale, which is safe but can be confusing. [[lat.md/tool-catalog#Markets and logistics]]
+ `input-schema-fallbacks.json` still advertises `priceCents` as a closed fallback key for `sell_spot`, so the contract looks caller-priceable until invoke-time rejection; the tool's `data` returns `ignoredArgs` but the schema does not. Certification premium (`:336-346`, `:558-563`) and a bounded advice multiplier (`:565-575`) are applied after the grade floor, so the final unit price can legitimately exceed `gradeAdjustedMarketPriceCents` — an agent comparing the observed `netQuoteCentsPerUnit` to the receipt must read named lines, not assume equality.
 
 ## How to fix
-
-- Add grade and reputation fields to `get_market_offers` so it agrees with `saleableLots` and `sell_spot`, and document the two tools' roles.
-- Keep the hard rejection (anti-mint) but include the engine quote in the error `data` so the agent can retry without a caller price.
+ Remove `priceCents` from the published `sell_spot` fallback key set, or document it as an always-ignored key in the tool description; surface `gradeAdjustedMarketPriceCents`, `certificationPremiumPct` and `adviceMultiplier` as separate receipt lines.
 
 ## Evidence
 
-Source-verified: `markets-tool-sell-spot.ts:98-100,132-143,150-153,398-436`; `markets.ts:91-102`; `market-system.ts:890-905`; `observe-views.ts:341-350`; `observe.ts:1324-1360`. Runtime probe unavailable (EIO), see folder README.
+Source-verified via the cited file/symbol pairs and live-caller chains. No runtime dispatcher probe was executed for this audit.

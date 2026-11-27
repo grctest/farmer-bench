@@ -1,25 +1,17 @@
 # Stage 1 — Orientation
 
-**Verdict: Mostly ready.** Cold forecasts, wind-chill, feed/bedding cover and housing headroom are all exposed; the gap is that no alert warns of an impending cold/feed-cover shortfall with an enabling tool.
+**Question:** does the agent see the cold forecast, wind-chill, herd status, feed/bedding reserves and housing capacity?
 
-## What works
+## Source-verified reads
 
-- `src/farmbench/engine/observe.ts#buildObservation` publishes `weather.tMinC`, `windMs`, and per-herd `windChillC`, `coldDanger`, `nutrition.feedDaysRemaining`/`waterDaysRemaining`, `shelterKind` and `healthPct` (`observe.ts:194-262`, `observe-views.ts:1330-1449`).
-- `get_weather_forecast` gives a 7-day outlook, `get_climate` the active regime, and `get_winter_ration` reports the coming hay/silage/bedding/frozen-water requirement with `enablingTool` hints (`tools/registry/field-work.ts:1251-1304`).
-- `get_herd_status` reports cover days, frozen waterers and housing grade (`tools/registry/foundation.ts:376-415`), and `reserveQualityReport` emits "water frozen"/"feed under one day" strings (`livestock-reserves.ts#reserveQualityReport:295-353`).
-- Housing headroom is in the observation (`lat.md/tools#Observations`), and `checkHousingCapacity` gates moves (`housing.ts#checkHousingCapacity`).
+- `get_observation` publishes `weather.tMinC`, `windMs`, per-herd `windChillC`, `coldDanger`, `nutrition.feedDaysRemaining`, `waterDaysRemaining`, `frozenWaterFraction` and `shelterKind` (`src/farmbench/engine/observe-views.ts:1450-1502,2102-2160,2200-2240`; `observe.ts:896-934`).
+- `get_winter_ration` (`src/farmbench/tools/registry/field-work.ts:1301-1358`, order 24.9, read-only) returns `hayKgPerHeadDay`, `silageKgPerHeadDay`, `beddingKgPerHeadDay`, `frozenWaterFraction`, `iceBreakingHoursPerDay`, plus `enablingTool: 'manage_livestock'`, `heatingEnablingTool: 'manage_water_ops'`, `shelterEnablingTool: 'move_herd'`. It uses regime-aware `weatherForRunDay` for its default tMin (`:1319-1325`).
+- `get_herd_status` (`foundation.ts:112`, handler :214-417) publishes `thermal.windChillC`, `coldDanger`, `coldThreshold`, `housingId`, occupancy and `reserves` via `reserveQualityReport` (`:227-238,308-316,393-417`).
+- Housing placement is reachable through `move_herd` (`src/farmbench/tools/registry/housing.ts:282-376`).
 
-## What is broken / missing for an agent
+## Gaps / broken
 
-- No `cold`/`cover` alert source in `observe-alerts.ts`: the per-herd loop (`:921-979`) has no wind-chill danger or low-cover alert; `COLD_STRESS_DANGER` is a Night-only notice (`livestock-tick.ts:215-224`).
-- `reserveQualityReport` in `get_herd_status` is caller-sourced (`tMinC` default, `heatedWater`) rather than derived from the persisted nightly frozen-share, so the readout can disagree with settlement.
-- Housing capacity and `get_winter_ration` are separate reads; no single view reconciles housing kind, shelter kind and heated-water state.
+- `get_herd_status` derives weather from raw `dailyWeather(seed, day)` (`foundation.ts:219-225`), while the tick uses `weatherForRunDay({ climate, ... })` (`livestock.ts:379-386`). A cool regime can make the status under-report cold by ~2–3 °C.
+- The status `newborn.beddingDry` uses a hard-coded 2-day window (`foundation.ts:444-447,455-460`), while the engine uses `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:531,661`). The agent can be told bedding is dry when the settlement already charges a shortfall.
 
-## How to fix
-
-- Add `coldAlerts()` to `buildObservation` using forecast `tMinC` + `windMs` + `coverDays`, with `enablingTool` values `move_herd`, `manage_livestock action=feed` and `manage_water_ops action=heater`.
-- Source `get_herd_status` reserve/freeze fields from the persisted nightly `frozenFraction`.
-
-## Citations
-
-`lat.md/tools#Observations`; `lat.md/community-welfare#Housing and pasture`; `lat.md/weather#Daily weather`; `src/farmbench/engine/observe.ts:194-262`; `src/farmbench/engine/observe-views.ts:1330-1449`; `src/farmbench/tools/registry/field-work.ts:1251-1304`; `src/farmbench/tools/registry/foundation.ts:376-415`; `src/farmbench/engine/livestock-reserves.ts:295-353`.
+**Verdict:** works but two read-surface inconsistencies. **Runtime-probed: none.**

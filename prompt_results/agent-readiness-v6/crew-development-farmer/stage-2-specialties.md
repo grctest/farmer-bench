@@ -1,31 +1,40 @@
-# Stage 2 — Specialties (crew-development)
+# Stage 2: Specialties
 
-**Stage verdict:** Fully functional.
+## Verdict
 
-**Scope:** `manage_workforce action=specialty` with a closed `specialty` id and `workerId`/`worker_id`; skill floors, rejection recovery through `train_worker`, and the specialty's effect on qualified assignment, scheduler capacity and harvest quality.
+**Partially functional.** Specialty assignment enforces a skill floor and the floor is re-applied by the scheduler at activation, so a failed assignment cannot be bypassed by later delegation.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/workforce.ts#workforceToolEntries` | source-verified | M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` (`workerId`, `worker_id`, `specialty`) | source-verified | Aliases exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to `setWorkerSpecialty`. |
-| Handler | `src/farmbench/tools/registry/workforce.ts` (specialty case) | source-verified | Validates closed ids. |
-| Engine mutation | `src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES`, `#setWorkerSpecialty` (389), `#workerSkillFactor`, `src/farmbench/engine/task-assignments.ts#specialtySkillFactor` | source-verified | Skill floor and quality factor. |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler`, `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`, `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Specialty feeds capacity/quality. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts` | source-verified | Worker seams bounded. |
-| Observation | `src/farmbench/tools/registry/labor-performance.ts` (`get_worker_performance`) | source-verified | Performance readout. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | source-verified | Harvest quality reaches settlement. |
+- **Public tool / action:** manage_workforce action=specialty with workerId/worker_id and specialty
+- **Exact schema / aliases:** specialty id closed over WORKER_SPECIALTIES; workerId aliases.
+- **Registration & availability predicate:** workforceToolEntries; registry workforce.ts:75, :216.
+- **Handler:** setWorkerSpecialty (workforce.ts:931) checks skill >= minSkill (:942).
+- **Engine mutation:** Writes worker seam specialty; no fee.
+- **Scheduler / Night caller:** operatorQualifiedForOperation re-checks floor (scheduler/index.ts:355-360).
+- **Persisted state & invariants:** workerSeams.specialty.
+- **Observation / alert:** Rejection names enablingTool manage_workforce/train_worker.
+- **Ledger / NAV settlement:** No immediate cash; quality factor affects completion.
 
-## Positive path
+## Gate matrix
 
-`setWorkerSpecialty` enforces the skill floor from `WORKER_SPECIALTIES`, and `specialtySkillFactor` multiplies `gradeTaskWork` performance skill so a matching specialty raises qualified work quality and harvest output; a low-skill worker is rejected and can recover through `train_worker`.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | One entry (source-verified). |
+| Reachable | Employed worker (source-verified). |
+| Executed | Handler live (source-verified). |
+| Effective | Assignment affects qualified capacity (source-verified). |
+| Observable | Recovery via train_worker (source-verified). |
+| Settled | No fee (source-verified). |
+| Repeatable | No probe. |
 
-## Negative / guard path
+## Evidence matrix
 
-Unknown specialty ids are rejected (`VALIDATION_ERROR`); a skill floor below the requirement is rejected before mutation. No stage-specific defect source-verified.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| WORKER_SPECIALTIES floors authoritative at assignment and activation | source-verified | workforce.ts:29, :942; scheduler/index.ts:355-360 |
+| workerSkillFactor consumed by crop completion | source-verified | crop-completion.ts:1363, :2171 |
 
-## Findings
+## Notes
 
-None.
+No additional stage-specific notes.

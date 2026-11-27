@@ -1,43 +1,19 @@
-# Stage 1 — Orientation (flex crop-share farmer)
+# Stage 1: Orientation — flex and crop-share lease farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Functional.** All four read tools exist, are provider-visible and expose structures, rent, installments, notice/renewal days, auction windows and obligations before deadlines.
+## Verdict
+Technical support: **Fully functional** — status, obligations and upcoming levers are observable before deadlines.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Lease tools exposed | `leasesToolEntries` `tools/registry/leases.ts:222`, spread `tools/registry.ts:169`; `landAuctionsToolEntries` `land-auctions.ts:117`, spread `registry.ts:198` | source-verified | pass |
+| Status/notice/rent visibility | `get_lease_status` `registry/leases.ts:1413`; `get_upcoming_obligations`, `get_observation` | source-verified | pass |
+| Notice/renewal days published | `leaseNoticeRequiredDay()` `engine/leases.ts:15`; `missedNoticeRecurrenceDay` `:52`; constants `lease-engine.ts:268-274` | source-verified | pass |
+| Renegotiation requests | `renegotiateLeaseRent` `lease-engine.ts:899` called from `land-auctions.ts:634`; `request_rent_renegotiation` tool | source-verified | pass |
 
-`get_lease_status`, `get_land_auctions`, `get_observation`, `get_upcoming_obligations`; verify structures, annual rent, installments, notice/renewal days, scheduled shares, auction windows and renegotiation requests are visible before deadlines.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | `get_lease_status` phase `*` in `src/farmbench/tools/registry/leases.ts#leasesToolEntries:911`; `get_land_auctions` in `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries:122`; `get_upcoming_obligations` in `src/farmbench/tools/registry/finance.ts#financeToolEntries:663` | source-verified |
-| Provider schema / aliases | Read-only closed schemas via `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Handler | Status returns agreements; obligations wall via `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` | source-verified |
-| Engine mutation | None (read-only) | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`, `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight` | source-verified |
-| Persisted state / invariants | `state.leases.agreements`, `state.scheduled` crop-share items, `programsState` notice keys; `assertStateInvariants` | source-verified |
-| Observation | `src/farmbench/engine/observe-alerts.ts` publishes lease notices and deadlines; `src/farmbench/engine/observe.ts#buildObservation` carries cash-flow payables | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#contractedLeaseRentCents` and `scoreFarmRun` read rent obligations | source-verified |
-
-## Positive path
-
-The agent can read each agreement's `structure`, `annualRentCents`, `installments`, `noticeDay`/`renewalDay`, plus scheduled crop-share items and the payable wall, and can see auction lots and renegotiation requests before acting.
-
-## Negative / guard path
-
-Flex/crop-share agreements are excluded from the ordinary rent wall (`payableLeaseInstallmentCents` returns 0 for those structures), so scheduled share items are the only payable signal for them.
-
-## Citations
-
-`src/farmbench/tools/registry/leases.ts#leasesToolEntries`, `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries`, `src/farmbench/tools/registry/finance.ts#financeToolEntries`, `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`, `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/scoring.ts#scoreFarmRun`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-No stage-specific defect was found in current source.
+## Complete trace
+- **Tools**: domain `leases`, phases M/A/E, `leaseId/lease_id` aliases; generated schemas in `input-schema-fallbacks.json`.
+- **Observation**: `buildObservation` (`observe.ts`) + obligation alerts; acreage reports keyed by `acreageReportKey` `programs.ts:714-725` (year/crop/filed acres/filedDay) — cannot bind a lease.
+- **Invariants**: `assertStateInvariants` `state/invariants.ts`.

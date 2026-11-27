@@ -1,33 +1,52 @@
-# Stage 5 — Settings and calibration (best and worst)
+# Stage 5 — Settings, calibration: best and worst
 
-Stage verdict: **Partially functional**. Evidence class: **source-verified**.
+**Scope:** the single `roller` machine (`Roller`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-There is no fake roller calibration kind: `CALIBRATION_KINDS` is planter/sprayer/combine/tyres. Ballast and tyre-pressure settings are exposed through `configure_machine`, and `applyCalibrationConsequences` changes real state for genuinely overdue spray/plant/tyre work. Two defects remain: an unkind `calibrate_equipment` call is a free, repeatable +1 condition/NAV mint (R-01), and a `tyres` stamp can be placed on a roller, creating a fake overdue notice (R-13).
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol / file:line | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| No roller calibration kind | source-verified | `src/farmbench/engine/calibration.ts:34-63` | Exposed |
-| Intervals planter 365 / sprayer 180 / combine 365 / tyres 365 | source-verified | `calibration.ts:55-63` | Effective |
-| Ballast / tyre pressure exposed and persisted | source-verified | `src/farmbench/tools/registry/machinery-configure.ts:280-329` | Reachable |
-| `applyCalibrationConsequences` changes real state (spray waste posting + notices) | source-verified | `src/farmbench/engine/machinery-system.ts:620-716` | Executed, Effective |
-| No-kind calibration = free +1 condition, no ledger | source-verified | `src/farmbench/tools/registry/machinery-logistics.ts:64-75`; `src/farmbench/engine/machinery.ts:286-298` | Effective (R-01) |
-| Any kind can be stamped on any machine → fake tyre overdue on roller | source-verified | `machinery-logistics.ts:76-90,143-154`; `calibration.ts:34-40`; `machinery-system.ts:703-713` | Observable (R-13) |
-| Stale setting disclosed via notices | source-verified | `machinery-system.ts:679-713`; `src/farmbench/engine/observe-alerts.ts:717-728` | Observable |
+| roller catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool / action + exact schema:** `calibrate_equipment` (domain `machinery`, action `calibrate`, phase `M/A/E`, generated schema admitting `machineId`, `kind`, `workerId`, `dry_run`; `kind` is a free string at validation but whitelisted inside the `kind`-present branch), `configure_machine` (`ballastKg`, `tyrePressureKpa`, `optionIds`).
-- **Registration / availability predicate:** `calibrateToolEntry` `machinery-logistics.ts:41`; `configureMachineToolEntry` `machinery.ts:679`; no availability predicate; dry-run wrapped.
-- **Handler:** `calibrateToolEntry.invoke` `machinery-logistics.ts:50-177`; `configure_machine.invoke` `machinery-configure.ts`.
-- **Engine mutation:** `calibrationDays[kind] = dayOrdinal(...)` `machinery-logistics.ts:143-151`; no-kind branch calls `withRecomputedResale(condition + 1)` `machinery-logistics.ts:64-69`; `applyCalibrationConsequences` posts spray waste and emits `SPRAYER_UNCALIBRATED`/`PLANTER_UNCALIBRATED`/`TYRES_UNCALIBRATED` notices `machinery-system.ts:645-713`.
-- **Scheduler / Night caller:** `createMachinerySystem.run` calls `applyCalibrationConsequences(next, clock, seed)` on every tick `machinery-system.ts:297`.
-- **Persisted state + invariants:** `machine.calibrationDays` validated as bounded record (`src/farmbench/engine/state/invariants-foundation.ts`); condition/resale recomputed through `withRecomputedResale` `machinery.ts:286`.
-- **Observation / alert:** `get_machinery_status` projects `calibrationDays` `machinery.ts:288`; `CALIBRATION_STATUS` notice `machinery-system.ts:334-353`.
-- **Ledger / NAV settlement:** genuine spray over-application debits `crop_protection` / credits `cash` `machinery-system.ts:660-677`; the free +1 touch-up has **no ledger posting** (R-01).
-- **Exact source symbols:** `CALIBRATION_KINDS` `calibration.ts:35`; `CALIBRATION_INTERVAL_DAYS` `calibration.ts:56`; `calibrationOverdue` `calibration.ts` (used at `machinery-system.ts:643-644`); `applyCalibrationConsequences` `machinery-system.ts:620`; `calibrateToolEntry` `machinery-logistics.ts:41`.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Result
+## Stage notes
 
-Stage 5 is partially functional: calibration consequences are live for the intended kinds but the no-kind path mints asset value (R-01 Critical) and the kind check is machine-agnostic (R-13 Low).
+- `CALIBRATION_KINDS` has no `roller` kind and `calibrationKindsForMachine` returns an empty array for `kind: roller` (`src/farmbench/engine/calibration.ts:45-58`, `src/farmbench/tools/registry/machinery-logistics.ts:64-103`), so `calibrate_equipment` refuses a fake roller/tyre overdue (`src/farmbench/tools/registry/machinery-logistics.ts:146-161`).
+- Tyre calibration is published only for catalog tractors, mowers, combines, sprayers, trucks and loaders (`:89-101`), so a roller inherits no phantom tyre debt.
+- `crustingStandFactor` is marked deprecated and has no live caller; live crusting work uses `crustingEmergenceLossFraction` (`src/farmbench/engine/timing-curves.ts:220-239,452-...`, `src/farmbench/engine/crop-zones.ts:1445`) — finding R-02.
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

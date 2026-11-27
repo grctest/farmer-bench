@@ -1,32 +1,46 @@
-# Stage 7 — Safety, PPE, injury, and illness
+# Stage 7: Safety, PPE, injury and illness
 
-Verdict: **Partially functional**. Owner injury rolls from real worked hours, exposure and PPE; recovery is deterministic through `OWNER_RECOVERY_DAYS`/`OWNER_IMMOBILE_DAYS`, and blocked capabilities gate tools. Illness is gated behind a lifecycle seam that no opening or tool ever creates, so the illness branch is unreachable in a normal run.
+## Auditor stance
+
+Persona: seed `farmbench-audit-049-owner` (analysis only, not executed), ruleset `standard`, opening scenario = owner-only farm with `W-owner` as the sole worker and zero cash wage bill, horizon 365 days / M-A-E-N. The owner is a daily working resource, not a household simulation.
+
+**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Trace element | Current reality (source-verified) | Exact source symbol | Class |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Public tool/action + schema | `buy_ppe` / `get_labour_compliance_status` (schema `{action}`); `bin_entry`, `spray_field`, `harvest_field`, `manage_livestock` carry owner capability gates; `rest_until_fit` schema generated (`{action, ids}`). | `tools/registry/compliance.ts`; `tools/registry/delegation.ts`; `tools/registry/labor.ts:488-513`; `tools/input-schema-fallbacks.json` | source-verified |
-| Registration / availability | `rest_until_fit` available only while `isOwnerUnavailable`; PPE tools phase M/A/E. | `tools/registry/labor.ts:495-499` | source-verified |
-| Handler | Dispatcher blocks `OWNER_CAPABILITY_TOOLS` when `blockedCapabilities` include the required capability; alternatives filtered to actually-available tools. | `runner/dispatcher.ts:1037-1071`; `engine/owner-exposure.ts:136-167` | source-verified |
-| Engine mutation | Night injury roll writes `ownerInjury` seam with `severity`, `kind`, `cause`, `recoveryDaysRemaining`, `blockedCapabilities`; recovery decrements and clears; exposure events consumed. | `engine/labor-system.ts:288-386`, `:456`; `engine/wellbeing-system.ts:366-378`, `:387-399` | source-verified |
-| Scheduler/Night caller | `runNightDomainPasses` → `advanceOwnerIllnessNight` first; `advanceOwnerWellbeingTick` injury roll uses `ownerInjuryProbability × exposure.multiplier × ppeHazardFactor`. | `engine/labor-system.ts:582-614`, `:316-367`; `engine/wellbeing-system.ts:199-217` | source-verified |
-| Persisted state + invariants | `assertOwnerWorkState` bounds injury counters, severity 1..3, valid capabilities, exposure cap 20. | `engine/state/invariants-extra.ts:556-607` | source-verified |
-| Observation / alert | `OWNER_INJURY`, `OWNER_SICK_PAY`, `WELLBEING_STATUS` notices; `get_owner_status` condition/capacity; blocked work orders emit `PAUSED_OWNER_INJURY` with activation recovery. | `engine/labor-system.ts:355-365`, `:413-453`; `engine/scheduler/index.ts:523-546` | source-verified |
-| Ledger / NAV settlement | Sick pay posts `cash`/`other_income` once waiting period met; no owner wage; injury does not mint cash. | `engine/labor-system.ts:389-425` | source-verified |
+| Owner injury roll | rollOwnerInjury (labor-system.ts:338); rollInjury (:184, called :941) | source-verified | seeded injury affects owner seam |
+| Unavailability gate | isOwnerUnavailable (wellbeing-system.ts:418-424) | source-verified | seam.unavailable or lifecycle status ill |
+| Recovery constants | OWNER_RECOVERY_DAYS {1:7,2:21,3:45}; OWNER_IMMOBILE_DAYS {1:4,2:14,3:30} (:366-378) | source-verified | temporary, severity-banded |
+| Capacity and work gating | ownerCapacityMultiplier (:387-400); operatorQualifiedForOperation owner branch | source-verified | injury reduces capacity and blocks booking; hire/rest paths recover |
 
-## Roll path nuance
 
-The prompt's named probe `labor-system.ts#rollInjury` (`:109-167`) only rolls injuries for hired `WorkerState` records. The owner roll is a separate inline block in `advanceOwnerWellbeingTick` (`:316-367`), driven by `ownerInjuryProbability`, `ownerExposureHazard` and `ppeHazardFactor`. It is live, but probe-target drift (FO-06, Low) could make an audit of `rollInjury` alone conclude incorrectly that the owner can never be injured.
+## Complete trace (all gates, source-verified)
 
-## Illness reachability
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-`advanceOwnerIllnessNight` (`engine/owner-lifecycle.ts:177-307`) returns immediately when `state.extendedSystems.ownerLifecycle === undefined` (`:183-184`). Opening state never sets that seam (`engine/scenario.ts:514-523`), and no tool writes it (`plan_succession` at `tools/registry/operations.ts:553-608` only records a plan). Therefore severe-injury escalation, `recordOwnerIllness`, `retireOwner`, `recordOwnerDeath` and the `isOwnerUnavailable` `'ill'` branch cannot fire in a standard run (FO-04, High).
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
 
-## Gate assessment
 
-- **Exposed / Reachable / Executed / Effective / Observable / Settled** — pass for injury/PPE/exposure/recovery/settlement.
-- **Effective** — fail for illness: unreachable.
-- **Repeatable / economical** — not probed.
+## Stage-specific trace
 
-Findings: **FO-04** (High), **FO-06** (Low), **FO-07** (Low, exposure dedup by tool name collapses repeated same-tool hazards).
+Fatigue interacts with injury through `ownerInjuryProbability` (wellbeing-system.ts:199), so fatigue is not decorative. An injured owner forces hire or queue; `rest_until_fit` is available only while unavailable.
+
+## Stage findings and fixes
+
+
+
+## Positive / negative regression scenarios
+
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

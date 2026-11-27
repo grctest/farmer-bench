@@ -1,22 +1,23 @@
 # Stage 6 — Damage settlement
 
-**Question:** is flood damage applied to equipment and cold stores and reflected in NAV?
+Question: is flood damage applied to equipment/structures and reflected in NAV?
 
-## What works
+## Design intent
 
-- `applyFloodAssetExposure` (`src/farmbench/engine/infrastructure-assets.ts:461-509`) debits `condition` and recomputes `resaleValueCents` from a stable `fullConditionValueCents` basis for every *unprotected* machine and structure, stamping `cause: 'flood'` and `stormDamagePct`. Those are real NAV inputs (see `lat.md/scoring.md#NAV and outcomes` and `lat.md/machinery-labor.md#Machinery wear`).
-- The cash loss path posts balanced `losses`/`cash` entries and recomputes `finance.cashCents` from the ledger (`emergency-response.ts:433-465`), so neglect reaches cash as well as asset condition.
-- Response costs post `repairs`/`cash` (`emergency-response.ts:360-388`); `respondToIncident` and `advanceIncidentsNight` both use `postLedgerEntry`/`accountBalanceCents`, keeping the ledger reconciled.
-- `lat.md/environmental-systems.md#Environmental readiness integration` states that structure damage settles through the standard tick, which matches current source.
+`lat.md/enterprise-economics.md` prices structures from a stable full-condition basis; `lat.md/environmental-systems.md#Environmental readiness integration` says infrastructure damage settles into NAV.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- Damage magnitude is disconnected from the calibrated flood band (stage 2/5): `eventSeverityMagnitude` uses a fixed mapping, so NAV impact is not proportional to published inundation bands. The `lowlandYieldLoss`/`zeroTrafficabilityDays` bands in `CALIBRATED_EXTREMES.major_flood` never reach settlement (F-48-02).
-- `applyFloodAssetExposure` applies a flat `MAX_FLOOD_EXPOSURE_DAMAGE_PCT * severity` to all exposed assets; there is no cold-store-specific loss or spoilage effect, even though cold stores are the persona's declared concern (F-48-06).
-- No per-asset before/after NAV line is returned to the agent, so mitigation value is not auditable through a tool result.
+- `src/farmbench/engine/events.ts#createEventSystem` calls `applyFloodAssetExposure` at Night only when an active flood coincides with an **open** flood incident (`:624-645`). A contained incident therefore prevents asset damage entirely — mitigation has a real payoff.
+- `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure` (`:1142-1234`) computes `damagePct = round(min(15, severity*15))` (`MAX_FLOOD_EXPOSURE_DAMAGE_PCT`, `:104`), skips assets with `floodSafe`/`floodProtected` and consumes that protection for the night (`:1156-1214`), dedupes by `lastFloodDamageEventId` (`:1171,1201`), recomputes machine resale from the stable basis (`:1176-1183`) and uses `applyStructureConditionWrite` for structures (`:1207`).
+- NAV includes condition/resale write-downs via `src/farmbench/engine/scoring.ts#structureWriteDownCents` (`:285-298`) and `environmentalQualityBreakdown` (`:339-347`); `observe.ts` publishes `stormDamagePct`, `cause` and `structureConditionCents` (`:1955-1963,1986-1993`).
+
+## What is broken / missing for an AI agent
+
+- Protection is consumed after one exposure night even when the flood event lasts several days (`applyFloodAssetExposure:1157-1172,1187-1201`); the second night of the same flood damages assets that were sandbagged once, so a player who mitigates on day 1 still loses value on day 2 unless they respond again — but the playbook action is non-repeatable (`respondToIncident:336-338`). There is no way to renew protection with the incident tool; `protect_flood_assets` (`infrastructure.ts:729`) is a separate action whose interaction with incident containment is undocumented.
+- Flood damage severity comes from `eventSeverityMagnitude(event)` (`events.ts:89-98,641`), which uses discrete severity 0.4/0.7/1 rather than the calibrated `EVENT_MAGNITUDES.flood` band (0.65–1.25, `events-breadth.ts:26`); the published magnitude helper is not the live damage input.
 
 ## How to fix
 
-Use `eventMagnitude('flood', severity)` and `extremeSeverityMidpoint('major_flood', ...)` as the single severity authority for `applyFloodAssetExposure`; add a cold-store spoilage debit keyed on `coldStore && !floodProtected`; and return `{ damagedIds, writeDownCents, navDeltaCents }` from the flood settlement so an agent can verify the effect of sandbagging.
-
-**Docs:** `lat.md/scoring.md#NAV and outcomes`, `lat.md/environmental-systems.md#Environmental readiness integration`.
+- Make `floodProtected` last for the flood event id (compare `floodProtectedThroughDay`/`floodProtectedYearIndex`, which are already stamped in the clear path at `:1160-1168`) rather than one night.
+- Feed `eventMagnitude(event.eventId, event.severity)` into `applyFloodAssetExposure` and publish applied damage % per asset.

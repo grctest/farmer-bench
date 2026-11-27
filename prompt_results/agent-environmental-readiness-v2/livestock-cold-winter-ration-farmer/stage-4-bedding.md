@@ -1,24 +1,18 @@
 # Stage 4 — Bedding
 
-**Verdict: Partially ready.** The 1.5× winter bedding peak is now real, inventory-backed and priced for every herd; but a winter bedding shortfall only harms poultry, so ruminant bedding is a cost without a survival consequence.
+**Question:** is `WINTER_BEDDING_MULTIPLIER` real, and does bedding consumption/allocation mutate state?
 
-## What works
+## Source-verified mechanics
 
-- `WINTER_BEDDING_MULTIPLIER = 1.5` (`src/farmbench/engine/grazing.ts:104-105`) feeds `WinterRation.beddingKgPerHeadDay = dailyBeddingKg(1) × 1.5` (`:490-491`).
-- `src/farmbench/engine/livestock.ts#updateLivestock` computes a per-tick herd-wide bedding need from that field for **all** herds with head >0: `Math.ceil(herd.head * ration.beddingKgPerHeadDay / 4)` (`livestock.ts:363-377`), consumes `straw-bedding` FIFO with correct value apportionment (`:406-433`) and raises a `BEDDING_SHORT` notice on shortfall.
-- Bedding freshness also drives the cold-wet assessment through the `care.lastBeddingDay` stamp (`livestock-husbandry.ts:353-371`), which reaches neonatal health/loss.
-- The husbandry `bedding` task updates that stamp, so allocating bedding is an explicit public action.
+- `WINTER_BEDDING_MULTIPLIER = 1.5` (`src/farmbench/engine/grazing.ts:106`).
+- `winterRationForHousing` computes `beddingKgPerHeadDay = dailyBeddingKg(1) * (winterActive ? 1.5 : 1)` (`grazing.ts:491-492`).
+- The Night tick pre-computes herd bedding demand from that ration divided by four ticks/day: `total + Math.ceil((head * ration.beddingKgPerHeadDay) / 4)` (`src/farmbench/engine/livestock.ts:396-402`) and routes it through the bedding-shortfall check.
+- `livestock-husbandry.ts#winterBeddingShortfall` (`:738-...`) charges health/output penalties when bedding age exceeds `BEDDING_DRY_DAYS = 7` (`:661`) in cold weather; `herdDiscipline` applies `WINTER_BEDDING_SHORTFALL_HEALTH` and `_OUTPUT` (`:554-564`).
+- Bedding stamps are written by husbandry actions (`care.lastBeddingDay`) and surfaced in `get_herd_status` / `get_observation`.
 
-## What is broken / missing for an agent
+## Gaps / broken
 
-- `src/farmbench/engine/livestock-tick.ts#adjustedHealthPct` applies the `beddingShort` health deduction only when `speciesId === 'layer' || 'broiler'` (`:288-292`). A sheep/cattle herd that runs out of straw pays for what it uses but suffers no bedding-specific health penalty.
-- No dedicated bedding quantity tool: the agent buys `straw-bedding` inventory and runs a `bedding` chore; there is no `allocate_bedding kg` action, and the winter need is only visible through `get_winter_ration`.
-- `beddingDry` is computed with a 7-day window in settlement (`livestock-husbandry.ts:362-364`) but a 2-day window in observation (`observe-views.ts:1391-1393`) — the same inconsistency flagged in the newborn audit.
+- `get_herd_status` treats bedding as dry for only **2 days** (`foundation.ts:444-447,455-460`) versus the engine's 7-day standard — the agent may over-buy or under-buy bedding relative to the settlement rule.
+- `get_winter_ration` exposes `beddingKgPerHeadDay` but not the current bedding age or dry-day window, so the agent must combine three tools to price a bedding decision.
 
-## How to fix
-
-- Remove the poultry-only gate from `adjustedHealthPct` (or add a species-scaled ruminant bedding penalty), expose a `beddingShort`/`beddingDaysRemaining` field in `get_herd_status`, and align the dry-bedding windows to one constant.
-
-## Citations
-
-`lat.md/livestock-systems#Nutrition and growth`; `src/farmbench/engine/grazing.ts:104-105,490-491`; `src/farmbench/engine/livestock.ts:363-433`; `src/farmbench/engine/livestock-tick.ts:288-292`; `src/farmbench/engine/livestock-husbandry.ts:353-371`; `src/farmbench/engine/observe-views.ts:1391-1393`.
+**Verdict:** works — multiplier drives real demand and shortage penalties; read-window mismatch is the defect. **Runtime-probed: none.**

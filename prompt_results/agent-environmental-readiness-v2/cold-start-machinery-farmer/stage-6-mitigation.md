@@ -4,22 +4,22 @@ Question: can the agent warm, refuel or avoid cold starts, and does it change ou
 
 ## Design intent
 
-`lat.md/machinery-labor.md#Fuel and logistics`: bulk/delivery pricing and tank reserves; `#Acquisition and auctions`: lay-up. The prior audit called winter fuel free and the stamp buggy.
+`lat.md/machinery-labor.md#Acquisition and auctions` describes winter lay-up; `lat.md/tool-catalog.md#Machinery and labor` lists repair/configure tools.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/tools/registry/machinery-logistics.ts:195-334` implements `refuel`: accepts `grade: 'summer' | 'winter'`, `litres`, `source: 'yard' | 'pump'`, `machineId`; uses one shared catalog/supply-shock diesel quote (`dieselQuoteCentsPerL`, `:217-225`), posts a real `fuel_expense`/`cash` cost (`:274-289`), and stamps `winterDiesel: grade === 'winter'` (`:303,332,391`). A full-tank winter swap is explicitly supported (`:246-260`), fixing the prior stamping bug.
-- `coldStartFailureRisk(winterDiesel === true, freezing)` returns 0 for winter grade, so mitigation removes the +0.25 hazard (`machinery.ts:978-985`) and clears the `FUEL_GELLING_RISK` notice (`machinery-system.ts:861-911`).
-- `lay_up_machine` (`machinery-logistics.ts:704-809`) and night cold-soak protection offer an avoidance path (see winter-lay-up audit).
-- Fallback schema exposes `grade`, `litres`, `machineId`, `source` for `refuel`, so a native tool caller can mitigate (`input-schema-fallbacks.json`).
+- `refuel` (`tools/registry/machinery-logistics.ts:487`) and the fuel-grade path (`:628,657,716`) set `winterDiesel` when grade is `winter`, which zeroes `coldStartFailureRisk` (`machinery.ts:1312`) and suppresses `FUEL_GELLING_RISK` (`machinery-system.ts:1385-1401`) and `COLD_START_REFUSED` (`scheduler/machine-capability.ts:233-249`).
+- `lay_up_machine` (`machinery-logistics.ts:1114-1219`) stamps `layUpRequested`; the Night pass stores the machine and `applyMachineColdExposure` then skips it via `layUpCoverActive` (`machinery-system.ts:1487-1518,1676`).
+- Avoidance is real: frozen ground pauses active orders unless `trafficOverride` (`machinery-system.ts:239-265,426-498`), so an agent that waits avoids both wear and the cold-start roll.
+- Repair restores condition and resale from the stable full-condition basis (`machinery.ts#repairMachine:360-369`), so a breakdown is recoverable.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- Winter grade carries **no price premium**: both grades use the same `dieselQuoteCentsPerL`, so there is no economic trade-off between cheap summer fuel and protected winter fuel beyond the fuel itself.
-- There is no engine-warming/block-heater tool; the only levers are grade swap and lay-up.
-- Avoiding field work during a freeze is costless and silently prevents both wear doubling and cold-start hazard, which removes much of the pressure to mitigate.
+- `COLD_START_REFUSED` only fires for explicit `winterDiesel === false`; an undefined grade is treated as acceptable at the gate while `coldStartFailureRisk(undefined-as-boolean, true)` still yields 0.25 in the Night roll, so the agent can pass the gate yet still be exposed.
+- `refuel` posts fuel cost but the tool result does not state the avoided 25% start risk or the eliminated gelling notice; the rationale is only in prose.
+- Lay-up requires a covered shed (`coveredShedForLayUp`, `machinery-logistics.ts:1085-1111`); if none is serviceable, the only mitigation left is winter diesel, which does not stop sprayer water-freeze exposure.
 
 ## How to fix
 
-- Add a published winter-fuel premium in `dieselQuoteCentsPerL` (or a separate blend surcharge) so the choice has a real cost.
-- Add a priced `warm_engine` action that temporarily clears cold-start risk for a machine without a full grade swap.
+- Treat `winterDiesel !== true` as summer grade in the capability gate.
+- Include `coldStartRiskBeforePct` and `coldStartRiskAfterPct` in `refuel` result data, and name `drain_sprayer` / lay-up as the enabling tool for non-fuel exposure.

@@ -1,32 +1,33 @@
-# Weather-damage-to-panels farmer — agentic readiness audit (v2, original re-analysis)
+# Weather-damage-to-panels farmer — agentic readiness audit (v2)
 
 ## Verdict
 
-**Partially ready.** Damage is no longer cosmetic: `createEventSystem` now applies `applyStructureWeatherDamage` for hail/winter-storm/storm/derecho/blizzard/wind and fire, structure condition is priced into NAV (`environmentalQualityBreakdown`), and energy settlement derates kWh by structure condition (probe: 100→121,776 c, 50→60,888 c, 0→48,000 c for one solar acre). **Core remaining gap: the calibrated derecho/blizzard entries are only reachable through a compound-disaster campaign that no public tool or CLI flag can arm (catalog probability 0), and the hail swath geometry is neutralised by a regional floor that damages every field.** A seed-1 no-op year probe produced no storm event at all, so the persona's storm is scenario-dependent.
+**Largely functional, with two concrete wiring gaps.** Calibrated extremes (derecho/hail/blizzard) really occur and `createEventSystem` routes storm-damage event ids through `applyStructureWeatherDamage`, which cuts structure condition and resale value by up to 40% and writes a NAV haircut; energy settlement derates by that condition. The gaps: (1) the fire path in `createEventSystem` writes condition directly, bypassing the canonical resale-basis write; (2) the committed profit lens is a 1-day power/NAV proxy, not a structural-damage season. Hail swath geometry is crop-local only; panels take event-wide severity.
 
-Method: design docs first, then current-source caller tracing plus read-only in-memory probes (seed-1 year tick, condition-derating settlement). No live provider; no source/lat changes.
+Method: docs first (root `README.md`, non-test `lat.md/`), then direct source reads. No runtime probe was run for this lens; all claims below are **source-verified**. No live provider was invoked and nothing outside this folder was modified.
 
 ## Lens
 
-Extreme weather damaging structures/panels: do calibrated hail, derecho and blizzard reach structure condition, energy capacity and NAV haircuts, and is repair worthwhile? Out of scope: crop agronomy, livestock, energy pricing except where structure decisions change them.
+Extreme weather damaging structures only: do hail, derecho and blizzard reach panel/building condition and NAV, or are they advisory? Out of scope: crop yield depth, livestock, energy pricing except where structure condition changes them.
 
 ## Key design docs
 
-- `lat.md/weather.md` (Daily weather / Field weather / Climate regimes), `lat.md/events-markets.md#Events`,
-- `lat.md/enterprise-economics.md#Diversified enterprises`, `lat.md/land-water.md#Farm utilities`,
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/scoring.md#NAV and outcomes`, `lat.md/state-model.md#NAV views`.
+- `lat.md/weather.md` — Field weather / Climate regimes / Seed and rate authority.
+- `lat.md/enterprise-economics.md` — Diversified enterprises / Final energy settlement guards.
+- `lat.md/events-markets.md` — Events / Event magnitude and breadth.
+- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — structure/event tool groups and fallback schemas.
 
-## Key source symbols
+## Key source symbols (verified present)
 
-- `src/farmbench/engine/calibrated-weather.ts#CALIBRATED_EXTREMES` (`:282`), `#extremeEnabled` (`:374`), `#DEFAULT_ENABLED_EXTREME_PACK` (`:369`).
-- `src/farmbench/engine/events.ts#createEventSystem` (`:231`; storm damage `:531-539`, outage `:504-530`, fire `:401-413`, campaign `:315-346`), `#startDisasterCampaign` (`:201`), `#compoundEventFactor` (`:727`).
-- `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` (`:341`), cap `:33`.
-- `src/farmbench/engine/weather.ts#hailSwathIntensity` (`:1152`), `#hailDamageForField` (`:1197`).
-- `src/farmbench/engine/agronomy.ts:934-972` (hail floor).
-- `src/farmbench/engine/diversified-enterprises.ts#energyCapacityFactor` (`:111`), `#settleEnergyContracts` (`:688`).
-- `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (`:270`).
-- `src/farmbench/tools/registry/machinery-repair.ts:297-364` (`repair_structure`).
-- `src/farmbench/engine/observe.ts#buildObservation` (`:904-999`, `:1322-1325`).
+- `src/farmbench/engine/calibrated-weather.ts#CALIBRATED_EXTREMES` (`:283`), `#extremeEnabled` (`:375`), `#DEFAULT_ENABLED_EXTREME_PACK` (`:371`).
+- `src/farmbench/engine/weather.ts#hailSwathIntensity` (`:1273`), `#hailDamageForField` (`:1318`).
+- `src/farmbench/engine/events.ts#createEventSystem` (`:290`), `#STORM_DAMAGE_EVENT_IDS` (`:74`, private), `#STORM_OUTAGE_EVENT_IDS` (`:65`).
+- `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` (`:751`), `#MAX_STORM_STRUCTURE_DAMAGE_PCT` (`:101`, 40), `#applyMachineStormDamage` (`:874`).
+- `src/farmbench/engine/machinery.ts#applyStructureConditionWrite` (`:433`).
+- `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (`:559`), `#energyCapacityFactor` (`:120`), settlement derate (`:796`).
+- `src/farmbench/engine/scoring.ts#structureWriteDownCents` (`:285`), `#environmentalQualityBreakdown` (`:339`).
+- `src/farmbench/engine/observe.ts#buildObservation` (`:2280`), structure view (`:1955-1963`).
+- `src/farmbench/runner/lifecycle-drivers-environmental.ts#powerLens` (`:522`), lens entry (`:926-932`).
 
 ## Stage documents
 
@@ -40,16 +41,15 @@ Extreme weather damaging structures/panels: do calibrated hail, derecho and bliz
 
 ## What works
 
-- All calibrated extremes are enabled by default (`run-config.ts:287-288`, `calibrated-weather.ts:369-371`), and `get_extreme_outlook` exposes enabled/armed state.
-- Storm events damage structures (`events.ts:531-539` → `infrastructure-assets.ts:341-399`): condition and resale fall together; fire also damages one deterministic structure (`events.ts:401-413`).
-- Storms and hail take the grid down (`events.ts:504-530` → `power-system.ts#reportStormGridOutage:248`); storms auto-open `power_outage` incidents (`:474-503`).
-- Panel/structure condition cuts energy settlement (`diversified-enterprises.ts:728-733`) and NAV (`scoring.ts:270-282`); `repair_structure` restores both.
+- Extremes are catalog/backed and default-enabled; storm ids damage structures and machines with real condition/resale writes and notices.
+- A damaged energy structure derates settled kWh at `diversified-enterprises.ts:796`; status publishes condition and `conditionFactor`.
+- `buildObservation` exposes `structures[].condition`, `stormDamagePct`, `floodProtected`, `cause` and an enabling tool.
+- Repair paths exist (`repair_structure`, `repair_infrastructure_asset`, incident responses).
 
 ## What is broken / missing
 
-- **High:** `derecho`/`blizzard`/`storm`/`wind` have `annual_probability: 0` in `events.json`; they only appear via a compound campaign armed by `startDisasterCampaign`, which no public tool or CLI flag exposes (harness/lifecycle-driver only).
-- **High:** `agronomy.ts:954-963` takes `Math.max(hailDamageForField(...), hailActive ? hailRegionalIntensity : 0)`, so the swath band never localizes damage — every field receives the regional intensity during a hail event; no panel/structure uses `hailSwathIntensity` at all.
-- **Medium:** structure condition loss is priced twice — `applyStructureWeatherDamage` writes down `resaleValueCents`, then `environmentalQualityBreakdown` subtracts `resale × (100-condition)/100` again.
-- **Medium:** no panel-specific fixed-seed counterfactual; the `structure_condition` lens is generic and seed-1 probe had no storm event.
+- **Medium:** fire path writes `condition` directly (`events.ts:511-519`) instead of using `applyStructureConditionWrite` (`machinery.ts:433`), so resale basis is not recomputed there.
+- **Medium:** structure damage uses event-wide severity, not the field-local hail swath (`hailSwathIntensity`), so panels are not localized.
+- **High:** profit lens is a 1-day power proxy (`lifecycle-drivers-environmental.ts:926-932`).
 
-Full details: [findings-and-fixes.md](findings-and-fixes.md).
+Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

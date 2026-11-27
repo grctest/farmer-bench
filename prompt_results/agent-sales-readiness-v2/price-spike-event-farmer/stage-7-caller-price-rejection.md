@@ -1,22 +1,35 @@
-# Stage 7 — Caller-price rejection
+# Stage 7: Caller-price rejection
 
-A caller must not be able to inject its own "spike price" into settlement.
+## Claim under audit
 
-## What works
+Is a caller-supplied spike price rejected in favour of the engine quote?
 
-- `IGNORED_SALE_PRICE_ARGS` (`markets.ts:91-103`) enumerates eleven price aliases; `sell_spot` rejects any present alias with `INVALID_SALE`/`CALLER_PRICING_IGNORED` and `ignoredArgs` (`markets-tool-sell-spot.ts:96-101,132-144`) and derives price from `counterpartySalePriceCents`/catalog (`:150-167`).
-- `settledLotPriceCents` takes both its inputs from engine state (`market-sale-paths.ts:101-194`); no sale caller can set `marketPriceCentsPerUnit` or lot settled value. `[[lat.md/validity#Exploits, metamorphic, and counterfactual]]`
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Sale settlement authority | source-verified | `sell_spot` rejects caller prices with `CALLER_PRICING_IGNORED` (`tools/registry/markets-tool-sell-spot.ts:187-199`) and quotes via `counterpartySalePriceCents` (`:206-210`). `sellSpotLot` posts inventory/ledger (`markets.ts:794+`); `recordBuyerSale` moves buyer standing (`buyer-standing.ts:139-144`). |
+| `spotQuoteForLot` | source-verified | `markets.ts:721,838` caps caller prices at 2× the authoritative quote; `sell_spot` rejects any price-like argument entirely. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- The generated fallback schema still advertises `priceCents` for `sell_spot`: `COMMON_TOOL_ARG_KEYS` includes it (`input-schema-fallbacks.ts:424`) and `fallbackArgKeysFor` merges it into every generated schema (`:471-478`); the sell-spot tool has no hand-written schema, so `registry.ts:378-397` publishes the generated one. A schema-conformant "pass the observed spike price" call burns a round on a rejection.
-- The prompt says any caller `priceCents` is "ignored" (`providers/prompt.ts:113`) whereas the handler actually rejects the call — a minor wording mismatch.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Rejection | price args to `sell_spot` | n/a | `CALLER_PRICING_IGNORED` | n/a | state untouched | specific code | no mint | `markets-tool-sell-spot.ts:187-199` | source-verified |
 
-- Remove `priceCents` from the `sell_spot` fallback entry (or give it a hand-written closed schema with `crop`, `lotId`, `quantity`/`qty`, `scheduleHaul`), align the prompt wording with the `ignoredArgs` rejection, and add a schema/handler agreement test.
+## Verdict
 
-## Evidence
+**Fully functional (source).** No runtime probe.
 
-- `markets.ts:91-103`; `markets-tool-sell-spot.ts:96-101,132-167`; `input-schema-fallbacks.ts:424,471-478`; `registry.ts:378-397`; `prompt.ts:113`; `market-sale-paths.ts:101-194`.
-- Forgery probe not run (EIO); rejection verified by handler code.
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: forged spike price rejected. Negative: forged price changes cash; test must fail.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

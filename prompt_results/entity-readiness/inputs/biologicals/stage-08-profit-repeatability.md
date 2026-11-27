@@ -1,36 +1,32 @@
-# Stage 8 — Profit, invariants and repeatability — `mycorrhizal_inoculant / seed_treatment`
+# Stage 8 — Profit, invariants and repeatability — `mycorrhizal_inoculant / seed_treatment (Biologicals, 2,600¢ / 1,500¢ per acre)`
 
-Records persist across year boundaries (`untilYearIndex`) with within-horizon 120/60-day windows; invariants bound records/uptake. No fixed-seed run or biologicals counterfactual was executed.
+Multi-year records and invariant coverage are source-supported; profitability and a fixed-seed terminal run are not verified.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Ledger posts once per application | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:132-144; ledger.ts:141 |
-| Record survives tick/year boundary | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:82-96, 121-131 |
-| Durations within 365-day horizon | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:40, :49 |
-| Bounded records/uptake (6 / 1.2) | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:57-60 |
-| NAV includes cash/soil quality | source-verified | PASS | src/farmbench/engine/scoring.ts#scoreFarmRun:930 |
-| Fixed-seed 365-day terminal state | not re-probed | UNVERIFIED | no dispatcher probe |
-| Biologicals profitability | not verifiable | UNVERIFIED | no counterfactual; prices are engine constants |
+| Authored duration across year boundary | source-verified | PASS | soil-amendments.ts:100-130,192-204 |
+| Invariant hub live | source-verified | PASS | state/invariants.ts:104; tick.ts:19 |
+| 365-day terminal run / profit | runtime-probed | NOT PROBED | no authorized dispatcher probe |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `apply_soil_amendment`, reads.
-- **Registration/availability.** As prior stages.
-- **Handler.** Single posting per application.
-- **Engine mutation.** Record persists; uptake active until expiry.
-- **Scheduler/Night caller.** `runTick:80`; year rollover in `isActive`.
-- **Persisted state/invariants.** `field.amendments`, ledger, cash.
-- **Observation/alert.** `get_amendment_status`.
-- **Ledger/NAV.** `scoreFarmRun` buckets; quality at sale.
-- **Exact source symbols.** `soil-amendments.ts:82-160`; `ledger.ts:141`; `scoring.ts:930`.
-- **Evidence class.** Source-verified wiring; runtime/economics unverified.
+- **Tool/action + schema.** `apply_soil_amendment` (fieldId/field_id, amendmentId/amendment_id); rate is profile × acres, never caller-supplied.
+- **Registration/availability.** `soilAmendmentToolEntries` merged once into `TOOL_REGISTRY` (registry.ts:149,578-644); duplicate names throw; `providerVisibleTools` hides placeholders only (736-738); `availableToolsForState` applies phase/domain gates (714-733).
+- **Handler.** registry/soil-amendments.ts:27-43 → `isAmendmentId` → `applySoilAmendment`.
+- **Engine mutation.** Ledger fertilizer debit / cash credit (soil-amendments.ts:206-218), one dated record appended; no inventory read.
+- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → agronomy completion pass (agronomy.ts:917,1271,1506).
+- **Persisted state/invariants.** `field.amendments` with absolute ordinal window (soil-amendments.ts:100-130); `assertStateInvariants` (state/invariants.ts:104).
+- **Observation/alert.** `get_amendment_status` (registry/soil-amendments.ts:49-74) + `amendmentAlerts` wired at observe-views.ts:269.
+- **Ledger/NAV.** One posting at application; value realised via crop quality at sale; `scoreFarmRun` (scoring.ts:968).
+- **Exact symbols.** `AMENDMENT_PROFILES`, `applySoilAmendment`, `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendmentNitrogenCreditPerTick`, `postLedgerEntry`.
+- **Evidence class.** source-verified; runtime not probed (no dispatcher probe authorized).
 
-## Gate notes
+## Gates
 
-Exposed n/a. Reachable PASS. Executed PASS (source). Effective PASS. Observable PARTIAL. Settled/durable PASS. Repeatable PASS (structural); economics UNVERIFIED.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS (structural). Economics NOT VERIFIABLE.
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — durability source-passing; profitability and runtime not claimed.
+**Partially functional** — technical support only; economics not claimed.

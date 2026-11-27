@@ -1,25 +1,17 @@
-# Stage 4 — Nightly life and deadlines (term loan)
+# Stage 4 — Nightly life and deadlines (`term loan`)
 
-Verdict: **pass** — accrual, due-day service, default finalization and covenant checks all run at Night with a non-destructive missed-deadline path. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Systems | `interestAccrualNight` → `settlementSweepsNight` → `covenantsNight` in `createFinanceSystem` order. |
+| Engine | `accrueTermLoanInterest`, `serviceDueTermLoans`, `settleDueCreditDisbursements` (`finance/lending-night.ts:86-89`); `rolloverOperatingLine` (`:164`); `applyOverdraftDistress` (`:165`). |
+| Deadlines | `OPERATING_LINE_DUE_DAY = 275` (`lender.ts:34`), `COVENANT_CHECK_DAY = 306` (`:88`), review window 1–30 (`:28-31`); term loan due date persisted per loan. |
+| State/invariants | `negativeCashDays`, `insolventDays`, mandatory payment failure persisted; bankruptcy gate `scoring.ts#bankruptcyReason`. |
+| Observation/alert | `get_upcoming_obligations` names loan/covenant deadlines with enabling tools; Night notices for penalties/defaults. |
+| Ledger/NAV | Interest and payments post balanced legs; NAV reads ledger-derived debt. |
+| Symbols | `finance/lending-night.ts#interestAccrualNight/#settlementSweepsNight/#covenantsNight`; `finance.ts#accrueTermLoanInterest/#serviceDueTermLoans`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| Night accrues term interest and services due loans | source-verified | `lending-night.ts:86-89` | pass |
-| `serviceDueTermLoans` draws line then defaults or repays once | source-verified | `engine/finance.ts:541-619` | pass |
-| `COVENANT_CHECK_DAY = 306` → breach/waiver/default notices | source-verified | `lender.ts:77`, `#checkLenderCovenants:781-906` | pass |
-| Default sets `finance.defaultedLoanId`, bankruptcy gate | source-verified | `finance.ts:578`, `scoring.ts#bankruptcyReason:1385` | pass |
-| Covenant/loan deadlines in observation | source-verified | `observe-alerts.ts#namedDeadlines:378` | **fail (F-09)** |
+**Evidence matrix:** nightly accrual/payment/rollover with fixed deadline — source-verified; missed-deadline path posts fines/default consequences rather than rolling back — source-verified.
 
-## Full trace
-
-- **Public tool/action + schema:** no mutation tool for the Night pass; `refinance_loan` is the agent-side deadline action.
-- **Registration/availability:** `createFinanceSystem` orders `interestAccrualNight`, `settlementSweepsNight`, `covenantsNight`.
-- **Handler:** `lending-night.ts` functions.
-- **Engine mutation:** term loan balance increases with interest; due loans removed on payment; default marker written.
-- **Scheduler/Night:** called from `runTick` night phase each of 365 days.
-- **Persisted state/invariants:** `assertStateInvariants` requires defaulted loan to remain in `termLoans`.
-- **Observation/alert:** `COVENANT_DEFAULT → get_lender_status`; `LIEN_RELEASED`, `OPERATING_LINE_FROZEN` codes mapped; `namedDeadlines` omits day 275/306 (F-09).
-- **Ledger/NAV:** balanced term-loan repayment/interest postings; `bankruptcyReason` uses default.
-- **Fix refs:** F-09.
+**No finding at this stage.** **Regressions:** positive — day 306 covenants evaluate against `computeNav`; negative — a loan paid on its due day reduces balance exactly once.

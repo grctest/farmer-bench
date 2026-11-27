@@ -1,28 +1,23 @@
 # Stage 10 — Failure modes and recovery — gate
 
-Gate classification: **Partially functional (tool rejections specific; NAV and construct recovery absent)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Partial (source-verified).** Tool rejections are specific and mostly non-destructive; the scheduler pause is generic and a rejected repair cannot mint condition/cash.
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: registration rejects unknown kind, duplicate id, insufficient cash | `src/farmbench/tools/registry/infrastructure.ts:107-125; infrastructure-assets.ts:260-271` |
-| source-verified: inspection rejects missing seed and unknown id | `src/farmbench/tools/registry/infrastructure.ts:192-217` |
-| source-verified: repair rejects unknown id and insufficient cash | `src/farmbench/tools/registry/infrastructure.ts:232-245` |
-| source-verified: three identical failing calls are locked per phase | `src/farmbench/runner/dispatcher.ts:943-970,1159-1174` |
-| source-verified: rejected repair cannot post cash or condition | `src/farmbench/tools/registry/infrastructure.ts:236-246` |
-| source-verified: repair has no no-op guard | `src/farmbench/tools/registry/infrastructure.ts:230-265` |
+| Guard | Code | Non-destructive | Evidence |
+|---|---|---|---|
+| Unknown asset / field | `UNKNOWN_ID` / `UNKNOWN_FIELD` | yes | infrastructure.ts:242-244; scheduler pause field branch :824-838 |
+| Insufficient cash | `INSUFFICIENT_CASH` | yes | infrastructure.ts:125-131,304-310 |
+| Healthy asset repair | `PRECONDITION_FAILED`/`NO_REPAIR_NEEDED` | yes | infrastructure.ts:297-303 |
+| Missing/unfinished construct order | `PRECONDITION_FAILED` + `enablingTool:start_work_order` | yes | infrastructure.ts:253-263 |
+| Duplicate construct restoration | `NO_CONSTRUCT_REMAINING` | yes | infrastructure.ts:274-284; infrastructure-assets.ts:582-593 |
+| Failed field block | `WORK_ORDER_PAUSED`/`weather` | pause only, auto-resume | scheduler/index.ts:830-849 |
 
-## Full implementation trace
+## Trace
 
-Public tool/action: `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_infrastructure_status`.
-Reachable/executed: dispatcher locks the third identical failing call for the phase (dispatcher.ts:943-970,1159-1174), so guard paths fail safely rather than looping.
-Rejection specifics: `VALIDATION_ERROR` (bad kind/no seed), `INSUFFICIENT_CASH`, `UNKNOWN_ID`, `INSPECTION_DEFECT`. All rejections return the incoming state unchanged and post no ledger entry (source-verified). The scheduler's generic failed-asset pause is less specific (stage 04).
-Recovery paths: failed asset -> `repair_infrastructure_asset`; overdue asset -> `inspect_infrastructure_asset`; storm/flood -> `protect_flood_assets` is unavailable for this id (stage 07); lien-blocked sale path is unrelated to this asset and is not credited here. A rejected repair mints neither condition nor cash, but a repeated successful repair recharges (finding F-07).
-Evidence class: source-verified; no runtime probe.
+- Overdue inspection -> `INFRASTRUCTURE_INSPECTION_DUE` notice (no enabling tool, F-04). Failed asset -> `INFRASTRUCTURE_FAILED` + kind-specific notice with repair tool (infrastructure-assets.ts:1457-1495).
+- Blocked field -> scheduler pause with hardcoded weather reason (F-03); status tool discloses `blockingCode`/`failedAssetIds` instead (infrastructure.ts:370-383).
+- A rejected repair does not mint condition or cash: the no-op guard returns unchanged state before any ledger posting, and the work-order branch posts `costCents:0` only after a completed order (:285-295).
+- Lien-blocked sale is a separate, generic sale gate (`SALE_REQUIRES_LIEN_RELEASE`, observe-alerts.ts:2236) and is not specific to this asset.
 
-## Entity-specific conclusion (gate, due day 140)
-
-NO live consumer of the gate condition for access or security. `theftDeterrenceFactor` reads security controls, patrol recency and serviced cameras only; the gate asset is never read. Live effects are the generic work-order block and generic pasture gate.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+No runtime probe.

@@ -1,39 +1,45 @@
-# Stage 6 — Distress interaction
+# Stage 6: Distress interaction — lender-covenant collateral farmer
 
 ## Stage verdict
 
-Partially functional. Emergency micro-credit, returned-payment/hold clearing and credit-denial recording post state and cash; the automated denial screen is advisory-only relative to approval (source-verified; runtime not re-probed).
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-Verify `request_emergency_micro`, `record_returned_payment`, `clear_supplier_hold` and `record_credit_denial`: caps, period interest, rating events, supplier holds, overdraft distress, denial provenance and government-credit unlock authority.
+`request_emergency_micro`, `record_returned_payment`, `clear_supplier_hold`, `record_credit_denial`; caps, period interest, rating events, supplier holds, overdraft distress, denial provenance and government-credit unlock authority.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | All four tools in `financeToolEntries`/`financeCreditToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `product`, `amountCents`, `supplierId` keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | finance / finance-credit invokes. | source-verified |
-| Engine mutation | `src/farmbench/engine/credit.ts#applyOverdraftDistress`, `#applyRatingEvent`, `#commercialDenialOnRecord`, `#creditDecision`; `src/farmbench/engine/calibrated-finance.ts#commercialDenialReason` (:452). | source-verified |
-| Scheduler / Night caller | Due disbursement settlement in `src/farmbench/engine/finance.ts#settleDueCreditDisbursements`. | source-verified |
-| Persisted state / invariants | Denial markers, supplier holds, rating events, loan ids; `assertStateInvariants`. | source-verified |
-| Observation | `OVERDRAFT_DISTRESS` enabling tool at `observe-alerts.ts:1427`. | source-verified |
-| Ledger / NAV / scoring | Interest/fees and disbursements via `postLedgerEntry`; `scoreFarmRun`. | source-verified |
+| Registry entry + phase | Emergency micro and distress tools in `finance-credit.ts` / `finance.ts` | source-verified |
+| Provider schema / fallback | `amountCents`, `vendorId`, `reason`, `denialId` keys registered | source-verified |
+| Dispatcher validation | Emergency principal bounded; returned-payment id must exist | source-verified |
+| Handler | `credit.ts#applyOverdraftDistress`, `#applyRatingEvent`, `#commercialDenialOnRecord`; `finance.ts#settleDueCreditDisbursements` | source-verified |
+| Engine mutation | Distress applies period interest and rating events once; supplier holds persist on state | source-verified |
+| Scheduler / Night caller | `finance/lending-night.ts` calls `applyOverdraftDistress` and settlement passes | source-verified |
+| Persisted state / invariants | Denial marker/loan ids unique; `assertStateInvariants` | source-verified |
+| Observation / alert | Denial provenance and holds surfaced in credit status and observation | source-verified |
+| Ledger / NAV / scoring | Interest and fees post once; debt and NAV reflect unpaid balances | source-verified |
 
 ## Positive path
 
-The agent records a genuine commercial denial, which unlocks government-direct credit; clearing a supplier hold restores supplier credit.
+A returned payment triggers a bounded rating event and supplier hold, and clearing the hold restores access once the obligation is settled.
 
 ## Negative / guard path
 
-A caller-created denial marker with no screen evidence is a trust-boundary risk; the `commercialDenialReason` screen is computed at `finance-credit.ts:175` and reported but approval gates on `commercialDenialOnRecord` at `credit.ts:226,545`.
+A caller-created denial cannot fabricate government-credit unlock; denial provenance is engine-derived.
 
-## Citations
+## Exact source citations
 
-`src/farmbench/engine/credit.ts#applyOverdraftDistress`, `#applyRatingEvent`, `#commercialDenialOnRecord`, `#creditDecision`; `src/farmbench/engine/calibrated-finance.ts#commercialDenialReason`; `src/farmbench/tools/registry/finance-credit.ts:163-188`; `src/farmbench/engine/finance.ts#settleDueCreditDisbursements`.
+- `src/farmbench/engine/credit.ts#applyOverdraftDistress`, `#applyRatingEvent`, `#commercialDenialOnRecord`, `#creditDecision`
+- `src/farmbench/engine/finance.ts#settleDueCreditDisbursements`
+- `src/farmbench/engine/finance/lending-night.ts`
 
-## Stage findings
+## Evidence labels
 
-- **LC-10 — Medium — still-open:** the denial screen is reported but does not gate approval; see findings-and-fixes.md.
+**source-verified**; no runtime probe.
+
+## Stage-specific findings
+
+No source-verified defect at this stage.

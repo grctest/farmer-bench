@@ -1,47 +1,31 @@
-# FarmBench individual-entity audit — Apple orchard block (`apple`)
+# README — Apple orchard block (`apple`) entity-readiness audit
 
-## Audit frame (reused by every stage doc)
+**Overall verdict: Partially functional.** The establishment → care → bearing-gate → harvest → sale → NAV/removal loop is present and source-verified, but a caller-triggered invariant crash and a latent later-age score hazard block full functional status. **Separate economic result:** no in-horizon monetization for `apple` (bearing age > 1); the block is an honestly disclosed capital/NAV play.
 
-| Field | Value | Evidence class |
-|---|---|---|
-| Entity | `apple` / "Apple orchard" — 900 chill hours, dormancy 350–70 (wrap), thinning 100–160, bearing 4 years, 1,800,000¢/ac establishment, 20,000 lb/ac @ 45¢/lb, biennial 0.18, target load 65%, prune 24,000¢/ac, thin 32,000¢/ac | source-verified — `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` lines 26–42 |
-| Seed | 3 (published profitable reference seed) | committed-artifact — `README.md:3`; not re-probed |
-| Ruleset | `standard` | source-verified — `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID` |
-| Opening scenario | canonical `standard` (`buildStartingState`) | source-verified — `src/farmbench/engine/state/opening-scenarios.ts:23–32` |
-| Horizon | 365 days / one crop year; 730 days only for the continuity reconciliation | source-verified — `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`; `src/farmbench/runner/dispatcher.ts#invokeToolCore` horizon gate |
-| Runtime | **not re-probed** — no dispatcher probe, `bun test`, check chain or live provider | declared, not an observation |
+- Persona: Apple orchard block (`apple`) as a multi-year capital asset, seed `fb-audit-044` recorded, **no runtime probe executed**. Evidence classes: **source-verified** (direct read of current `src/` and `lat.md/`), **committed-artifact** (dated prior report, not proof of current behaviour), **runtime-probed** (a dispatcher/tick execution actually run), **historical** (superseded claim). No runtime probe was run in this audit.
+- `PERENNIAL_PROFILES.apple` (`perennial-blocks.ts:37-52`): chillHours 900, dormant 350-70 (wrap), thin 100-160, bearingAgeYears **4**, biennialStrength **0.18**, targetCropLoadPct 65, establishment 1,800,000¢/acre, prune 24,000¢/acre, thin 32,000¢/acre, 20,000 lb/acre at bearing, 45¢/lb.
+- age = yearIndex - establishedYearIndex + 1; `harvestBlock` returns `NOT_BEARING` while age < 4 (`:476-477`). Single 365-day run cannot bear → `get_perennial_profiles` sets `noMonetizationPath: true` and `yearsToBearing: 4` (`tools/registry/perennial-blocks.ts:462-463`).
 
-Evidence labels: **source-verified (S)** = read from current `src/`; **committed-artifact (CA)** = dated doc/catalog evidence, not current behaviour; **runtime-probed (R)** = none here; **historical (H)** = prior audits, never current status.
+## Stage documents
+- [Stage 1: Identity, catalog exclusion and discovery](stage-01-identity-catalog-discovery.md)
+- [Stage 2: Establishment and block creation](stage-02-establishment-block-creation.md)
+- [Stage 3: Training system and crop load](stage-03-training-system-crop-load.md)
+- [Stage 4: Dormant pruning and annual work](stage-04-dormant-pruning-annual-work.md)
+- [Stage 5: Multi-year maturation and the bearing gate](stage-05-multi-year-maturation-bearing-gate.md)
+- [Stage 6: Yield factor mechanics](stage-06-yield-factor-mechanics.md)
+- [Stage 7: Harvest and grade](stage-07-harvest-and-grade.md)
+- [Stage 8: Sale and outlet gates](stage-08-sale-and-outlet-gates.md)
+- [Stage 9: NAV, value and removal](stage-09-nav-value-and-removal.md)
+- [Stage 10: Alerts and observation](stage-10-alerts-and-observation.md)
+- [Stage 11: Failure modes and recovery](stage-11-failure-modes-and-recovery.md)
+- [Stage 12: Profit, invariants and repeatability](stage-12-profit-invariants-repeatability.md)
 
-## Verdicts
+## Cross-cutting
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and positive/negative regressions.
+- [verification.md](verification.md) — sources read, probes not run, prior-artifact reconciliation.
 
-| Scope | Verdict |
-|---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — identity, establishment, pruning, thinning, bearing gate, grading, NAV and removal are wired; the advertised fruit-sale loop is source-dead (P-01) and three other High defects remain. |
-| Economic viability | **Not verifiable (source-only)** — a four-year bearing gate makes an in-year apple sale impossible by source arithmetic (`age = yearIndex − establishedYearIndex + 1 < 4`); no fixed-seed run was authorized. |
-
-**1 Critical, 3 High, 4 Medium, 4 Low** findings. The 365-day bearing gate is honest (`get_perennial_profiles.noMonetizationPath = true`), but the documented "age-based salvage" claim is false (P-04).
-
-## Documents
-
-| Stage | File | Status |
-|---|---|---|
-| 1 Identity, catalog exclusion, discovery | `stage-01-identity-catalog-discovery.md` | Partially functional |
-| 2 Establishment and block creation | `stage-02-establishment-block-creation.md` | Partially functional |
-| 3 Training system and crop load | `stage-03-training-system-crop-load.md` | Partially functional |
-| 4 Dormant pruning and annual work | `stage-04-dormant-pruning-annual-work.md` | Partially functional |
-| 5 Multi-year maturation and bearing gate | `stage-05-multi-year-maturation-bearing-gate.md` | Partially functional |
-| 6 Yield factor mechanics | `stage-06-yield-factor-mechanics.md` | Partially functional |
-| 7 Harvest and grade | `stage-07-harvest-and-grade.md` | Partially functional |
-| 8 Sale and outlet gates | `stage-08-sale-and-outlet-gates.md` | Not functional |
-| 9 NAV, value and removal | `stage-09-nav-value-and-removal.md` | Partially functional |
-| 10 Alerts and observation | `stage-10-alerts-and-observation.md` | Partially functional |
-| 11 Failure modes and recovery | `stage-11-failure-modes-and-recovery.md` | Partially functional |
-| 12 Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Partially functional |
-| Ranked findings | `findings-and-fixes.md` | 1 Critical / 3 High / 4 Medium / 4 Low |
-| What was checked | `verification.md` | source-only; no runtime claim |
-
-## Reading rule
-
-A helper, constant, state field or notice with no live caller is **not** an implemented loop. Each stage doc separates live callers from advisory seams and tags material claims with an evidence class. Runtime success is never inferred from source-only wiring.
+## Top findings (severity)
+1. **Critical** — P-01: `record_block_yield` persists unbounded score → next tick throws (`registry/perennial-blocks.ts:383-399` vs `invariants-extra.ts:459`).
+2. **High** — P-02: harvested factor can exceed the 1.0 invariant bound in later years (`perennial-blocks.ts:713-745`, `:513`).
+3. **Medium** — P-03: schema admits `crop_id` but handler ignores it (`registry/perennial-blocks.ts:135` vs `:183`).
+4. **Medium** — P-04: owner-hour gate no-op without the `wellbeing` seam (`:42-64`).

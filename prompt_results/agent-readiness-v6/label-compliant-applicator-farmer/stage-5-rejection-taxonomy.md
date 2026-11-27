@@ -1,50 +1,27 @@
-# Stage 5 — Rejection taxonomy — label-compliant applicator
+# Stage 5: rejection taxonomy
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Default refusing set | bad rate/wind/pollinator/stage | `BLOCKING_LABEL_REASONS` = 5 reasons | `isBlockingLabelReason(reason, strict=false)` | n/a | n/a | `LABEL_VIOLATION` with `blocks` | n/a | work-order-label-checks.ts:276,305 | source-verified |
+| Strict refusing set | spray_field strict | `STRICT_BLOCKING_LABEL_REASONS` = 9 cuts | `isBlockingLabelReason(reason, true)` | n/a | n/a | `LABEL_VIOLATION` | n/a | work-order-label-checks.ts:291,447,482 | source-verified |
+| Rate/annual/under-rate path | spray_field | Booked with warning; under-rate recorded as `spray_label` violation | `recordViolation` for each reason | Night inspection lottery | compliance violation seam | warnings in result | priced via standing/efficacy | work-order-label-checks.ts:205-213 | source-verified |
+| Wind/drift/inversion/rainfast/temperature | spray_field | Computed from dailyWeather in checker conditions | Violations + warnings, not refusal | n/a | n/a | warnings | priced efficacy/standing | work-order-label-checks.ts:122-180 | source-verified |
+| Pollinator/RUP | spray_field | Bloom + hives warning; `applicatorCertified` passed to checker | Priced under standard; refused under strict | Activation checks `sprayer_applicator` and `wps_handler` | certifications on worker | POLLINATOR_ADJACENCY warning with enabling tools | priced bloom hazard | work-order-label-checks.ts:141-144,217-242 | source-verified |
 
-Verify the current blocking reasons are exactly `PHI`, `REI`, `PLANT_BACK`, `BUFFER` for public spray booking, and trace rate, annual-rate, under-rate, wind, drift, inversion, rainfast, temperature, pollinator, stage, crop-window and RUP cuts to their booked/priced/rejected path.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `spray_field` phase M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | checker inputs via `ApplicationConditions` fallback keys | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs` | Enforced | source-verified |
-| Handler | `applySprayLabelChecks` `work-order-label-checks.ts:85`; `isBlockingLabelReason` `:230` | Real handler | source-verified |
-| Engine mutation | `applicationViolationReasons` `:1097` enumerates all cuts | Mutates via BOOK | source-verified |
-| Scheduler / Night caller | activation repeats standard blocks | Runs | source-verified |
-| Persisted state / invariants | `LABEL_VIOLATION` is non-destructive; state unchanged | Guarded | source-verified |
-| Observation | block list returned in result `data.blocks` | Observable | source-verified |
-| Ledger / NAV / scoring | non-blocking cuts priced at completion (`crop-operations.ts`) | Settled | source-verified |
-
-## Positive path
-
-`BLOCKING_LABEL_REASONS` (`:226`) is `{PHI, REI, PLANT_BACK, BUFFER}`; `checkZoneSprayBlocks` and `checkStandardSprayBlocks` skip non-blocking reasons via `isBlockingLabelReason` (`:367`). `checkApplicationLabel` still returns the first refusal for any cut, so the pure checker and public policy are explicitly separated.
-
-## Negative / guard path
-
-A rate over the label ceiling, high wind, active pollinator notice or out-of-ladder stage does not refuse booking: those cuts are recorded and priced only. The persona cannot make the gate refuse on them, so the advertised "never-rejected" edge is narrower than the documented label law.
-
-## Exact citations
-
-- `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS` (`:226`)
-- `src/farmbench/tools/work-order-label-checks.ts#isBlockingLabelReason` (`:230`)
-- `src/farmbench/engine/application-constraints.ts#applicationViolationReasons` (`:1097`)
-- `src/farmbench/engine/application-constraints.ts#LABEL_VIOLATION_CODE`
-- `src/farmbench/engine/application-constraints.ts#stageAllowed` (`:219`)
-- `src/farmbench/engine/application-constraints.ts#bufferMet` (`:173`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+The prompt asks that every reason be traced to a booked/priced/rejected path rather than assumed from the pure checker. Source shows the five-reason default refusing set plus the nine-reason strict set; rate, annual-rate, under-rate, wind, drift, inversion, rainfast, temperature, pollinator, stage and RUP cuts are evaluated by `applicationViolationReasons` and recorded as violations/warnings when not refused. The RUP certification input is state-derived from the worker record (`certifications.includes("sprayer_applicator")`), and the activation layer additionally requires `sprayer_applicator` and `wps_handler` plus `spray_hand` (field-work.ts:147). The documented blocking taxonomy in `lat.md/tool-domains.md` matches source; the older four-reason claim is stale (L-05).
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| L-01 | High | Blocking set excludes rate/annual-rate/wind/drift/inversion/rainfast/temperature/pollinator/stage/crop-window/RUP cuts. |
+- L-05: prior four-reason taxonomy is stale; source publishes five default reasons.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

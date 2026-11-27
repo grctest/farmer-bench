@@ -1,41 +1,31 @@
-# Honey-humidity-storage farmer — agentic-readiness audit (v2, original re-analysis)
+# Honey-humidity-storage farmer — agentic-readiness audit
 
-**Verdict: Partially ready (closest to fully ready of the five).** Core gap: storage grade is genuinely weather-driven and reaches lot value/cash, but the storage-day accumulator advances per tick rather than per day and the harvest crystallization flag is caller-supplied; no fixed-seed year demonstrates a storage-quality profit premium.
+**Verdict: Ready on mechanics; profitability unproven.** Warm/humid storage downgrades honey, cool storage crystallizes it, extraction capacity gates the harvest, residue holds block sale, and — contrary to older audit folders — daily weather now reaches stored honey through `bees-winter-storage.ts`. What is missing is a fixed-seed season proving careful storage pays, plus a caller-default seam that can overwrite accumulated storage truth.
 
-**Lens.** Warm humid storage downgrades honey, cool storage crystallizes it, and residue holds force processing. Persona: honey-only apiary, fixed seed 1, public tool surface, no live provider.
+**Lens/persona.** Extract within labor capacity, choose cool/dry storage to protect grade, wait out residue holds, sell graded lots. Honey-only apiary, seed 1, public tools, no live provider.
 
-## What works (verified in current source)
+## What works (source-verified)
 
-- `advanceHoneyStorage` receives live `wx.relativeHumidityPct` and `wx.tMaxC` (`src/farmbench/engine/bees-winter-storage.ts:101-109`), called from the daily apiary tick (`bees.ts:1116-1135`). The previously flagged gap (RH never reaches storage) is closed.
-- `dryStorageSuitability`/`apiaryStorageQuality` (`apiary-quality.ts:206-261, 299-352`) apply temperature/humidity/moisture rules and crystallization (`tempC<10 && days>90`).
-- `manage_bees action=storage` is routed (`tools/livestock/registry-livestock-bees.ts:78-79`) and regrades/revalues every honey lot, posting carryover cost to cash (`registry-livestock-bees-storage.ts:16-128`).
-- `honeyGrade`/`harvestCapacity`/`extractionLabour` are live (`apiary-quality.ts:123-200, 763-795`), with throughput `HONEY_EXTRACTION_KG_PER_WORKER_DAY=200` (`:12`).
-- Residue/withdrawal holds physically block honey sale (`food-safety.ts#apiarySaleBlocked:280-291`, `registry-livestock-sales.ts:573-585`), and harvest stamps `lotHoldUntilTick` (`registry-apiary-harvest.ts:235-241, 326-328`).
-- Grade reaches cash via lot `valueCents` and `productQualityMultiplier` (`registry-apiary-harvest.ts:214-234`; `registry-livestock-sales.ts:316-346, 704-710`).
+- `apiary-quality.ts#honeyGrade:123` grades A/B/C/processing from moisture, purity, crystallization, residue and smoke taint; multipliers 1/0.9/0.72/0.4. `#dryStorageSuitability:206` prices warm (>30 °C), humid (>65 %) and wet (>18.6 %) storage over `days^0.5`; cool storage (<10 °C, >90 d) sets `crystallized`. Runtime probe: 19 %/32 °C/80 %/180 d → `processing`, 60 % loss; 17.5 %/12 °C/55 %/180 d → `A`, 0 % loss.
+- **Weather→storage gap is closed:** `weather.ts#relativeHumidityForDay:413` → `weatherForRunDay:1586` → `bees.ts:865-870` passes `wx` into `bees-winter-storage.ts#settleApiaryWinterAndStorage:14`, which calls `advanceHoneyStorage:270` with `ambientHumidity = wx.relativeHumidityPct` and `ambientTempC = wx.tMaxC` (`:107-115`) and scores `apiaryStorageQuality:299` (`:123-130`). Bees persists `storageTempC/HumidityPct/Days/storedGrade` (`bees.ts:1329-1336`).
+- `registry-livestock-bees-storage.ts#manageBeesStorage:17` is routed (`registry-livestock-bees.ts:144-145`), revalues honey lots by grade ratio (`:66-78`) and charges carryover (`:80-113`). `harvestCapacity:817` and `extractionLabour:178` gate extraction.
+- Residue holds: `registry-apiary-harvest.ts#honeyTradeBlocked:36` checks `apiarySaleBlocked`, called by apiary, livestock-sales and generic livestock sale paths; harvest stamps `lotHoldUntilTick` (`:254-260, 345-347`). `buyerChannelGate:867` is used at `registry-livestock-sales.ts:877`; grade controls realized value at `registry-apiary-harvest.ts:249-253`.
 
 ## What is broken or missing
 
-1. **Medium-High** — `advanceHoneyStorage` increments `storageDays` on every tick (4/day), so crystallization/loss accumulates ~4× too fast (`apiary-quality.ts:282`; `bees-winter-storage.ts:102-109`).
-2. **Medium** — Harvest `crystallized` is a caller flag (`registry-apiary-harvest.ts:168`) while storage quality derives crystallization internally, creating two grade paths.
-3. **Medium** — `manageBeesStorage` defaults temp/humidity/days to 20/55/180 when no honey entry and revalues all honey lots uniformly.
-4. **Medium** — Withdrawal holds block *sale*, not processing/extraction; a held lot is still minted and graded.
-5. **High** — No fixed-seed profitable storage-quality season; reference seed 1 loses ~$4.7k and has no apiary/storage counterfactual.
+1. **High** — No published profitable fixed-seed storage season; only a static `honey_grade` NAV lens (`lifecycle-drivers-environmental.ts:13-19,88-103`).
+2. **Medium** — `manageBeesStorage` defaults `tempC=20, humidityPct=55, days=180` (`:33-39`) write one caller scalar to **all** colonies, replacing weather-accumulated `storageTempC/HumidityPct` and jumping `storageDays`. Fix: default from state and ignore/bound caller-supplied `days`.
+3. **Medium** — `observe.ts:533-546` reads stale `moisturePct`/`floralPurityPct` instead of `honeyMoisturePct`/`honeyFloralPurityPct`, so the food-safety grade view hides storage quality. Fix field names.
+4. **Low** — `get_apiary_quality` (`foundation.ts#apiaryQuality:563`) omits `storedGrade`, `storageLossPct`, `storageTempC/HumidityPct`, though `ApiaryObservation:948` has them. Fix: add to the quality row.
 
 ## Stage documents
 
-- [Stage 1 — Orientation](stage-1-orientation.md)
-- [Stage 2 — Harvest capacity](stage-2-harvest-capacity.md)
-- [Stage 3 — Storage conditions](stage-3-storage-conditions.md)
-- [Stage 4 — Weather linkage](stage-4-weather-linkage.md)
-- [Stage 5 — Residue holds](stage-5-residue-holds.md)
-- [Stage 6 — Sale and grade](stage-6-sale-and-grade.md)
-- [Stage 7 — Profit](stage-7-profit.md)
-- [Findings and fixes](findings-and-fixes.md)
+[1 Orientation](stage-1-orientation.md) · [2 Harvest capacity](stage-2-harvest-capacity.md) · [3 Storage conditions](stage-3-storage-conditions.md) · [4 Weather linkage](stage-4-weather-linkage.md) · [5 Residue holds](stage-5-residue-holds.md) · [6 Sale and grade](stage-6-sale-and-grade.md) · [7 Profit](stage-7-profit.md) · [Findings and fixes](findings-and-fixes.md)
 
 ## Key docs / symbols
 
-`lat.md/livestock.md#Apiary`, `lat.md/enterprise-economics.md#Apiary quality`, `lat.md/weather.md#Daily weather`; `apiary-quality.ts#honeyGrade/#dryStorageSuitability/#advanceHoneyStorage/#apiaryStorageQuality/#harvestCapacity`, `bees-winter-storage.ts#settleApiaryWinterAndStorage`, `weather.ts#relativeHumidityForDay`, `registry-livestock-bees-storage.ts#manageBeesStorage`, `food-safety.ts#apiarySaleBlocked/#lotHoldActive`.
+`lat.md/livestock.md#Apiary#Winter ration and honey storage`, `lat.md/enterprise-economics.md#Apiary quality`, `lat.md/weather.md#Daily weather`; `apiary-quality.ts#honeyGrade/#dryStorageSuitability/#harvestCapacity`, `bees-winter-storage.ts#settleApiaryWinterAndStorage`, `registry-livestock-bees-storage.ts#manageBeesStorage`, `registry-apiary-harvest.ts#honeyTradeBlocked`.
 
 ## Method / constraints
 
-Design docs read first; each stage checked for exposure, reachability and functional settlement against current source. No source or `lat.md/` modified; no live model provider invoked.
+Docs read first; every mechanic re-verified source-first. Pure-function probes used Node v26 type-stripping; no full season run (Bun runtime unavailable), no live provider. No source/docs/artifacts modified.

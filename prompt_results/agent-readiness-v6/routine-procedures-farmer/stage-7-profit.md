@@ -1,38 +1,29 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (not verifiable)
 
-## Stage verdict: Not verifiable
+Source arithmetic establishes costs and bounds, but no authorized fixed-seed 365-day run was performed, so no profitability claim can be made for this persona.
 
-Procedures post real fees and complications, but the procedure score does not reach welfare or sale value and no skilled-vs-under-skilled counterfactual exists; source-only audit cannot claim the strategy pays.
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | fee cells in `ROUTINE_PROCEDURES` (`routine-husbandry.ts:35`) |
+| Reachable | Pass | source-verified | per-head integer charge `max(1, round(cost*max(1,head)))` |
+| Executed | Pass | source-verified | balanced ledger posting |
+| Effective | Partial | source-verified | welfare benefit is bounded (`procedurePoints` max ~3); sale multiplier is published but not settled |
+| Observable | Pass | source-verified | `costCents` and `complication` returned |
+| Settled | Pass | source-verified | cash from `accountBalanceCents(ledger,'cash')`; NAV scoring `scoreFarmRun` |
+| Repeatable | Not verifiable | — | no run executed; committed reference seeds 1–3 are unprofitable (committed-artifact `README.md:3`) |
 
-Compare skilled, under-skilled, repeated, skipped and complicated procedures through welfare, production, sale access, cash and NAV.
+## Trace
 
-## Evidence chain
+Clean-record welfare uplift: at 20 clean records, `husbandryProcedureScore` saturates at 1, adding `round(0.5*6)=3` welfare points; complications subtract `0.12` each from the score and 5 health points each. Economic viability requires comparing clean vs under-skilled vs skipped vs complicated paths through welfare premium, sale access and cash. `procedureSaleMultiplier` would add up to +3% at a clean history but has no settlement caller, so the modeled benefit is capped by the welfare premium only.
 
-| Gate | Finding | Evidence |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | procedure actions, sale tools, `manage_workforce`/`train_worker` enabling tools | source-verified |
-| Provider schema/fallback/aliases | product/head aliases normalized | source-verified |
-| Dispatcher validation | sale gates and result codes | source-verified |
-| Handler | per-head fees and complication surcharges post to `veterinary`/`cash` | source-verified |
-| Engine mutation | `healthPct` welfare delta, treatment/withdrawal, bounded records | source-verified |
-| Scheduler/Night caller | Night withdrawal/disease passes | source-verified |
-| Persisted state/invariants | cash/ledger agreement, procedure cap | source-verified |
-| Observation | procedure results, no procedure score | source-verified |
-| Ledger/NAV/scoring | `scoreFarmRun`, welfare premium reads `welfareIndex`; committed reference seeds 1/2/3 = −2,095,172 / −3,531,137 / +1,315,119¢ | committed-artifact |
+| Per-head cost makes large herds expensive | source-verified | `routine-husbandry.ts:236-240` |
+| No sale-side realization of procedure quality | source-verified | `livestock-welfare.ts#procedureSaleMultiplier` sole import `observe.ts:48` |
+| Reference seeds unprofitable | committed-artifact | `README.md:3`, `docs/reference/scripted-year-baseline.json` |
 
-## Positive path
-
-Skilled clean procedures raise health slightly at a published fee; a welfare premium may apply through the separate welfare path.
-
-## Negative/guard path
-
-Under-skilled calls are rejected without charge; complications add cost and withdrawal; no measured net margin difference is claimed.
-
-## Findings
-
-- **RP-05 (Low):** no skilled-vs-under-skilled counterfactual or profitability floor. Fix: publish a paired lens through `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` once RP-01 lands, and a reviewed floor; do not invent constants.
-- **RP-01 (High here):** without downstream wiring, the only economic difference between careful and skipped procedures is the fee.
-
-Source label: source-verified for mechanics; committed-artifact for baseline. No runtime probe was run.
+Finding: RP-01, RP-04. No **runtime-probed** claim.

@@ -1,22 +1,14 @@
-# Stage 7 — Profit (bee-foraging-weather)
+# Stage 7 — Profit
 
-**Status: partially working.** Each mechanic is consequential in state and NAV, but no fixed-seed apiary year demonstrates that weather-aware placement/harvest wins.
+**Question:** does a fixed-seed 365-day year reward weather-aware placement/harvest and punish rain and wind?
 
-## Design intent
+**Status:** source-derived prediction; **no runtime probe was executed**, no provider invoked.
 
-Prompt §3.7 asks whether a fixed-seed 365-day year rewards timing around flyable weather. `lat.md/agent-readiness.md` requires a fixed-seed dispatcher run and a published counterfactual.
+**Source-verified profit levers:**
+- Reward: `manage_bees place` writes `placementFactor` from bloom geography (`registry-livestock-bees-actions.ts:159-167`); `forageIndex = 1` on optimal 18–32 °C dry calm days (`apiary-quality.ts:381-407`); `updateColony` multiplies gain by that index (`bees.ts:345-349`); `harvestCapacity` converts supers to a saleable lot (`registry-apiary-harvest.ts:153-166`); catalog `daily_nectar_flow_kg = 0.08` and season days 60–240 are live (`apiary.json:14-16`).
+- Punish: driving rain (>5 mm in bloom) zeroes `forageIndex`; cold/hot/wind floor at 0.2; drought severity down to 0.3 (`apiary-quality.ts:102-104,395`); dearth beyond 28 ticks drains health/population (`bees.ts:1126-1135`).
+- `pollinationFactor` reaches crop value through `canonicalPollinationFactor` at both flowering and harvest (`agronomy.ts:901`, `crop-completion.ts:2127`).
 
-## What works / is consequential
+**Verdict:** The year is consequential and the agent can act on it (place near bloom, time harvest to flyable windows, feed during dearth). Grade, however, does not move with forage weather (stage 6), and the cited `pollinationForageWeather` is dead (stage 5), so two of the prompt's claimed levers are mis-specified rather than broken mechanics. No published bee-foraging counterfactual appears in `lat.md/environmental-systems.md`.
 
-- Honey grade, neighbour standing and other environmental quality now carry signed NAV adjustments: `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown:330-362` sums `standingCents` (`:330-341`) and `honeyGradeCents` (`:343-349`); `environmentalQualityCents` feeds book NAV (`:365-368`).
-- Pollination fees and honey sales post real cash (`bees.ts:1389-1407`; `registry-livestock-sales.ts` settlement path), so weather-driven forage reductions do reach cash.
-- A careful-vs-neglect environmental driver exists (`src/farmbench/runner/lifecycle-drivers-environmental.ts:11, 66-80`), but its apiary lens only flips `honey_grade` to A vs processing; it does not vary forage weather.
-
-## What is broken / missing
-
-- The published reference year has no beekeeping at all: `docs/reference/scripted-year-baseline.json` records seeds 1/2/3 with one harvested *crop* lot and profits −470,673 / +883,993 / +1,511,275 cents; seed 1 is still unprofitable and no apiary `mechanicScenarios` entry exists.
-- Consequently a honey-only agent cannot demonstrate a weather-timed profitable season from the shipped artifacts; profitability of the mechanic is asserted by unit tests (`tests/unit/engine/apiary-calibrated-forage.test.ts`, `bees-w7-environmental.test.ts`) rather than a published season.
-
-## How to fix
-
-Add a bee-foraging-weather driver that establishes hives, places them on blooming fields, harvests after high-index windows, and publishes seed-1/2/3 NAV plus a no-weather-aware counterfactual in `docs/reference/scripted-year-baseline.json`; verify the published `profitable` flags bidirectionally as for the crop driver.
+**Fix:** correct the poisoned citations, then add a `weather_timed_apiary` vs `naive_apiary` fixed-seed lens.

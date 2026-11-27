@@ -1,28 +1,23 @@
-# Stage 07 — Storm, flood and weather damage — culvert
+# Stage 07 — Storm, flood and weather damage
 
-Gate classification: **Not functional for this asset kind**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Not functional for this asset kind (CUL-01/CUL-02).**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: storm cap 40, flood cap 15 | `src/farmbench/engine/infrastructure-assets.ts:58-61, #applyStructureWeatherDamage:676-686, #applyFloodAssetExposure:995-1001` |
-| source-verified: both mutators target only structures and machines | `src/farmbench/engine/infrastructure-assets.ts:689-713,1003-1061` |
-| source-verified: live event callers pass no infrastructure asset ids | `src/farmbench/engine/events.ts#createEventSystem:609-616,624-644` |
-| source-verified: exported `STRUCTURE_DAMAGE_EVENT_IDS` has no live caller | `src/farmbench/engine/infrastructure-assets.ts:49-55` |
-| source-verified: live damage set is `STORM_DAMAGE_EVENT_IDS` incl. storm/wind | `src/farmbench/engine/events.ts#STORM_DAMAGE_EVENT_IDS:73-77` |
-| source-verified: fire path writes structure condition directly | `src/farmbench/engine/events.ts:460-518` |
+| Claim | Source symbol | Current source behavior | Class |
+|---|---|---|---|
+| Caps 40% storm, 15% flood | `infrastructure-assets.ts:101,104,751-866,1142-1290` | Present; assets damaged only if `input.assetIds` supplied (`811-818`) | S |
+| Live storm caller | `engine/events.ts:609-623` | Passes no `assetIds`/`fieldId` → every asset returned unchanged at `infrastructure-assets.ts:811-818` | S |
+| Flood damage | `events.ts:624-644` + flood incident opened at `552-570` | `applyFloodAssetExposure` damages exposed assets incl. culverts | S |
+| Flood protection | `tools/registry/infrastructure.ts:745-756` | `knownIds` only structures/machines → culvert id rejected `UNKNOWN_ASSET` before `protectAssetsFromFlood` (`802`) | S |
+| `STRUCTURE_DAMAGE_EVENT_IDS` | `infrastructure-assets.ts:92-98` | No live caller; live private set `events.ts:74-77` differs | S |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: `protect_flood_assets` (operations) offers mitigation, but it validates ids only against `state.structures` and `state.machinery.machines` (tools/registry/infrastructure.ts:639-650), so `culvert` cannot be protected.
-Registration/availability: event effects run inside `createEventSystem` on triggered events and flood nights (events.ts:582-645).
-Executed/effective: storm damage calls `applyStructureWeatherDamage` and `applyMachineStormDamage` (events.ts:611-622); flood calls `applyFloodAssetExposure` (:638-643). None of these writes `extendedSystems.infrastructure.assets`, so this asset's condition is unaffected by weather. The published caps are enforced on structures/machines only. A damaged asset therefore cannot feed the same condition and service gates — it is a parallel omission, not a parallel book (finding F-02).
-Observation/ledger: `STRUCTURE_STORM_DAMAGE`/`FLOOD_ASSET_DAMAGE` notices describe structures/machines, not this asset.
-Evidence class: source-verified; no runtime probe.
-
-## Entity-specific conclusion (culvert, due day 120)
-
-NO live consumer of the culvert condition for water-crossing service. Nothing outside infrastructure-assets.ts reads a `culvert` asset for hydrology, lane capacity or machinery movement; `lane_culvert_check` is an advisory chore only. The live consequences are the generic work-order block and the generic pasture gate.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+- **Tool / handler**: `protect_flood_assets` (`infrastructure.ts:727-813`); storm has no tool caller.
+- **Engine mutation**: storm path skips assets; flood path live; service derates reapplied on both.
+- **Night caller**: `events.ts#createEventSystem`.
+- **Observation / alert**: `STRUCTURE_STORM_DAMAGE` (`infrastructure-assets.ts:847-860`) never names the culvert on the live path; `FLOOD_ASSET_DAMAGE` does.
+- **Fix CUL-01**: pass `assetIds` from `events.ts:611-616` for exposed infrastructure assets and use the published event-id set.
+- **Fix CUL-02**: add infrastructure asset ids to `knownIds` at `infrastructure.ts:745-748`.
+- **Evidence class**: S; no runtime probe.

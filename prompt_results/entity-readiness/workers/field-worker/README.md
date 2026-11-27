@@ -1,55 +1,31 @@
-# FarmBench individual-entity audit — the `field` Field worker
+# Field worker — agentic readiness audit (index)
 
-Audit target: the `field` role string and the working-capacity loop around it (1500–2600¢/hr band, `FIELD_WORK_MIN_SKILL = 0.5`, 14-day onboarding ramp with 1.25× / 1.5× hour multipliers, `5 × max(0, hours − 8)` fatigue, 12-point nightly recovery, `soil_test` 1–3 business-day latency, crop/soil state effects, payroll/morale/performance/settlement).
+**Overall verdict: Partially functional.** Technical support: the field role, wage band, skill floor, onboarding ramp, fatigue/pay, soil-test latency and crew tools are all present in current source, but several documented couplings are inaccurate and no runtime probe was authorized. Economic result: **not established** — source-only; no fixed-seed 365-day run was performed.
 
-- Audit date: 2026-11-25
-- Method: source-first. All non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md` were read first; findings were then re-derived from current `src/` before consulting no prior audit folder. `plans/`, `deferred/`, sibling `entity-readiness/workers/*` folders were not used for status.
-- Evidence classes: **source-verified** (current `src/` read), **committed-artifact** (dated prose/reference artifact), **historical** (prior audit prose in `lat.md/`), **runtime-probed** (none — no dispatcher probes, no `bun test`, no provider calls). No runtime success is claimed anywhere in this audit.
-- Evidence context for any committed artifacts referenced: default `standard` ruleset, canonical opening, 365-day / 4-phase horizon, published reference seeds 1–3. No seed-specific result was re-probed.
+Evidence classes: every material claim is **source-verified** (traced to `file:line`) unless explicitly marked **committed-artifact** or **historical**. **runtime-probed: none.** Seed/ruleset/opening scenario/horizon: not applicable (no runtime evidence used).
 
-## Verdicts
+## Stage documents
 
-| Scope | Verdict |
-|---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — hire, skill gate, soil-test latency, settlement and review paths are wired; nightly fatigue recovery for regular hands, ramp-aware capacity and worker-bound crop/soil effects are not |
-| Economic viability | **Not verifiable** — no runtime season was run and the field band is not enforced at hire, so field-worker profitability cannot be inferred from the reference driver |
+| Stage | Topic | Verdict |
+|---|---|---|
+| 1 | Identity, role string and hiring | Partially functional |
+| 2 | Best and worst assignments and working conditions | Partially functional |
+| 3 | Skills, certifications and training | Partially functional |
+| 4 | Scheduling, capacity and fatigue: the 14-day ramp | Partially functional |
+| 5 | Task assignment and review/delegation authority | Partially functional |
+| 6 | Payroll, morale and retention | Partially functional |
+| 7 | Safety, PPE and health | Partially functional |
+| 8 | Performance, coaching and autonomy | Partially functional |
+| 9 | Field-worker duties and interactions | Partially functional |
+| 10 | Failure modes | Partially functional |
+| 11 | Observation, status and the next enabling tool | Partially functional |
+| 12 | Economics, profit, invariants and repeatability | Not verifiable beyond source |
 
-## Gate roll-up (7 gates)
-
-| Gate | Result |
-|---|---|
-| Exposed | PASS — single registrations, schemas admit the handler arguments, no placeholders |
-| Reachable | PASS — hire/delegate/work-order prerequisites are state-derived and named by enabling tools |
-| Executed | PARTIAL — handlers mutate real state, but worker-bound crop/soil effects are absent |
-| Effective | FAIL — field chores do not change crop/soil state; ramp does not affect work-order cost |
-| Observable + recoverable | PARTIAL — pending soil tests and review backlog are visible; ramp/pay readout is misleading |
-| Settled + durable | PASS — wages, comp, penalties, ledger and NAV post once and survive ticks |
-| Repeatable + economical | FAIL — monotone fatigue locks workers out; wage band is caller-controlled |
-
-## Finding counts
-
-Critical 1 · High 5 · Medium 3 · Low 1 · total 10.
-
-## Documents
-
-| File | Stage |
-|---|---|
-| [stage-1-identity-role-and-hiring.md](stage-1-identity-role-and-hiring.md) | §3.1 Identity, role string, hiring |
-| [stage-2-assignments-and-working-conditions.md](stage-2-assignments-and-working-conditions.md) | §3.2 Best/worst assignments and conditions |
-| [stage-3-skills-certifications-training.md](stage-3-skills-certifications-training.md) | §3.3 Skills, certifications, training |
-| [stage-4-scheduling-capacity-and-ramp.md](stage-4-scheduling-capacity-and-ramp.md) | §3.4 Scheduling, capacity, 14-day ramp |
-| [stage-5-task-assignment-and-review.md](stage-5-task-assignment-and-review.md) | §3.5 Assignment and review/delegation |
-| [stage-6-payroll-morale-and-retention.md](stage-6-payroll-morale-and-retention.md) | §3.6 Payroll, morale, retention |
-| [stage-7-safety-ppe-and-health.md](stage-7-safety-ppe-and-health.md) | §3.7 Safety, PPE, health |
-| [stage-8-performance-coaching-autonomy.md](stage-8-performance-coaching-autonomy.md) | §3.8 Performance, coaching, autonomy |
-| [stage-9-duties-and-crop-soil-interactions.md](stage-9-duties-and-crop-soil-interactions.md) | §3.9 Duties and crop/herd/machine interactions |
-| [stage-10-failure-modes.md](stage-10-failure-modes.md) | §3.10 No-show, injury, quit, failed review, gate rejection |
-| [stage-11-observation-and-next-tool.md](stage-11-observation-and-next-tool.md) | §3.11 Observation, status, next enabling tool |
-| [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md) | §3.12 Economics, invariants, repeatability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings, exact fixes, regression scenarios |
-| [verification.md](verification.md) | What was verified, what was not re-probed, gate matrix |
+## Supporting documents
+- `findings-and-fixes.md` — FW-01 … FW-07 with severity, exact fix and positive/negative regression scenarios.
+- `verification.md` — method, evidence classes, verified symbols, stale/absent citations.
 
 ## Top findings
-
-`FW-02` (Critical, no nightly −12 recovery), `FW-01` (High, field wage band unenforced), `FW-03` (High, ramp missing from capacity), `FW-04` (High, field chores do not reach crop/soil), `FW-05` (High, market wage ask ignored at hire), `FW-09` (High, chore fatigue uses a generic rate).
+1. FW-04 (High) — conditional nightly fatigue recovery.
+2. FW-07 (High) — no runtime probe; profitability unestablished.
+3. FW-02 (Medium) — 1.5× vague multiplier is not part of ramp capacity.

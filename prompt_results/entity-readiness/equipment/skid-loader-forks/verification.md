@@ -1,41 +1,38 @@
 # Verification — `skid_loader_forks`
 
-## Contract coverage
+## Evidence classes
 
-| Required check | How it was satisfied | Evidence class |
+- **source-verified** — read directly from current `src/` in this audit.
+- **committed-artifact** — dated root README/CHANGELOG statement, not used as runtime proof.
+- **runtime-probed** — none (no dispatcher probe, `bun test`, check chain, or live provider; no operator authorization).
+- **historical** — prior audit/design claims, not used to establish status.
+
+## Declared frame
+
+seed `1` (declared only), ruleset `standard`, shipped opening fleet (no loader/attachment), 365 days / 1,460 ticks. No probe executed.
+
+## Symbol status
+
+| Prompt-cited symbol | Status | Evidence |
 |---|---|---|
-| Read design docs first | Direct reads of all focused `lat.md/*.md` (machinery-labor, catalog-domains, environmental-systems, land-water, finance, scoring, tool-catalog, tool-domains, tools, tool-plumbing, navigation, simulation, invariants, catalog, catalog-loaders, agent-readiness, remediation-state, code-quality-improvements, entity-readiness-implementation) plus root `README.md` and `CHANGELOG.md`; no `plans/` or `deferred/` used for status | source-verified (intent) |
-| Seven stage gates | Applied per stage-01…stage-10; full trace recorded in each | source-verified |
-| TOOL_REGISTRY → schema → availability → handler → mutation → scheduler/Night → observation → ledger/NAV → invariants | Traced in every stage document | source-verified |
-| Every cited symbol / tool name verified with grep | All symbols below were grep-verified in current `src/farmbench`; absent symbols are findings, not assumed present | source-verified |
-| Distinctness of the three attachments | `skid_loader_forks` appears **only** in `catalog/data/equipment.json:493-518`; no code branch names any of the three. Distinct catalog/acquisition/NAV/construct paths are generic; no entity-exclusive work gate exists (SLF-003) | source-verified |
+| `parseEquipmentCatalog` | present | `catalog/equipment.ts:177-209` |
+| `EQUIPMENT_OPERATIONS` includes `construct` | present | `catalog/equipment.ts:8-30` |
+| `skid_loader_forks` entry | present, matches 1.2 m / 165000 / 82500 / 4400 / 0-day / construct | `catalog/data/equipment.json:493-518` |
+| `get_machinery_status` | present, single registration | `tools/registry/machinery.ts:694-860` |
+| `buyMachine`/`sellMachine`/`leaseMachineCostCents` | present | `engine/equipment-acquisition.ts:53-112` |
+| `checkMachineConfigure` | present | `engine/machinery.ts:701-794` |
+| `applyMachineWear`/`weatherWearMultiplier`/`machineGrounded`/`GROUNDED_CONDITION` | present | `engine/machinery.ts:152-175,232-255,509,578-580` |
+| `breakdownHazard`/`repairQuoteCents`/`resaleValueAtCondition` | present | `engine/machinery.ts:266-276,855-885,400-412` |
+| `applyStructureConstruction` + `CONSTRUCT_CONDITION_GAIN_PCT` | present, live caller | `infrastructure-assets.ts:89,940-1008`; `crop-operations.ts:1211-1219` |
+| `machineryToolEntries`/`buildObservation`/`computeNav`/`assertStateInvariants` | present | `registry/machinery.ts:690`; `observe.ts:2282+`; `scoring.ts:549-550`; `invariants.ts:1084,1271-1279` |
+| Public attachment selector for construct | handler reads, schema omits | `registry-work-orders.ts:320-332` vs `input-schema-fallbacks.json` — FRK-01 |
+| Material-handling operation | absent | catalog publishes `construct` only — FRK-05 |
+| Entity 365-day profit artifact | absent | no per-attachment driver/figure (`README.md:3-5`) |
 
-## Evidence-label ledger
+## Cross-checks performed
 
-| Label | Used for |
-|---|---|
-| `source-verified` | Every claim in the stage documents, derived by direct reads of current source; arithmetic from published constants |
-| `committed-artifact` | Historical audit packs (`entity-readiness/equipment/skid-loader/`, dated Nov 25) and `docs/reference/scripted-year-baseline.json`; not proof of today's behavior |
-| `runtime-probed` | **None** — no probe was authorized |
-| `historical` | Prior skid-loader audit's claim that construct work orders never settle; current source now calls `applyStructureConstruction` via `engine/crop-operations.ts#applyFieldOperationCompletion:1211-1219` |
+Read relevant lat.md design docs and root README/CHANGELOG; traced registry → provider schema → availability → dispatcher validation → handler → engine → scheduler/Night → observation → ledger/NAV → invariants; searched callers of every named helper (construct completion has a live caller; public attachment selector has a schema gap). No duplicate machinery/scheduler tool registrations; integer-money and unique-id guards confirmed (`ledger.ts:398-416`, `invariants.ts:1084,1271-1279`).
 
-## Symbol / tool verification (grep)
+## Not done
 
-| Name | Result |
-|---|---|
-| `skid_loader_bucket`, `skid_loader_blade`, `skid_loader_forks` | Present only in `catalog/data/equipment.json`; absent from all other `src/` files |
-| `EQUIPMENT_OPERATIONS`, `parseEquipmentCatalog` | `catalog/equipment.ts:8-29`, `:176-209` — present |
-| `buyMachine`, `leaseMachineCostCents`, `sellMachine` | `engine/equipment-acquisition.ts:53,107,83` — present |
-| `checkMachineConfigure`, `applyMachineWear`, `weatherWearMultiplier`, `machineGrounded`, `GROUNDED_CONDITION`, `breakdownHazard`, `repairQuoteCents`, `coldStartFailureRisk`, `resaleValueAtCondition`, `auctionSettlement` | `engine/machinery.ts` — all present |
-| `applyStructureConstruction`, `CONSTRUCT_CONDITION_GAIN_PCT` | `engine/infrastructure-assets.ts:813,46` — present; called by `engine/crop-operations.ts:1213-1215` |
-| `machineCapabilityVerdict` | `engine/scheduler/machine-capability.ts:93` — present; called at scheduler/index.ts:883,1033,1367 and registry-work-order-activation.ts:902 |
-| `buildObservation`, `computeNav`/`computeDetailedNav`, `assertStateInvariants` | `engine/observe.ts`, `engine/scoring.ts`, `engine/state/invariants.ts` — present |
-| `get_machinery_status`, `buy_machine`, `lease_machine`, `sell_machine`, `configure_machine`, `repair_machine`, `lay_up_machine`, `schedule_maintenance`, `start_work_order`, `activate_work_order` | Exactly one registration each in `tools/registry/*`; no duplicates, no placeholders; schemas present in `input-schema-fallbacks.json` |
-
-## Explicitly not run
-
-- `bun test`, full `bun run check` chain, dispatcher/public-dispatcher probe, and any live model provider — all excluded by the prompt contract. No runtime success is claimed; committed artifacts are dated evidence only.
-
-## Scope guardrails
-
-No file under `src/`, `tests/`, catalogs, config, `lat.md/`, or `plan-prompt/` was modified. All output lives in `entity-readiness/equipment/skid-loader-forks/`.
+No runtime calls, tick advances, seed playthrough, tests, full check chain, live provider, or writes outside this output folder.

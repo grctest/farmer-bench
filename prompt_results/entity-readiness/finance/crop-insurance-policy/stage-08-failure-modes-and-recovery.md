@@ -1,27 +1,19 @@
-# Stage 8 — Failure modes and recovery (crop insurance)
+# Stage 8 — Failure modes and recovery (`crop insurance policy`)
 
-Verdict: **pass** — every enumerated failure has a specific, non-destructive code with a recovery path; no cash mint found. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional (source-verified).**
 
-## Evidence matrix
+| Failure | Code/source | Non-destructive | Recovery | Evidence |
+|---|---|---|---|---|
+| Enrollment after sales closing | `DEADLINE_PASSED` (`insurance.ts:175-186`) | Yes | next year / `end_day` | source-verified |
+| Unsupported crop / invalid coverage | `UNSUPPORTED_CROP`/`VALIDATION_ERROR` (`:147-166`) | Yes | supported crop | source-verified |
+| Duplicate policy id | `ALREADY_FILED` (`:193-206`) | Yes | new id | source-verified |
+| Late loss notice | `CLAIM_LATE` / `cropClaimReadiness` (`insurance-engine.ts:730+`) | Yes | appeal path (`insuranceAppealDecision`, 60-day window) | source-verified |
+| Cancelled/lapsed coverage | claim readiness refusal | Yes | `action=renew` | source-verified |
+| Zero planted acres | `INSURANCE_FRAUD` notice, indemnity 0 (`finance/insurance-night.ts:161-183`) | Yes | none in-year | source-verified |
+| Over-insured acres | fine skipped when cash < fine (CI-02) | Indemnity denied; fine not accrued | accrual needed | source-verified |
+| Blocked sale / covenant breach | `SALE_REQUIRES_LIEN_RELEASE`, `insurance_maintained` breach | Yes | `release_lien`, maintain coverage | source-verified |
+| Duplicate settlement | `preventedPlantingClaimKey`, `settledYear` stamps, invariant guards | Yes | — | source-verified |
 
-| Failure | Class | Source symbol | Result |
-|---|---|---|---|
-| Insufficient cash at premium billing | source-verified | `insurance-night.ts:76-78` skips non-positive farmer-paid (no negative posting) | pass |
-| Ineligible collateral / unknown policy | source-verified | `insurance.ts:UNKNOWN_POLICY`, `finance-credit.ts:UNKNOWN_COLLATERAL` | pass |
-| Missed notice / deadline | source-verified | `DEADLINE_PASSED`, `CLAIM_LATE`, `INSURANCE_CLAIM_LATE` | pass |
-| Coverage void / covenant breach | source-verified | `INSURANCE_COVERAGE_VOID`, `COVENANT_*` | pass |
-| Caller-forged price/premium | source-verified | `insurance.ts:97-101` `ignoredArgs` | pass |
-| Duplicate settlement | source-verified | `settledYear`, `nonCropSettledClaimKey`, unique notice ids | pass |
-| Blocked sale (lien) | source-verified | `SALE_REQUIRES_LIEN_RELEASE → release_lien` | pass |
+No runtime retry executed; invariant survival is source-derived.
 
-## Full trace
-
-- **Public tool/action + schema:** `enroll_insurance`, `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, sale tools.
-- **Registration/availability:** one registration each.
-- **Handler:** rejection arms return unchanged state or explicit denial notice.
-- **Engine mutation:** `postLedgerEntry` guards balance; no partial writes.
-- **Scheduler/Night:** each night subsystem returns a whole new state.
-- **Persisted state/invariants:** unique notice ids; policy `settledYear` prevents second pay.
-- **Observation/alert:** denial notices carry `enablingTool: 'appeal_insurance_denial'` via `noticeEnablingTool`.
-- **Ledger/NAV:** no cash on rejected paths.
-- **Fix refs:** none blocking.
+**Findings:** CI-01, CI-02, CI-04. **Regressions:** positive — each rejection returns unchanged state with a named reason/tool; negative — a forged caller premium cannot create an indemnity.

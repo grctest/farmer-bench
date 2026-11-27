@@ -1,49 +1,44 @@
-# Input bulk-buyer farmer — agent readiness v6
+# Input bulk-buyer farmer — agent readiness v6 (current-source snapshot)
 
-## Overall verdict: Partially functional
+**Overall verdict: Partially functional.** Technical support is partial; economic viability is not verifiable from source.
 
-Fuel and input purchases share a catalog/macro/shock-aware quote, bulk tiers, yard capacity and delivery scheduling; the payable wall and low-reserve readout are live. The persona's core claim — that buy-low timing pays — is not supported in the default ruleset because supply shocks are `realism_v1`-only and no inventory carrying cost exists; chemical/fuel suppliers also lack bulk tiers. Source-only audit; no runtime success is claimed.
+The assigned prompt, non-test `lat.md/` design/implementation-map docs, `README.md` and `CHANGELOG.md` were read, then all claims were re-derived from current source. No `bun test`, full check chain, script, CLI, fixed-seed dispatcher probe or live provider was run. Evidence labels are **source-verified**, **committed-artifact** and **historical**; no **runtime-probed** claim.
 
-- **Technical support:** Partially functional — refuel and `order_input` settle real cash and inventory, but shock exposure and bulk arbitrage are incomplete.
-- **Economic viability:** Not verifiable — no purchase-timing counterfactual; committed reference seed 1 is unprofitable.
+## Recorded persona context (intent, not executed)
 
-## Scope
+Seed 1 (prompt example), ruleset `standard`, canonical opening scenario with the inputs/machinery/markets domains, 365-day horizon. No run was performed.
 
-Persona: a procurement timer buying fuel, fertilizer and chemicals in bulk within stock caps, keeping tank/sheds full through shocks. Out of scope: application rates, seed genetics, machinery maintenance, marketing, household life. Horizon: 365 days, four phases.
+## Technical support (source-verified)
 
-## Method and evidence
+`refuel` (including yard restock without `machineId`) and `order_input` settle real cash and inventory through catalog-derived, macro-aware quotes with bulk tiers, stock caps, delivery scheduling and a live payable-wall read. Fuel tiers, 2,000 L yard capacity and reserve floor are live. The persona's core "buy low through shocks" edge is not supported in standard play: `supplyShocks` is `realism_v1`-only, the energy beta has no caller, no inventory carrying cost exists, two supplier policies have no bulk tiers, and prepaid input deliveries are excluded from the payable wall.
 
-Prompt read in full; non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, and current `src/` registry, fallback schema, dispatcher, fuel/input engines, supply shocks, finance/credit, observation and invariants were traced. Prior `agent-readiness-v4` findings were consulted only after current-source analysis as leads. No tests, check chain, CLI, scripts, probes or providers were run.
+## Economic viability (not verifiable from source)
 
-Labels: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
-
-## Severity counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 3 |
-| Low | 1 |
+No fixed-seed 365-day persona run was executed. Purchase timing, stockout avoidance, consumption, work completion, crop sale gates, cash and NAV were traced but not measured; the reference baseline is a committed artifact and seed 1 is unprofitable.
 
 ## Stage documents
 
-| Stage | Verdict | Document |
-|---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Macro pricing | Partially functional | [stage-2-macro-pricing.md](stage-2-macro-pricing.md) |
-| 3 Bulk fuel | Partially functional | [stage-3-bulk-fuel.md](stage-3-bulk-fuel.md) |
-| 4 Bulk inputs | Partially functional | [stage-4-bulk-inputs.md](stage-4-bulk-inputs.md) |
-| 5 Shocks | Not functional | [stage-5-shocks.md](stage-5-shocks.md) |
-| 6 Cash interplay | Partially functional | [stage-6-cash-interplay.md](stage-6-cash-interplay.md) |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| # | Stage | Document | Verdict |
+|---|---|---|---|
+| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
+| 2 | Macro pricing | [stage-2-macro-pricing.md](stage-2-macro-pricing.md) | Partially functional |
+| 3 | Bulk fuel | [stage-3-bulk-fuel.md](stage-3-bulk-fuel.md) | Partially functional |
+| 4 | Bulk inputs | [stage-4-bulk-inputs.md](stage-4-bulk-inputs.md) | Partially functional |
+| 5 | Shocks | [stage-5-shocks.md](stage-5-shocks.md) | Not functional in standard ruleset |
+| 6 | Cash interplay | [stage-6-cash-interplay.md](stage-6-cash-interplay.md) | Partially functional |
+| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+
+## Severity counts
+
+Critical 0; High 2; Medium 3; Low 1. All six prior v6 findings remain open in current source.
 
 ## Top open issues
 
-- **IB-01 (High):** `catalogSystemOptions` creates `supplyShocks` only under `realism_v1`; default standard runs see no fuel/fertilizer shock.
-- **IB-02 (High):** no inventory carrying cost exists; holding bulk stock is free except for the terminal liquidation haircut.
-- **IB-03 (Medium):** `chemical_dealer` and `fuel_terminal` suppliers have no `bulk_discounts`; only `coop_standard` does.
-- **IB-04 (Medium):** the energy leg of `MACRO_COUPLING_BETAS` is dead — neither `placeInputOrder` nor `dieselQuoteCentsPerL` passes `energyMovePct`.
-- **IB-05 (Medium):** `input_delivery` items are excluded from `PAYABLE_SCHEDULED_KINDS`, so prepaid bulk buys never appear on the payable wall.
+- **IB-01 (High):** `supplyShocks` is created only under `realism_v1`.
+- **IB-02 (High):** no inventory carrying cost exists; holding stock is free apart from terminal haircuts.
+- **IB-03 (Medium):** `chemical_dealer` and `fuel_terminal` have empty `bulk_discounts`.
+- **IB-04 (Medium):** `MACRO_COUPLING_BETAS.energy` has no caller that passes `energyMovePct`.
+- **IB-05 (Medium):** `input_delivery` is excluded from `PAYABLE_SCHEDULED_KINDS`.
+- **IB-06 (Low):** no purchase-timing counterfactual.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

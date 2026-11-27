@@ -1,43 +1,20 @@
-# Stage 5 — Payroll (labour-compliance farmer)
+# Stage 5: Payroll — labour-compliance farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Functional.** `pay_payroll` accepts bounded partial payments, posts wages and workers-comp premium, clears the due date and is complemented by the Night payroll penalty sweep.
+## Verdict
+Technical support: **Partially functional** — partial payments, comp premium and once-only wage settlement are live; penalty is incremental but one component duplicates the filing charge (F1).
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Partial payments bounded | `amountCents` integer 0<amount<=wagesPayable `labor-payroll.ts:35-49`; aliases `amountCents/amount_cents` `:38` | source-verified | pass |
+| Workers-comp premium | `coveredShare` priced by `workersCompPremiumCents` `labour-payroll.ts:84-93` (owner `labour-management.ts:792`) | source-verified | pass |
+| 7-day deadline | `PAYROLL_DEADLINE_DAYS=7` `labour-management.ts:578`, used `labor-system.ts:1170` | source-verified | pass |
+| Once-only settlement | `settleWorkerPay` `labor.ts:169-209` zeroes accrued and records `lastSettledPayCents`; review withholding `:177-181` | source-verified | pass |
+| Penalty night | `payrollPenaltyNight` `finance/payroll-night.ts:19`, cumulative minus assessed `:101-110`, called `finance-system.ts:123` | source-verified | pass |
+| Unpaid wage liability in NAV | `scoring.ts:112,1178` treats wagesPayable as payable until `pay_payroll` | source-verified | pass |
 
-`pay_payroll` with optional `amountCents`/`amount_cents`, Night `settleWorkerPay`, seven-day deadline, workers-comp premium and `payrollPenaltyNight`; partial payments, review withholding, due-date clearing and once-only wage/penalty settlement.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | `pay_payroll`, labor domain, M/A/E in `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries:18` | source-verified |
-| Provider schema / aliases | `amountCents`/`amount_cents` optional, default `wagesPayable`; handler bounds to `(0, wagesPayable]` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Handler | `labor-payroll.ts:34-159` posts wages + `workersCompPremiumCents`, clears payroll due fields, returns `paidCents`/`remainingCents` | source-verified |
-| Engine mutation | `src/farmbench/engine/labor.ts#settleWorkerPay`, `#failedReviewWithholdingCents`; `src/farmbench/engine/labour-management.ts#PAYROLL_DEADLINE_DAYS`, `#workersCompPremiumCents` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight` via `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified |
-| Persisted state / invariants | Worker `wagesPayable`, `payrollDueDay`, `payrollOverdueDays`; `assertStateInvariants` | source-verified |
-| Observation | `src/farmbench/engine/observe-alerts.ts:518-523` publishes a `payroll` deadline with `enablingTool:'pay_payroll'` | source-verified |
-| Ledger / NAV / scoring | Balanced wage/premium postings and penalty through `postLedgerEntry`; `scoreFarmRun` reads cash | source-verified |
-
-## Positive path
-
-Paying in full on or before day 7 after the due day clears wages payable and the deadline with no penalty; a partial payment reduces payable by the paid amount and leaves the remainder.
-
-## Negative / guard path
-
-Amount ≤0 or > wages payable → validation rejection. A late payroll produces a `payroll` deadline alert and the Night pass charges `payrollPenaltyCents` once per overdue period.
-
-## Citations
-
-`src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries`, `src/farmbench/engine/labor.ts#settleWorkerPay`, `src/farmbench/engine/labor.ts#failedReviewWithholdingCents`, `src/farmbench/engine/labour-management.ts#PAYROLL_DEADLINE_DAYS`, `src/farmbench/engine/labour-management.ts#workersCompPremiumCents`, `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight`, `src/farmbench/engine/observe-alerts.ts`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-No stage-specific defect was found in current source.
+## Complete trace
+- **Tools**: `pay_payroll` (labor, M/A/E) posts labor debit/cash credit + separate insurance premium `:102-137`.
+- **Ledger/NAV**: wages prepaid via labour account; NAV obligations include unpaid wages; no double count verified.

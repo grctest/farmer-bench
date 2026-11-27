@@ -1,33 +1,29 @@
 # Stage 6 — Compliance and acreage
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-## Scope
+## Complete trace
 
-`file_acreage_report`, `apply_grant`, `close_program_documents`, and `get_fsa_payment`: crop-year/crop/filed-acre keys, deadlines, spot checks against planted history, stacking, and payment settlement.
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `acreageReportKey` and `acreageSpotCheck` are called from the programs registry; grant/payment dates come from program state. | `src/farmbench/engine/programs.ts#acreageReportKey` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
-|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/programs.ts#programsToolEntries`, `src/farmbench/tools/registry/finance.ts#financeToolEntries` | filing tools registered once |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | `acres`, `filedAcres/filed_acres`, `crop`, `year/yearIndex` admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | typed validation |
-| Handler | program/finance invokes | route to engine functions |
-| Engine mutation | `src/farmbench/engine/programs.ts#acreageReportKey`, `#acreageSpotCheck`, `#postFsaArcPlc` | filed-acre key and spot check |
-| Scheduler / Night caller | Night program payment pass | FSA payments on published dates |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | filed acres bounded |
-| Observation | `get_fsa_payment` | payment/spot-check notice visible |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun` | payment posts cash once |
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `file_acreage_report`, `apply_grant`, `close_program_documents`, `get_fsa_payment`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Acreage keys derive from crop year, crop and filed acres; spot checks compare against planted field history rather than caller labels. | Program document sweeps and payment settlement run in the Night compliance pass. | `programsState.applications/funds`, field crop history and planted acres. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/programs.ts#acreageReportKey`; `src/farmbench/engine/programs.ts#acreageSpotCheck`; `src/farmbench/tools/registry/finance.ts#financeToolEntries`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Fully functional |
 
-## Positive path
+## Gate assessment
 
-`acreageReportKey` is derived from crop-year/crop/filed-acres, not caller labels; `acreageSpotCheck` compares filed acres to planted history on the payment day. `apply_grant`/`close_program_documents` satisfy program prerequisites; payments post via the program pass.
+Source-verified: acreage filing and spot-check evidence are derived from persisted planted history. No ownership precondition was found on leased-field acreage reporting.
 
-## Negative / guard path
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-A harvested or mismatched crop fails the spot check with `FSA_SPOT_CHECK_FAILED` instead of paying. Late/missing documents block payment without corrupting state.
-
-## Findings
-
-No stage-specific finding.
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,9 +1,15 @@
 # Stage 5 — Feed reserves and mortality
 
-**Design intent.** `lat.md/nutrient-herd-detail.md#Reserves and mortality`: `reserveCoverageDays` projects cover, `conditionDrift` ties reserves to condition, `dailyMortality` applies shortage mortality; `lat.md/livestock-systems.md#Nutrition and growth` documents `allocateSequentialShares` and tier helpers.
+**Question:** do cover days and drought-driven shortage settle real mortality?
 
-**Exposed / reachable / functional.** `updateLivestock` (`livestock.ts:212-304`) consumes feed and water reserves, computes `feedSufficiency`/`waterSufficiency`, applies `shortfallMortalityRate` and starved health loss (−2.5/night), and updates `conditionScore` via `conditionDrift` with thermal stress. `dailyMortality` is called in the nightly mortality fold (`livestock-tick-helpers.ts:416-424`) with fractional debt settlement (`:437-455`), so small shortage rates are not rounded away. `reserveQualityReport` feeds `feedDaysRemaining`/`waterDaysRemaining` into the herd view (`observe-alerts.ts:1342-1381`), and `reserveAlerts(state)` fires on low cover (`:1211`).
+**Design intent:** `lat.md/nutrient-herd-detail.md#Reserves and mortality` pins `reserveCoverageDays`, `conditionDrift`, `dailyMortality` and the 999 unbounded sentinel.
 
-**Broken / missing.** Feed can be bought/restocked through priced input tools, but there is no drought-specific "cover days below threshold" alert naming `claim_disaster_aid`/`file_disaster_aid_documents`; the aid prerequisite chain is only revealed on failed claim. Terminal NAV values livestock at an unchanged `herd.valueCents` (`scoring.ts:392-395`; `updateLivestock` does not scale it at `livestock.ts:291-304`), so drought mortality reduces future product revenue but not the herd's book value at scoring. The documented `reserveCoverageDays` helper is used via `reserveQualityReport`, not at every call site — coverage is published, but no tool gates an action on it.
+**Source-verified chain:**
+- `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays` publishes cover days (999 sentinel); `#conditionDrift` starts +0.02/day and subtracts up to 0.35 (water), 0.25 (feed), 0.2 (disease); `#dailyMortality` starts 0.0002/day with cause-specific additions.
+- `src/farmbench/engine/livestock.ts:294-302` calls `conditionDrift` with live sufficiency/health/stress and applies `healthDelta`.
+- `src/farmbench/engine/livestock-tick.ts:1195-1215` calls `settleMortality` (`livestock-tick-helpers.ts`) with feed/water sufficiency, grazing penalties and drought-inflated need; `advanceHerdForTick` writes integer `mortalityHeadLost` and a carried debt.
+- `src/farmbench/engine/observe-views.ts:2230` surfaces `coverDaysRemaining` per herd; `reserveQualityReport` supplies low-cover alerts.
 
-**Fix.** Add a low-cover alert with `enablingTool: 'claim_disaster_aid'`; scale `herd.valueCents` with surviving head (or price condition) so mortality reaches NAV; document the single live coverage path.
+**Assessment:** Reserves, condition, health and integer head loss are all live and share the same sufficiency inputs, so neglect in a drought really kills animals. Observation of cover days exists; the missing piece is the drought-specific alert consistency (F1) and the understated water demand notice (F2).
+
+**Fix:** none beyond F1/F2; optionally add a `droughtMortalityCents` realized-loss readout so the agent can attribute deaths to the drought.

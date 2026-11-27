@@ -1,22 +1,10 @@
-# Verification — waste duty
+# Verification record — Waste duty (`duty`)
 
-## Scope and labels
-
-Directly read: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`, and current `src/farmbench` sources for every cited symbol. No `bun test`, full check chain, dispatcher probe or provider. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed** (none). No runtime success claimed.
-
-## Symbol verification (grep)
-
-Present: `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `DOMAIN_REJECTION_CODES`, `WASTE_COLLECTION_INTERVAL_DAYS`, `WASTE_SPILL_BASE_PENALTY_CENTS`, `NOTICE_TO_COMPLY_DAYS`, `SPILL_RESPONSE_HOURS`, `DEAD_STOCK_DEADLINE_MIN_HOURS`, `DEAD_STOCK_DEADLINE_MAX_HOURS`, `WASTE_DUTY_KINDS` (11), `WASTE_DUTY_REGULATIONS`, `wasteDutyCostCents`, `wasteDutyTotalCents`, `wasteCollectionDue`, `collectionMissed`, `spillPenaltyCents`, `spillReportable`, `spillResponseMet`, `deadStockDeadlineHours`, `deadStockCompliance`, `noticeFineCents`, `noticeToComplyDeadline`, `noticeToComplyPassed`, `manureStorageSafe`, `POLLUTION_RIDER_DEFAULT_CAP_CENTS`, `pollutionLiabilityCents`, `wasteInspectionOutcome`, `advanceWasteNightTick`, `assertWasteState`, `runTick`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`, `get_waste_status`, `collect_waste`, `record_spill`, `contain_spill`, `get_spill_status`, `apply_manure`, `sell_bulk_lot`.
-
-Absent as claimed/found: a `waste duty` key in `MANURE_STORAGE_KINDS`/`MANURE_PROFILE_BANDS`; production callers of `wasteDutyCostCents`, `wasteDutyTotalCents`, `noticeFineCents`, `noticeToComplyDeadline/Passed` (F-14); a live `riderActive:true` path (F-17); enabling tools for waste penalty notices (F-09); waste scouting (F-16); a waste NAV bucket (F-07).
-
-## Cross-checks
-
-- Registry uniqueness asserted (`registry.ts:452-462`); five waste tools single, non-placeholder; closed schemas include `collectionDay`, `collected`, `quantity`, `inventoryLotId`, `qty`.
-- Guard codes (`NOT_COLLECTED`, `VALIDATION_ERROR`, `UNKNOWN_ID`, `SALE_REQUIRES_LIEN_RELEASE`) present in `tools/tool-codes.ts`.
-- Both named live callers confirmed: `finance/lending-night.ts:59,166` → `advanceWasteNightTick`; `engine/automation.ts:37,262` → `wasteInspectionOutcome` → `scheduler/index.ts:1847`.
-- Source-derived figures: 7-day cadence, 24–72 h dead-stock window, 14-day notice-to-comply, 24 h spill response, 500¢/spill-unit base, 8,000¢ `manure_storage` duty cost, 11 duty kinds, 0¢ rider cap, inspection liability capped at cash, 3-duty inspection sample.
-
-## Not established
-
-No fixed-seed dispatcher run, no second-year waste-duty measurement, no probe of the notice fine or rider paths, no waste-specific profitability measurement. `lat` CLI not installed; `lat check` could not be executed. No `lat.md/` file modified.
+- **Mode:** source-only audit. No `bun test`, no `lat check`/full chain, no live model provider, no `invokeTool`/dispatcher execution, no tick run. Runtime behaviour is **not re-probed**.
+- **Parameters recorded (not executed):** seed `fb-audit-044`; ruleset standard (default CALIBRATED ruleset; configId "standard" per scenario.ts#544); opening scenario standard opening scenario; opt-in manure/perennial seams unregistered until an agent tool registers them; horizon day 1..365, yearIndex 0..N (single 365-day scored year; second-season probes are source-reasoned only).
+- **Evidence labels used:** source-verified for every claim in stage files and findings; committed-artifact for the prior 2026-11-26 reports in this folder; historical for superseded "no callers"/"age-based salvage" claims; **runtime-probed: none**.
+- **Source files directly read:** `engine/manure-storage.ts`, `engine/manure-management.ts`, `engine/waste-system.ts`, `engine/manure-application.ts`, `engine/soil-amendments.ts`, `engine/finance-system.ts`, `engine/finance/lending-night.ts`, `engine/automation.ts`, `engine/compliance.ts`, `engine/tick.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/scoring-nav-helpers.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `engine/state/manure-invariants.ts`, `engine/state/invariants-waste.ts`, `tools/registry.ts`, `tools/registry/manure.ts`, `tools/registry/manure-storage.ts`, `tools/registry/compliance.ts`, `tools/registry/operations.ts`, `tools/input-schema-fallbacks.ts`, `catalog/schemas.ts`, plus `lat.md/*.md`, `README.md`, `CHANGELOG.md`.
+- **Callers confirmed by direct search:** `advanceManureStorageNight ← finance-system.ts:147`; `advanceWasteNightTick ← lending-night.ts:166`; `sweepMmpDeadlines ← lending-night.ts:124`; `wasteInspectionOutcome ← automation.ts:318`; `manureReconciliation` and `manureStorageSafe` have live internal callers (prior "no callers" claim is stale); `dailyManureKg` is status/advisory only.
+- **What this audit cannot establish:** actual dispatcher reachability for a provider call, real 365-day cash/NAV outcomes, and whether a specific seed reaches terminal state without harness faults. No such result is claimed.
+- **Prior-artifact reconciliation:** many 2026-11-26 findings (double sale payment F-02, lagoon–AU disconnect F-01, double drawdown F-03, caller-override F-04, dead helpers F-11, haul cap F-08, compost gate bypass F-12, uncapitalized NAV F-07, advisory-blocks-harvest P-02, unpriced fruit sale P-01, duplicate lot P-03, age-based salvage P-04) are fixed or contradicted in current source and are **not** carried forward as current findings.
+- **No files outside this folder were modified.**

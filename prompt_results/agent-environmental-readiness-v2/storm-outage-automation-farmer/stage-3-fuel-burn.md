@@ -4,23 +4,21 @@ Question: does the generator burn fuel nightly and actually keep power on?
 
 ## Design intent
 
-`lat.md/land-water.md#Farm utilities`: the outage burns fuel nightly and stops automation until supply returns; `lat.md/machinery-labor.md#Fuel and logistics` prices delivered fuel.
+`lat.md/land-water.md#Farm utilities` says `powerAvailable` treats grid or an automatic-transfer generator with fuel as available; `advancePowerNight` burns fuel nightly.
 
-## What works
+## What works (source-verified + runtime-probed)
 
-- `src/farmbench/engine/power-system.ts#generatorBurnForNight` (`:141-147`) derives burn from installed kW (`GENERATOR_BURN_L_PER_KW_NIGHT = 0.05`, `:38`, with a 1 L floor); `#generatorNightFuelLitres` (`:156-163`) rounds to whole litres actually charged.
-- `#advancePowerNight` (`:170-220`) decrements the countdown, burns fuel only when `generatorUsable`, posts a `utilities`/`cash` ledger entry at `fuelDeliveryCostCents(litres)` (`:185-201`), updates `generatorFuelL`, and restores `gridUp` when remaining hits 0 (`:202-210`).
-- `generatorUsable` (`:53-69`) requires autoTransfer, positive kW and fuel; if the automation-asset seam exists it also requires a serviced `generator_auto_transfer` asset (`:63-68`). `powerAvailable` (`:95-103`) additionally requires generator kW ≥ installed automation load.
-- `refuel_generator` is registered at `src/farmbench/tools/registry/infrastructure.ts:440-505` with closed schema `{litres}`; it posts `fuel_expense`/`cash` and raises the reserve. Fallback schema exposes `grade`/`litres`/`source`. Low reserve is advertised by `lowGeneratorReserveAlert` (`:459-479`) with `enablingTool: 'refuel_generator'`.
-- `buy_automation` with `generator_auto_transfer` installs 20 kW and 200 L (`automation-assets.ts#generator profile:133-139, install path :260-273`), affordable on the opening farm.
+- `src/farmbench/engine/power-system.ts#generatorUsable` (`:124-141`) requires `autoTransfer`, positive `generatorKw`, positive `generatorFuelL`, a live generator infrastructure asset (`generatorInfrastructureFactor`, `:112-123`) and a serviced `generator_auto_transfer` switch when that seam exists. `powerAvailable` (`:155-164`) then requires rated generator capacity >= installed automation load when the grid is down.
+- `generatorBurnForNight` (`:203-209`) derives litres from generator kW with a 1 L floor; `generatorNightFuelLitres` (`:218-225`) caps at on-hand fuel and rounds up to whole litres. `advancePowerNight` (`:232-281`) burns only when carrying load, posts `utilities`/`cash` via `fuelDeliveryCostCents`, decrements `outageDaysRemaining`, restores `gridUp` at zero and updates fuel (`:240-279`).
+- Consumers gate on the same boolean: `machinery.ts` (buildDigester `power-system.ts:490`), `herd-work.ts:420`, `farm-security.ts:414`, `scoring.ts#powerContinuityCents` (`:449-456`).
+- **Runtime-probed:** `generatorNightFuelLitres(10, 100) = 1` litre, confirming a positive resolved burn; the fuel-cost posting is source-verified (not runtime-probed in a full run).
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- No tool top-up is required in a single 3-day outage: 200 L easily covers 3 nights at ~1-2 L/night, so fuel scarcity is not a real constraint in the shipped horizon. The mechanic is live but low-stakes.
-- `advancePowerNight` posts fuel cost only when carrying load; if the generator is unusable, the cost is zero and the farm simply goes dark — there is no penalty beyond skipped automation.
-- No daily fuel-burn readout in `buildObservation`; `infrastructure.power.generatorFuelL` is present but burn-per-night and `nightsRemaining` are only in the low-reserve alert.
+- The burn magnitude is small relative to the documented cost of an outage (`INCIDENT_PLAYBOOKS.power_outage.lossPerDayCents = 12,000`, `emergency-response.ts:77-93`), so the fuel decision is cheap; an agent cannot see `estimated outage cost avoided` from the tool surface.
+- `advancePowerNight` is called only from `runNightAutomations` (`automation.ts:638`), which is itself called only by the scheduler system on night ticks (`scheduler/index.ts:1858`; `systems.ts:174`). A hand-built state advanced without the standard systems will never burn fuel.
 
 ## How to fix
 
-- Publish `burnLPerNight` and `nightsRemaining` in `infrastructure.power`.
-- Add a battery/low-fuel economic penalty (spoilage, critical-load loss) so an unhandled outage has a cash consequence beyond skipped work.
+- Publish `estimatedOutageCostAvoidedCents` from `get_power_status` using the incident playbook loss and `outageDaysRemaining`.
+- Document that `advancePowerNight` is scheduler-night-owned; expose it as a testable public helper if out-of-band drivers need it.

@@ -1,27 +1,18 @@
-# Stage 8 — Failure modes and recovery (option position)
+# Stage 8 — Failure modes and recovery (`option position`)
 
-Verdict: **pass** — all enumerated failures are specific and non-destructive; no cash mint found. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional (source-verified).**
 
-## Evidence matrix
+| Failure | Code/source | Non-destructive | Recovery | Evidence |
+|---|---|---|---|---|
+| Insufficient cash | `INSUFFICIENT_FUNDS` (`advanced-systems.ts:765-771`) | Yes | `borrow_operating_line` | source-verified |
+| Unknown contract / side / strike | `UNKNOWN_CONTRACT`/`VALIDATION_ERROR` (`:692-698,746-752`; `options.ts:526-539`) | Yes | published contract/strike | source-verified |
+| Caller-forged mark/exercise | ignored and echoed (`advanced-systems.ts:888-897`) | Yes | engine mark only | source-verified |
+| Duplicate settlement | closed-position status short-circuit (`options.ts:398-405`); Night auto-settlement checks status | Yes | — | source-verified |
+| Margin call | `optionMarginCallCents` + balanced posting (`financial-lifecycle.ts:155-206`) | Yes — priced | add cash / close | source-verified |
+| Blocked sale / covenant breach | `SALE_REQUIRES_LIEN_RELEASE`, `covenantResults` | Yes | `release_lien` | source-verified |
+| Fractional quantity | non-integer premium → ledger integer guard → `HARNESS_ERROR` (OP-03) | State unchanged, misclassified | typed validation | source-verified |
+| Caller-set expiry/floor | accepted (OP-01) | Yes but changes economics | engine-derived expiry needed | source-verified |
 
-| Failure | Class | Source symbol | Result |
-|---|---|---|---|
-| Insufficient cash | source-verified | `advanced-systems.ts:753-759` (`INSUFFICIENT_FUNDS`) | pass |
-| Ineligible collateral / unknown contract | source-verified | `UNKNOWN_CONTRACT`, `UNKNOWN_COLLATERAL` | pass |
-| Missed notice / expiry | source-verified | `optionExpired`, `OPTION_AUTO_SETTLED` (non-destructive) | pass |
-| Covenant breach | source-verified | `lender.ts#checkLenderCovenants:781` | pass |
-| Caller-forged price/exercise | source-verified | `IGNORED_SALE_PRICE_ARGS`, settle `ignoredArgs` | pass |
-| Duplicate settlement | source-verified | `position.status !== 'open'` short-circuit at `options.ts:366` | pass |
-| Blocked sale | source-verified | `SALE_REQUIRES_LIEN_RELEASE → release_lien` | pass |
+No runtime retry executed; invariant survival is source-derived.
 
-## Full trace
-
-- **Public tool/action + schema:** `open_option`, `settle_option`, sale tools.
-- **Registration/availability:** single registrations.
-- **Handler:** rejection arms return unchanged state; `settleOptionPosition` returns early for non-open positions.
-- **Engine mutation:** balanced postings only; `postLedgerEntry` guards balance.
-- **Scheduler/Night:** lifecycle auto-settle checks status before posting.
-- **Persisted state/invariants:** position status, advanced-systems invariants.
-- **Observation/alert:** codes in canonical vocabulary with enabling tools where applicable.
-- **Ledger/NAV:** no negative or duplicate cash.
-- **Fix refs:** none blocking.
+**Findings:** OP-01, OP-02, OP-03, OP-04. **Regressions:** positive — each domain rejection returns unchanged state with a named reason; negative — a forged price/exercise cannot set the payout.

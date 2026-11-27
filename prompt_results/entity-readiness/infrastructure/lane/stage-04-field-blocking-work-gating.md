@@ -1,29 +1,21 @@
-# Stage 04 — Field blocking and work gating — lane
+# Stage 04 — Field blocking and work gating
 
-Gate classification: **Partially functional (generic blocking live; entity-specific code absent except pump irrigation)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: `infrastructureBlocksField` blocks any failed asset with matching or absent fieldId | `src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField:645-654` |
-| source-verified: `failedInfrastructureKinds` returns failed kinds for a field | `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds:632-643` |
-| source-verified: four live scheduler gate sites | `src/farmbench/engine/scheduler/index.ts:828,1062,1422,1480` |
-| source-verified: pasture gate returns `PASTURE_ASSET_FAILED` with enabling tool | `src/farmbench/engine/housing.ts#canAssignPasture:431-438` |
-| source-verified: irrigation gate names only well/pump | `src/farmbench/tools/registry/field-work.ts#irrigate_field:172-179` |
-| source-verified: scheduler pause reason is hardcoded to weather, not the failed asset | `src/farmbench/engine/scheduler/index.ts:830-836` |
+| Claim | Source symbol | Current source behavior | Class |
+|---|---|---|---|
+| Block predicate | `infrastructure-assets.ts#infrastructureBlocksField:735-744`, `#failedInfrastructureKinds:722-733` | Matching `fieldId` or unscoped failed asset blocks field | S |
+| Live consumers | `engine/scheduler/index.ts:828,1073,1433,1491`; `engine/housing.ts:431-438`; `tools/registry/field-work-irrigation-gates.ts:46-65` | Field work, pasture and irrigation gates read failed kinds | S |
+| Structured gate | `infrastructure-service.ts#infrastructureFieldGate:266-289` | `FIELD_BLOCKED_BY_LANE` + failedAssetIds/kinds/scope + repair tool | S |
+| Clears on repair | `repairInfrastructureAsset` sets `failed:false` (`infrastructure-assets.ts:510-520`) | Gates read live state | S |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: work-order creation/activation tools and `lease_pasture`/`assign` pasture paths; no dedicated block tool.
-Registration/availability: gates are engine predicates, available in every phase through the scheduler and the relevant tool handlers.
-Executed/effective: scheduler pauses proposed/active orders or skips activation when `infrastructureBlocksField(state, order.fieldId)` is true (scheduler/index.ts:824-839,1058-1064,1419-1429,1478-1482). `housing.ts#canAssignPasture` refuses any failed infrastructure kind on the field with code `PASTURE_ASSET_FAILED` and `enablingTool: repair_infrastructure`. `field-work.ts#irrigate_field` refuses only `well`/`pump` failures with `IRRIGATION_ASSET_FAILED`. For `lane` the generic gates still apply, so a failed asset with a matching or absent `fieldId` does stop field work (source-verified), but the scheduler pause reason is `weather`/`field not trafficable` and carries no asset id or repair hint (finding F-04/F-06).
-Recovery: the block clears when the asset's `failed` flag is cleared by `repairInfrastructureAsset` (infrastructure-assets.ts:510-561) or `clearLinkedStorageFailure` (:483-508); no separate unfreeze call is needed.
-Persisted state/invariants: no new state; work orders are paused via `pauseWorkOrder` and survive the tick.
-Evidence class: source-verified; no runtime probe.
-
-## Entity-specific conclusion (lane, due day 150)
-
-NO live consumer of the lane condition for machinery reach. Machinery gating is by work-order field scope via `infrastructureBlocksField` (scheduler/index.ts:828,1062,1422,1480), which treats any failed asset identically; there is no lane-specific capacity or travel-time read. The pasture gate also treats it generically.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+- **Tool / action**: field-work orders, irrigation, pasture; repair tool.
+- **Engine mutation**: gates read-only; repair mutates asset.
+- **Night caller**: failure creates the blocked state.
+- **Observation / alert**: `get_infrastructure_status` blocking fields (`infrastructure.ts:370-383`).
+- **Ledger / NAV**: no cash on block; repair posts once.
+- **Evidence class**: S; no runtime probe.

@@ -1,39 +1,44 @@
-# Stage 1 — Orientation
+# Stage 1: Orientation — lender-covenant collateral farmer
 
 ## Stage verdict
 
-Partially functional. Lender/credit/obligation status tools are registered, state-derived and expose what-if isolation; no fixed-seed run verified the envelopes (source-verified; runtime not re-probed).
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-Verify `get_lender_status`, `get_credit_status` and `get_upcoming_obligations` show live NAV, covenant inputs/results, borrowing base, package gaps, review windows, rating, pending disbursements and what-if isolation.
+Live NAV, covenant inputs/results, borrowing base, package gaps, review windows, rating, pending disbursements and what-if isolation.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | All three tools in `src/farmbench/tools/registry/finance.ts#financeToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `whatIf`, `documents`, `collateralValueCents`, `guaranteePct` in fallback keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`; overrides gated behind `whatIf`. | source-verified |
-| Handler | `financeToolEntries` invokes; `src/farmbench/engine/lender.ts#covenantInputsFromState`, `#covenantResults`. | source-verified |
-| Engine mutation | Read-only; what-if does not mutate state. | source-verified |
-| Scheduler / Night caller | None for reads. | source-verified |
-| Persisted state / invariants | `state.finance`, `state.lender`, `state.credit`; `assertStateInvariants`, `assertNavBreakdownReconciles`. | source-verified |
-| Observation | `src/farmbench/engine/observe-alerts.ts` publishes lender review/covenant deadlines with enabling tools at :657-679. | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun`. | source-verified |
+| Registry entry + phase | `get_lender_status`, `get_credit_status`, `get_upcoming_obligations` in finance/finance-credit groups | source-verified |
+| Provider schema / fallback | `whatIf`, `rating`, `guaranteePct`, `product`, `amountCents` keys registered | source-verified |
+| Dispatcher validation | Reads; `whatIf` guarded by an explicit boolean | source-verified |
+| Handler | `finance.ts:1044` calls `covenantInputsFromState(state, navCents)`; `:936-989` isolates what-if overrides | source-verified |
+| Engine mutation | None on reads | source-verified |
+| Scheduler / Night caller | Night lending pass writes covenant/package state consumed by reads | source-verified |
+| Persisted state / invariants | `assertStateInvariants`, `assertNavBreakdownReconciles` | source-verified |
+| Observation / alert | `observe.ts#buildObservation` publishes lender deadlines and enabling tools | source-verified |
+| Ledger / NAV / scoring | NAV from `scoring.ts#assembleNav`; no posting on reads | source-verified |
 
 ## Positive path
 
-An agent reads lender status to see state-derived covenant results, borrowing base and package gaps, and uses `whatIf=true` to preview rating/collateral changes without mutating state.
+The agent sees state-derived ratios, package gaps, review windows and pending disbursements, and can run a what-if without mutating state.
 
 ## Negative / guard path
 
-Caller rating/amount/document overrides are ignored unless `whatIf` is set; unknown fields are rejected by schema validation.
+Caller rating/product/amount outside `whatIf` are ignored and echoed in `ignoredArgs` (`:985`), so planning cannot forge a bankable rating.
 
-## Citations
+## Exact source citations
 
-`src/farmbench/tools/registry/finance.ts#financeToolEntries`; `src/farmbench/engine/lender.ts#covenantInputsFromState`, `#covenantResults`, `#guaranteePricingCents` (:818); `src/farmbench/engine/observe-alerts.ts:657-679`.
+- `src/farmbench/tools/registry/finance.ts:936-989,1044`
+- `src/farmbench/engine/lender.ts#covenantInputsFromState`, `#covenantResults`, `#lenderPackageStatus`, `#borrowingBaseFromState`
 
-## Stage findings
+## Evidence labels
 
-Earlier lender-blind observation is closed in current source: `noticeEnablingTool` maps lender codes at `observe-alerts.ts:1423-1447` (source-verified).
+**source-verified**; no runtime probe.
+
+## Stage-specific findings
+
+No source-verified defect at this stage; what-if isolation is explicit in the handler.

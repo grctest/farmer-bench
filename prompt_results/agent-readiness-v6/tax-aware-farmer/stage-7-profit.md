@@ -1,31 +1,23 @@
-# Stage 7 — Profit (tax-aware)
+# Stage 7 — Profit (tax-aware farmer)
 
-**Stage verdict:** Not verifiable.
+**Stage verdict: Not verifiable.** Filing, basis, depreciation and settlement mechanics are source-verified as live. Tax-timing economics are not measured by a counterfactual and were not runtime-probed.
 
-**Scope:** reconcile tax due, refunds, penalties, property tax, capital gains, prepaid assets, debt and terminal NAV across the season and a second filing cycle; separate technical support from economic viability.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current symbol / entry | Evidence | Notes |
+| Question | Evidence source | Evidence class | Result |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Finance/report tools provider-visible. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` | source-verified | Keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Settlement routes. |
-| Handler | `src/farmbench/tools/registry/finance-tax.ts`, `src/farmbench/tools/registry/finance.ts` | source-verified | Filing/prepayment. |
-| Engine mutation | `src/farmbench/engine/tax.ts`, `src/farmbench/engine/property-tax.ts`, `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified | Night tax settlement. |
-| Scheduler / Night caller | `src/farmbench/engine/finance/tax-audit-night.ts#taxAuditNight`, `src/farmbench/engine/finance/obligations-night.ts#propertyTaxNight` | source-verified | Night order. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Finance invariants. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` | source-verified | Deadlines only. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#computeNav`, `docs/reference/scripted-year-baseline.json` (committed-artifact) | source-verified / committed-artifact | Published flags checked bidirectionally. |
+| Does purchase basis affect tax due? | `recordedPurchaseBasisCents` `tax.ts:67`; `taxElectionState` :105 | source-verified | Yes |
+| Do penalties/property tax/gains post once? | `postUnderpaymentPenalty`, `propertyTaxNight`, `applyPendingAssetSaleGains` | source-verified | Yes |
+| Is there a tax counterfactual? | `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1589`) contains no tax lane | source-verified | No |
+| Can the agent choose an election? | `validateTaxElection` `tax.ts:153` echoes caller keys as ignored | source-verified | No (TAX-01) |
+| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically |
 
-## Positive path
+## Complete trace
 
-Tax due, prepayment refunds and penalties post through balanced ledger entries and NAV recomputes from canonical buckets; the committed reference verifies published `profitable` flags against recomputed profit (committed-artifact, not recomputed here).
+`computeNav` (`src/farmbench/engine/scoring.ts:757`) and `scoreFarmRun` reflect cash after tax, refunds, penalties, property tax and capital gains through the ledger. No careful-versus-naive filing control was run, and no published lane prices a tax election, so tax-timing margin cannot be asserted. The larger conceptual limit is TAX-01: with elections derived from recorded basis and no public mutation to choose expense-versus-depreciate treatment, the persona's timing edge reduces to the timing of purchases and the act of filing.
 
-## Negative / guard path
+## Findings raised in this stage
 
-No fixed-seed season was executed, so no tax-persona terminal NAV is observed. The committed reference leaves seed 1 unprofitable and no tax-efficiency band exists; TAX-01's zero basis further undercuts the election premise. Economic viability is not demonstrated.
-
-## Findings
-
-- TAX-05 (High): no tax-efficiency band; committed seed 1 unprofitable — [findings-and-fixes.md](findings-and-fixes.md).
+- **TAX-05 (High, design):** missing tax counterfactual; see findings-and-fixes.md.

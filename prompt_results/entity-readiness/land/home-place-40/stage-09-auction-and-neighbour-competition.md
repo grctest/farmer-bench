@@ -1,38 +1,34 @@
-# Stage 09 — Auction and neighbour competition
+# Stage 9 — Auction and neighbour competition — `home_place_40 (Home place 40)`
 
-Entity: **home place 40** (`home_place_40`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: F-04.
+Reserve and soil class are shared between the public bid path and the engine settlement; caller bids cannot win below reserve.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | leaseAuctionReserveCentsPerAcre uses AUCTION_CAP_RATE=0.032, COMMODITY_CYCLE 0.6-1.4, SOIL_RENT_MULTIPLIER table | `engine/lease-engine.ts (named symbols) l.639-713` | source-verified | PASS |
-| 2 | neighbourAuctionBids deterministic and settleLeaseAuction enforced | `engine/lease-engine.ts#neighbourAuctionBids/#settleLeaseAuction` | source-verified | PASS |
-| 3 | bid_on_land_auction uses engine reserve for rent lots | `tools/registry/land-auctions.ts#engineReserveCentsPerAcre/#bid_on_land_auction` | source-verified | PASS |
-| 4 | Caller cannot forge below-reserve rent or winning bid | `tools/registry/land-auctions.ts l.328-343` | source-verified | PASS |
-| 5 | Auction lot exists for this entity | `catalog/data/land-auctions/auctions.json` | committed-artifact + source-verified | SEE ENTITY NOTE |
+| Claim | Class | Status | Source |
+|---|---|---|---|
+| `SOIL_RENT_MULTIPLIER` A+1.12/A1.07/B+1.01/B0.96/C0.82 | source-verified | PASS | lease-engine.ts:643 |
+| `AUCTION_CAP_RATE = 0.032` / `COMMODITY_CYCLE_MIN/MAX = 0.6/1.4` | source-verified | PASS | lease-engine.ts:641,639 |
+| `leaseAuctionReserveCentsPerAcre` + `neighbourAuctionBids` + `settleLeaseAuction` | source-verified | PASS | lease-engine.ts:691,742,809 |
+| Public bid below reserve rejected | source-verified | PASS | land-auctions.ts:344-360 |
+| Null purchase price handled by opening-bid fallback (no RangeError) | source-verified | PASS | land-auctions.ts:90-112 |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Trace
 
-1. TOOL_REGISTRY: get_land_auctions/bid_on_land_auction in land-auctions.ts, domain leases.
-2. Schema: REQUIRED_TOOL_ARGS requires auctionId and bid aliases; schemas admit bid/bidCents/bidCentsPerAcre.
-3. Availability: lot must be open by opens_day/closes_day; held parcels return ALREADY_HELD.
-4. Handler: bid handler derives reserve from catalog/engine, ignores caller price args, calls settleLeaseAuction.
-5. Engine mutation: writes a lease (rent lot) or owned parcel + field (sale lot) and a won lot once.
-6. Scheduler/Night: closeExpiredLandAuctions and nightly commodity cycle are available.
-7. Observation: get_land_auctions lists lots, engineReserveCentsPerAcre and daysUntilClose.
-8. Ledger/NAV: purchase posts land/cash once; rent adds contracted-rent liability.
-9. Invariants: duplicate bids on a won lot are rejected (ALREADY_HELD/won status).
+- **Tool/action + schema.** `get_field_status` / `get_land_auctions` (read-only), `buy_land` (parcelId/parcel_id), `sell_land`, `bid_on_land_auction` (auctionId, bidCents/bidCentsPerAcre/bid), `create_lease`, `give_lease_notice`, `request_rent_renegotiation`; required groups at registry.ts:301-318,365.
+- **Registration/availability.** Lease entries (tools/registry/leases.ts:502,739) and auction entries (land-auctions.ts:121,234) merged once into TOOL_REGISTRY (registry.ts:169,198,578-644); provider-visible; `availableToolsForState` (714-733).
+- **Handler.** buy/sell settle parcel economics (lease-engine.ts / parcel-transfers.ts); bid enforces reserve (land-auctions.ts:300-375) then calls settleLeaseAuction (lease-engine.ts:809); lease timing in lease-engine.ts.
+- **Engine mutation.** Tenure flag, NAV/mortgage, soil/history/zone/drainage state mutated by live helpers; Night posting via finance/lending-night.ts:128-129 and systems/tick.ts.
+- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → lease rent installments, notice-day renewal, renegotiation expiry (financial-lifecycle.ts:343), drainage night effects.
+- **Persisted state/invariants.** `LandParcelState` (state/land-state.ts:17), `FieldState`, lease records, landAuctions; `assertStateInvariants` (state/invariants.ts:104).
+- **Observation/alert.** `get_field_status` (observability.ts:435), `get_land_auctions` (land-auctions.ts:121), `buildObservation` (observe-views.ts:2353), MAX_OBSERVED_NOTICES/NEAR_TERM_DEADLINE_DAYS (17,20), zoneBriefingAlerts (realism/zone-observation.ts:36).
+- **Ledger/NAV.** `computeNav` (scoring.ts:744) / `computeDetailedNav` (1484), parcel closing/gain/net (parcel-transfers.ts:65,74,118,129), lien guard; scoreFarmRun (968).
+- **Exact symbols.** `parseParcelCatalog`, `LandParcelState`, `parcelClosingCostsCents`, `parcelCapitalGainCents`, `settleLeaseAuction`, `createSoil`, `withFieldHistory`, `assertFieldZones`, `tileDrainageForSoilWater`, `computeNav`, `assertStateInvariants`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Entity-specific notes
+## Gates
 
-Entity auction note: No catalog auction lot exists for home_place_40; stage 9 engine is reachable only for other parcels.
-Engine is correct; reachability depends on whether the catalog publishes a lot for the entity.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
 
-## Stage findings
+## Verdict
 
-- **F-04** (High) — Auction competition absent for four of six parcels
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Fully functional** — reserve is engine-derived; no caller-forged winning bid found.

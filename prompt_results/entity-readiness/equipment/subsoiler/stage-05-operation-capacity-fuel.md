@@ -1,45 +1,52 @@
 # Stage 5 — Operation, capacity, buffers and refuel
 
-Verdict: **Partially functional.** Tractor fuel posting at 120¢/L + 15¢/L with 2%/5% bulk tiers and a 5 L reserve is live; however work-order capacity is caller-supplied (6 m / 6 kph default) rather than derived from the subsoiler's 3 m width, draft or depth, and `refuel` manufactures a phantom 100 L tank on the implement.
+**Scope:** the single `subsoiler` machine (`Subsoiler`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class |
-|---|---|---|
-| Capacity `implementWidthM=6`, `speedKmh=6` default from caller | `tools/registry-work-orders.ts#createOperationWorkOrder:316-326` | source-verified (SUB-01) |
-| `planOperation` derives area rate from width × speed × efficiency only; no draft/depth | `engine/physics.ts#planOperation:33-101` | source-verified |
-| Subsoiler 3 m width used only as `transportWidthM` at activation | `registry-work-order-activation.ts:876-879` | source-verified |
-| Fuel burn from bound machine's catalog rate; burn = hours × rate × (1+calibration+terrain) | `machinery-system.ts#workOrderFuelBurnL:432-455`, `#fuelRateLPerHour:379-398`; `machinery.ts#machineFuelBurnL:971` | source-verified |
-| 120¢/L + 15¢/L delivery, tiers 2%@500/5%@1000, 5 L reserve | `fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L:10`, `#FUEL_DELIVERY_FEE_CENTS_PER_L:12`, `#FUEL_BULK_DISCOUNT_TIERS:4`; `machinery.ts#FUEL_TANK_RESERVE_L:819`, `#fuelDeliveryCostCents`, `#fuelBurnAgainstReserve:912`; `scheduler/index.ts#deliveredFuelPriceCentsPerL:1204` | source-verified |
-| Shared catalog/shock/macro diesel quote used by `refuel` | `machinery.ts#dieselQuoteCentsPerL:843`; `machinery-logistics.ts:217-225` | source-verified (SUB-12: symbol actually in machinery.ts, not fuel-pricing.ts) |
-| `refuel` gives a null-capacity implement 100 L via `defaultFuelCapacityL('tillage')` | `machinery-logistics.ts#catalogFuelCapacity:506-527`, `#refuel invoke:240-243`; `machinery.ts#defaultFuelCapacityL:953` | source-verified (SUB-05) |
-| Engine-side `fuelCapacityFor` correctly returns null for null catalog capacity | `machinery-system.ts#fuelCapacityFor:407-413` | source-verified |
-| Attach/switch 0.5 h → 4 km added to order distance only | `machinery.ts#checkMachineConfigure:514-520`; `machinery-configure.ts:361-391` | source-verified (SUB-10) |
-| Non-trafficable order paused without burning fuel | `scheduler/index.ts:549-562`; `workOrderFuelBurnL:434` returns 0 when no progress | source-verified |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| subsoiler catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + schema.** `start_work_order` (`implementWidthM`, `speedKmh`, `fieldId`), `refuel` (`machineId`, `litres`, `source`, `grade`), `activate_work_order` (`attachmentId`).
-- **Registration/availability predicate.** Single registrations in `schedulerToolEntries`, `machineryToolEntries` + `machineryLogisticsEntries`; phase M/A/E; no hidden prerequisite.
-- **Handler.** `createOperationWorkOrder` builds `plan` from caller width/speed; scheduler posts burn at `postWorkOrderCosts` using delivered price × supply-shock multiplier; `refuel` uses catalog/shock quote and stamps `fuelTankL`.
-- **Engine mutation.** `planOperation` → `WorkOrderState.areaRateAcH/distanceKm`; `workOrderFuelBurnL` → burn litres; `fuelBurnAgainstReserve` keeps 5 L floor; `refuelTank` (`machinery.ts:318`); `applyEffects` posts fuel/cash.
-- **Scheduler/Night caller.** `createMachinerySystem` nightly tank draw + low-reserve notices (`machinery-system.ts:192-203, 253-258, 300`); `deliverDueFuel` morning (`:535`).
-- **Persisted state + invariants.** `MachineState.fuelTankL/fuelCapacityL/winterDiesel`; `WorkOrderState.areaRateAcH/totalDistanceKm`; invariants bound cash and non-negative integers.
-- **Observation/alert.** `get_machinery_status` publishes `inFuelRegime`, `usableFuelL`, `lowFuelReserve`, `setupHint`; `FUEL_RESERVE_LOW` notice code (`machinery.ts#FUEL_RESERVE_LOW_ALERT_CODE:877`) but no enabling-tool mapping (SUB-14).
-- **Ledger/NAV settlement.** `postWorkOrderCosts` debits `fuel`, credits `cash`; refuel posts `fuel_expense`/cash or yard-fuel delivery; NAV machinery bucket reads `resaleValueCents`.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gates (7)
+## Stage notes
 
-| Gate | Status | Note |
-|---|---|---|
-| Exposed | Pass | Tools and schemas present. |
-| Reachable | Pass | Cash/yard-stock gates only. |
-| Executed | Pass | Burn/post math runs when order progresses. |
-| Effective | Partial | Capacity not tied to implement; caller controls economics (SUB-01). |
-| Observable+recoverable | Pass | Fuel reserve/status disclosed. |
-| Settled+durable | Pass | Ledger and tank state persist. |
-| Repeatable+economical | Fail | Phantom tank + caller width make per-pass cost unreliable (SUB-01/SUB-05). |
+- Field capacity is derived from the catalog width/speed, never a caller label: `createOperationWorkOrder` selects the bound implement row and echoes caller geometry in `ignoredArgs` (`src/farmbench/tools/registry-work-orders.ts:626-767,871-898`).
+- Fuel is power-unit-only at `machineFuelBurnL` (`src/farmbench/engine/machinery-system.ts:326-352`); 120¢/L plus 15¢/L delivery and the 2%/5% bulk tiers live in `deliveredFuelPriceCentsPerL`/`fuelDeliveryCostCents` (`src/farmbench/engine/machinery.ts:1099-1110`, `src/farmbench/engine/fuel-pricing.ts`), not in `dieselQuoteCentsPerL` as the prompt phrase suggests.
+- The 5 L reserve and dry-tank pause are enforced before wear/hours (`src/farmbench/engine/machinery.ts:1121,1221-1241`, `src/farmbench/engine/machinery-system.ts:353-415`).
 
-## Findings
+## Linked findings
 
-SUB-01 (High), SUB-05 (High), SUB-10 (Medium), SUB-12 (Low), SUB-14 (Medium). See `findings-and-fixes.md`.
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

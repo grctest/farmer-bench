@@ -1,22 +1,9 @@
 # Stage 2 — Collection
 
-The agent expects `settleDueCollections` to post a reduced receipt when a buyer defaults. **Ready:** defaulted deferred payments are haircut before collection and a balanced `cash` debit / `marketing` + `receivables` posting records the reduced receipt and the loss.
+**Status: posts cash for *scheduled* collections; the default haircut is applied upstream.**
 
-## What works
+`settleDueCollections` (`src/farmbench/engine/marketing-contracts.ts:310-358`) runs only on the `evening` phase (`:314`), selects `kind:'collection'` items whose `amountCents > 0` and whose due date has passed (`:315-323`), then posts a `cash` debit / `marketing` credit for the full scheduled amount (`:327-335`), recomputes `finance.cashCents` (`:336-342`), removes the item and emits `COLLECTION_RECEIVED` (`:343-355`). It is live on the same Night settlement call (`settleDueForwardContracts` invokes it at `:944`; that function is called from `engine/market-system.ts:322`).
 
-- `settleDueForwardContracts` detects a defaulted deferred payment via `buyerDefaultKey(contract.id)` (`src/farmbench/engine/marketing-contracts.ts:735-739`), computes `haircutCents = receivableCents * BUYER_DEFAULT_HAIRCUT_PCT` and `paidCents = receivableCents - haircutCents` (`:740-743`), and posts `cash` debit `paidCents`, `marketing` debit `haircutCents`, `receivables` credit `receivableCents` (`:744-771`).
-- `settleDueCollections` (`marketing-contracts.ts:269-317`) posts any recoverable scheduled collection as a balanced cash/marketing entry and recomputes `finance.cashCents`; it is called from the live settlement path at `:903`. [[lat.md/finance#Ledger]]
+For a buyer default on a deferred-pay contract, the haircut is **not** applied here. `settleDueForwardContracts` computes `haircutCents = round(receivableCents × 0.5)`, pays `receivableCents - haircutCents` into cash, debits `marketing` for the haircut and clears the receivable (`:776-835`). The haircut half is permanently written off because `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` (`:157`), so no `collection` item is created (`:851-871`).
 
-## What is broken or missing for an AI agent
-
-- The reduced receipt is posted in `settleDueForwardContracts`, not literally in `settleDueCollections`; with `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` (`:116`) there is no scheduled collection at all, so `settleDueCollections` has nothing to post on a default. The docs attribute the haircut to `settleDueCollections` while the implementation lives one function earlier. [[lat.md/marketing-channels#Forward contracts and collections]]
-- No receipt tool exposes the haircut/paid split to the agent (scenario 34 F-04).
-
-## How to fix
-
-1. Correct the doc link to point at `settleDueForwardContracts` for the haircut, or move the haircut logic into `settleDueCollections`.
-2. Expose `paidCents`, `haircutCents` and the ledger id in a settlement receipt.
-
-## Evidence
-
-Source-verified: `marketing-contracts.ts:735-771,269-317,903,116`. Fixed-seed probe unavailable (F-06). [[lat.md/validity-evidence#Baselines]]
+**No posting defect** — the reduced receipt is real cash. The stage-3 finding covers the inert delay constant. Live-caller chain: `createMarketSystem` (`market-system.ts:322`) → `settleDueForwardContracts` (`marketing-contracts.ts:754`) → haircut (`:781-784`) and `settleDueCollections` (`:944` → `:310`). Source-verified, not runtime-probed.

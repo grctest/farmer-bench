@@ -2,45 +2,44 @@
 
 ## Stage verdict
 
-Partially functional (source-verified)
+Partially functional (source-verified).
 
 ## Scope
 
-`scout_wildlife`: field aliases, standard scouting fee, noise bounds, bounded observations and creation of the optional wildlife seam.
+`scout_wildlife`: field aliases, standard scouting fee, bounded noise, bounded observations and creation of the optional wildlife seam.
 
 ## Evidence chain
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `scout_wildlife` in `wildlifeToolEntries` (`M/A/E`, order 91.1) | source-verified |
-| Provider schema / fallback / aliases | Closed keys `fieldId`/`field_id`, `noiseMultiplier`; field alias normalization at dispatcher | source-verified |
-| Dispatcher validation | Unknown field, insufficient cash and bad noise handled in handler; night mutation refusal | source-verified |
-| Handler | Charges `scoutingCostCents(field.acres)`, clamps noise to `[0.5,2]`, calls `wildlifeObservation` and `recordWildlifeObservation`, posts fee to `crop_protection`/`cash` | source-verified |
-| Engine mutation | Appends a bounded observation and creates `field.wildlife` seam (controls empty) | source-verified |
-| Scheduler / Night caller | Night `wildlifeFieldFactor` begins computing seeded damage once the seam exists | source-verified |
-| Persisted state / invariants | Up to `MAX_WILDLIFE_OBSERVATIONS_PER_FIELD` records; ids `WS-year-day-n`; cash/ledger agree | source-verified |
-| Observation / alert | `wildlifeAlerts` consumes fresh observations and names enabling tools | source-verified |
-| Ledger / NAV / scoring | Fee posts once; damage changes yield/quality later | source-verified |
+| Registry / phase | `scout_wildlife`, `field_work`, `M/A/E`, order 91.1 | source-verified |
+| Aliases | `fieldId`/`field_id`; optional `noiseMultiplier` clamped to 0.5..2 | source-verified |
+| Fee | `scoutingCostCents(field.acres)` debited to `crop_protection`, credited to cash once | source-verified |
+| RNG | `wildlifeObservation` draws from the isolated `wildlife` stream via seed/day/field | source-verified |
+| Bounds | `recordWildlifeObservation` filters stale records and caps at `MAX_WILDLIFE_OBSERVATIONS_PER_FIELD = 12` | source-verified |
+| Seam creation | The same helper writes `field.wildlife` even when the field had none | source-verified |
+| Guard paths | `UNKNOWN_FIELD`, `INSUFFICIENT_FUNDS`, `RECORD_CAP_EXCEEDED`, `UNKNOWN_PRODUCT` | source-verified |
+| Invariants | Observation caps and valid species keys checked by the invariant hub | source-verified |
 
 ## Positive path
 
-A paid scout returns noisy per-species pressure and appends a dated observation that drives alerts and treatment decisions.
+A paid scout visit returns bounded per-species estimates and a dated record the agent can act on.
 
 ## Negative / guard path
 
-`UNKNOWN_FIELD`, `INSUFFICIENT_FUNDS`, `RECORD_CAP_EXCEEDED`, `UNKNOWN_PRODUCT` are specific and non-destructive. **M-62-2:** the same call silently activates hidden seeded damage by creating the seam, because `wildlifeFieldFactor` returns 1 only when `field.wildlife` is absent.
+**M-62-1:** the paid visit also activates hidden seeded damage because `recordWildlifeObservation` creates the seam and `wildlifeFieldFactor` returns 1 only when the seam is absent. The tool description now discloses this, but the production side effect remains.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/wildlife.ts#scout_wildlife
-- src/farmbench/engine/wildlife.ts#wildlifeObservation#recordWildlifeObservation#wildlifeFieldFactor#MAX_WILDLIFE_OBSERVATIONS_PER_FIELD
+- src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries (order 91.1)
+- src/farmbench/engine/wildlife.ts#wildlifeObservation#recordWildlifeObservation#wildlifeFieldFactor
 - src/farmbench/engine/scouting.ts#scoutingCostCents
 - src/farmbench/core/rng.ts#RNG_STREAMS
 
 ## Evidence labels
 
-**source-verified** for all traced rows. No **runtime-probed** claim.
+**source-verified** for all rows. No **runtime-probed** claim.
 
 ## Stage-specific findings
 
-- **M-62-2 (Medium)** — scouting activates latent damage.
+- **M-62-1 (Medium):** paid scouting changes production by activating the damage seam.

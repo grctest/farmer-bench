@@ -1,50 +1,26 @@
-# Stage 6 — Receivables — acreage-report spot-check
+# Stage 6: receivables
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| FSA cash at payment | postFsaArcPlc | Day 215 only | `plcPaymentCents`/`arcPaymentCents` from state | lending-night.ts calls `postFsaArcPlc` | paid marker once per crop/year | withhold notices | balanced cash | programs.ts:1219, lending-night.ts | source-verified |
+| Extended-program receivable | apply_grant extended programs | 45-day receivable lag | `fsaReceivableValuation` haircut at :1351 | `grantReceiptsNight` in finance-system.ts | receivable balance | due-day notice | cash on receipt | programs.ts:273,1351, transfers-night.ts:204 | source-verified |
+| Sequestration and rollover | get_fsa_payment | `fsaNetPaymentCents` applies 5.7% | Read and settlement share the calibrated helper | Night | n/a | net readout | net cash | calibrated-finance.ts:318 | source-verified |
+| NAV treatment | get_nav_breakdown | `scoreFarmRun` reads receivables | Haircut receivable enters NAV | n/a | no double count | n/a | dual basis | scoring.ts:968 | source-verified |
 
-Distinguish FSA cash-at-payment from extended-program receivables; trace `fsaReceivableValuation`, `fsaNetPaymentCents`, scheduled grant receivables, `grantReceiptsNight`, haircuts, rollover and NAV treatment.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `get_fsa_payment` read; grant tools M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | crop/year aliases admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs` | Enforced | source-verified |
-| Handler | `fsaReceivableValuation` `programs.ts:264` used at `:1212` | Real handler | source-verified |
-| Engine mutation | `postFsaArcPlc` cash at payment; `fsaNetPaymentCents` at `programs.ts:1210` | Mutates cash | source-verified |
-| Scheduler / Night caller | `settlementSweepsNight` `lending-night.ts:89`; `grantReceiptsNight` `transfers-night.ts:192` | Runs | source-verified |
-| Persisted state / invariants | receivable keys, `assertStateInvariants` | Guarded | source-verified |
-| Observation | `get_fsa_payment` gross/net breakdown | Observable | source-verified |
-| Ledger / NAV / scoring | `fsaReceivableValuation` haircut on pending balance; NAV via `scoreFarmRun` | Settled | source-verified |
-
-## Positive path
-
-`postFsaArcPlc` (`programs.ts:1114`) pays one amount per crop/year using `arcPaymentCents`/`plcPaymentCents` and `fsaNetPaymentCents` (`calibrated-finance.ts:267`), with sequestration from `FSA_CALIBRATED_RULES`. Extended-program receivables carry a published `fsaReceivableValuation` haircut and settle through `grantReceiptsNight`.
-
-## Negative / guard path
-
-`fsaSignupOpen` (`calibrated-finance.ts:250`) is published in the readout (`fsa.ts:108`) but not enforced as a hard signup-window gate, so a payment can be modeled outside the calibrated day-259–345 window. No runtime probe verified haircut-on-pending-balance timing.
-
-## Exact citations
-
-- `src/farmbench/engine/programs.ts#fsaReceivableValuation` (`:264`)
-- `src/farmbench/engine/calibrated-finance.ts#fsaNetPaymentCents` (`:267`)
-- `src/farmbench/engine/calibrated-finance.ts#fsaSignupOpen` (`:250`)
-- `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` (`:89`)
-- `src/farmbench/engine/finance/transfers-night.ts#grantReceiptsNight` (`:192`)
-- `src/farmbench/engine/programs.ts#postFsaArcPlc` (`:1114`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+Immediate ARC/PLC payment settles to cash once per crop/year on day 215; extended programmes carry a receivable whose haircut is applied through `fsaReceivableValuation` at settlement, not merely quoted. `grantReceiptsNight` and `settlementSweepsNight` are both wired into `createFinanceSystem`. Land-enterprise receivables were deliberately removed from NAV to avoid double counting (`lat.md/scoring.md:13`).
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| — | — | No receivables-specific open finding; calibrated netting and haircut are live in source. |
+- A-04: haircut provenance is not surfaced on the payment tool.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

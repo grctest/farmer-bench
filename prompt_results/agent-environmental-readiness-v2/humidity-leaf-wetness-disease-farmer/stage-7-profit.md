@@ -1,21 +1,26 @@
 # Stage 7 — Profit
 
-See [README.md](README.md). This stage asks whether a fixed-seed 365-day year rewards wetness-aware disease control and punishes neglect through yield.
+**Verdict: No wetness-driven profit proof.** All shipped seeds are unprofitable, and the lens counterfactual injects a synthetic yield band.
 
-## What works
+## Design intent
 
-- The wetness → pressure → `fieldPestQuality`/harvest `diseaseSeverityYieldFactor` chain reaches graded lots, cash and NAV through `market-sale-paths.ts#qualityAdjustedPriceCents` and `scoring.ts#scoreFarmRun`. [[lat.md/crops#Yield and harvest]] [[lat.md/scoring#NAV and outcomes]]
-- The reference year is profitable on seeds 2–3 (+883,993 / +1,511,275 cents) and unprofitable on seed 1 (−470,673 cents) in `docs/reference/scripted-year-baseline.json`, with published flags verified against recomputed profit.
-- 1460-tick clock and dual-basis scoring are intact.
+Root `README.md` requires recomputed profit flags; `lat.md/validity#Exploits, metamorphic, and counterfactual` requires counterfactuals to price decisions.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. **No wetness/disease scenario or counterfactual.** `src/farmbench/runner/lifecycle-drivers.ts` and `scenario-library.ts` have no humidity/leaf-wetness case; `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:6-12`) has no disease-pressure arm. There is no published humid-vs-dry NAV band.
-2. Realized pressure is modest (probe ceiling ~0.2 for gray leaf spot at 400 GDD), so the harvest haircut alone is small; the larger quality effect happens per tick, but a naive and a wetness-aware agent may still land in the same lot grade.
-3. Seed 1 remains unprofitable, so "turn a profit" is not demonstrable on the example seed.
+`scoring.ts#scoreFarmRun` → reference artifact; counterfactual → `runner/lifecycle-drivers-environmental.ts#environmentalLensCounterfactual:120-137`.
+
+## What works (source-verified)
+
+- Disease pressure reaches quality and bushels (Stages 4–5), and greenhouse humidity reaches settlement (Stage 6), so the mechanic is cash-connected in principle.
+- Profit/NAV flags are recomputed and fail closed.
+
+## What is broken / missing for an AI agent
+
+- `[runtime-probed from artifact]` Seeds 1/2/3 profit −20,105,289 / −26,548,381 / −13,077,812¢, all `profitable:false`.
+- `[source-verified]` `cropLens('humidity-leaf-wetness-disease-farmer', 'growing crops yield', 160, 65, ['dry-canopy','disease'])` (`lifecycle-drivers-environmental.ts:778-784`) → `cropTransform:272-304` injects a fixed corn stand at 160 vs 65 bu/ac; the reported `deltaCents 1,520,000, pass:true` measures yield sensitivity, not wetness-driven disease control.
+- No `humidity_disease_year` driver/scenario exists (source scan).
 
 ## How to fix
 
-- Add a `disease_wetness_response` driver with a humid/untreated vs dry/fungicide counterfactual; assert `NAV(wetness-aware) > NAV(neglect)` in a wet seed-year and publish the band.
-- Calibrate the disease profile loss/degree-day threshold so a genuinely wet season moves grade; keep `profitable` flags bidirectionally verified.
-- Re-run a seed-1 dispatcher probe once the injected `EIO` on `bun` clears.
+Add a `humidity_disease_year` driver with paired treated-vs-neglected arms using the real `leafWetnessHours`/`diseaseInfectionPressure`/fungicide path, assert a NAV band, and publish a fixed-seed floor. Replace the synthetic yield counterfactual with one that perturbs RH/wetness under seeded weather.

@@ -1,36 +1,39 @@
 # Stage 11 — Failure modes and recovery
 
-Verdict: **Partially functional.** Overfill, wrong crop, wrong unit, duplicate id, missing quality, full-condition repair and sale pricing all have specific non-destructive codes. Build/repair are unreachable via provider schema, frost has no recovery path, and the two ID prefixes undermine "re-outline the store".
+**Entity:** `ROOT-STORAGE-n / ROOT-STORE-n` · **Verdict: Mostly functional**
 
-## Evidence matrix
+## Persona basis
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Duplicate build id → `DUPLICATE_ID` without mutation | `src/farmbench/tools/registry/operations.ts:409-414` | source-verified |
-| Overfill → `CAPACITY_EXCEEDED`; root move overfill → `UNSAFE_STORAGE` with shortfall | `tools/registry/storage.ts:1446-1457`, `185-200` | source-verified |
-| Wrong crop/unit/quality → `NON_ROOT_CROP`/`INVALID_ROOT_UNIT`/`NO_ROOT_QUALITY` | `storage.ts:1351-1381` | source-verified |
-| Full-condition repair → `STRUCTURE_AT_FULL_CONDITION` | `tools/registry/machinery-repair.ts:333-339` | source-verified |
-| Caller price rejected → `CALLER_PRICING_IGNORED` | `tools/registry/markets-tool-sell-spot.ts:123-135` | source-verified |
-| Rejected operations return unchanged `state` (no partial ledger) | `storage.ts:1447-1457`, `machinery-repair.ts:344-346`, `operations.ts:402-414` | source-verified |
-| Invariants run on every tick and persisted read | `engine/tick.ts:103`; `engine/facade.ts:187,247,309` | source-verified |
-| No frost/heat rejection or recovery notice | source grep; stage 8 | source-verified |
-| Build/repair schema gaps block provider recovery | stage 1/7 | source-verified |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-- **Public tool / action + exact schema.** `build_root_storage`, `store_root_crop`, `repair_structure`, `protect_flood_assets`, `sell_spot` (schemas detailed in stages 1, 7, 8, 9). Two of these have incomplete exported schemas (RSC-01, RSC-13).
-- **Registration / availability predicate.** `availableToolsForState` (`registry.ts:498-517`); no state gating for the root tools.
-- **Handler.** Every rejection path returns the incoming `state` unchanged and a specific code; balance/cash are only mutated after all checks (`operations.ts:402-446`; `machinery-repair.ts:320-392`).
-- **Engine mutation.** None on rejection; on success, mutations as traced earlier.
-- **Scheduler / Night caller.** `assertStateInvariants` after each tick (`tick.ts:103`); dispatch idempotency via `callId` + content hash (`runner/dispatcher.ts`).
-- **Persisted state + invariants.** `assertStorageAssignments` (`invariants.ts:370-440`) guards unit/capacity; structure-id uniqueness at `:803`; cash/ledger reconciliation in the hub.
-- **Observation / alert.** Rejection codes carry `enablingTool` (e.g. `build_root_storage` at `storage.ts:1393,1418,1433,1454`; `repair_structure` at `infrastructure.ts:243`); storm/flood notices name recovery tools.
-- **Ledger / NAV settlement.** No partial ledger on any rejection; no double sale path found (lot consumption is single-writer).
-- **Exact source symbols.** `tools/registry/operations.ts#build_root_storage`; `tools/registry/storage.ts#store_root_crop`, `#rootMoveResult`; `tools/registry/machinery-repair.ts#repair_structure`; `engine/state/invariants.ts#assertStateInvariants`, `#assertStorageAssignments`; `runner/dispatcher.ts#invokeTool`.
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `operations#build_root_storage` (`tools/registry/operations.ts:489`), `store_root_crop` (`storage.ts:1864`), `configure_root_store` (`storage.ts:2260`), `repair_structure`; keys `capacityUnit`, `capacity`, `structureId` in `input-schema-fallbacks.json#build_root_storage` | source-verified |
+| Handler | `tools/registry/operations.ts:489+` build with `rootStoreBuildQuoteCents`, `DUPLICATE_ID` guard, owner-hour gate; `storage.ts#storeRootCrop`/`#configureRootStore` | source-verified |
+| Engine mutation | `storage-logistics.ts#rootQuantityCwt` (`:79`), `#rootOccupancyCwt` (`:190`), `#storageCapacityAvailable` (`:371`), `#storageOverflowBu` (`:546`); `crop-quality.ts#potatoCureOutcome` (`:213`), `#rootHoldingWindowStatus` (`:353`), `#advanceStoredCropQuality` (`:1005`); `infrastructure-assets.ts#failedStorageSpoilageFactor` (`:700`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Gaps
+## Evidence matrix
 
-- **RSC-01/RSC-13 (High):** the advertised recovery tools (build, repair) cannot be invoked by a schema-conformant provider.
-- **RSC-03 (High):** "re-outline the store" is ambiguous across `ROOT-STORAGE-*` and `ROOT-STORE-*`; no shared lookup.
-- **RSC-07 (Medium):** frost/heat failures have no specific code or recovery action.
-- **RSC-05/RSC-06 (High):** a failed cellar is not observable through decay rates and root loss is double-counted, so guard outcomes are materially misleading.
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Duplicate build / overfill / unit mismatch | `DUPLICATE_ID` (`operations.ts`), `storageOverflowBu` (`storage.ts:372`), `INVALID_ROOT_UNIT` (`:2281`) | source-verified | Executed | PASS |
+| Invariants conserve cwt | `invariants.ts:104` via `tick.ts:103` | source-verified | Settled | PASS |
+
+## Gate summary
+Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL (RC-01/RC-02).
+
+## Findings
+
+- **RC-01 (Medium)** — `build_root_storage` is exposed in the `operations` domain, not `storage`. Exact fix and regression scenarios: `findings-and-fixes.md`.
+- **RC-02 (Low)** — `repairStructureToolEntries` is a filter alias, not the live repair registration. Exact fix and regression scenarios: `findings-and-fixes.md`.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

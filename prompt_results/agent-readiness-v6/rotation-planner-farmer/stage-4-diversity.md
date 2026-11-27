@@ -1,47 +1,25 @@
-# Stage 4 — Diversity — rotation-planner
+# Stage 4: diversity
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Diversity index | get_field_status | `rotationDiversityIndex` defined once | Only external caller is the v6 lens driver | No production caller | no persisted credit | readout only | proxy delta in counterfactual | field-history.ts:161, v6-remediation.md | source-verified |
+| Monoculture vs multi-field | n/a | Index returns 0 for monoculture, 1 for all-distinct | `lat.md/land-water.md:53` publishes the scale | n/a | n/a | n/a | n/a | field-history.ts:161 | source-verified |
+| Zone diversity | get_zone_detail | No separate zone diversity writer | Zone penalty reaches quality through `zonedRotationPenaltyFactor` | agronomy daily tick | zone history | n/a | quality effect | field-history.ts:474 | source-verified |
 
-Determine whether `rotationDiversityIndex` has a live caller and whether diversity changes crop quality, yield or only a readout; test monoculture, multi-field diversity and zone diversity under the recorded ruleset.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | planning/field tools M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | plan/field keys admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs` | Enforced | source-verified |
-| Handler | `rotationDiversityIndex` `field-history.ts:128` has no caller outside its definition | Dead | source-verified |
-| Engine mutation | none from diversity | Absent | source-verified |
-| Scheduler / Night caller | none | Absent | source-verified |
-| Persisted state / invariants | history rows written at harvest | Guarded | source-verified |
-| Observation | no diversity readout | Missing | source-verified |
-| Ledger / NAV / scoring | no diversity effect on quality/yield/NAV | Absent | source-verified |
-
-## Positive path
-
-History rows exist for each field and zone, so a diversity index could be computed from stored truth; the pure helper implements the multi-crop calculation.
-
-## Negative / guard path
-
-`rotationDiversityIndex` is referenced only at its definition (`field-history.ts:128`): no tool, observation, quality or settlement caller. Diversity changes nothing economically; a monoculture and a diverse multi-field series settle identically apart from their individual crop histories.
-
-## Exact citations
-
-- `src/farmbench/engine/field-history.ts#rotationDiversityIndex` (`:128`)
-- `src/farmbench/engine/field-history.ts#withFieldHistory` (`:17`)
-- `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor` (`:275`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+`rotationDiversityIndex` is live only in the fixed-seed lens harness, and `lat.md/v6-remediation.md` explicitly marks rotation diversity `proxy: true`: the lane transforms crop yield rather than crediting a new NAV bucket. Zone diversity is not a separate mechanic; the per-zone penalty folds into daily quality via `zonedRotationPenaltyFactor` (agronomy.ts). Monoculture versus multi-field therefore changes an advisory index and (through interval penalties) quality, not a dedicated diversity credit (R-03).
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| R-01 | High | `rotationDiversityIndex` is unwired; diversity is readout-only at best. |
+- R-03: diversity is advisory/proxy by design.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

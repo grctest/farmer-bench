@@ -1,22 +1,16 @@
-# Stage 2 — Stop rules (weather-spray-stop-breaches farmer)
+# Stage 2 — Stop rules
 
-## Design intent
+**Verdict: Works.** Rain or wind genuinely trips a ticket-specific stop cutoff.
 
-`lat.md/compliance-trade.md#Application label checks` and `lat.md/weather.md#Field weather` intend rain and wind cutoffs to stop a spray job mid-run rather than merely annotate it.
+**Design intent.** `lat.md/compliance-trade.md` expects stop rules to be enforced, not advisory.
 
-## Exposed / reachable / functional — helpers wired, halt absent
+**Source-verified trace (S).**
+- `spray-ticket-terms.ts#sprayStopBreach` (`:241-258`): reads `effectData.stopRule`; `windKph > rule.windKphMax` pushes `'wind'`, `precipMm > rule.rainRisk` pushes `'rain'`; no rule → `{breached:false, reasons:[]}`.
+- `#weatherForSprayStop` (`:226-238`) supplies field-local `windKph = windMs*3.6` and `precipMm` from the seeded day/field weather.
+- `stopRule` originates from the spray ticket `effectData` and survives scheduling because `crop-operations.ts#completeSprayWorkOrder` reads it back from the order (`:851-870`).
 
-- `weatherForSprayStop` (`src/farmbench/engine/spray-ticket-terms.ts#weatherForSprayStop:226-238`) reads per-field `fieldWeather(dailyWeather(seed, day), ...)` and returns `windKph = windMs*3.6` and `precipMm`.
-- `sprayStopBreach` (`:241-258`) compares against the ticket's `stopRule` (`windKphMax`, `rainRisk`) and returns `{breached, reasons}`.
-- Both helpers are live: `applySprayWorkOrderCore` computes `stopWeather` at `src/farmbench/engine/crop-operations.ts:757-765` and calls `priceSprayStopBreach` at `:765-774`; `get_spray_stop_status` calls them at `tools/registry/observability.ts:1357-1364`. The old "dead code" finding is resolved.
-- An agent **can** avoid a breach by pausing: `pause_work_order` with `reason` containing "weather" maps to `paused_weather` (`engine/scheduler/carry-over.ts#pausedKindForReason:204-220`), and weather-paused orders are recoverable (auto-cancel after 21 days, revalidation on resume). The work-window tool `manage_work_windows` exposes spray status.
+**Runtime probe (R).** As above: wind 20 > 10 → breached with `['wind']`; wind 5, no rain → clean. Rain-only breach follows the same path at `:254-256`.
 
-## Broken / missing for an AI agent
+**What works / gaps.** Rule comparison is real and field-specific. Gap: the check runs at **completion**, so there is no tool call an agent can make to "halt mid-job"; the only preventive action is to delay creating/completing the order until weather is safe (see stage 5).
 
-- There is **no automatic mid-job stop**. `applySprayWorkOrderCore` applies the full spray (efficacy, `sprayApplications`, carryover, REI, weed-seedbank changes) at `crop-operations.ts:663-744`, then prices the breach at `:765-832`. The order completes regardless of the cutoff; the only consequence is an after-the-fact penalty. A wind/rain event does not pause or truncate the pass.
-- Nothing in `createSprayWorkOrder` (`tools/registry-work-orders.ts#createSprayWorkOrder`, label checks at `:1125`) refuses or marks a job `proposed` because a cutoff is currently exceeded; `BLOCKING_LABEL_REASONS` (`tools/work-order-label-checks.ts:226-227`) includes only PHI/REI/PLANT_BACK/BUFFER, so wind/rain/rainfast remain advisory at creation.
-- The breach is evaluated at **completion day** weather only (`crop-operations.ts:760-764`); a job spanning days is not checked slice-by-slice.
-
-## How to fix
-
-Add a stop gate in the scheduler's per-slice progression (`engine/scheduler/index.ts#runScheduler`) that evaluates `weatherForSprayStop` + `sprayStopBreach` against the active ticket and sets `paused_stop_rule` with `resumeConditions` from `carry-over.ts#setResumeConditions`; re-evaluate at each slice and only complete the remaining fraction when the rule clears. Keep the settlement-day pricing as the consequence for an agent that explicitly overrides the gate.
+**Fix.** Expose a `pause_spray` / `resume_spray` action that records a weather pause on the work order and rechecks the cutoff before completion (Medium: `tools/registry/field-work.ts`, `engine/scheduler/work-orders.ts`).

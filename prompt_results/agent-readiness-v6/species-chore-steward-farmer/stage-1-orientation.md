@@ -1,39 +1,30 @@
-# Stage 1 — Orientation
+# Stage 1: Orientation — species-chore steward farmer
 
-## Stage verdict
+Evidence class policy: every claim below is **source-verified** (traced in current `src/` on 2026-11-27) or **committed-artifact** (prior report, lead only). No fixed-seed dispatcher probe was authorized or run; runtime behavior is **not re-probed**. Seed/ruleset/opening scenario/horizon of the design are recorded where documented (365-day horizon, four-phase day), but no run evidence is claimed. No `bun test`/check chain/provider was run.
 
-Partially functional. `get_species_status`, `get_herd_status`, `get_welfare_report` and `get_observation` are registered and disclose eligible species, registration state, due chores, costs/health effects and care status; guardian-dog herds are reachable through `buy_livestock` using the catalog `guardian_dog` animal (source-verified; runtime not re-probed).
+## Verdict
+Technical support: **Partially functional** — eligible species, intervals, costs and health deltas are visible in the published constant and in alerts, but `get_species_status` exposes only a due *count*.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Six chores with costs/intervals/health deltas | `SPECIES_CHORES` `engine/species-husbandry.ts:100-143` | source-verified | pass |
+| Species eligibility mapping | `detailKindFor` `engine/species-husbandry.ts:167-174` | source-verified | pass (layer/broiler→poultry; sheep/doe/goat→small_ruminant; guardian_dog/dog→working_dog) |
+| Guardian dogs publicly buyable | `catalog/data/animals/animals.json:133` (`id: guardian_dog`) | source-verified | pass |
+| Registration state/due chores/cost/health visible | `get_species_status` `tools/registry/species-husbandry.ts:77-98`; `speciesChoreAlerts` `engine/species-husbandry.ts:450-510` | source-verified | partial: status returns `due: alerts.length` only |
+| Full due detail (id, message, enablingTool, severity) | `speciesChoreAlerts` → `observe-views.ts:2880` | source-verified | pass via `get_observation`, not status |
+| Litter/brooder/egg units visible | `get_species_status` spreads `herd.speciesDetail` `:93` | source-verified | pass |
 
-Verify eligible species, registration state, due chores, intervals, costs and health effects are visible, and prove guardian-dog herds are reachable through public acquisition/opening state rather than assuming the species mapping suffices.
+## Complete trace
+- **Public tool/schema**: `get_species_status` (domain `livestock`, phase `*`, `readOnly: true`) at `tools/registry/species-husbandry.ts:76-98`; generated closed schema from `tools/input-schema-fallbacks.json` key `get_species_status` (39 keys incl. `herdId`/`herd_id`).
+- **Registration/availability**: no prerequisite declared; `availableToolsForState` filters phase `*` plus `hasDomain` when `prerequisite` set (`tools/registry.ts:714-733`). Read-only tool is callable in every phase including night (`runner/dispatcher.ts:1064-1084`).
+- **Handler**: maps registered herds (`speciesDetail !== undefined`) to `{herdId, speciesId, ...speciesDetail}` and adds `due` count (`:88-96`).
+- **Engine mutation**: none (read-only).
+- **Night caller**: none needed.
+- **Persisted state/invariants**: `SpeciesDetailState.kind` is one of `poultry|small_ruminant|working_dog`; asserted at `engine/state/invariants-extra.ts:552`.
+- **Observation/alert**: full alerts (each with `id`, `message`, `severity`, optional `enablingTool`) are spread into observation at `engine/observe-views.ts:2880`.
+- **Ledger/NAV**: no posting; `livestockNavValueCents` (`engine/zone-observability.ts:304`, consumed in `engine/scoring.ts:446`) values registered herds as ordinary livestock.
+- **Exact symbols/evidence**: as table.
 
-## Evidence chain
-
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `get_species_status` in `src/farmbench/tools/registry/species-husbandry.ts:58-83` (phase `*`, read-only); `get_herd_status` (`foundation.ts#foundationToolEntries`); `get_welfare_report` (`animal-care.ts:519`); `get_observation` (`observe.ts:259`). | source-verified |
-| Provider schema / fallback / aliases | `get_species_status` generated fallback admits `herdId`/`herd_id`; `buy_livestock` admits `species`/`speciesId`, `head`/`headCount`. | source-verified |
-| Dispatcher validation | `validateToolArgs`; read-only status paths do not mutate state. | source-verified |
-| Handler | `getSpeciesStatus` projects `speciesDetail` plus `speciesChoreAlerts(state).length`; `get_herd_status.care` via `src/farmbench/engine/care.ts#careStatus`. | source-verified |
-| Engine mutation | None for reads; `buyLivestock` creates a `guardian_dog` herd from `src/farmbench/catalog/data/animals/animals.json` id `guardian_dog`. | source-verified |
-| Scheduler / Night caller | Due-work alerts projected by `src/farmbench/engine/observe-views.ts:1779`; Night effect helper is dead (SC-01). | source-verified |
-| Persisted state / invariants | `herd.speciesDetail`, `herd.care`, `herd.predation`; `src/farmbench/engine/state/invariants-extra.ts:439-453` validates species detail. | source-verified |
-| Observation | `get_observation` carries `speciesChoreAlerts` messages with interval, cost and `+health` (species-husbandry.ts:294-300). | source-verified |
-| Ledger / NAV / scoring | Read-only; chores post labor/cash in stage 3 and herd value via `livestockNavValueCents`. | source-verified |
-
-## Positive path
-
-An agent sees a layer herd with `speciesDetail.kind='poultry'`, two due chores with cost/health text, and can buy a `guardian_dog` herd through `buy_livestock`.
-
-## Negative / guard path
-
-An unregistered compatible herd shows due chores with `enablingTool:'register_species_detail'`; an incompatible species is ignored by `speciesChoreAlerts`.
-
-## Citations
-
-`src/farmbench/tools/registry/species-husbandry.ts:58-83`; `src/farmbench/engine/species-husbandry.ts#detailKindFor` (:145-153), `#speciesChoreAlerts` (:267-304); `src/farmbench/engine/observe-views.ts:1779`; `src/farmbench/catalog/data/animals/animals.json` (`guardian_dog`).
-
-## Stage findings
-
-- No orientation wiring defect confirmed; guardian-dog reachability is verified from the catalog animal id and `buyLivestock` species lookup.
+## Finding
+F2 (Medium) — status truncates due detail to a count; see findings-and-fixes.md.

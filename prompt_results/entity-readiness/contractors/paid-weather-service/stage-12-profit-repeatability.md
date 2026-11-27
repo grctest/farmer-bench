@@ -1,42 +1,41 @@
-# Stage 12 — Profit and repeatability
+# Stage 12: Profit and repeatability — paid weather service
 
-**Gate verdict:** Repeatable = pass technically, **economically = fail / not verifiable**. **Stage: not functional** as an economic loop.
+**Stage verdict: Not verifiable.** A second request on a fresh day works mechanically, but no fixed-seed A/B run establishes economic viability.
 
-## Question
-
-Can 2,000¢ be reconciled against an avoided weather loss in a fixed-seed season across all three sources, and does a second subscription period work with fresh advice and a new freshness clock?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Claim | Status | Source symbols (file:line) | Evidence class |
+| Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Fee reconciled against avoided weather loss | **Not possible from source** — no avoided-loss channel from advice; no paid-service counterfactual | grep `paid_weather_service` in `src/`, `tests/`, `scripts/`, `docs/` → only two catalog definitions | source-verified |
-| Second subscription period works | Technically yes — expiry by absolute day, `hasActiveSubscription` allows re-subscribe after expiry | `info-subscriptions.ts#infoNotExpired:212-221,#hasActiveSubscription:138-147`; `info-economy.ts:436-448` | source-verified |
-| New freshness clock on second period | **Does not hold** — no freshness clock exists to reset | `info-advice.ts:264-265` (label only) | source-verified |
-| Three sources compared economically | No paid-service ROI evidence; reference driver never calls advice tools | `docs/reference/scripted-year-baseline.json`; `runner/scripted.ts` (grep: no `get_advice`/`subscribe`) | committed-artifact + source-verified |
-| Free substitutes dominate | Holds — actual 7-day forecast and work-window read are free | `observe.ts#get_weather_forecast:422-503`; `registry/work-windows.ts:18-61` | source-verified |
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| Repeat | src/farmbench/tools/registry/info-advice.ts:367-376,569-576 | source-verified | dedupe key includes day; next day is a new key |
+| Economics | src/farmbench/engine/market-advice.ts:68,438-455 | source-verified | 1% cap; no measured advice-led profit |
 
-## End-to-end trace
+## Complete end-to-end trace
 
-| Step | Detail | Symbol / location | Class |
-|---|---|---|---|
-| Public tool / schema | `subscribe`, `get_advice`, `get_subscriptions`, `get_weather_forecast` | respective registry entries | source-verified |
-| Registration / availability | Paid tools always available; free substitutes always available | `registry.ts#availableToolsForState:498-517` | source-verified |
-| Handler | Paid: 2,000¢/visit or 18,000¢/year; free: no fee | `info-advice.ts:113-128`; `info-economy.ts:456-465`; `observe.ts:431-503` | source-verified |
-| Engine mutation | Only fee/counters for paid; free substitutes do not mutate state | `info-advice.ts:226-252`; `observe.ts:493-503` | source-verified |
-| Scheduler / Night caller | No advice consumer; weather/work-window systems run regardless of purchase | `tick.ts#CANONICAL_SYSTEM_ORDER:26-43`; `work-windows.ts:104-119` | source-verified |
-| Persisted state / invariants | Subscription expiry crosses year boundary via absolute-day arithmetic | `info-state.ts#addInfoDays:195-205,#infoNotExpired:212-221` | source-verified |
-| Observation / alert | No ROI, spend or decision-attribution readout | `info-value.ts#infoValueToolEntries` (no ROI seam); historical `information-roi-farmer` F6 | source-verified + historical |
-| Ledger / NAV settlement | Fee reduces cash/NAV once; no compensating credited value | `info-advice.ts:208-224`; `scoring.ts:508` | source-verified |
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- No runtime probe was authorized or run.
+- Committed baseline artifacts are dated and not attributed to this provider.
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-## Findings
+## Findings at this stage
 
-- **PWS-04 (High)**: free `get_weather_forecast` + `manage_work_windows` provide the decision-relevant weather data the paid service is supposed to sell; no positive ROI channel exists.
-- **PWS-03 (Critical)**: no decision/settlement consumer of the paid read, so any fee is a pure cost.
-- **PWS-12 (Medium)**: no test or lens references `paid_weather_service`/`weather_premium`; economic viability is unmeasured even by proxy.
+### ADV-04 — Low: Fidelity chain tightens the published band, not the weather risk rate itself
 
-## Verdict detail
+Evidence: `sensorMultiplier * subscriptionMultiplier * adviceQualityMultiplier * adjustedRiskRate(1, flags)` is computed at `src/farmbench/tools/registry/info-advice.ts:430-454` and passed to `adviceObservation` and `publishedForecast` (`src/farmbench/tools/registry/info-advice.ts:153-178,482-492`); it never multiplies a physical storm/frost probability.
 
-Technical support: **Not functional**. Economic viability: **Not verifiable** (no authorized runtime season); structurally **negative ROI** because the paid output is a cash-derived scalar available for free in more useful form elsewhere. Seed-1/seed-3 reference profitability is a whole-farm scripted result and must not be attributed to this provider.
+Fix: Document the chain as a published-confidence tightener, not a physical risk multiplier.
 
-Runtime: **not re-probed**.
+Regression (+): A subscribed station narrows the returned forecast interval.
+
+Regression (-): The engine's actual storm gate result is identical for paid and free readers.
+
+
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

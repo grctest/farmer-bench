@@ -1,39 +1,27 @@
-# Stage 5 — Alerts
+# Stage 5 — Alerts (fully functional)
 
-## Stage verdict
+Pending and overdue AI alerts, the status-tool pending count and failure state persist and are projected into observation.
 
-Partially functional. Pending and overdue AI alerts are generated from persisted protocols and reach observation; enabling follow-ups and non-destructive rejection codes exist, but the status tool reports only a count and the calving-date alert path misses assisted pregnancies (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `get_advanced_reproduction_status` (`tools/registry/advanced-reproduction.ts:90`), `get_observation` |
+| Reachable | Pass | source-verified | read-only, all phases |
+| Executed | Pass | source-verified | `advancedReproductionAlerts` `engine/advanced-reproduction.ts:431` |
+| Effective | Pass | source-verified | status tool returns `pending` count (:108); observation spreads alerts (`observe-views.ts:2882`) |
+| Observable | Pass | source-verified | overdue/failed protocols remain on the seam after Night resolution |
+| Settled/durable | Pass | source-verified | `advancedReproduction` seam on herd |
+| Repeatable | Pass | source-verified | pure derivation |
 
-Trace pending/overdue AI alerts, enabling follow-ups, failure recovery and status persistence.
+## Trace
 
-## Evidence chain
+`advancedReproductionAlerts(state)` derives from incomplete protocols and their AI dates plus transfer records. `observe-views.ts` imports it at :28 and spreads the result at :2882 into the observation projection. A failed protocol (`completed:true,succeeded:false`) stays visible for retry planning; the one-incomplete-protocol gate then permits a new booking.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `get_advanced_reproduction_status` phase `*` at `src/farmbench/tools/registry/advanced-reproduction.ts:82-106`. | source-verified |
-| Provider schema / fallback / aliases | Read-only, no required args; `herdId` fallback present but unused. | source-verified |
-| Dispatcher validation | `validateToolArgs` closed fallback; read-only path. | source-verified |
-| Handler | `advancedReproductionToolEntries` read invoke projects `advancedReproductionAlerts(state).length`. | source-verified |
-| Engine mutation | None; `src/farmbench/engine/advanced-reproduction.ts#advancedReproductionAlerts` (:357-383) derives `repro:{protocol.id}` with `medium` before due and `high` when `now > due`. | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/observe-views.ts:1779` spreads these alerts into `buildObservation`; Night completion consumes them via `advanceReproductionNight`. | source-verified |
-| Persisted state / invariants | Alert state is derived, not stored; protocol records bounded by `invariants-extra.ts:455-478`. | source-verified |
-| Observation | `get_observation` and `get_advanced_reproduction_status`; sibling due-work alerts in `src/farmbench/engine/observe-alerts.ts`. | source-verified |
-| Ledger / NAV / scoring | No posting; alerts only steer tool calls. | source-verified |
+| Alerts have live consumers | source-verified | `advanced-reproduction.ts:108`; `observe-views.ts:28,2882` |
 
-## Positive path
-
-An open protocol with `aiDay` in the future produces a `medium` alert; once overdue it becomes `high` with an `(overdue)` message so the agent sees the slip.
-
-## Negative / guard path
-
-Completed protocols produce no alert; booked protocols with failed AI still complete once and cannot be re-run, so recovery is a new protocol rather than a replay.
-
-## Citations
-
-`src/farmbench/engine/advanced-reproduction.ts#advancedReproductionAlerts` (:357-383); `src/farmbench/engine/observe-views.ts:1779`; `src/farmbench/tools/registry/advanced-reproduction.ts:82-106`.
-
-## Stage findings
-
-- **AR-05 — Medium (stage 1/6):** `get_advanced_reproduction_status` publishes a pending count but no `nextAction`/`calvingDue` for assisted pregnancies; alerts never name `schedule_sync_protocol` as a recovery tool after a failed cycle.
+No finding at this stage. No runtime probe.

@@ -1,26 +1,13 @@
 # Stage 6 — Animal mutation
 
-The persona needs the sale to remove the correct animals from the correct species cohort. Current source removes head at lot-mint time (`process_livestock`) and, for processor-pickup product sales, again at sale time — but a spot `sell_product` removes no head, and a piglet id would map to no species.
+**Question.** Does the sale remove animals from the correct species cohort? **Verdict: WORKS for mapped products.**
 
-## What works
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- `process_livestock` calls `removeHead(state, herdId, headCount)` and records a `transfer` herd movement (`src/farmbench/tools/registry/animal-care.ts:934-942`), so minting a `beef-calf` or `pork` lot genuinely consumes the right herd's head count before any sale.
-- `sellLivestockProduct` removes head from `state.livestock` when a processor pickup is scheduled and a species maps (`registry-livestock-sales.ts:794-826`): it finds the first herd of `productSpecies` with enough head and decrements it, rejecting a scoped dead id elsewhere via the sale gate.
-- `speciesForLivestockProduct` correctly maps `beef-calf → beef_cow_calf` and `pork → swine` (`registry-livestock-sales.ts:85-89`), so a processor-pickup sale debits the intended species.
-- Inventory book value is removed proportionally in the same handler (`:766-791`).
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
-## What is broken or missing for an AI agent
+- `[SV]` `productSpecies = speciesForLivestockProduct(productId)` at `registry-livestock-sales.ts:1117`; `herdIndex` finds the first herd with that `speciesId` and enough head (`:1118-1124`). If none exists, `headRemoved` is set to 0 (`:1125`) — the sale still settles cash from inventory, so a missing herd does not mint revenue from nothing (inventory lots are debited at `:1066-1087`).
+- `[SV]` Removal uses `removeHeadAndValue` (`:1150-1157`), dropping the herd entirely at zero head. Weaned products skip head removal because head was written off at weaning (`:1105-1108,162-165`).
+- `[SV]` For piglet, execution never reaches this stage because of the `:409-418` rejection.
 
-- **Spot sales remove no head.** Head removal is guarded by `pickupItem !== null` (`registry-livestock-sales.ts:812`), i.e. only `schedulePickup:true` / `channel:'processor'`; a plain spot sale consumes the minted lot but leaves the herd intact. Since `process_livestock` already removed head this is not a double-count today, but it means the sale tool alone is not an animal-mutation action.
-- **No piglet species mapping** (`registry-livestock-sales.ts:94-95`); even if a piglet lot were minted, a processor-pickup sale would set `headRemoved = 0` and schedule a pickup with `species: 'piglet'`.
-- **Whole-herd selection is first-fit.** `findIndex(herd.speciesId === productSpecies && herd.head >= headRemoved)` (`:807-811`) picks the first eligible herd, not the cohort the lot came from; multiple same-species herds can debit the wrong one.
-
-## How to fix
-
-- Carry `herdId` on the minted lot from `process_livestock` and debit that specific cohort on pickup sale; fall back to species mapping only when absent.
-- Add `piglet → swine` to the mapping once the catalog row exists (Stage 2/3).
-- Return `headRemoved`, `herdId` and `speciesId` in `sell_product` result data so an agent can reconcile the mutation.
-
-## Evidence
-
-Source-verified: `animal-care.ts:934-942`; `registry-livestock-sales.ts:794-826,766-791,812`; `registry-livestock-sales.ts:75-97`. Runtime probe unavailable (F-09).
+**Finding (LOW).** A mapped product with no matching live herd still settles from inventory without a herd removal (`headRemoved = 0`); acceptable for weaned products but worth an explicit `sourceHerdMissing` flag for agents.

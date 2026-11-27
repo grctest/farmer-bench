@@ -1,41 +1,27 @@
-# Stage 7 — Nightly decay and shelf life
+# Stage 7 — Nightly decay and shelf life (`flower_grading_line`)
 
-Verdict: **Not functional** for flowers. Generic postharvest and value-added Night passes age known lots, but there is no flower batch shelf life, no temperature-driven decay and no decay-to-price flow for bunches.
-
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No flower shelf-life argument |
-| Reachable | Fail | No flower batch |
-| Executed | Fail | No flower Night caller |
-| Effective | Fail | No grade slide |
-| Observable and recoverable | Fail | No stale-batch notice |
-| Settled and durable | Fail | No decayed price |
-| Repeatable and economical | Fail | No second-night progression |
+Verdict: **partially functional** — crop-level decay is live; line-level cool/pack preservation is absent. Evidence class: **source-verified**.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Value-added Night is live | `src/farmbench/engine/value-added-processing.ts#advanceProcessingNight:732` | One shelf-life haircut for expired known lots | source-verified |
-| Postharvest Night is live | `src/farmbench/engine/postharvest.ts#advancePostharvestNight:532` | Ages graded lots past dated life | source-verified |
-| Retention bound is live | `src/farmbench/engine/postharvest.ts#pruneProcessedDays:235` | Caps processed-mass day keys | source-verified |
-| Stored quality is live | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality:935` | Grain/forage only | source-verified |
-| Design intent requires shelf life | `lat.md/crop-operations.md:56-58` | Value-added lots decay generically | committed-artifact |
+| Gate | Evidence | Source symbol |
+|---|---|---|
+| Decay function | `advanceFlowerQuality` decays vase life, turgor and damage from temperature/RH, monotonically downgrading grade | `engine/flower-quality.ts:134–179` |
+| Live caller | Harvest-quality night path calls it with persisted holding state | `engine/crop-quality.ts:1040` |
+| Finished-good spoilage | `advanceProcessingNight` applies 0.6 haircut past `batch.shelfLifeDays` (bouquet 10 days) | `value-added-processing.ts:824–895` |
+| Live caller | `engine/labor-system.ts:691` | source-verified |
+| Price coupling | `settledLotPriceCents` uses the persisted grade and booked value; crop-level grade decay reaches this quote for graded lots | `market-sale-paths.ts:205–290` |
+| Line gap | No `flower_grading_line` batch holds temperature/RH, so a warm vs cool line pass is indistinguishable | source-verified |
 
-## Full trace
+## Complete trace
 
-1. **Public tool/action + schema.** No flower shelf-life action.
-2. **Registration / availability.** Generic registry only.
-3. **Handler.** No flower batch handler.
-4. **Engine mutation.** No flower decay stamp.
-5. **Scheduler / Night caller.** `advanceProcessingNight:732` runs for known lines only.
-6. **Persisted state + invariants.** No flower batch age.
-7. **Observation / alert.** No stale notice.
-8. **Ledger / NAV settlement.** No decay-to-price write-down.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc row **committed-artifact**.
-
-## Findings
-
-FGRD-07 (High). Fix: add a flower batch shelf-life band to `advanceProcessingNight:732` sourced from persisted cool/pack state and route the decayed grade into `settledLotPriceCents:123`. See `findings-and-fixes.md`.
+- **Tool/action**: none; Night-owned.
+- **Registration/availability**: Night systems assembled by `engine/facade.ts#endPhase`; callers above are live.
+- **Execution**: after the dated window, lot value falls by 60% once; flower quality downgrades at night from state.
+- **Scheduler/Night**: both callers on every Night tick.
+- **Persisted state/invariants**: `batches[].spoiled`, lot `valueCents`, `FlowerQualityState.remainingVaseLifeDays`.
+- **Observation/alert**: `get_value_added_status` reports `vaseLifeDaysRemaining`; value-added spoilage alert at `engine/observe-alerts.ts:1423`.
+- **Ledger/NAV**: cash-neutral write-down posted once.
+- **Exact fix**: when adding the line, persist holding conditions on its batch and call `flower-quality.ts#advanceFlowerQuality` from the line's Night pass; feed the resulting grade to `settledLotPriceCents`.
+- **Positive regression**: a cool packed lot holds `florist_a` through several nights, a warm lot slides to `florist_b`/`cull`, and price follows.
+- **Negative regression**: a second night does not double-post a spoilage write-down.

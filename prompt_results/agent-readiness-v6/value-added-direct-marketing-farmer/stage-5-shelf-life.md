@@ -1,39 +1,19 @@
 # Stage 5 — Shelf life
 
-Stage verdict: Fully supported by source — dated shelf life, one-time spoilage haircut, and sale blocking are wired through the shared owner-only Night pass.
+Verdict: **Partially functional** (one-time write-down is live; pre-expiry disclosure is missing).
 
-## Scope
+## Evidence matrix
 
-`advanceProcessingNight` through the shared owner-only Night pass, dated shelf life, one-time expiry haircut, storage conditions, and `get_value_added_status`; spoiled goods remain observable and cannot bypass sale gates or be haircut twice.
-
-## Evidence chain
-
-| Gate | Evidence | Label |
+| Gate | Status | Evidence |
 |---|---|---|
-| Registry entry + phase | Night advance is not a tool; `src/farmbench/engine/labor-system.ts#runNightDomainPasses` calls `advanceProcessingNight` (line 554) | source-verified |
-| Provider schema / fallback / aliases | n/a (Night system, not a tool) | source-verified |
-| Dispatcher validation | night is non-interactive; `src/farmbench/runner/dispatcher.ts#invokeToolCore` refuses mutation tools outside interactive phases | source-verified |
-| Handler | n/a | source-verified |
-| Engine mutation | `src/farmbench/engine/value-added-processing.ts#advanceProcessingNight` marks `spoiled: true` once and haircuts `valueCents` by `SHELF_LIFE_SPOILAGE_SHARE = 0.6` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (owner-only Night pass) | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState` | source-verified |
-| Observation | `get_value_added_status` reports `spoiled` on batches and finished lots | source-verified |
-| Ledger / NAV / scoring | haircut reduces inventory lot `valueCents` once; `src/farmbench/engine/scoring.ts#computeDetailedNav` reads it | source-verified |
+| Exposed | Pass | `advanceProcessingNight` has a live owner Night caller (`labor-system.ts:691`) (source-verified) |
+| Reachable | Pass | Batches persist with `producedYearIndex`/`producedDay`/`shelfLifeDays` (source-verified) |
+| Executed | Pass | `advanceProcessingNight` marks expired batches `spoiled` once and haircuts `lot.valueCents` by `SHELF_LIFE_SPOILAGE_SHARE` (source-verified) |
+| Effective | Pass | Balanced `debit losses / credit inventory` posting; `!batch.spoiled` guard prevents a second haircut (source-verified) |
+| Observable/recoverable | Partial | `valueAddedAlerts` fires only after spoilage, with no pre-expiry deadline or enabling tool (source-verified) |
+| Settled/durable | Pass | Spoilage flag persists; spoiled lots rejected by two sale outlets (source-verified) |
+| Repeatable/economical | Pass | `get_value_added_status` reports spoiled batches and finished lots (source-verified) |
 
-## Positive path
+## Trace
 
-At `producedDay + shelfLifeDays`, an unspoiled batch is marked spoiled and its output lot value is reduced by 60%; the `!batch.spoiled` predicate prevents a second haircut on later nights (`src/farmbench/engine/value-added-processing.ts#advanceProcessingNight`).
-
-## Negative / guard path
-
-Spoiled lots are observable in status and blocked at every traced finished-good sale outlet with `EXPIRED_PRODUCT` (`markets.ts#sellFinishedGoodLot`, `market-channels.ts#sell_direct`, `markets-specialty.ts`). A farm with no `valueAdded` seam is unchanged by the Night pass.
-
-## Source citations
-
-- `src/farmbench/engine/value-added-processing.ts#advanceProcessingNight`, `#SHELF_LIFE_SPOILAGE_SHARE`
-- `src/farmbench/engine/labor-system.ts#runNightDomainPasses`
-- `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries`
-
-## Findings
-
-No stage-specific finding.
+`advanceProcessingNight` (`engine/value-added-processing.ts:824`) filters `!batch.spoiled && now >= produced + shelfLifeDays`, posts one write-down and sets `spoiled: true`. `valueAddedAlerts` (`observe-alerts.ts:1413`) returns only a post-spoilage message once `spoiled > 0`; it carries no `enablingTool`. Two outlets add their own `EXPIRED_PRODUCT` check (`markets.ts:145`, `market-channels.ts:661`), but the specialty outlet does not (F10-01). Finding **F10-03 (Low)** is recorded in [findings-and-fixes.md](findings-and-fixes.md). No runtime probe was run.

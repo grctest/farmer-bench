@@ -1,10 +1,10 @@
-# Soil-erosion runoff farmer — agentic-readiness audit (v2, original analysis)
+# Soil-erosion runoff farmer — agentic-readiness audit (batch-004, source-first)
 
-**Verdict: Partially ready.** The externality is no longer cosmetic: rain, cover, slope and tillage policy drive real soil and P/K losses in the live agronomy tick, topped-up drainage waterway sediment, a causal nightly runoff complaint that docks neighbour standing, a priced mitigation tool, and a NAV channel for standing and soil nutrient sufficiency. The remaining core gap is **perception fidelity**: the read-side tools recompute runoff/sediment with `slopePct: 0` while settlement uses the real soil-class slope, and the erosion alert names a nonexistent `get_soil_report` tool; no erosion-specific counterfactual proves profit.
+**Overall verdict: MOSTLY READY, with an observation-fidelity gap.** Rain, cover, slope (from soil class) and tillage policy really drive soil and P/K loss; the runoff debit mutates pools, a causal `runoff` neighbour complaint damages standing, and lost topsoil reaches yield. The main defect is that the agent-visible runoff estimate uses `slopePct: 0`, so it disagrees with the settled value on sloping ground. A parallel `applyErosionSoilDebit` helper is dead.
 
-**Lens:** rainfall and ground cover drive soil erosion and P/K runoff as a real environmental externality; 365-day, fixed-seed, public tool surface. No live model provider was invoked.
+**Lens:** rainfall × ground cover → soil erosion and P/K runoff as a real externality; 365-day fixed seed, public tool surface. No live model provider invoked. All claims are **source-verified** by direct reads; **no runtime probe was run**.
 
-## Stage docs
+## Stage documents
 
 1. [Orientation](stage-1-orientation.md)
 2. [Tillage and residue choices](stage-2-tillage-and-residue-choices.md)
@@ -12,36 +12,22 @@
 4. [Neighbour water-quality complaint](stage-4-neighbour-water-quality-complaint.md)
 5. [Fertility and yield debit](stage-5-fertility-and-yield-debit.md)
 6. [Profit](stage-6-profit.md)
+7. [Findings and fixes](findings-and-fixes.md)
 
-## Key design docs
+## Design docs read
 
-- `lat.md/crops.md#Soil` — cover, slope, erosion, nutrient runoff.
-- `lat.md/land-water.md#Drainage` — waterways and sediment loss.
-- `lat.md/community-welfare.md#Community standing` — complaints and standing.
-- `lat.md/environmental-systems.md#Environmental readiness integration` — claim that erosion/runoff settle.
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — tillage/amendment work orders and observation tools.
+`lat.md/crops.md` (Soil, Tillage strategy), `lat.md/land-water.md` (Drainage), `lat.md/community-welfare.md` (Community standing), `lat.md/environmental-systems.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
 
-## Key source symbols
+## Key source anchors
 
-- `src/farmbench/engine/soil.ts#erosionLossKgHaPerYear` (:1049), `#phosphorusPotassiumRunoffKgHa` (:1176), `#applyNightlyErosionLoss`.
-- `src/farmbench/engine/agronomy.ts#createAgronomySystem` — live erosion (:762-792) and runoff settlement via `agronomy-field-weather.ts:217-233`.
-- `src/farmbench/engine/tillage-policy.ts#TILLAGE_POLICIES` (:23); `set_tillage_system` tool (`tools/registry/field-work.ts:1127`).
-- `src/farmbench/engine/tile-drainage.ts#waterwaySedimentLossKgHa` (:488).
-- `src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS` (:71), `#causalComplaintSignals` (:439), `#applyCommunityComplaintEvents` (:786); nightly driver `src/farmbench/engine/finance/lifecycle-night.ts:21`.
-- `src/farmbench/tools/registry/community.ts#respond_to_complaint` (:652).
-- `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (:270), folded at `:438`.
+- `src/farmbench/engine/soil.ts#erosionLossKgHaPerYear`:1117, `#phosphorusPotassiumRunoffKgHa`:1250, `#applyErosionSoilDebit`:1302 (dead), `#applyNutrientFlux`:700.
+- `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`:68 — slope from soil class `:120-124`, cover `:249-251`, runoff `:297-317`, pond `:318-334`.
+- `src/farmbench/engine/agronomy.ts` — erosion rate `:1006-1013`, waterway sediment `:1014-1024`, nightly soil loss `:1028-1036`, persisted `erosionLossKgHa` `:1072`, `soilLostKgHa` `:1480-1485`.
+- `src/farmbench/engine/tillage-policy.ts#TILLAGE_POLICIES`:23; `src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS`:109, `#causalComplaintSignals`:721, `#complaintStandingDelta`:179.
+- `src/farmbench/engine/observe-views.ts` — field view `soilLostKgHa`:1795, `runoffPKgHa/runoffKKgHa`:1798-1809 (uses `slopePct: 0`), `erosionLossKgHa` mirrored in `tools/registry/observability.ts:600`.
 
 ## What works
+Five published tillage systems are reachable via `set_tillage_system` (`tools/registry/field-work.ts:1177`); no-till forbids till/plow (`tillage-policy.ts:75-83`); erosion multiplies by the policy factor (`agronomy.ts:1012`).
 
-- Erosion, runoff, waterway sediment, causal runoff complaints, standing debit and priced response all mutate state and reach NAV/cash.
-- Tillage policy is agent-settable and changes the erosion multiplier.
-- `get_field_status`, observation and `get_erosion_status` surface soil loss and P/K runoff.
-
-## What is broken / missing
-
-- Read tools recompute runoff/sediment with `slopePct: 0` (`observability.ts:1142`, `:1162`, `:1189-1195`, `:1138`) while settlement uses 1/3/6% from soil class (`agronomy-field-weather.ts:79-83`).
-- `get_erosion_status` and a water-stress alert advertise `enablingTool: 'get_soil_report'` (`observability.ts:1157`, `observe-alerts.ts:877`), which is not registered.
-- The live-path seam `waterwaySedimentLossForField` (with conveyance credit) is bypassed in settlement (`agronomy.ts:772` calls `waterwaySedimentLossKgHa` directly).
-- No erosion/runoff counterfactual lens; example seed 1 unprofitable.
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+## What is broken or missing
+`buildObservation`'s runoff numbers hard-code `slopePct: 0` (`observe-views.ts:1803`) while settlement derives slope from soil class (C=6%, B=3%, else 1%). `applyErosionSoilDebit` (`soil.ts:1302`) has no production caller; the live path uses a private `applyNightlyErosionLoss` (`agronomy.ts:728`). No lens-specific profitability proof exists (published seed 1 is unprofitable).

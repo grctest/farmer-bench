@@ -1,40 +1,29 @@
-# Stage 4 — SCC
+# Stage 4 — SCC (partially functional)
 
-## Stage verdict
+SCC diagnostics mutate herd truth and stamp a mastitis withdrawal; thresholds differ across diagnostic, welfare and pricing modules.
 
-Partially functional. SCC gates block collection and sale at identical thresholds and SCC discounts reach cash, but the SCC diagnostic records a number without changing herd SCC or treating mastitis, trusts caller skill, and can be repeated without a due check (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `runHealthDiagnostic` `src/farmbench/engine/herd-health-programme.ts:200`; `HEALTH_TASKS` :22 |
+| Reachable | Pass | source-verified | `src/farmbench/tools/registry/herd-health.ts:96` derives skill via `routineOperatorSkill`, ignores caller `operatorSkill`, forwards worker certifications |
+| Executed | Pass | source-verified | draw on `health.treatment` stream; `result = round(draw*100)/100` for diagnostics |
+| Effective | Pass | source-verified | `measuredScc = round(80+result*420)`; `mastitis = measuredScc > 250`; `scc = mastitis ? mastitisSccUplift(...) : measuredScc`; herd `scc`/`mastitis` mutated; mastitis treatment withdrawal `ANTIBIOTIC_WITHDRAWAL_DAYS.milkDiscardMaxHours/24*4` ticks |
+| Observable | Pass | source-verified | result recorded on `healthProgramme.tasks` |
+| Settled | Pass | source-verified | balanced veterinary/cash posting |
+| Repeatable | Pass | source-verified | seeded |
 
-Trace `schedule_health_programme kind=scc`, `run_herd_diagnostic kind=scc`, result consumption, mastitis treatment, discount/premium/rejection thresholds and caller skill trust.
+## Trace
 
-## Evidence chain
+`milkSccDiscountFactor` discounts at 200/400/1000 (`dairy-operations.ts:568`), `herdWelfare` scores at 200/400, `milkAndBlock` rejects at `sccLimit:400`, while the diagnostic flags mastitis at 250. These are distinct published numbers with no one table; the agent must infer them from separate docs.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `schedule_health_programme`/`run_herd_diagnostic` at `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries` (phase `M/A/E`, prerequisite livestock). | source-verified |
-| Provider schema / fallback / aliases | Fallbacks admit `herdId`, `kind`/`task`, `operatorSkill`; `isHealthTaskKind('scc')` succeeds via `HEALTH_TASKS.scc`. | source-verified |
-| Dispatcher validation | `validateToolArgs`; unknown task → `UNKNOWN_TASK`. | source-verified |
-| Handler | `registry/herd-health.ts:30-82` reads `operatorSkill` via `numberArg(input,'operatorSkill',1)` and passes it to `runHealthDiagnostic`. | source-verified |
-| Engine mutation | `src/farmbench/engine/herd-health-programme.ts#scheduleHealthProgramme` (:85-132) stores a bounded `HealthTaskRecord`; `#runHealthDiagnostic` (:135-259) checks skill/cash, draws `health.treatment`, stores `result`, posts a veterinary charge and appends a notice. No `herd.scc` write and no mastitis treatment. | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/observe-alerts.ts` surfaces `dueHealthTasks`/`herdHealthAlerts`; no Night consumer of diagnostic results. | source-verified |
-| Persisted state / invariants | `healthProgramme.tasks` bounded at 12 (`MAX_HEALTH_TASKS_PER_HERD`); invariant hub validates task shape via `invariants-extra.ts`. | source-verified |
-| Observation | `get_herd_health_status` returns tasks/due/coverage; `get_herd_status.scc` shows the persisted cell count. | source-verified |
-| Ledger / NAV / scoring | Veterinary charge via `postLedgerEntry`; price effect only through the state-derived SCC multiplier at sale. | source-verified |
+| Diagnostic mutates SCC | source-verified | `herd-health-programme.ts#runHealthDiagnostic` :~285-305 |
+| Caller skill ignored | source-verified | `tools/registry/herd-health.ts:91-94` |
+| Multiple SCC thresholds | source-verified | `dairy-operations.ts:568`, `livestock-welfare.ts:~150`, `dairy-operations.ts:461` |
 
-## Positive path
-
-Scheduling `scc` and running a high-skill diagnostic charges 800 cents and stores a 0–1 result; a herd with SCC above 400 is blocked at collect/sale with `SCC_DUMPED` and a low SCC earns a premium through `milkSettlementMultiplier`.
-
-## Negative / guard path
-
-Low skill → `SKILL_TOO_LOW` when the caller supplies a value below 0.6; low cash → `INSUFFICIENT_FUNDS`; unscheduled task → `UNKNOWN_TASK`. Default callers always pass the floor (MC-01), and repeated runs are allowed (MC-03).
-
-## Citations
-
-`src/farmbench/tools/registry/herd-health.ts:22-83`; `src/farmbench/engine/herd-health-programme.ts#HEALTH_TASKS`, `#runHealthDiagnostic`, `#scheduleHealthProgramme`, `#taskIsDue`; `src/farmbench/engine/dairy-operations.ts#milkSettlementMultiplier`; `src/farmbench/tools/livestock/registry-livestock.ts:721-744`.
-
-## Stage findings
-
-- **MC-01 — High:** diagnostic result is advisory-only (`result` recorded, never applied to `herd.scc`/mastitis) and `operatorSkill` is caller-supplied with default 1, bypassing the 0.6 floor advertised by `HEALTH_TASKS.scc`.
-- **MC-03 — Medium:** `runHealthDiagnostic` checks task existence, skill and cash but never `taskIsDue`, so the same SCC task can be run repeatedly with a fresh veterinary charge each time.
+Finding: MC-03. No runtime probe.

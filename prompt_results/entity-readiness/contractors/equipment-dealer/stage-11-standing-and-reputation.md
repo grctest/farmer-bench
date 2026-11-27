@@ -1,33 +1,54 @@
-# Stage 11 — Standing and reputation
+# Stage 11: Standing and reputation
 
-**Verdict: Fully functional (standing-neutral by construction).** The prompt asks to flag a standing-neutral relationship explicitly: dealer interactions do not move buyer/counterparty reputation, and no seller conflict silently improves standing.
+Checks dealer interactions do not move buyer/counterparty standing.
 
-## Gate assessment
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `get_reputation_status` reads the graph; there is no dealer-specific standing tool, which is consistent with neutrality. |
-| Reachable | Pass | Reputation graph exists; dealer simply has no key. |
-| Executed | Pass (source-verified) | `adjustReputation` is called for contractors only, not for dealer purchases. |
-| Effective | N/A (neutral) | No claimed dealer-standing effect exists to be dead. |
-| Observable + recoverable | Pass | `reputationReport` lists all scored counterparties; dealer absent. |
-| Settled + durable | Pass | No reputation write on dealer paths; no NAV effect (reputation is explicitly not valued into NAV). |
-| Repeatable + economical | Pass | Neutral across repeated interactions. |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (order in `infoAdviceToolEntries`, domain `info`, phase M/A/E) with `sourceId: 'equipment_dealer'`, `topic: 'equipment'`; purchase via `buy_machine`, `lease_machine`, configure/repair/auction tools in machinery domain. |
+| Exported schema | `get_advice` has a hand-written schema admitting sourceId, topic, signalRef/adviceReadId; `buy_machine` fallback admits machineId/equipmentId, used, financed, recommendationId, options/optionIds (`input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS#DEALER_HANDLER_ARG_KEYS`). |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; `equipment_dealer` appears only in `PUBLISHED_ADVICE_SOURCES`, not as a separate provider identity. |
+| Handler | `tools/registry/info-advice.ts#infoAdviceToolEntries` → `dealerEquipmentRecommendation`; `tools/registry/machinery.ts#buy_machine` consumes `recommendationId`; repair quote `machinery.ts#dealerRepairQuoteCents`; financing `dealerFinancingTerms`. |
+| Engine mutation | Advice read is persisted on `extendedSystems.infoNetwork.adviceReads` with a recommendation; `buy_machine` appends a machine with a delivery day and posts purchase/loan ledger entries; options and kits mutate machine configuration. |
+| Scheduler / Night caller | Lead-time delivery is resolved by clock day/dayOrdinal checks in `buy_machine` and machinery Night passes (`machinery-system.ts#createMachinerySystem`); no dedicated dealer Night queue. |
+| Persisted state / invariants | `state.machinery.machines`, `finance.termLoans`, `extendedSystems.infoNetwork.adviceReads`, `programsState.applications` funding keys; validated by `assertMachinery`/`assertAdviceState` and financial invariants via `assertStateInvariants`. |
+| Observation / alert | `get_advice` reports source accuracy/bias/fee/lag/ownerHours and seller conflict; `get_machine_status`/`get_quote`-family reads publish delivery day, condition and options. |
+| Ledger / NAV settlement | `postLedgerEntry` posts purchase cost, loan disbursement, repair quote, auction/relist fees (`AUCTION_RELIST_COST_CENTS = 7_500`) and financing fees; cash recomputed from ledger; `scoreFarmRun` counts machine assets and term-loan liabilities. |
+| Exact source symbols | `reputation.ts#COUNTERPARTY`; `negotiation.ts#counterpartyKind`; `equipment-advice.ts#dealerEquipmentRecommendation`; `machinery.ts#dealerRepairQuoteCents` |
+
+## Stage-specific reality
+
+`lat.md/machinery-labor.md#Acquisition and auctions` records the product decision: `COUNTERPARTY` has no `dealer` key, `counterpartyKind` has no dealer branch, and `dealerEquipmentRecommendation`/`dealerRepairQuoteCents` do not call `adjustReputation`. Buying advice is also standing-neutral (`info-advice.ts` description). A seller conflict is disclosed but does not create a standing gain.
 
 ## Evidence matrix
 
-| Element | Current reality | Source symbol (file:line) | Evidence class |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Public tool / action + schema | Reputation read tool exists; no `dealer` mutation action | `src/farmbench/engine/reputation.ts:226-255`; repository-wide call search | source-verified |
-| Registration / availability | Reputation tools registered in `advanced-systems`/observe groups; no dealer-specific entry | `src/farmbench/tools/registry.ts:113-193` | source-verified |
-| Handler | `buy_machine` calls `withCovenantCapex` only; no `adjustReputation` for dealer | `src/farmbench/tools/registry/machinery.ts:485`; `machinery.ts:1392, 1477` (contractor calls) | source-verified |
-| Engine mutation | `COUNTERPARTY` keys: elevator, processor, landlord, vet, contractor, workers, regulator, coop, inputSupplier — no dealer | `src/farmbench/engine/reputation.ts:18-28` | source-verified |
-| Scheduler / Night caller | None | `src/farmbench/engine/tick.ts:26-43` | source-verified |
-| Persisted state + invariants | `state.reputation.counterparties` keyed by id; no dealer record | `src/farmbench/engine/state/types.ts`; `src/farmbench/engine/reputation.ts:119-151` | source-verified |
-| Observation / alert | `reputationReport` sorted, stable; no dealer row | `reputation.ts:225-255` | source-verified |
-| Ledger / NAV settlement | Reputation explicitly not valued into NAV; no discount/terms for dealer | `reputation.ts:1-8`; `src/farmbench/engine/scoring.ts:461-505` | source-verified |
-| Counterparty kind | `counterpartyKind` is a persisted field copied from `profile.counterparty_kind`; negotiation catalog has supplier/buyer/landlord/labour profiles, none for dealer | `src/farmbench/engine/negotiation.ts:224`; `src/farmbench/catalog/data/negotiation/profiles.json` | source-verified |
+| Standing-neutral with no dealer key | reputation.ts:18-45; negotiation.ts:31-50 | source-verified | full |
+| Seller conflict does not improve standing | repo-wide reputation scan | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-The prompt's `reputation.ts#COUNTERPARTY` and `negotiation.ts#counterpartyKind` were checked. `COUNTERPARTY` (`reputation.ts:18-28`) contains no dealer key, so `getReputationScore(state, 'dealer')` would silently read the neutral default (`reputation.ts:83-100`). Repository-wide search of `adjustReputation` callers finds only contractor bookings/cancellations in `machinery.ts:1392, 1477`; dealer purchase/repair/loan paths never call it. `counterpartyKind` is not a classifier function in `negotiation.ts` — it is a field assigned from the catalog profile at `negotiation.ts:224`, and the published negotiation profiles have no dealer counterparty. Therefore: no standing gain/loss, no conflict-driven standing improvement, no discoverable dealer relationship metric. This is explicitly flagged as standing-neutral rather than treated as a defect (ED-14 is informational only).
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
+
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Explicitly standing-neutral; the conflict is informational/pricing only.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

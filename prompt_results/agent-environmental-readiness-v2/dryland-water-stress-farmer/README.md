@@ -1,33 +1,31 @@
-# Dryland water-stress farmer — agentic readiness (original v2 audit)
+# Dryland water-stress farmer — agentic readiness (v2 re-audit)
 
-**Verdict: Partially ready.** Core gap: the stage-weighted Ky ET-deficit overlay is now live for rainfed stands with water-stress alerts, but ET demand is generic rather than stage/crop-specific, moisture-aware stand sizing is absent, and no fixed-seed dryland scenario proves that drought timing changes NAV.
+**Verdict: Partially ready.** Soil water balance, stage-weighted ET-deficit yield factors and harvest settlement are live and mutate state, but the calibrated drought modifier never fires on the example seed, ET demand is crop-agnostic, and the profit counterfactual prices soil fertility rather than water stress.
 
-Lens: dry spells creating stage-weighted ET deficits that cut rainfed yield with no irrigation rescue. Fixed seed `1` (analysis only; no live model provider). Runtime dispatcher probes were blocked by injected `EIO reading src/**` faults; findings are source-verified plus the committed reference artifact.
+Lens: dryland water stress — dry spells creating stage-weighted ET deficits that cut rainfed yield with no irrigation rescue. Persona: fixed seed `"1"`, 365-day tool-call season, no live model provider. Source-first audit with `[source-verified]` file/symbol evidence and `[runtime-probed]` probes executed with Node 26 type-stripping (no `bun` binary). No source, `lat.md/`, golden or reference artifacts changed.
 
 ## Stage index
 
-- [stage-1-orientation.md](stage-1-orientation.md) — Exposed/reachable; soil/rain/ET visible, deficit/stage risk partly visible.
-- [stage-2-water-balance.md](stage-2-water-balance.md) — Functional daily infiltration/ET/drainage; precipitation now gamma-calibrated.
-- [stage-3-deficit-formation.md](stage-3-deficit-formation.md) — Functional ET deficit for rainfed fields; demand is generic `et0/4`.
-- [stage-4-stage-weighted-sensitivity.md](stage-4-stage-weighted-sensitivity.md) — Ky table is live and stage-keyed; ETm lacks a stage crop coefficient.
-- [stage-5-rainfed-only-isolation.md](stage-5-rainfed-only-isolation.md) — No rescue; the effect stands on its own.
-- [stage-6-harvest-settlement.md](stage-6-harvest-settlement.md) — Water factor reaches bushels, lots, cash and NAV.
-- [stage-7-profit.md](stage-7-profit.md) — Seed 1 unprofitable; no dryland driver or stage-timing counterfactual.
+- [stage-1-orientation.md](stage-1-orientation.md) — Soil water/rain/ET visible; no explicit dry-spell outlook.
+- [stage-2-water-balance.md](stage-2-water-balance.md) — Infiltration/drainage/ET genuinely mutate soil water each quarter-day.
+- [stage-3-deficit-formation.md](stage-3-deficit-formation.md) — ETa/ETm deficit live; drought 1.5× ETm unreachable on seed 1.
+- [stage-4-stage-weighted-sensitivity.md](stage-4-stage-weighted-sensitivity.md) — Ky table and stage mapping live; unmapped stages fall back to `overall`.
+- [stage-5-rainfed-only-isolation.md](stage-5-rainfed-only-isolation.md) — No irrigation rescue, but `irrigated` arg is unused and events supply the only drought multiplier.
+- [stage-6-harvest-settlement.md](stage-6-harvest-settlement.md) — Water channel reaches cumulative quality, bushels and lot value.
+- [stage-7-profit.md](stage-7-profit.md) — All seeds unprofitable; counterfactual is a soil N/P/K proxy.
 
 ## Key design docs
 
-`lat.md/crops.md#Yield and harvest`, `lat.md/weather.md#Daily weather`, `lat.md/land-water.md`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md#Observation and memory`, `lat.md/scoring.md#NAV and outcomes`.
+`lat.md/crops.md#Yield and harvest`, `lat.md/weather.md#Daily weather`, `lat.md/land-water#Drainage`, `lat.md/tool-domains#Schema fallbacks`, `lat.md/tool-catalog#Observation and memory`, `lat.md/validity#Calibration and performance`, root `README.md`.
 
 ## Key symbols
 
-`yield.ts#WATER_STRESS_KY`, `#etDeficitYieldFactor`, `#waterStressStageFor`, `#kyForCropStage`, `soil.ts#waterStress`, `#updateSoilWithFlux`, `agronomy.ts#etWaterQualityFactor`, `#createAgronomySystem`, `observe.ts#buildObservation`, `observe-alerts.ts#environmentalReadinessAlerts`, `input-schema-fallbacks.*`.
+`yield.ts#WATER_STRESS_KY`, `#etDeficitYieldFactor`, `#waterStressFactor`, `#waterStressStageFor`, `#kyForCropStage`; `soil.ts#waterStress`, `#updateSoilWithFlux`; `agronomy.ts#etWaterQualityFactor`, `#createAgronomySystem`; `agronomy-field-weather.ts#settleFieldWeatherAndSoil`; `observe.ts#FieldObservation`; `calibrated-weather.ts#CALIBRATED_EXTREMES`; `runner/lifecycle-drivers-environmental.ts#cropLens`/`soilLens`.
 
-## What works
+## What works (source-verified)
 
-Daily water balance with infiltration, runoff, drainage and ET is real and stepped every phase (`soil.ts#updateSoilWithFlux:466-549`, `agronomy-field-weather.ts:203-209`); precipitation amounts now use `gammaPrecipMm` (`weather.ts:348-352`). The `irrigated` gate on the Ky overlay is **removed** (`agronomy.ts#etWaterQualityFactor:107-133`; called at `:1138-1149`), so a rainfed field computes and applies `WATER_STRESS_KY` (`yield.ts:167-254`) with stage mapping (`:201-228`). Telemetry exposes `waterStressKyStage`/`etDeficitFactor` (`agronomy.ts:1150-1182`, `observe-views.ts:1298-1303`) and a water-stress alert names `get_soil_report` (`observe-alerts.ts:868-879`). Settlement flows through `dailyQualityProduct` → `biologicalYield` → harvested bushels → lots → cash/NAV. `get_field_status` is registered (`registry/observability.ts:181-190`).
+`updateSoilWithFlux` applies infiltration, gravity/tile drainage and ET to `soil.waterMm` (`soil.ts:491-612`) through the quarter-day flux (`agronomy-field-weather.ts:252-272`); `etWaterQualityFactor` converts ETa/ETm to a yield factor using the stage-keyed Ky table (`agronomy.ts:142-168`, `yield.ts:190-210,293-309`); the factor feeds `waterQuality` → nightly quality → biological yield (`agronomy.ts:1502-1507`, `phenology.ts:673-711`, `crop-completion.ts:1339-1345`); `waterStressKyStage`/`etDeficitFactor` are observed (`observe.ts:806-807`, `observe-views.ts:2029-2031`).
 
-## What is broken
+## What is broken (source-verified)
 
-ET actual and potential are both derived from the same `et0/4` (`agronomy-field-weather.ts:204-205`, `agronomy.ts:1142-1143`), so atmospheric demand is not crop-coefficient/stage-specific; no ET-mm or `waterStress` fields reach `FieldObservation`; no moisture-aware stand sizing (population is still a seed-rate ratio); no dryland scenario, band or flowering-vs-vegetative counterfactual; seed 1 is unprofitable; a dead `waterStressFactor` alias remains.
-
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list and fix order.
+No drought event fires on seed `"1"` `[runtime-probed]`, so the `drought ? 1.5 : 1` ETm uplift and rain suppression never activate; `et0Mm` is temperature-derived and crop-agnostic (`weather.ts:354`); `waterStressFactor` is explicitly advisory with no production caller (`lat.md/crops.md#Yield and harvest`, source scan); the `irrigated` argument of `etWaterQualityFactor` is never read; sizing decisions have no soil-moisture input in `get_field_status` beyond `soilWaterMm`. See [findings-and-fixes.md](findings-and-fixes.md).

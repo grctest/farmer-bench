@@ -1,44 +1,43 @@
-# Stage 7 — Credit access
+# Stage 7: Credit access — lender-covenant collateral farmer
 
 ## Stage verdict
 
-Not verifiable. Applications, disbursements, term loans, operating line, interest and fees reconcile through ledger and scoring in current source, but no runtime run establishes clean/breached/denied outcomes, and scoring is explicitly lien-agnostic.
+Not verifiable (source-only); technical support partial.
 
 ## Scope
 
-Reconcile applications, scheduled disbursements, term loans, operating line, interest, waiver/default fees, cash, debt, receivables and NAV across clean, breached and denied-credit seasons.
+Applications, scheduled disbursements, term loans, operating line, interest, waiver/default fees, cash, debt, receivables and NAV across clean, breached and denied-credit seasons.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `financeToolEntries`, `financeCreditToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | Finance schemas via fallback keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | Finance/credit invokes. | source-verified |
-| Engine mutation | `src/farmbench/engine/finance.ts#settleDueCreditDisbursements`; `src/farmbench/engine/credit.ts#creditDecision`; `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`. | source-verified |
-| Scheduler / Night caller | Lending-night passes. | source-verified |
-| Persisted state / invariants | Debt, receivables, cash, liens; `assertNavBreakdownReconciles`, `assertStateInvariants`. | source-verified |
-| Observation | Lender status / deadlines. | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun` — line 14 documents liens as intentionally agnostic (LC-16). | source-verified |
+| Registry entry + phase | No profit tool; terminal scoring only | source-verified |
+| Dispatcher validation | No persona run executed | source-verified |
+| Engine mutation | `settleDueCreditDisbursements` posts cash/debt once per due item; covenant fees post once per night | source-verified |
+| Scheduler / Night caller | `finance/lending-night.ts` interest, covenants, rollover, disbursements | source-verified |
+| Persisted state / invariants | `assertStateInvariants`, `assertNavBreakdownReconciles` | source-verified |
+| Observation / alert | Lender status and obligations disclose access and deadlines | source-verified |
+| Ledger / NAV / scoring | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `#assertNavBreakdownReconciles` | source-verified |
 
-## Positive path
+## Positive path (source-derived, not probed)
 
-A bankable season keeps the line open, posts interest/fees once, settles disbursements and grows NAV; a breached season applies waiver fees and a rate step-up.
+Keeping covenants and packages clean preserves the operating line and avoids waiver/spread fees, improving cash and NAV.
 
-## Negative / guard path
+## Negative / guard path (source-derived)
 
-A denied-credit season uses the recorded denial to reach government-direct credit; pledged assets do not change NAV treatment. No runtime comparison executed.
+Breach or denial raises costs and tightens credit; M-43-1 understates the borrowing base regardless of real eligible assets.
+
+## Exact source citations
+
+- `src/farmbench/engine/finance/lending-night.ts`
+- `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#assertNavBreakdownReconciles`
+- `docs/reference/scripted-year-baseline.json` — **committed-artifact**, scripted driver only
 
 ## Evidence labels
 
-Committed artifacts report seed 1 unprofitable with flagged seeds verified bidirectionally; no bankability-specific NAV reward (committed-artifact / historical).
+**source-verified** and **committed-artifact**; no **runtime-probed** result. Economics **not verifiable**.
 
-## Citations
+## Stage-specific findings
 
-`src/farmbench/engine/finance.ts#settleDueCreditDisbursements`; `src/farmbench/engine/credit.ts#creditDecision`; `src/farmbench/engine/scoring.ts#scoreFarmRun` (:14); `src/farmbench/engine/ledger.ts#postLedgerEntry`.
-
-## Stage findings
-
-- **LC-16 — Low — still-open:** scoring keeps liens/collateral agnostic (product decision); not runtime-verifiable.
-- **LC-8 — High (design) — not verifiable:** no runtime proof of persona profitability.
+- **E-43-1 (economic, not verifiable):** no seed/ruleset/opening scenario executed; persona profitability and the clean/breach/denied comparison remain unmeasured.

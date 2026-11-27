@@ -1,45 +1,52 @@
 # Stage 2 — Work enabled and compatibility
 
-**Stage verdict:** Partially functional. A `spray` work order is reachable and registry-exposed with no shadow registration, and `checkMachineConfigure` correctly refuses an underpowered tractor **when an attachment is explicitly supplied**; however the live auto-binding and direct `spray_field` paths never invoke that gate, so the 75 hp tractor requirement and implement attachment are not enforced in practice.
+**Scope:** the single `sprayer_pull_60ft` machine (`Pull-type sprayer (60 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-**Evidence class:** source-verified; no runtime probe.
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| # | Material claim | Class | Source symbol (file:line) | Gate | Result |
-|---|---|---|---|---|---|
-| 2.1 | `spray_field` registered once, phase `M/A/E`, `field_work` domain | source-verified | `registry/field-work.ts#spray_field:120-135`; name scan across `tools/` found one registration | Exposed | Pass |
-| 2.2 | `configure_machine`, `repair_machine`, `manage_sprayer`, `calibrate_equipment` registered once each | source-verified | `machinery-configure.ts:19-27`; `machinery-repair.ts:29-38`; `sprayer-hygiene.ts`; `machinery-logistics.ts:41-48` | Exposed | Pass |
-| 2.3 | `checkMachineConfigure` enforces tractor power ≥ `required_power_hp` with `IMPLEMENT_INCOMPATIBLE` | source-verified | `machinery.ts#checkMachineConfigure:463-497` | Reachable | Pass **only** on explicit attachment path |
-| 2.4 | 0.5 h attach/switch charged as extra order travel | source-verified | `machinery.ts#ATTACH_SWITCH_HOURS:431`, `#SWITCH_TRAVEL_KMH:436`, `#checkMachineConfigure:510-521`; `machinery-configure.ts:416-417`; activation `:643-652` | Effective | Pass on explicit attach path |
-| 2.5 | Activation auto-bind picks first free machine without `attachmentId` | source-verified | `registry-work-order-zones.ts#bindRunnableCropWorkOrder:269-340` (candidate loop :324-339) | Reachable | **Fail** — SPS-60-02 |
-| 2.6 | Capability verdict accepts any bound machine when some owned machine can spray | source-verified | `engine/scheduler/machine-capability.ts#machineCapabilityVerdict:119-140` | Reachable | **Fail** — SPS-60-02 |
-| 2.7 | `spray_field` accepts `machine_id` directly; sprayer can be bound standalone | source-verified | `registry/field-work.ts:124-132`; `registry-work-orders.ts:939-941` | Reachable | **Fail** — SPS-60-02 |
-| 2.8 | Operator certification + WPS handler gate enforced at activation | source-verified | `registry-work-order-activation.ts:193-252` | Executed | Pass |
-| 2.9 | Work-order completion requires a real `spray_field` effect and a labelled product | source-verified | `registry-work-orders.ts:236-245`; `work-order-label-checks.ts:86-114` | Executed | Pass |
-| 2.10 | No crop to treat: scouting threshold / resistance block on booking | source-verified | `registry/field-work.ts#sprayThresholdBlock:127-131` | Reachable | Pass |
-| 2.11 | No second shadow `spray` registration; duplicate names throw at registry build | source-verified | `registry.ts#TOOL_BY_NAME:432-441` | Exposed | Pass |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| sprayer_pull_60ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full end-to-end trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-**Public tool/action + exact schema.** `spray_field` action `spray` (`registry/field-work.ts:120-125`) accepts `product_id`, `rate_l_ac`, `machine_id`, `operator`, optional `implementWidthM`/`speedKmh`, nozzle/pressure/boom/water-volume, `tankMixIds`, ticket fields; generated schema admits aliases (`input-schema-fallbacks.ts:404-436,774`). `configure_machine` accepts `machineId`, `attachmentId`, `headerId`, `options`, `cropId` and previews via `preview` (`machinery-configure.ts:22-27,59-60`).
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-**Registration / availability predicate.** Both in `TOOL_REGISTRY` via `fieldWorkToolEntries` and `machineryToolEntries` (`registry.ts:169`); phase and state filters at `registry.ts#availableToolsForState:498-516` do not restrict them; no placeholder/shadow entry (source-verified name scan).
+## Stage notes
 
-**Handler.** `spray_field.invoke` calls `sprayThresholdBlock` then `createSprayWorkOrder` (`field-work.ts:126-134`). `createSprayWorkOrder` validates product category/unit, rate, changeover, acres, setup bounds, tank mix, inventory, labels, then creates and optionally activates the order (`registry-work-orders.ts:893-1207`). `activateOperationWorkOrder` resolves optional attachment binding (`registry-work-order-activation.ts:146-149`) and calls `checkMachineConfigure` only when an attachment argument exists (`resolveMachineBinding:753-884`, invoked check at :852-869).
+- `spray_field` (`src/farmbench/tools/registry/field-work.ts:142`) creates a `spray_field` effect requiring product and rate; `checkMachineConfigure` enforces the 75 hp floor with `IMPLEMENT_INCOMPATIBLE` (`src/farmbench/tools/registry/machinery.ts:229-256`, `src/farmbench/engine/machinery.ts:729-755`).
+- Operator certification and specialty requirements are explicit in the spray tool description (`:147`) and enforced by its gate chain; no second `spray` registration exists in `machineryToolEntries`.
+- A crop must exist to treat: `workWindowGate` and label checks run at order creation (`src/farmbench/tools/registry-work-orders.ts:415-436`) and `application-constraints.ts:339-470` derives PHI/REI/plant-back/buffer/pollinator/wind/rain labels from state.
 
-**Engine mutation.** An accepted spray creates a `WorkOrderState` with `effectData.kind: 'spray_field'` (`registry-work-orders.ts:1148-1168`); activation reserves/activates it with `machineId`/`operatorId` (`registry-work-order-activation.ts:611-652`) and stamps `configuredAttachmentId`/`configuredHeaderId` and switch travel when an attachment is given.
+## Linked findings
 
-**Scheduler/Night caller.** `runScheduler` and `activate_work_order` share `machineCapabilityVerdict` (`machine-capability.ts:68-220`; scheduler call `scheduler/index.ts` via the same gate per `lat.md/v6-remediation.md#Night and work-order wiring`), but the verdict's `capableOwned` fallback (`:119-140`) lets any machine pass.
-
-**Persisted state + invariants.** `order.machineId`, `operatorId`, `configuredAttachmentId`, `effectData.sprayerMachineId`, `operation`/`effectData.kind` coupling are persisted and checked by `assertStateInvariants` (`invariants.ts:462`, `:795-896`). Machine `attachmentId`/`configure.attachmentId` stamped on activation (`registry-work-order-activation.ts:658-674`).
-
-**Observation/alert.** `buildObservation` surfaces proposed orders naming `activate_work_order`, machine and operator; `NOT_CERTIFIED`, `IMPLEMENT_INCOMPATIBLE`, `MACHINE_NOT_DELIVERED` are specific rejection codes carrying machine/reason data (`registry-work-order-activation.ts:98-149,216-252`).
-
-**Ledger/NAV settlement.** No cash posts at spray booking; inventory is reserved and debited at completion (`crop-operations.ts:500-529`). Attached-switch travel adds distance to the active order, not cash (`registry-work-order-activation.ts:643-652`).
-
-**Exact source symbols.** `tools/registry/field-work.ts#spray_field:120`; `tools/registry-work-orders.ts#createSprayWorkOrder:893`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder:80`, `#resolveMachineBinding:753`; `tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder:269`; `engine/scheduler/machine-capability.ts#machineCapabilityVerdict:68`; `engine/machinery.ts#checkMachineConfigure:463`, `#ATTACH_SWITCH_HOURS:431`; `tools/registry/machinery-configure.ts#configureMachineToolEntry:19`.
-
-## Findings raised here
-- **SPS-60-02 (High)** — 75 hp floor and tractor+implement binding not enforced on the live spray path.
-- SPS-60-03 (High) — implement width/capacity hard-coded (carried to stage 5).
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

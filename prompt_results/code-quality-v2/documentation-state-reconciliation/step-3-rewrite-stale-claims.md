@@ -1,65 +1,33 @@
-# Step 3 — Rewrite stale claims (proposed text only)
+# Step 3 — Rewrite stale claims
 
-This document records **proposed** replacement prose. Nothing here was applied: source, tests, configs, `lat.md/`, and `README.md` remain untouched. Each item gives the exact file/line, the current substring, the proposed substring, and why. Implementation is a separate, explicitly authorized follow-up.
+Proposed prose edits only. No file was changed; exact text belongs in [findings-and-fixes.md](findings-and-fixes.md).
 
-## P-1 — README.md:3, published profit figures
+## D-01 — V10 described as unconditional
 
-- **Before:** `(seeds 1–3: −478,835 / +945,707 / +1,469,650 cents)`
-- **After:** `(seeds 1–3: −470,673 / +883,993 / +1,511,275 cents, per \`docs/reference/scripted-year-baseline.json\`)`
-- **Why:** The committed artifact has these three values; `reference:check` passes against them, so the README is the stale side. Verified by reading the JSON and by `bun run reference:check`.
+**Current (`lat.md/design-decisions.md:57`):** "evaluateValidityGates returns a result per gate V1 through V10, and `validityReleaseReport` publishes only when all of them pass."
 
-## P-2 — README.md:50, golden-update enforcement
+**Source reality (`validity/gates.ts:232-235`):** V10 is appended only when `evidence.v10` is supplied.
 
-- **Before:** `The golden update gate checks both requirements on pull requests.`
-- **After:** `\`scripts/check-golden-updates.ts\` implements both checks when invoked explicitly (\`--base <ref> --head <ref>\`); it is not yet wired into \`bun run check\` or repository CI, so pull-request enforcement remains a planned integration.`
-- **Why:** The script exists and implements both checks, but no `package.json` script or CI workflow invokes it. The current sentence overstates automation.
+**Proposed rewrite:** "evaluateValidityGates always returns V1–V9 and appends V10 when ranked-sample evidence is supplied; `validityReleaseReport` publishes only when every returned gate passes. Omitting a V1–V9 evidence section fails closed, while omitting `evidence.v10` removes the ranked-sample check rather than failing it." This keeps the limitation visible instead of overstating readiness.
 
-## P-3 — README.md:44, N×M workflow
+## D-02 — scripted scored-run persistence undocumented
 
-- **Before:** `but provider adapters are not yet integrated into a complete N×M evaluation workflow.`
-- **After:** `but the CLI does not yet drive a complete published N×M evaluation workflow: \`season\` accepts repeated \`--seed\`/\`--model\` and \`--runs\`, while end-to-end publication still requires assembling and verifying evidence explicitly.`
-- **Why:** The old wording implies the CLI cannot stage a matrix; `season/cli.ts:79,545` proves it can. The remaining gap is the protocol/publishing workflow, not the flags.
+**Current (`lat.md/cli-and-operations.md:11-15`, `cli-commands.md:9-17`):** describe run routing and the no-op/scripted drivers without mentioning that a scored run is persisted.
 
-## P-4 — lat.md/validity.md:3,9,11, gate count
+**Source reality (`cli/commands/run.ts:76-140,305-322`):** `persistScoredRun` writes an opening snapshot, a terminal phase commit, a score, a run manifest and an archive manifest for `scripted_farm_year`; failures are logged as warnings and do not change the command's exit status.
 
-- **Before (line 3):** `V1–V9 gates`
-- **After (line 3):** `V1–V10 gates (V10 applies when ranking evidence is supplied)`
-- **Before (line 9):** `Nine gates (V1–V9) cover fairness, completion, archives, scoring, feasibility, exploits, dominance, calibration and security;`
-- **After (line 9):** `Nine always-on gates (V1–V9) cover fairness, completion, archives, scoring, feasibility, exploits, dominance, calibration and security; a tenth gate (V10, ranked sample sufficiency) is evaluated when ranking evidence is supplied;`
-- **Before (line 11):** `[[src/farmbench/validity/gates.ts#ValidityGateId]] names V1–V9`
-- **After (line 11):** `[[src/farmbench/validity/gates.ts#ValidityGateId]] names V1–V10`
-- **Why:** `gates.ts:17-27,174-185,187,240-242` includes V10 and says "V1-V9 plus V10 when ranking evidence is supplied". `remediation-state.md:9` already documents V10, so the graph contradicts itself.
+**Proposed rewrite:** add one sentence to `cli-and-operations.md#Command surface`: "`run --driver scripted_farm_year` also persists the scored run (snapshot, terminal commit, manifest and archive root) via `persistScoredRun`; a storage failure is logged as a warning and does not change the command's exit code." Add a matching `src/farmbench/cli/commands/run.ts#persistScoredRun` wiki link. Do **not** claim the no-op driver persists anything.
 
-## P-5 — lat.md/validity-evidence.md:5, evidence feed
+## D-03 — README readiness framing
 
-- **Before:** `See [[validity#Publication gates]] for how evidence feeds V1–V9.`
-- **After:** `See [[validity#Publication gates]] for how evidence feeds V1–V9 and the conditional V10 ranked-sample gate.`
-- **Why:** Same V10 drift; keeps the existing wiki link intact.
+`README.md:3-7,48` is already appropriately conservative ("partial benchmark", "not an AI evaluation", "provider adapters are not yet integrated"). No rewrite proposed. This is recorded explicitly so a future pass does not "simplify" those caveats away.
 
-## P-6 — lat.md/validity-evidence.md:11, baseline figures
+## D-04 — audit artifacts presented as graph content
 
-- **Before:** `(−478,835 / +945,707 / +1,469,650 cents profit)`
-- **After:** `(−470,673 / +883,993 / +1,511,275 cents profit)`
-- **Why:** Identical artifact drift as P-1. The rest of the paragraph (floor, bidirectional flag check) remains accurate.
+**Current (`lat.md/testing-readiness.md:3-11`):** references `testing-readiness/README.md`, `testing_prompts/README.md`, `prompts/testing_prompts/README.md` and `prompt_results/testing-readiness/<test>/`.
 
-## P-7 — lat.md/scoring.md:23, gate description
+**Proposed action:** move this section's audit-inventory prose out of `lat.md/` (the AGENTS.md rule puts proposals and generated-audit inventories outside the graph) and keep only a one-paragraph snapshot of the implemented guards that the audits confirmed. Preserve the source-verified guard statements in :17 and :23 (they describe real code such as `engine/events.ts#scoreEventResponse` being advisory) and drop the folder paths and counts. Update `lat.md/lat.md:64` index entry if the section is renamed.
 
-- **Before:** `The V1–V9 publication gates in [[src/farmbench/validity/gates.ts#ValidityGateId]] check horizon, fairness evidence, outcome handling, and basis consistency before any leaderboard counts.`
-- **After:** `The V1–V9 publication gates plus the conditional V10 ranked-sample gate in [[src/farmbench/validity/gates.ts#ValidityGateId]] check horizon, fairness evidence, outcome handling, basis consistency and ranked-sample sufficiency before any leaderboard counts.`
-- **Why:** The cited symbol now contains V10; the `MIN_RANKED_ATTEMPTS` link in the same sentence already hints at it.
+## D-05 — validation claims that cannot be verified here
 
-## P-8 — lat.md/agent-readiness.md:77, snapshot figures
-
-- **Before:** `(+945,707 / +1,469,650 cents) and unprofitable on seed 1 (−478,835 cents)`
-- **After:** `(+883,993 / +1,511,275 cents) and unprofitable on seed 1 (−470,673 cents)`
-- **Why:** Third copy of the stale trio. Direction (seed 1 unprofitable, 2–3 profitable) stays correct.
-
-## P-9 — lat.md/code-quality-improvements.md:27, green-gate snapshot
-
-- **Before:** `All 15 individual gates are green; the full suite has one pre-existing exploit-probe fixture failure unrelated to these changes.`
-- **After:** `At the time of that pass, all 15 individual gates were green and the full suite had one pre-existing exploit-probe fixture failure unrelated to those changes; current \`bun run check\` results should be read from a fresh run rather than inferred from this snapshot.`
-- **Why:** The current tree has a reproducible leaderboard test failure (see [step 6](step-6-validation.md)); an unqualified "all green" claim invites false trust.
-
-## Out-of-scope proposed text (code comment; NOT applied)
-
-- `src/farmbench/validity/gates.ts:1` — before: `/** Deterministic V1-V9 publication gates evaluated from explicit evidence. */`; after: `/** Deterministic V1-V10 publication gates evaluated from explicit evidence (V10 conditional on ranking evidence). */`. This is a source comment, so it is documented here only and excluded from the in-scope doc edits.
+`README.md:48` and `CONTRIBUTING.md:13` describe `bun run check` accurately as a chain. No rewrite: the blockage is environmental (`bun` missing), not a stale doc. Recorded in [step-6-validation.md](step-6-validation.md) as unverified rather than disproven.

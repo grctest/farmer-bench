@@ -1,32 +1,23 @@
 # Stage 4 — Diversified sinks
 
-## Question
+Persona step: confirm digester digestate and field-to-energy actually consume field/output quantities and post effects once.
 
-Do `applyDigestate` and `convertFieldToEnergy` actually consume field/output quantities and post their effects exactly once?
+## Source-verified live chains
 
-## Intended contract (docs)
+`applyDigestate` — `tools/registry/diversification.ts:456` → `engine/diversified-enterprises.ts#applyDigestate` (1092–1181):
+- requires a digester (`PRECONDITION_FAILED` + `enablingTool:'build_digester'`),
+- refuses repeat same-day application per field via `field.lastDigestateYearIndex/lastDigestateDay` (`ALREADY_APPLIED`, 1110–1124),
+- finds a positive digestate inventory lot (`NO_DIGESTATE_INPUT`, 1125–1135),
+- consumes `appliedKg` through `consumeInventoryQuantity` (1144–1148) and posts `fertilizer`/`inventory` ledger entries once (1149–1168),
+- applies N and residue to soil and stamps the day/year (1169–1177).
 
-`lat.md/enterprise-economics.md#Diversified enterprises` says `convertFieldToEnergy` records a solar/wind site on the field and as a structure, stops crop development via `energyUse`, and `settleEnergyContracts` pays contracted revenue at most once per year; `buildDigester` gates on herd size and `applyDigestate` "returns nutrients through the soil path". `lat.md/tool-catalog.md#Info, compliance, and systems` registers the diversification tool group.
+`convertFieldToEnergy` — `tools/registry/diversification.ts:179` → `engine/diversified-enterprises.ts#convertFieldToEnergy` (559–678):
+- refuses a field with a standing crop (`FIELD_HAS_CROP` + `terminate_crop`) or already converted (`ALREADY_CONVERTED`),
+- posts capital (`equipment`/`cash`) and decommission liability (`losses`/`accounts_payable`) (607–632),
+- stamps `field.energyUse`, appends an `EnergySite` and a NAV-bearing structure (633–673).
 
-## What works
+## What works / what is broken
 
-- All named helpers have live callers: `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` invokes `convertFieldToEnergy` (line 81), `buildDigester` (line 135), `applyDigestate` (line 185), `settleEnergyContracts` (line 113) and `settleBiogasRevenue` (line 162).
-- `--seed 1` (funded 200,000,000c, one 100-head herd): `build_digester` → `OK DIGESTER-0-1`, capital 6,000,000c. `convert_field_to_energy {fieldId:'FIELD-ENERGY-2', technology:'solar'}` → `OK`, `siteId ENERGY-0-1`, capital 900,000c for 1 acre, structure added, `field.energyUse {technology:'solar', installedDay:1}`, one energy site. A second call → `ALREADY_CONVERTED`; no phantom inventory lot was created (`zeroQuantityLots []`). This stage's "consume input once / no phantom lot" contract holds.
-- `settle_energy_contracts` → `OK` with 48,000c on the first call, `ALREADY_SETTLED` on the second. The once-per-year guard is `site.lastSettledYearIndex !== clock.yearIndex` in `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts:547-563`.
-- `apply_digestate` is rejected on an energy site with `FIELD_IS_ENERGY_SITE` (`applyDigestate:802-804`), so the two sinks cannot double-apply to the same field.
-
-## What is broken or missing for an AI agent
-
-- **`applyDigestate` is an unbounded, free soil-nutrient mint.** `src/farmbench/engine/diversified-enterprises.ts#applyDigestate:787-820` computes `nitrogenKgHa = max(1, round(head*0.02))` and adds `head*0.5` `residueKgHa` on every call, with no digester-output/digestate inventory consumption and no ledger posting. Two calls in the same morning produced soil N **95 → 97 → 99** and residue 100 kg/ha; `ledger.postings` stayed at 3 (only the digester capital posting). The timestamps `lastDigestateDay`/`lastDigestateYearIndex` it writes (lines 815-816) have no reader anywhere in `src/` — only declarations in `src/farmbench/engine/state/field-state.ts:192-193`. An agent can pump soil N indefinitely for free, contradicting "consume once / post effects once" and `lat.md/design-decisions.md#Gameability resistance`.
-- **`settleEnergyContracts` pays less than the published annual figure.** The probe's `annualRevenueCents` was 120,000 but the settled cash was 48,000 — the metered path at `diversified-enterprises.ts#settleEnergyContracts:565-587` applies `ENERGY_CONTRACTED_FLOOR_SHARE = 0.4`. `lat.md/enterprise-economics.md#Diversified enterprises` only says it "pays contracted revenue at most once per year", so the doc does not disclose that only a floor is normally paid.
-- `settleEnergyContracts` and `settleBiogasRevenue` have no nightly/system caller (only the tool handlers above), so an agent that never invokes them forfeits the revenue; this is by design but must be discovered from the tool docs.
-
-## Fix
-
-1. Add a once-per-field-per-day (or per-year) guard in `applyDigestate` using the existing `lastDigestateDay`/`lastDigestateYearIndex` before mutating soil, and derive `nitrogenKgHa`/`residueKgHa` from a real consumed digestate quantity (e.g. a digester-output lot decremented through `consumeInventoryQuantity`), with a ledger posting for any hauling/labour cost.
-2. Document the metered floor in `lat.md/enterprise-economics.md#Diversified enterprises` (and expose `ENERGY_CONTRACTED_FLOOR_SHARE` in `get_enterprise_status`) so the 48,000c vs 120,000c difference is not a surprise.
-3. Add a regression test that calling `apply_digestate` twice in one phase changes soil N at most once.
-
-## Evidence citations
-
-`src/farmbench/engine/diversified-enterprises.ts#applyDigestate:787`, `#convertFieldToEnergy:388`, `#settleEnergyContracts:547`, `#buildDigester:643`; `src/farmbench/engine/state/field-state.ts:192-193`; `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries:113,135,185`; `--seed 1` probe fields `energyAndDigestate.digestate.nitrogen`, `.postingsBefore/After`, `.convert`, `.settle`.
+- **Works**: both are real mutations with balanced ledger postings; digestate is single-shot per field/day and consumes a real inventory balance; energy conversion has no phantom lot.
+- **Broken / missing**: the prompt's "field-to-energy consumes the input exactly once" does not map to this mechanic — no inventory lot is consumed; the "input" is the field itself (development stops via `energyUse`, consumed by `agronomy.ts#createAgronomySystem` at lines 842–848). Recorded as a doc/mechanic mismatch, not a defect. `creditStandalonePowerSurplus` is explicitly advisory-only with no posting caller (`lat.md/enterprise-economics.md#Final energy settlement guards`), so an agent must use metered export to realise cash.
+- **Fix**: state in `lat.md/enterprise-economics.md#Diversified enterprises` that energy conversion consumes field development, not an inventory lot, and that standalone surplus is advisory-only. No source change required for the sink mechanics.

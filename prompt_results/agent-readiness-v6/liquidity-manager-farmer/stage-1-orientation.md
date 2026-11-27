@@ -1,47 +1,42 @@
-# Stage 1: Orientation — liquidity-manager-farmer
+# Stage 1: Orientation
 
-## Stage verdict
+Verify the payable wall, holding NAV, debt, cash, rating, borrowing base, covenants and enabling tools are exposed every round without caller overrides becoming truth.
 
-Partially functional (reads source-verified; runtime not re-probed)
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-Payable wall, holding NAV, debt, cash, rating, borrowing base, covenants, enabling tools and NAV-basis exposure each round.
+`get_upcoming_obligations`, `project_cash_flow`, `get_credit_status`, `get_lender_status` in finance.ts (`finance/*`); `get_nav_breakdown` (observability.ts), `get_financial_report` (observe.ts), `get_profit_levers` (profit-levers.ts).
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `get_upcoming_obligations`, `get_nav_breakdown`, `get_financial_report`, `get_credit_status`, `get_lender_status`, `get_profit_levers` — each one registered `*` read | source-verified |
-| Provider schema / fallback / aliases | Reads take only `horizonDays`/`limit` style keys; finance falls back via `fallbackArgKeysFor`; `get_credit_status` labels caller values as `whatIf` | source-verified |
-| Dispatcher validation | Dispatcher phase filter and `hasValidArgShape` apply; read-only tools survive reflection and Night | source-verified |
-| Handler | `finance.ts#get_upcoming_obligations` → `upcomingObligationItems`; `observability.ts#get_nav_breakdown` → `computeDetailedNav`; `finance.ts#get_credit_status` → `creditDecision` what-if | source-verified |
-| Engine mutation | No state mutation on reads (all `readOnly:true` or `get_`); `creditDecision` is computed from recorded rating/filings | source-verified |
-| Scheduler / Night caller | None for the reads; the payable wall is the same item set the Night obligation sweeps settle | source-verified |
-| Persisted state / invariants | Reads consume `state.finance`, `state.scheduled`, `state.obligations`, `programsState.applications/funds`, `computeNav` | source-verified |
-| Observation / alert | `buildObservation` publishes `Observation.cashFlow` from `upcomingObligationItems` and `finance.navCents` (holding/bankrupt basis) | source-verified |
-| Ledger / NAV / scoring | No posting on reads; `get_nav_breakdown` returns `computeDetailedNav` totals and reconciling components (holding only) | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Exposed | finance.ts#financeToolEntries; observability.ts; observe.ts | source-verified | Pass |
+| Executed | upcomingObligationItems→finance.ts:849/899 | source-verified | Pass |
+| Effective | computeNav→get_nav_breakdown | source-verified | Pass |
+| Caller-truth integrity | finance.ts:972-998 / :1070-1098 whatIf | source-verified | Fail — V34-01/V34-02 |
+| Observable | enablingTool in responses | source-verified | Pass |
+| Settled/durable | n/a read-only | source-verified | N/A |
+| Repeatable | registry.ts#TOOL_REGISTRY | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-An agent reads the 30-day payable wall, cash, debt, rating, lender package status and a reconciled NAV breakdown before spending.
+- **Public tool/action and schema:** `get_upcoming_obligations` (`*`), `get_nav_breakdown` (`*`), `get_financial_report` (`*`), `get_credit_status` (`*`), `get_lender_status` (`*`), `get_profit_levers` (`*`)
+- **Registration and availability predicate:** Unique finance/observe entries with phase `*`; active domain filters only.
+- **Handler / dispatcher validation & normalization:** `get_credit_status` and `get_lender_status` accept `whatIf` overrides; non-whatIf branches ignore caller keys and record them in `ignoredArgs`.
+- **Engine mutation:** No mutation; NAV computed defensively in lender readout (finance.ts:1038-1043).
+- **Scheduler / Night caller:** No Night caller.
+- **Persisted state and invariants:** NAV/debt/covenant inputs derived from persisted state.
+- **Observation / alert / recovery:** Status readouts expose covenants, next due and enabling tools.
+- **Ledger / NAV settlement:** No ledger posting.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-In Night/reflection only read tools remain; `get_credit_status` explicitly refuses to treat caller rating/amount as live values (they are `whatIf` only). No forced-liquidation basis is exposed by any tool.
+- V34-01 — see [findings-and-fixes.md](findings-and-fixes.md).
+- V34-02 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact source citations
+## Limits
 
-- src/farmbench/tools/registry/finance.ts#get_upcoming_obligations#get_credit_status#get_lender_status#get_profit_levers
-- src/farmbench/tools/registry/observability.ts#get_nav_breakdown
-- src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems
-- src/farmbench/engine/scoring.ts#computeDetailedNav
-
-## Evidence labels
-
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
-
-## Stage-specific findings
-
-
-- **M-34-5 (Medium)** — Forced-liquidation basis is absent from the public read surface.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

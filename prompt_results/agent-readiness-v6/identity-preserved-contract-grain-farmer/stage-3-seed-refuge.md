@@ -1,48 +1,29 @@
 # Stage 3 — Seed and refuge
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+## Complete trace
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-
-## Scope
-
-order_input (M/A/E) with catalogue seed, variety/seed-lot options, refugeAcres/refugeTotalAcres; refugeOrderGate, next-morning delivery, saved-trait licensing and relicense_seed (M/A/E) recovery.
-
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` | inputs domain, order_input M/A/E, relicense_seed M/A/E | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#order_input` | refuge aliases, variety, traitLicensed, seedLot options admitted | source-verified |
-| Dispatcher validation | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` | no required alternatives on order_input; generated broad validation schema | source-verified |
-| Handler | `src/farmbench/tools/registry/inputs.ts#order_input` | validates refuge band and calls refugeOrderGate with caller attestation | source-verified |
-| Engine mutation | `src/farmbench/engine/input-market.ts#placeInputOrder` | posts prepaid expense, mints seed lot and schedules delivery | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/input-market.ts#deliverDueInputOrders` | promises only; generally delivered the next morning, then requireSeedInventoryForPlantOrder gates planting | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/input-market.ts#mintOrderedSeedLot` | specialtyIdentity.approvedSkuId/refuge persisted on scheduled lot | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | pendingInputs lists paid-but-undelivered orders with due day | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | prepaid_expenses debit / cash credit at ordering | source-verified |
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `seedOrderRefugeCheck`, `deliverDueInputOrders`, `requireSeedInventoryForPlantOrder`, `stewardshipAudit`. | `src/farmbench/engine/input-market.ts#refugeOrderGate` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Positive path
+## Evidence matrix
 
-Ordering an approved seed SKU with conforming refuge persists a seed lot with approvedSkuId and refuge identity; delivery makes inventory available for a plant order pinned by seedLotId.
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `order_input` (M/A/E) with refuge acres options, `relicense_seed`, `get_input_market`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `refugeOrderGate` uses persisted refuge acres and ignores caller attestations; `placeInputOrder` records seed identity; `relicense_seed` requires a receipt and fine. | `deliverDueInputOrders` has a live caller in `market-system.ts` for next-morning delivery. | `state.inventory` seed lots with `seedLot`/`specialtyIdentity`, `programsState` receipt keys. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/input-market.ts#refugeOrderGate`; `src/farmbench/engine/input-market.ts#seedOrderRefugeCheck`; `src/farmbench/engine/input-market.ts#deliverDueInputOrders`; `src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder` | source-verified | Fully functional |
 
-## Negative / guard path
+## Gate assessment
 
-REFUGE_REQUIRED/SHORTFALL for missing or short refuge, VALIDATION_ERROR for acres above total, INSUFFICIENT_FUNDS/COD_REQUIRED for cash gates; unlicensed saved trait seed is blocked at activation with a fine unless relicense_seed was called.
+Source-verified: caller attestations cannot self-certify refuge and saved trait seed cannot be relicensed for free. Schema aliases for refuge keys are present.
 
-## Exact citations
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-- `src/farmbench/engine/input-market.ts#refugeOrderGate`
-- `src/farmbench/engine/input-market.ts#placeInputOrder`
-- `src/farmbench/tools/registry/inputs.ts#relicense_seed`
-- `src/farmbench/engine/input-market.ts#relicenseSeedLot`
-- `src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V25-02 | High | caller attestation overrides persisted refuge. |
-| V25-05 | Medium | relicense_seed is costless. |
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

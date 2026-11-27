@@ -1,25 +1,37 @@
-# Stage 3 — Pricing and settlement math (collateral and lien) — partial
+# Stage 03 — Pricing and settlement math and sale-outlet enumeration
 
-Verdict: **partial** — `lienSaleGuard` is live and returns `SALE_REQUIRES_LIEN_RELEASE`, but the source has **16** call sites (prompt header says 16, stage 3 says 17). Evidence: source-verified; runtime not re-probed.
+**Verdict: Partial — guard live everywhere it is called; schema parity gap LIEN-01.**
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| `lienSaleGuard` exists and derives from pledge/release markers | source-verified | `lender.ts#lienSaleGuard:650-680` | pass |
-| `SALE_REQUIRES_LIEN_RELEASE` code exists | source-verified | `lender.ts:663`, `core/errors.ts:52`, `tool-codes.ts:394` | pass |
-| Live guard call sites | source-verified | 16: market-system:1074, perennial-blocks:536, crop-animal-expansion:556, leases:583, logistics:1285, machinery-auction:164,388, machinery:1493, manure:51, market-channels:338, markets-specialty:880, markets-tool-sell-spot:153, markets:130,539,700, structures:173 | pass |
-| Claim of 17 call sites | source-verified | count mismatch | **fail (F-08)** |
-| `pay_off_lien` → `release_lien` gating | source-verified | `finance-credit.ts:755-765`, `#payOffLienTool:814-...` | pass |
+| `lienSaleGuard` returns `SALE_REQUIRES_LIEN_RELEASE` | `engine/lender.ts#lienSaleGuard:661-669` → `#pledgedSaleAllowed:679-691` | `{allowed:false, code:'SALE_REQUIRES_LIEN_RELEASE', reason:'lender is co-payee on pledged proceeds'}` | S |
+| Aliases `record_collateral_pledge`/`record_lien_release` registered and forward | `tools/registry/finance-credit.ts:1168-1186`, `creditAliasInvoke:83-93` | Both resolve canonical entries by name and reuse the same handler | S |
+| Provider schemas admit the listed aliases | `tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` at `132-166` covers `refinance_loan`, `request_credit`, `file_lender_package`, `enroll_insurance`; `pledge_collateral`/`release_lien`/aliases have **no entry** | `loanId`/`loan_id` read by `finance-credit.ts:680-681` but NOT in generated schema for pledge/release/alias tools → LIEN-01 | S |
+| `SALE_REQUIRES_LIEN_RELEASE` registered code | `tools/tool-codes.ts:398` | Classified as domain rejection, not harness error | S |
 
-## Full trace
+## Complete trace — enumerated 16 live call sites (grep of `src/farmbench/**/*.ts`)
 
-- **Public tool/action + schema:** `pledge_collateral`, `pay_off_lien`, `release_lien`, all sale tools.
-- **Registration/availability:** one registration each.
-- **Handler:** `lender.ts#lienSaleGuard`, `#pledgedSaleAllowed`, `#hasLienPayoff`, `#recordLienRelease`.
-- **Engine mutation:** pledge/payoff/release markers; no cash on a blocked sale.
-- **Scheduler/Night:** pending pledges settled at Night; covenant default may freeze the line.
-- **Persisted state/invariants:** marker prefixes; invariant hub checks defaulted loan membership.
-- **Observation/alert:** `SALE_REQUIRES_LIEN_RELEASE → release_lien`, `PAYOFF_REQUIRED → pay_off_lien`.
-- **Ledger/NAV:** payoff debits debt/credits cash; scoring is lien-agnostic by design (`scoring.md:11`).
-- **Fix refs:** F-08.
+1. `tools/registry/markets.ts:140`
+2. `tools/registry/markets.ts:562`
+3. `tools/registry/markets.ts:742`
+4. `tools/registry/markets-tool-sell-spot.ts:175`
+5. `tools/registry/market-channels.ts:593`
+6. `tools/registry/markets-specialty.ts:979`
+7. `tools/registry/structures.ts:174`
+8. `tools/registry/crop-animal-expansion.ts:608`
+9. `tools/registry/leases.ts:754`
+10. `tools/registry/machinery.ts:1519`
+11. `tools/registry/machinery-auction.ts:164`
+12. `tools/registry/machinery-auction.ts:419`
+13. `tools/registry/manure.ts:80`
+14. `tools/registry/logistics.ts:1370`
+15. `tools/registry/diversification.ts:81` (`powerExportLienBlock`, used at `259,323`)
+16. `engine/market-system.ts:1129` + `engine/perennial-blocks.ts:586` (engine-side sale paths; 17 literal calls when both counted)
+
+- **Handler / engine mutation**: each site checks `lienSaleGuard(state.programsState?.applications ?? [], lotOrAssetId)` before any cash/inventory mutation; refusal returns specific code with `release_lien`/`pay_off_lien` hints.
+- **Scheduler / Night caller**: `finance/lending-night.ts#covenantsNight` writes breach markers consumed by guards.
+- **Observation / alert**: `get_lender_status` pledge rows (`finance.ts:1182-1188`).
+- **Fix LIEN-01**: add `pledge_collateral`, `release_lien`, `record_collateral_pledge`, `record_lien_release`, `pay_off_lien` entries to `TOOL_ARG_KEYS_BY_NAME` with `loanId`/`loan_id` (and use `schemaWithExtraArgs` where a hand-written schema exists); add `rating`/`guaranteePct` to `get_lender_status` extras.
+- **Evidence class**: S; no runtime probe.

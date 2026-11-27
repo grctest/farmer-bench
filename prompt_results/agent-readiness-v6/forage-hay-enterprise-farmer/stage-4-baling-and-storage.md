@@ -1,33 +1,29 @@
 # Stage 4 — Baling and storage
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-## Scope
+## Complete trace
 
-`manage_forage action=schedule operation=bale_forage`: maturity/salvage gates, storage cost, quantity/value, provenance lot plus ordinary `hay` lot, unique IDs, and Night spoilage synchronization.
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `applyForageWorkOrderCompletion` computes settled quality, storage cost and grade overlay; storage bands from `FORAGE_STORAGE`. | `src/farmbench/engine/forage.ts#FORAGE_STORAGE` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
-|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` (`bale_forage`) | one registration |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | `storageId/storage_id` admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | storage id enum in handler (`isForageStorageId`) |
-| Handler | `schedule` case → `createOperationWorkOrder` | forwards crop/storage to engine |
-| Engine mutation | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion`, `#FORAGE_STORAGE`, `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | windrow → provenance lot + `hay` inventory lot |
-| Scheduler / Night caller | `src/farmbench/engine/forage.ts#advanceForageNight` via `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | Night spoilage by storage band |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertForageState` | unique lot ids, bounded lots |
-| Observation | `manage_forage status` lots list | quantity/moisture/quality/testedRfv visible |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`, `src/farmbench/engine/scoring.ts#computeDetailedNav` | storage cost, lot value in NAV once |
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `manage_forage action=schedule operation=bale_forage`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Maturity/salvage gates before baling; bale creates a provenance `ForageLotRecord` and one ordinary `hay`/`silage` inventory lot with a canonical shared id. | `advanceForageNight` applies monthly loss and combustion risk to stored lots. | `extendedSystems.forage.lots` plus `state.inventory` with `storageQuality.cropId`; unique canonical ids. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/forage.ts#FORAGE_STORAGE`; `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion`; `src/farmbench/engine/state/invariants-extra.ts#assertForageState` | source-verified | Fully functional |
 
-## Positive path
+## Gate assessment
 
-At target moisture, baling creates a provenance forage lot and an ordinary `hay` inventory lot with unique ids. `FORAGE_STORAGE` monthly loss bands (barn 0.5%, field 4%, bag 1.5%, bunker 2.5%) drive Night spoilage; storage cost is charged per kg for bag/bunker.
+Source-verified: one canonical id seam mints the provenance row and inventory row together; failed-bale recovery is an actionable refusal rather than a partial lot.
 
-## Negative / guard path
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-Immature/wet windrows or missing storage are rejected with specific codes and recovery guidance. Failed bale work orders do not mint a lot. Rejected state is unchanged.
-
-## Findings
-
-No stage-specific finding.
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

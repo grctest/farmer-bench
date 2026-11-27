@@ -1,43 +1,36 @@
-# Stage 1 — Orientation
+# Stage 1: Orientation
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Verify crop maturity, trafficability, machine condition/delivery, settings/header state, operator qualification and work-window readiness before booking.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`get_field_status` (observability.ts), `get_machinery_status` (machinery.ts), `get_action_capacity` and `get_work_orders` (observe.ts).
 
-get_field_status (*), get_machinery_status (*), get_action_capacity (*), get_work_orders (*): verify crop maturity, trafficability, machine condition/delivery, settings/header state, operator qualification and work-window readiness before booking.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/observability.ts#get_field_status; src/farmbench/tools/registry/machinery.ts#get_machinery_status; src/farmbench/tools/registry/workforce.ts / scheduler reads` | status tools registered | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` | field/machine/worker/order ids admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation for reads | source-verified |
-| Handler | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` | reads persisted fleet state | source-verified |
-| Engine mutation | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | capacity derived from fleet/payroll state | source-verified |
-| Scheduler / Night caller | `N/A — read-only orientation` | no scheduler dependency | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/types.ts#FarmState` | field/machinery/workOrders persisted | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | work-order and capacity observations surfaced | source-verified |
-| Ledger / NAV / scoring | `N/A — no posting on reads` | orientation is non-settling | source-verified |
+| Exposed | machinery.ts#machineryToolEntries; observe.ts#observeToolEntries | source-verified | Pass |
+| Executed | scheduler/capacity.ts#capacityResourcesForState:194 | source-verified | Pass |
+| Effective | machine-capability compatibility + grounded gates | source-verified | Pass |
+| Observable | get_machinery_status grounded | source-verified | Pass |
+| Settled/durable | n/a read-only | source-verified | N/A |
+| Repeatable | registry.ts#TOOL_REGISTRY | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-Status tools expose crop maturity, trafficability, machine condition/readyTick, settings/header and work-order readiness before a harvest order is booked.
+- **Public tool/action and schema:** `get_field_status` (`*`), `get_machinery_status` (`*`), `get_action_capacity` (`*`), `get_work_orders` (`*`)
+- **Registration and availability predicate:** Unique observe/machinery entries with phase `*`.
+- **Handler / dispatcher validation & normalization:** Read handlers call engine view builders over fleet and field state.
+- **Engine mutation:** No mutation.
+- **Scheduler / Night caller:** Capacity derived from live resources via `capacityResourcesForState`.
+- **Persisted state and invariants:** Machine conditions and delivery state persisted and validated.
+- **Observation / alert / recovery:** Work-window and readiness notices returned.
+- **Ledger / NAV settlement:** No ledger/NAV effect.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-No runtime proof of readiness; source shows capacity excludes grounded/undelivered machines.
-
-## Exact citations
-
-- `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`
-- `src/farmbench/engine/machinery.ts#machineGrounded`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

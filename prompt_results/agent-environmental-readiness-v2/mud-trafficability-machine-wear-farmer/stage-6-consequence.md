@@ -1,22 +1,24 @@
 # Stage 6 — Consequence
 
-**Question:** do blocked or forced work cause actual breakdowns, delays and costs?
+Question: do blocked or forced work cause real breakdowns, delays and costs?
 
-## What works
+## Design intent
 
-- Breakdowns are real: `breakdownHazard`/`rollBreakdown` are applied on the live machinery tick (`src/farmbench/engine/machinery-system.ts:203-227`) with cold-start risk from `coldStartFailureRisk` now actually called (`:181-184` — previously dead helper). A breakdown sets `outOfService`, `readyTick`, parts status and pauses the active work order with reason `machine breakdown` (`:228-274`).
-- `applyMachineWear` mutates `condition`, `engineHours` and recomputed resale (`machinery.ts:183-197`); `postWorkOrderCosts` debits `fuel`/`repairs` and credits `cash` (`scheduler/index.ts:1175-1194`), so forced work lands in the ledger and affects NAV through the machinery bucket.
-- Recovery alerts exist for machine-breakdown and weather pauses (`lat.md/tools#Observations`; `src/farmbench/engine/observe-alerts.ts` via `MACHINE_BREAKDOWN` → `repair_machine`, `observe-alerts.ts:1411`).
-- `mudWorkHours` persists across ticks and produces an observation alert (`machinery.ts:189-195`; `observe-alerts.ts:901-906`).
+`lat.md/machinery-labor.md#Machinery wear` says hazards and wear constrain execution; `lat.md/scheduler.md` describes pause/resume carry-over.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- The breakdown probability is not actually raised by mud/frozen conditions. `weatherWearMultiplier` changes condition loss but `rollBreakdown` receives `breakdownHazard(machine, hours)` plus calibration/neglect/cold terms (`machinery-system.ts:203-215`); there is no mud-driven hazard uplift. So "pushing through mud wears machines down" is true for condition and fuel, but a mud-specific breakdown is not modelled.
-- Delays from blocked work are soft: unfit orders are skipped, then held/auto-cancelled rather than rescheduled against a trafficability resume condition (stage 4). The agent sees a lost opportunity, not a priced delay.
-- No pre-work trafficability alert (stage 1), so the consequence is only perceivable after the fact through `mudWorkHours`.
+- Forced work is priced twice: `applyMachineWear` uses the ×1.5 override multiplier (`machinery.ts:173`) and `terrainFuelUplift` adds +0.1 (`machinery.ts:195`), both only when `trafficOverride === true`.
+- Condition loss raises the breakdown hazard: `breakdownHazard` increases with `(100 - condition)/100` (`machinery.ts:266-276`), and `createMachinerySystem` rolls it at Night with `outOfService`/downtime follow-through (`machinery-system.ts:367-407`). So repeated mud work compounds into outages.
+- Delays are real: `runScheduler` pauses orders with `paused_weather` and `resumeWeatherPausedOrders` rebinds machines when conditions clear (`scheduler/index.ts:824-849,1328+`); `machinery-system.ts:426-498` pauses frozen orders and emits notices.
+- Observation closes the loop: `mudWorkHours` in machinery status and the `MUD_WORK_HOURS` alert (`observe-alerts.ts:1120-1126`) point back to `get_field_status`.
+
+## What is broken / missing for an AI agent
+
+- Wait-vs-force is not priced comparatively: the tool result for `trafficOverride` work does not state the extra wear points/fuel litres versus a paused order, so an agent cannot evaluate patience without source-level knowledge of the multipliers.
+- `paused_weather` orders retain their bound machine (`runScheduler` pause path keeps `machineId`), which can crowd out other work until resume; no fee or expiry cost is charged for the delay beyond the generic stale-cancel path (`automation.ts:419-443` uses `isPastAutoCancelThreshold`).
 
 ## How to fix
 
-Add a bounded mud/frozen term to the breakdown probability in `createMachinerySystem.run` derived from `weather.trafficabilityReason` (e.g. +0.05 on forced muddy work), and attach fit-based resume conditions at the skip sites in `runScheduler`. Add a seeded assertion that forced work on a wet field produces strictly greater condition loss, fuel debit and a mud-work notice than the same order on a dry field.
-
-**Docs:** `lat.md/machinery-labor.md#Machinery wear`, `#Acquisition and auctions`; `lat.md/scheduler.md#Carry-over and resume`.
+- Add `extraWearPoints`, `extraFuelL` and `extraCostCents` to forced-work results, and a `delayDays` estimate on `WORK_ORDER_PAUSED`.
+- Publish `pausedOrdersHoldingMachines` in `get_action_capacity` so the opportunity cost is visible.

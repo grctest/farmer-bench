@@ -1,31 +1,41 @@
-# Stage 4 — Pollination (honey)
+# Stage 4 — Pollination
 
-**Stage verdict:** Partially functional.
+**Question:** Do offer discovery, `accept_contract`, `hiveCount`/`effectiveHives`, `requiredHivesPerAcre`, reserved colonies, field seams, windows and booking-fee settlement work with standing effects for missed contracts?
 
-**Scope:** `manage_bees offers/accept_contract/inspect_contracts`; offer discovery, `hiveCount`, `effectiveHives`, `requiredHivesPerAcre`, reserved colonies, field seams, contract windows, delivery evidence, booking/revenue settlement and missed-contract standing effects.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts` | source-verified | Contract actions registered. |
-| Provider schema / aliases | `src/farmbench/tools/livestock/bees.ts#beesToolEntries` | source-verified | Group registration. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Phase/state gate. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts` | source-verified | Offer/accept handling. |
-| Engine mutation | `src/farmbench/engine/bees.ts#effectiveHives` (571), `#requiredHivesPerAcre` (456), `#pollinationFactor` (478) | source-verified | Colony reservation/benefit. |
-| Scheduler / Night caller | `src/farmbench/engine/bees.ts#createApiarySystem` (708) | source-verified | Contract night pass. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | source-verified | Contract records bounded. |
-| Observation | `src/farmbench/engine/observe-views.ts` | source-verified | Offer/alerts published. |
-| Ledger / NAV / scoring | `src/farmbench/engine/apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE` | source-verified | Booking-fee settlement kind. |
+| Contract tools registered | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`; `apiaryToolEntries` group | source-verified | Pass |
+| `requiredHivesPerAcre` and `effectiveHives` are live | `src/farmbench/engine/bees.ts` lines 534,667; used by `tools/registry/observability.ts:670–716` and `engine/crop-completion.ts:2129` | source-verified | Pass |
+| Pollination factor reaches crop settlement | `engine/bees.ts#pollinationFactor` line 574; consumed via crop-completion pollination factor input | source-verified | Pass |
+| No-delivery contracts settle as a booking fee | v4 wave-1 fix (`settlementKind`) in `lat.md/agent-readiness.md` and `lat.md/remediation-state.md`; `assertApiaryContracts` (`state/invariants-livestock.ts:514`) | source-verified | Pass |
+| `assertApiaryContracts` validates contracts | `engine/state/invariants-livestock.ts:514` | source-verified | Pass |
+| Stand plan required only for paid pollination | `registry-apiary-upkeep.ts#requireStandPlan` | source-verified | Pass |
+| Pollination alerts with enabling tools | `engine/bees.ts` alert block; `observability.ts` deficit/risk rows with `enablingTool: manage_bees` | source-verified | Pass |
 
-## Positive path
+## Trace
 
-Offers are discovered, contracts reserve colonies, `effectiveHives` against `requiredHivesPerAcre` drives field benefit, and no-delivery contracts settle as a booking fee through the dedicated settlement kind.
+- **Public tools/actions:** `manage_bees action:offers|accept_contract|inspect_contracts`, `action:place` with `standPlanId`.
+- **Handler:** `manageApiaryContracts` lists season offers with `hiveCount`, `requiredHivesPerAcre`, window and contract terms; acceptance reserves colonies and writes a contract record.
+- **Engine mutation:** contract state, reserved colony ids, field seam, booking-fee or revenue settlement key.
+- **Night caller:** apiary and crop completion paths read `effectiveHives`/`pollinationFactor`; missed contract standing in market/community systems.
+- **Observation:** observability rows show `effectiveHives`, `hivesRequired`, `pollinationFactor` and `enablingTool` (`manage_bees` or `spray_field`).
+- **Ledger/NAV:** booking fee or revenue posts once; standing affects later quotes.
 
-## Negative / guard path
+## What works
 
-Projection windows may miss bloom and settle as `booking` with zero fulfilled colonies; this is source-verified but no runtime claim is made. Contract standing effects are not probed here.
+Pollination is not advisory-only: `effectiveHives`/`requiredHivesPerAcre` feed both observation and the crop completion path, so hive placement changes a crop's yield factor. A no-delivery contract now settles a booking fee that passes the apiary-contract invariant, closing an older probe-confirmed defect.
 
-## Findings
+## What is broken or missing
 
-- None stage-unique source-verified; see [findings-and-fixes.md](findings-and-fixes.md).
+Reserved colonies are excluded from honey harvest (`harvestApiaryHoney` excludes rented hives), so a pollination-heavy apiary can have high standing but low honey output; no single view quantifies the tradeoff. The `settlementKind` on a no-delivery contract is not surfaced in `inspect_contracts`, so an agent may expect revenue that is actually a fee.
+
+## Fix
+
+Add `settlementKind`, `reservedColonyIds` and `expectedHoneyOpportunityCost` to `inspect_contracts` rows, and expose `effectiveHives` in `get_apiary_quality`.
+
+## Regression scenarios
+
+- **Positive:** accept a contract with enough effective hives → crop completion consumes the pollination factor and cash settles once.
+- **Negative:** accept a contract with no delivered colonies → booking-fee settlement with `settlementKind`, invariant holds and no phantom revenue.

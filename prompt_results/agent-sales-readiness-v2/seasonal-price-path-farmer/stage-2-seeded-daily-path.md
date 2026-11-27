@@ -1,24 +1,35 @@
-# Stage 2 — Seeded daily path
+# Stage 2: Seeded daily path
 
-The persona needs a deterministic, mean-reverting evening close that replays identically under a fixed seed and that does not drift with unrelated domains.
+## Claim under audit
 
-## What works
+Does `stepMarketPrices` produce a deterministic, mean-reverting path under a fixed seed?
 
-- `[src/farmbench/engine/markets.ts#stepMarketPrices]` (`markets.ts:364-438`) validates day/year, returns state unchanged outside `phase === 'evening'` (`:377`), and de-duplicates a second close on the same day (`:378-380`).
-- It draws a common shock and per-crop shocks through `[src/farmbench/core/rng.ts#normal]` on the `markets` stream with seed/day/phase coordinates (`:383-391,413-421`); deviation mean-reverts with `DAILY_MEAN_REVERSION = 0.12` and a stationary-variance correction (`:392-395,422-430`). `[[lat.md/simulation#Determinism]]`
-- `tests/unit/engine/markets-finance.test.ts:34-85` asserts a seeded deterministic path, pulse ordering and catalog-band behaviour; ledger-balance settlement is asserted at `:87-109`.
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| `stepMarketPrices` | source-verified | `markets.ts:460-534` — evening-only, idempotent by `lastClose`; common shock + per-crop shock with `DAILY_MEAN_REVERSION=0.12`; writes `pricesCents`, `basePricesCents=next`, `lastClose`. |
+| `rngPhaseCoordinate`/`uniform` | source-verified | stream-addressed draws keyed by seed, year, day, phase and crop (`markets.ts:479-526`). |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- Volatility (`COMMON_DAILY_VOLATILITY`, `CROP_DAILY_VOLATILITY`), the reversion rate and pulse/premium constants are private code literals (`markets.ts:272-276`) with no register entry and no provider-facing derivation, so a `marketCatalogSchema` consumer cannot see or adjust them. `[[lat.md/catalog-domains#Registers and realism data]]`
-- The step only writes a new close on evening ticks; an agent reading morning/afternoon sees the previous close. That is documented behaviour, but the observation does not say "this is the last evening close" (Stage 1).
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Seeded path | no tool input | phase `evening` only in system | `stepMarketPrices` in `createMarketSystem.run` | markets Night tick (`market-system.ts:234-240`) | `state.market` survives tick; `runTick` invariants | `get_market_prices` reads the close | sale quotes consume `marketPrice` | `markets.ts#stepMarketPrices`, `market-system.ts#createMarketSystem` | source-verified |
 
-- Move volatility/reversion/pulse parameters into a versioned `pricing` section of `MarketCatalogSchema` + `markets.json`, register them in `PROVISIONAL_REGISTER`/`SOURCE_REGISTER`, and thread them through `createMarketState` (also fixes Stage 4).
-- Label the quoted price in `saleableLots`/`get_market_prices` as `asOfClose:{yearIndex,day}` so the agent knows it is an evening close.
+## Verdict
 
-## Evidence
+**Fully functional (source).** Determinism follows from stream-addressed draws and idempotent close; repeated-run equality was not runtime-probed.
 
-- `markets.ts:272-276,364-438`; `tests/unit/engine/markets-finance.test.ts:34-85,87-109`; `[[lat.md/events-markets#Markets and prices]]`.
-- Probe unrun (EIO); determinism is proven by committed unit test and seed-addressed draw code, not by runtime observation.
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: the same seed twice yields the same close sequence (assert by source-derived determinism; runtime not probed). Negative: a non-evening phase leaves prices unchanged (`markets.ts:473`).
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

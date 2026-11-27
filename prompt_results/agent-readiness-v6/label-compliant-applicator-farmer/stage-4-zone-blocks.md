@@ -1,50 +1,26 @@
-# Stage 4 — Zone blocks — label-compliant applicator
+# Stage 4: zone blocks
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Zoned realism spray creation | spray_field with zones/zoneId | `acresForZoneCreate` resolves zone acres; blocks checked per zone | `checkZoneSprayBlocks` uses per-zone `zoneSpray` annual rates | Dispatch binds machine/operator; commit per zone | zone commit bit idempotent (`scheduler/zone-commit.ts`) | zone blocks carry zoneId + reason | n/a | registry-work-order-zones.ts:213, work-order-label-checks.ts:347 | source-verified |
+| Whole-field standard spray | spray_field | `checkStandardSprayBlocks` wraps `checkZoneSprayBlocks` with `targetZoneIds:[field.id]` | Same legal-mirror code path | Scheduler dispatch unchanged | field-level `sprayRateByProduct` | field-level block | n/a | work-order-label-checks.ts:497-513 | source-verified |
+| Creation/activation parity | spray_field then activate_work_order | Both re-derive capacity from state | Activation rechecks machine capability and operator qualification | `runScheduler` owns progress | `ResumeConditions`, pause/cancel invariants | activation hints on proposals | fuel/wear posted once | registry-work-order-activation.ts:129, scheduler/index.ts | source-verified |
+| Per-zone annual rate state | n/a | zonePlots from `field.zoneSpray` | annualAppliedLbPerAcre uses plot rate, falls back to field rate | n/a | `field.zoneSpray` per product | n/a | n/a | work-order-label-checks.ts:406-473 | source-verified |
 
-Whole-field `standard` and zoned `realism_v1` creation/activation: target-zone validation, per-zone annual-rate state, field-stage fallback, buffer geometry and identical legal-mirror gates at creation and activation.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `spray_field` accepts `zones`; zone tools in `registry-work-order-zones.ts` | Exposed | source-verified |
-| Provider schema / fallback / aliases | zone id/acres keys via fallback key sets | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs` before handler | Enforced | source-verified |
-| Handler | `registry-work-orders.ts:1074-1099` gated on `rulesetId === 'realism_v1'` and `zones` | Real handler | source-verified |
-| Engine mutation | `checkZoneSprayBlocks` `:1079`; `checkStandardSprayBlocks` `:1103` | Mutates on BOOK | source-verified |
-| Scheduler / Night caller | activation re-checks standard blocks at `registry-work-order-activation.ts:402` | Runs | source-verified |
-| Persisted state / invariants | zone coverage and `assertWorkOrders`, `assertCoverageInvariants` | Guarded | source-verified |
-| Observation | zone alerts via `buildZoneAlerts` `zone-observability.ts:484` | Observable | source-verified |
-| Ledger / NAV / scoring | zone-proportional effects via `zoneFactor` `scheduler/zone-commit.ts` | Settled | source-verified |
-
-## Positive path
-
-In `realism_v1`, a targeted spray enumerates target zone ids, calls `checkZoneSprayBlocks` with `legal` from `sprayLegalContextWithBuffer` (`work-order-planning.ts:303`), and refuses on any blocking reason. The standard whole-field path now applies the same four legal cuts at creation (`:1103`) and activation (`registry-work-order-activation.ts:402`).
-
-## Negative / guard path
-
-`resolveZoneRequest#lookupAcres` (`registry-work-order-zones.ts:71-74`) prefers `field.zones` over `field.managementZones`, so a realism zone id that collides with a whole-field zone id can book whole-field acres. Zoned legal blocks are gated on `realism_v1`; a `standard` run with a `zones` payload does not get per-zone blocks.
-
-## Exact citations
-
-- `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks` (`:262`)
-- `src/farmbench/tools/work-order-label-checks.ts#checkStandardSprayBlocks` (`:382`)
-- `src/farmbench/tools/registry-work-order-zones.ts#resolveZoneRequest` (`:71`)
-- `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` (`:303`)
-- `src/farmbench/engine/zone-observability.ts#buildZoneAlerts` (`:484`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+Creation calls `checkZoneSprayBlocks` only when `state.runConfig?.rulesetId === "realism_v1"` and an explicit zone list was supplied; `checkStandardSprayBlocks` always runs, wrapping the same checker with the field id as a pseudo-zone. Both consume the identical `legal` context object from `sprayLegalContextWithBuffer`, so legal-mirror parity is structural. Activation (`activateOperationWorkOrder`) re-derives capacity and checks machine capability rather than re-running the label gate; the scheduler owns progress and zone commits. Zone acres are resolved by `resolveZoneRequest` with `field.zones` precedence (L-04).
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| L-03 | Medium | `lookupAcres` prefers realism `field.zones`, so a zoned spray can book whole-field acres. |
-| L-01 | High | Per-zone legal blocks are `realism_v1`-only; standard runs lack zone parity. |
+- L-04: shared zone id resolves the realism seam first.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

@@ -1,36 +1,55 @@
-# Stage 6 — Pricing, fees and reputation-based pricing
+# Stage 6: Pricing and reputation
 
-**Verdict: Partially functional.** Purchase price, used price, repair quote, auction commission and relist fee are state/catalog-derived, but two parallel financing paths price the "dealer" loan differently and the auction preview accepts caller-supplied price inputs.
+Checks quote authority, caller-proof fees and the 800 bps / 365-day loan claim.
 
-## Gate assessment
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | All pricing/quote tools are single registered entries; buy/repair/auction/relist schemas available. |
-| Reachable | Pass | Cash and loan-limit checks are the only gates. |
-| Executed | Pass (source-verified) | Prices computed in handlers from catalog/state; no caller price reaches settlement. |
-| Effective | Partial | Settlement math is correct; the two loan paths disagree and the preview quote is caller-controlled (ED-05, ED-10). |
-| Observable + recoverable | Partial | `get_auction_quote` can mislead before listing; enabling tools are surfaced. |
-| Settled + durable | Pass | Fees post once through `applyEffects`/`postLedgerEntry`. |
-| Repeatable + economical | Partial | Below-market, no-underwriting financing is repeatable; economic viability not probed. |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (order in `infoAdviceToolEntries`, domain `info`, phase M/A/E) with `sourceId: 'equipment_dealer'`, `topic: 'equipment'`; purchase via `buy_machine`, `lease_machine`, configure/repair/auction tools in machinery domain. |
+| Exported schema | `get_advice` has a hand-written schema admitting sourceId, topic, signalRef/adviceReadId; `buy_machine` fallback admits machineId/equipmentId, used, financed, recommendationId, options/optionIds (`input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS#DEALER_HANDLER_ARG_KEYS`). |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; `equipment_dealer` appears only in `PUBLISHED_ADVICE_SOURCES`, not as a separate provider identity. |
+| Handler | `tools/registry/info-advice.ts#infoAdviceToolEntries` → `dealerEquipmentRecommendation`; `tools/registry/machinery.ts#buy_machine` consumes `recommendationId`; repair quote `machinery.ts#dealerRepairQuoteCents`; financing `dealerFinancingTerms`. |
+| Engine mutation | Advice read is persisted on `extendedSystems.infoNetwork.adviceReads` with a recommendation; `buy_machine` appends a machine with a delivery day and posts purchase/loan ledger entries; options and kits mutate machine configuration. |
+| Scheduler / Night caller | Lead-time delivery is resolved by clock day/dayOrdinal checks in `buy_machine` and machinery Night passes (`machinery-system.ts#createMachinerySystem`); no dedicated dealer Night queue. |
+| Persisted state / invariants | `state.machinery.machines`, `finance.termLoans`, `extendedSystems.infoNetwork.adviceReads`, `programsState.applications` funding keys; validated by `assertMachinery`/`assertAdviceState` and financial invariants via `assertStateInvariants`. |
+| Observation / alert | `get_advice` reports source accuracy/bias/fee/lag/ownerHours and seller conflict; `get_machine_status`/`get_quote`-family reads publish delivery day, condition and options. |
+| Ledger / NAV settlement | `postLedgerEntry` posts purchase cost, loan disbursement, repair quote, auction/relist fees (`AUCTION_RELIST_COST_CENTS = 7_500`) and financing fees; cash recomputed from ledger; `scoreFarmRun` counts machine assets and term-loan liabilities. |
+| Exact source symbols | `equipment-advice.ts#dealerEquipmentRecommendation`; `machinery.ts#dealerRepairQuoteCents#AUCTION_RELIST_COST_CENTS`; `credit.ts#CREDIT_PRODUCT_TERM_DAYS#creditRatePct#creditRateBps`; `tools/registry/machinery.ts#dealerFinancingTerms`; `negotiation.ts#counterpartyKind` |
+
+## Stage-specific reality
+
+No `src/farmbench/engine/quote.ts` or `equipmentDealerQuote` symbol exists (H-1). Available authorities: `dealerEquipmentRecommendation` (`equipment-advice.ts`), `dealerRepairQuoteCents` (`machinery.ts:875`), `AUCTION_RELIST_COST_CENTS = 7_500` (`machinery.ts:1435`) and `creditRateBps('dealer_financing', rating, primePct)` (`credit.ts:677`). `dealerFinancingTerms` uses `CREDIT_PRODUCT_TERM_DAYS.dealer_financing = 1095` (`credit.ts:647`) and the rate is prime 8% plus rating spread 2.5/4/6% (`credit.ts:70-75,187-204`), i.e. 1,050/1,200/1,400 bps, not 800 bps over 365 days (M-2). `counterpartyKind` has no dealer branch and `COUNTERPARTY` has no dealer key, so no standing discount can be minted.
 
 ## Evidence matrix
 
-| Element | Current reality | Source symbol (file:line) | Evidence class |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Public tool / action + schema | `buy_machine`, `repair_machine`, `sell_machine`, `list/settle/relist_machine_auction`, `get_auction_quote` | `src/farmbench/tools/registry/machinery.ts:309, 511`; `src/farmbench/tools/registry/machinery-repair.ts:33`; `src/farmbench/tools/registry/machinery-auction.ts:29, 115, 321`; `src/farmbench/tools/registry/quotes.ts:403` | source-verified |
-| Registration / availability | All phase `M/A/E` (reads `*`) in domain `machinery`/`markets`; one entry each | registry files above; `src/farmbench/tools/registry.ts:113-193` | source-verified |
-| Handler | New price = catalog `purchase_price_cents` + `factoryOptionsAdjustments`; used = `used_price_cents` + options; repair = `dealerRepairQuoteCents`; sell/auction = `auctionSettlement` | `machinery.ts:352-354`; `machinery-repair.ts:181-196`; `machinery.ts:550-552`; `machinery-auction.ts:224` | source-verified |
-| Engine mutation | Equipment debit / cash credit; repair debits `repairs`, credits `inventory` for consumed part; relist debits `contractor_expense` 7,500¢ | `machinery.ts:463-480`; `machinery-repair.ts:236-262`; `machinery-auction.ts:388-405` | source-verified |
-| Scheduler / Night caller | None for pricing; repair readiness uses `readyTickAfterDays` consumed by scheduler | `machinery-repair.ts:217-233`; `src/farmbench/engine/machinery.ts:644-653` | source-verified |
-| Persisted state + invariants | Machine `purchaseCostCents`, `resaleValueCents`, `fullConditionValueCents` safe integers; ledger cash = finance cash | `src/farmbench/engine/state/invariants.ts:696-710, 896-905` | source-verified |
-| Observation / alert | `get_machinery_status` shows `saleQuoteCents`, `bookValueCents`, `conditionAtResaleCents`; auction listing shows reserve/hammer | `machinery.ts:291-299`; `machinery-auction.ts:207-221` | source-verified |
-| Ledger / NAV settlement | Commission 3% + transport 15,000¢ netted in `auctionSettlement`; relist fee 7,500¢; loan principal posted cash/term_loan | `src/farmbench/engine/machinery.ts:1107-1115, 1300-1319`; `src/farmbench/engine/finance.ts:391-418` | source-verified |
-| Loan pricing | `buy_machine(financed:true)` uses local constants `800` bps / `365` days; `request_credit('dealer_financing')` uses `DEFAULT_PRIME_PCT=8` + rating spread + 2-day lag + 1095-day term | `src/farmbench/tools/registry/machinery.ts:79-80, 400-416`; `src/farmbench/engine/credit.ts:62, 67-71, 625-634`; `src/farmbench/tools/registry/finance-credit.ts:63-80` | source-verified |
-| Seller conflict vs. price | `sellsRecommendation` never enters any pricing helper; no negotiation profile has `counterparty_kind: dealer` | `src/farmbench/engine/info-network.ts:36-37, 326`; `src/farmbench/catalog/data/negotiation/profiles.json` | source-verified |
+| Single quote authority exists | repo-wide scan | source-verified | absent — H-1 |
+| 800 bps / 365-day loan | credit.ts:70-75,187-204,647 | source-verified | stale — M-2 |
+| Standing cannot mint discount | reputation.ts#COUNTERPARTY; negotiation.ts#counterpartyKind | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-Purchase price is catalog-derived (`machinery.ts:352-354`), not caller-supplied; `costCents` is validated against cash (`machinery.ts:418-424`) and loan limit (`:384-399`). Repair quote flows `dealerRepairQuoteCents → repairQuoteCents(resaleValueAtCondition(...))` (`src/farmbench/engine/machinery.ts:605-615`) and cash charge equals that quote for dealer repairs (`machinery-repair.ts:186-196`). Auction settlement applies `3%` commission and 15,000¢ transport exactly (`machinery.ts:1107-1115, 1300-1319`), and relist charges a flat 7,500¢ (`machinery-auction.ts:381-412`). Buyer/counterparty standing cannot mint a discount: `COUNTERPARTY` has no dealer key (`src/farmbench/engine/reputation.ts:18-28`) and no dealer reputation multiplier is read in `buy_machine`.
+| Gate | Status |
+|---|---|
+| Exposed | partial |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-**Defects:** ED-05 — the immediate `buy_machine` loan is 800 bps / 365 days with no credit decision or lag, while the advertised `dealer_financing` product goes through `request_credit` with prime+rating spread, a 2-day lag and a 1095-day term; the 800/365 constants are tool-local (`machinery.ts:79-80`), not catalog/engine authority, and `engine/quote.ts#equipmentDealerQuote` does not exist (ED-11). ED-10 — `get_auction_quote` accepts `bookCents` and `condition` from the caller (`quotes.ts:426-439`), producing a misleading pre-listing estimate even though settlement itself uses state.
+## Findings
+
+H-1, M-2
+
+## Stage verdict
+
+Pricing pieces are caller-proof but fragmented and the advertised loan product does not exist.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

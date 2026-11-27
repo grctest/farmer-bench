@@ -1,32 +1,42 @@
-# Stage 6 — Deadlines (manure / nutrient plan)
+# Stage 6: Deadlines
 
-**Stage verdict:** Partially functional.
+## Verdict
 
-**Scope:** `sweepMmpDeadlines` inside `settlementSweepsNight`, `MMP_LATE_PENALTY_PCT`, `MMP_LATE_PENALTY_CAP_CENTS`, `recordConstructionReview` into notices and ledger charges; actionable `get_mmp_status`/`file_report` recovery and horizon checks.
+**Partially functional.** Night sweep posts late penalties/reputation and construction-review check is live; status advertises unconfigured cadence and a parallel cadence view exists.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/compliance.ts#complianceToolEntries` (`file_report`, `get_mmp_status`, `record_construction_review`) | source-verified | M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` | source-verified | Report keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to handler. |
-| Handler | `src/farmbench/tools/registry/compliance.ts` | source-verified | Filings/reviews. |
-| Engine mutation | `src/farmbench/engine/compliance.ts#sweepMmpDeadlines`, `#MMP_LATE_PENALTY_PCT`, `#MMP_LATE_PENALTY_CAP_CENTS`, `#recordConstructionReview`, `#CONSTRUCTION_REVIEW_AU_THRESHOLD` | source-verified | Deadline penalties/charges. |
-| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` (106), `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified | Sweep called in current order. |
-| Persisted state / invariants | `src/farmbench/engine/state/manure-invariants.ts` | source-verified | Filing markers bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/manure-storage.ts#manureAlerts` (613–649) | source-verified | No MMP deadline alert naming `file_report`. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Late penalties post if path reached. |
+- **Public tool / action:** sweepMmpDeadlines via settlementSweepsNight; recordConstructionReview; get_mmp_status recovery
+- **Exact schema / aliases:** file_report report_type=mmp_annual_update for recovery; construction review via filings handler.
+- **Registration & availability predicate:** finance filings registry (tools/registry/finance-filings.ts:4, :53); get_mmp_status phase *.
+- **Handler:** sweepMmpDeadlines (compliance.ts:557); recordConstructionReview (:539).
+- **Engine mutation:** Posts MMP_ANNUAL_UPDATE_LATE notice, fines debit/cash credit, reputation -2; construction review overdue once-only via CONSTRUCTION_REVIEW_PENALIZED_KEY.
+- **Scheduler / Night caller:** settlementSweepsNight (finance/lending-night.ts:105, :124) called in createFinanceSystem (:143).
+- **Persisted state & invariants:** programsState.applications marker keys; ledger; notices.
+- **Observation / alert:** get_mmp_status annualFeeDueCents; mmpCadenceView overduePenaltyCents (manure-storage.ts:1105); notices.
+- **Ledger / NAV settlement:** postLedgerEntry (ledger.ts:141) with fines/cash lines; cash recomputed from ledger.
 
-## Positive path
+## Gate matrix
 
-`sweepMmpDeadlines` is wired into `settlementSweepsNight` (lending-night.ts:106) and `createFinanceSystem` calls both deadline settlement and `advanceManureStorageNight` in the current order, so an MMP late charge would post once with the cap constants.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | No dedicated deadline tool; recovery via existing file_report (source-verified). |
+| Reachable | Requires filed plan with anniversaryDay (source-verified). |
+| Executed | Night sweep live (source-verified). |
+| Effective | Penalty + notice + reputation posted once (source-verified). |
+| Observable | Status under-reports enforcement as unconfigured (source-verified). |
+| Settled | Marker keys guard repeats (source-verified). |
+| Repeatable | Annual due years can exceed one season; source-derived only. |
 
-## Negative / guard path
+## Evidence matrix
 
-MF-01 prevents the MMP path from ever becoming required, so the deadline sweep has nothing to charge in playable state; `manureAlerts` publishes only fill/cured notices, no MMP obligation alert naming `get_mmp_status`/`file_report`, so the agent receives no actionable deadline disclosure.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| Late penalty 10% of fee, capped 45,000 cents; 30-day grace | source-verified | compliance.ts:494-500 |
+| Construction review at >=1000 AU; 25,000-cent one-time penalty | source-verified | compliance.ts:503-506, :650-680 |
+| Sweep is a live Night caller | source-verified | finance/lending-night.ts:124; finance-system.ts:143 |
+| Parallel cadence view computes overdue penalty but status says unconfigured | source-verified | manure-storage.ts:1025-1105 vs manure-management.ts:201 |
 
-## Findings
+## Notes
 
-- MF-01 (Critical): MMP path unreachable — [findings-and-fixes.md](findings-and-fixes.md).
-- MF-06 (Low): thin MMP deadline/fee observation — [findings-and-fixes.md](findings-and-fixes.md).
+Annual due date can fall outside the 365-day horizon; no probe of a full season.

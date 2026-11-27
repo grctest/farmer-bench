@@ -1,24 +1,24 @@
 # Stage 7 — Caller-price rejection
 
-A noisy advice value must never be injected as a sale price. Current source holds: the sale path is engine-priced and caller price aliases are rejected. The only defect is the generated schema advertising the rejected key — especially tempting for this persona.
+WORKS: caller supplies only a reference id, never a value..
 
 ## What works
 
-- `sell_spot` rejects `priceCents`, `price`, `premiumCents`, `markCents` and other aliases listed in `IGNORED_SALE_PRICE_ARGS` (`src/farmbench/engine/markets.ts:91-103`) with `INVALID_SALE` / `CALLER_PRICING_IGNORED` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:97-101,132-144`).
-- The payable quote comes from the engine close plus buyer reputation (`markets-tool-sell-spot.ts:150-160`; `src/farmbench/engine/market-system.ts:890-904`), and lot settlement uses `settledLotPriceCents` with engine/lot inputs (`src/farmbench/engine/market-sale-paths.ts:101-153`). [[lat.md/events-markets#Markets and prices]]
-- Advice reads never post a sale or price; their only ledger movement is the `professional_fees`/`cash` charge (`src/farmbench/tools/registry/info-advice.ts:205-224`).
+- `settle_option` ignores caller `underlyingPriceCents`/`exercise` and reports them (`advanced-systems.ts:888-897`); `sell_spot` accepts `signalRef` and resolves it from persisted state (`markets-tool-sell-spot.ts:129-147`).
+- `IGNORED_SALE_PRICE_ARGS` covers price aliases (`markets.ts:113-130`).
 
 ## What is broken or missing for an AI agent
 
-- `src/farmbench/tools/input-schema-fallbacks.json` key `tools.sell_spot` lists `priceCents` and shared price keys are merged into every generated schema (`src/farmbench/tools/input-schema-fallbacks.ts:424-425`). An agent following the published schema to "sell at my advice price" gets a rejection, not a sale. [[lat.md/tool-domains#Schema fallbacks]]
-- The rejection payload lists `ignoredArgs` but no accepted fields or `enablingTool`, so recovery is slow.
+- `PRICE_ARGS_USED_BY_TOOL` in `input-schema-fallbacks.ts:270-281` lists `open_option`/`settle_option` as genuinely reading `underlyingPriceCents`, but those handlers ignore it — a stale comment that keeps a rejected arg expressible.
 
 ## How to fix
 
-Regenerate the fallback JSON without price keys for engine-priced tools; keep the hard handler rejection and add `acceptedArgs`/`enablingTool:'sell_spot'` to the rejection data; assert schema/handler parity in a registry test.
+- Remove option entries from `PRICE_ARGS_USED_BY_TOOL` and regenerate JSON.
 
 ## Evidence
 
-- `src/farmbench/engine/markets.ts:91-103`; `src/farmbench/tools/registry/markets-tool-sell-spot.ts:97-101,132-160`; `src/farmbench/engine/market-system.ts:890-904`; `src/farmbench/engine/market-sale-paths.ts:101-153`; `src/farmbench/tools/registry/info-advice.ts:205-224`.
-- `src/farmbench/tools/input-schema-fallbacks.ts:424-425` and committed JSON key `tools.sell_spot` (parsed).
-- Probe unavailable; source- and artifact-verified.
+- Source-verified: `advanced-systems.ts:888-897`; `input-schema-fallbacks.ts:270-281,881-899`; `markets.ts:113-130`.
+
+Lens: Noisy advice and rumours with published accuracy, bias and lag should improve sale timing.
+
+Persona: Seed-1 agent reading published advice accuracy/bias/lag and seeded briefing rumours, then timing a sale on the signal.

@@ -1,24 +1,17 @@
 # Stage 1 — Orientation
 
-**Verdict: Mostly ready.** Tank temperature, cooler capacity, dump share and the ambient forecast are all observable, but the alert names the wrong tool and observation uses a binary dump share.
+**Question:** can a fixed-seed agent see ambient heat, tank temperature, cooling capacity and dump risk before saleable milk is lost?
 
-## What works
+**Design intent:** `lat.md/livestock.md#Dairy and processing` says `dairyTankTick` tracks temperature and `tankDumpNotice` flags a failed cold chain; `lat.md/enterprise-economics.md#Apiary quality` and `lat.md/tool-catalog.md#Field and animals` place `manage_dairy` on the animal-care surface.
 
-- `src/farmbench/engine/observe.ts#HerdObservation` (`observe.ts:194-262`) includes `tankTempC`, `coolerWorking`, `coolerCapacityCPerTick`, `dumpShare` for dairy herds, populated in `observe-views.ts:1414-1431` from the persisted cooler seam and `tankDumpShare`.
-- `observe-alerts.ts:959-966` emits `dairy:tank:{herdId}` when `tankTempC > 3`, with the message “call cool_tank before the load is dumped”.
-- `get_weather_forecast` exposes ambient tMax; `manage_dairy action=get_dairy_status` returns `{tankTempC, cooler, dumpShare: tankDumpShare(tankTempC)}` (`tools/registry/animal-care.ts:1366-1377`).
-- The opening herd is a layer herd, so the agent must buy a dairy cow herd; `buy_livestock` and `manage_dairy` are registered and the tool description reports enabling tools on prerequisite rejection.
+**Source-verified surfaces (no runtime probe run):**
+- `src/farmbench/engine/observe.ts:886-919` defines the per-herd observation view including `tankTempC`, `coolerWorking`, `coolerCapacityCPerTick`, `dumpShare`.
+- `src/farmbench/engine/observe-views.ts:2183-2199` populates those for dairy herds (`cooler = coolerForHerdWithTank`, `dumpShare: tankDumpShare(herd.tankTempC ?? 3)`); `tankTempC` is emitted at `:2216`.
+- `src/farmbench/tools/registry/animal-care.ts:1674-1679` registers `manage_dairy` with `action=get_dairy_status`; the handler at `:1832-1859` returns `tankTempC`, `ambientC`, `requiredCapacityCPerTick`, `holdsTarget`, `dumpShare`, `milkHold*`, `scc`, `milkingsPerDay`.
+- `ambientC` comes from `weatherForRunDay({seed, climate, yearIndex, day}).tMaxC` at `animal-care.ts:1704-1709` — the same day/seed authority as the nightly tick.
 
-## What is broken / missing for an agent
+**Traced caller chain:** dispatcher → `manage_dairy` (`animal-care.ts:1674`) → `coolerForHerdWithTank` (`dairy-operations.ts:299`) → `weatherForRunDay` (`weather.ts:1586`) → `requiredCoolerCapacityCPerTick` (`dairy-operations.ts:174`) → result payload.
 
-- The alert's `enablingTool` is `'manage_livestock'` (`observe-alerts.ts:965`) but `cool_tank` is dispatched by `manage_dairy` (`tools/registry/animal-care.ts:1279-1300`). An agent that follows the enabling hint calls the wrong tool.
-- `observe-views.ts:1427-1428` sets `dumpShare` to 1 whenever `tankTempC > 3`, whereas settlement uses graded `tankDumpShare` (e.g. 0.22 at 5 °C) — perception overstates the loss and disagrees with `get_dairy_status`.
-- `enterpriseAlerts` calls `tankDumpNotice` with `dumpShare: 0` (`observe-alerts.ts:1022-1030`), muting the graded warm-tank notice there.
+**Assessment:** Exposed and reachable. An agent that calls `get_observation` sees temperature/capacity/dump share, and `get_dairy_status` adds the exact capacity required to hold target plus a boolean `holdsTarget`. The same weather truth drives the loss path, so early warning is possible. The one defect is at the *alert* layer (see stage 3): the high-severity alert does not re-derive the dump share.
 
-## How to fix
-
-- Set `enablingTool: 'manage_dairy'` and add `action: 'cool_tank'` to the alert; use `tankDumpShare(tankTempC)` in observation; pass the real graded share to `tankDumpNotice`.
-
-## Citations
-
-`lat.md/tools#Observations`; `lat.md/livestock#Dairy and processing`; `src/farmbench/engine/observe.ts:194-262`; `src/farmbench/engine/observe-views.ts:1414-1431`; `src/farmbench/engine/observe-alerts.ts:959-966,1022-1030`; `src/farmbench/tools/registry/animal-care.ts:1366-1377`.
+**Fix priority:** see F1 in `findings-and-fixes.md`.

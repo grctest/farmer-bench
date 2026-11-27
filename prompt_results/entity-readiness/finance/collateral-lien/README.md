@@ -1,34 +1,42 @@
-# Collateral and lien — individual-entity readiness audit
+# Entity readiness audit — `collateral and lien` (FarmBench individual-entity audit)
 
-## Verdict
+Source-first, read-only audit of `plan-prompt/finance-07-collateral-lien.md`. Writes confined to this folder.
 
-**Partially functional** — source-verified; runtime not re-probed.
+## Verdicts
 
-- **Technical support:** pledge → payoff → lien release → sale gate is source-wired with 16 live `lienSaleGuard` call sites; **Exposed** and **Observable** gates are weakened by schema gaps, absent tool aliases and no per-asset lien readout.
-- **Economic viability:** **not verifiable** from source alone; no fixed-seed 365-day run executed.
+| Scope | Verdict |
+|---|---|
+| Overall | **Partially functional** |
+| Technical support | **Partially functional** — the pledge/release/guard loop is live at 16 call sites; provider schemas omit handler-read aliases (LIEN-01) and the lender readout can be caller-influenced under `whatIf` (LIEN-02). |
+| Economic viability | **Not verifiable (source-only)** — no dispatcher probe or fixed-seed season. |
 
-## Persona / evidence boundary
+## Persona and evidence basis
 
-Seed `1` · ruleset `standard` · opening `buildStartingState` (`scenario.ts:331`) · horizon 365 days / 1460 ticks. No dispatcher probe, `bun test`, full check chain or live provider. Runtime claims **not re-probed**.
+- Fixed seed: `1` (recorded only; **no dispatcher probe**, no `bun test`, no live provider).
+- Ruleset: `standard`; opening: canonical `createRun`; horizon: 365 days / 4 phases.
+- Persona: an agent pledges an asset, honours day-306 covenants and lender review windows, records payoff and lien release before a sale, and watches lender status. The instrument is a cross-cutting gate, not a lending strategy.
+- Evidence: **S** source-verified, **CA** committed-artifact, **R** runtime-probed (none), **H** historical (unused).
 
 ## Stage index
 
-| # | Stage | File | Gate result |
+| # | Stage | File | Bottom line |
 |---|---|---|---|
-| 1 | Identity and terms | `stage-01-identity-and-terms.md` | pass |
-| 2 | Opening and eligibility | `stage-02-opening-and-eligibility.md` | pass |
-| 3 | Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | partial |
-| 4 | Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | pass |
-| 5 | Cross-instrument gates | `stage-05-cross-instrument-gates.md` | pass |
-| 6 | Reputation and standing | `stage-06-reputation-and-standing.md` | partial |
-| 7 | Observation and alerts | `stage-07-observation-and-alerts.md` | partial |
-| 8 | Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | pass |
-| 9 | Profit, invariants, repeatability | `stage-09-profit-invariants-and-repeatability.md` | partial |
+| 1 | Identity and terms | `stage-01-identity-and-terms.md` | Constants live; `whatIf` readout caveat |
+| 2 | Opening and eligibility | `stage-02-opening-and-eligibility.md` | Pledge resolves real assets, borrow base bounded |
+| 3 | Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | 16 guard sites + aliases live; schema parity gap |
+| 4 | Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | Day-306 covenant check and payable wall live |
+| 5 | Cross-instrument gates | `stage-05-cross-instrument-gates.md` | Lien/covenant/insurance gates live |
+| 6 | Reputation and standing | `stage-06-reputation-and-standing.md` | Default score persisted, term multipliers live |
+| 7 | Observation and alerts | `stage-07-observation-and-alerts.md` | Lender status discloses pledge/release state |
+| 8 | Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | Specific codes, non-destructive |
+| 9 | Profit, invariants and repeatability | `stage-09-profit-invariants-and-repeatability.md` | State durable; economics not probed |
 
-## Cross-cutting findings
+- [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md)
 
-F-01 (High: `loanId` schema gap), F-08 (Low: 16 vs 17 call-site drift), F-15 (Low: cited tool aliases absent), F-09 (Medium: covenant/line deadlines omitted), F-13 (Medium: standing not wired to lender terms).
+## Top findings
 
-## Evidence classes
+- **LIEN-01 [Medium]** `pledge_collateral` reads `loanId`/`loan_id` but its provider schema (and the alias tools') does not admit those keys; `get_lender_status#whatIf` reads `rating`/`guaranteePct` also absent from its schema.
+- **LIEN-02 [Low]** `get_lender_status` publishes `rateBps` computed from a caller-supplied `rating` when `whatIf:true` (labelled `whatIf`), which can be mistaken for live terms.
+- **LIEN-03 [Low]** Prompt's "16 sale call sites" is correct at source level; enumerated in stage 03/05 (14 direct `lienSaleGuard` calls + `powerExportLienBlock` helper + 2 engine call sites).
 
-**source-verified** current `src/farmbench` read; **committed-artifact** dated repo evidence; **runtime-probed** not used; **historical** prior audit/docs.
+Evidence legend: **S** source-verified, **CA** committed-artifact, **R** runtime-probed (none), **H** historical.

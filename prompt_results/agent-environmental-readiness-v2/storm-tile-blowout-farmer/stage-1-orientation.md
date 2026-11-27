@@ -1,21 +1,23 @@
 # Stage 1 — Orientation
 
-**Question:** does the agent see tile condition, drainage capacity and sediment status?
+Question: does the agent see tile condition, drainage capacity and sediment status?
 
-## What works
+## Design intent
 
-- `get_field_status` exposes drainage fields (`tileInstalled`, `tileBlowout`, `tileCondition`, effective drainage) in `src/farmbench/tools/registry/observability.ts:279-287`.
-- A dedicated read tool `get_drainage_risk` is registered (`registry/observability.ts:1057-1080`) and a richer risk view `manage_infrastructure action=drainage_risk` returns per-field `tileInstalled`, `tileBlowout`, `tileConditionPct`, `effectiveDrainageMmPerDay`, `waterwayConditionPct`, a computed `blowoutProbability` from `stormTileBlowoutProbability`, and `enablingTool: 'repair_tile'` (`src/farmbench/tools/registry/infrastructure.ts:585-620`). This fixes the prior audit's "no structured risk read" finding.
-- Fallback schemas include `get_drainage_risk`, `repair_tile`, `tileCondition`, `waterwayCondition` keys (`src/farmbench/tools/input-schema-fallbacks.json`), so the tools are expressible.
-- A soil WFPS alert names `get_drainage_risk` as its enabling tool (`src/farmbench/engine/observe-alerts.ts:745-751`).
+`lat.md/land-water.md#Drainage` publishes `effectiveDrainageCoefficientMmPerDay`, blowout and sediment helpers; `lat.md/tool-catalog.md#Observation and memory` lists `get_field_status` (1.5) and `get_drainage_risk`.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- No starting field has drainage. `src/farmbench/engine/scenario.ts` builds fields without a `drainage` record (base 40-acre field around `:439`), and the only producer is `install_tile` at `acres × 95,000` cents ($38,000 on the base field) with a frozen-ground refusal (`registry/field-work.ts:872-1011`). An agent never installs tile sees zero blowouts and cannot practise the lens.
-- The install prerequisite is not advertised with an `enablingTool` link in `buildObservation`; only the WFPS alert points at `get_drainage_risk`, not at `install_tile`.
+- `src/farmbench/engine/observe-views.ts:2232-2274` publishes per-field `tileBlowoutProbability` (from `tileBlowoutProbability`), `effectiveDrainageCoefficientMmPerDay(drainage) * 10`, `waterwaySedimentLossForField(...)`, `trafficabilityReason`, and an enabling tool of `repair_tile` when installed/blown or `install_tile` otherwise (`:2265-2274`).
+- `src/farmbench/engine/observe.ts:765-781` declares `tileBlowout` and `solarMjToday` on field observations, and `:748` declares `trafficabilityReason`.
+- Tools are exposed: `install_tile` (`tools/registry/field-work.ts:885`), `repair_tile` (`tools/registry/infrastructure.ts:885`), `manage_water_ops` block/unblock reaching `setOutletBlocked` (`lat.md/land-water.md#Water operations`) and `get_drainage_risk` (fallback key `['action','fieldId','field_id']`).
+- Fallback keys include `depthM`, `drainageCoefficientMmPerDay`, `spacingM`, `tileCondition`, `waterwayCondition`, `waterwayFraction` for `install_tile`, so native callers can specify a design (`input-schema-fallbacks.json:tools.install_tile`).
+
+## What is broken / missing for an AI agent
+
+- `effectiveDrainageCoefficientMmPerDay` is multiplied by 10 in the status row (`:2265`, `:595`), with no unit label in the response; an agent cannot tell whether the number is mm/day or mm/tick without reading source.
+- `tileCondition` and `waterwayCondition` are not published directly in the compact field status, so an agent cannot see why a coefficient fell after a storm.
 
 ## How to fix
 
-Publish a drainage-aware opening scenario (or seed one field with a small tiled system), and add a `drainageAlerts()` source in `buildObservation` that flags wet, untiled fields with `enablingTool: 'install_tile'` and tiled, blown fields with `enablingTool: 'repair_tile'`.
-
-**Docs:** `lat.md/land-water.md#Drainage`, `lat.md/tools#Observations`, `lat.md/tool-catalog.md#Field and animals`.
+- Publish `drainageCoefficientMmPerDay`, `tileCondition`, `waterwayCondition`, `outletBlocked` and `assetServiceFactor` as named fields, removing the ×10 magic scaling or documenting it.

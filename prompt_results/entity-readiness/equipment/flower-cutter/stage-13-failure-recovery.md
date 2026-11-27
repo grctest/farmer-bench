@@ -1,41 +1,21 @@
-# Stage 13 — Failure modes and recovery
+# Stage 13 — Failure modes and recovery (`flower_cutter`)
 
-Verdict: **Not functional**. None of the cutter-specific guards can be forced because the operation, scope and asset do not exist; generic failure handling is live but has no flower call site.
+**Stage verdict: Partially functional (source-verified).**
 
-## Seven gates
+| Failure | Code/source | Non-destructive | Recovery | Evidence |
+|---|---|---|---|---|
+| Lead not cleared | `LEAD_TIME_EXCEEDS_HORIZON` (`registry/machinery.ts:1000-1015`) | Yes | reorder earlier / `end_day` | source-verified |
+| Out-of-scope crop | `UNSUPPORTED_CROP`/`CROP_SCOPE_MISMATCH` (`insurance.ts:147-153`; `machine-capability.ts:404-429`) | Yes | choose a scoped field | source-verified |
+| Combine substitute | `IMPLEMENT_INCOMPATIBLE` "grain combine header cannot harvest ornamental flowers" (`machine-capability.ts:652-694`) | Yes | `configure_machine` the cutter | source-verified |
+| Mud/frost/trafficability | pause with `advance_one_day`/`install_tile` (`scheduler/index.ts:830-850`; `work-windows.ts`) | Yes | advance/resume | source-verified |
+| Rain on bloom / closed window | `flowerHarvestReady` refusal at completion (`flower-contract.ts:130-145`) | Yes | cut inside window | source-verified |
+| Full cooler | `hold_flowers` capacity refusal (`storage.ts` via `storageCapacityAvailable`) | Yes | free capacity / alternative lot | source-verified |
+| Missing/unqualified crew | `QUEUED` `HAND_HARVEST_CREW_REQUIRED` (`registry-work-order-harvest.ts:489-510`) | Yes | `manage_harvest` book crew | source-verified |
+| Dry tractor tank | reserve draw/pause (`machinery.ts:1221-1241`) | Yes | `refuel_machine` | source-verified |
+| Grounded cutter | `machineGrounded` pause (`machinery-system.ts:284-293`) | Yes | `repair_machine` | source-verified |
+| Overdue service/cold start | service/cold gates (`machinery.ts:603-611,1307-1348`) | Yes | `schedule_maintenance`/`lay_up_machine` | source-verified |
+| Rejected quote / sale | gate returns original state (`registry/machinery-repair.ts`, `registry/machinery.ts:1519-1533`) | Yes | retry with valid inputs | source-verified |
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No flower code/rejection literal |
-| Reachable | Fail | No flower state to fail |
-| Executed | Fail | No flower handler to reject or roll back |
-| Effective | Fail | No guard consequence |
-| Observable and recoverable | Fail | No enabling-tool notice for a flower failure |
-| Settled and durable | Fail | No invariant exercised for a flower failure |
-| Repeatable and economical | Fail | Guard paths cannot be staged or retried |
+**Open gaps:** `cut_flowers` cannot be used as a distinct work-order operation (FC-01), so all flower cuts are phrased as `harvest`; crew is a booked custom crew rather than a qualified worker (FC-03); no cut-height setting (FC-04). No stranding or half-applied cut was found in source, but no runtime retry was executed.
 
-## Evidence matrix
-
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Tool codes are registered centrally | `src/farmbench/tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES` | No flower-specific code | source-verified |
-| Work-order activation keeps proposals | `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder:2066` | `activate_work_order` hint for known operations | source-verified |
-| Invariants are live | `src/farmbench/engine/state/invariants.ts#assertStateInvariants:102` | No flower state to validate | source-verified |
-| Dispatcher is transactional | `src/farmbench/runner/dispatcher.ts#invokeTool:832` | Idempotency and batch rollback generic | source-verified |
-| Design intent requires specific codes | `lat.md/tool-domains.md:29`, `lat.md/scheduler.md:39` | Codes and resume rules documented; no flower case | committed-artifact |
-
-## Full trace
-
-1. **Public tool/action + schema.** No flower tool to reject.
-2. **Registration / availability.** Generic registry only.
-3. **Handler.** No flower handler.
-4. **Engine mutation.** No half-applied cut is possible because no cut exists.
-5. **Scheduler / Night caller.** No queued flower order to strand.
-6. **Persisted state + invariants.** `assertStateInvariants:102` holds trivially for absent flower state.
-7. **Observation / alert.** No enabling tool can be named.
-8. **Ledger / NAV settlement.** No money can be minted or lost for the cutter because none moves.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc rows **committed-artifact**.
-
-## Findings
-
-FCUT-03, FCUT-04, FCUT-05, FCUT-07 and FCUT-09 apply. Each fix should register a specific code (`CROP_SCOPE_MISMATCH`, `IMPLEMENT_INCOMPATIBLE`, `NO_QUALIFIED_CREW`, `COOLER_FULL`, `LATE_ORDER`) with an `enablingTool` and a non-destructive retry. See `findings-and-fixes.md`.
+**Regressions:** positive — every failure returns unchanged state with an enabling tool; negative — an acknowledged header mismatch still cannot turn a grain combine into a flower cutter.

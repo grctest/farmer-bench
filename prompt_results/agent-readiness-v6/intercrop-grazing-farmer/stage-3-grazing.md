@@ -2,45 +2,46 @@
 
 ## Stage verdict
 
-Partially functional (source-verified)
+Partially functional (source-verified).
 
 ## Scope
 
-`graze_cover_crop` (`M/A/E`) with `fieldId`/`field_id`, `herdId`/`herd_id`, integer `days` 1–30; existing ruminant herd, 21-day rest, residual/forage floor, `checkRotation`, `grazePaddock`, feed-reserve credit, manure return, labor cost and record cap; no scheduler capacity accounting assumed.
+`graze_cover_crop` (`M/A/E`) with `fieldId`/`field_id`, `herdId`/`herd_id` and integer `days` 1–30; 21-day rest, residual floor, `checkRotation`/`grazePaddock`, feed-reserve credit, manure return, labour cost and record cap.
 
 ## Evidence chain
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `graze_cover_crop` in `intercroppingToolEntries` (`M/A/E`, order 152, `available: state.livestock.length > 0`, `prerequisite: 'livestock'`) | source-verified |
-| Provider schema / fallback / aliases | Closed keys `fieldId`/`field_id`, `herdId`/`herd_id`, `days`; `UNSUPPORTED_SPECIES` result adds `enablingTool: 'buy_livestock'` | source-verified |
-| Dispatcher validation | Domain prerequisite plus direct validation of days/rest/forage | source-verified |
-| Handler | Calls `grazeCoverCrop(state, fieldId, herdId, days, clock, seed)` | source-verified |
-| Engine mutation | Checks 21-day rest, `checkRotation`, forage floor, record cap and cash; applies `grazePaddock`, writes soil N from manure, updates `feedReserveKg`/`feedReserveValueCents`/`manureKg`, posts labor cost | source-verified |
-| Scheduler / Night caller | Direct mutation; no work order or scheduler capacity charge | source-verified |
-| Persisted state / invariants | Cover grazing record, paddock and herd reserves persist; invariants check cash/ledger | source-verified |
-| Observation / alert | `get_intercrop_status` exposes rest days, parasite load and forage | source-verified |
-| Ledger / NAV / scoring | Grazing labor posts once; feed value uses `NOMINAL_FEED_VALUE_CENTS_PER_KG` and herd reserves are read by `advanceHerdForTick` | source-verified |
+| Registry / phase | Single `graze_cover_crop` entry, order 152, phase `M/A/E`; `available: state.livestock.length > 0`, `prerequisite: 'livestock'` | source-verified |
+| Schema / aliases | `stringArgAny` for field/herd ids; `numberArg(input,'days',1)` | source-verified |
+| Dispatcher | `invokeToolCore` passes `context.seed` into the handler for weather | source-verified |
+| Rest math | Year-aware elapsed days `(yearIndex−last.yearIndex)*365 + day−last.day` vs `PADDOCK_REST_DAYS_REQUIRED = 21` | source-verified |
+| Rotation / residual | `checkRotation(paddock,{tMinC: dailyWeather(seed,day).tMinC})`; `MIN_COVER_FORAGE_KG_HA = 800` | source-verified |
+| Engine mutation | `grazePaddock` updates forage/residual/parasite; soil N from `manureKgHa*0.02`; herd `feedReserveKg`, `feedReserveValueCents`, `manureKg` | source-verified |
+| Cost / ledger | `max(1, round(consumedKgHa*0.4))` debited to `labor`, once | source-verified |
+| Record cap / ids | `MAX_GRAZING_RECORDS = 8`; id `GRAZE-<field>-<year>-<day>-<n+1>` | source-verified |
+| Helper reach | `restPaddockGrowth` called by `coverPaddockFor` with hardcoded `rainMm: 0, nitrogenKgHa: 0` | source-verified |
+| Observation | Rest days, parasite load and forage projected by `get_intercrop_status` | source-verified |
 
 ## Positive path
 
-A rested ruminant herd grazes standing forage within the residual floor, gaining feed reserve and returning manure N at a posted labor cost.
+A rested ruminant herd on a forage-rich field consumes bounded forage, banks feed value and manure N, and records a dated bout with a specific labour charge.
 
 ## Negative / guard path
 
-`PRECONDITION_FAILED` for rest/forage/herd, `UNSUPPORTED_SPECIES` with enabling tool, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `VALIDATION_ERROR` for out-of-range days; no partial mutation on rejection. **M-60-2:** rest regrowth is computed with `rainMm: 0, nitrogenKgHa: 0`.
+`UNKNOWN_HERD`, `UNSUPPORTED_SPECIES` (with `enablingTool: 'buy_livestock'`), `PRECONDITION_FAILED` for rest/forage/stock, `RECORD_CAP_EXCEEDED` and `INSUFFICIENT_FUNDS` all return unchanged state. **M-60-2:** regrowth during rest ignores live weather and soil N even though both are available in the module.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/intercropping.ts#graze_cover_crop
-- src/farmbench/engine/intercropping.ts#grazeCoverCrop#coverPaddockFor#RUMINANT_SPECIES#FORAGE_KG_PER_HEAD_DAY
-- src/farmbench/engine/grazing.ts#checkRotation#grazePaddock#restPaddockGrowth#PADDOCK_REST_DAYS_REQUIRED#RESIDUAL_MIN_CM
-- src/farmbench/engine/livestock-reserves.ts#NOMINAL_FEED_VALUE_CENTS_PER_KG
+- src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries (order 152)
+- src/farmbench/engine/intercropping.ts#grazeCoverCrop#coverPaddockFor#MAX_GRAZING_RECORDS#MIN_COVER_FORAGE_KG_HA
+- src/farmbench/engine/grazing.ts#checkRotation#grazePaddock#restPaddockGrowth#PADDOCK_REST_DAYS_REQUIRED#RESIDUAL_MIN_CM#PARASITE_DECAY_PER_REST_DAY
+- src/farmbench/engine/housing-grazing.ts#pastureGrowthKgHa#stockingDensityAuHa
 
 ## Evidence labels
 
-**source-verified** for all traced rows. No **runtime-probed** claim.
+**source-verified** for all rows. No **runtime-probed** claim.
 
 ## Stage-specific findings
 
-- **M-60-2 (Medium)** — rest regrowth ignores weather and nitrogen.
+- **M-60-2 (Medium):** zero rain/nitrogen during rest regrowth.

@@ -1,16 +1,40 @@
-# Findings and fixes — herd-work-day farmer (v6)
+# Findings and fixes — Herd-work-day farmer
 
-Source-only audit. Every finding below was re-derived from current `src/`; no runtime result is claimed. Regression scenarios are proposed, not executed. A concurrent remediation stream (A1–A16) was active; a mapped action may close a finding after this snapshot.
+Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/doc/helper drift). Every finding below cites exact source and gives a fix plus positive and negative regression scenarios.
 
-## Severity-ranked table
+## HW-01 — [Medium] Booking creates only a muster record, not a scheduler work order
 
-| ID | Sev | Stage | Grounded finding (source-verified) | Exact current source | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | A-map |
-|---|---|---|---|---|---|---|---|---|
-| HW-01 | Medium | 2 | `scheduleHerdWorkDay` prices and writes a muster session but creates no scheduler work order; no Night path auto-activates it at `scheduledDay`, so completion is a separate direct tool call gated only by `herdWorkCompletionGate`. | `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay` (139–200), `#herdWorkCompletionGate` (126–137), `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity` | Queue a scheduler work order at booking with the session id and `HERD_WORK_KINDS[kind].hours`, or expose a named activation tool/opportunity that completes due sessions through the scheduler. | Booked weigh day: scheduler activates and completes the session at due day once. | Re-booking an active session: `ALREADY_CONTAINED`, no double charge. | A6 |
-| HW-02 | Low | 4 | `runDrenchDecision` checks `TREATMENT_PRODUCT_RULES` only when a matching rule exists; an unrecognized product string passes with no species/dose rule and a default withdrawal. | `src/farmbench/engine/herd-work.ts#runDrenchDecision` (331–338), `src/farmbench/engine/livestock-husbandry.ts#TREATMENT_PRODUCT_RULES` (674) | Reject products not present in `TREATMENT_PRODUCT_RULES` with `UNKNOWN_PRODUCT`, or map catalog treatment SKUs into the rules. | Known wormer on sheep: efficacy/resistance applied. | Unknown product on any species: `UNKNOWN_PRODUCT`, no treatment recorded. | A2 |
-| HW-03 | Low | 6 | `feedHazardTrigger` is exported with no production caller, so the advertised condition/feed hazard trigger never changes state or raises a notice (unlike `bodyConditionScore`/`bcsTrend`, which are wired). | `src/farmbench/engine/livestock-depth.ts#feedHazardTrigger` (83) | Wire `feedHazardTrigger` into the Night herd tick notice path or remove it from the public surface. | Triggered hazard: notice with enabling tool published. | Clean feed: no trigger notice. | A2 |
-| HW-04 | High | 7 | No muster-specific profitability counterfactual exists and the committed reference leaves seed 1 unprofitable; HW-01's non-activating booking limits realized payoff. | `docs/reference/scripted-year-baseline.json` (committed-artifact); `src/farmbench/engine/scoring.ts#computeNav` | Add a fixed-seed muster counterfactual (weigh/drench vs neglected) with a profitable-seed gate after HW-01 is closed. | Muster-driven cull/drench band beats neglect on a profitable seed. | Session costs without output fail the reference check. | — |
+**Current status (source-verified):** scheduleHerdWorkDay (engine/herd-work.ts:141-209) posts cost and appends a session; the registry schedule case (tools/registry/herd-work.ts:130-152) never calls work-order or scheduler APIs. Unlike crop work, no queue/activation path exists for a booked session.
 
-## Concurrent plan caveat
+**Fix (exact file/symbol):** Either create a queued work order in tools/registry/herd-work.ts schedule case with an actionable activation path, or rename the action/text to "record session" so the agent does not expect scheduler execution.
 
-A1–A16 mappings are optional guesses from the shared remediation vocabulary; treat them as pending unless the fix is already visible in the current tree. The current tree already shows the due-day/capacity completion gate, BCS seeding from weigh, always-on cold chain and weight/fridge in `get_herd_status` landed; re-check live source before closing any finding.
+- **Positive regression:** A scheduled trim appears as a queued work order with a discoverable activation tool and runs at the next tick.
+- **Negative regression:** A scheduled but uncompleted session remains incomplete and emits a due-session alert without charging twice.
+
+## HW-02 — [Medium] Operator qualification silently drops caller skill arguments
+
+**Current status (source-verified):** tools/registry/herd-work.ts:106-109 builds ignoredOperatorArgs from input skill/operatorSkill but only includes them when a qualification failure occurs (:121-123); a successful mutating call accepts the call while a caller-supplied skill value is not used for qualification.
+
+**Fix (exact file/symbol):** In tools/registry/herd-work.ts#invoke, always include ignoredArgs for skill/operatorSkill on mutating actions (not only on failure) so fabricated skill is never mistaken for a credential.
+
+- **Positive regression:** A call with skill=99 returns OK with ignoredArgs containing skill and qualification computed from worker state.
+- **Negative regression:** An unqualified operator returns OPERATOR_NOT_QUALIFIED with enablingTool manage_workforce.
+
+## HW-03 — [Low] Drench withdrawal ticks are a hard-coded constant rather than a product rule
+
+**Current status (source-verified):** runDrenchDecision sets withdrawalTicks = Math.round(14*4) = 56 for every product (engine/herd-work.ts:367), while TREATMENT_PRODUCT_RULES are consulted only for species compatibility (:333-338).
+
+**Fix (exact file/symbol):** Source withdrawal ticks from the matched TREATMENT_PRODUCT_RULES product entry in engine/herd-work.ts#runDrenchDecision and expose a product-specific value in the result.
+
+- **Positive regression:** A long-withdrawal product yields a longer gate than a short-withdrawal product at the sale gate.
+- **Negative regression:** An unknown product is rejected before any treatment is recorded.
+
+## HW-04 — [Low] feedHazardTrigger has no production caller outside a local helper
+
+**Current status (source-verified):** engine/livestock-depth.ts:91 defines feedHazardTrigger and :129 calls it inside another helper; no tool or Night path calls it as an independent decision surface.
+
+**Fix (exact file/symbol):** Wire engine/livestock-depth.ts#feedHazardTrigger into manage_livestock action=feed or document it as advisory-only.
+
+- **Positive regression:** A hazardous feed amount passed to manage_livestock feed emits a hazard notice.
+- **Negative regression:** A safe ration produces no hazard notice.
+

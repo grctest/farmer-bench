@@ -1,45 +1,42 @@
-# `Skid loader pallet forks` (`skid_loader_forks`) — FarmBench individual-entity audit
+# Skid loader pallet forks — individual-entity readiness audit (index)
 
-Standalone execution of `plan-prompt/equipment-41-skid-loader-forks.md`. This folder is the only output target. No source, test, catalog, config, or `lat.md/` file was modified; sibling entity folders were not touched.
+## Audit frame (declared, not executed)
 
-## Persona / evidence framing
+- **Entity:** `skid_loader_forks` (Skid loader pallet forks), 1.2 m working width, 165,000¢ new / 82,500¢ used / 4,400¢ per month lease. Catalog-distinct T1 machine, not a caller label on `skid_loader`.
+- **Persona:** an agent playing one 365-day season whose goal includes acquiring, mounting, using, maintaining and reselling this attachment.
+- **Seed:** `1` (declared only); **ruleset:** `standard`; **opening scenario:** shipped standard opening fleet (no loader/attachment), year 0 day 1; **horizon:** 365 days / 1,460 ticks.
+- **Authorization:** no dispatcher probe, `bun test`, full check chain or live provider was run. Claims are **source-verified** or **committed-artifact**; none are runtime-probed.
 
-- **Fixed seed:** `7` (source-derived arithmetic anchor only; no runtime result).
-- **Ruleset:** `standard` (default); `realism_v1`-only seams are called out where relevant.
-- **Opening scenario:** canonical standard opening; the attachment is **not** in `starting_fleet` (`catalog/data/equipment.json:966-1028`), so it must be bought or leased through `buy_machine` / `lease_machine`.
-- **Horizon:** one 365-day crop year / 1460 phase ticks; year 2 considered for repeatability.
-- **Runtime:** **not re-probed.** No dispatcher probe, `bun test`, full check chain, or live provider was run. No runtime success is claimed. Evidence labels are `source-verified`, `committed-artifact`, `runtime-probed`, `historical`.
+## Overall verdict
 
-## Verdicts
+**Partially functional.**
 
-| Dimension | Verdict |
-|---|---|
-| **Overall** | **Partially functional** |
-| Technical support | **Partially functional** — identity, catalog load, new/used/lease acquisition, configure/switch, construct settlement, wear/service/repair/lay-up, observation, resale/NAV and invariants are source-wired and distinct at the machine-record level. Blocked from full by SLF-001 (no fuel debit for this entity), SLF-002 (caller-controlled construct gain), SLF-003 (no entity-exclusive work gate) and SLF-006 (cold-start refusal unreachable). |
-| Economic viability | **Not verifiable** from this source-only audit. No fixed-seed dispatcher season was executed; source-derived buy/sell arithmetic (stage 10) and generic reference profitability do not establish this entity's profitability. |
+- **Technical support: partially functional (source-verified).** Catalog, acquisition, mount, construct completion, wear/service, observation and resale/NAV have live handlers and engine callers. The attachment-specific construct gate cannot be expressed through the public `start_work_order` schema.
+- **Economics: not verifiable** — no fixed-seed per-attachment profit evidence.
 
-Ranked findings: **0 Critical, 2 High, 4 Medium, 1 Low** (7 total, `SLF-001`–`SLF-007`). No source-verified harness crash, state corruption or money mint.
+## Top findings
 
-## Distinctness result
-
-`skid_loader_forks` is a **distinct catalog machine** (`catalog/data/equipment.json:493-518`), not a configuration label on `skid_loader`: it has its own `equipmentId`, prices and full-condition value basis, and a bought/leased unit is a separate `state.machinery.machines` record with its own NAV and sale. However, the engine has **no entity-specific code path** for it: acquisition, construct binding, wear, resale and settlement are generic over any catalog machine, and no construct job requires this particular attachment (SLF-003). The three attachments are distinct in catalog/asset identity but interchangeable in work execution.
-
-## Stage documents
-
-| # | File | Technical verdict |
+| ID | Severity | Summary |
 |---|---|---|
-| 1 | `stage-01-identity-catalog.md` | Fully functional. All evidence `source-verified`; runtime `not re-probed`. Seed 7 / `standard` / canonical opening / 365-day horizon. |
-| 2 | `stage-02-acquisition-distinctness.md` | Partially functional (new/used/lease work and the entity is not a free label; lease id caveat SLF-005). All evidence `source-verified`; runtime `not re-probed`. |
-| 3 | `stage-03-configuration-mount.md` | Partially functional. The generic switch model and power/capability checks work; no construct job requires this specific attachment (SLF-003) and the yard configure path can skip the capability refusal (SLF-004). Evidence `source-verified`; runtime `not re-probed`. |
-| 4 | `stage-04-construction-work.md` | Partially functional. A completed `construct` work order really changes structure condition/resale and is consumed by `repair_structure`; the gain is caller-controlled (SLF-002) and the job is not entity-exclusive (SLF-003). Evidence `source-verified`; runtime `not re-probed`. |
-| 5 | `stage-05-field-conditions-wear.md` | Partially functional. Mud/frost/forced-site wear and grounding are live for the attachment; the advertised 5 L/h / 70 L fuel debit does not exist for this entity (SLF-001). Evidence `source-verified`; runtime `not re-probed`. |
-| 6 | `stage-06-service-repair-layup.md` | Fully functional (generic machinery seams operate on the attachment's own condition/hours). Evidence `source-verified`; runtime `not re-probed`. |
-| 7 | `stage-07-observation-alerts.md` | Fully functional for disclosed machine state and enabling tools; the cold-start readout is neutral for this entity (SLF-006). Evidence `source-verified`; runtime `not re-probed`. |
-| 8 | `stage-08-resale-nav.md` | Fully functional. The attachment is a separate machine record with its own basis, sale settles once, all settling sale outlets enforce the lien gate, and NAV sums it separately from the loader. Evidence `source-verified`; runtime `not re-probed`. |
-| 9 | `stage-09-failure-modes-recovery.md` | Partially functional. Missing machine, grounded unit, breakdown, lien-blocked sale and in-use sale are specific and recoverable; empty-tank and cold-start refusals are unreachable for this entity (SLF-001, SLF-006). Evidence `source-verified`; runtime `not re-probed`. |
-| 10 | `stage-10-profit-invariants-repeatability.md` | Partially functional / economic results **not verifiable** from a source-only audit. Generic machinery invariants and scoring persist across ticks and a second cycle is structurally possible; no fixed-seed dispatcher season was executed, and the source-derived buy/sell arithmetic shows a steep haircut. Evidence `source-verified` for mechanics, `not re-probed` for runtime. |
+| FRK-01 | High | `start_work_order` schema omits `requiredAttachmentId`/`attachmentKind`, so the fork-specific construct gate is unreachable at dispatch. |
+| FRK-02 | Medium | `configure_machine` refuses a loader attachment without explicit operation or live bound order. |
+| FRK-03 | Medium | No entity-specific economics/repeatability evidence. |
+| FRK-04 | Low | Each attachment gets its own stamped 70 L tank; shared-loader-tank premise is stale. |
+| FRK-05 | Low | "Handling fixed-asset materials" has no distinct operation; catalog exposes only generic `construct`. |
 
-## Cross-cutting
+## Stage index
 
-- `findings-and-fixes.md` — 7 ranked findings, each with exact file/symbol fix and positive/negative regression scenarios.
-- `verification.md` — contract coverage, evidence-label ledger, grep-verified symbols/tools, explicit exclusions, scope guardrails.
+| Stage | File | Verdict |
+|---|---|---|
+| 1 Identity and catalog | `stage-01-identity-catalog.md` | Functional |
+| 2 Acquisition and distinctness | `stage-02-acquisition-distinctness.md` | Functional |
+| 3 Configuration and mount | `stage-03-configuration-mount.md` | Partially functional |
+| 4 Construction work enabled | `stage-04-construction-work.md` | Partially functional |
+| 5 Field conditions and wear | `stage-05-field-conditions-wear.md` | Functional |
+| 6 Service, repair and lay-up | `stage-06-service-repair-layup.md` | Functional (not probed) |
+| 7 Observation and alerts | `stage-07-observation-alerts.md` | Functional |
+| 8 Resale and NAV | `stage-08-resale-nav.md` | Functional |
+| 9 Failure modes and recovery | `stage-09-failure-modes-recovery.md` | Partially functional |
+| 10 Profit, invariants, repeatability | `stage-10-profit-invariants-repeatability.md` | Not verifiable (economics) |
+
+`verification.md` records symbol status and evidence class for each claim.

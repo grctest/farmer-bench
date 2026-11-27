@@ -1,31 +1,42 @@
-# Stage 5 — Haul and compost (manure / nutrient plan)
+# Stage 5: Haul and compost
 
-**Stage verdict:** Partially functional.
+## Verdict
 
-**Scope:** `manage_manure haul`/`sell`, `pile`, `turn`, `apply`; freight-derived export economics, feedstock drawdown, cured-state requirements and `applyFinishedCompost` routing through `applySoilAmendment`.
+**Partially functional.** Haul freight economics and compost curing/apply path are live; compost handlers report zero direct cost (labour tracked separately) and sell_bulk_lot is not a substitute for facility inventory.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries`, `src/farmbench/tools/registry/soil-amendments.ts#soilAmendmentToolEntries` | source-verified | M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` | source-verified | Haul/sell keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Validates before mutation. |
-| Handler | `src/farmbench/tools/registry/manure-storage.ts` (152–160), `src/farmbench/tools/registry/soil-amendments.ts` (34) | source-verified | Compost → soil amendment route. |
-| Engine mutation | `src/farmbench/engine/manure-storage.ts#haulManure` (404–415), `#buildCompostPile`, `#turnCompost`, `#applyFinishedCompost`, `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` | source-verified | Facility inventory drawdown; haul lot ids deduplicated. |
-| Scheduler / Night caller | `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified | Curing advances Nightly. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState` | source-verified | Windrow state bounded. |
-| Observation | `src/farmbench/engine/manure-storage.ts#manureAlerts` (639–647) | source-verified | Cured windrow alert. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Flat haul revenue posts. |
+- **Public tool / action:** manage_manure action=haul|sell|pile|turn|apply (M/A/E)
+- **Exact schema / aliases:** haul/sell with kg or load; pile with facilityId + feedstockKg; turn with windrowId; apply with windrowId + fieldId.
+- **Registration & availability predicate:** manureStorageToolEntries (registry/manure-storage.ts:27).
+- **Handler:** haul/pile/turn/apply cases in registry/manure-storage.ts (e.g., :181 applyFinishedCompost).
+- **Engine mutation:** haulManure (:586), buildCompostPile (:685), turnCompost (:743), applyFinishedCompost (:789); cured gate at :800.
+- **Scheduler / Night caller:** advanceManureStorageNight cures windrows (:490+) using seeded heat rolls.
+- **Persisted state & invariants:** windrows (feedstockKg, turnCount, cured, finishedKg), hauls, facility levelKg.
+- **Observation / alert:** manureAlerts; apply path re-checks setback and winter gates (:805-815).
+- **Ledger / NAV settlement:** applyFinishedCompost -> applySoilAmendment (soil-amendments.ts:142); haul uses MANURE_PROVISIONAL_CENTS_PER_KG / freight rate.
 
-## Positive path
+## Gate matrix
 
-`applyFinishedCompost` routes cured compost through `applySoilAmendment` (manure-storage.ts:152–160), feedstock drawdown and cured-state requirements are enforced, and haul lot ids are deduplicated.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | One manage_manure entry for all actions (source-verified). |
+| Reachable | Cured prerequisite blocks early apply (source-verified). |
+| Executed | Handlers call engine; no probe (source-verified). |
+| Effective | Soil amendment applied only when cured (source-verified). |
+| Observable | status exposes windrows/alerts (source-verified). |
+| Settled | Inventory decremented once; labour hours tracked (source-verified). |
+| Repeatable | No probe (not probed). |
 
-## Negative / guard path
+## Evidence matrix
 
-`haulManure` still computes export revenue as `Math.round(kg * 1.2)` (manure-storage.ts:404) while freight is charged per km/load (:355–356), so haul economics remain flat and uncalibrated against catalog manure price; `sell_bulk_lot` cannot be substituted for facility inventory without proving a lot exists.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| Compost requires 3 turns and 60 cure days; finished share 0.55 | source-verified | manure-storage.ts:88-90 |
+| applyFinishedCompost routes through applySoilAmendment | source-verified | manure-storage.ts:803; soil-amendments.ts:142 |
+| buildCompostPile/turnCompost return costCents 0 | source-verified | manure-storage.ts:738, :782 |
+| Feedstock drawdown from facility levelKg | source-verified | manure-storage.ts:726-730 |
 
-## Findings
+## Notes
 
-- MF-05 (Medium): flat export pricing — [findings-and-fixes.md](findings-and-fixes.md).
+No proof that sell_bulk_lot lot exists for facility inventory; treat as distinct outlet.

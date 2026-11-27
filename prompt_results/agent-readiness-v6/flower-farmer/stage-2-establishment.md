@@ -1,32 +1,29 @@
-# Stage 2 — Establishment (flower farmer)
+# Stage 2: Establishment — The cut-flower farmer (annual repeat-cut bunch enterprise)
 
-**Stage verdict:** Not functional. Seed 1 (header only, **not executed**), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-**Scope:** `order_input` for seed/plugs, `raise_transplants`/`plant_transplants` where a compatible crop exists, and `plant_field`; catalog crop compatibility, seed units, next-morning delivery, work-order binding or queueing, and stand creation into `createCropStand`.
+**Stage verdict:** Partially functional.
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
+| Reachable | Partial | catalog identity present but some persona prerequisite missing |
+| Executed | Pass (source) | handler mutation traced to persisted state |
+| Effective | Partial | generic path reaches state but persona-specific lever absent |
+| Observable/recoverable | Partial | generic observation only |
+| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
+| Repeatable/economical | Not verifiable | no runtime probe |
 
 ## Evidence matrix
 
-| Link | Current source (file#symbol:line) | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries:136` (`order_input`); `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries:63` (`raise_transplants`, `plant_transplants`); `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries:108` (`plant_field`) | source-verified | All registered once; standard crop domains. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas:802`; `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor:881` | source-verified | `crop`/`product_id` aliases admitted. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool:832`; `src/farmbench/runner/tool-validation.ts#validateToolArgs:39` | source-verified | Crop id validated against catalog. |
-| Handler | `src/farmbench/engine/input-market.ts#placeInputOrder:532`, `#seedOrderDepositCents:296`, `#supplierOrderFill:127` | source-verified | Real deposit/short-fill/next-morning ETA path. |
-| Engine mutation | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion:2394`, `#applyPlantCompletion:686`; `src/farmbench/engine/phenology.ts#createCropStand:293` | source-verified | Plant order settles into a graded stand. |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler:599`; `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder:494` | source-verified | Work orders bind/queue with state-derived capacity. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants:102` | source-verified | Seed inventory gate at `input-market.ts#requireSeedInventoryForPlantOrder:1297`. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation:2280` | source-verified | `pendingInputs` / ETA notices published. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry:141`; `src/farmbench/engine/scoring.ts#scoreFarmRun:968` | source-verified | Seed cost posts cash; growing crop valued by `growingCropValueCents`. |
+| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Buy seed | order_input (seed-cut_flowers / seed-sunflower_flowers) | inputsToolEntries name/action order_input at inputs.ts:140 | placeInputOrder fills order; deposit + supplier fill | next-morning delivery on Night | inventory seed lots; input orders | get_input_market reads quotes | cash deposit posts via ledger | tools/registry/inputs.ts:140; engine/input-market.ts:1082-1125; catalog/data/products/seed.json:246,262 | source-verified |
+| Plant a flower stand | plant_field with crop=cut_flowers|sunflower_flowers, fieldId, seedUnits | REQUIRED_TOOL_ARGS plant_field registry.ts:266; field-work entry | registry-work-order-planting creates plant work order; seed inventory consumed at :354-378; applyCropWorkOrderCompletion creates stand with flowerCutting at crop-completion.ts:1004,1040 | scheduler/index.ts:2228 completes order with try/catch → failCropSettlement | stand.flowerCutting persisted; invariants.ts:894-927 | work-order status/alerts | seed cost and establishment posting in completion | tools/registry-work-order-planting.ts; engine/crop-completion.ts:994-1050; engine/phenology.ts:createCropStand | source-verified |
+| Transplant establishment | raise_transplants / plant_transplants | cropAnimalExpansionToolEntries registered | TRANSPLANT_CROPS has no flower ids — handler rejects flower crop | none | no flower transplant batch state | no flower transplant alert | no capital posted for flower plugs | engine/transplants.ts:15-50; tools/registry/crop-animal-expansion.ts | source-verified |
 
-## Positive path
+## Complete trace
 
-The generic establishment loop is real: `order_input` charges a deposit (`seedOrderDepositCents:296`), schedules a next-morning fill with short-fill handling (`supplierOrderFill:127`), `createPlantingWorkOrder` binds a machine/operator or queues (`registry-work-order-planting.ts:494`), `runScheduler` activates it, and `applyPlantCompletion` calls `createCropStand` (`phenology.ts:293`) to open a stand. `seedRateSeedsPerAcre` derives seeding rate (`seed-populations.ts#seedRateSeedsPerAcre:193`) and `requireSeedInventoryForPlantOrder` gates seed availability (`input-market.ts:1297`).
-
-## Negative / guard path
-
-The flower path fails at the first required choice: `CROP_IDS` has no flower (`schemas.ts:43-59`), so `order_input` cannot order "flower seed", `plant_field` cannot target a flower crop, and `varietiesForCrop('flower')` returns no rows (`varieties.ts#varietiesForCrop:189`). Plugs/transplants are unavailable: `TRANSPLANT_CROPS` contains only pumpkin, dry_bean, potato and sugar_beet (`transplants.ts#TRANSPLANT_CROPS:15-45`), so `raiseTransplants` (`transplants.ts:105`) and `useTransplantBatch` (`transplants.ts:190`) cannot raise a flower plug. `requireSeedInventoryForPlantOrder` would gate a non-existent seed lot; there is no flower seed product id to buy. The catalog-validated stand can be created only for a grain/produce crop, never a flower.
-
-## Findings
-
-- **FF-01 (Critical):** add a flower crop id to the closed union at `src/farmbench/catalog/schemas.ts#CROP_IDS:43` plus a matching `catalog/data/crops/` row and variety rows; exact fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
-- **FF-06 (Critical):** no flower transplant entry in `src/farmbench/engine/transplants.ts#TRANSPLANT_CROPS:15` for the plug path.
+Establishment uses the same `order_input` → `plant_field` → work-order → `createCropStand` chain as food crops, with the flower cutting plan copied from the catalog into `stand.flowerCutting` at planting. A plug/transplant route does not exist for flowers (see NO_TRANSPLANT). Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.

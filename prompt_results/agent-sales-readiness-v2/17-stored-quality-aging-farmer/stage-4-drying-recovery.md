@@ -1,25 +1,19 @@
 # Stage 4 — Drying recovery
 
-Drying is the strongest working half of this lens. The engine helper, the dispatcher tool, the cash posting and the inventory write-back all form a live chain; the limitation is that `grainGradeAfterDrying` only regrades wet grain, not storage-aged grain.
+Check: Check `grainGradeAfterDrying`; does drying restore grade and therefore price?
 
 ## What works
 
-- `grainGradeAfterDrying(grade, moisturePct)` (`crop-quality.ts:834-843`) maps `high moisture` → US No. 2 (≤15%) or US No. 3 (≤18%) and leaves other grades unchanged.
-- `dryGrainLot` (`drying.ts:331-373`) calls it at `:364`, conserves dry matter, computes a drying cost and returns the updated lot. `aerateGrainLot` calls it at `:928` and reprices via `gradeValueRetention` (`:936-940`).
-- `manage_storage` (`tools/registry/storage.ts:231`) handles `action === 'dry_batch' || 'dry'` at `:395`, resolves dryer capacity (`:419-435`), calls `dryGrainLot` (`:437`), applies the regrade at `:448-451`, applies heat damage at `:459-469`, posts a balanced `storage`/`cash` ledger entry (`:483-502`), and writes the graded lot into `state.inventory` at `:503-514`. The over-capacity branch also calls `dryGrainLot` on the accepted bushels (`:537`). [[lat.md/marketing-channels#Elevator and freight]]
+`grainGradeAfterDrying` (`src/farmbench/engine/crop-quality.ts:1836-1854`) promotes `high moisture` to `US No. 1` inside the catalog safe band, else `US No. 2`/`US No. 3`. It is applied by `dryGrainLot` (`drying.ts:457-489`) and the public storage tools (`tools/registry/storage.ts:707-724,899-920`). Because `sell_spot` reads the current lot grade (`markets-tool-sell-spot.ts:551-553`) and `settledLotPriceCents` haircuts it (`market-sale-paths.ts:215`), the recovery changes payable price.
 
 ## What is broken or missing for an AI agent
 
-- `grainGradeAfterDrying` ignores storage-aged grades (US No. 2/3/sample) and `malting`, so drying a lot that lost grade to days in storage cannot recover it (F-04). This is inherent to the helper, not a wiring bug.
-- Heat damage from high drying temperature overrides the recovered grade with `heat_damaged` (`storage.ts:466`), an unlisted grade that falls to `DEFAULT_GRADE_DISCOUNT = 0.05` (`market-sale-paths.ts:39,41`).
-- No dry-run preview of the resulting grade/price is published in observation; the agent sees `dryingFeeCentsPerBuPoint` at sale but not the post-dry quote.
+Drying only recovers the `high moisture` label; an aged `US No. 3` or `sample` lot is **not** restored by drying (`crop-quality.ts:1841` returns the grade unchanged). An agent expecting reconditioning to undo aging will be wrong.
 
 ## How to fix
 
-Extend `grainGradeAfterDrying` to recover one storage-age step when moisture is brought into the safe band, and publish a `dryingPreview` (grade + payable quote + cost) in `saleableLots`.
+Document the narrow scope of `grainGradeAfterDrying` and, if aging recovery is desired, add an explicit reconditioning helper with its own cost curve.
 
 ## Evidence
 
-- `src/farmbench/engine/crop-quality.ts:834-843`, `drying.ts:331-373,866-940`, `tools/registry/storage.ts:395-514,537`.
-- Live caller chain: `manage_storage#dry_batch → dryGrainLot → grainGradeAfterDrying → state.inventory → settledLotPriceCents`.
-- Probe unavailable (F-07). [[lat.md/crops#Yield and harvest]]
+Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.

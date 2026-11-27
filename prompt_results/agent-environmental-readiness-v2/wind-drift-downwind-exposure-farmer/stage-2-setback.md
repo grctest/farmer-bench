@@ -1,24 +1,26 @@
 # Stage 2 — Setback
 
-See [README.md](README.md). This stage asks whether drift setback scales from wind speed/direction rather than a fixed label number.
+**Verdict: Functional.** The no-spray setback widens continuously with wind speed above 5 m/s, replacing a fixed label number with a physical buffer.
 
-## What works
+## Design intent
 
-- `src/farmbench/engine/weather.ts#driftSetbackDistanceM` (`:1252-1263`) returns `baseBufferM + max(0, windMs - 5) * 6` — continuous in wind speed and now **wired** in three live paths: `src/farmbench/engine/crop-operations.ts:587-590` (spray efficacy), `src/farmbench/engine/crop-interventions.ts:239-245` (complaints), `src/farmbench/engine/bees.ts:856` (apiary drift).
-- A seed-1 probe found wind up to 11.9 m/s (convective gusts at `weather.ts:365-376`), so the `windMs - 5` term has real dynamic range; the old "always zero above 5" condition is resolved.
-- A spray ticket's explicit `effectData.bufferM` supersedes the label value (`crop-interventions.ts:240-243`), and the fallback schema exposes `bufferM`, `distanceToSensitiveM`, `driftSetbackM` and `windMs` on `spray_field`.
+`lat.md/weather#Field weather` states `driftSetbackDistanceM` widens the label buffer by `max(0,windMs−5)×6` metres; the persona expects risk to scale with wind, not a binary flag.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. The label gate itself still uses a **static** buffer. `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks` (`:101-187`) reads `CROP_PROTECTION_LABELS[productId].bufferM` via `checkApplicationLabel`/`bufferMet`; `driftSetbackDistanceM` is not called there. Wind-scaled setback only reaches efficacy/complaint settlement, so the agent's pre-spray `BUFFER` decision sees a fixed number.
-2. `applySprayLabelChecks` does not populate `distanceToSensitiveM` from `nearestSensitiveNeighbour` (it computes a bearing/direction delta at `:128-149` but never a distance), so the `BUFFER` refusal short-circuits and cannot fire in `standard`. [[lat.md/compliance-trade#Application label checks]]
-3. The agent cannot see the computed `effectiveSetbackM` before spraying; it is only implicit in settlement.
+`crop-interventions.ts#applySprayDriftComplaints:265-271` → `driftSetbackDistanceM({baseBufferM: effectData.bufferM ?? CROP_PROTECTION_LABELS[product].bufferM ?? 0, windMs: weather.windMs})` (`weather.ts#driftSetbackDistanceM:1373-1384`) → `bufferM` used in `driftDepositionFactor` and `complaintLikely`-style geometry.
+
+## What works (source-verified / runtime-probed)
+
+- Formula is `baseBufferM + max(0, windMs − 5) × 6`, rounded, with finite/non-negative validation (`weather.ts:1377-1383`).
+- `[runtime-probed]` With `baseBufferM = 30`: setback is 30 m at 2 m/s and 72 m at 12 m/s. Seed-1 max wind 11.9 m/s, so the widening branch is reachable in the example year.
+- The same computed buffer is used at settlement for every exposed neighbour (`crop-interventions.ts:265-271,294-301`), so it is not advisory.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- The setback is computed only at completion/settlement; `registry-work-order-planting`/`work-order-label-checks` apply the static `CROP_PROTECTION_LABELS.bufferM` at booking, so an agent cannot see the wind-widened setback before committing the spray.
+- The 5 m/s knee is in m/s while `application-constraints.ts#DRIFT_MIN_WIND_MPH = 5` is in mph (`application-constraints.ts:20`); two different 5-unit thresholds govern drift without a shared conversion, which can disagree near the boundary.
 
 ## How to fix
 
-- Call `driftSetbackDistanceM` inside `applySprayLabelChecks` with `baseBufferM = label.bufferM` and the resolved `weather.windMs`; populate `distanceToSensitiveM` from `nearestSensitiveNeighbour` and compare against the wind-scaled setback.
-- Return `effectiveSetbackM`, `distanceToSensitiveM`, and `windMs/mph` in the `spray_field` preview/tool data so the agent can express the decision.
-
-## Related
-
-[Stage 4](stage-4-spray-decision.md) covers whether the computed setback can actually hold a work order.
+Publish the computed setback in `get_drift_risk` and in a spray preflight/dry-run result; convert `DRIFT_MIN_WIND_MPH` to m/s (or vice versa) in one canonical constant so label and geometry share a threshold.

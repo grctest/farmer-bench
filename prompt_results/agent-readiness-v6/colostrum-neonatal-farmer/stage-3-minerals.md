@@ -1,37 +1,43 @@
-# Stage 3 — Minerals
+# Stage 3: Minerals — colostrum-neonatal-farmer
 
-## Stage verdict: Not functional
+## Stage verdict
 
-Mineral dosing consumes real inventory lots and `applyMineralTick` balances deficiencies on Night, but the deficiency flags themselves are caller-invented strings with no state-derived diagnostic path.
+Partially functional (source-verified).
 
 ## Scope
 
-Trace `manage_livestock action=minerals`, deficiency-recording aliases, inventory lots, quantity units, Night balancing and real correction of flags.
+`manage_livestock action=minerals`, deficiency-recording aliases, inventory lots, quantity units, Night balancing and real correction of flags.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `manage_livestock` livestock `*`; aliases `set_mineral_deficiencies`/`set_deficiencies`/`record_deficiencies` (registry-livestock-followups.ts:1055-1057) | source-verified |
-| Provider schema/fallback/aliases | `deficiencyFlags`/`deficiency_flags`, `clearDeficiencies`, `quantityKg`, `lotId`, `unit` admitted | source-verified |
-| Dispatcher validation | lot ownership and `0 < quantityKg <= lot.quantity` checked in handler (registry-livestock-followups.ts:520-528) | source-verified |
-| Handler | `deficienciesFollowup` requires a caller array and writes it verbatim (registry-livestock-followups.ts:667-718); `mineralsFollowup` consumes a lot and calls `supplementMinerals` (520-560) | source-verified |
-| Engine | `mineralBalancingDose` (livestock-nutrition.ts:240) and `applyMineralTick` (106) called from `advanceHerdForTick` (livestock-tick.ts:238) | source-verified |
-| Night caller | deficiency severity from `herd.minerals.deficiencyFlags` feeds the tick | source-verified |
-| Persisted state/invariants | `herd.minerals.deficiencyFlags` typed/bounded | source-verified |
-| Observation | no derived mineral-status alert in `domainObservationAlerts` | source-verified |
-| Ledger/NAV/scoring | lot value transferred into herd reserves | source-verified |
+| Registry | `minerals`/`mineral`/`mineral_supplement`/`deficiencies` follow-up aliases | source-verified |
+| State-derived flags | `deficienciesFollowup` calls `deriveMineralDeficiencies(herd)` and echoes caller flags as `ignoredArgs` | source-verified |
+| Lot gate | `mineral-mix` and `sheep-mineral` are the accepted product ids | source-verified |
+| Dose math | `mineralBalancingDose` and `applyMineralTick` consume inventory and clear flags | source-verified |
+| Report | `mineralStatus`/`mineralBalanceReport` publish corrected state | source-verified |
+| Ledger | Supplement paths post cash where priced | source-verified |
+| Guard paths | Unknown product/lot and non-positive quantity are rejected | source-verified |
+| Invariants | Livestock invariants bound health/mineral state | source-verified |
 
 ## Positive path
 
-A purchased mineral lot is consumed, `supplementMinerals` clears a named flag and `applyMineralTick` keeps health balanced on Night.
+A diagnosed deficiency is derived from state, a supplement lot is consumed and the Night tick clears the flag.
 
-## Negative/guard path
+## Negative / guard path
 
-A caller can assert `['zinc']` on a healthy herd with no diagnostic basis and the flag becomes production truth consumed by Night.
+A caller cannot assert a deficiency on a healthy herd; prior CN-B (caller-invented flags) is **closed**.
 
-## Findings
+## Exact source citations
 
-- **CN-B (High):** add a state-derived `assess_mineral_status` read tool in `src/farmbench/tools/livestock/registry-livestock-followups.ts#manageLivestockFollowups` that derives flags from ration/feed/BCS, and mark caller-supplied flags as `observed` rather than authoritative in `src/farmbench/tools/livestock/registry-livestock-followups.ts#deficienciesFollowup`. Add a deficiency alert with `enablingTool:'supplement_minerals'`.
+- src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup#deficienciesFollowup#manageLivestockFollowups
+- src/farmbench/engine/livestock-nutrition.ts#mineralBalancingDose#applyMineralTick#deriveMineralDeficiencies
 
-Source label: source-verified throughout. No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows; prior CN-B lead **historical**. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+None open at this stage.

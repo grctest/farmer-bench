@@ -1,42 +1,26 @@
-# Stage 09 — Profit, invariants and repeatability — waste duty
+# Profit, invariants and repeatability — Waste duty (`duty`)
 
-Gate classification: **Invariants Partial (F-07); Economics source-derived only**.
+Evidence matrix (stage 9 of 9). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| NAV includes facility | scoring-nav-helpers.ts:58-70; scoring.ts:558 | source-verified | present |
+| Invariant caps use constants | invariants-extra.ts:1132-1137 | source-verified | hardcoded (Low) |
+| MMP filing invariant precondition | manure-invariants.ts:203-215 | source-verified | conditional crash |
+| 365-day terminal state / second season | source reasoning only | not probed | no runtime success claimed |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: 500¢/spill-unit base | `waste-system.ts:23`, `#spillPenaltyCents:135-146` |
-| source-verified: 8,000¢ `manure_storage` duty cost, never charged | `waste-system.ts:87`, `:126-132` (re-export only) |
-| source-verified: inspection liability capped at cash | `automation.ts:269-280` |
-| source-verified: no NAV bucket | `scoring.ts#navCore:722-743` |
-| source-verified: `assertWasteState` in invariant hub | `state/invariants.ts:87,141` |
-| committed-artifact: reference profitability seed-specific | `README.md:3-5` |
+- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
+- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
+- **Engine mutation:** entity Waste duty (`duty`): `WASTE_DUTY_KINDS` has exactly 11 kinds (`waste-system.ts:63-89`); `WASTE_DUTY_REGULATIONS` maps all 11 (`:552-604`); `WASTE_SPILL_BASE_PENALTY_CENTS = 500` (`:30`); `WASTE_COLLECTION_INTERVAL_DAYS = 7` (`:27`), `DEAD_STOCK_DEADLINE_MIN_HOURS = 24` / `_MAX_HOURS = 72` (`:58-60`), `NOTICE_TO_COMPLY_DAYS = 14` (`:33`).
+- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
+- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
+- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
+- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
+- **Evidence class:** source-verified throughout; no runtime probe run.
 
-## Full implementation trace
-
-Public tool/action: waste collection/spill tools plus adjacent manure storage tools.
-
-Schema/registration: all single, no placeholders.
-
-Availability: optional seam; cash for fines.
-
-Handler → engine mutation: collection stamps pickup; spill fines post; duty costs never post.
-
-Scheduler/Night: both Night callers live.
-
-Observation/alert: partial (stage 07).
-
-Ledger/NAV/settlement: balanced fines; no compliance NAV bucket.
-
-Invariants: margin/marker dedupe validated.
-
-Evidence class: source-verified arithmetic; no runtime probe.
-
-## Economics (source-derived, not runtime)
-
-An uncontained spill of quantity 10 costs 10 × 500 = **5,000¢** once (`advanceWasteNightTick`), and the Night inspection can post a further liability capped at current cash (`automation.ts`). The published `manure_storage` duty cost of 8,000¢ is never charged because `wasteDutyCostCents` has no caller (F-14), so routine compliance is under-priced. No fixed-seed waste-duty margin was measured; generic reference-year profitability does not establish entity economics.
-
-## Conclusion
-
-Fines are durable and once-only, but the duty-cost and rider paths are dead, observation is caller-sensitive, and no waste-duty asset or liability reaches NAV. No runtime success claimed.
+## Stage-specific trace — profit, invariants, repeatability
+- `chargeWasteDuty` debits `utilities` and credits `cash` (`:157-175`); Night sweep posts spill/notice fines once per year via markers (`:393-524`); `automation.ts#wasteInspectionOutcome` posts a capped liability (`:326-340`). All are costs/fines; no revenue.
+- Mass balance: one debit owner per application — synchronous `drawManureFromStorage` (`:695`) stamps `storageDrawn`, and `appliedTodayKg` skips flagged records at Night (`:424-441`), so the same kg is not debited twice. `haulsForYear` resets the 24-haul cap by `yearIndex` (`:572-579`). `manureStorageLastHerdKg` persists across the year boundary (`:539-542`).
+- Invariants: `assertManureStorageState` hardcodes `12/12/24` caps (`invariants-extra.ts:1132-1137`) rather than importing the named constants, and does not reconcile windrow feedstock against facility level (Low). MMP filing invariant requires `facilityInstanceIds.length > 0` and `animalUnitCapacity > 500` (`manure-invariants.ts:203-215`); a run with an explicitly empty `compliance.manureFacilities` seam can file a receipt that the next tick rejects (source-verified conditional).
+- Separate results: **technical support** — partial (live loops present, with the notice/invariant/schema gaps above); **economic viability** — not demonstrated by this source-only audit and no single seed was run.

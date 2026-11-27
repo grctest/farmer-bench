@@ -2,11 +2,11 @@
 
 ## Overall verdict
 
-**Partially functional.** Technical support: **Partially functional** (state-metered 50%/8¢ export posting is real and caller-proof; grid-down settlement, outage state loss, absent lien guard and duplicate tools break durability). Economic viability: **positive incremental cash conditional on an upstream site** by source-derived arithmetic; standalone meter has no capital, so no independent season profitability can be measured.
+**Fully functional** — Technical support: **Fully functional on source evidence — metering, 8¢/kWh quote, once-only settlement, lien and outage gates are all live; two Low observation/alias caveats and one shared observation mislabel are documented.** Economic viability: **Not established — export credit is source-derived kWh × 0.5 × 8¢; no fixed-seed season was probed and no entity-specific profit is claimed.**.
 
 ## Persona and evidence basis
 
-Adopted persona: an agent with surplus power from an existing solar/wind site settling one export balance. Fixed seed: published run seed; no dispatcher probe executed. Ruleset: `standard`. Opening scenario: canonical opening has **no** power seam or energy site — the meter only appears after `settleEnergyContracts` credits it or a generator is installed. Horizon: 365 days / 4 phases. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed** (none). No runtime success claimed.
+Persona: agent with surplus from an existing solar/wind site in a 365-day `standard` season; the meter is financial state, not an energy strategy. Fixed seed and opening scenario were not probed. Prior packs were consulted only after source findings were formed; their stale claims (unwired lien guard, caller price exposure, missing export tools) do not reproduce on current source.
 
 ## Stage index
 
@@ -27,20 +27,18 @@ Adopted persona: an agent with surplus power from an existing solar/wind site se
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | Partial | three tools registered once each, but two duplicate export actions (F-08) |
-| Reachable | Partial | no meter prerequisite; first enabling tool `settle_energy_contracts` |
-| Executed | Pass | dispatcher → handler → `settlePowerExport` → ledger |
-| Effective | Pass | quote/settle both read state meter; caller price/kWh ignored |
-| Observable and recoverable | Partial | raw meter published; no price/share/due-day disclosure; grid-down not signalled |
-| Settled and durable | Partial | cash posts once per meter balance, but outage wipes it (F-02) and liens ignored (F-04) |
-| Repeatable and economical | Partial | totals persist only if no outage; year stamp never read (F-14) |
+| Exposed | Pass | canonical and alias export tools each registered once with closed schemas |
+| Reachable | Pass | site settlement prerequisite and M/A/E phase enforced |
+| Executed | Pass | dispatcher → handler → one engine settlement |
+| Effective | Pass | state-derived kWh, tariff, cash and meter zeroing |
+| Observable and recoverable | Partial | meter readable across tools; status/tariff gap and mislabel (F-PE-01/02) |
+| Settled and durable | Pass | cash, receivable, sequence and NAV survive tick/year |
+| Repeatable and economical | Technical pass / economics unmeasured | no runtime 365-day probe |
 
 ## Top findings
 
-- **F-02 [High]** `power-system.ts#reportGridOutage` discards every export meter field.
-- **F-03 [High]** `power-system.ts#settlePowerExport` posts cash with the grid down.
-- **F-04 [High]** no `lienSaleGuard` on export proceeds.
-- **F-08 [Medium]** `sell_power_export` and `settle_power_export` are duplicate settlement actions; opportunity names the wrong tool.
-- **F-14 [Medium]** `lastExportYearIndex`/`lastExportDay` are written but never read.
+- **F-PE-01 [Medium]** `buildObservation` mislabels the digester NAV delta as annual revenue in the export slice
+- **F-PE-02 [Low]** `get_power_status` does not publish tariff, export share or a settlement due day
+- **F-PE-03 [Low]** Two provider-visible export settlement names share one engine
 
-The meter is **power-system state**, not a purchasable asset and not a converted field: `ENERGY_TECHNOLOGIES` contains only `solar`/`wind`. The power-continuity NAV bucket is confirmed neutral with no producer. No runtime success claimed.
+A standing export claim that never settles is not present on current source; the meter is zeroed and the credit sequence stamped on settlement.

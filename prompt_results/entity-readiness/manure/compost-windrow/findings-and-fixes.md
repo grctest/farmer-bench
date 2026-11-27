@@ -1,73 +1,62 @@
-# Findings and fixes — compost windrow
+# Findings and fixes — Compost windrow (`compost`)
 
-All findings source-verified; fixes are proposals only. No source file modified.
+Ranked by severity. Every finding carries an exact file/symbol fix and a positive and negative regression scenario. All findings are **source-verified** against current `src/`; no runtime success is claimed. Prior reports in this folder are **committed-artifact** (dated) and were used only to preserve IDs, not to establish status.
 
-## F-12 [High] Finished-compost application bypasses setback/winter gates and hardcodes species
+## High
 
-- Evidence: `engine/manure-storage.ts#applyFinishedCompost:664-714` calls only `applySoilAmendment` and `calculateManureNutrients({speciesId:'beef_cow_calf',…})`; it never calls `manureSetbackCheck` or `manureWinterSpreadAssessment`, unlike `tools/registry/manure.ts#applyManure:397-540`.
-- Fix: record the feedstock species on `CompostWindrowRecord` at `buildCompostPile` and route `applyFinishedCompost` through the shared gate/efficacy helper used by `apply_manure`.
-- Positive regression: dairy-feedstock compost yields the dairy profile and a winter/setback breach cuts efficacy and records a violation.
-- Negative regression: a setback-breach field cannot receive full-efficacy compost without a violation record.
+### M-01 — Construction-review penalty has no mapped enabling tool at observation time
+`sweepMmpDeadlines` (`src/farmbench/engine/compliance.ts:650-697`) emits `CONSTRUCTION_REVIEW_OVERDUE` with a 25,000¢ fine (`CONSTRUCTION_REVIEW_PENALTY_CENTS`, `:506`), but `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306` maps only `MANURE_OVERFLOW`, `MMP_ANNUAL_UPDATE_LATE`, `COLLECTION_MISSED`, `SPILL_PENALTY`, `NOTICE_FINE`, `WASTE_INSPECTION`. The dated notice therefore discloses the fine but not the next tool; `mmpCadenceView` does publish a separate `file_report` alert, so the gap is partial.
+**Fix:** add `CONSTRUCTION_REVIEW_OVERDUE` and `CONSTRUCTION_REVIEW_REQUIRED` to `NOTICE_TOOL_BY_CODE` in `src/farmbench/engine/observe-alerts.ts`, mapping to `file_report` (or add an `enablingTool` at emission in `compliance.ts#sweepMmpDeadlines`).
+**Positive regression:** at ≥1,000 filed AU with no review, observation shows the dated fine plus `file_report`.
+**Negative regression:** below 1,000 AU no review notice or enabling tool appears; a second night never double-posts the fine.
 
-## F-06 [High] No windrow identity in the published tables and no turn/cure labour
+## Medium
 
-- Evidence: `MANURE_STORAGE_KINDS` (`manure-storage.ts:40-44`) has only pit/lagoon/stockpile; `MANURE_PROFILE_BANDS` (`manure-application.ts:37-66`) has four species profiles; `WASTE_DUTY_REGULATIONS` (`waste-system.ts:439-491`) has 11 duties; `buildCompostPile` and `turnCompost` return `costCents:0` (`manure-storage.ts:621,659`).
-- Fix: add a compost process profile with turn/cure labour costs and an explicit windrow kind or process table; price turns through the labour system.
-- Positive regression: turning three times debits a published labour amount and records operator minutes.
-- Negative regression: an agent with no available labour cannot turn for free.
+### M-02 — MMP filing invariant can reject a lagoon-driven filing with no catalog facility instances
+`fileManureManagementPlan` (`src/farmbench/tools/registry/compliance.ts:169-172`) writes `facilityInstanceIds: status.facilities.map(...)`, which is empty when `compliance.manureFacilities` is an empty seam and no housing carries a `facilityId`. `manure-invariants.ts#assertManureManagementPlanState:203-215` requires `filing.facilityInstanceIds.length > 0` and `animalUnitCapacity > 500`; `animalUnitCapacity` can exceed 500 from `manureStorageAnimalUnits(state)` alone (`manure-management.ts:139-141`). The next `assertStateInvariants` then throws (source-verified conditional; the standard scenario supplies two starting facilities, so this is not claimed as a default-run failure).
+**Fix:** derive facilityInstanceIds from the same AU authority (include a synthetic `lagoon:<id>` row for storage-only capacity) or relax the invariant when storage AU is the sole contributor.
+**Positive regression:** a storage-only filing with >500 storage AU passes the invariant on the next tick.
+**Negative regression:** a sub-500 AU filing is still rejected with `PREREQUISITE` and no ledger posting.
 
-## F-02 [Critical] Manure lot resale double-credits cash
+### M-03 — Facility condition never decays; NAV carries full registration cost indefinitely
+`assertManureStorageState` and the Night sweep never write `facility.conditionPct`; `structuresWearNight` (`finance/household-night.ts`) only touches `state.structures`. `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) will therefore carry `cost × 100/100` for the whole horizon.
+**Fix:** add a bounded condition decay for `manureStorage.facilities` in a Night pass, or document the no-wear policy and lock the NAV basis explicitly.
+**Positive regression:** registration leaves NAV neutral at condition 100.
+**Negative regression:** after simulated wear, NAV basis falls with condition and never below zero.
 
-- Evidence: `manure-storage.ts#haulManure:525-567` pays at sale and mints a lot; `tools/registry/manure.ts#sellBulkLot:104-116` credits cash again without cost basis.
-- Fix: post inventory cost of sales or mark lots `saleSettled` and reject resale with a registered code.
-- Positive regression: one sale pays once.
-- Negative regression: a second sale returns `ALREADY_SETTLED` with unchanged cash.
+### M-04 — No scouting/status surface beyond `manage_manure action:status`
+No `scout*` tool reads `extendedSystems.manureStorage` (source-verified by search of `tools/`). The only facility read is `manage_manure action:status` (`registry/manure-storage.ts:70-103`).
+**Fix:** add facility fill/days-to-full to `scout_field` or document `manage_manure action:status` as the sole read in `lat.md/environmental-systems.md`.
+**Positive regression:** scouting a field near a full lagoon reports fill and the `manage_manure` next tool.
+**Negative regression:** a field with no facility yields empty data, not a fault.
 
-## F-09 [Medium] No turn-due/cure-due alert and no enabling tool on cured alert
+## Low
 
-- Evidence: `manureAlerts` (`manure-storage.ts:717-754`) emits only full/cured; `observe-alerts.ts#NOTICE_TOOL_BY_CODE:1989-2080` and `salesAlertEnablingTool:2095-2116` have no `manure:` mapping.
-- Fix: add turn/cure due alerts with `enablingTool:'manage_manure'` and map manure notice codes.
-- Positive regression: on day 7 after building, an alert names `manage_manure action:turn`.
-- Negative regression: a cured windrow does not emit a false turn-due alert.
+### M-05 — Invariant hardcodes facility/windrow/haul caps
+`invariants-extra.ts#assertManureStorageState:1132-1137` uses literal `12`, `12`, `24` instead of `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS`, `MAX_MANURE_HAULS`, and does not reconcile windrow feedstock against facility level.
+**Fix:** import and use the named constants; add a bounded mass-reconciliation check.
+**Positive regression:** a legal facility/windrow set passes.
+**Negative regression:** a forged oversized windrow is rejected before persistence.
 
-## F-11 [Medium] No-caller helpers documented as part of the loop
+### M-06 — Prompt/document identity premise is stale
+The prompt identity claim that `MANURE_STORAGE_KINDS`/`WASTE_DUTY_REGULATIONS`/`MANURE_PROFILE_BANDS` "load compost windrow" is false: none of the three tables has that key (**source-verified**; stale/absent symbols recorded as findings).
+**Fix:** in the audit prompt and any facing docs, name `MANURE_STORAGE_KINDS` as the sole pricing/capacity authority for this entity and `MANURE_PROFILE_BANDS`/`WASTE_DUTY_REGULATIONS` as separate species/duty tables.
+**Positive regression:** an agent queries `manage_manure action:status` for facility state, not a nonexistent profile band.
+**Negative regression:** a caller-supplied nutrient value is ignored by `apply_manure` (`registry/manure.ts:400-417`).
 
-- Evidence: `manure-storage.ts#manureReconciliation:297-316` has no callers; `waste-system.ts#manureStorageSafe:266-282` is re-exported only (`public/engine.ts:622`).
-- Fix: expose reconciliation in `manage_manure action:status` and use the safety helper in the spread gate, or delete the dead code.
-- Positive regression: status discloses herd/storage/fill.
-- Negative regression: forged snapshot values cannot fabricate fill.
 
-## F-07 [Medium] Windrow value absent from NAV
+## Additional finding (Medium)
 
-- Evidence: `scoring.ts#navCore:722-743` and `FORCED_LIQUIDATION_HAIRCUTS` contain no manure/compost bucket.
-- Fix: add a compost-in-process bucket valued from feedstock and cure state.
-- Positive regression: a cured windrow contributes a bounded NAV value.
-- Negative regression: an empty storage seam contributes zero.
+### M-07 — Compost turn/cure labour is recorded but never charged or capacity-gated
+`COMPOST_TURN_LABOUR_HOURS = 1.5` and `COMPOST_CURE_LABOUR_HOURS = 2` (`manure-storage.ts:92-94`) are accumulated into `windrow.labourHours` (`:768-772`, `:524-528`), but `buildCompostPile`/`turnCompost` return `costCents: 0` and no owner-hour gate analogous to `perennialCapacityGate` exists. The advertised labour is an observation field, not an economic or scheduler constraint.
+**Fix:** route `buildCompostPile`/`turnCompost` through the shared owner-hour cap and post a labour cost once per action, or relabel `labourHours` as advisory in `lat.md/environmental-systems.md`.
+**Positive regression:** a turn charges 1.5 owner hours and debits labour once when the wellbeing seam is present.
+**Negative regression:** a negative test with hours over the cap returns `OWNER_HOURS_EXCEEDED` with no windrow mutation.
 
-## F-08 [Medium] Windrow and haul caps never reset across years
+## Additional finding (Low)
 
-- Evidence: `manure-storage.ts:439-450` retains windrows/hauls; caps 12/24 at `:53-55`.
-- Fix: year-boundary pruning of finished haul records and reaping of abandoned windrows.
-- Positive regression: season two can build new windrows after 12 in season one.
-- Negative regression: a 13th simultaneous windrow still returns `RECORD_CAP_EXCEEDED`.
-
-## F-18 [Low] Compost mass shrink is not accounted
-
-- Evidence: `manure-storage.ts:682` uses `feedstockKg × 0.55` for nutrients but `:703-705` removes the whole windrow; no shrink record.
-- Fix: persist `finishedKg`/`lostKg` on the windrow and reconcile at application.
-- Positive regression: 10,000 kg feedstock yields 5,500 kg finished mass with 4,500 kg documented loss.
-- Negative regression: nutrient math cannot claim more finished mass than recorded.
-
-## F-10 [Low] Invariant caps duplicated, no feedstock-mass check
-
-- Evidence: `state/invariants-extra.ts#assertManureStorageState:1067-1099` hardcodes 12/12/24 and never checks windrow feedstock against host facility level.
-- Fix: import constants and add mass reconciliation.
-- Positive regression: legal windrow passes.
-- Negative regression: forged oversized windrow fails before persistence.
-
-## F-16 [Low] No scouting exposure of windrows
-
-- Evidence: `scout_field` (`field-work.ts:403`) and `scout_wildlife` (`wildlife.ts:28`) do not read `manureStorage`.
-- Fix: add windrow readiness to scouting or document status as sole read.
-- Positive regression: scouting near a windrow reports cure state.
-- Negative regression: no windrow returns empty data.
+### M-08 — Finished-compost winter gate uses the calendar-only rule
+`applyFinishedCompost` (`manure-storage.ts:847`) calls `isWithinProvisionalWinterManureBan(clock.day)` rather than `manureWinterSpreadAssessment` with a state-issued variance, so a regulator variance cannot lift the 0.5 efficacy cut for compost even though `apply_manure` honours it (`tools/registry/manure.ts:461-481`).
+**Fix:** derive the calibrated assessment from the windrow's liquid/solid basis and `manureVarianceActive(state, yearIndex)` in `applyFinishedCompost`.
+**Positive regression:** a recorded DNR variance lifts the compost efficacy cut.
+**Negative regression:** a bare caller boolean (if added) is ignored.

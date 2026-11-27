@@ -1,44 +1,35 @@
-# Stage 5 — Timing
+# Stage 5: Timing
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Combine work-window suitability, trafficability, forecast frost, calibrated dry-down/shatter, moisture loss and operator skill; verify revalidation on queued activation.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`assessWorkWindow` (work-windows.ts:122), `isTrafficable` (soil.ts:630), `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, `workerSkillFactor` (workforce.ts:1114).
 
-Work-window suitability, soil trafficability, forecast frost, calibrated dry-down/shatter, moisture-coupled loss and operator skill at completion; overrides explicit and priced and queued orders revalidate rather than completing with stale truth.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/work-windows.ts#workWindowToolEntries; src/farmbench/tools/registry/field-work.ts#harvest_field` | window read and harvest mutation registered | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#harvest_field` | maturityAtCut/forecastMinC/trafficOverride keys admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation | source-verified |
-| Handler | `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` | reads work-window/traffic inputs | source-verified |
-| Engine mutation | `src/farmbench/engine/work-windows.ts#assessWorkWindow; src/farmbench/engine/soil.ts#isTrafficable; src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct` | window/traffic/moisture math | source-verified |
-| Scheduler / Night caller | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | queued activation revalidates resources | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | workerSkillFactor applied at completion | source-verified |
-| Observation | `src/farmbench/engine/work-windows.ts#workWindowAlerts` | window alerts surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/workforce.ts#workerSkillFactor` | skill from persisted worker state | source-verified |
+| Executed | observability.ts:2154/2508; crop-completion.ts:1597/1638/1363 | source-verified | Pass |
+| Effective | work-windows.ts#workWindowAlerts:221 → observe-views.ts:2893 | source-verified | Pass |
+| Caller override | trafficOverride priced | source-verified | Pass |
+| Revalidation | registry-work-order-activation.ts gates | source-verified | Pass source-side |
+| Settled/durable | completion-time effects | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-assessWorkWindow and workWindowAlerts have live observation callers; workerSkillFactor is read from state at completion rather than a caller label.
+- **Public tool/action and schema:** Reached through `harvest_field` with settings and traffic override.
+- **Registration and availability predicate:** Mature crop; trafficable field by default; `trafficOverride` explicit and priced.
+- **Handler / dispatcher validation & normalization:** No separate timing handler; conditions resolve at completion.
+- **Engine mutation:** Loss factors applied at completion from persisted weather and skill.
+- **Scheduler / Night caller:** Queued orders activate through `maybeActivateCropWorkOrder` with machine/window gates.
+- **Persisted state and invariants:** Order state and machine conditions validated.
+- **Observation / alert / recovery:** `workWindowAlerts` surfaced in observation.
+- **Ledger / NAV settlement:** Loss reaches lot value.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-Overrides are explicit; no runtime proof that a queued order revalidates stale weather at activation.
-
-## Exact citations
-
-- `src/farmbench/engine/work-windows.ts#assessWorkWindow`
-- `src/farmbench/engine/soil.ts#isTrafficable`
-- `src/farmbench/engine/workforce.ts#workerSkillFactor`
-- `src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct`
-
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

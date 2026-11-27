@@ -1,14 +1,47 @@
 # Findings and fixes
 
-Current-source findings for Nitrogen / MRTN steward farmer, ranked by severity. All source paths/symbols below were verified to exist in the tree at audit time. No fix was applied; no regression scenario was executed.
+Severity-ranked findings re-derived from current source with exact symbol fixes and regression scenarios.
 
-Audit frame: seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days. Evidence labels: source-verified / committed-artifact / historical; no runtime-probed claim.
+Frame: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-| ID | Severity | Stage | Grounded finding (source-verified) | Current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) | A-map |
-|---|---|---|---|---|---|---|---|---|
-| V29-01 | Medium | 4 Timing | nitrateCreditDecay is exported from nutrient-timing.ts but has no production caller anywhere in src; the advertised nitrate-credit decay over time is therefore advisory-only and cannot change a persisted application or soil pool. | `src/farmbench/engine/nutrient-timing.ts#nitrateCreditDecay; src/farmbench/engine/nutrient-recommendations.ts#cornNitrogenRecommendation; src/farmbench/engine/soil.ts#dailyNitrogenMineralizationKgHa` | Call nitrateCreditDecay from cornNitrogenRecommendation and from the fertilizer completion path, passing the persisted application day and current clock, and persist the decayed credit on the field nutrient state. | Apply fall N, advance weeks, and confirm the credited nitrate decreases by the published decay curve at completion. | Apply a nitrate credit on a stale test and confirm it is either decayed or rejected with a freshness code, never applied at full value. | A10 (pending) |
-| V29-02 | Medium | 2 Guidance / 3 Application | get_corn_mrtn_n_rate_band explicitly states that manure, organic-matter and legume credits are not applied, and createFertilizerWorkOrder uses cornNitrogenRecommendation only to emit a corn-on-corn underfeeding warning; no caller subtracts published credits from a binding rate, so the MRTN readout is not the rate the engine enforces. | `src/farmbench/tools/registry/observe.ts#get_corn_mrtn_n_rate_band; src/farmbench/tools/registry-work-orders.ts#cornNitrogenRecommendation; src/farmbench/engine/nutrient-recommendations.ts#cornMRTNNitrogenBand` | Compute one engine-authoritative recommended rate that applies soil-test nitrate, legume, alfalfa and cereal-rye credits, use it both in get_corn_mrtn_n_rate_band and in createFertilizerWorkOrder, and return the applied credit breakdown in both results. | Query the band after a valid nitrate test and confirm the order builder subtracts the same credit from the recommended rate. | Apply a rate above the credited band and confirm a specific over-application warning/penalty tied to the persisted credit. | A10 (pending) |
+| ID | Severity | Title | Primary evidence |
+|---|---|---|---|
+| V29-01 | Medium | Advertised nitrate-credit decay has no production caller | engine/nutrient-timing.ts#nitrateCreditDecay:126 |
+| V29-02 | Medium | MRTN read tool publishes the raw band, not the credited rate the builder enforces | observe.ts#get_corn_mrtn_n_rate_band:676; nutrient-recommendations.ts#authoritativeCreditedNRecommendation:454; registry-work-orders.ts:1113 |
+| V29-03 | Low | Credit-band constants are dead metadata | nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_BAND:177; #ALFALFA_NITROGEN_CREDIT_BANDS:214 |
 
-## Notes
+## V29-01 — Advertised nitrate-credit decay has no production caller (Medium)
 
-Every finding has a concrete file/symbol fix. Fixes are proposals only; the concurrent A1–A16 stream may already have landed some of them.
+**Evidence class:** source-verified
+
+`nitrateCreditDecay` is exported and documented as the decay applied to nitrate credits, but a whole-tree caller search finds only its definition. `wetSpringRetention` is applied through nutrient-recommendations.ts:356 and `soilTestNitrateCredit` is read by field-work.ts:781/observe.ts:728, but no path invokes decay (source-verified).
+
+**Fix:** Call `nitrateCreditDecay` from `authoritativeCreditedNRecommendation` using the persisted soil-test date and current clock day, or delete the helper and its prose claim if decay is intentionally out of scope.
+
+**Positive regression:** Two identical fields with nitrate tests 30 days apart: the older credit is smaller in the credited rate and the rate rises accordingly.
+
+**Negative regression:** Grep finds at least one production caller of `nitrateCreditDecay` outside nutrient-timing.ts.
+
+## V29-02 — MRTN read tool publishes the raw band, not the credited rate the builder enforces (Medium)
+
+**Evidence class:** source-verified
+
+The read tool reports `cornMRTNNitrogenBand(previousCropId)` directly (observe.ts:676). The fertilizer work order uses `authoritativeCreditedNRecommendation` (registry-work-orders.ts:1113), which subtracts credits once (nutrient-recommendations.ts:611-634). An agent planning from the advertised band will over-apply on credited ground (source-verified).
+
+**Fix:** Return the same credited breakdown (rate, applied credit, creditKinds) from the read tool alongside the band, or rename the output `rawBandOnly`.
+
+**Positive regression:** Corn-after-soybean with recorded credits: tool `recommendedRateLbNPerAcre` equals the rate the builder charges.
+
+**Negative regression:** Feeding the tool output straight into `fertilise_field` must not post a rate above the credited recommendation.
+
+## V29-03 — Credit-band constants are dead metadata (Low)
+
+**Evidence class:** source-verified
+
+Both exported band objects have no production caller; the live path uses the point constants `SOYBEAN_NITROGEN_CREDIT_LB_AC` (:174) and `ALFALFA_NITROGEN_CREDIT_LB_AC` (:204) (source-verified).
+
+**Fix:** Consume the bands in `cornNitrogenRecommendation` to bound the point credits, or delete them and update the prose that cites them.
+
+**Positive regression:** A band lookup and the credited-rate breakdown agree on the applicable soybean/alfalfa credit range.
+
+**Negative regression:** An out-of-band alfalfa stand quality is clamped to the published band.

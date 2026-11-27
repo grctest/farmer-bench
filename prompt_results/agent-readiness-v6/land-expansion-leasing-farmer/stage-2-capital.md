@@ -1,40 +1,19 @@
 # Stage 2 — Capital
 
-Stage verdict: Fully supported by source — state-derived underwriting, caps, Night disbursement, interest/debt sync, collateral/lien gates, and caller-rating/price rejection are wired.
+Verdict: **Fully supported by source** (runtime not re-probed).
 
-## Scope
+## Evidence matrix
 
-`request_credit`, `borrow_operating_line`, `request_emergency_micro`, `pledge_collateral`, `release_lien`, `file_lender_package`.
-
-## Evidence chain
-
-| Gate | Evidence | Label |
+| Gate | Status | Evidence |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/finance.ts#financeToolEntries`, `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries` | source-verified |
-| Provider schema / fallback / aliases | closed schemas via `src/farmbench/tools/registry.ts#exportToolSchemas`; fallback keys via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | credit handlers call engine decision/issue functions and ignore caller rating/price | source-verified |
-| Engine mutation | `src/farmbench/engine/credit.ts#creditDecision`, `#creditRateBps`, `#borrowingBaseCents`; `src/farmbench/engine/finance.ts#issueTermLoan`, `#borrowOperatingLine`, `#syncDebt`; `src/farmbench/engine/lender.ts#recordCollateralPledge`, `#recordLienRelease`, `#lienSaleGuard` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`, `#settlementSweepsNight`, `#covenantsNight` via `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified |
-| Persisted state / invariants | `finance.debtCents`, `termLoans`, `programsState` lien keys; `assertStateInvariants` | source-verified |
-| Observation | `get_credit_status`, `get_lender_status`, covenant/remedy notices | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeDetailedNav` includes debt/covenant buckets | source-verified |
+| Exposed | Pass | `request_credit`, `borrow_operating_line`, `request_emergency_micro`, `pledge_collateral`, `release_lien`, `file_lender_package` — one entry each (source-verified) |
+| Reachable | Pass | Catalog term products, prerequisites (commercial denial for government_direct), cash/credit binding authority (source-verified) |
+| Executed | Pass | `creditDecision` (`credit.ts:215`) and `issueTermLoan` (`finance.ts:370`) live from `finance-credit.ts`; Night disbursement via `finance-system.ts` (source-verified) |
+| Effective | Pass | `creditRatingFromApplications` authoritative; caller `rating`/`primePct` echoed in `ignoredArgs` (`finance-credit.ts:177-194`) (source-verified) |
+| Observable/recoverable | Pass | `UNAUTHORIZED_BINDING`, denial codes and `enablingTool` (source-verified) |
+| Settled/durable | Pass | `interestAccrualNight`, `settlementSweepsNight`, `covenantsNight` in fixed order (`finance-system.ts:105-147`) (source-verified) |
+| Repeatable/economical | Pass | `checkLenderCovenants`/`borrowingBaseFromState`/`lienSaleGuard` live (source-verified) |
 
-## Positive path
+## Trace
 
-`creditDecision` derives rating from state signals; approved term loans and operating lines post debt/cash and schedule disbursement; `pledge_collateral` records a lien that `lienSaleGuard` enforces on sales until `release_lien`.
-
-## Negative / guard path
-
-Denials return specific reasons with an FSA/micro fallback; `EMERGENCY_MICRO_LOAN_CAP_CENTS` caps distress draws; covenant failure finalization is handled in `covenantsNight`; caller-supplied rating/price arguments are ignored in engine decision functions.
-
-## Source citations
-
-- `src/farmbench/engine/credit.ts#creditDecision`, `#creditRateBps`
-- `src/farmbench/engine/finance.ts#issueTermLoan`, `#borrowOperatingLine`, `#serviceDueTermLoans`
-- `src/farmbench/engine/lender.ts#checkLenderCovenants`, `#borrowingBaseFromState`, `#lienSaleGuard`
-- `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`, `#settlementSweepsNight`, `#covenantsNight`
-
-## Findings
-
-No stage-specific finding.
+`creditDecision` validates product and amount, derives rating from applications and enforces product prerequisites; `creditRateBps` (`credit.ts:677`) is engine-derived. `request_credit` explicitly ignores caller `rating` and `primePct`. `lienSaleGuard` (`lender.ts:661`) is called from `sell_land` and crop/livestock sale outlets, so collateral cannot be sold while pledged. Night order in `createFinanceSystem` (`finance-system.ts:89`) places `leaseRentNight` → `propertyTaxNight` → `interestAccrualNight` → `settlementSweepsNight` → `covenantsNight` deterministically. No runtime probe was run.

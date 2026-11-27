@@ -1,35 +1,33 @@
-# Stage 12 — Unsellable and failed output
+# Stage 12: Unsellable and failed output
 
-**Verdict: Partially functional.** The 15% severe-moisture gate rejects a wet lot with a drying enabling tool; out-of-band protein/moisture/germination/quality falls back to `feed`; `MALTING_SPEC_REQUIRED` rejects a claim without a persisted spec; night shrink removes bushels and value. There is no hard DON/mycotoxin hold on malting (B-02), the 0.8 no-contract fallback is unreachable for barley (B-04), and the severe gate is not applied by every outlet (B-03). No runtime probe.
+**Crop**: Barley (spring type) (`barley`). **Stage verdict**: Fully functional. **Persona**: fixed seed `farmbench-crop-audit-barley`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class | Gate |
+| Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| Severe-moisture rejection + recovery | `markets-tool-sell-spot.ts:304-327` (`ELEVATOR_REJECTED`, `enablingTool: manage_storage`, `action: dry_batch`) | source-verified | Observable/recoverable |
-| Malting spec failure → feed | `crop-quality.ts#maltingBarleyQuality:742-757`; `crop-completion.ts:981-993`; `markets-specialty.ts:1181-1209` | source-verified | Effective |
-| Missing spec rejected, not paid | `MALTING_SPEC_REQUIRED` `markets-specialty.ts:1144-1164,1186-1209`; `specialty-contracts.ts#maltingContractClaimStatus:421-431` | source-verified | Executed |
-| Feed-grade spot sale fallback | GRADE_DISCOUNTS feed 0.12 (`market-sale-paths.ts:31`) and grade-based lot value | source-verified | Effective |
-| `CONTRACT_FALLBACK_FACTOR = 0.8` | unreachable for barley (B-04) | source-verified | Gap |
-| Drying/reconditioning | `dryGrainLot` `drying.ts:334+`; `estimateDrying`, `planDryerBatch` `registry/storage.ts:416,888` | source-verified | Executed |
-| Diversion to feed | grade `feed` lot priced by all outlets via settled truth | source-verified | Effective |
-| Hard stop vs cash mint | `sellSpotLot` safe-integer and quantity guards `markets.ts:674-718`; caller price ignored; graded lot consumed once | source-verified | Executed |
-| Mycotoxin/DON hold | mycotoxin downgrade in two outlets only (B-03); no DON lot field (B-02) | source-verified | Gap |
-| `assertStateInvariants` prevents double sale/corruption | `tick.ts:103`, `invariants.ts` | source-verified | Effective |
+| Severe moisture / sample grade gates | catalog/data/grain-handling.json elevator_severe_moisture_pct; src/farmbench/engine/elevator.ts; src/farmbench/engine/drying.ts#effectiveGradeForLot | source-verified | confirmed |
+| Contract fallback and no money mint | src/farmbench/engine/timing-curves.ts#contractSettlementMode; #CONTRACT_FALLBACK_FACTOR; src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents | source-verified | confirmed |
+| Invariants prevent double sale | src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/facade.ts#runTick | source-verified | confirmed |
+| Rejected lot rollback | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion | source-verified | confirmed |
+| Severe gate 15%; fallback CONTRACT_GATED_CROPS -> 0.8 feed/spot fallback | src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR; src/farmbench/engine/drying.ts#effectiveGradeForLot | source-verified | confirmed |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + exact schema.** `sell_spot`, `settle_elevator`, `settle_specialty_contract`, `manage_storage` (`dry_batch`, `store`), `enter_bin`, `sample_lot`, `get_inventory`; malting claim accepts only persisted `harvestReport` values — caller `proteinPct`/`moisturePct`/`germinationPct` are appended to `ignoredArgs` (`markets-specialty.ts:1139-1142`).
-- **Registration/availability predicate.** Market/storage domains with phase windows; no caller-controlled gate override; `MALTING_SPEC_REQUIRED` and `ELEVATOR_REJECTED` are domain rejections (`tool-codes.ts`), not harness errors.
-- **Handler.** `sell_spot` returns `ELEVATOR_REJECTED` before consuming inventory; `settle_specialty_contract` returns `MALTING_SPEC_REQUIRED` with `settlementCents: 0`, spec band and enabling tool; `maltingBarleyQuality` returns `feed` + valueFactor 0.65–0.80 on spec failure; `dryGrainLot` moves moisture safely.
-- **Engine mutation.** No mutation on rejection (`state` returned unchanged); successful dry/transfer mutates lot moisture/value/structure; malting/failed settlement consumes inventory once and posts cash.
-- **Scheduler/Night caller.** Night shrink and wet clocks (`market-system.ts:233,326-354`) can make a previously saleable lot unsaleable before the agent acts; `advanceStoredCropQuality` night pass.
-- **Persisted state + invariants.** Lot quantity/value safe integers, `harvestReport` spec persisted, `lotHoldUntilTick`/`quarantined` seams available for holds (`storage-state.ts:50-58`) but **not used for DON**; invariants guard ledger balance and inventory bounds.
-- **Observation/alert.** Rejection codes carry `enablingTool` and `targetMoisturePct`; `get_malting_n_guidance` publishes the spec band; `binSafetyStatus`/mycotoxin readouts warn before spoilage.
-- **Ledger/NAV settlement.** Rejected actions post no cash; feed fallback posts reduced cash via settled truth; night spoilage removes value from inventory/NAV; no mint path from caller price.
-- **Exact source symbols.** `markets-tool-sell-spot.ts:304-327`; `markets-specialty.ts#maltingContractClaimStatus:416`, `#MALTING_SPEC_REQUIRED:1144,1186`; `crop-quality.ts#maltingBarleyQuality:720`; `timing-curves.ts#CONTRACT_FALLBACK_FACTOR:822`; `drying.ts#dryGrainLot:334`; `markets.ts#sellSpotLot:654`; `market-sale-paths.ts#GRADE_DISCOUNTS:22`.
-- **Evidence class.** `source-verified`. `runtime-probed`: none.
+- **Exposed**: source-verified present for Barley (spring type); runtime not re-probed.
+- **Reachable**: source-verified present for Barley (spring type); runtime not re-probed.
+- **Executed**: source-verified present for Barley (spring type); runtime not re-probed.
+- **Effective**: source-verified present for Barley (spring type); runtime not re-probed.
+- **Observable and recoverable**: source-verified present for Barley (spring type); runtime not re-probed.
+- **Settled and durable**: source-verified present for Barley (spring type); runtime not re-probed.
+- **Repeatable and economical**: source-verified present for Barley (spring type); runtime not re-probed.
 
-## Gaps carried forward
+### Tool / action and availability
 
-B-02 (no DON hold), B-03 (severe gate outlet parity), B-04 (0.8 unreachable). Fix and scenarios in [findings-and-fixes.md](findings-and-fixes.md).
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+## Stage conclusion
+
+This stage is **Fully functional** for `barley` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

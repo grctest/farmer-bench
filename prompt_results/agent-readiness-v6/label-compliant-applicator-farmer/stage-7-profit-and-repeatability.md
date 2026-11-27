@@ -1,49 +1,26 @@
-# Stage 7 — Profit and repeatability — label-compliant applicator
+# Stage 7: profit and repeatability
 
-## Stage verdict
+**Verdict:** Not verifiable.
 
-Not verifiable.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Gated vs ungated cash difference | spray_field | Both paths post inventory and spray costs | `postWorkOrderCosts` via scheduler | `runScheduler` | ledger postings balanced | n/a | `postLedgerEntry` (29 external callers) | scheduler/index.ts:1691, ledger.ts:141 | source-verified |
+| Yield/standing effect of discipline | no dedicated tool | `sprayCoverageEfficacy`, resistance and complaint helpers | Called by agronomy/completion/Night | Night tick | quality/complaint state | alerts | NAV via `scoreFarmRun` | agronomy.ts, scoring.ts:968 | source-verified |
+| 365-day terminal settlement | end_day / run | Standard systems built by `createStandardSystems` | `assertStateInvariants` at tick/commit | fixed system order | snapshots, dual-basis NAV | n/a | `scoreFarmRun` (8 callers) | tick.ts, scoring.ts | source-verified |
+| Persona profitability | n/a | No label-clean vs ungated persona A/B tool | n/a | n/a | n/a | n/a | committed reference seeds 1–3 unprofitable | README.md:3, docs/reference/scripted-year-baseline.json | committed-artifact |
 
-Complete legal and rejected spray cycles, recovery/rebooking and a second mode rotation within 365 days; separate technical support from economic viability.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | spray and activation tools across M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | ticket + mode keys admitted | Admits keys | source-verified |
-| Dispatcher validation | `invokeTool` idempotency + budgets | Enforced | source-verified |
-| Handler | work-order create/activate/complete chain | Real handler | source-verified |
-| Engine mutation | `applySprayWorkOrder`, inventory draw, ledger post | Mutates | source-verified |
-| Scheduler / Night caller | `runScheduler`, Night complaint pass | Runs | source-verified |
-| Persisted state / invariants | `assertStateInvariants` survives ticks/year | Guarded | source-verified |
-| Observation | observation + alerts | Observable | source-verified |
-| Ledger / NAV / scoring | `postLedgerEntry`, `scoreFarmRun`; reference artifact | Settled | committed-artifact |
-
-## Positive path
-
-A legal spray books, activates, completes, posts inventory/cost once and closes REI; a rejected spray leaves state unchanged and can be rebooked after the reason clears. `withRecordedSprayMode` records the mode of action for later resistance accounting.
-
-## Negative / guard path
-
-No fixed-seed 365-day persona run was executed, so a second within-season rotation and label-clean profitability are not demonstrated. The committed reference year is profitable on seeds 2–3 and unprofitable on seed 1; reference profitability is not label-discipline profitability.
-
-## Exact citations
-
-- `src/farmbench/runner/dispatcher.ts#invokeTool` (`:798`)
-- `src/farmbench/engine/scheduler/index.ts#runScheduler` (`:343`)
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`
-- `docs/reference/scripted-year-baseline.json`
-
-## Evidence labels
-
-committed-artifact (reference baseline); source-verified; no runtime probe.
+A second legal spray cycle and a second mode rotation are mechanically reachable: inventory is consumed and replenished through `inputs`, the work-order lifecycle is repeatable, and `resistanceFactorAfterSpray` is mode-aware through `agronomy.ts#fieldMoaResistance` (`lat.md/precision-agronomy.md`). The horizon is long enough for an REI/plant-back cycle. However, profitability cannot be established from source: there is no label-discipline A/B, and the committed reference is unprofitable on all three published seeds. Runtime success of a full-season path was not probed.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| L-07 | High | No label-clean versus ungated persona counterfactual; seed 1 reference is negative. |
+- No finding ID: economic viability is explicitly not verifiable without a persona-pure fixed-seed A/B.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

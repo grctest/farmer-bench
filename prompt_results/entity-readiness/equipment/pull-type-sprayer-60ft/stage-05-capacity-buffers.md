@@ -1,43 +1,53 @@
 # Stage 5 — Operation, capacity, buffers and refuel
 
-**Stage verdict:** Partially functional. Chemical inventory is reserved and debited once, work-order progress is capacity-bounded, and tractor diesel burn is charged through the fuel regime with no phantom sprayer fuel. But the 18.3 m boom / 7 ac/h capacity are catalog-only (plans use 6 m / 6 kph), there is no water-tank buffer, and a short chemical tank is a bare rejection without a refill queue or enabling tool.
+**Scope:** the single `sprayer_pull_60ft` machine (`Pull-type sprayer (60 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-**Evidence class:** source-verified; no runtime probe.
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| # | Material claim | Class | Source symbol (file:line) | Gate | Result |
-|---|---|---|---|---|---|
-| 5.1 | 18.3 m width and 7 ac/h present in catalog | source-verified | `equipment.json:147,149` | Exposed | Pass |
-| 5.2 | Work-order plan uses caller/operation defaults 6 m and 6 kph, not catalog width/capacity | source-verified | `registry-work-orders.ts:316-326`; `physics.ts#planOperation:66-99`; `acres_per_hour` has no engine consumer | Effective | **Fail** — SPS-60-03 |
-| 5.3 | 0.5 h attach time charged as switch travel at 8 kph | source-verified | `machinery.ts#ATTACH_SWITCH_HOURS:431`, `#SWITCH_TRAVEL_KMH:436`, `#checkMachineConfigure:514-521`; activation `:643-652` | Effective | Pass on explicit attach |
-| 5.4 | Chemical inventory reserved at booking and debited once at completion | source-verified | `registry-work-orders.ts:1038-1052`; `crop-operations.ts:500-529` | Settled | Pass |
-| 5.5 | Short chemical tank → `INSUFFICIENT_INVENTORY`, no queue/enabling tool | source-verified | `registry-work-orders.ts:1046-1051` | Observable+recoverable | **Fail** — SPS-60-06 |
-| 5.6 | No water-tank buffer; `waterVolumeLPerAc` only feeds coverage efficacy | source-verified | `crop-operations.ts:563-568`; `application-constraints.ts#sprayerCoverageFactor:877-916`; only store is effectData | Effective | **Fail** — SPS-60-06 |
-| 5.7 | Capacity bounded by crew/machine slots; orders queue instead of running free | source-verified | `registry-work-order-zones.ts#bindRunnableCropWorkOrder:274-368`; `scheduler/capacity.ts#phaseCapacity` | Executed | Pass |
-| 5.8 | Tractor diesel burn via `machineFuelBurnL` and yard diesel price | source-verified | `machinery-system.ts:192-203`; `machinery.ts#machineFuelBurnL:971`; `fuel-pricing.ts#fuelDeliveryCostCents`; `registry/machinery-logistics.ts:217` | Settled | Pass |
-| 5.9 | No phantom sprayer fuel: sprayer has `fuel_capacity_l:null` → no fuelTankL | source-verified | `equipment.json:164`; `scenario.ts:365-371`; `machinery-system.ts:192` (guard `fuelTankL !== undefined`) | Effective | Pass |
-| 5.10 | Condition work-rate factor reduces productive hours | source-verified | `scheduler/index.ts#machineWorkRateFactor call:598-602`; `machinery.ts#machineWorkRateFactor:214` | Effective | Pass **only for bound machine** — SPS-60-01 |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| sprayer_pull_60ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full end-to-end trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-**Public tool/action + exact schema.** `spray_field` accepts `rateLPerAcre`, `waterVolumeLPerAc`, `implementWidthM`, `speedKmh`, `machineId`, `operatorId`; `refuel` / `buy_fuel` via machinery-logistics and logistics tools; `get_machinery_status` reports fuel/condition.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-**Registration / availability predicate.** Registered once; no phase/state gate blocks machinery refuel or spray creation beyond `M/A/E`; `TOOL_REGISTRY` uniqueness (`registry.ts:432-441`).
+## Stage notes
 
-**Handler.** `createSprayWorkOrder` computes `requestedL = rate × acres`, rejects if `requestedL > availableL`, records `sprayRate`/setup on the order (`registry-work-orders.ts:1038-1052,1148-1168`). `createOperationWorkOrder` builds the implement plan from `numberArg(input,'implementWidthM',6)` and `speedKmh` default 6 (`registry-work-orders.ts:316-326`). `applySprayWorkOrderCore` finds matching lots and debits inventory value once at completion (`crop-operations.ts:500-529`).
+- The 18.3 m boom and 7 ac/h catalog row drive `areaRateAcH` (`src/farmbench/tools/registry-work-orders.ts:673-767`); the capacity is not published by `get_machinery_status` (finding S1).
+- Chemical inventory is consumed at completion (`src/farmbench/engine/crop-operations.ts:572-...`) and a short tank is gated at order creation; `spray_field` requires inventory product (`src/farmbench/tools/registry/field-work.ts:147-176`).
+- Water/boom residue is a real seam: `recordSprayResidue` (`src/farmbench/engine/sprayer-hygiene.ts`) and `manage_sprayer clean` (`src/farmbench/tools/registry/sprayer-hygiene.ts:28`) clear it; lay-up drains a sprayed boom (`src/farmbench/engine/machinery-system.ts:1563-1615`).
+- No implement fuel tank is stamped (`src/farmbench/tools/registry/machinery.ts:1188-1283`); fuel burn is power-unit-only (`src/farmbench/engine/machinery-system.ts:326-352`).
 
-**Engine mutation.** Work-order progress via `advanceWorkOrder` uses `areaRateAcH` from the plan (`scheduler/work-orders.ts:445,847-863`); productive hours scaled by `machineWorkRateFactor(machine.condition)` of the **bound** machine (`scheduler/index.ts:598-602`). Fuel burn drawn only for machines with `fuelTankL` (`machinery-system.ts:192-258`).
+## Linked findings
 
-**Scheduler/Night caller.** `runScheduler` advances active spray orders each tick; `createMachinerySystem.run` posts fuel/wear and pauses orders on dry tank or breakdown (`machinery-system.ts:262-290`).
-
-**Persisted state + invariants.** `order.plan.areaRateAcH`, `lastProgressHours`, inventory lot quantities/values; `assertStateInvariants` checks non-negative safe-integer lots and operation/effect coupling (`invariants.ts:11,896-902`).
-
-**Observation/alert.** `get_machinery_status` exposes condition/hours/delivered; `observe` exposes `pendingInputs` for undelivered orders (not spray chemical shortfall); `INSUFFICIENT_INVENTORY` returns productId/requestedL/availableL but no `enablingTool`.
-
-**Ledger/NAV settlement.** `crop_protection` debit / `inventory` credit at completion (`crop-operations.ts:510-529`); diesel yard purchases post through `fuel` account (`registry/machinery-logistics.ts:217`); machinery NAV via resale (`scoring.ts:461`).
-
-**Exact source symbols.** `tools/registry-work-orders.ts#createOperationWorkOrder:316`, `#createSprayWorkOrder:893`; `engine/physics.ts#planOperation:66`; `engine/crop-operations.ts:500-529`; `engine/scheduler/index.ts:598`; `engine/machinery.ts#machineFuelBurnL:971`, `#machineWorkRateFactor:214`; `engine/machinery-system.ts:192-258`; `engine/fuel-pricing.ts#fuelDeliveryCostCents`.
-
-## Findings raised here
-- **SPS-60-03 (High)**, **SPS-60-06 (Medium)**, SPS-60-01 (Critical, carried).
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

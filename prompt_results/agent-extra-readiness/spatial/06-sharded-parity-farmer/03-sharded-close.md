@@ -1,35 +1,10 @@
-# Stage 3 — Sharded close
+# 3 — Sharded close
 
-## Question
+`nightCloseShardedInline` is bit-identical to the reference on the tested input, but it is an independent implementation rather than a call into the reference.
 
-Does `nightCloseShardedInline` produce a bit-identical result to the reference on the same synthetic input?
+- `[SOURCE]` `src/farmbench/engine/spatial/parallel/pool.ts:60-94`: plans grid shards with `planGridShards(fieldId, raster.length, 1)` (`:67`) and herd shards with `planHerdShards(herdId, herd.length, 1)` (`:79`), accumulates `gridShardSum`/`herdShardSum`, then calls `recombineNightClose` (`:90`). Result: `{workers:1, fallback:false}`.
+- `[SOURCE]` `src/farmbench/engine/spatial/parallel/kernels.ts:60-76` is **not** called by this path; repo-wide grep finds `referenceNightClose` only at `pool.ts:43` (plus the bench import chain). The "single authority" wording in `lat.md/spatial-internals.md#Shards and reference close:27` is therefore true of the reference path only.
+- `[SOURCE]` `recombineNightClose` (`pool.ts:97-115`) uses `mergeScalarPartials` (`shards.ts:125-131`), which sorts by zero-padded key via `sortByKey` (`shards.ts:109-119`). Grid and herd partials are merged separately, then divided identically to the reference.
+- `[PROBE]` Same synthetic input as stage 2: `sharded.value = 0.8499602575533354`, `Object.is(sharded.value, sync.value)` true, `checksumScalar` `0.84996`; function arity 1; input arrays unchanged.
 
-## Probe performed
-
-The same `NightCloseInput` object was passed to both paths in one probe process. Observed:
-
-| Path | value | workers | fallback | checksumScalar |
-|---|---|---|---|---|
-| `nightCloseSync` | `0.8499602575533354` | 0 | true | `0.84996` |
-| `nightCloseShardedInline` | `0.8499602575533354` | 1 | false | `0.84996` |
-
-`bitIdentical(strictEq): true`, `bitIdentical(Object.is): true`, `absDiff: 0`, `tolerance1e-9Pass: true`. The input was unchanged after both calls (`inputUnchanged: true`).
-
-## What works
-
-- The two implementations genuinely produce the same float on this input, and the result is bit-identical — stronger than merely "within tolerance." This is the one part of the documented guarantee (`lat.md/spatial-realism.md#Parallel determinism and caching:21`) that holds under observation.
-- The sharded path builds partials via `planGridShards`/`planHerdShards` + `gridShardSum`/`herdShardSum` and folds them through the shared sorted merge `recombineNightClose` (`pool.ts:60-94,97-115`), so it is an independent implementation of the same formula, not an alias.
-
-## What is broken or missing for an AI agent
-
-- Bit-identity is only demonstrated for this fixed synthetic ramp and by the unit test at `tests/unit/parallel-determinism.test.ts:52-66` (which compares `checksumScalar` 6dp values, not raw bits). No run-derived, multi-layer raster is compared bit-for-bit.
-- The result's `workers: 1` is fixed regardless of any input: `nightCloseShardedInline.length === 1` (probe), i.e. it takes only `input` and has no worker parameter. "Sharded" here means one shard, not parallel execution.
-
-## Fix
-
-1. Change the harness comparison from `Math.abs(...) > 1e-9` (`performance.ts:370`) to `Object.is(...)` so the published guarantee matches the bit-identity claim.
-2. Add a fixed-seed bit-identity test over a real `FieldGrid` with all 12 layers and multiple fields, not just the synthetic ramp.
-
-## Evidence citations
-
-Probe fields `sync.value`, `sharded.value`, `bitIdentical(strictEq)`, `bitIdentical(Object.is)`, `absDiff`, `inputUnchanged`, `arity.nightCloseShardedInline`; `src/farmbench/engine/spatial/parallel/pool.ts#nightCloseShardedInline:60-94`, `#recombineNightClose:97-115`; `tests/unit/parallel-determinism.test.ts:52-66`.
+**Works:** exact agreement on the tested ramp and a deterministic sorted merge. **Broken for an agent:** the equality is internal to the harness (stage 8), and the sharded path has no way to accept a worker count > 1 (stage 4). **Fix:** make the sharded path take a validated `shardCount` argument and publish `Object.is` equality plus both digests.

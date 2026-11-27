@@ -2,7 +2,7 @@
 
 ## Stage verdict
 
-Partially functional (source-verified)
+Partially functional (source-verified).
 
 ## Scope
 
@@ -12,34 +12,32 @@ Control decay and stage-weighted damage through crop quality and harvest; a cont
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | No dedicated efficacy tool; `get_wildlife_status` shows `controlEfficacy` | source-verified |
-| Provider schema / fallback / aliases | Read-only status keys | source-verified |
-| Dispatcher validation | Read-only | source-verified |
-| Handler | Status reports `controlEfficacy(control, clock)` and treatment decision per control | source-verified |
-| Engine mutation | `wildlifeFieldFactor` computes seeded, species/vulnerability/stage-weighted damage from `wildlifePressure`, floors it with `economicThresholdPressure`, then applies the best matching control efficacy; result capped at `MAX_WILDLIFE_DAMAGE_SHARE` | source-verified |
-| Scheduler / Night caller | `createAgronomySystem` passes `wildlifeFieldFactor(field, completedClock, seed)` into `fieldPestQuality` | source-verified |
-| Persisted state / invariants | Controls/observations persist; damage factor is derived, not stored | source-verified |
-| Observation / alert | Alerts use fresh noisy observations; truth stays hidden | source-verified |
-| Ledger / NAV / scoring | Damage lowers quality/yield, which changes graded sale value and NAV | source-verified |
+| Decay | `controlEfficacy` applies `habituationPerDay` over the elapsed year-aware window | source-verified |
+| Targeted suppression | `wildlifeControlSuppressionForSpecies` and `wildlifeDamageRemainingForSpecies` reduce damage only for target species | source-verified |
+| Vulnerability windows | `wildlifeVulnerableOnDay` gates by crop stage and seasonal window | source-verified |
+| Damage factor | `wildlifeFieldFactor` caps total loss at `MAX_WILDLIFE_DAMAGE_SHARE = 0.18` and returns `1 - capped` | source-verified |
+| No seam | Absent `field.wildlife` or negative planted days returns exactly 1 | source-verified |
+| Quality path | `createAgronomySystem` multiplies `wildlifeFieldFactor` into `fieldPestQuality` | source-verified |
+| Negative control | A control cannot increase damage; helpers only subtract from remaining loss | source-verified |
+| Ledger / NAV | Quality flows to yield and crop value; cost already settled at install | source-verified |
 
 ## Positive path
 
-A targeted, non-expired control multiplies down the existing seeded damage for its species, raising crop quality relative to an unprotected field.
+An installed, non-habituated target-specific control reduces the seeded damage multiplier on a vulnerable crop stage.
 
 ## Negative / guard path
 
-No seam returns factor exactly 1; a control never adds damage because `bestSuppression` only reduces an already-existing loss. **M-62-2:** scouting creates the seam and therefore starts damage accrual from hidden truth, even when no control is installed.
+A never-scouted field stays at factor 1. **M-62-1:** once scouting creates the seam, an unprotected field takes real seeded damage from a paid information action.
 
 ## Exact source citations
 
-- src/farmbench/engine/wildlife.ts#wildlifeFieldFactor#controlEfficacy#wildlifePressure#MAX_WILDLIFE_DAMAGE_SHARE#WILDLIFE_PROFILES
+- src/farmbench/engine/wildlife.ts#controlEfficacy#wildlifeVulnerableOnDay#wildlifeDamageRemainingForSpecies#wildlifeControlSuppressionForSpecies#wildlifeFieldFactor#MAX_WILDLIFE_DAMAGE_SHARE
 - src/farmbench/engine/agronomy.ts#createAgronomySystem#fieldPestQuality
-- src/farmbench/engine/pests.ts#economicThresholdPressure
 
 ## Evidence labels
 
-**source-verified** for all traced rows. No **runtime-probed** claim.
+**source-verified** for all rows. No **runtime-probed** claim.
 
 ## Stage-specific findings
 
-- **M-62-2 (Medium)** — damage begins on scouting, not only when protection is installed.
+- **M-62-1 (Medium):** scouting activates hidden damage on the field.

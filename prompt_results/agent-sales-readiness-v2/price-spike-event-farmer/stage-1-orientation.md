@@ -1,24 +1,44 @@
-# Stage 1 — Orientation
+# Stage 1: Orientation
 
-The agent needs to see active events and the current evening close before deciding to sell into a spike.
+## Claim under audit
 
-## What works
+Does an observation tool expose active events and the current evening close before any sale?
 
-- `get_events_summary` is registered (`tools/registry/events.ts:202`) and summarizes `state.events` with stage/magnitude via `summarizeEventBreadth` (`events-breadth.ts:159-181`).
-- Market price reads are public (`tools/registry/observe.ts:746,1324`), and the default observation publishes a `saleableLots` slice with `basePriceCentsPerUnit`, `netQuoteCentsPerUnit` and `enablingTool:'sell_spot'` (`observe-views.ts:325-375`), so an elevated close is visible beside a saleable lot.
-- Observation alerts include active events with name/severity/expiry (`observe-views.ts:1646-1663,1676-1683`).
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Tool registry plumbing | source-verified | `TOOL_REGISTRY` asserts name uniqueness at module load (`tools/registry.ts:578-644`); `providerVisibleTools()` filters placeholders (`:736-738`); `exportToolSchemas()` emits closed schemas (`:802-834`); `availableToolsForState()` filters phase/availability/domain (`:714-733`). |
+| `get_market_prices` | source-verified | `tools/registry/observe.ts:831-836` returns market state including `pricesCents`/`lastClose`. |
+| Event observation | source-verified | `summarizeEventBreadth`/`eventStage` are observation helpers (`events-breadth.ts:76-100,160-181`) surfaced through observation views. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- The event alert carries only name/severity/expiry and **no `magnitude`, affected crops, current quote or `enablingTool:'sell_spot'`** (`:1677-1683`), so the default view does not connect "price spike" to the sale lever.
-- `PROFIT_OPPORTUNITIES` has no spike-sale entry (`profit-opportunities.ts:16-300`); the `sell_spot` opportunity (`:308-313`) is generic and does not mention spikes.
-- Alert lifetime is inconsistent with pricing: observation filters `expiresAtTick >= clock.ticks` (`observe-views.ts:1648`) while `isEventActive` uses `<` (`events.ts:101-111`), so a 1-tick spike is advertised active for one tick after pricing stops treating it as active.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Orientation | `get_market_prices` + observation event rows | phase `*` | read-only | none | read-only | close + staged events | none | `observe.ts:831`, `events-breadth.ts#summarizeEventBreadth` | source-verified |
 
-- Add `magnitude`, affected crops, `eveningCloseCents` and `enablingTool:'sell_spot'` to event alerts; add a spike-sale opportunity gated on an active spike plus a saleable lot; align the upper bound between `activeEvents` and `isEventActive`.
+## Verdict
 
-## Evidence
+**Partially functional.** Close and event rows are observable, but market state's `spikeMultiplier` has no reader (PS-01). No runtime probe.
 
-- `events.ts:101-111`; `events-breadth.ts:159-181`; `observe-views.ts:325-375,1646-1683`; `observe.ts`/`profit-opportunities.ts:308-313`; `tools/registry/events.ts:202`.
-- Probe unrun (EIO); alert mismatch verified by source.
+## Findings raised by this stage
+
+### PS-01 — Medium — `spikeMultiplier` is persisted but never read after the event
+
+`market-system.ts:275` writes `spikeMultiplier` onto `MarketState` (`markets.ts:57`), but repository search found no reader except its own construction and notice text (`:252,267,271,295`). After the event expires the next evening step recomputes prices from base/target, so the field is stale and cosmetic; an agent cannot query whether a spike is active from the market state alone.
+
+**Fix:** Either remove the field or add an `activeEventIds`/`spikeActiveUntil` field consumed by `get_market_prices` and `buildObservation` so the agent can see the event window.
+
+**Positive regression:** Observation during a spike reports an active `price_spike` and the multiplier used.
+
+**Negative regression:** A stale `spikeMultiplier` remains after expiry with no event row; test must fail after fix.
+
+## Regression scenarios
+
+Positive: during a spike, observation shows the event row and a bumped close. Negative: no event information is surfaced.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

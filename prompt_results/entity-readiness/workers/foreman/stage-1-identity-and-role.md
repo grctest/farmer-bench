@@ -1,55 +1,47 @@
-# Stage 1 — Identity, role string, and reaching the foreman role
+# Stage 1: Identity, role string and how the agent reaches the role
 
-**Stage verdict:** Fully functional on technical reachability (source-verified). Economic/runtime confirmation is **Not verifiable** (no probe).
+## Auditor stance
 
-## What the stage must do
+Persona: seed `farmbench-audit-049-foreman` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus one hired/promoted foreman with hands beneath, horizon 365 days / M-A-E-N. The foreman is working capacity that arrives on time and disappears at day end.
 
-The role string must be exactly `foreman`; both `hire_worker(role:'foreman')` and `promote_worker` must produce it through real handlers that mutate `WorkerState`. `ORG_OWNER_ID` must remain the root of `orgChart`, the foreman a distinct non-owner node, and `FOREMAN_SPAN_OF_CONTROL = 5` the bound recorded when the foreman takes reports. The owner must not be promotable or fireable into a nonexistent state, and `workerAvailable` must recognize the foreman as live working capacity.
+**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Role string is exactly `foreman`; direct hire path creates a `WorkerState` with that role | `tools/registry/labor.ts:107-121` (`validRoles`), `:324-337` (`worker`) | source-verified |
-| `promote_worker` promotes an employed hand to `foreman` by mapping `WorkerState` | `tools/registry/labor.ts:435-486` (`:464-468` role write) | source-verified |
-| Promotion cannot target the owner or an already-foreman; no owner role is ever granted | `tools/registry/labor.ts:450-463`; only `'foreman'` is written at `:466` | source-verified |
-| Firing keeps the worker record and sets `employed:false`; owner cannot be fired | `tools/registry/labor.ts:684-722` (`:700-706`) | source-verified |
-| `ORG_OWNER_ID = 'W-owner'` is the org root; foreman is a separate employed node | `engine/delegation.ts:29`, `:93-112` | source-verified |
-| `FOREMAN_SPAN_OF_CONTROL = 5` is the supervisor bound and is enforced | `engine/delegation.ts:35`, `:73-76`, `:130-158` | source-verified |
-| `workerAvailable` gates employed/injury/fatigue/hours for any hand including foreman | `engine/labor.ts:191-198` | source-verified |
-| Both tools are registered once, provider-visible, with workerId/role expressible | `tools/registry.ts:380-441,520-522,586-599`; `input-schema-fallbacks.json` `hire_worker`; `input-schema-fallbacks.ts:422-443,574-589` | source-verified |
-| Runtime success of a hire/promote dispatcher call | none — no authorized probe | not re-probed |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Role string | WorkerRole includes foreman (labour-management.ts:131-137); hire_worker validRoles | source-verified | role exactly foreman |
+| Direct hire | hire_worker with role=foreman (tools/registry/labor.ts:332-352) | source-verified | handler creates WorkerState with role foreman |
+| Promotion | promote_worker (tools/registry/labor.ts:719-770) | source-verified | requires an employed non-owner hand; mutates role to foreman |
+| Hierarchy | ORG_OWNER_ID root; spanFor (delegation.ts:33-36,80-86) | source-verified | foreman distinct non-owner node with span 5 |
+| Live capacity | workerAvailable (labor.ts:270); canSupervise (delegation.ts:46-53) | source-verified | employed foreman is live capacity and valid manager |
 
-## Full trace
 
-**Public tool / action + exact schema.** `hire_worker` — domain `labor`, action `hire`, phase `M/A/E` (`tools/registry/labor.ts:94-98`); no hand-written schema, so the provider schema is the generated closed fallback (`tools/registry.ts:392-427`): `role`, `skill`, `hourlyWageCents`/`hourly_wage_cents`, `shiftHours`/`shift_hours`, `certifications`/`certs`, `reliabilityScore`, `workerId`/`worker_id`, `seasonPhase`, `index` (`input-schema-fallbacks.json` `hire_worker`). `promote_worker` — domain `labor`, action `promote`, phase `M/A/E` (`labor.ts:435-438`); generated fallback has no dedicated row, so `workerId`/`worker_id` are admitted via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:422-443,574-589`). Both `worker_id → workerId` aliases normalize at `tools/registry-types.ts:220,276-293`.
+## Complete trace (all gates, source-verified)
 
-**Registration / availability predicate.** Single registration each; duplicate names throw at `tools/registry.ts:432-441`. `providerVisibleTools` hides only placeholders (`:519-522`); `exportToolSchemas` projects the same set (`:586-599`). `hire_worker` is gated by `externalLaborAllowed` (`labor.ts:98`; default true via `labour-management.ts:128-130`). `promote_worker` has no state predicate; its handler requires an already-employed non-owner hand (`labor.ts:444-463`). Delegation tools are hidden until the first hire via `available` predicates in `tools/registry/delegation.ts:33-34,63-64,137-138,164-165,195-196,222-223,250-252`; `hire_worker` itself stays visible so a solo farm can start.
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-**Handler.** `hireWorker` engine helper appends a worker (`labour-management.ts:21-26`); the real dispatcher handler builds and persists the `WorkerState` at `labor.ts:101-406` (headcount cap `:104-106`, role validation `:107-121`, wage/cert validation `:170-222`, seam upsert `:347-360`, ledger hire cost `:361-377`). `promote_worker` handler maps the worker role and returns `canSupervise:true` plus `enablingTool:'assign_report'` (`labor.ts:441-485`).
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
 
-**Engine mutation.** `WorkerState` fields (`id`, `role:'foreman'`, `skill`, `hourlyWageCents`, `employed:true`, `certifications`, `hiredDay/hiredYearIndex`, `morale:75`) written at `labor.ts:324-337`; promotion rewrites only `role` at `:464-468`. No owner role is ever assigned by any tool.
 
-**Scheduler / Night caller.** No scheduler caller for role assignment itself. The foreman becomes schedulable through `capacityResourcesForState` (`scheduler/capacity.ts:80-109`, `crew:1+employed` at `:101`) and `operatorQualifiedForOperation` (`scheduler/index.ts:239-307`). Night morale/fatigue/pay and capacity consume the same worker record (`labor-system.ts:623-1095`).
+## Stage-specific trace
 
-**Persisted state + invariants.** Worker list lives on `state.labour.workers` (`engine/labor.ts:59-72`). Hierarchy invariants: `assertOrgHierarchy` (`delegation.ts:130-158`) rejects self-management, unknown managers, non-foreman supervisors, over-span and cycles; called by `assertDelegationState` (`state/invariants-extra.ts:483-485`) from `assertStateInvariants` (`state/invariants.ts:89,104`) on every tick and snapshot read. `uniqueWorker` ids enforced by the `DUPLICATE_WORKER` guard (`labor.ts:338-342`) and the hub's id-collection uniqueness sweep (`invariants.ts:11`).
+Both advertised entry paths are real handlers that mutate `WorkerState.role`. The owner remains root (`managerFor` heals invalid managers to the owner). A foreman cannot be promoted to owner: `promote_worker` refuses `ORG_OWNER_ID` and `hire_worker` reserves it.
 
-**Observation / alert.** `buildObservation` publishes role, skill, fatigue, certifications, managerId, morale and performance per employed hand (`observe.ts:733-752`, `observe-views.ts:1917-1935`, `observe.ts:1515-1518,1829-1837`). `get_org_chart` reports the standing tree (`tools/registry/delegation.ts:88-101`). A fresh no-crew farm gets `crewHint` pointing at `hire_worker` (`observe.ts:1752`; `labour-management.ts:133-144`).
+## Stage findings and fixes
 
-**Ledger / NAV settlement.** Hiring posts `{labor debit, cash credit}` at the seeded hiring cost (`labor.ts:361-377`) and updates `finance.cashCents` (`:391-394`). `postLedgerEntry` is the balanced single writer (`engine/ledger.ts:132,214`); `assertLedgerBalanced` runs in the invariant hub (`invariants.ts:698`). NAV reads cash and payroll-related buckets through `computeDetailedNav` (`engine/scoring.ts:508,1302`). All `source-verified`; none `runtime-probed`.
 
-**Exact source symbols.** `ORG_OWNER_ID` `engine/delegation.ts:29`; `FOREMAN_SPAN_OF_CONTROL` `:35`; `orgChart` `:93`; `assertOrgHierarchy` `:130`; `WorkerState` `engine/labor.ts:19`; `workerAvailable` `:191`; `hireWorker` `engine/labour-management.ts:21`; hire handler `tools/registry/labor.ts:101`; `promote_worker` handler `:441`; `TOOL_REGISTRY` `tools/registry.ts:380`; `normalizeToolArgKeys` `tools/registry-types.ts:276`.
 
-## Gate detail
+## Positive / negative regression scenarios
 
-- **Exposed:** pass — one registry entry each, correct domain/phase, provider-visible generated schemas admit `role`/`workerId` and aliases.
-- **Reachable:** pass — `hire_worker` visible in the opening state; `promote_worker` needs an existing hand, which the handler reports specifically.
-- **Executed:** pass — dispatcher validation (`dispatcher.ts:1154-1179`) and normalization (`:1385-1389`) route to real state-mutating handlers.
-- **Effective:** pass — `WorkerState.role === 'foreman'` persisted; `canSupervise` accepts it (`delegation.ts:51-59`).
-- **Observable and recoverable:** pass — role in `readiness.crew` and `get_org_chart`; `DUPLICATE_WORKER`/`VALIDATION_ERROR` are specific and non-destructive.
-- **Settled and durable:** pass — hire ledger balanced; role survives tick/year boundaries via persisted `labour.workers`.
-- **Repeatable and economical:** technical pass; economic Not verifiable — hiring cost is catalog/seeded but no foreman-specific profit evidence exists and no probe was run.
-
-## Findings touching this stage
-
-None critical. FW-03 (High) touches the hire credential surface; see `findings-and-fixes.md`.
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

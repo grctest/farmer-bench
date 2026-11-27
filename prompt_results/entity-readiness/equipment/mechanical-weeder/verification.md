@@ -1,49 +1,35 @@
-# Verification record — mechanical weeder audit
+# Verification record — Mechanical weeder
 
-## Scope compliance
+Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-| Contract item | Status |
-|---|---|
-| Read `plan-prompt/equipment-25-mechanical-weeder.md` in full | done (95 lines) |
-| Read all non-test `lat.md/*.md` (excluded `lat.md/tests/**`, no `.cache/**` present) plus root `README.md` and `CHANGELOG.md` | done; current map was `agent-readiness`, `remediation-state`, `code-quality-improvements`, `tool-catalog`, `tool-plumbing`, `tools`, `navigation` plus domain docs |
-| Did not use `plans/` or `deferred/` for current status | respected |
-| Source-first: findings formed from current `src/` before any prior audit | respected; no `agent-readiness*/`, sales or environmental audit content was consulted for status |
-| Used `lat locate`/direct reads | `lat_search` returned no results and `lat_locate` found no sections, so all grounding used direct file reads |
-| No `bun test`, full check chain, live providers or dispatcher probes | respected; runtime marked **not re-probed** |
-| No changes to source, tests, catalogs, config or `lat.md/` | respected |
-| No sibling audit folders touched | respected; writes only to `entity-readiness/equipment/mechanical-weeder/` |
+**source-verified** = read directly from current `src/` and `lat.md/` files at audit time. **source-derived** = deterministic arithmetic over source literals (can prove an impossibility, never runtime success). **committed-artifact** = dated evidence in the repo (README/CHANGELOG/lat.md reports); not proof of today's behaviour. **runtime-probed** = a probe actually executed by this auditor: **none were run in this audit**.
 
-## Evidence labels used
+## What was actually checked
 
-- **source-verified (SV)** — every material claim in the stage docs and findings is derived from a cited `src/farmbench/...:line` or `#symbol`. This includes source-derived arithmetic (e.g. `machineWorkRateFactor(58) = 0.86`) and source-proven absence of callers.
-- **committed-artifact (CA)** — published reference profit figures quoted from `README.md`/`CHANGELOG.md`/`lat.md/validity-evidence.md`; dated evidence, not proof of today's runtime.
-- **runtime-probed (RP)** — none.
-- **historical (H)** — none used for status.
+- Direct reads and targeted symbol searches of current source: `catalog/equipment.ts`, `catalog/data/equipment.json`, `engine/machinery.ts`, `engine/machinery-system.ts`, `engine/equipment-acquisition.ts`, `engine/calibration.ts`, `engine/scheduler/{work-orders,machine-capability,index}.ts`, `tools/registry/{machinery,machinery-repair,machinery-configure,machinery-auction,registry}.ts`, `tools/registry-work-orders.ts`, `tools/registry-work-order-activation.ts`, `engine/crop-operations.ts`, `engine/crop-completion.ts`, `engine/crop-quality.ts`, `engine/soil.ts`, `engine/forage.ts`, `engine/intercropping.ts`, `engine/harvest.ts`, `engine/storage-logistics.ts`, `engine/contractor-capacity.ts`, `engine/ledger.ts`, `engine/effects.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/tick.ts`, `runner/dispatcher.ts`, `tools/input-schema-fallbacks.json`.
+- Design-doc reads and targeted section searches (non-test, current implementation map): `README.md`, `CHANGELOG.md`, `lat.md/machinery-labor.md`, `lat.md/scheduler.md`, `lat.md/land-water.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/weather.md`, `lat.md/finance.md`, `lat.md/events-markets.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/entity-readiness-implementation.md`, `lat.md/plan-prompts.md`, `lat.md/testing-readiness.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`.
+- Symbol searches for every helper named in the prompt, with live callers identified where present.
+- `lat CLI` was not used; direct file reads were the evidence path.
 
-No document claims a dispatcher path succeeded. A source-only audit can establish a defect (MW-25-01, MW-25-02, MW-25-03, MW-25-05, MW-25-06, MW-25-10, MW-25-12, MW-25-15, MW-25-16, MW-25-17), a schema/handler mismatch (MW-25-06), or a double posting (MW-25-04); it cannot establish profitability or a completed 365-day run.
+## Probes NOT run
 
-## Verification checklist by gate
+- No fixed-seed dispatcher probe, no `bun test`, no full check chain, no live model provider. The minimal public-dispatcher probe was **not authorised**, so runtime behaviour is explicitly **not re-probed**. No claim in this folder is labelled `runtime-probed`.
+- No 365-day profit reconciliation was executed; economic viability is `Not verifiable`.
+- The committed scripted reference (`docs/reference/scripted-year-baseline.json`) is a `committed-artifact` only; it is unprofitable on seeds 1–3 and does not establish this machine's profit.
 
-| Gate | Source evidence checked | Result |
-|---|---|---|
-| Exposed | `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `fallbackArgKeysFor`, name-uniqueness scan | Mostly pass; MW-25-06 |
-| Reachable | phase/availability predicates, cash/duplicate/catalog guards, capacity derivation | Pass |
-| Executed | `invokeTool` → `validateToolArgs` → `normalizeToolArgKeys` → handler → engine → scheduler/Night | Mostly pass; MW-25-01/02/03 |
-| Effective | seedbank, resistance, condition, fuel, repair, resale reads | Mostly pass; MW-25-04/08/13/14 |
-| Observable and recoverable | `buildObservation`, `observe-alerts`, `get_machinery_status`, `get_field_status` | Partial; MW-25-05/09/12 |
-| Settled and durable | `postLedgerEntry`/`applyEffects`, `assertStateInvariants`, `runTick`, `scoreFarmRun`, snapshots | Partial; MW-25-01/04/11 |
-| Repeatable and economical | second-season seams, counterfactual lens coverage | Not verifiable; MW-25-16 |
+## Stale or absent cited symbols
 
-## Source symbols confirmed present
+- `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` — present as a module-private function (line 1541), live via `createMachinerySystem` (line 521), not exported.
+- `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` — module-private (line 1724), called at line 516.
+- `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` — module-private (line 931), called at line 511.
+- `src/farmbench/tools/registry/machinery-configure.ts#configureToolEntries` — alias of `configureMachineToolEntry` declared in `tools/registry/machinery.ts:128`; the canonical definition is in `machinery-configure.ts:28`.
+- `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` fee application — gross only; fees live in `auctionSettlement` (lines 1711-1729).
 
-`catalog/equipment.ts#parseEquipmentCatalog`, `#EQUIPMENT_OPERATIONS`; `tools/registry/machinery.ts#machineryToolEntries`, `#buy_machine`, `#sell_machine`; `engine/equipment-acquisition.ts#buyMachine`, `#leaseMachineCostCents`; `engine/machinery.ts#checkMachineConfigure`, `#applyMachineWear`, `#weatherWearMultiplier`, `#breakdownHazard`, `#machineWorkRateFactor`, `#machineGrounded`, `#machineFuelBurnL`, `#machineHoursUntilService`, `#repairQuoteCents`, `#repairDowntimeDays`, `#resaleValueAtCondition`, `#auctionRealisedGrossCents`, `#coldStartFailureRisk`, `#machineColdExposureLossPct`; `engine/machinery-system.ts#createMachinerySystem`, `#runScheduledMaintenance`, `#applyMachineLayUp`, `#applyCalibrationConsequences`; `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`; `engine/crop-operations.ts#applyFieldOperationCompletion`; `engine/crop-completion.ts#applyCropWorkOrderCompletion`; `tools/registry/machinery-configure.ts#configureMachineToolEntry`; `tools/registry.ts#exportToolSchemas`; `engine/observe.ts#buildObservation`; `engine/tick.ts#runTick`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants`.
+## Finding coverage
 
-## Lat post-task checklist
+10 findings are recorded: COMMON-01, COMMON-06, COMMON-07, COMMON-08, WEED-01, COMMON-02, COMMON-03, COMMON-04, COMMON-05, COMMON-09.
+Each has an exact file/symbol fix and positive/negative regression in `findings-and-fixes.md`.
 
-- **Update `lat.md/`**: not applicable and explicitly forbidden by the audit's hard constraints (no modification to source, tests, catalogs, configuration or `lat.md/`).
-- **Run `lat check`**: attempted; the `lat` CLI is not on `PATH` in this environment (`lat: command not found`) and the built-in Lat check returned `Check failed`. No semantic-search index or API key was available, so grounding used direct reads as the prompt permits. Because the graph could not be validated and must not be edited here, this post-task item remains unsatisfied by tooling, not skipped by choice.
-- No source, test, catalog, configuration or `lat.md/` file was created or modified by this audit.
+## Reproduction guidance
 
-## Bottom line
-
-Technical support for the mechanical weeder is **partially functional**: the implement's identity, acquisition, wear, repair, disposal and weed physics are wired end to end, but a free NAV mint, a missing attachment gate, a permanent lay-up flag, a double fuel posting and a dead cold-start alert prevent a "fully functional" verdict. Economic viability is **not verifiable** from source alone; no weeder-specific fixed-seed cycle or counterfactual lens exists, and published reference profitability belongs to a different driver.
+To convert the source-only verdict into a runtime verdict, replay seed 42 / `standard` / 365-day horizon through the public dispatcher with an entity-focus persona and assert: one ledger posting per acquisition/disposal, one stone/lime/weed/stand/lot state change per work order, guard codes on each forced failure, and invariants after each `runTick`.

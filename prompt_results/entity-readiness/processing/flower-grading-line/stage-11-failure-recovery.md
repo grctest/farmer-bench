@@ -1,40 +1,29 @@
-# Stage 11 — Failure modes and recovery
+# Stage 11 — Failure modes and recovery (`flower_grading_line`)
 
-Verdict: **Not functional**. None of the line guards (insufficient cash/capacity, wrong crop, forged grade/price, warm or skipped cool, bouquet without inputs, stale shelf life, cull sale) can be forced.
-
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No flower tool to reject |
-| Reachable | Fail | No flower batch state |
-| Executed | Fail | No handler |
-| Effective | Fail | No guard consequence |
-| Observable and recoverable | Fail | No enabling tool |
-| Settled and durable | Fail | No invariant exercised |
-| Repeatable and economical | Fail | No retry |
+Verdict: **partially functional**. Evidence class: **source-verified**.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
+| Guard | Rejection | Non-destructive? | Source |
 |---|---|---|---|
-| Tool codes are central | `src/farmbench/tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES` | No flower-line codes | source-verified |
-| Dispatcher is transactional | `src/farmbench/runner/dispatcher.ts#invokeTool:832` | Generic rollback/idempotency | source-verified |
-| Value-added invariants are live | `src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState:863` | Known lines/batches only | source-verified |
-| Design intent requires guards | `lat.md/tool-domains.md:29` | Taxonomy documented; no flower case | committed-artifact |
+| Insufficient cash (build) | `INSUFFICIENT_FUNDS` | yes | `value-added-processing.ts:518–520` |
+| Line cap | `RECORD_CAP_EXCEEDED` (six) | yes | `value-added-processing.ts:515–517` |
+| Wrong crop at flower bench | `NON_ORNAMENTAL_LOT` | yes | `postharvest.ts:417–420` |
+| Caller grade/price | `ignoredArgs` echoed, state-derived grade/price kept | yes | `tools/registry/value-added-processing.ts:70–75` |
+| Warm/skipped cool | no line-level guard exists | n/a (gap) | stage 4 |
+| Bouquet without graded bunches | no guard exists | n/a (gap) | stage 5 |
+| Over-capacity batch | `CAPACITY_EXCEEDED` with `remainingKg` | yes | `value-added-processing.ts:650–659` |
+| Failed line / cull sale | no cull sale block; cull is only discounted at graded-lot quote | gap | `grade-discounts.ts:64` |
+| Stale shelf life | `EXPIRED_PRODUCT` at sale; 0.6 Night write-down | yes | `market-channels.ts:669–682`; `markets.ts:139` |
 
-## Full trace
+## Complete trace
 
-1. **Public tool/action + schema.** No flower tool.
-2. **Registration / availability.** Generic registry only.
-3. **Handler.** No flower handler.
-4. **Engine mutation.** No half-applied batch possible.
-5. **Scheduler / Night caller.** No flower Night pass.
-6. **Persisted state + invariants.** No flower seam to corrupt.
-7. **Observation / alert.** No recovery code.
-8. **Ledger / NAV settlement.** No money moves.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc row **committed-artifact**.
-
-## Findings
-
-FGRD-01 through FGRD-11 apply. Each fix needs a specific non-destructive code with an `enablingTool` and a regression pair. See `findings-and-fixes.md`.
+- **Tool/schema**: failures return the original state plus a specific code; no partial mutation.
+- **Availability/reachability**: all guards precede ledger writes.
+- **Execution**: dispatcher commits only successful handlers.
+- **Scheduler/Night**: rejected batches consume no capacity.
+- **Observation/recovery**: status tools disclose the next enabling tool; retry after acquiring a real graded lot/cash works.
+- **Ledger/NAV**: no cash or lot minted on rejection.
+- **Exact fixes**: (1) add `UNGRADED_INPUT` / `CULL_NOT_SALEABLE` in `engine/value-added-processing.ts#processValueAddedBatch` and the florist sale handlers; (2) add `COOL_STEP_REQUIRED` when a `flower_grading_line` batch is packed without recorded holding conditions; (3) raise the line cap or add a flower-specific cap so the named line is buildable.
+- **Positive regression**: graded `florist_a` bunches pass, cull and ungraded bunches return specific codes with unchanged state.
+- **Negative regression**: a caller-supplied grade/price cannot convert a rejection into a sale.

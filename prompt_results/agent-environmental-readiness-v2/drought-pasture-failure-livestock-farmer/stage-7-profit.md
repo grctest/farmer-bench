@@ -1,9 +1,14 @@
 # Stage 7 — Profit
 
-**Design intent.** `lat.md/scoring.md#NAV and outcomes` makes NAV the single source of truth; `README.md:3-5` publishes the 365-day reference result and its profitability flags.
+**Question:** does a fixed-seed 365-day year reward drought preparation and aid, and punish neglect through mortality?
 
-**What reaches cash/NAV.** Drought preparation has real cash effects: withered pasture (`grazing.ts:110`) and 1.5× water demand (`livestock-tick-helpers.ts:319`) reduce production and can kill head; mortality and reduced `productUnits` lower milk/egg/wool sales; `claim_disaster_aid` settles a real `receivables`/`gov_payments` entry and a scheduled `grant_payment` (`registry/disaster-aid.ts:202-245`), later collected to cash. So survival mechanics are not cosmetic at the cash-flow level.
+**Status:** source-derived prediction only; **no runtime probe was executed**, no provider invoked.
 
-**What breaks the profit proof.** (1) Free water top-ups (`registry-livestock.ts:1154-1156`) let an agent neutralise the water penalty without paying, so preparation has little marginal benefit. (2) Herd NAV stays at fixed `herd.valueCents` (`scoring.ts:392-395`), so drought mortality never writes down terminal herd value. (3) No drought/pasture driver exists in `lifecycle-drivers.ts`, and `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:6-12`) has no drought or reserve-cover lens. (4) Reference profitCents are −470,673 / +883,993 / +1,511,275 for seeds 1/2/3; seed 1 is unprofitable, and the scripted driver is crop-and-layer only, never exercising drought survival or aid.
+**Source-verified profit levers:**
+- Punish: 1.5× water demand (`livestock-tick-helpers.ts:330`) plus 0.1× pasture regrowth (`grazing.ts:108,171`) reduce sufficiency → `conditionDrift` and `settleMortality` (`livestock-tick.ts:1195`) cut health and integer head. Full-dump/winter paths also scale feed need.
+- Reward: `dip`/reserve care and `claim_disaster_aid` pay into a 45-day receivable (`registry/disaster-aid.ts:205-244`); `reserveCoverageDays` gives advance warning (`observe-views.ts:2230`); `waterSourceDroughtAvailability`/`wellCapacityMm` price drought discounts on irrigation (`water-rights.ts:273-280`).
+- Counterfactual status: `lat.md/environmental-systems.md#Environmental readiness integration` cites paired `evaluateEnvironmentalLenses` counterfactuals, but no drought-specific managed-vs-neglected result is published in `lat.md/`.
 
-**Fix.** Price water deliveries, scale herd NAV with surviving head/condition, add a `drought_survival` careful/control driver with a published NAV counterfactual and profitability floor, and have the scenario driver actually file and claim aid.
+**Verdict:** The mechanics are consequential by construction, but the F1 authority split can make the season *look* safe in observation while losses accrue — the agent cannot reliably be rewarded for preparation it cannot see. Fix F1/F2 before judging profit.
+
+**Fix:** publish a `drought_survival` paired counterfactual and a realized `droughtMortalityCents` in the herd view.

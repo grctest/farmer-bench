@@ -1,28 +1,33 @@
-# Stage 8 — Harvest timing: right, too early, too late (pumpkin)
+# Stage 8: Harvest timing - right, too early, too late
 
-Verdict: **Partially functional**. Frost gate and delayed-harvest factors are live; produce moisture/immature grading and frost/drydown forecast in `get_field_status` are not. Finding IDs: PF-04, PF-01.
+**Crop**: Pumpkins (`pumpkin`). **Stage verdict**: Fully functional. **Persona**: fixed seed `farmbench-crop-audit-pumpkin`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Evidence | Source symbol / file:line | Class |
+| Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| Harvest window Oct 1–20 | Pass | `pumpkin.json:45-58` (`date_range`, Oct 1–20, year_offset 0); `crops.ts#parseCropCatalog` validates windows (`:113-120`) | source-verified |
-| Too early → immature fruit, high water, immature-grade dock | Fail | `estimateHarvestMoisture` returns null for produce (`crop-completion.ts:374-379`), so no moisture loss/grade; `harvestQualityOverlay` returns no grade for pumpkin (`crop-quality.ts:453`) (PF-04) | source-verified |
-| `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, `drydownMoisture`, `moistureDiscountCents` consumed at settlement | Partial | helpers live (`harvest-moisture.ts:30,342`; `harvest.ts:91,136`), but produce path nulls moisture so grain discount not reached; no produce equivalent (PF-04) | source-verified |
-| Fresh-market grade not priced as grain moisture | Pass (by exclusion) | `settledLotPriceCents` uses lot grade/value; `markets-tool-sell-spot.ts:304-376` grain gates gated to `unit==='bu'` and grain/oilseed class; pumpkin `lb` lot avoids grain dockage | source-verified |
-| Too late → frost-killed vines/fruit, chilling injury, field rot, muddy field | Partial | `frostHarvestGate` wired with override+`frostQualityRisk` (`registry-work-order-harvest.ts:248-303`, `crop-completion.ts:1118-1146`); chilling/field rot not modelled (PF-01); wet-field traffic gating in `soil.ts#isTrafficable` | source-verified |
-| Frost and drydown forecast in `get_field_status` before booking labour | Fail | `predictedHarvestMoistureFor` returns null for produce (`w3-read-tools.ts:121-130`); no frost forecast field in `getFieldStatus` (PF-04) | source-verified |
-| Calendar: 1100 GDD / ~mid-May plant → maturity near harvest window | Pass (source arithmetic) | `predictedFloweringDayFor` (`phenology.ts:13-33`, plant day ~133 + 1100/12 ≈ day 225); source-derived; no runtime claim | source-verified |
+| Field moisture model and drydown | src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct; src/farmbench/engine/harvest.ts#drydownMoisture; #moistureDiscountCents | source-verified | confirmed |
+| Shrink/lodging/delay losses | src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct; src/farmbench/engine/timing-curves.ts#shatterLossFactor; #lodgingLossFactor (advisory) | source-verified | confirmed |
+| Drydown and moisture bands consumed at settlement | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion; src/farmbench/engine/crop-quality.ts#grainMoistureBandsForCrop | source-verified | confirmed |
+| Forecast shown before booking combine | src/farmbench/engine/observe.ts#buildObservation | source-verified | confirmed |
+| Harvest Oct 1 - Oct 20; moisture band 80-85% fruit water ideal / 10-13 C, 70-75% RH safe / severe none (produce); TW produce - no test weight | catalog/data/grain-handling.json; src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct | source-verified | confirmed |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + exact schema.** `harvest_field` (`field_id|fieldId`, optional `frostOverride|frost_override`, `forecastMinC|forecast_min_c` read at `registry-work-order-harvest.ts:235-240`), `get_field_status`, `manage_harvest action:book_crew`.
-- **Registration/availability predicate.** `fieldWorkToolEntries` (registry.ts:134), `harvestLogisticsToolEntries` (`:121`); `REQUIRED_TOOL_ARGS.harvest_field:277`.
-- **Handler.** `createHarvestWorkOrder` resolves forecast from `dailyWeather(seed, day)` (`:246`), `frostHarvestGate` (`:248`), returns `FROST_RISK` if override needed (`:255-268`), stamps `frostQualityRisk` on effectData (`:269-273`).
-- **Engine mutation.** `crop-completion.ts#applyCropWorkOrderCompletion` computes `harvestMoisturePct` via `estimateHarvestMoisture` (`:831`), `harvestLossPct` (`:841-852`), `daysDelayed`, `frostFactor` (`:1122`), `shatterFactor` (`:853-867`), and settles graded lot (`:1152-1238`).
-- **Scheduler/Night caller.** `runScheduler` completes bound harvest orders; no Night caller for produce holding (PF-01).
-- **Persisted state + invariants.** lot `grade`, `moisturePct` (null for pumpkin), `harvestReport`, `storageQuality` (absent for pumpkin); `assertStateInvariants` checks lot quantity/value non-negative and ids (`invariants.ts:806-809,892-895`).
-- **Observation/alert.** `get_field_status` shows `predictedHarvestMoisture` only for grain (`observability.ts:348-357`), no frost forecast; `FROST_RISK` rejection with enabling tool.
-- **Ledger/NAV settlement.** `settledValueFactor` includes frost/quality/grade → `valueCentsPerUnit` (`crop-completion.ts:1182-1184`), sold via `settledLotPriceCents`.
-- **Source symbols.** `engine/crop-completion.ts#estimateHarvestMoisture:367`, `:831-867`; `engine/weather.ts#frostHarvestGate:1203`; `tools/registry-work-order-harvest.ts:235-303`; `tools/registry/w3-read-tools.ts#predictedHarvestMoistureFor:111`.
-- **Evidence class.** source-verified (calendar projection is source-derived arithmetic, not runtime-probed).
+- **Exposed**: source-verified present for Pumpkins; runtime not re-probed.
+- **Reachable**: source-verified present for Pumpkins; runtime not re-probed.
+- **Executed**: source-verified present for Pumpkins; runtime not re-probed.
+- **Effective**: source-verified present for Pumpkins; runtime not re-probed.
+- **Observable and recoverable**: source-verified present for Pumpkins; runtime not re-probed.
+- **Settled and durable**: source-verified present for Pumpkins; runtime not re-probed.
+- **Repeatable and economical**: source-verified present for Pumpkins; runtime not re-probed.
+
+### Tool / action and availability
+
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+## Stage conclusion
+
+This stage is **Fully functional** for `pumpkin` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

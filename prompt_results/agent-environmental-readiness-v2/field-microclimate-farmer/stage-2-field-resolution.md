@@ -1,26 +1,19 @@
-# Stage 2 — Field resolution (field-microclimate farmer)
+# Stage 2 — Field resolution
 
-**Stage question:** does a regional forecast resolve to field-level weather via each field's location and profile?
+**Question:** does a regional forecast resolve to field-level weather via each field's location and profile?
 
-Verdict: **Functionally wired, but the profile is neutral.** `weatherForField` correctly composes regional + field weather; with no profile the result is only ID-hash temperature noise and convective-rain correlation.
+## Source-verified caller chain
 
-## What works
+`weatherForField` (`src/farmbench/engine/weather.ts:803-829`) → `weatherForRunDay` (`:1586-1623`, regime-adjusted regional day) → `fieldWeather` (`:730-786`).
 
-- `weatherForField` (`src/farmbench/engine/weather.ts#weatherForField:685-708`) composes `weatherForRunDay` with `fieldWeather(..., profile)`; it is used by `get_field_microclimate` (`observability.ts:1007-1016`) and is the intended single field-resolution helper.
-- `fieldWeather` (`weather.ts#fieldWeather:612-668`) derives per-field rain from distance to the seeded convective cell via `convectiveRainCorrelation` (`calibrated-weather.ts`), adds a seeded ±1 °C temperature offset keyed by field id, and applies elevation/frost-pocket offsets when a profile is present (`:643-658`).
-- `settleFieldWeatherAndSoil` (`src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil:34-67`) resolves the profile and local weather on every agronomy tick, so field weather reaches soil flux, GDD and quality.
-- `cellWeatherInputs` / `hailSwathForDay` (`src/farmbench/engine/spatial/weather-field.ts:64,140`) are live in the realism grid tick (`src/farmbench/engine/spatial/grid-tick.ts:547,577-...`) for per-cell weather.
+- `fieldWeather` validates day 1..365 and matching `weather.day`, draws a field-specific temperature offset on the seeded `weather` stream, computes `location = profile?.locationM ?? fieldLocationFromId(fieldId)` (`:748`), and scales precipitation by convective-cell correlation (`:749-758`).
+- With a profile present it applies `elevation * 0.01` to both tMin/tMax (clamped ±1.5 °C), adds the frost-pocket offset to tMin, and scales precip by `1 - elevation*0.01` clamped [0.5, 1.5] (`:761-776`).
+- `fieldLocationFromId` hashes the field id into a ±5,000 m centroid (`:1253-1265`), so two field ids can fall in different convective cells without any caller-supplied coordinate.
+- `agronomy-field-weather.ts#settleFieldWeatherAndSoil` (`:94-104`) resolves the profile through `fieldWeatherProfileForField` and `frostPocketOffsetForProfile` for the live agronomy tick; `observe-views.ts:1955-1997` publishes the same resolved local weather and forecast to the agent when a seed is available.
 
-## What is broken / missing
+## Gaps / broken
 
-1. **Profile always neutral (Critical).** `fieldWeatherProfileForField` returns zeros/1 (Stage 1); the `if (profile !== undefined)` branch in `fieldWeather:643-658` always executes with zero elevation and pocket, so the documented "ridges warmer/drier, pockets colder/wetter" physics never produces a differential.
-2. **`cellWeatherInputs` is `realism_v1`-only (Medium-High).** The grid tick is gated by `gridTickEnabled` (`spatial/grid-tick.ts`), so the standard ruleset has no per-cell truth; the persona's standard run has only whole-field weather.
-3. **Forecast reads are regional (Medium).** `get_weather_forecast` builds from `dailyWeather`/`forecastWeather` (`weather.ts#forecastWeather:491`) and does not accept a field-resolved path into `weatherForField`; `get_field_microclimate` is the only field-local weather read, and it reports *today*, not a forecast.
+- `standardCellWeatherFor` (`src/farmbench/engine/spatial/weather-field.ts:193-251`) uses only `fieldLocationFromId`; it ignores the persisted frost pocket, elevation, hail multiplier and drydown rate. Under `realism_v1` grid truth, per-cell weather can diverge from the field-level microclimate path.
+- `cellWeatherInputs` (`:156-171`) is a pure day→cell converter; the prompt's claim that it is "truly per-field/per-cell" holds only for the delta passed in by its caller, not from the profile itself.
 
-## How to fix
-
-- Populate profiles (Stage 1) so `fieldWeather`'s profile branch yields real differences; add a two-field assertion that local tMin/precip differ beyond ID noise.
-- Add a `fieldId` argument to the forecast tool that delegates to `weatherForField` for each forecast day.
-- Optionally enable a lightweight cell-weather seam in `standard` (without rasters) for the persona's per-field lens.
-
-Cross-refs: [[lat.md/weather#Field weather]], [[lat.md/weather#Forecasts]], [[lat.md/spatial-realism#Grid truth]].
+**Verdict:** works on the standard field path; grid/cell path does not consume the profile. **Runtime-probed: none.**

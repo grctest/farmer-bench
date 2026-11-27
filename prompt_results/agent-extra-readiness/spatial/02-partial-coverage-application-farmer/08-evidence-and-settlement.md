@@ -1,35 +1,22 @@
 # Stage 8 — Evidence and settlement
 
-## Question
+Question: does a fixed-seed 365-day year produce observable evidence that partial-coverage applications are locally settled?
 
-Does a fixed-seed 365-day year produce observable evidence that the partial-coverage guarantee holds, or is the mechanic cosmetic?
+## Probe [runtime-probed]
 
-## Intended contract (docs)
+`bun run farmbench run --seed 1` → 1460 steps, NAV 12,083,605 cents, hash `26d5020f…`. The no-op driver performs no applications, so this season contains no coverage masks or deposits. `state2.ts` proved the realism grid Night-close machinery (52 chunks closed, `gridQuality` written) on a 1 m field; `pure.ts` proved mask fraction, rate capping, spray damage, setback predicate and pest spill arithmetic. No tool-driven half-field pass was completed in this audit, so no end-to-end local-deposit claim is made.
 
-`lat.md/simulation.md#Phase clock:7-11` defines four phases per day and a nightly settlement close; `lat.md/simulation.md#Tick ordering:13-17` fixes canonical system order. `lat.md/scheduler.md#Coverage and zones` and `lat.md/spatial-internals.md#Cell nutrient and spray health` promise partial completion and local burn. `lat.md/scoring.md#NAV and outcomes:7-11` says NAV is the single source of truth, so a real mechanic should be able to change it. `lat.md/agent-readiness.md#Extra audit prompt families:57-61` says these audits test whether the mechanic is live, observable and correctly settled.
+## What is observable today
 
-## What works
+- Work-order `coverage.doneRuns`, `doneAcres` and `zoneProgress` via `get_work_orders`.
+- Zone `acres`, pest/disease and grid shape via `get_zone_detail`.
+- Moisture/checksum via `get_grid_status`; no N/P/K, burn, sprayDamage or qDay fields in any tool.
+- Spray damage and pest spill are settled in zone/legacy state (`crop-zone-commit.ts:487-513,848-857`) but not surfaced per cell.
 
-- A full engine year is stable: `endPhase` ×1460 under both rulesets completed with `firstError: null` and a canonical terminal clock (`standard`: year 1 day 1 morning, tick 1460, hash `8a648f99…`, NAV 19,359,296; `realism_v1`: 1464 ticks because four dispatcher phases preceded it, hash `28b614be…`, NAV 12,682,277) (`p05`).
-- The partial applications leave durable, inspectable state. After the year, the realism run still has `zoneApplicationLogCount: 2` with kinds `[fertilizer, spray]` and rates `[843.2, 6]`, `zoneN: 1040.10`, `zoneSprayDamage: 0.36` — exactly the values written at commit (`p05`). The public CLI no-op run reproduces the standard hash and NAV (`bun run farmbench run --seed 1`: 1460 steps, hash `8a648f99…`, NAV 19,359,296).
-- The zone grid closes nightly: last grid stats show `cells 1620`, `dirtyClosed 0`, `fieldQDay 1`, a stable checksum (`p05`).
-- Tool-driven setup is reachable across phases: `order_input`, `plant_field`, `fertilise_field`, `spray_field` all returned `ok:true` in the realism season probe (`p05` `actions`).
+## Verdict
 
-## What is broken or missing for an AI agent
-
-- **The evidence proves the bug, not the guarantee.** The half-field 2× pass left a whole-zone 945 kg/ha N deposit and the over-rate spray left a whole-zone 0.36 damage value; neither has a clean counterpart because seed 1 has one zone. The season's observable state is therefore a whole-field treatment wearing a partial-order label (`p02`, `p05`).
-- **Nothing downstream consumes the zone truth.** After the year, `zonePestLevel: null`, `gridStatsTail.qDayByZone: {}` and `nutrientQByZone: {}`, and NAV differs from standard mostly through input spend/damage costs, not a zone-quality channel. `zoneSoils` has no reader in agronomy/yield (`Stage 3`), and zone spray/pest truth has no reader in crop quality (`Stage 5`), so the application cannot change a yield decision.
-- **A tool-only season does not reach day 365.** Calling `invokeTool(session, 'end_phase', {})` 1460 times stalled at reflection: clock tick 974/978, day 244/245 (`p05` first version). The agent must resolve reflection with a different tool or use the engine `endPhase`; no observation tells it that 1460 `end_phase` calls are insufficient.
-- **No settlement receipt distinguishes partial from whole-field.** There is no report/score line for "worked acres vs clean acres", no burn delta, and no drift factor in the zone application log (`p04a`); `zoneApplicationLogs` is readable only by the VRA status tool (`observability-variable-rate.ts:194,286`), not by a general `get_fertilizer_applications`/`get_zone_detail` view.
-- **The profitability question is explicitly out of scope but still a blocker in the background:** both fixed-seed years end with a large NAV but the documented profitability floor remains unproven (`lat.md/agent-readiness.md#Cross-persona gaps`), so "correctly settled" cannot be inferred from NAV alone.
+The partial-coverage math is live for zone-level settlement, but the audit's persona cannot observe or drive a locally burning half-field end-to-end: the rate cap neutralizes double-rate concentration (F2), the cell raster is not fed by applications (F1), the buffer mask is dead (F3), and the read surface omits the relevant state (F4).
 
 ## Fix
 
-1. After fixing stages 2–7, add a seed-1 regression that runs a 20/40-acre pass at 2× and asserts (a) only worked zone/cells gain N, (b) burn factor < 1 only in the worked zone, (c) drift loss appears in the log on a windy day, and (d) harvest yield/NAV differ from the no-application control.
-2. Surface a settlement receipt in `buildObservation`/`get_zone_detail`: worked acres, worked fraction, applied rate per worked acre, drift loss, and post-pass zone quality for each application.
-3. Document or fix reflection handling for `end_phase`, and add a `get_clock_status`/`advance_one_day` hint so a tool-only agent can complete all 1460 ticks without dropping into engine APIs.
-4. Keep the canonical no-op hash as a comparability control and add a separate realism partial-application golden so the mechanic has its own identity.
-
-## Evidence citations
-
-`p05.out` full comparison and `actions`; CLI `bun run farmbench run --seed 1` output; `p02.out` `B_half-double`/`B_full-single`; `p04a.out` `RESULT`; `p06.out` caller scan; `src/farmbench/engine/spatial/grid-tick.ts:625-663`; `src/farmbench/tools/registry/observability-variable-rate.ts:194,286`; `lat.md/simulation.md#Phase clock:7-11`, `lat.md/scoring.md#NAV and outcomes:7-11`, `lat.md/agent-readiness.md#Extra audit prompt families:57-61`.
+Add a scripted seeded driver under `realism_v1 --cellM 5` that completes a half-field fertilize/spray order, then asserts in the run result: worked-cell N delta, headland N unchanged, per-cell burn factor, zone qDay, neighbour pest pressure, and setback breach flag. Expose those fields through `get_grid_status`/`get_zone_detail`.

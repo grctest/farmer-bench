@@ -1,28 +1,20 @@
-# Vertebrate-pest farmer — agent readiness v6
+# Vertebrate-pest farmer — agent readiness v6 (current-source snapshot)
 
-**Overall verdict: Partially functional**
+**Overall verdict: Partially functional.** Technical support is partial; economic viability is not verifiable from source.
 
-This is a current-source snapshot, not a runtime benchmark result. Technical support and economic viability are reported separately; no provider, test suite, script, runtime probe, or CLI command was executed.
+The assigned prompt, non-test `lat.md/` design/implementation-map docs, `README.md` and `CHANGELOG.md` were read, then all claims were re-derived from current source. No `bun test`, full check chain, script, CLI, fixed-seed dispatcher probe or live provider was run. Evidence labels are **source-verified**, **committed-artifact** and **historical**; no **runtime-probed** claim.
+
+## Recorded persona context (intent, not executed)
+
+Seed 1 (prompt example), ruleset `standard`, canonical opening scenario with the opt-in wildlife/field-work seams, 365-day horizon. No run was performed.
 
 ## Technical support (source-verified)
 
-Source-verified: `get_wildlife_status`, `scout_wildlife` and `install_wildlife_control` are single registered entries reaching real handlers. Scouting charges the standard fee, draws bounded noisy observations from an isolated `wildlife` RNG stream and creates the optional field seam; installation posts cash, prunes inactive controls, enforces caps and unique dated ids. `wildlifeFieldFactor` is exactly one with no seam and multiplies live `fieldPestQuality` when a seam exists; controls suppress only existing seeded damage. Complaints reach `recordNeighbourComplaint`/`applyCommunityComplaintEvents` and standing effects. Gaps: status reports the latest observation without a freshness check, scouting itself activates hidden seeded damage, and control profiles are not exposed before purchase. Technical support is partial.
+`get_wildlife_status`, `scout_wildlife` and `install_wildlife_control` are single registrations reaching real handlers. Scouting charges the standard fee, draws bounded noisy observations from an isolated `wildlife` RNG stream and appends bounded records; installation posts cash, prunes stale controls, enforces caps and unique ids, and decays with habituation. `wildlifeFieldFactor` is exactly one without a seam and multiplies live `fieldPestQuality` when one exists; observations now carry freshness and the status read no longer presents stale values as current. Control profiles are published in observation. Two gaps remain: scouting itself creates the seam that activates hidden seeded damage, and the status read labels an advisory-only payback boolean as `economicPayback`.
 
 ## Economic viability (not verifiable from source)
 
-Not verifiable from source. No fixed-seed 365-day persona run was executed. Scouting fees, control costs, stage-weighted damage, yield, crop sale gates, cash and NAV were traced but not measured; the published lens-counterfactual baseline is a committed artifact, not this persona's margin.
-
-## Scope
-
-The wildlife-damage manager persona: orientation, scouting, control discovery, installation, efficacy/decay, alerts/neighbour standing and profit over a 365-day horizon. Insect/disease control, fertility, irrigation and marketing are out of scope except where a wildlife decision directly changes them. No seed, ruleset or opening scenario was executed.
-
-## Method and evidence labels
-
-Prompt read in full; non-test design and implementation-map docs plus README/CHANGELOG read; traced registry assembly, schema export/validation, dispatcher gating, handlers, engine mutation, Night agronomy/community passes, observation, settlement, scoring and invariants. Searched callers of every named helper. Prior reports consulted only after current-source analysis. Labels: **source-verified**, **committed-artifact**, **historical**; no **runtime-probed** claim.
-
-## Severity counts
-
-Critical 0; High 0; Medium 2; Low 1. Re-check live source because a concurrent A1–A16 remediation wave may have closed a mapped item.
+No fixed-seed 365-day persona run was executed. Scouting fees, control costs, stage-weighted damage, yield, sale gates, cash and NAV were traced but not measured.
 
 ## Stage documents
 
@@ -36,10 +28,13 @@ Critical 0; High 0; Medium 2; Low 1. Re-check live source because a concurrent A
 | 6 | Alerts and standing | [stage-6-alerts-and-standing.md](stage-6-alerts-and-standing.md) | Partially functional |
 | 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
 
+## Severity counts
+
+Critical 0; High 0; Medium 2; Low 0. Two prior v6 findings (stale status read, hidden control catalogue) are closed in current source.
+
 ## Top open issues
 
-- **M-62-1 (Medium):** `get_wildlife_status` calls `observedWildlifePressure(field)` without the clock, so a stale observation is reported as current while alerts and damage use freshness-aware reads.
-- **M-62-2 (Medium):** scouting creates the wildlife seam, which switches `wildlifeFieldFactor` from 1 to seeded damage; a paid information action silently changes production on that field.
-- **L-62-3 (Low):** no public read exposes `WILDLIFE_CONTROLS` targets, cost or efficacy before installation.
+- **M-62-1 (Medium):** scouting creates `field.wildlife`, switching `wildlifeFieldFactor` from 1 to seeded damage; a paid information action changes production.
+- **M-62-2 (Medium):** `get_wildlife_status` publishes `economicPayback` from the advisory-only `wildlifeTreatmentDecision` without the `economicPaybackAdvisoryOnly` flag.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked table and [verification.md](verification.md) for the read list and caveats.
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

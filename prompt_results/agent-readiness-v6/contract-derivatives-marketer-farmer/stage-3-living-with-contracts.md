@@ -1,45 +1,36 @@
-# Stage 3: Living with contracts — contract-derivatives-marketer-farmer
+# Stage 3: Living with contracts
 
-## Stage verdict
+Trace roll/cancel repricing, fee overrides inside bands, shortfall buyback, status/notices persistence and force-majeure evidence requirements.
 
-Partially functional (roll/cancel/force-majeure handlers real; phase rules inherited — source-verified)
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-`roll_forward_contract`/`cancel_forward_contract` registered `*` but subject to dispatcher phase rules, and `claim_force_majeure` where evidence exists; reprice from engine mark, fee bands, shortfall buyback, notices and evidence.
+`roll_forward_contract`, `cancel_forward_contract`, `claim_force_majeure` in advanced-systems.ts (`markets/*`); `contractRollOutcome` (:1397), `contractCancelOutcome` (:1463), `appealEvidenceSatisfied` (marketing-contracts.ts:168).
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `roll_forward_contract`, `cancel_forward_contract`, `claim_force_majeure` (`advanced-systems`, `*`) — registered entries | source-verified |
-| Provider schema / fallback / aliases | Handlers read `contractId`, fee overrides and evidence keys; aliases mirrored at dispatch | source-verified |
-| Dispatcher validation | Despite `*` registration, mutation calls are rejected in Night (`PHASE_NOT_ALLOWED`) and reflection (read-only filter); `validateToolArgs` applies | source-verified |
-| Handler | `advanced-systems.ts#roll_forward_contract#cancel_forward_contract#claim_force_majeure` → `contractRollOutcome`, `contractCancelOutcome`, `forceMajeureEligible` | source-verified |
-| Engine mutation | `DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU`, `contractRollOutcome`, `contractCancelOutcome` clamp fee overrides and book shortfall buyback once | source-verified |
-| Scheduler / Night caller | `settleDueForwardContracts` absorbs status changes at Night; force-majeure relief uses recorded evidence | source-verified |
-| Persisted state / invariants | Contract status/notices persist in `state.market.contracts` and `state.notices`, bounded by invariants | source-verified |
-| Observation / alert | `get_market_standing`, `get_profit_levers`, observation deadlines disclose contract status and enabling tools | source-verified |
-| Ledger / NAV / scoring | Roll/cancel fees and shortfall buyback post once as `marketing`/`accounts_payable` and cash entries | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Exposed | advanced-systems.ts#advancedSystemsToolEntries roll/cancel/force | source-verified | Pass |
+| Executed | advanced-systems.ts:1046/1186 | source-verified | Pass |
+| Effective | DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU:4; CONTRACT_FEE_BANDS | source-verified | Pass |
+| Effective | appealEvidenceSatisfied→market-channels.ts:168 | source-verified | Pass |
+| Settled/durable | status/notices persisted | source-verified | Pass |
+| Observable | get_options / get_notices | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-A roll reprices from the engine mark, charges the published midpoint roll fee, writes a new status and notice; a force-majeure claim with recorded evidence changes contract status without duplicating a charge.
+- **Public tool/action and schema:** `roll_forward_contract` (`*`), `cancel_forward_contract` (`*`), `claim_force_majeure` (`*`)
+- **Registration and availability predicate:** Registration phase `*`; dispatcher phase rules apply; contract must exist.
+- **Handler / dispatcher validation & normalization:** Handlers call `contractRollOutcome`/`contractCancelOutcome` with the engine mark and clamped fee bands.
+- **Engine mutation:** Fee overrides stay inside published bands; shortfall buyback posts once.
+- **Scheduler / Night caller:** Night collection/settlement consumes persisted status.
+- **Persisted state and invariants:** Contract status and notices persisted.
+- **Observation / alert / recovery:** Relief requires recorded evidence; enabling tools returned.
+- **Ledger / NAV settlement:** Fees and buyback post once to ledger.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-An out-of-band fee override is ignored and reported; a claim without evidence returns a specific denial; calling a mutation in Night is rejected with `PHASE_NOT_ALLOWED`.
-
-## Exact source citations
-
-- src/farmbench/tools/registry/advanced-systems.ts#roll_forward_contract#cancel_forward_contract#claim_force_majeure
-- src/farmbench/engine/marketing-contracts.ts#DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU#contractRollOutcome#contractCancelOutcome
-
-## Evidence labels
-
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
-
-## Stage-specific findings
-
-
-No source-verified finding at this stage; see `findings-and-fixes.md` for cross-stage items.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

@@ -1,31 +1,33 @@
-# Stage 4 — Weather and climate: good and bad (pumpkin)
+# Stage 4: Weather and climate - good and bad
 
-Verdict: **Partially functional**. GDD Celsius basis, soil-temp gate, crusting, water stress, hail and hard-frost harvest gate are live; flowering-heat rule and smoke/leaf-wetness-to-spray gate for pumpkin are partial. Finding IDs: PF-04, PF-08, PF-09.
+**Crop**: Pumpkins (`pumpkin`). **Stage verdict**: Partially functional. **Persona**: fixed seed `farmbench-crop-audit-pumpkin`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Evidence | Source symbol / file:line | Class |
+| Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| GDD basis 10/32 °C, 1100 °C-days, no vernalization | Pass | `data/crops/pumpkin.json:4-10`; `phenology.ts#gddForDay`, `#stageForGdd:280`; `crop-zones.ts:123` (gddTarget 1100) | source-verified |
-| GDD is Celsius; °F input scaled ×1.8, never ±32 | Pass | `catalog/crops.ts#assertCanonicalGddUnits` 54-84 rejects ambiguous keys; `core-primitives` units convention (lat.md) | source-verified |
-| Soil-temperature gate 10 °C (spec) vs 12 °C (source) | Partial | `timing-curves.ts#PLANTING_SLOPES.pumpkin:107-114` `minSoilTempC:12`; `#soilTemperatureGate` 179-191 (PF-09) | source-verified |
-| Post-plant crusting (`CRUSTING_EMERGENCE`, `crustingStandFactor`, `replantTriggered`) | Partial | `timing-curves.ts#CRUSTING_EMERGENCE:353-360`, `#crustingEmergenceLossFraction:363-390`; `crop-zones.ts:1287-1310`; `replantTriggered` excludes pumpkin (PF-06) | source-verified |
-| Waterlogging / dryland ET deficit via `WATER_STRESS_KY`/`waterStressFactor` | Pass | `engine/yield.ts#WATER_STRESS_KY`, `#waterStressFactor`, `#etDeficitYieldFactor`; `tile-drainage.ts#drainedWaterloggingFactor` | source-verified |
-| Flowering heat (`FLOWERING_HEAT_RULES`, `floweringHeatYieldFactor`) for pumpkin | Fail | `timing-curves.ts#FLOWERING_HEAT_RULES:451-473` has corn/soybean/small_grain only; `crop-zones.ts#floweringHeatGroup:1192-1211` excludes pumpkin (PF-08) | source-verified |
-| Hail / wind / humidity in yield and observation | Pass | `weather.ts#hailSwathForDay`/`hailDamageForField`, `#relativeHumidityForDay`; `yield.ts#hailDamageFactor`; `get_field_status` publishes `hailDamagePct`, `leafWetnessHours`, `floweringHotDays` (`observability.ts:298-302`) | source-verified |
-| Hard frost before Oct 1–20 window ends | Pass | `weather.ts#FROST_TENDER_CROPS:45-52` includes pumpkin; `#frostHarvestGate:1203-1239`; wired `tools/registry-work-order-harvest.ts:235-303` with `frostQualityRisk` → `crop-completion.ts:1118-1122,1146` | source-verified |
-| `predictedFloweringDayFor` published | Pass | `phenology.ts#predictedFloweringDayFor:13-33`; `crop-completion.ts:227`; `observability.ts:303` | source-verified |
-| Smoke / leaf-wetness reaches a real disease or spray gate | Partial | `work-windows.ts#assessWorkWindow`, `engine/work-windows.ts#workWindowAlerts`; `sprayThresholdBlock`/label checks in `work-order-label-checks.ts` are advisory/priced-only except PHI/REI/PLANT_BACK/BUFFER (`tool-domains.md:29`); no pumpkin-specific disease gate | source-verified |
+| GDD is Celsius; F-days scale x1.8 only | src/farmbench/core/units.ts#GDD_FAHRENHEIT_PER_CELSIUS_DAY; #fahrenheitDaysToCelsiusDays | source-verified | confirmed |
+| Flowering forecast published | src/farmbench/engine/phenology.ts#predictedFloweringDayFor; src/farmbench/engine/observe.ts#buildObservation | source-verified | confirmed |
+| Drought / heat / crusting / frost paths | src/farmbench/engine/yield.ts#WATER_STRESS_KY; src/farmbench/engine/agronomy.ts#etWaterQualityFactor; src/farmbench/engine/timing-curves.ts#CRUSTING_EMERGENCE; #frostKillFactor; #floweringHeatYieldFactor | source-verified | confirmed |
+| Runtime weather sequence for this seed | not re-probed (no fixed-seed dispatcher run authorised) | not-probed | not established |
+| Ky path: NO WATER_STRESS_KY entry; no Ky overlay; soil gate: legacy pumpkin 12 C (prompt/design states 10 C) | src/farmbench/engine/yield.ts#WATER_STRESS_KY; src/farmbench/engine/yield.ts#waterStressCropIdFor; src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES | source-verified | confirmed |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + exact schema.** `get_forecast`/`get_climate`/`manage_work_windows` (`tools/registry/work-windows.ts#workWindowToolEntries`, `advanced-systems.ts#advancedSystemsToolEntries`), `harvest_field` with `frostOverride`/`forecastMinC` (input args read at `registry-work-order-harvest.ts:235-253`).
-- **Registration/availability predicate.** `workWindowToolEntries` at `tools/registry.ts:117`; `harvest_field` in `field_work` domain (`:134`); `dry_run` accepted for field_work (`DRY_RUN_DOMAINS:198-209`).
-- **Handler.** `createHarvestWorkOrder` (`registry-work-order-harvest.ts#createHarvestWorkOrder`) resolves forecast min from `dailyWeather(seed, day)` (`:246`) and calls `frostHarvestGate` (`:248-254`); returns `FROST_RISK` with `requiresOverride` (`:255-268`).
-- **Engine mutation.** `agronomy.ts#createAgronomySystem` per-tick `quarterlyCropGdd` (`:711-721`), pollination (`:722-733`), `applyCropNutrientUptake` (`:752-763`); `crop-completion.ts` applies `frostFactor = 1 - frostQualityRisk` (`:1122`) into `settledValueFactor` (`:1138-1147`).
-- **Scheduler/Night caller.** `engine/weather.ts#createWeatherSystem`/`createClimateSystem` tick system; `runNightAutomations` (`automation.ts`), work-window night caching (`work-windows.ts#advanceWorkWindowNight`).
-- **Persisted state + invariants.** `stand.gddAccrued`, `cumulativeQuality`, `floweringHotDays`, `hailDamagePct`, `frostDamagePct`, `leafWetnessHours`; `assertStateInvariants` checks GDD/quality bounds (`invariants.ts:585-594`) and pollination factor band (`:683-686`).
-- **Observation/alert.** `get_field_status` publishes all above; `workWindowAlerts` feed `buildObservation` (lat.md/weather.md:40).
-- **Ledger/NAV settlement.** Frost/heat/water factors multiply `settledValueFactor` → lot `valueCentsPerUnit` and NAV through `scoring.ts` lot values.
-- **Source symbols.** `engine/timing-curves.ts#PLANTING_SLOPES:34`, `#CRUSTING_EMERGENCE:353`, `#FLOWERING_HEAT_RULES:451`; `engine/weather.ts#frostHarvestGate:1203`; `tools/registry-work-order-harvest.ts:248`; `engine/crop-zones.ts#floweringHeatGroup:1192`.
-- **Evidence class.** source-verified.
+- **Exposed**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
+- **Reachable**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
+- **Executed**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
+- **Effective**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
+- **Observable and recoverable**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
+- **Settled and durable**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
+- **Repeatable and economical**: implemented with the qualification recorded in the stage verdict above; runtime not re-probed.
+
+### Tool / action and availability
+
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+## Stage conclusion
+
+This stage is **Partially functional** for `pumpkin` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

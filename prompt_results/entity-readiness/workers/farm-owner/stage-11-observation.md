@@ -1,28 +1,46 @@
-# Stage 11 — Observation, status, and the next enabling tool
+# Stage 11: Observation, status and the next enabling tool
 
-Verdict: **Partially functional**. Dedicated status tools publish real owner capacity, fatigue, hours and recovery guidance, but the default `buildObservation` view carries no owner block on a healthy owner-only farm because it is gated on injury/lifecycle seam presence.
+## Auditor stance
+
+Persona: seed `farmbench-audit-049-owner` (analysis only, not executed), ruleset `standard`, opening scenario = owner-only farm with `W-owner` as the sole worker and zero cash wage bill, horizon 365 days / M-A-E-N. The owner is a daily working resource, not a household simulation.
+
+**Stage verdict: Partially functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Trace element | Current reality (source-verified) | Exact source symbol | Class |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Public tool/action + schema | `get_owner_status`, `get_wellbeing_status`, `get_action_capacity`, `get_observation` (all generated fallback schemas, no required args). | `tools/registry/observe.ts:1207-1224`, `:1326-1342`; `tools/registry/scheduler.ts:225-264`; `tools/input-schema-fallbacks.json` | source-verified |
-| Registration / availability | All phase `*` / read-only; always available including night. | `tools/registry.ts:452-468`, `:498-517` | source-verified |
-| Handler | `ownerStatusPayload` publishes `fatigue`, `stress`, `sleepDebt`, `capacityMultiplier`, `condition`, `recoveryDaysRemaining`, `blockedCapabilities`; `ownerHoursForState` publishes budget/used. | `engine/wellbeing-system.ts:433-491`; `engine/scheduler/capacity.ts:196-208` | source-verified |
-| Engine mutation | None (read-only); `cachedObservation` memoises by state identity/options. | `lat.md/runner-internals.md#Observation and result caching` (committed map); `engine/observe.ts#cachedObservation` | source-verified / committed-artifact |
-| Scheduler/Night caller | `get_action_capacity` derives from `capacityResourcesForState` and `ownerStatusPayload` each call; provider loop rebuilds observation per round. | `tools/registry/scheduler.ts:225-264`; `engine/observe.ts` | source-verified |
-| Persisted state + invariants | Reads persisted `extendedSystems.wellbeing`, `ownerInjury`, `ownerLifecycle`; `ownerStatusPayload` tolerates absent seams with neutral defaults. | `engine/wellbeing-system.ts:450-490` | source-verified |
-| Observation / alert | **Gap:** `buildObservation` adds `owner` only when `ownerInjury !== undefined || ownerLifecycle !== undefined`; opening has neither. Alert layer adds `owner:recovery` only when unavailable. | `engine/observe.ts:1846-1880`; `engine/observe-alerts.ts:1027-1035`; `engine/scenario.ts:514-523` | source-verified |
-| Ledger / NAV settlement | Read-only tools do not post; alerts name enabling tools (`rest_until_fit`, `assign_task`, `delegate_work_order`). | `engine/observe-alerts.ts`; `engine/wellbeing-system.ts:493-519` | source-verified |
+| Owner status tool | get_owner_status (tools/registry/observe.ts:1532) | source-verified | read-only, all phases |
+| Payload fields | ownerStatusPayload (wellbeing-system.ts:433-481) | source-verified | unavailable, condition, recoveryDaysRemaining, capacityMultiplier, blockedCapabilities, fatigue/stress/sleepDebt |
+| Guidance | ownerRecoveryGuidance (:494-510) | source-verified | alternatives list with enabling tools |
+| Span/crew view | observe-views.ts:2564-2612 | source-verified | manager, spanLimit, reviewScore published for workers |
 
-## Missing from default observation on a healthy farm
 
-`ownerHoursBudget`, `ownerHoursUsed`, `fatigue`, `capacityMultiplier`, span usage (`orgChart().directReports.length`) and blocked work. An agent that only consumes `buildObservation` (not the explicit status tools) cannot see these without an extra call; this is the "hidden state / material agent friction" class. Source-verified: `grep` of `engine/observe.ts` finds owner only at the gated block (`:1862`) and the import (`:505`). The `get_action_capacity` tool does expose the numbers, so recovery is possible once the agent discovers it.
+## Complete trace (all gates, source-verified)
 
-## Gate assessment
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-- **Exposed / Reachable / Executed / Settled** — pass.
-- **Observable / recoverable** — partial: explicit tools fine, default observation gated.
-- **Effective / repeatable** — tool effectiveness pass, default view partial; no runtime probe.
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
 
-Finding: **FO-05** (Medium).
+
+## Stage-specific trace
+
+The status tool discloses capacity, fatigue, hours, injury and blocked capabilities, but not lifecycle terminal status (see stage 10).
+
+## Stage findings and fixes
+
+- OWN-02 (Medium): lifecycle terminal state absent from status payload.
+
+## Positive / negative regression scenarios
+
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

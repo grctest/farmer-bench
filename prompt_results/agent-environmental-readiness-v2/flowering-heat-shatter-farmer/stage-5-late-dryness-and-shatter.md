@@ -1,26 +1,27 @@
 # Stage 5 — Late dryness and shatter
 
-**Functional calibrated shatter curves now reach the harvest factor; no pre-harvest risk signal exists.** Late dry weather reduces standing crop before harvest through one canonical path, but the agent cannot see the risk building.
+**Verdict: Functional.** Late-season weather drives harvest moisture, and `shatterLossFactor` converts dryness plus harvest delay into a real bushel loss before settlement; soybean uses its own calibrated shatter curve.
 
 ## Design intent
 
-`lat.md/crops.md#Planting timing and weather losses` documents `shatterLossFactor` and calibrated drydown bands; `lat.md/crops.md#Yield and harvest` expects weather losses at harvest; the persona watches late-season dryness for shatter risk.
+`lat.md/crops.md#Planting timing and weather losses` lists `shatterLossFactor` among graded weather losses; `lat.md/validity#Calibration and performance` keys drydown bands to named tests.
 
-## What works
+## Traced caller chain
 
-- `shatterLossFactor` (`timing-curves.ts#shatterLossFactor:478-492`) is now called from harvest settlement for grains, and `soybeanShatterBushelsPerAcre` (`calibrated-weather.ts:467-477`, 0.5 bu/ac per point below 11 % moisture) is called for soybean (`crop-completion.ts:849-862`).
-- The generic wet/delay loss is kept but with `dryShatterMoisturePct: 0` to avoid double counting (`crop-completion.ts:835-848`), so there is one canonical dry-shatter path.
-- `shatterLossPct` is recorded in harvest result data (`crop-completion.ts:1160-1161`), and `harvestedYieldPerAcre` multiplies by `calibratedShatterFactor` (`:864-868`), so standing bushels really fall.
+`crop-completion.ts#estimateHarvestMoisture:551-620` (uses `dailyWeather` over maturity→harvest days, RH and `calibratedFieldDrydownRate`) → `shatterLossFactor(harvestMoisturePct, daysDelayed)` (`timing-curves.ts:677-691`) or `soybeanShatterBushelsPerAcre` (`calibrated-weather.ts:471-481`) → `calibratedShatterFactor` → `harvestedYield(..., (1-harvestLossPct/100) × calibratedShatterFactor, 1)` (`crop-completion.ts:1635-1666`).
 
-## What is broken / missing for an AI agent
+## What works (source-verified)
 
-- No pre-harvest shatter observation: `FieldObservation` has no `grainMoistureEstimatePct`, `daysPastMaturity` or `shatterRiskPct` (`observe.ts:124-192`), and `environmentalReadinessAlerts` has no shatter/drydown source (`observe-alerts.ts:738-880`). The agent only learns the loss after harvest.
-- `get_field_status` advertises a "seven-day predicted harvest moisture" (`registry/observability.ts:189`), but this does not extend to a season-scale drydown/shatter outlook.
-- `soybeanEmcMoisturePct` and `calibratedDrydownRatePctPerDay` (`calibrated-weather.ts:422-465`) remain unwired helpers, so low-humidity drydown acceleration is not modelled; the shatter curve uses an estimated harvest moisture from `estimateHarvestMoisture` instead.
-- `scripts/calibration-report.ts:85,475` still calls the legacy `shatterLossFactor` in a way that does not mirror the harvest path's soybean branch.
+- `shatterLossFactor` is zero-loss at `daysDelayed === 0` and otherwise scales with dryness `max(0, 20 − moisturePct)/20` and days delayed (`timing-curves.ts:688-691`).
+- Soybean shatter is priced from `CALIBRATED_DRYDOWN.soybean.shatterThresholdMoisturePct = 11` and `0.5 bu/ac per % below` (`calibrated-weather.ts:410-422,471-481`), converted to a bounded factor (`crop-completion.ts:1650-1659`).
+- Harvest moisture genuinely depends on weather: rain and humidity slow drydown, warm/dry conditions accelerate it (`crop-completion.ts:607-620`), so late dryness lowers moisture and raises shatter.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- Harvest moisture uses raw `dailyWeather` (`crop-completion.ts:609`) rather than `weatherForRunDay`, so a persisted heat/drought regime is invisible to drydown and shatter — a divergence from the weather authority used by agronomy (`agronomy.ts:786-791`).
+- No tool exposes a pre-harvest `shatterRiskPct` or projected harvest moisture; the agent learns the loss only after booking harvest.
+- Produce handling classes bypass grain moisture and shatter entirely (`crop-completion.ts:1630,1647-1648`), which is intentional but should be stated in the observation.
 
 ## How to fix
 
-Add `grainMoistureEstimatePct`, `daysPastMaturity` and `shatterRiskPct` to `FieldObservation`/`buildObservationContext` with a `shatterAlerts()` source naming `harvest_field` as `enablingTool`. Wire the calibrated drydown/EMC helpers into `estimateHarvestMoisture` so dry, low-RH weather accelerates moisture drop, and align the calibration report with the canonical harvest function. Add a seeded delayed-dry-harvest test asserting fewer bushels through `shatterLossFactor`/`soybeanShatterBushelsPerAcre`.
-
-Citations: [[lat.md/crops#Planting timing and weather losses]], [[lat.md/crops#Yield and harvest]], [[lat.md/tool-catalog#Observation and memory]].
+Use `weatherForRunDay` in `estimateHarvestMoisture` so regime-aware weather governs drydown; publish projected harvest moisture and `shatterRiskPct` in `FieldObservation` with `enablingTool: 'harvest_field'`; add a dry-vs-humid late-season counterfactual band.

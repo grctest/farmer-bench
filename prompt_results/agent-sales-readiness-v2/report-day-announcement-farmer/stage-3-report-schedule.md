@@ -1,22 +1,35 @@
-# Stage 3 — Report schedule
+# Stage 3: Report schedule
 
-The calendar must define exactly four fixed days with bounded bands, and every published target must be a price the agent can actually trade.
+## Claim under audit
 
-## What works
+Does `MARKET_REPORTS` define exactly four fixed report days with bounded bands?
 
-- `MARKET_REPORTS` is a closed four-entry list: `planting_intentions` day 90 (corn/soy, 90 bps), `crop_progress` day 190 (corn/soy, 120 bps), `livestock_on_feed` day 210 (cattle/hog, 140 bps), `supply_demand` day 250 (corn/soy/wheat, 180 bps) (`market-rhythm.ts:17-32`).
-- v1's "livestock report has no price key" gap is now substantially fixed: `DEFAULT_PRICE_PROFILES` includes `cattle` (150,000c) and `hog` (45,000c) entries with a comment naming this report (`src/farmbench/engine/markets.ts:248-259`), and `marketCrop` passes them through (`markets.ts:520-525`). `advanceMarketRhythmNight` therefore finds the keys and moves them (`:103-109`).
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| `MARKET_REPORTS` | source-verified | `market-rhythm.ts:17-32` — exactly four: planting_intentions day 90/90bps, crop_progress 190/120bps, supply_demand 250/180bps, livestock_on_feed 210/140bps. |
+| Quote keys | source-verified | `DEFAULT_PRICE_PROFILES` includes `cattle`/`hog` at day 210 (`markets.ts:327-338`), so the livestock step has keys to move. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- No sale path consumes a `cattle`/`hog` market quote: `send_to_processing` prices from `herd.avgWeightKg * 2.20462` and catalog product prices (`tools/registry/markets.ts:1026-1048`), not `state.market.pricesCents['cattle'|'hog']`. The day-210 step changes a number but cannot change livestock cash.
-- Days 90 and 190 precede the corn/soy harvest window (≈ day 263+, `catalog/data/crops/corn.json:45-52`); day 250 still precedes it, and there are no opening grain lots or stands (`scenario.ts:110-137`). Wheat's day-186 harvest means day 190 could be tradable only if a winter-wheat stand existed at start, which it does not. `[[lat.md/events-markets#Markets and prices]]`
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Schedule | `manage_markets action=calendar` | read-only | no mutation | n/a | static constant | calendar rows | none | `market-rhythm.ts#MARKET_REPORTS` | source-verified |
 
-- Add `cattle`/`hog` sale paths that price from the engine market quote (or replace the day-210 report with a tradable crop report), and add a stored-grain carryover lot or retime at least two reports to/after harvest; assert in a seeded test that ≥2 reports per year are tradable with inventory on hand.
+## Verdict
 
-## Evidence
+**Fully functional (source).** Four bounded reports with live quote keys. No runtime probe.
 
-- `market-rhythm.ts:17-32,103-109`; `markets.ts:248-259,520-525`; `tools/registry/markets.ts:1026-1048`; `catalog/data/crops/corn.json:45-52`; `scenario.ts:110-137`.
-- `[[lat.md/events-markets#Market report rhythm]]`; probe unrun (EIO).
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: calendar lists four reports. Negative: a fifth report id is absent by design.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

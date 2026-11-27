@@ -1,13 +1,19 @@
-# 02 — Hidden pressure
+# Stage 2 — Hidden pressure
 
-**Intent.** `lat.md/precision-agronomy.md#Vertebrate pests:45-53` describes seeded, field-addressed per-species pressure that "never publish[es] hidden truth"; `wildlifePressure` draws from the dedicated `wildlife` stream with a peak-day seasonal band.
+## Question
 
-**Trace.** `src/farmbench/engine/wildlife.ts#wildlifePressure:158-184` reads `field.cropStand?.cropId ?? 'fallow'`, zeroes any species whose `crops` list excludes that crop, draws `uniform(seed,'wildlife',day,phase,index)`, and applies `0.25 + 0.75 * max(0, 1 - distance/spreadDays)` rounded to 2 decimals. `WILDLIFE_PROFILES` (deer, goose, crow, vole, rabbit) pins peak day, spread and vulnerable window.
+Does `wildlifePressure` draw per-species pressure that never leaves the engine?
 
-**Live callers (grep over `src/`).** `wildlifePressure` has three refs: its definition, `wildlifeObservation:193` (to add noise), and `wildlifeFieldFactor:253` (damage math). No tool, observation builder, alert, or notice calls it directly.
+## Intended contract
 
-**Observed (`probes/probe-main.ts`, seed 1, day 97, corn on F-001).** Hidden draw `{deer: 0.34, goose: 0.14, crow: 0.07, vole: 0.02, rabbit: 0}`; the bare-field variant (crop `fallow`) returned all zeros for every species, confirming crop gating. The same seed reproduced the same vector across two clean builds; seed 2 gave a different vector (`deer: 0.32, goose: 0.36, …`).
+`lat.md/precision-agronomy.md#Vertebrate pests:59-71`: seeded hidden pressure exists per species and drives damage without being published.
 
-**Verdict.** Works as a private, seed-addressed draw. **Broken in consequence:** the draw never reaches a yield effect unless a control is installed — see [08-evidence-and-settlement.md](08-evidence-and-settlement.md) and finding F1. Also, on a field with no matching crop the draw is identically zero, which makes the all-zero shortcut in `wildlifeObservation` an exact disclosure of "no pressure" (finding F6).
+## Evidence
 
-**Fix.** Keep the draw and stream addressing as-is. Restore the damage path (F1) and stop treating an all-zero draw as a no-noise special case (F6).
+- **Source-verified:** `src/farmbench/engine/wildlife.ts#wildlifePressure:197-225` returns a per-species `Record<WildlifeId, number>` from the isolated `wildlife` stream. Its live callers are all *inside the engine*: `wildlifeObservation:233`, `wildlifeFieldFactor:438` (real damage), and the tool `scout_wildlife` only via `wildlifeObservation` (`tools/registry/wildlife.ts:58`).
+- **Source-verified:** `wildlifeFieldFactor:430-462` applies hidden pressure to yield whenever a field has a `wildlife` seam and the species is in its vulnerability window, with `economicThresholdPressure` as a floor (`:450-456`). Damage is real yield impact, not a notice.
+- **Runtime-probed (engine-level, synthetic cropped field day 180):** seed 1 hidden truth `{deer:.15, goose:.25, crow:.09, vole:0, rabbit:0}`; seed 2 `{deer:.3, goose:.08, crow:.01, vole:0, rabbit:0}`. No dispatcher tool returned these objects (Stage 6).
+
+## Verdict
+
+**Works.** Hidden pressure is private, seed-addressed, and feeds a real yield multiplier. No finding at this stage.

@@ -1,31 +1,41 @@
-# Stage 3 — Reproduction (cow)
+# Stage 3 — Reproduction
 
-**Stage verdict:** Partially functional.
+**Question:** Do breeding/windows, gestation, calving, colostrum, sync/embryo transfer and cull advice reach persisted newborn/colostrum state through real Night callers without caller-forged gestation or skill?
 
-**Scope:** `manage_livestock breed/parturition/calving/pregnancy_check/assist_birth/colostrum`, `give_colostrum`, `schedule_sync_protocol`, `transfer_embryo`, `cull_advice`; breeding windows, gestation, Night resolution, newborn/colostrum state, dystocia recovery and cull economics.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry`, `src/farmbench/tools/registry/advanced-reproduction.ts#advancedReproductionToolEntries` | source-verified | Breeding actions registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts:479-511` | source-verified | Livestock-domain gating. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore` | source-verified | Action switch. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:68` | source-verified | Breeding/colostrum mutations. |
-| Engine mutation | `src/farmbench/engine/livestock-breeding.ts#advanceGestation`, `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight` | source-verified | Dated gestation/AI. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts:553` | source-verified | `advanceReproductionNight` called nightly. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` | source-verified | Birth/colostrum records bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts:1040` | source-verified | Calving/dry-off notices. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Vet/pregnancy-check postings derive cash. |
+| Breeding windows and `breedingReady` are engine-owned | `src/farmbench/engine/livestock-breeding.ts` lines 36,44 | source-verified | Pass |
+| `advanceGestation` is the single due-date authority | `livestock-breeding.ts#advanceGestation` line 61; `#advanceHerdGestation` line 233 | source-verified | Pass |
+| Gestation advances on Night through `advanceReproductionNight` | `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight` line 214; called by `engine/labor-system.ts:690` | source-verified | Pass |
+| `scheduleSyncProtocol` / `transferEmbryo` are real mutations | `advanced-reproduction.ts` lines 150,314; success/cost constants at lines 65,68 | source-verified | Pass |
+| Colostrum and assisted-birth fees are catalog/state-derived | `src/farmbench/engine/livestock-ration.ts#ASSIST_FEES_CENTS` line 1121; routine procedures derive operator skill from state (`routineOperatorSkill`) | source-verified | Pass |
+| `cull_advice` / cull price curve | `livestock-breeding.ts#cullValueCents` line 82, `#defaultCullPriceCentsPerHead` line 140 | source-verified | Pass |
+| `breedable` accepts cattle | `advanced-reproduction.ts#breedable` line 116 | source-verified | Pass |
 
-## Positive path
+## Trace
 
-Breeding writes a dated pregnancy; `advanceGestation` and `advanceReproductionNight` resolve births at Night, with colostrum state and vet fees posting to cash.
+- **Tools:** `manage_livestock` actions `breed`, `parturition`, `calving`, `pregnancy_check`, `assist_birth`, `colostrum`; `give_colostrum`; `schedule_sync_protocol`; `transfer_embryo`; `cull_advice`.
+- **Handler:** layered livestock husbandry/follow-up handlers with `advanceGestation` as the due-date authority; caller-supplied `gestationDays`/`skill` are not trusted (routine-skill fix in `lat.md/remediation-state.md`).
+- **Engine mutation:** breeding status, due dates, newborn cohorts, colostrum stamp, allele/genetics records.
+- **Night caller:** `advanceReproductionNight` called from `runNightDomainPasses` (`labor-system.ts:690`); sync protocol outcomes resolved there.
+- **Observation:** `get_advanced_reproduction_status`, due-date alerts with enabling tools (`advancedReproductionAlerts` line 431).
+- **Ledger/NAV:** vet/pregnancy/assist fees post to cash; newborn head/value counted in herd NAV.
 
-## Negative / guard path
+## What works
 
-`updateLivestock` reduces head on calving mortality/dystocia without writing down `valueCents` (`livestock.ts:291-303`), so a zero-head herd can retain full book value. Rebreeding state on a zero-head herd is not cleared by that function.
+Gestation is advanced by a single engine authority on a live Night pass. The v4 wave-1 fix removed caller-supplied skill for routine procedures, so a low-skill worker cannot bypass `applyRoutineProcedure`. Dystocia assistance and colostrum fees are state/catalog-derived.
 
-## Findings
+## What is broken or missing
 
-- COW-04 (Medium): mortality/disposal value retained — [findings-and-fixes.md](findings-and-fixes.md).
+The reproduction surface is spread across four tool names and the cow-calf vs feedlot paths use different age/weight bases, so an agent must track which branch it is on. `transferEmbryo` has a fixed 50% success (`EMBRYO_TRANSFER_SUCCESS = 0.5`) and 250,000-cent cost (`EMBRYO_TRANSFER_COST_CENTS`), a large upfront bet with no published payback band. Terminal calving-in-365 is feasible by arithmetic but not runtime-verified.
+
+## Fix
+
+Add a `reproductionPlan` readout to `get_advanced_reproduction_status` with expected calving day, expected replacement heifer value and embryo-transfer payback estimate, labelled as a catalog estimate.
+
+## Regression scenarios
+
+- **Positive:** breed a cow on day 30 → Night advances gestation → calving near the catalog due day → newborn head and colostrum state appear in the herd observation.
+- **Negative:** a caller supplies `gestationDays: 1` and `skill: 1`; the engine ignores both and the due date matches the catalog window.

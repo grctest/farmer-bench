@@ -1,50 +1,26 @@
-# Stage 3 — Gestation — conception-to-weaning
+# Stage 3: gestation
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Night gestation clock | advance_one_day / end_day | clock tools | `advanceHerdGestation` (livestock-breeding.ts:233) | `advanceHerdForTick` (livestock-tick.ts:663) via `createLivestockSystem` | herd `breeding.daysBred` | due-date alerts | n/a | livestock-tick.ts, livestock-breeding.ts | source-verified |
+| Species BREEDING_WINDOWS | n/a (engine table) | `BREEDING_WINDOWS` defined once, 6 readers | Authoritative cow 283 / ewe 147 / doe 150 / sow 114 days | Night tick | no mutation | n/a | n/a | livestock-breeding.ts:36 | source-verified |
+| Loss risk and rebreeding | get_herd_status | `gestationLossProbability` live on Night tick | `advanceHerdGestation` carries fractional litter accumulator | Night | herd status after loss | alerts | n/a | livestock-breeding.ts, livestock-systems.md | source-verified |
+| Scheduled parturition | get_advanced_reproduction_status | `forecastOnly: true` row | Not the birth authority | Night AI resolver | n/a | readout marks forecast | n/a | advanced-reproduction.ts:415 | source-verified |
 
-Follow `advanceHerdGestation` through the Night livestock tick, loss risks, due-date observations and rebreeding state; identify which clock triggers birth and whether caller `gestationDays`, scheduled `parturition` and `BREEDING_WINDOWS` agree.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | breed/sync tools M/A/E; inspect reads `*` | Exposed | source-verified |
-| Provider schema / fallback / aliases | `gestationDays`, `daysBred` admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs` | Enforced | source-verified |
-| Handler | `advanceGestation` `livestock-breeding.ts:57`; `advanceHerdGestation` `:229` | Real handler | source-verified |
-| Engine mutation | gestation day advanced; `advanceHerdForTick` `livestock-tick.ts:492` | Mutates | source-verified |
-| Scheduler / Night caller | `advanceHerdForTick` `livestock.ts:497`, Night tick | Runs | source-verified |
-| Persisted state / invariants | `assertLivestock` | Guarded | source-verified |
-| Observation | due-date info via `BREEDING_WINDOWS` `observe-alerts.ts:1052` | Observable | source-verified |
-| Ledger / NAV / scoring | no cash during gestation | N/A | source-verified |
-
-## Positive path
-
-`advanceHerdGestation` (`livestock-tick.ts:535`) advances bred herds on the live Night path; `BREEDING_WINDOWS` is the single due-date authority and the observation publishes `gestationDays` from it (`registry-livestock-husbandry.ts:237`).
-
-## Negative / guard path
-
-`advanceGestation` advances deterministically to calving with no seeded condition/heat/disease loss draw, so a managed pregnancy cannot improve survival odds over a neglected one. A `buy_livestock` purchase with `daysBred` creates no `parturition` scheduled item; only the `breed` path does (`registry-livestock-husbandry.ts:502`).
-
-## Exact citations
-
-- `src/farmbench/engine/livestock-breeding.ts#advanceGestation` (`:57`)
-- `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` (`:229`)
-- `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (`:492`, `:535`)
-- `src/farmbench/engine/observe-alerts.ts` (`:1052`)
-- `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`:502`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+`BREEDING_WINDOWS` is the single authority for gestation length; `advanceHerdGestation` is called by `advanceHerdForTick` from the live livestock tick, and `advanceGestation` is the individual-female helper reached by the husbandry tool. `gestationLossProbability` is the live sire/dam risk (baseline 0.01 with condition/health/disease adders) and the fractional litter accumulator converges on the published curve (`lat.md/livestock-systems.md:17`). The scheduled parturition row is explicitly forecast-only (C-02).
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| CW-03 | High | Gestation has no seeded loss draw; deterministically reaches calving. |
-| CW-04 | Medium | Bred purchase creates no parturition scheduled item. |
+- C-02: scheduled item does not trigger birth.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

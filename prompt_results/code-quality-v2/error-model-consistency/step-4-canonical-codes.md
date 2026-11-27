@@ -1,58 +1,24 @@
-# Step 4 — Use canonical codes and narrow at the seam
+# Step 4 — Use canonical codes
 
-## 4.1 Current code inventory
+Return codes from `CANONICAL_TOOL_ERROR_CODES` and narrow handler strings with `requireToolResultCode` at the dispatcher seam.
 
-- `CANONICAL_TOOL_ERROR_CODES` (`src/farmbench/tools/tool-codes.ts:31-42`): 10
-  canonical literals (`VALIDATION_ERROR`, `NOT_FOUND`, `PHASE_NOT_ALLOWED`,
-  `PRACTICE_BEFORE_APPROVAL`, `PROGRAM_CONFLICT`, `PRECONDITION_FAILED`,
-  `POND_NOT_STOCKED`, `INSUFFICIENT_CASH`, `INVENTORY_SHORT`, `HARNESS_ERROR`).
-- `ToolResultCode` (`:55-59`) is a closed union over canonical + boundary +
-  handler + protocol codes; `TOOL_RESULT_CODES` (`:138-492`) is the handler
-  inventory and `BOUNDARY_RESULT_CODES` (`:73-89`) the dispatcher inventory.
-- `LEGACY_TOOL_CODE_ALIASES` (`:62-70`) maps five legacy codes (`UNKNOWN_ID`,
-  `UNKNOWN_TOOL`, `UNKNOWN_ACTION`, `INSUFFICIENT_FUNDS`, `TOOL_NOT_AVAILABLE`).
-- `toolStatusForCode` (`src/farmbench/tools/registry-types.ts:332-350`) maps any
-  registered non-harness code to `rejected` and `HARNESS_ERROR` to `error`.
+## Source-verified code sets and narrowing
 
-## 4.2 Narrowing seam is intact
+- `src/farmbench/tools/tool-codes.ts:31-56` — `CANONICAL_TOOL_ERROR_CODES` (20 literals, `as const satisfies readonly string[]`) and `CanonicalToolErrorCode`.
+- `:72-80` `LEGACY_TOOL_CODE_ALIASES` maps UNKNOWN_ID/UNKNOWN_TOOL → NOT_FOUND, UNKNOWN_ACTION → VALIDATION_ERROR, INSUFFICIENT_FUNDS → INSUFFICIENT_CASH, TOOL_NOT_AVAILABLE → PHASE_NOT_ALLOWED.
+- `:83-102` `BOUNDARY_RESULT_CODES` includes `BATCH_TOO_LARGE` and `PHASE_ADVANCEMENT_NOT_FINAL`.
+- `:65-69` `ToolResultCode` is the closed union of canonical/boundary/handler/protocol codes.
+- `:881-886` `requireToolResultCode` throws on unregistered codes; `:905-913` `isKnownToolCode` is the membership predicate.
+- `:897-902` `canonicalToolCode` is deliberately wide (`CanonicalToolErrorCode | string` → effectively `string`); its doc comment says callers needing a closed union must use `requireToolResultCode`. No dispatch path was found using its wide return for branching.
 
-`requireToolResultCode` (`tool-codes.ts:605-610`) is the single point where the
-loose `ToolInvocationResult.code: string` (`registry-types.ts:21-27`) becomes the
-closed `ToolResultCode`. It is called in `envelope()`
-(`runner/dispatcher.ts:584-619`, specifically `:597`). Unknown handler codes fail
-closed at `runner/dispatcher.ts:1408-1419` before narrowing. Tests pin the seam:
-`tests/unit/tools/boundary.test.ts:143-151` (unknown code throws), `:289-306`
-(every literal handler code registered), `:375-401` (compile-time contracts).
+## Source-verified dispatcher use
 
-## 4.3 Wire contract: current reality vs documentation
+`dispatcher.ts:618-653` `envelope()` calls `toolStatusForCode(code)` (`:625`) and `requireToolResultCode(code)` (`:631`). `invokeBatch` returns `BATCH_TOO_LARGE` (`:1610-1619`) and `PHASE_ADVANCEMENT_NOT_FINAL` (`:1620-1634`) as structured rejection envelopes with `chargeRound: false`. `dispatcher.ts:1457-1470` rejects an unregistered handler code as `HARNESS_ERROR` with bounded fault evidence. This preserves retryability and agent-visible status mapping.
 
-The dispatcher emits the handler's **raw** code; `envelope()` calls
-`requireToolResultCode` but never `canonicalToolCode`. The source doc block was
-updated to say exactly this (`tool-codes.ts:10-18`): "Legacy codes stay on the
-wire for agent-visible stability;   canonical codes are a consumer-branching vocabulary, and `canonicalToolCode`
- is an opt-in helper — the dispatcher never rewrites an emitted code." The helper doc (`:612-620`) repeats it.
+## Runtime-probed
 
-Tests pin legacy codes on the wire: `tests/unit/tools/boundary.test.ts:231,238`
-expect `UNKNOWN_WORK_ORDER`, and `:153-157` / `:337-348` treat
-`canonicalToolCode` as an opt-in identity/alias lookup.
+`bun test tests/unit/runner/invoke-batch-rollback.test.ts tests/unit/persistence/persisted-json-boundaries.test.ts tests/unit/tools/boundary.test.ts` → 31 pass / 0 fail (19.20s).
 
-**Gap:** `lat.md/error-model.md:15` still reads "Tool results normalize legacy
-aliases into one canonical code set," and `lat.md/tool-domains.md:21-23`
-describes one canonical vocabulary with normalization. Those claims now
-contradict the source doc and the wire behavior. Proposed text-only fix: rewrite
-`lat.md/error-model.md:13-19` and `lat.md/tool-domains.md:19-23` to state that
-canonical codes are the consumer-branching vocabulary, legacy codes remain on
-the wire, and `canonicalToolCode` is opt-in. No behavior change.
+## Proposed changes
 
-## 4.4 `canonicalToolCode` return type is vacuous
-
-`tool-codes.ts:621-626` declares
-`canonicalToolCode(code: string): CanonicalToolErrorCode | string`. Because
-`CanonicalToolErrorCode` is a subtype of `string`, the union collapses to
-`string`; the compile-time assertion at `tests/unit/tools/boundary.test.ts:381`
-pins `toEqualTypeOf<string>()`. The doc block (`:612-620`) now explicitly
-acknowledges the wide return type and directs callers needing a closed union to
-`requireToolResultCode`, so this is an intentional, documented contract rather
-than an undetected bug. If a future change wires the helper into the dispatcher,
-propose a branded `LegacyToolCode` return plus an
-`isCanonicalToolErrorCode(code): code is CanonicalToolErrorCode` guard.
+None. Do not convert legacy codes on the wire: `tool-codes.ts:16-17` says the dispatcher deliberately leaves them for agent-visible stability.

@@ -1,46 +1,23 @@
-# input supplier counterparty audit — FarmBench individual-entity readiness
+# Processor/regulator counterparty audit index: input supplier
 
-Entity **`input_supplier`** — reputation key `COUNTERPARTY.inputSupplier = 'input_supplier'` (correct property; not `inputSupplier` as a literal key), pre-seeded by `createReputationState(Object.values(COUNTERPARTY))`. Stakeholders are reputation/relationship state only; home life is out of scope.
+Overall verdict: **Partially functional**. Technical support: core price/availability/write loop source-verified; single global supplier key. Economics: not verifiable — no runtime probe.
 
-## Verdicts
-
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** Identity, observation, the documented public interactions and bounded standing are wired to persisted state; effectiveness is uneven (see findings).
-- **Economic viability: Not verifiable from a source-only audit.** No dispatcher probe or fixed-seed run was executed; standing bands and NAV arithmetic are source-verified only.
-
-## Audit posture
-
-- Source-first: findings were formed from current `src/farmbench` before consulting any prior readiness audit; prior reports were not used to establish current status.
-- Fixed lens: **seed 1 / ruleset `standard` / default opening scenario / horizon 365 days (1 crop year)** for any arithmetic or reachability claim.
-- **Runtime: not re-probed.** No `bun test`, no full check chain, no dispatcher probe, no live provider. All claims are `source-verified`, `committed-artifact`, or `historical`; none assert runtime success.
-- Stakeholders are reputation/relationship state only; home life, family and off-duty time are out of scope by design.
+Audit frame — seed `farmbench-audit-052`, ruleset `standard`, opening `buildStartingState(catalog) default opening, day 1 morning`, horizon 365 days / 1460 phase ticks. No public-dispatcher probe was run; see each stage's evidence matrix.
 
 ## Stage documents
 
-| Stage | File | Stage verdict |
-|---|---|---|
-| 1 Identity and catalog | `stage-1-identity-and-catalog.md` | Fully functional (identity + seed) |
-| 2 Discovery and interaction | `stage-2-discovery-and-interaction.md` | Fully functional (tools reachable) |
-| 3 Standing and effect | `stage-3-standing-and-effect.md` | Partially functional |
-| 4 Spatial and setback interaction | `stage-4-spatial-and-setback.md` | Partially functional |
-| 5 Reputation consequences | `stage-5-reputation-consequences.md` | Partially functional |
-| 6 Observation and alerts | `stage-6-observation-and-alerts.md` | Partially functional |
-| 7 Failure modes and recovery | `stage-7-failure-modes-and-recovery.md` | Partially functional |
-| 8 Profit, invariants and repeatability | `stage-8-profit-invariants-repeatability.md` | Partially functional / economics not verifiable |
+- [Stage 1: Identity and catalog](stage-01-identity-and-catalog.md)
+- [Stage 2: Discovery and interaction](stage-02-discovery-and-interaction.md)
+- [Stage 3: Standing and effect](stage-03-standing-and-effect.md)
+- [Stage 4: Spatial and setback interaction](stage-04-spatial-and-setback-interaction.md)
+- [Stage 5: Reputation consequences](stage-05-reputation-consequences.md)
+- [Stage 6: Observation and alerts](stage-06-observation-and-alerts.md)
+- [Stage 7: Failure modes and recovery](stage-07-failure-modes-and-recovery.md)
+- [Stage 8: Profit, invariants and repeatability](stage-08-profit-invariants-and-repeatability.md)
 
-## Supporting documents
+## Top findings
 
-- `findings-and-fixes.md` — severity-ranked findings with exact file/symbol fixes and positive + negative regression scenarios.
-- `verification.md` — evidence-class ledger, gate-by-gate summary and explicit non-probe statement.
+- **High I-01** — One global supplier key cannot represent multiple input suppliers
+- **Low I-02** — Stale availability comment claims a 0.9 neutral factor
 
-## Finding index (severity)
-
-| ID | Severity | Title |
-|---|---|---|
-| CF-01 | High | Advertised standing writers `recordCommunityReputation` / `recordWelfareReputation` are dead helpers |
-| IS-01 | High | Input purchase availability hard-codes full reputation |
-| CF-02 | Medium | Two standing stores can diverge with no cross-store invariant |
-| CF-03 | Medium | Provider-facing schema omits several handler argument aliases |
-| IS-02 | Medium | Input supplier standing has no write path |
-| CF-04 | Low | Observation mislabels the neighbour terms multiplier |
-| CF-05 | Low | `get_drift_risk` is crop-blind and advisory-only |
+See [findings-and-fixes.md](findings-and-fixes.md) for fixes and regression scenarios, and [verification.md](verification.md) for the evidence-class ledger.

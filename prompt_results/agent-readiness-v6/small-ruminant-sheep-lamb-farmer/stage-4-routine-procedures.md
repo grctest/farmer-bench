@@ -1,39 +1,48 @@
 # Stage 4 — Routine procedures
 
-Stage verdict: Fully supported by source — skill is state-derived, cash/qualification/complication gates are real, records are bounded, and direct and herd-work paths do not double-apply a procedure.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`manage_livestock` dehorn/castrate/tag_id/hoof_trim/dental, `manage_herd_work` schedule/trim, and recovery paths.
+`manage_livestock dehorn/castrate/tag_id/hoof_trim/dental` and `manage_herd_work schedule/trim`, with skill/qualification from state.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry`; `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries` | source-verified |
-| Provider schema / fallback / aliases | procedure/action aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; caller `skill` ignored | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | routine procedures route through `applyRoutineProcedure` with state skill; herd-work schedules mustered sessions | source-verified |
-| Engine mutation | `src/farmbench/engine/routine-husbandry.ts#routineOperatorSkill`, `#applyRoutineProcedure`, `#ROUTINE_PROCEDURES`; `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay`, `#runHoofTrimSession` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/herd-work.ts#advanceHerdWorkNight` via `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (line 562) | source-verified |
-| Persisted state / invariants | bounded procedure records; `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` | source-verified |
-| Observation | care status/due work in `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Ledger / NAV / scoring | cash cost per procedure; health/condition effects feed herd NAV | source-verified |
+| Exposed | `manage_livestock dehorn/castrate/tag_id/hoof_trim/dental` and `manage_herd_work schedule/trim`, with skill/qualification from state. | source-verified |
+| Reachable | `manage_livestock` action table (registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS); `manage_herd_work` (herd-work.ts registry). | source-verified |
+| Executed | Aliases normalised (`scrapie_tag`→`tag_id`); sheep-only aliases rejected on other species. | source-verified |
+| Effective | `routineOperatorSkill` ignores caller `skill`; `applyRoutineProcedure` enforces cash/qualification and bounded complication records. | source-verified |
+| Observable/recoverable | Operator qualification and due work are observable; rejection codes are specific. | source-verified |
+| Settled/durable | Procedure charges post once to the ledger and cash. | source-verified |
+| Repeatable/economical | A qualified operator performs `hoof_trim` through either path; assert one procedure record, one charge and no duplicate. / Pass `skill: 99` from a low-skill caller; assert the state-derived skill still blocks the procedure with unchanged cash. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `manage_livestock dehorn/castrate/tag_id/hoof_trim/dental` and `manage_herd_work schedule/trim`, with skill/qualification from state.
+- **Registration and availability predicate:** `manage_livestock` action table (registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS); `manage_herd_work` (herd-work.ts registry).
+- **Handler:** Aliases normalised (`scrapie_tag`→`tag_id`); sheep-only aliases rejected on other species.
+- **Engine mutation:** `routineOperatorSkill` ignores caller `skill`; `applyRoutineProcedure` enforces cash/qualification and bounded complication records.
+- **Scheduler / Night caller:** `advanceHerdWorkNight` runs in the night composer; `runHoofTrimSession` completes qualified sessions.
+- **Persisted state and invariants:** Procedure records are bounded by invariants; state-derived skill cannot be caller-forged.
+- **Observation / alert:** Operator qualification and due work are observable; rejection codes are specific.
+- **Ledger / NAV / settlement:** Procedure charges post once to the ledger and cash.
+
+Exact source symbols: src/farmbench/engine/routine-husbandry.ts#routineOperatorSkill; src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure; src/farmbench/engine/herd-work.ts#runHoofTrimSession; src/farmbench/engine/herd-work.ts#advanceHerdWorkNight.
 
 ## Positive path
 
-A qualified, paid procedure writes a bounded record and applies a seeded complication or success; a scheduled hoof-trim session completes when due and capacity allows (`runHoofTrimSession` marks `complete` and records a `foot_trim` care task).
+A qualified operator performs `hoof_trim` through either path; assert one procedure record, one charge and no duplicate.
 
 ## Negative / guard path
 
-Caller-supplied `skill` is ignored; low-skill operators are refused; duplicate procedure/session completion returns `ALREADY_*`; `CAPACITY_EXCEEDED` and `NOT_YET_DUE` guard sessions. Species-denied procedures (e.g. hoof_trim on swine) reject.
+Pass `skill: 99` from a low-skill caller; assert the state-derived skill still blocks the procedure with unchanged cash.
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/engine/routine-husbandry.ts#routineOperatorSkill`, `#applyRoutineProcedure`
-- `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay`, `#runHoofTrimSession`, `#herdWorkCompletionGate`, `#advanceHerdWorkNight`
-- `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-No stage-specific finding.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

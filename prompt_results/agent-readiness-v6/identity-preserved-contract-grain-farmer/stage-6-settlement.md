@@ -1,49 +1,31 @@
 # Stage 6 — Settlement
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+## Complete trace
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-
-## Scope
-
-settle_specialty_contract (M/A/E) against a real lot, bounded quantity and signed contract; IP premium vs failed-lot discount and malting contract vs feed fallback; parity with sell_spot, settle_elevator, sell_direct and crop redirection, including Night delivery misses.
-
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract — markets, M/A/E` | one entry; action settle_specialty | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#settle_specialty_contract` | lotId/quantity/contractId/malting aliases admitted; caller price keys filtered from generated schema | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation schema with REQUIRED_TOOL_ARGS extras | source-verified |
-| Handler | `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract` | caps quantity to lot, checks documents, settledLotIds and identity gates | source-verified |
-| Engine mutation | `src/farmbench/engine/specialty-contracts.ts#identityPreservedSettlementCents / #maltingBarleySettlementCents` | premium vs feed fallback; caller prices ignored | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` | Night miss updates standing and miss funds; no direct specialty cash | source-verified |
-| Persisted state / invariants | `src/farmbench/tools/registry/markets-specialty.ts#withSignedContracts` | settledLotIds appended once; lot quantity consumed | source-verified |
-| Observation | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` | forward contract deadlines shown; specialty helper unwired | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/tools/registry/markets-specialty.ts#postSpecialtySettlement` | cash/crop_sales double-entry and NAV cash recompute | source-verified |
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `identityPreservedSettlementCents`, `maltingBarleySettlementCents`, `ipPremiumCents`, `failedLotPriceCents`, `settledLotPriceCents`, `lienSaleGuard`, `applyDeliveryWindowMisses`. | `src/farmbench/engine/specialty-contracts.ts#identityPreservedSettlementCents` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Positive path
+## Evidence matrix
 
-A conforming lot with all required documents settles the engine market price plus the capped IP premium; malting in spec pays contractPrice and out of spec pays feedPrice; one cash/crop_sales memo posts and the contract records the lot id.
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `settle_specialty_contract` (M/A/E), `sell_spot` (E), `settle_elevator`, `sell_direct`, Night limit orders. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Settlement consumes a real lot, bounded quantity and signed contract; IP premium or failed-lot discount engine-derived; malting vs feed fallback. | `settleLimitOrdersNight` now enforces lien and specialty identity before `sellSpotLot`; `applyDeliveryWindowMisses` is called in the market Night path. | `settledLotIds` prevents double settlement; cash/receivables/NAV post once. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/specialty-contracts.ts#identityPreservedSettlementCents`; `src/farmbench/engine/specialty-contracts.ts#maltingBarleySettlementCents`; `src/farmbench/engine/market-system.ts#settleLimitOrdersNight`; `src/farmbench/engine/lender.ts#lienSaleGuard` | source-verified | Partially functional |
 
-## Negative / guard path
+## Gate assessment
 
-UNKNOWN_LOT, UNKNOWN_CONTRACT, MISSING_DOCUMENT, ALREADY_SETTLED, IDENTITY_GATES_FAILED, MALTING_SPEC_REQUIRED, PLANTING_BLOCKED and INVALID_SALE are distinct and non-destructive. Cross-outlet parity fails only on the Night limit-order path, not on the registered specialty/elevator/spot tools.
+Source-verified: all outlets share identity, quality, lien and delivery gates; no caller-price bypass was found. F25-01 is the remaining named-deadline observability gap.
 
-## Exact citations
+## Findings touching this stage
 
-- `src/farmbench/engine/specialty-contracts.ts#identityPreservedSettlementCents`
-- `src/farmbench/engine/specialty-contracts.ts#maltingBarleySettlementCents`
-- `src/farmbench/engine/specialty-contracts.ts#failedLotPriceCents`
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
-- `src/farmbench/engine/market-system.ts#settleLimitOrdersNight`
-- `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses`
+- **F25-01 (Medium):** `specialtyContractDeadlines` is exported from `tools/registry/markets-specialty.ts` but has no caller anywhere in `src`; `namedDeadlines` scans only `state.market.contracts`, so the `specialty_delivery` deadline and its `enablingTool: settle_specialty_contract` never reach `buildObservation`. The agent can miss the delivery window without a named alert.
 
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V25-01 | High | Night limit-order fills bypass identity and lien gates. |
-| V25-04 | Medium | specialty delivery deadline unwired. |
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

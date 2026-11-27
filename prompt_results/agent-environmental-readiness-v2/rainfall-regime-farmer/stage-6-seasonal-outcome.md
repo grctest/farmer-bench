@@ -1,16 +1,10 @@
 # Stage 6 — Seasonal outcome
 
-**Design intent.** `lat.md/crops.md#Yield and harvest` says yield is reduced by water stress; the prompt asks whether yield/marketing settlement reflects the realized water regime rather than just the forecast.
+**Verdict: FUNCTIONAL — realized water, not the forecast, drives settlement.**
 
-**Exposed / reachable / functional**
+- Harvest valuation derives biological yield from `yieldPotentialPerAcre × cumulativeQuality` (`src/farmbench/engine/crop-completion.ts:945-953`, `:1742-1776`, `:2160-2171`). `cumulativeQuality` is the geometric daily-quality product whose water channel is `etWaterQualityFactor` fed by realized field weather (`agronomy.ts:1432-1435`), so a rain regime that actually fell changes the settled crop.
+- `yieldPotential` (`src/farmbench/engine/yield.ts:17-25`) multiplies catalog max by soil-class, planting-fitness, seed and population factors; it is not forecast-driven.
+- Rain also settles as erosion loss (`agronomy.ts:1006-1031`) and nutrient runoff (`src/farmbench/engine/agronomy-field-weather.ts:301-317`), both using realized `localWeather.precipMm` — so the water regime reaches fertility and quality, not just a yield multiplier.
+- **Caveat:** forecast truth is the same seeded `dailyWeather` (`weather.ts#forecastWeather:530-540`), so a good forecast correlates with outcome by construction rather than by an independent skill model. Interval coverage can be scored retroactively (`weather.ts#forecastIntervalCoverage:1447`), but no tool posts a season-level forecast-vs-realized score.
 
-- Realized rain is the only input to the soil water path: `agronomy-field-weather.ts:203-211` uses `localWeather.precipMm`; `agronomy.ts:1138-1154` computes `etWaterQualityFactor` with stage-weighted `waterStressStageFor`; `yield.ts#WATER_STRESS_KY` / `#etDeficitYieldFactor` price the deficit (`lat.md/crops.md:23`). Telemetry `waterStressKyStage`, `etDeficitFactor` is written to the stand (`agronomy.ts:1180-1183`) and exposed by `get_field_status`.
-- Harvest settlement derives biological yield from `yieldPotentialPerAcre × cumulativeQuality` (`lat.md/crops.md:23`), so rain-driven daily quality changes genuinely alter graded lots and cash.
-- Forecasts are **not** used as a settlement shortcut: `forecastWeatherWithConfidence` only appears in the read tool (`registry/observe.ts:464`), never in the tick path.
-
-**Broken / missing for an AI agent**
-
-- The climate regime's `precipitationMultiplier` is applied to daily weather (`applyClimateRegimeState`, `weather.ts:1438`), but the wet/dry chain is seeded only by `(seed, day)` (`weather.ts:228-251`), not by the regime; a "wet" regime scales amounts without lengthening wet spells, so spell structure and regime label can disagree.
-- There is no season-level read connecting realized precipitation to the yield debit (no water-outcome line in `buildObservation` or `get_nav_breakdown` beyond the per-field ET factor).
-
-**Fix.** Seed the wet/dry chain with the active regime (or a regime-conditioned transition table) and publish a season water outcome block (realized mm, anchor gap, ET deficit factor, yield factor) in observation and a dedicated read tool.
+Design intent: `lat.md/crops.md#Yield and harvest`; `lat.md/weather.md#Forecasts`.

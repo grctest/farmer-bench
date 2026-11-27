@@ -1,35 +1,35 @@
-# Stage 5 — Operation, capacity, buffers and refuelling
+# Stage 5 — Operation, capacity and refuelling — Self-propelled sprayer (`sprayer_self_propelled`)
 
-**Stage verdict: Fully functional** (source-verified; runtime not re-probed).
-
-`refuel` is exposed once with a closed schema, enforces integer litres, draws FIFO from diesel inventory against a 2,000 L yard cap with a 5 L machine reserve, uses the single engine `dieselQuoteCentsPerL` (120¢/L fallback, catalog override, supply-shock and macro coupling), applies 15¢/L delivery and 2%/5% bulk tiers, and charges a 20¢/L elevator pump premium when `source: 'pump'`. No caller-controlled price.
+Gate classification: **Fully functional**.
 
 ## Evidence matrix
 
-| Gate | Evidence | Exact source symbols / lines | Class | Result |
-|---|---|---|---|---|
-| Exposed | `refuel` in machinery, `M/A/E`, provider keys `machineId`/`machine_id`, `litres`, `source`, `grade`; `get_machinery_status` shows usable fuel and reserve | `tools/registry/machinery-logistics.ts:182-190`; `tools/registry/machinery.ts:260-275`; `tools/input-schema-fallbacks.json#tools.refuel` | source-verified | Pass |
-| Reachable | Yard stock drawn from `inventory` diesel lots; shortfall schedules next-morning delivery; `TANK_CAPACITY`/`INSUFFICIENT_FUNDS`/`TANK_FULL` gates | `tools/registry/machinery-logistics.ts:226-229, 336-368, 478-494, 531-610` | source-verified | Pass |
-| Executed | Handler mutates `machine.fuelTankL`, `fuelCapacityL`, `winterDiesel`, inventory lots, scheduled delivery and ledger; dispatcher validates before invoke | `tools/registry/machinery-logistics.ts:230-469`; `runner/dispatcher.ts:1155-1179, 1384-1389` | source-verified | Pass |
-| Effective | `refuelTank` clamps at capacity; `fuelBurnAgainstReserve` keeps 5 L floor and stalls with `dry`; `dieselQuoteCentsPerL` engine-derived; `fuelDeliveryCostCents` bulk tiers | `engine/machinery.ts#refuelTank:318-324`, `#dieselQuoteCentsPerL:843-874`, `#fuelBurnAgainstReserve:912-932`; `engine/fuel-pricing.ts:4-42` | source-verified | Pass |
-| Observable/recoverable | `lowFuelReserveObservation` and `FUEL_RESERVE_LOW` notice tell the agent to refuel; `usableFuelL` in status; `setupHint` | `engine/machinery.ts#lowFuelReserveObservation:889-905`; `engine/machinery-system.ts#applyFuelReserveNotices:923-951`; `tools/registry/machinery.ts:265-275` | source-verified | Partial (notice has no enablingTool in map) |
-| Settled/durable | Yard draw posts `fuel_expense` debit / `inventory` credit; delivery posts `prepaid_expenses` debit / `cash` credit and creates a scheduled lot; arrival posts `inventory` debit / `prepaid_expenses` credit | `tools/registry/machinery-logistics.ts:398-417, 563-575`; `engine/machinery-system.ts#deliverDueFuel:536-612` | source-verified | Pass |
-| Repeatable/economical | `litres` must be a safe positive integer; prices from catalog/engine; winter swap allowed at full tank | `tools/registry/machinery-logistics.ts:194-197, 250-260` | source-verified | Pass |
+| Claim (label) | Source |
+|---|---|
+| source-verified: 12 L/h burn and 400 L tank | `catalog/data/equipment.json#sprayer_self_propelled` |
+| source-verified: 5 L reserve and tank helper | `engine/machinery.ts#FUEL_TANK_RESERVE_L:1120, #refuelTank:495` |
+| source-verified: 120¢/L + 15¢/L, bulk 2%/5% | `engine/fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L:10, #FUEL_DELIVERY_FEE_CENTS_PER_L:12, #FUEL_BULK_DISCOUNT_TIERS:4` |
+| source-verified: catalog/shock/macro quote and elevator 20¢/L | `engine/machinery.ts#dieselQuoteCentsPerL:1152, #ELEVATOR_PUMP_PREMIUM_CENTS_PER_L:1118` |
+| source-verified: refuel tool once | `tools/registry/machinery-logistics.ts#refuelToolEntry:484` |
 
-## Complete trace
+## Full implementation trace
 
-- **Public tool/action + exact schema.** `refuel` (machinery, action `refuel`, `M/A/E`). `litres: number` enforced `Number.isSafeInteger && > 0`; `source ∈ {'yard','pump'}`; `grade ∈ {'summer','winter'}`; `machineId` empty means "restock the yard tank only" (`orderYardFuel`). Yard capacity 2,000 L (`YARD_TANK_CAPACITY_L`), reserve 5 L (`FUEL_TANK_RESERVE_L`). Sprayer capacity 400 L from catalog (`catalog/data/equipment.json:191`) and `catalogFuelCapacity` (`:505-528`) with `defaultFuelCapacityL('sprayer') = 200` only as fallback (`engine/machinery.ts:953-968`).
-- **Registration / availability predicate.** `refuelToolEntry` appended at `tools/registry/machinery.ts:1506`; one registration; machinery domain is in `DRY_RUN_DOMAINS` (`tools/registry.ts:198-209`) so `dry_run` is accepted and previewed on cloned state (`tools/dry-run.ts#withDryRun`).
-- **Handler.** `tools/registry/machinery-logistics.ts#refuelToolEntry.invoke:191-470`. Yard path: `fill = min(litres, space)`, `fromYard = min(fill, yardStock)`, `shortfall = fill - fromYard`; `consumeDiesel` FIFO reduces lots and returns book value; `scheduleFuelDelivery` posts prepaid and schedules `FUEL-...` due next morning. Pump path: `fill * (dieselCentsPerL + 20)` charged to cash with `fuel_expense` debit / `cash` credit.
-- **Engine mutation.** `engine/machinery.ts#dieselQuoteCentsPerL:843-874` — catalog `base_price.amount_cents` (fallback `DIESEL_PRICE_CENTS_PER_L = 120`), supply-shock multiplier on `fuel` stream, `commodityReferenceMovePct` macro coupling. `engine/fuel-pricing.ts#FUEL_DELIVERY_FEE_CENTS_PER_L:12` (15¢/L), `#FUEL_BULK_DISCOUNT_TIERS:4-7` (500 L → 2%, 1000 L → 5%), `#fuelDeliveryCostCents:30-42`, `#fuelBulkDiscountRate:15-23`. `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20` (`engine/machinery.ts:816`). `refuelTank` clamps; `fuelBurnAgainstReserve` enforces the 5 L floor.
-- **Scheduler/Night caller.** `createMachinerySystem.run` draws `machineFuelBurnL(hours, fuelRateLPerHour, uplift)` against the tank each active-order tick (`engine/machinery-system.ts:192-203, 253-258`); `deliverDueFuel` runs on morning Night boundary and converts scheduled deliveries into inventory lots (`:536-612`). `workOrderFuelBurnL` (`engine/machinery-system.ts:432-455`) shares the same rate for ledger cost.
-- **Persisted state + invariants.** `machine.fuelTankL`, `fuelCapacityL`, `winterDiesel`; inventory diesel lots with fractional litres and integer `valueCents`; `scheduled` items with `kind: 'fuel_delivery'`, `inventoryLotId`. `assertStateInvariants` checks non-negative safe-integer money (`engine/state/invariants.ts:896-905`).
-- **Observation/alert.** `FUEL_RESERVE_LOW` notice and `lowFuelReserveObservation`; `FUEL_GELLING_RISK` for summer diesel on freezing days (`engine/machinery-system.ts#applyFuelColdNotice:867-917`); `get_machinery_status` returns `usableFuelL`, `inFuelRegime`, `setupHint`.
-- **Ledger/NAV settlement.** Yard draw `fuel_expense`/`inventory`; pump `fuel_expense`/`cash`; delivery `prepaid_expenses`/`cash` then `inventory`/`prepaid_expenses` on arrival. Cash is recomputed from the ledger via `applyEffects`/`postLedgerEntry`; NAV reflects cash changes, not a separate fuel bucket.
-- **Exact source symbols.** `tools/registry/machinery-logistics.ts#refuelToolEntry:182`, `#orderYardFuel:613`, `#scheduleFuelDelivery:531`, `#consumeDiesel:669`; `engine/machinery.ts#dieselQuoteCentsPerL:843`, `#refuelTank:318`, `#fuelBurnAgainstReserve:912`, `#lowFuelReserveObservation:889`, `#YARD_TANK_CAPACITY_L:813`, `#FUEL_TANK_RESERVE_L:819`, `#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L:816`, `#defaultFuelCapacityL:953`; `engine/fuel-pricing.ts#fuelBulkDiscountRate:15`, `#fuelDeliveryCostCents:30`; `engine/machinery-system.ts#deliverDueFuel:536`, `#applyFuelReserveNotices:923`.
-- **Evidence class.** **source-verified**; 120¢/L, 15¢/L, 2%/5%, 2,000 L, 400 L are also **committed-artifact** (catalog JSON / fuel-pricing source). No **runtime-probed** claim.
+**Public tool/action.** `refuel` (`machinery-logistics.ts#refuelToolEntry:484`), `order_yard_fuel` path (:535), `unload_grain` where applicable.
 
-## Notes / caveats
+**Schema/registration.** One refuel entry; closed schema admits `machineId`/`machine_id`, litres, grade and `dry_run`.
 
-- A mid-pass fuel outage is non-destructive: `fuelBurnAgainstReserve` consumes only usable litres, sets `dry`, and the machinery system pauses the order with reason `machine refuel — tank dry` (`engine/machinery-system.ts:276-288`) — an actionable `refuel` path exists.
-- F-01 means the completing tick does not draw the tank even though `postWorkOrderCosts` may post a fuel expense; with `workOrderFuelBurnL` called on a completed order whose `machineId` is null (`engine/scheduler/index.ts:1569`), that posting also collapses to the 1-cent floor.
+**Availability.** Yard-tank stock, cash, grade and machine identity gates are handler-side; price is never taken from the caller.
+
+**Engine mutation.** Burn is `machineFuelBurnL(hours, 12)` with uplift; `fuelBurnAgainstReserve` enforces the 5 L reserve and `refuelTank` caps at 400 L. `dieselQuoteCentsPerL` derives base from catalog with shock/macro adjustment; delivery adds 15¢/L, bulk 2%/5% at 500/1000 L, elevator pumping +20¢/L.
+
+**Scheduler/Night.** Tank-dry orders pause with `MACHINE_REFUELED`/`refuel` enabling tool; next-morning yard deliveries are handled in `orderYardFuel`.
+
+**Observation.** `FUEL_RESERVE_LOW` and `FUEL_GELLING_RISK` notices name `refuel`; status publishes tank litres and grade.
+
+**Ledger/NAV/invariants.** Fuel purchases post cash↔fuel_expense once; tank bounded by capacity invariant.
+
+## Conclusion
+
+Capacity, reserve, integer litres/cents and state-derived pricing are live. Fully functional; see citation-drift finding F-EQ-01.
+
+Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.

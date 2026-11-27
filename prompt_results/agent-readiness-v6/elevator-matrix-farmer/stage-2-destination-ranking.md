@@ -1,44 +1,41 @@
-# Stage 2 — Destination ranking
+# Stage 2: Destination ranking
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Trace catalog buyer eligibility, engine basis/premium, moisture disposition, shrink, freight, shared receiving capacity and rank arithmetic; no invented public rank tool.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`rankHaulDestinations` (logistics.ts:435) is an internal helper used by `get_elevator_matrix` and booking paths; `elevatorBuyerAlternatives`/`destinationRealizedPriceCents` in elevator.ts.
 
-Use get_elevator_matrix for a real lot or crop/quantity; trace catalog buyer eligibility, basis/premium, moisture disposition, drying/shrink, freight, shared receiving capacity, competitor bookings and rank arithmetic without inventing a rank_haul_destinations tool or trusting caller basis.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/logistics.ts#get_elevator_matrix — logistics, '*'` | advisory helper is exposed only through this registered read | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | lotId/bushels/moisturePct aliases admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | validation before handler | source-verified |
-| Handler | `src/farmbench/tools/registry/logistics.ts#get_elevator_matrix` | calls rankHaulDestinations and destinationRealizedPriceCents | source-verified |
-| Engine mutation | `src/farmbench/engine/elevator.ts#elevatorMoistureDisposition / #buildSettlementTicket / #elevatorQueueThroughput` | disposition, shrink, dockage and queue math | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/market-system.ts#createMarketSystem` | Night receiving/queue state advances | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/storage-state.ts#InventoryLotState` | preview does not mutate lots | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | buyer standing and queue state observable | source-verified |
-| Ledger / NAV / scoring | `N/A — advisory preview` | ranking does not post cash | source-verified |
+| Exposed | no rank_haul_destinations entry | source-verified | Pass |
+| Executed | logistics.ts#rankHaulDestinations:798/950/1444 | source-verified | Pass — live |
+| Effective | elevator.ts#destinationRealizedPriceCents:1148 | source-verified | Pass |
+| Caller-price integrity | logistics.ts:322/497 engine-owned basis | source-verified | Pass |
+| Observable | get_elevator_matrix | source-verified | Pass |
+| Settled/durable | n/a advisory | source-verified | N/A |
+| Repeatable | pure ranking | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-Ranked offers combine catalog basis/premium with moisture dockage, shrink and haul cost; the top offer drives a previewed ScaleTicket-style line set.
+- **Public tool/action and schema:** No separate public rank tool; ranking is exposed through `get_elevator_matrix`.
+- **Registration and availability predicate:** Read tool phase `*`.
+- **Handler / dispatcher validation & normalization:** `rankHaulDestinations` uses catalog buyers and engine basis/premium (logistics.ts:322/497).
+- **Engine mutation:** No mutation at preview time.
+- **Scheduler / Night caller:** NPC competitor bookings consumed in market-system Night tick.
+- **Persisted state and invariants:** Shared receiving capacity persisted.
+- **Observation / alert / recovery:** Rank lines carry net realized price and enabling tools.
+- **Ledger / NAV settlement:** Cash only after a settlement path.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-rankHaulDestinations is a helper, not a public tool; caller basis/premium values are not settlement truth because the ticket is rebuilt from engine market price at sale.
+- V30-02 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/tools/registry/logistics.ts#rankHaulDestinations`
-- `src/farmbench/engine/elevator.ts#destinationRealizedPriceCents`
-- `src/farmbench/engine/elevator.ts#buildSettlementTicket`
-- `src/farmbench/engine/elevator.ts#elevatorMoistureDisposition`
-
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

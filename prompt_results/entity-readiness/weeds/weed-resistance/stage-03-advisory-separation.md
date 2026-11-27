@@ -1,34 +1,31 @@
-# Stage 3 — Advisory separation — `weed-resistance`
+# Stage 03 — Advisory separation
 
-`pests.ts#projectResistanceTrajectory` is the published multi-season projection. It reuses `resistanceFactorAfterSpray` per season but has zero production callers; no cross-season projection reaches settlement. The live resistance path is derived from completed work orders instead.
+**Gate bottom line:** FAIL on two stale premises.
+
+Read the whole loop as: resistance is derived from persisted work orders, seeds each season, and gates the next spray — the "advisory-only" premise is stale.
+
+## Trace
+
+- **Exposed** — `get_field_status` publishes the three-season seedbank projection (`observability.ts:421-426`).
+- **Reachable** — Read-only, no enabling tool.
+- **Executed** — `projectWeedSeedbank` composes `advanceWeedSeedbank` per event and returns a trajectory (`soil.ts:1158-1206`).
+- **Effective** — It writes no seedbank and posts nothing; `advisory:true` is explicit (`observability.ts:379,428`) — WFD-03.
+- **Observable** — Projection and alerts are visible to the agent.
+- **Settled** — No settlement consumes the seedbank projection.
+- **Repeatable** — By contrast the resistance projection IS live at settlement — WFD-01; carryover has a yield consequence — WFD-02.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `projectResistanceTrajectory` defined as multi-season projection | source-verified | PASS | src/farmbench/engine/pests.ts#projectResistanceTrajectory:651-686 |
-| Zero production callers (definition only in src) | source-verified | FINDING (High) | grep over src/farmbench/**/*.ts: only pests.ts:651 |
-| Not re-exported in public barrels / no tool | source-verified | FINDING (High) | grep: no barrel or registry hit |
-| No cross-season projection reaches settlement | source-verified | FINDING (High) | scoring.ts#scoreFarmRun:930 has no resistance bucket |
-| Live work-order streak path is the actual trajectory | source-verified | PASS | src/farmbench/engine/agronomy.ts:287-335 |
+| Seedbank projection is advisory with a live read caller | `soil.ts:1158-1206; observability.ts:421-428` | source-verified | PASS (premise stale — WFD-03) |
+| Resistance projection is not advisory any more | `agronomy.ts:333-338,1164; field-work-resistance.ts:31` | source-verified | FAIL — WFD-01 |
+| Carryover reaches yield, not a plant-back refusal | `crop-completion.ts:764; yield.ts:362` | source-verified | FAIL — WFD-02 |
 
-## Full trace
+## Findings raised in this stage
 
-- **Public tool/action + exact schema.** No tool exposes the projection; only `scout_field` exposes the current derived factor.
-- **Registration and availability predicate.** Not applicable — no registry entry.
-- **Handler.** None.
-- **Engine mutation.** None; the helper returns `readonly number[]`.
-- **Scheduler/Night caller.** None in production; `fieldMoaResistance` recomputes from work orders on demand.
-- **Persisted state and invariants.** Projection never written to field or work-order state.
-- **Observation/alert.** No observation surfaces the projection.
-- **Ledger/NAV settlement.** No posting or NAV delta.
-- **Exact source symbols.** pests.ts#projectResistanceTrajectory:651-686; application-constraints.ts#resistanceFactorAfterSpray:1432; agronomy.ts#fieldMoaResistance:287; scoring.ts#scoreFarmRun:930.
-- **Evidence class.** source-verified; runtime not re-probed.
+- **WFD-01 (Medium)** — `projectResistanceTrajectory` is no longer advisory-only: it seeds settled resistance See [findings-and-fixes.md](findings-and-fixes.md).
+- **WFD-02 (Medium)** — Herbicide carryover now reaches settlement, but still has no hard plant-back refusal See [findings-and-fixes.md](findings-and-fixes.md).
+- **WFD-03 (Low)** — `projectWeedSeedbank` now has a live read caller but still never reaches settlement See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Gate notes
-
-Exposed FAIL. Reachable FAIL. Executed FAIL. Effective FAIL. Observable FAIL. Settled/durable FAIL. Repeatable n/a.
-
-## Stage verdict
-
-**Not functional as an agent-facing capability** — advisory-only with no production caller, reported as the documented gap.
+No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

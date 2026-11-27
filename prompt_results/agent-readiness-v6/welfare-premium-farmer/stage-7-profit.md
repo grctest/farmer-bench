@@ -1,31 +1,22 @@
-# Stage 7 — Profit (welfare-premium)
+# Stage 7 — Profit (welfare-premium farmer)
 
-**Stage verdict:** Not verifiable.
+**Stage verdict: Not verifiable.** Welfare premium and care mechanics are source-verified as live. Premium economics are not measured by a real counterfactual and were not runtime-probed.
 
-**Scope:** reconcile care, housing, training, transport, disposal and treatment costs against premium cash, blocked sales, mortality and terminal NAV; repeat a care-and-sale cycle and cross a year boundary.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current symbol / entry | Evidence | Notes |
+| Question | Evidence source | Evidence class | Result |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Sale/report tools M/A/E or `*`. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` | source-verified | Keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Settlement routes to real handlers. |
-| Handler | `src/farmbench/tools/registry/markets.ts#marketsToolEntries`, `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | source-verified | Premium cash. |
-| Engine mutation | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/livestock-processing.ts` | source-verified | Payroll/care/premium postings. |
-| Scheduler / Night caller | `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified | Night sweep and NAV recompute. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Cash invariant holds. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` | source-verified | Read-only. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#computeNav`, `docs/reference/scripted-year-baseline.json` (committed-artifact) | source-verified / committed-artifact | Published seed flags verified bidirectionally. |
+| Does welfare score change a sale price? | `welfarePremiumMultiplier` consumers at `registry-livestock-sales.ts:827`, `livestock-processing.ts:771,854` | source-verified | Yes |
+| Does care feed cost cash? | `care.ts#creditCareReserves:456-520` | source-verified | Yes (WP-01 closed) |
+| Is there a real welfare counterfactual? | `lifecycle-drivers-environmental.ts:1191` `marketLens('24-welfare-premium-farmer', 'market.corn premium', 555, 300, ...)` | source-verified + committed-artifact | No; sets price by fiat |
+| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically |
 
-## Positive path
+## Complete trace
 
-Care/transport/treatment costs post through `postLedgerEntry`; premium payouts settle welfare-adjusted cash; NAV recomputes from the canonical buckets. The committed reference checks published `profitable` flags against recomputed profit (committed-artifact, not recomputed here).
+`scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) sees premium cash through the ledger, but the published welfare lens transforms `market.corn premium` rather than invoking `welfareBand`/`farmMeetsWelfareStandard` and a welfare-gated sale. A careful-vs-neglected care-and-sale cycle crossing a year boundary was not executed, so the premium net of care/housing/transport cost cannot be asserted.
 
-## Negative / guard path
+## Findings raised in this stage
 
-No fixed-seed season was executed, so no welfare-persona terminal NAV is observed. The committed reference leaves seed 1 unprofitable and no welfare-band counterfactual exists; WP-01's zero-cost reserve credit can inflate NAV. Economic viability of the premium strategy is therefore not demonstrated.
-
-## Findings
-
-- WP-02 (High): no welfare-premium band; committed seed 1 unprofitable — [findings-and-fixes.md](findings-and-fixes.md).
+- **WP-02 (High, design):** missing real welfare-premium counterfactual; see findings-and-fixes.md.

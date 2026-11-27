@@ -1,47 +1,55 @@
-# Stage 1 — Identity, service ID and discovery
+# Stage 1: Identity, service ID and discovery
 
-**Stage verdict: Partially functional.** Both tools are registered exactly once, are provider-visible, and the description publishes all eight check kinds; but the exported schema leaves `checkKind` as an untyped string with no enum and no required alternative, so schema-only discovery of the eight alternatives is absent. Runtime was not re-probed.
+Checks that both tools are exposed once and that all eight check kinds are discoverable.
 
-## Gates
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | One registry entry each; no placeholder/shadow; no duplicate name (source-verified). |
-| Reachable | Pass | No `available` predicate or domain prerequisite on either entry; phase 'M/A/E' and '*' respectively (source-verified). |
-| Executed | Pass | Dispatcher resolves by name and validates before handler (source-verified). |
-| Effective | Partial | `checkKind` is an untyped property in the exported schema; the eight values exist only in prose + `VERIFY_CHECK_KINDS` (source-verified). |
-| Observable+recoverable | Partial | Invalid kind returns `VALIDATION_ERROR` with `validCheckKinds`; no enum in schema (source-verified). |
-| Settled+durable | N/A | Registration-only stage. |
-| Repeatable+economical | Pass | Static registry, deterministic sorted order (source-verified). |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `verify_field` (order 16, domain `scheduler`, phase M/A/E) in `tools/registry/scheduler.ts#schedulerToolEntries`; `verify_ecosystem_credits` (order 124, domain `ecosystem_markets`, phase '*') in `tools/registry/advanced-systems.ts`. |
+| Exported schema | `verify_field` has a hand-written closed schema with `checkKind`/`check_kind`/`check` enum over all eight kinds, work-order ids, zone, machine/operator and caller reading overrides; `verify_ecosystem_credits` requires `recordId` and admits fieldId/loggedActions/practice. |
+| Registration / availability | Both names registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only prerequisite. |
+| Handler | `src/farmbench/tools/registry/scheduler.ts#verify_field` invokes `src/farmbench/engine/verification.ts#evaluateVerificationCheck` and `recordVerificationOutcome`; ecosystem tool invokes `verifyEcosystemCreditsFromState`. |
+| Engine mutation | Records an outcome on `extendedSystems.verification.outcomes`, creates/completes a `*-V` work order, prices rework/follow-ups, and may pay the clean-audit credit with a ledger posting. |
+| Scheduler / Night caller | `priceMissingRecord` posts a `labor`/`cash` entry at check time; `advanceProcessingNight` and other night passes consume verification-adjacent seams; verification itself is synchronous in the tool handler. |
+| Persisted state / invariants | `extendedSystems.verification.outcomes`, `traceabilityCreditCents`, `creditSettlementYearIndex`; `assertVerificationState` validates and enforces credit-vs-gate agreement (`invariants-extra.ts:1812`), reached from `assertStateInvariants`. |
+| Observation / alert | `verificationFieldsFor` publishes checks/issues/missingRecords/reworkHours/auditReady; `get_records_status` exposes the credit; observations surface operations-log gaps. |
+| Ledger / NAV settlement | `recordVerificationOutcome` posts 5,000c `cash` debit / `other_income` credit when all gates are clean and `creditSettlementYearIndex` is unset (`verification.ts:740-772`); rework costs post through `priceMissingRecord` and follow-up handlers. |
+| Exact source symbols | `tools/registry/scheduler.ts#verify_field#schedulerToolEntries`; `tools/registry/advanced-systems.ts#verifyEcosystemTool`; `engine/verification.ts#VERIFY_CHECK_OPERATIONS` |
+
+## Stage-specific reality
+
+`verify_field` is registered at order 16 (`scheduler.ts:551`) with a hand-written schema whose `checkKind`/`check_kind`/`check` enum uses `VERIFY_CHECK_KINDS` = dig_check, coverage_check, loss_check, stand_count, spray_card, feed_audit, bin_probe, calibration_check (`verification.ts#VERIFY_CHECK_OPERATIONS`, `scheduler.ts:562-580`). `verify_ecosystem_credits` is a separate tool at order 124 (`advanced-systems.ts:1514`). No duplicate names in `TOOL_BY_NAME`. `lat.md/compliance-trade.md` describes only six check kinds, so the doc is stale (L-2).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol (file:line) | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| `verify_field` registered once, domain `scheduler`, action `verify`, phase `M/A/E` | source-verified | `src/farmbench/tools/registry/scheduler.ts:511-519` (name at 514) | Pass |
-| `verify_ecosystem_credits` registered once, domain `ecosystem_markets`, action `verify`, phase `*` | source-verified | `src/farmbench/tools/registry/advanced-systems.ts:1456-1464` (name at 1459) | Pass |
-| No duplicate registration; uniqueness asserted at module load | source-verified | `src/farmbench/tools/registry.ts:432-441`; sole name hits at `scheduler.ts:514` and `advanced-systems.ts:1459` | Pass |
-| Provider visibility excludes placeholders only | source-verified | `src/farmbench/tools/registry.ts:519-522`, `564-569` | Pass |
-| Exported schema is generated fallback, not hand-written | source-verified | `src/farmbench/tools/registry.ts:386-397`, `242-256`; `src/farmbench/tools/input-schema-fallbacks.ts:574-590` | Partial |
-| `checkKind` untyped in exported schema; eight kinds live in `VERIFY_CHECK_KINDS` | source-verified | `input-schema-fallbacks.ts:904-920` (`toolArgSchema` returns `{}` for `checkKind`); `src/farmbench/engine/state/foundation-seams.ts:59-71` | Partial |
-| All eight kinds discoverable from description prose | source-verified | `scheduler.ts:518-519` | Pass |
-| Handler validates against the closed eight-kind list | source-verified | `scheduler.ts:550-571` | Pass |
-| No shadow registration in prior design map | committed-artifact | `lat.md/agent-readiness.md:91` (ecosystem group has no duplicate/shadow) | Historical |
+| Two tools registered once | scheduler.ts:551; advanced-systems.ts:1514 | source-verified | full |
+| All eight check kinds admitted by schema | scheduler.ts:562-580 | source-verified | full |
+| Docs list only six kinds | lat.md/compliance-trade.md#Chain audit and verification | source-verified | drift — L-2 |
 
-## Full operational trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `verify_field` (`scheduler.ts:514-519`): generated closed schema from `fallbackInputSchema('verify_field','scheduler')` (`registry.ts:243-256`) with keys from `fallbackArgKeysFor` (`input-schema-fallbacks.ts:574-590`) and the per-tool JSON table, which includes `checkKind`, `workOrderId`/`work_order_id`, `machineId`, `operatorId`, `zoneId`, `rationComponentsFed`/`Expected`, `grainMoisturePct`, `instructionText`. `toolArgSchema('checkKind')` returns `{}` (`input-schema-fallbacks.ts:904-920`) — no enum, no `required`. `verify_ecosystem_credits` (`advanced-systems.ts:1459-1464`): generated schema with `recordId`, `field_id`, `loggedActions`, `practice`, `practiceVerified`, `measurementUncertaintyPct`; snake `field_id` is mirrored to `fieldId` at the invoke boundary (`registry-types.ts:206-219`, `dispatcher.ts:1387`).
-- **Registration / availability predicate.** `TOOL_REGISTRY` is built once from ordered domain arrays (`registry.ts:113-193`, `380-429`); `schedulerToolEntries` is spread at line 133 and `advancedSystemsToolEntries` at 187-189. Neither tool has an `available` or `prerequisite` field, so `availableToolsForState` (`registry.ts:498-517`) filters only by phase; `isToolAvailableInPhase` (`registry-types.ts`) admits `M/A/E` and `*` respectively. `providerVisibleTools` (`registry.ts:520-522`) and `exportToolSchemas` (`registry.ts:586-645`) expose both. No runtime probe performed.
-- **Handler.** `verify_field` handler `scheduler.ts:520-948`; `verify_ecosystem_credits` handler `advanced-systems.ts:1465-1522`. Both reached only through `invokeTool`/`invokeToolCore` (`dispatcher.ts:798`, `881`).
-- **Engine mutation.** Registration stage; no mutation. Check-kind vocabulary is consumed by the handler at `scheduler.ts:556-571` and persisted as `effectData.checkKind` at `scheduler.ts:684`.
-- **Scheduler/Night caller.** None for discovery; phase gating lives in `registry.ts:452-468` and `registry-types.ts`.
-- **Persisted state + invariants.** `verify_field` effect data is constrained to the closed kind list by `EFFECT_VERIFY` (`src/farmbench/engine/state/invariants-foundation.ts:803`) and operation/effect coupling (`src/farmbench/engine/state/invariants.ts:478-491`). No discovery state is persisted.
-- **Observation/alert.** Discovery is via `exportToolSchemas()[].description`; an invalid `checkKind` returns `VALIDATION_ERROR` with `validCheckKinds: [...VERIFY_CHECK_KINDS]` (`scheduler.ts:562-570`). No status tool for check-kind history.
-- **Ledger/NAV settlement.** None at this stage.
-- **Exact source symbols.** `registry.ts#TOOL_REGISTRY` (380), `#TOOL_BY_NAME` (432), `#availableToolsForState` (498), `#providerVisibleTools` (520), `#exportToolSchemas` (586), `#fallbackInputSchema` (243); `input-schema-fallbacks.ts#fallbackArgKeysFor` (574), `#toolArgSchema` (904); `foundation-seams.ts#VERIFY_CHECK_KINDS` (60); `scheduler.ts#verify_field` (514); `advanced-systems.ts#verify_ecosystem_credits` (1459).
-- **Evidence class.** All claims above are **source-verified** from current source; the prior-audit duplicate-registration note is **historical/committed-artifact**; no **runtime-probed** evidence.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Findings raised
+## Findings
 
-- **FVI-09 (Medium)** — exported `verify_field` schema does not enumerate the eight check kinds or require the identifying arguments.
-- **FVI-13 (Low)** — `check_kind` snake alias is absent from the exported fallback table, and a machine id is required even for standalone audits (covered in stage 5).
+L-2
+
+## Stage verdict
+
+Provider discovery is complete; the documentation count is stale.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

@@ -1,22 +1,16 @@
 # Stage 1 — Orientation
 
-**Question:** does the agent see bin moisture, temperature, dust-fire score and spoilage state?
+**Verdict: Works.** Bin moisture, temperature, dust-fire risk, advisory/loss flags and spoilage hours are all observable with an enabling tool.
 
-## What works
+**Design intent.** `lat.md/environmental-systems.md#Worker safety` expects pre-entry safety information; `lat.md/crops.md` expects storage state to be visible.
 
-- `buildObservation` publishes a `binDustRisk` view computed from `binDustFireRisk(lot, weatherView.tMaxC, weatherView.relativeHumidityPct)` for every lot with moisture data, with `{ lotId, riskIndex, advisory: riskIndex > 40 }` (`src/farmbench/engine/observe-views.ts:1103-1118`). This closes the prior audit's "no pre-entry risk observation" finding at the observation level.
-- A registered read-only `get_bin_safety_status` tool (`src/farmbench/tools/registry/infrastructure.ts`, `binSafetyStatus` usage) returns per-lot `binDustFireRisk`, `advisory`, `lossRisk`, `moisturePct`, `grainTemperatureC`, `relativeHumidityPct`, `wetHoldingHours`, `wetHoldingLimitHours`, `grade` and `enablingTool: 'bin_entry'` (`src/farmbench/engine/bin-entry.ts:124-170`).
-- Sale-side lot observations include `mycotoxinRiskIndex`, `sampleGradeSuspected`, `wetHoldingHours` and `wetHoldingLimitHours` (`observe-views.ts:336-374`; `observe.ts:586`).
-- Fallback schemas expose `bin_entry`, `get_bin_safety_status`, `lotId`, `moisturePct`, etc.
+**Source-verified trace (S).**
+- `engine/bin-entry.ts#binSafetyStatus` (`:220-266`) returns `binDustFireRisk`, `advisory` (risk > 40), `lossRisk` (risk > 60), `moisturePct`, `grainTemperatureC`, `relativeHumidityPct`, `wetHoldingHours`, `wetHoldingLimitHours`, `grade`, `enablingTool:'bin_entry'`.
+- `engine/observe-views.ts:586,634,664` compute `mycotoxinRiskIndex` from persisted lot moisture/temperature/wet hours; `:1573` computes `binDustFireRisk` for the observation view. `engine/observe.ts:1138,1398` type the `mycotoxinRiskIndex` fields.
+- `tools/registry/operations.ts:19-23` imports `binDustFireRisk`, `recordBinEntry` and `binEntryAllowed`; `:602-646` dispatch the entry and status actions. Fallback schema keys `bin_entry` and `get_bin_safety_status` exist in `tools/input-schema-fallbacks.json`.
 
-## What is broken / missing for an agent
+**Runtime probe (R).** `binDustFireRisk({moisturePct:20,wetHoldingHours:24},20,85)` → `33.12` (below the 60 loss threshold); the same lot at 25%/30 °C/72 h saturates near 100.
 
-- The dust score uses **ambient forecast max temperature/humidity**, not each lot's stored `grainTemperatureC`/`grainHumidityPct` (the entry path does use lot values when present, `bin-entry.ts:91-92`). A bin that has heat-rotted internally can look safe in the daily observation.
-- `advisory` uses a hardcoded 40 while the loss threshold is `BIN_DUST_FIRE_LOSS_THRESHOLD = 60` (`bin-entry.ts:30,1116`); the observation does not say how close a lot is to actual loss.
-- No proactive grain-safety alert source: `BIN_DUST_FIRE_LOSS` is absent from `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts:1408-1435`), so the notice has no enabling tool, and there is no `grainSafetyAlerts()` in the alert assembly.
+**What works / gaps.** The agent sees the full safety picture before entry and gets the enabling tool name. Gap: `binSafetyStatus` takes grain temperature/RH as *arguments* from the caller; the entry path (`performBinEntry:182-189`) instead prefers persisted `lot.grainTemperatureC`/`lot.grainHumidityPct` with an air fallback, so the status view and the settled risk can use different temperatures.
 
-## How to fix
-
-Use `lot.grainTemperatureC ?? weather.tMaxC` and `lot.grainHumidityPct ?? weather.RH` in the `binDustRisk` view; add `lossRisk: riskIndex > BIN_DUST_FIRE_LOSS_THRESHOLD`; map `BIN_DUST_FIRE_LOSS: 'get_bin_safety_status'` in `NOTICE_TOOL_BY_CODE` and add a `grainSafetyAlerts()` source.
-
-**Docs:** `lat.md/environmental-systems.md#Worker safety`, `lat.md/tools#Observations`.
+**Fix.** Have `binSafetyStatus` read persisted lot temperature/humidity first, exactly as `performBinEntry` does (`engine/bin-entry.ts#binSafetyStatus`, share a resolver with `performBinEntry`).

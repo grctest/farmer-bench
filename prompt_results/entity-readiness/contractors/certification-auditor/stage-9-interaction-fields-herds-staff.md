@@ -1,35 +1,54 @@
-# Stage 9 — Interaction with fields, herds, machines and staff
+# Stage 9: Interaction with fields, herds, machines and staff
 
-**Question.** Does certification touch fields/herds/sales through records rather than work orders, is there no hidden labour dependency, does enrollment leave inventory alone, and do all sale outlets see the same certification status?
+Checks certification touches records and sale channels, not work orders or labour capacity.
 
-**Stage verdict.** **Partially functional.** Enrollment is clean — no work order, no inventory mutation, no labour prerequisite. But one crop sale outlet (`settle_elevator`) never calls `resolveCertificationSale`, so the certified premium is outlet-dependent; and observation reports stored rather than derived status. All claims **source-verified**.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `certificationToolEntries`: `apply_certification`, `log_certification_record`, `get_certifications`; `reinstate_certification` registered in `tools/registry/compliance.ts#complianceToolEntries`. No `hire_inspector` tool anywhere. |
+| Exported schema | Generated fallback schemas; enrollment requires an explicit confirmation when a transition cannot finish in 365 days (`certification.ts#certificationUnreachableThisRun`); record/log tools admit field/herd evidence keys. |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only gate on certification tools. |
+| Handler | `src/farmbench/engine/certifications.ts#createCertificationApplication#recordCertificationPractice#auditCertificationsNight#suspendCertification#reinstateCertification#resolveCertificationSale`; compliance registry hosts reinstatement entry. |
+| Engine mutation | Enrollment appends an application on `extendedSystems.certifications`; records/audit mutate `lastAuditYearIndex`, `lastAuditPassed` and suspension state; false claims post a fine and a violation marker. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` calls `auditCertificationsNight` (`lending-night.ts:132`); `labour-management.ts:474` also uses `certificationAuditFires`. |
+| Persisted state / invariants | `extendedSystems.certifications.applications` and `programsState.applications` markers; `assertCertifications` validates the seam via `assertStateInvariants` (`invariants.ts:171`). |
+| Observation / alert | `get_certifications` and observation alerts publish eligibility, transition remaining, audit status and reinstatement enabling tool (`observe-alerts.ts:570`). |
+| Ledger / NAV settlement | Per-acre costs post at enrollment; certified premiums are applied by `resolveCertificationSale` across spot, direct, forage, livestock and specialty outlets; false-claim fines post through `settleCertificationFraudFines`. |
+| Exact source symbols | `certifications.ts#certificationRecordHasEvidence#certificationPracticeReady#resolveCertificationSale`; sale-path caller scan |
+
+## Stage-specific reality
+
+Enrollment writes `extendedSystems.certifications` and posts cost; records are field/herd evidence entries (`certificationRecordHasEvidence`, `certificationPracticeReady`, `certificationEvidenceCorroborated`: `certifications.ts:287-432`). Sale outlets call `resolveCertificationSale` with cropId and outlet certification. No work order, machine or labour capacity is bound by enrollment; no hidden state blocks a correct enrollment beyond transition confirmation.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class | Gate |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| No work-order dependency | `apply_certification.invoke` (`registry/certification.ts:47-158`) reads `state.fields` only to compute `totalAcres`; no `createWorkOrder`/scheduler call | source-verified | Effective ✓ |
-| No hidden labour dependency | No labour state read in certification tools; `compile_audit_packet` is an explicit opt-in labor-domain tool (`labor.ts:1343`), not a prerequisite | source-verified | Reachable ✓ |
-| Enrollment does not mutate inventory | enrollment returns state with changed `ledger`, `finance.cashCents`, `extendedSystems.certifications` only (`registry/certification.ts:133-142`) | source-verified | Effective ✓ |
-| Three sale outlets consume certification | `markets-tool-sell-spot.ts:269`, `market-channels.ts:651`, `registry-livestock-sales.ts:532` | source-verified | Effective ✓ |
-| `settle_elevator` ignores certification | `tools/registry/logistics.ts:936-1631` has no `resolveCertificationSale` call; lot path prices with `realized.realizedPriceCentsPerBu` (`:1041`) and standing (`:1044`) only | source-verified | Effective ✗ (CA-13) |
-| No double-claim of premium | each sale applies premium once to its own price; `certificationPremiumPct` takes `Math.max`, not a sum (`:189-204`) | source-verified | Settled ✓ |
-| Channel eligibility gate sees same status | `market-channels.ts:368-389` uses `activeCertifications` (derived status), so suspension blocks `local_csa` channel | source-verified | Effective ✓ |
-| Observation uses stored status | `observe-views.ts:634-644` maps `application.status` raw; `profit-opportunities.ts:511-516` does the same | source-verified | Observable ✗ (CA-06) |
+| No work-order/labour binding | certifications.ts:697-883 | source-verified | full |
+| All sale outlets share the gate | resolveCertificationSale caller scan | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `apply_certification` (`acres`, `certification`), `log_certification_record`, sale tools `sell_spot`, direct-market sale, `sell_product`, and the non-participating `settle_elevator` (generated schema with `lotId`, `quantityBu`, `priceCentsPerBu`, `dest`).
-- **Registration / availability predicate.** `registry.ts:153,158`; sale registrations in markets/logistics groups; `sell_product` is in `LIVESTOCK_ONLY_TOOLS` (`registry.ts:485-495`).
-- **Handler.** See stage 2/6 call sites; `settle_elevator.invoke` at `logistics.ts:936+`.
-- **Engine mutation.** Enrollment state diff as above; sale outlets mutate `extendedSystems.certifications` only when audit fires; `settle_elevator` cannot suspend or pay a certification premium.
-- **Scheduler / Night caller.** Certification enrollment is synchronous; no scheduler involvement. Night audit is independent of field/herd work.
-- **Persisted state + invariants.** `application.acres` is the only field-derived value and is not tied to specific field ids; `assertCertifications:689-690` only requires positive finite acres.
-- **Observation / alert.** credentials slice (`observe-views.ts:634-644`), `sell_certified_produce` opportunity (`profit-opportunities.ts:347-351,511-516`).
-- **Ledger / NAV settlement.** Fee and premium settle through cash as in stages 5–6; `settle_elevator` posts its own ledger entries without certification.
-- **Exact source symbols.** `apply_certification:41`, `resolveCertificationSale:514`, `activeCertifications:153`, `certificationPremiumPct:182`, `settle_elevator` registration `logistics.ts:936`, `buildObservation:1669`, `observe-views.ts:634`.
-- **Evidence class.** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Gaps and fixes
+## Findings
 
-`CA-13` (outlet inconsistency), `CA-06` (stored vs derived status) in [findings-and-fixes.md](findings-and-fixes.md).
+none recorded for this stage
+
+## Stage verdict
+
+Cross-domain effects are confined to records and sale pricing.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

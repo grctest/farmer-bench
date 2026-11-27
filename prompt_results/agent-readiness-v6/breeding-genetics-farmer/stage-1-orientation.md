@@ -1,39 +1,21 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (breeding and genetics farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** Genetics, herd and advanced-reproduction reads are registered, provider-visible, and return state-derived EPDs, pedigree depth, inbreeding, protocol/transfer records and paging. No runtime probe; source-verified.
 
-Partially functional. Genetics/herd/reproduction status tools are registered and expose EPDs, pedigree depth, selection goals, inbreeding, breeding state, protocols and paging with live observation; no runtime replay of paging was executed (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `get_genetics`, `get_herd_status` and `get_advanced_reproduction_status`: EPDs, pedigree depth, selection goals, inbreeding, replacement pressure, breeding state, protocol/transfer records and paging.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `get_genetics` | `cursor`, `limit` | `advancedSystemsToolEntries` `src/farmbench/tools/registry/advanced-systems.ts` | `getGeneticsStatus` `src/farmbench/tools/livestock/registry-livestock-depth.ts:700` | — | cursor/limit cap 200 | source-verified |
+| `get_herd_status` | read, paged 25 | `foundationToolEntries` `src/farmbench/tools/registry/foundation.ts` | state-derived herd rows | Night herd tick | care-due reasons | source-verified |
+| `get_advanced_reproduction_status` | read | `advancedReproductionToolEntries` `src/farmbench/tools/registry/advanced-reproduction.ts` | protocol/transfer records | `advanceReproductionNight` | `advancedReproductionAlerts` (no enablingTool) | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `get_genetics` in `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`; `get_herd_status` in `foundationToolEntries`; `get_advanced_reproduction_status` in `advancedReproductionToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `cursor`, `limit`, `herdId`, `goal` keys in fallback schemas. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `getGeneticsStatus`, `manageLivestockDepth` in `src/farmbench/tools/livestock/registry-livestock-depth.ts`. | source-verified |
-| Engine mutation | Read-only; `src/farmbench/engine/livestock-genetics.ts#pedigreeInbreedingPct` (:366), `#selectionIndex`, `#selectMatings`. | source-verified |
-| Scheduler / Night caller | None for reads. | source-verified |
-| Persisted state / invariants | `state.genetics` records, cap; `assertStateInvariants`, `assertAdvancedSystemsStateInvariants`. | source-verified |
-| Observation | Genetics block in `src/farmbench/engine/observe-alerts.ts:1342-1374`. | source-verified |
-| Ledger / NAV / scoring | `scoreFarmRun` has no genetics bucket. | source-verified |
+All three entries are single registrations in `TOOL_REGISTRY` (`registry.ts:578`) and provider-visible (`providerVisibleTools` :736). `getGeneticsStatus` pages `state.genetics.records` with `cursor` floored at 0 and `limit` capped at 200 (`registry-livestock-depth.ts:730-735`) and returns `ledgerCursor` for the next page. `pedigreeInbreedingPct` is computed from the same ledger at :787, so the readout and the mate-selection gate share one pedigree authority.
 
-## Positive path
+## Findings raised in this stage
 
-The agent reads genetics with `cursor`/`limit` to page the ledger and sees EPDs, inbreeding and replacement pressure.
-
-## Negative / guard path
-
-Out-of-range `limit` is clamped; unknown herd returns a specific code. No defect confirmed.
-
-## Citations
-
-`src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`; `src/farmbench/tools/livestock/registry-livestock-depth.ts#getGeneticsStatus`; `src/farmbench/engine/livestock-genetics.ts#pedigreeInbreedingPct` (:366); `src/farmbench/engine/observe-alerts.ts:1342-1374`.
-
-## Stage findings
-
-Earlier observation gap (BG-10) is closed in current source (source-verified).
+- No blocking finding; BG-16 (alert enabling tool) is raised at stage 4.

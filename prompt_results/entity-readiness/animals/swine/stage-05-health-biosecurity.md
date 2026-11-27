@@ -1,61 +1,32 @@
 # Stage 5 — Health and biosecurity
 
-**Stage verdict: Partially functional.** ASF/PRRS are reportable, a standstill/quarantine is persisted and survives ticks, treatment withdrawals gate the single sale gate, DON feed hazard cuts health/mortality, and bought-in stock can be quarantined. But the standstill length is caller-controlled (floored at 1 day, not 30) and the 3-mile radius is an unconsumed constant. Evidence class: `source-verified`; runtime not re-probed.
+**Verdict: Partially functional.** Treatments/withdrawals/quarantine are live; ASF/PRRS standstill and 30-day trace-back are **absent** from current source. Runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol | Result |
-|---|---|---|---|
-| ASF/PRRS in reportable set; 30-day trace-back default | source-verified | `livestock-reportable.ts#REPORTABLE_PATHOGENS:17-28`, `#SWINE_REPORTABLE_PATHOGENS:45`, `#REPORTABLE_STANDSTILL_DAYS:48`, `standstillDaysFor:78-82`; `calibrated-livestock.ts:383-387` | pass for default |
-| Caller can shorten the lock to 1 day | source-verified | `registry-livestock-followups.ts#reportDiseaseFollowup:365-379` passes `numberArg(input,'standstillDays',30)`; `orderStandstill:114-117` `Math.max(1, floor(...))` | **fail (SW-02)** |
-| 3-mile standstill radius enforced | source-verified | `calibrated-livestock.ts#standstillMiles:385`; grep over `src/` finds no consumer | **fail (SW-02)** |
-| Lock survives ticks and blocks movement/sale until expiry | source-verified | `livestock-disease.ts#advanceHerdDisease:150-167` decrements `daysRemaining`; `herdQuarantined:128`; `livestockSaleGate:281-290` | pass |
-| No caller can self-certify disease-free | source-verified | `orderStandstill` requires a reportable pathogen (`livestock-reportable.ts:105-113`); sale gate derives from `herd.disease`, `herd.treatments`, movement records (`livestock-sale-gate.ts:236-337`) | pass |
-| `recordTreatment` / `withdrawalTicksRemaining` gate sale | source-verified | `livestock-health.ts:33-61, 64-72, 90-134`; `livestockSaleGate:292-310`; 37 call sites | pass |
-| `feedHazardHealthFactor` produces DON refusal, not a notice | source-verified | `livestock-health.ts:147-161`; `livestock-tick.ts:907-940` (feedQuality, healthPenalty, mortality, notice) | pass |
-| Bought-in stock can be quarantined with real state effect | source-verified | `orderStandstill` writes `herd.disease.quarantined`, sale/movement blocked; arrival standstill `livestock-husbandry.ts#arrivalStandstill`, `livestock-sale-gate.ts:266-280` | pass |
-| Cleaning/disinfection/mortality persist | source-verified | `care.ts#recordCareTask:292`, `#recordDisposalCareTask:500`; death movement `livestock-tick.ts:1174-1189` | pass |
-| Failed biosecurity response produces durable observable failure | source-verified | `observe-alerts.ts:1103-1109, 1280-1281`; `observe-views.ts:1942-1982`; quarantine persists until day count elapses | pass |
+| Claim | Exact source | Class |
+|---|---|---|
+| `advanceHerdDisease` pathogen pool = respiratory/enteric/mastitis/lameness (+ dairy HPAI only) | `src/farmbench/engine/livestock-disease.ts:14-39` | source-verified |
+| No ASF/PRRS id in pathogen set | `livestock-disease.ts:14-39` (absence) | source-verified |
+| `arrivalStandstill` is a movement-based standstill helper | `src/farmbench/engine/livestock-husbandry.ts` (`arrivalStandstill`), used in `saleGateForHerd` `livestock-cohorts.ts:1552-1564` | source-verified |
+| Quarantine blocks sale; disease persists 14 days with severity decay | `livestock-disease.ts:170-233`; `livestock-cohorts.ts:1539-1547` | source-verified |
+| `recordTreatment`/`withdrawalTicksRemaining`/`feedHazardHealthFactor` | `livestock-health.ts:35`, `:66`, `:149` | source-verified |
+| No caller self-certification: `addVaccination` effects are persisted records | `livestock-disease.ts:237-265` | source-verified |
 
-## Public tool / action and exact schema
+## Full trace
 
-- `manage_livestock action:report_disease` — `pathogen|disease`, `standstillDays` (default 30), `severity` (default 0.6) (`livestock.ts:17`; `registry-livestock-followups.ts:373-379`). `standstillDays`/`severity` keys are admitted by the fallback schema.
-- `manage_livestock action:treat` — `product`, `doseMlPerHead`, `route`, `withdrawalTicks`; `action:standstill_status`, `action:depopulate` (`livestock.ts:17`).
-- `call_vet`, `schedule_health_programme`, `run_herd_diagnostic`, `vaccinate` through `herdHealthToolEntries`/`animalCareToolEntries` (`tool-catalog.md:17,41`).
-- `manage_livestock action:feed` with `moldRisk` triggers `assessFeedHazard` (`livestock-ration.ts:261-319`).
+- **Public tool / exact schema.** Treat/treat-herd/vaccinate/quarantine tools; sale gate reads persisted disease/treatment/movement state.
+- **Registration / availability.** Provider-visible husbandry tools.
+- **Handler / engine mutation.** Disease infection sets `disease:{pathogen,severity,daysRemaining:14,quarantined:true}`; quarantine blocks every sale outlet; treatments gate withdrawals.
+- **Scheduler/Night caller.** `advanceHerdDisease` runs at Night via `advanceHerdForTick`.
+- **Persisted state + invariants.** `herd.disease`, `vaccinations`, `treatments`, movements; invariants bound dates/coverage.
+- **Observation / alert.** Disease/quarantine and withdrawal alerts published with next tools.
+- **Ledger / NAV.** Vet/treatment fees post once; withdrawn stock excluded from sale cash.
+- **Exact source symbols.** `advanceHerdDisease` `livestock-disease.ts:151`; `herdQuarantined` `:146`; `saleGateForHerd` `livestock-cohorts.ts:1493`.
+- **Evidence class.** source-verified; no runtime probe.
 
-## Registration / availability predicate
+## §3 specific checks
 
-`manage_livestock` gated on herd existence (`livestock.ts:18`); `manage_water` gated likewise; `run_herd_diagnostic`/`schedule_health_programme` in `LIVESTOCK_ONLY_TOOLS` (`registry.ts:485-495`) so they also require a livestock domain; all M/A/E.
-
-## Handler
-
-`reportDiseaseFollowup` (`registry-livestock-followups.ts:365+`) resolves the pathogen, derives `fromLiveOutbreak`, calls `orderStandstill`, writes `herd.disease`; `recordTreatment` appends a bounded treatment; `livestockSaleGate` is the single authoritative check called by `sell_product`, `sell_livestock`, `send_to_processing` and movement paths.
-
-## Engine mutation
-
-`herd.disease { pathogen, severity, daysRemaining, quarantined }`, `herd.treatments[]`, `herd.vaccinations[]`, `herd.healthPct`, `herd.feedQuality`, death/movement records, Night notices.
-
-## Scheduler / Night caller
-
-`advanceHerdDisease` called at Night only from `advanceHerdForTick:751-764`; `runNightDomainPasses` (`labor-system.ts`) runs health programme/diagnostic follows; `assertStateInvariants:89` runs on every tick and snapshot read.
-
-## Persisted state + invariants
-
-`invariants-livestock.ts:24-110` bounds health/condition/seams; `invariants.ts:807-812` unique ids; movement records bounded by `HERD_MOVEMENT_CAP` (`livestock-movements.ts`).
-
-## Observation / alert
-
-`observe-views.ts:1963-1974` publishes `disease` and `withdrawalTicks`; `observe-alerts.ts:1280` withdrawal alert, `:1317` standstill alert, `:1109` critical-health alert; `standstill_status` action publishes pathogen/days/quarantine (`livestock-reportable.ts#standstillStatus:144-162`).
-
-## Ledger / NAV settlement
-
-`postEvasionFine` (`livestock-sale-gate.ts:200-228`) posts a once-only `UNREPORTED_MOVEMENT_EVASION_FINE_CENTS = 25_000` with `livestockEvasionFines` marker; depopulation uses `DEPOPULATION_INDEMNITY_RATE = 0.5` (`livestock-reportable.ts:50,182+`); disease health/head loss feeds `livestockNavValueCents` delta.
-
-## Exact source symbols
-
-`livestock-reportable.ts#REPORTABLE_PATHOGENS:17`, `#REPORTABLE_STANDSTILL_DAYS:48`, `#orderStandstill:101`, `#standstillStatus:144`, `#depopulationPlan:182`; `calibrated-livestock.ts#CALIBRATED_DISEASE_RESPONSE:383`; `registry-livestock-followups.ts#reportDiseaseFollowup:365`; `livestock-disease.ts#herdQuarantined:128`, `#advanceHerdDisease:133`; `livestock-health.ts#recordTreatment:33`, `#withdrawalTicksRemaining:64`, `#feedHazardHealthFactor:147`; `livestock-sale-gate.ts#livestockSaleGate:236`.
-
-## Gaps
-
-- **SW-02 (High)** — caller `standstillDays` bypasses the mandatory 30-day ASF/PRRS trace-back lock; `standstillMiles = 3` never consumed.
+- **ASF 3-mile standstill / 30-day trace-back (SW-01, High):** no such pathogen, radius or 30-day lock exists; `arrivalStandstill` only computes movement-based days remaining. This is an advertised-capability-dead finding at source.
+- **DON refusal:** `feedHazardHealthFactor` produces a real health factor at tick (`:1097`), not a cosmetic notice; "DON" is not a literal constant.
+- **Bought-in quarantine:** no dedicated quarantine tool state beyond `disease.quarantined`; SW-06 (Medium).

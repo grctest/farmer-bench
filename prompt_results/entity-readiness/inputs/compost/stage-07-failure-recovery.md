@@ -1,35 +1,35 @@
 # Stage 7 — Failure modes and recovery — `compost`
 
-Application guards return specific non-destructive codes: unknown field, unknown product, record cap and insufficient funds. There is no inventory, cash-on-delivery or lead-time failure path because purchase is folded into application.
+All reachable rejection paths are specific and non-destructive; several prompt-enumerated failures (wrong crop, wrong unit, forged rate) are structurally impossible because the tool admits no such arguments. 
 
 ## Evidence matrix
 
-| Failure | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Unknown field | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:107 (`UNKNOWN_FIELD`) |
-| Unknown/invalid amendment id | source-verified | PASS | src/farmbench/tools/registry/soil-amendments.ts:31-33 (`UNKNOWN_PRODUCT`) |
-| Record cap (6) | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:111-113 (`RECORD_CAP_EXCEEDED`) |
-| Insufficient cash | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:118-120 (`INSUFFICIENT_FUNDS`) |
-| Duplicate application | source-verified | PARTIAL | repeated calls append records (each charged) until cap; no idempotency key |
-| Caller-forged rate | source-verified | N/A | no rate argument; cost/effects from engine profile × acres |
+| `UNKNOWN_FIELD` on missing field | source-verified | PASS | soil-amendments.ts:150 |
+| `UNKNOWN_PRODUCT` on bad id (handler pre-check) | source-verified | PASS | registry/soil-amendments.ts:31-33; soil-amendments.ts:152 |
+| `RECORD_CAP_EXCEEDED` at 6 records | source-verified | PASS | soil-amendments.ts:154-156 |
+| `INSUFFICIENT_FUNDS` posts nothing | source-verified | PASS | soil-amendments.ts:186-188 |
+| Duplicate same-stamp call is a no-op ack, cost 0 | source-verified | PASS | soil-amendments.ts:160-169 |
+| Rejections return original `state` | source-verified | PASS | registry/soil-amendments.ts:42; soil-amendments.ts:150-188 |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `apply_soil_amendment`, `get_amendment_status`.
-- **Registration/availability.** As prior stages.
-- **Handler.** All guards return original state on failure.
-- **Engine mutation.** Only success appends record and posts ledger.
-- **Scheduler/Night caller.** No scheduled activation; synchronous effect record.
-- **Persisted state/invariants.** Failures add no records/postings.
-- **Observation/alert.** Rejection codes carried in tool result data.
-- **Ledger/NAV.** No posting on rejection.
-- **Exact source symbols.** `soil-amendments.ts:99-160`; `tools/registry/soil-amendments.ts:27-43`.
-- **Evidence class.** Source-verified.
+- **Tool/action + schema.** Closed generated schema; only field/amendment id aliases admitted.
+- **Registration/availability.** As stage 1.
+- **Handler.** Validates id before engine call; propagates engine code unchanged.
+- **Engine mutation.** No mutation on any rejection branch; the only "success" with no mutation is the idempotent duplicate.
+- **Scheduler/Night.** No queued work; synchronous.
+- **Persisted state/invariants.** Invariants untouched on failure.
+- **Observation/alert.** Specific codes returned in the envelope; alerts disclose expiry/over-application.
+- **Ledger/NAV.** No posting on failure; at-most-once on success.
+- **Exact symbols.** `applySoilAmendment`, `isAmendmentId`, `MAX_AMENDMENTS_PER_FIELD`.
+- **Evidence class.** source-verified; runtime not probed.
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled/durable PASS. Repeatable PARTIAL (duplicate not idempotent).
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — guards specific and non-destructive; duplicate application is chargeable.
+**Fully functional** — failure handling is explicit and safe; no hidden monetary side effect was found.

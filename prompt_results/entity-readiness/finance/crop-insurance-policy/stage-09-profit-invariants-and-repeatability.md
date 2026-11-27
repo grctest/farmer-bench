@@ -1,25 +1,15 @@
-# Stage 9 — Profit, invariants and repeatability (crop insurance)
+# Stage 9 — Profit, invariants and repeatability (`crop insurance policy`)
 
-Verdict: **partial** — invariants and once-only settlement are source-wired; no fixed-seed profit/second-year run executed. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Not verifiable for economics; technical support partially functional.**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Cash flows (source) | Premium billed on `premiumDueDay` at farmer-paid share (`finance/insurance-night.ts:72-100`); indemnity at day 365 from measured shortfall (`:233-238`); prevented-planting settled via `settlementSweepsNight` (`finance/lending-night.ts:112`); appeals can restore a denied amount (`insurance-engine.ts:407+`). |
+| Invariants | `assertInsuranceState` forbids a payout without a noticed/documented covered claim; ledger balance on every posting. |
+| Year-2 continuity | `coverageYearIndex`, `settledYear`, claim stamps and denial records persisted with no year reset found — source-plausible, not probed. |
+| Harness faults | None observed; no run executed. |
+| Economic evidence | `README.md:3-5` limits scripted-year artifact to reproducibility evidence; no insurance-specific driver or published net indemnity figure. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `runTick` validates state each tick | source-verified | `engine/tick.ts:80-103` | pass |
-| Indemnity/premium post balanced entries | source-verified | `insurance-night.ts:79-100,309-330` | pass |
-| `settledYear` survives tick/year boundary | source-verified | `InsurancePolicy.settledYear`, `insurance-night.ts:137` | pass |
-| Second-year policy persistence | not re-probed | no run executed | unverified |
-| Entity-specific 365-day profitability | not re-probed | generic reference artifact (committed-artifact) | not established |
+**Evidence matrix:** state-derived cash stack — source-verified; continuity — source-derived, not probed; entity profit — **not verifiable**; guard codes — source-verified only.
 
-## Full trace
-
-- **Public tool/action + schema:** `enroll_insurance`, `get_insurance_status`, `advance_one_day`/`run`.
-- **Registration/availability:** normal phase gating; insurance deadline day 15 reachable from opening.
-- **Handler:** `scoreFarmRun`, `computeNav`; indemnity lands in `other_income`.
-- **Engine mutation:** policy state + ledger postings as traced.
-- **Scheduler/Night:** 1460 ticks/year; day-200 billing, day-365 settlement.
-- **Persisted state/invariants:** `assertStateInvariants` on validated ticks/reads.
-- **Observation/alert:** deadlines and holds disclosed.
-- **Ledger/NAV:** cash and `other_income` settlement; scoring reads cash.
-- **Fix refs:** F-01 (schema only); economics intentionally **not verifiable**.
+**Finding CI-03 (Medium):** add a seed-1 insurance driver/lens publishing recomputed premium-minus-indemnity cash and two-year claim/hold continuity. **Regressions:** positive — recomputed cash matches ledger; negative — a forged claim amount cannot change it.

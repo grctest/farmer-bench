@@ -1,31 +1,20 @@
 # Stage 1 — Orientation
 
-## Question
+Persona step: read the active-domain set, each domain's opportunity entries and enabling tools before acting.
 
-Before acting, does the agent see the active-domain set, each domain's opportunity entries, and the enabling tools gated by those domains?
+## Source-verified
 
-## Intended contract (docs)
+- `Observation.domains` is `activeDomains(state)` (`src/farmbench/engine/observe.ts#buildObservation:2441`); `get_observation` is registered in `tools/registry/observe.ts#observeToolEntries`.
+- `Observation.opportunities` is `selectObservedOpportunities(visibleOpportunities)` (`observe.ts:2424`), where `visibleOpportunities = visibleValidatedProfitOpportunities(state)` from `observe-views.ts:3092`. Each entry carries `tool`, `label`, `requires` (`lat.md/tools.md#Observations`).
+- `domainCapabilityMap` (`active-domains.ts#domainCapabilityMap`) is used by `observe-alerts.ts:1296` for domain alerts but not emitted into `Observation` itself.
+- Constants: `MAX_OBSERVED_OPPORTUNITIES = 8` (`observe.ts:58`), `PERSONA_CRITICAL_OPPORTUNITY_SLOTS = 1` (77). `lat.md/tools.md#Observations` says "up to four" — source/doc mismatch.
 
-`lat.md/state-model.md#Active domains` (lines 31–35) says domains activate from state presence via `activeDomains`/`hasDomain`, and `domainCapabilityMap` reports capabilities. `lat.md/tools.md#Observations` (lines 19–24) says `buildObservation` publishes a bounded `opportunities` list whose entries carry `tool`, `label` and `requires` so a text-only agent can act. `lat.md/tools.md#Tool registry` (lines 7–11) says `availableToolsForState` filters by phase and farm state. Together these promise that an agent can tell which domains are live and what each enables.
+## Runtime probe (seed 1)
 
-## What works
+`get_observation` reported `domains:[farm,livestock,machinery,storage]` and `opportunities:8`, confirming the cap is 8 in the live build. No `capabilities` slice was present.
 
-- `buildObservation` is live and publishes both views. `src/farmbench/engine/observe.ts#buildObservation:1120` recomputes `visibleProfitOpportunities(state)` every observation; line 1223 publishes `domains: activeDomains(state)`. The seed-1 probe shows `obsDomains` equals `activeDomains` at every activation step (`['farm','livestock','apiary','bees','machinery','storage','aquaculture']` at the end), so the active set is **not frozen**.
-- `get_profit_levers` is a live read-only tool (`src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries:17-40`, invoke at line 27) that calls the same `visibleProfitOpportunities`; the probe returned `leversOk: true` with 38 lever ids.
-- Domain-gated tools are genuinely filtered: `src/farmbench/tools/registry.ts#availableToolsForState:474-493` drops tools whose `prerequisite` fails `hasDomain`; `src/farmbench/runner/dispatcher.ts#invokeToolCore:1065-1084` rejects a gated call with `TOOL_NOT_AVAILABLE` and an `activeDomains` list plus `enablingTool: 'buy_livestock'` for livestock. The probe enumerated 12 `prerequisite:'livestock'` tools visible on the opening farm.
-- `src/farmbench/engine/observe.ts#buildObservation:1987-1995` surfaces a high-severity alert when a domain is *enabled but not configured* (the only use of `domainCapabilityMap` in observations).
+## What works / what is broken
 
-## What is broken or missing for an AI agent
-
-- **No coverage status in the observation.** The seed-1 probe's sorted observation keys are `activity, alerts, allowExternalLabor, capacity, cashCents, cashFlow, contractor, crewHint, crewHired, date, day, deadlines, domains, fieldCount, fields, finance, herds, marketReport, noticeCount, notices, opportunities, pendingInputs, phase, readiness, reputation, rumours, tax, tick, workOrderCount, workOrderIds, workOrders, yearIndex`. `observationHasNightStatus: false`: there is no field reporting which domains have a validator, an opportunity or a night effect. A domain with zero coverage looks identical to a fully covered one.
-- **`get_profit_levers` is ungated by domain.** It returns every currently *available* lever with no relevance ordering; the observation's top-8 slice is the only ranked view, so the agent must infer coverage from a truncated list (see stage 4).
-- **The domain vocabulary is only a string list.** `activeDomains` emits `bees` and `apiary` together (`src/farmbench/engine/active-domains.ts:16-18`) but no per-domain capability detail in `domains` itself.
-
-## Fix
-
-1. Extend `src/farmbench/engine/observe.ts#buildObservation` with a compact `domainCoverage` view: for each `activeDomains` entry, include `validator` (bool), `opportunityIds` (from `visibleProfitOpportunities` filtered to the domain), and `nightEffect` (bool derived from `AUTOMATION_ASSET_KINDS`/`AUTOMATION_RULE_KINDS` coverage).
-2. Add a read-only `get_domain_coverage` tool in `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` that returns the same struct, so a native tool-caller can query it without parsing the prompt.
-
-## Evidence citations
-
-`src/farmbench/engine/observe.ts#buildObservation:1120,1215-1223,1987-1995`, `#MAX_OBSERVED_OPPORTUNITIES:44-45`; `src/farmbench/tools/registry/profit-levers.ts:17-40`; `src/farmbench/tools/registry.ts#availableToolsForState:474-493`; `src/farmbench/runner/dispatcher.ts#invokeToolCore:1065-1084`; `src/farmbench/engine/active-domains.ts#activeDomains:11-35`; probe `probe-activation.json` (`obsDomains`, `obsTop8`, `prereqTools`) and `probe-manure-observe.json` (`observationKeys`, `observationHasNightStatus`).
+- **Works**: domain set and opportunity entries are visible at orientation; each opportunity names a registered tool.
+- **Broken**: capability map (enabled vs present) is not in the observation; an agent cannot detect a domain that is "enabled but not configured" from one tool call. Opportunity cap 8 contradicts docs (4).
+- **Fix**: add `capabilities: domainCapabilityMap(state)` to `Observation` and either set the cap to 4 or update `lat.md/tools.md#Observations` to 8. Keep persona-critical reservation behavior unchanged.

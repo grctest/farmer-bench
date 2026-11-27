@@ -1,49 +1,26 @@
-# Stage 6 — Weaning and sale gates — conception-to-weaning
+# Stage 6: weaning and sale gates
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Not functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| No public wean action | n/a | No registered `wean` tool found in source | Weaned state reached via ageing/growth, not a verb | Night growth tick | herd/animal age | growth_curve readout | n/a | livestock-growth.ts, livestock-tick.ts | source-verified |
+| Weight/age to saleable | growth_curve | `weightAtAgeKg` live in followups and performance | Night growth | herd weight | readout | n/a | livestock-growth.ts:153 | source-verified |  |
+| Unified sale gate | sellLivestock, sell_product, send_to_processing | `livestockSaleGate` called by markets.ts, registry-livestock-sales.ts, registry-livestock.ts | Standstill/quarantine/withdrawal/certificate | n/a | head/value write-down once | block code with enabling tool | balanced cash | livestock-sale-gate.ts:274 | source-verified |
+| Caller price rejection | sell_product, send_to_processing | `PRODUCT_PRICE_ARGS` ignored | Engine-derived price | n/a | n/a | `ignoredArgs` | state-derived cash | registry-livestock-sales.ts | source-verified |
 
-Do not assume a public `wean` action exists; verify newborn ageing and `growth_curve`/weight reach a saleable state, then exercise `manage_livestock action=sell`, `sell_product` and `send_to_processing` with identical standstill, quarantine, withdrawal, movement-certificate, head-count and price-authority gates.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | sale tools in `marketsToolEntries`, `livestockToolEntries`, `animalCareToolEntries`; no `wean` entry | Missing wean | source-verified |
-| Provider schema / fallback / aliases | `head`/`headCount` alias now present `registry-types.ts:238` | Admits keys | source-verified |
-| Dispatcher validation | `livestockSaleGate` at every outlet | Enforced | source-verified |
-| Handler | `sellLivestock` `registry-livestock.ts:1255`; `sellLivestockProduct` `:190`; `send_to_processing` | Real handler | source-verified |
-| Engine mutation | herd value removed once; lot minted; cash posted | Mutates | source-verified |
-| Scheduler / Night caller | Night movement/standstill ageing | Runs | source-verified |
-| Persisted state / invariants | `assertLivestock`, ledger invariant | Guarded | source-verified |
-| Observation | sale blocks in `noticeEnablingTool` | Observable | source-verified |
-| Ledger / NAV / scoring | `settledLotPriceCents` engine-derived; no weaned-head premium | Settled | source-verified |
-
-## Positive path
-
-`livestockSaleGate` (`livestock-sale-gate.ts:121`) is used by `registry-livestock-sales.ts:458`, `animal-care.ts:666,:862` and `markets.ts:948`, so standstill/quarantine/withdrawal/movement-certificate gates are uniform, caller prices are rejected, and `headCount` is validated as a safe integer.
-
-## Negative / guard path
-
-There is no wean tool, no weaned-head cohort seam, no weaned-calf product gated on weight/age, and no weaned-head premium path. Newborns age through `weightAtAgeKg` (`livestock-growth.ts:142`) into existing sale products (`beef-calf` is a published process product), but the conception-to-weaning chain has no terminal weaning event to manage or price.
-
-## Exact citations
-
-- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (`:121`)
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (`:190`)
-- `src/farmbench/tools/registry/markets.ts#marketsToolEntries` (`:184`)
-- `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES` (`:238`)
-- `src/farmbench/engine/livestock-growth.ts#weightAtAgeKg` (`:142`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+The prompt warns not to assume a public `wean` action; source confirms none is registered — saleable head come from ageing/growth. All three outlets (`sellLivestock`, `sellLivestockProduct`, `send_to_processing`) call the authoritative `livestockSaleGate`, which enforces arrival standstill, quarantine, withdrawal and movement certificates; caller prices are ignored and echoed. `removeHeadAndValue` is the single proportional head/value writer (`lat.md/v6-remediation.md:27`), so a sale removes value once.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| CW-01 | Critical | No wean tool/state/product/premium; the persona's terminal operation is absent. |
+- No additional stage-specific finding beyond the ranked list.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

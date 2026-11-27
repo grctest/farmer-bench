@@ -1,66 +1,62 @@
-# Findings and fixes — waste duty
+# Findings and fixes — Waste duty (`duty`)
 
-All findings source-verified; fixes are proposals only. No source file modified.
+Ranked by severity. Every finding carries an exact file/symbol fix and a positive and negative regression scenario. All findings are **source-verified** against current `src/`; no runtime success is claimed. Prior reports in this folder are **committed-artifact** (dated) and were used only to preserve IDs, not to establish status.
 
-## F-14 [High] Priced duty costs and notice-to-comply fine have no live callers
+## High
 
-- Evidence: `waste-system.ts#wasteDutyCostCents:126-132`, `#wasteDutyTotalCents:293-295`, `#noticeFineCents:248-258`, `#noticeToComplyDeadline:233-236`, `#noticeToComplyPassed:239-245` appear only at definitions and public re-exports (`public/engine.ts:643-645,899-900`); grep of `engine`/`tools` finds no production caller.
-- Fix: charge `wasteDutyCostCents(kind)` when `collect_waste`/`contain_spill`/`perform_animal_care action:dispose` settle, and call `noticeFineCents` from `advanceWasteNightTick` for an overdue regulator notice.
-- Positive regression: disposing dead stock debits the published 22,000¢ duty cost once and posts a balanced ledger entry.
-- Negative regression: a notice inside 14 days produces no fine; a repeated notice day does not double-charge.
+### M-01 — Construction-review penalty has no mapped enabling tool at observation time
+`sweepMmpDeadlines` (`src/farmbench/engine/compliance.ts:650-697`) emits `CONSTRUCTION_REVIEW_OVERDUE` with a 25,000¢ fine (`CONSTRUCTION_REVIEW_PENALTY_CENTS`, `:506`), but `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306` maps only `MANURE_OVERFLOW`, `MMP_ANNUAL_UPDATE_LATE`, `COLLECTION_MISSED`, `SPILL_PENALTY`, `NOTICE_FINE`, `WASTE_INSPECTION`. The dated notice therefore discloses the fine but not the next tool; `mmpCadenceView` does publish a separate `file_report` alert, so the gap is partial.
+**Fix:** add `CONSTRUCTION_REVIEW_OVERDUE` and `CONSTRUCTION_REVIEW_REQUIRED` to `NOTICE_TOOL_BY_CODE` in `src/farmbench/engine/observe-alerts.ts`, mapping to `file_report` (or add an `enablingTool` at emission in `compliance.ts#sweepMmpDeadlines`).
+**Positive regression:** at ≥1,000 filed AU with no review, observation shows the dated fine plus `file_report`.
+**Negative regression:** below 1,000 AU no review notice or enabling tool appears; a second night never double-posts the fine.
 
-## F-13 [Medium] Collection due readout is caller-controlled
+## Medium
 
-- Evidence: `tools/registry/operations.ts:71-96` takes `collectionDay` from args while `waste-system.ts#advanceWasteNightTick:315-345` derives the due day from `lastCollectionDay + WASTE_COLLECTION_INTERVAL_DAYS`; `collect_waste:136-150` trusts `collected:true`.
-- Fix: derive `collectionDay` from `waste.lastCollectionDay + 7` (or a scheduled array via `nextCollectionDay`), ignore the caller value and echo `ignoredArgs`.
-- Positive regression: status reports the same due day the Night sweep penalizes.
-- Negative regression: a forged `collectionDay` cannot make an overdue collection appear current.
+### M-02 — MMP filing invariant can reject a lagoon-driven filing with no catalog facility instances
+`fileManureManagementPlan` (`src/farmbench/tools/registry/compliance.ts:169-172`) writes `facilityInstanceIds: status.facilities.map(...)`, which is empty when `compliance.manureFacilities` is an empty seam and no housing carries a `facilityId`. `manure-invariants.ts#assertManureManagementPlanState:203-215` requires `filing.facilityInstanceIds.length > 0` and `animalUnitCapacity > 500`; `animalUnitCapacity` can exceed 500 from `manureStorageAnimalUnits(state)` alone (`manure-management.ts:139-141`). The next `assertStateInvariants` then throws (source-verified conditional; the standard scenario supplies two starting facilities, so this is not claimed as a default-run failure).
+**Fix:** derive facilityInstanceIds from the same AU authority (include a synthetic `lagoon:<id>` row for storage-only capacity) or relax the invariant when storage AU is the sole contributor.
+**Positive regression:** a storage-only filing with >500 storage AU passes the invariant on the next tick.
+**Negative regression:** a sub-500 AU filing is still rejected with `PREREQUISITE` and no ledger posting.
 
-## F-17 [Medium] Pollution rider never active in the live path
+### M-03 — Facility condition never decays; NAV carries full registration cost indefinitely
+`assertManureStorageState` and the Night sweep never write `facility.conditionPct`; `structuresWearNight` (`finance/household-night.ts`) only touches `state.structures`. `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) will therefore carry `cost × 100/100` for the whole horizon.
+**Fix:** add a bounded condition decay for `manureStorage.facilities` in a Night pass, or document the no-wear policy and lock the NAV basis explicitly.
+**Positive regression:** registration leaves NAV neutral at condition 100.
+**Negative regression:** after simulated wear, NAV basis falls with condition and never below zero.
 
-- Evidence: `waste-system.ts#pollutionLiabilityCents:543-557` needs `riderActive:true`; `wasteInspectionOutcome:603` defaults it false; `automation.ts#advanceWasteInspectionNight:262-268` never supplies it; `POLLUTION_RIDER_DEFAULT_CAP_CENTS = 0` at `:535`.
-- Fix: read rider state from the insurance seam and pass `riderActive`/`riderCapCents` into the inspection outcome.
-- Positive regression: an active rider reduces the posted liability by its cap.
-- Negative regression: with no rider the farm pays the full spill penalty.
+### M-04 — No scouting/status surface beyond `manage_manure action:status`
+No `scout*` tool reads `extendedSystems.manureStorage` (source-verified by search of `tools/`). The only facility read is `manage_manure action:status` (`registry/manure-storage.ts:70-103`).
+**Fix:** add facility fill/days-to-full to `scout_field` or document `manage_manure action:status` as the sole read in `lat.md/environmental-systems.md`.
+**Positive regression:** scouting a field near a full lagoon reports fill and the `manage_manure` next tool.
+**Negative regression:** a field with no facility yields empty data, not a fault.
 
-## F-09 [Medium] Penalty notices have no enabling tool
+## Low
 
-- Evidence: `observe-alerts.ts#NOTICE_TOOL_BY_CODE:1989-2080` has no `COLLECTION_MISSED`, `SPILL_PENALTY`, `COMMUNITY_COMPLAINT` or `INSPECTION_FINE` entry; `waste-system.ts:323-410` emits plain messages.
-- Fix: map those codes to `collect_waste`, `contain_spill` and `get_spill_status`, and expose collection due/fines in `buildObservation`.
-- Positive regression: a missed-collection notice names `collect_waste`.
-- Negative regression: no false collection alert before day+7.
+### M-05 — Invariant hardcodes facility/windrow/haul caps
+`invariants-extra.ts#assertManureStorageState:1132-1137` uses literal `12`, `12`, `24` instead of `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS`, `MAX_MANURE_HAULS`, and does not reconcile windrow feedstock against facility level.
+**Fix:** import and use the named constants; add a bounded mass-reconciliation check.
+**Positive regression:** a legal facility/windrow set passes.
+**Negative regression:** a forged oversized windrow is rejected before persistence.
 
-## F-02 [Critical] Manure lot resale double-credits cash
+### M-06 — Prompt/document identity premise is stale
+There is no single registry entry named `waste duty`; the entity is a family of 11 duty kinds. `POLLUTION_RIDER_DEFAULT_CAP_CENTS = 0` (`:648`) and the only live `wasteInspectionOutcome` caller (`automation.ts:318-325`) passes no `riderActive`/`riderCapCents`, so rider absorption is not exercised in the live path (**source-verified**).
+**Fix:** in the audit prompt and any facing docs, name `MANURE_STORAGE_KINDS` as the sole pricing/capacity authority for this entity and `MANURE_PROFILE_BANDS`/`WASTE_DUTY_REGULATIONS` as separate species/duty tables.
+**Positive regression:** an agent queries `manage_manure action:status` for facility state, not a nonexistent profile band.
+**Negative regression:** a caller-supplied nutrient value is ignored by `apply_manure` (`registry/manure.ts:400-417`).
 
-- Evidence: `manure-storage.ts#haulManure:525-567` pays and mints a lot; `tools/registry/manure.ts#sellBulkLot:104-116` credits cash again without cost basis.
-- Fix: post inventory cost of sales or mark lots `saleSettled` and reject reuse with a registered code.
-- Positive regression: one sale pays once.
-- Negative regression: a second sale returns `ALREADY_SETTLED`, cash unchanged.
 
-## F-03 [High] Application double-debits storage mass
+## Additional finding (High)
 
-- Evidence: `manure.ts#applyManure:612` plus `manure-storage.ts#appliedTodayKg:346-359` and `:377`.
-- Fix: a single drawdown owner.
-- Positive regression: 1,000 kg application reduces total facility level by 1,000.
-- Negative regression: zero-generation double application never yields negative level.
+### M-09 — Pollution-rider liability has no live activation path
+`pollutionLiabilityCents` (`waste-system.ts:656-670`) subtracts rider cover only when `riderActive` is true; `POLLUTION_RIDER_DEFAULT_CAP_CENTS = 0` (`:648`). The only live caller, `automation.ts#wasteInspectionOutcome:318-325`, passes no `riderActive`/`riderCapCents`, so `riderActive` defaults false and the full penalty is always charged. The inspection outcome therefore never exercises rider absorption.
+**Fix:** thread a persisted rider seam (from `non-crop-insurance`) into `automation.ts` and pass `riderActive`/`riderCapCents` to `wasteInspectionOutcome`, or remove the rider claim from `lat.md/environmental-systems.md`.
+**Positive regression:** with an active 10,000¢ rider, a 20,000¢ spill's liability is 10,000¢.
+**Negative regression:** with no rider, liability equals the full spill penalty and the notice names `get_waste_status`.
 
-## F-07 [Medium] Waste compliance absent from NAV
+## Additional finding (Medium)
 
-- Evidence: `automation.ts:269-280` and `waste-system.ts:357-383` post fines; `scoring.ts#navCore:722-743` has no waste bucket or compliance liability.
-- Fix: add a compliance-liability bucket for unpaid noticed fines and remove it on payment.
-- Positive regression: an unpaid fine appears once as NAV liability.
-- Negative regression: a paid fine does not linger.
-
-## F-11 [Medium] Storage-safety and reconciliation helpers uncalled
-
-- Evidence: `waste-system.ts#manureStorageSafe:266-282` only re-exported (`public/engine.ts:622`); `manure-storage.ts#manureReconciliation:297-316` no callers.
-- Fix: wire into the waste/spread gate and status, or remove.
-- Positive regression: status publishes fill/freeboard from state.
-- Negative regression: forged levels cannot fabricate a safe freeboard.
-
-## F-16 [Low] Scouting excludes waste standing
-
-- Evidence: `scout_field` (`field-work.ts:403`) and `scout_wildlife` (`wildlife.ts:28`) do not read `extendedSystems.waste`.
-- Fix: add waste due/spill summary to scouting or document `get_waste_status` as sole read.
-- Positive regression: scouting reports collection due and open spills.
-- Negative regression: absent waste seam returns empty data.
+### M-10 — Expired dead-stock deadline has no live Night poster
+`deadStockDeadlineHours` / `deadStockCompliance` (`waste-system.ts:239-260`) are deterministic helpers with no caller outside tests/public re-export; `advanceWasteNightTick` (`:346-536`) posts collection/spill/notice fines only. The advertised 24–72 h deadline is therefore advisory, not a dated penalty.
+**Fix:** add a dead-stock sweep in `advanceWasteNightTick` that posts a dated `DEAD_STOCK_OVERDUE` notice with `contain_spill`/`dispose_dead_stock` enabling tool.
+**Positive regression:** disposal inside the severity-scaled window posts no fine.
+**Negative regression:** an overdue carcass posts one fine per year with a specific notice.

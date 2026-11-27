@@ -1,29 +1,33 @@
-# Custom tillage (`till`) — FarmBench entity audit
+# Custom tillage — FarmBench entity audit
 
-Entity: the single hireable `till` custom-hire service (not a conservation-tillage strategy, not `tiling` drainage installation, not `plant`/`drill`/`combine_harvest`).
+Entity: the single hireable `till` custom-hire service (not a strategy, not an owned-machine audit, not `tiling`/`plant`/`drill` as applicable).
 
 Verdict: **Partially functional** — technical support **Partially functional**, economic viability **Not verifiable**.
 
-Scope of evidence: current `src/` read source-first under a fixed seed/ruleset persona (seed recorded below). No dispatcher probes were run. Every material claim is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`. No runtime success is claimed from source-only analysis.
+Identity: `till` is a first-class `ContractorService` with engine label "Custom tillage"; it maps to operation `till` and is distinct from `tiling` (which also maps to `till` but installs tile drainage via `contractorTileInstallEffect`).
 
-Persona record (adopted, not probed): seed `farmbench` (the engine fallback used by the handlers when no run seed is supplied); ruleset `standard`; opening scenario = shipped opening farm state with at least one non-energy field and cash; horizon 365 days / 4 phases. A real agent run would supply a fixed seed via `createRun`; dispatcher probes are **not authorized** here, so runtime is **not re-probed**.
+Persona adopted (not probed): fixed seed `farmbench` (the handler fallback when no run seed is supplied), ruleset `standard`, shipped opening farm with at least one non-energy field and cash, horizon 365 days / 4 phases. No dispatcher probe was run and no model provider was called; every material claim is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`. Runtime success is never claimed from source-only analysis.
+
+## Findings summary
+
+Medium 4, Low 2. See [findings-and-fixes.md](findings-and-fixes.md) for exact fixes and regression scenarios.
 
 ## Stage index (§3)
 
-| Stage | Document | Stage verdict | Key findings |
+| Stage | Document | Stage verdict | Findings |
 |---|---|---|---|
-| 1 Identity, service ID, discovery | [stage-1-identity-discovery.md](stage-1-identity-discovery.md) | Partially functional | CT-10, CT-15 |
-| 2 What it does vs what it records | [stage-2-real-field-effect.md](stage-2-real-field-effect.md) | Partially functional | CT-01, CT-03, CT-04 |
-| 3 Seasonal capacity windows | [stage-3-seasonal-capacity.md](stage-3-seasonal-capacity.md) | Partially functional | CT-05, CT-09 |
-| 4 Booking, lead time, capacity | [stage-4-booking-capacity.md](stage-4-booking-capacity.md) | Partially functional | CT-05, CT-10 |
-| 5 Pricing, rate curve, reputation | [stage-5-pricing-reputation.md](stage-5-pricing-reputation.md) | Fully functional | CT-08, CT-09 |
-| 6 Quality of service / enabling gates | [stage-6-enabling-gates.md](stage-6-enabling-gates.md) | Partially functional | CT-01, CT-03 |
-| 7 Cancellation, penalties, failures | [stage-7-cancellation-failures.md](stage-7-cancellation-failures.md) | Partially functional | CT-02, CT-07 |
-| 8 Interaction with fields/herds/machines/staff | [stage-8-cross-domain.md](stage-8-cross-domain.md) | Partially functional | CT-01, CT-04 |
-| 9 Settlement and ledger/NAV | [stage-9-settlement-nav.md](stage-9-settlement-nav.md) | Partially functional | CT-02, CT-14 |
-| 10 Standing and reputation consequences | [stage-10-standing.md](stage-10-standing.md) | Partially functional | CT-02 |
-| 11 Observation and next enabling tool | [stage-11-observation.md](stage-11-observation.md) | Partially functional | CT-05, CT-11 |
-| 12 Profit, invariants, repeatability | [stage-12-profit-repeatability.md](stage-12-profit-repeatability.md) | Not verifiable (economic); source-only technical | CT-01, CT-02 |
+| 1 Identity, service ID, discovery | [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | Partially functional | C-04 |
+| 2 What it does vs what it only records | [stage-02-real-field-effect.md](stage-02-real-field-effect.md) | Partially functional | TILL-06 |
+| 3 Seasonal capacity windows | [stage-03-seasonal-capacity.md](stage-03-seasonal-capacity.md) | Partially functional | C-01, C-02, C-03 |
+| 4 Booking, lead time and capacity | [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | Partially functional | C-02, C-03, C-05 |
+| 5 Pricing, rate curves and reputation | [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | Fully functional | C-04 |
+| 6 Quality of service / enabling gates | [stage-06-enabling-gates.md](stage-06-enabling-gates.md) | Partially functional | TILL-06 |
+| 7 Cancellation, penalties and failure modes | [stage-07-cancellation-failures.md](stage-07-cancellation-failures.md) | Partially functional | C-05 |
+| 8 Interaction with fields/herds/machines/staff | [stage-08-cross-domain.md](stage-08-cross-domain.md) | Partially functional | — |
+| 9 Settlement and ledger/NAV | [stage-09-settlement-nav.md](stage-09-settlement-nav.md) | Partially functional | C-05, TILL-06 |
+| 10 Standing and reputation consequences | [stage-10-standing.md](stage-10-standing.md) | Fully functional | — |
+| 11 Observation and next enabling tool | [stage-11-observation.md](stage-11-observation.md) | Partially functional | C-01, C-03 |
+| 12 Profit, invariants and repeatability | [stage-12-profit-repeatability.md](stage-12-profit-repeatability.md) | Not verifiable (economic); source-only technical | C-05 |
 
 ## Cross-cutting documents
 
@@ -32,9 +36,8 @@ Persona record (adopted, not probed): seed `farmbench` (the engine fallback used
 
 ## Headline source facts
 
-- `till` constants: `BASE_RATE_CENTS.till = 2500`, `PEAK_WEEK.till = 5`, `SEASON_SPREAD_WEEKS = 3`, `BASE_POOL_CREW_DAYS.till = 30` (`src/farmbench/engine/contractor-capacity.ts:26,39,52,55`) — `source-verified`.
-- Rate curve `2500 × (1 + 1.5 × booked²)` capped at 2.5× = 6250¢ (`src/farmbench/engine/commercial-helpers.ts:8-18`) — `source-verified`.
-- Real till effect: contractor hire calls `applyFieldOperationCompletion` (`src/farmbench/tools/registry/machinery.ts:1283-1309`; `src/farmbench/engine/crop-operations.ts:1000,1091-1180`) — `source-verified`.
-- No-till refusal exists only on the work-order path (`src/farmbench/tools/registry-work-orders.ts:203-213`), not on the contractor hire path — `source-verified` (CT-01).
-- Settlement: `contractor_expense` debit + cash credit once per hire (`src/farmbench/tools/registry/machinery.ts:1317-1329`) and once per Night booking settlement (`src/farmbench/engine/coop-system.ts:480-492`) — `source-verified`.
-- Standing: `+2` on immediate hire (`machinery.ts:1392-1406`), `−3` on cancellation (`machinery.ts:1477-1492`), but no `+2` on honoured future bookings (`coop-system.ts:402-515`) — `source-verified` (CT-02).
+- `BASE_RATE_CENTS.till = 2500`, `PEAK_WEEK.till = 5`, `BASE_POOL_CREW_DAYS.till = 30`, spread 3 (`contractor-capacity.ts:67,80,86,96`) — **source-verified**.
+- Cap 2.5 × 2500 = 6250¢/acre (`commercial-helpers.ts:13,16-29`) — **source-verified**.
+- Real till effect via `applyFieldOperationCompletion` (`machinery.ts:2878-2904`; Night `coop-system.ts:788-799`) — **source-verified**.
+- No-till/strip-till refusal at hire (`machinery.ts:2110-2121`) and trafficability gate (`:2122-2136`) — **source-verified** (TILL-06 qualifies the Night path).
+- `lat.md/machinery-labor.md:69` publishes peak 6 for till; source is 5 — **source-verified drift** (C-04).

@@ -1,26 +1,10 @@
-# Path 4 — Drift and complaints
+# Drift and complaints
 
-**Verdict: Guarded for neighbour standing; Unguarded for the `crop_damage` complaint kind.**
+Drift consequences are live and neighbour standing moves; the `crop_damage` complaint kind is now reachable through wildlife pressure.
 
-## Design intent
+- **S** `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` calls `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints` (`:878`) with the sprayed field, effect data and ticket multiplier; the helper moves standing through `src/farmbench/engine/community.ts#recordNeighbourComplaint`. `lat.md/community-welfare.md#Community standing` and `lat.md/crop-operations.md#Interventions` document the consequence.
+- **S** `src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS` includes `crop_damage`, and `wildlifeCropDamageNightSignals` (`:796`) emits typed `crop_damage` complaints from fresh wildlife pressure (`wildlife.ts#wildlifeCropDamageComplaint:536`). **STALE:** earlier "declared but never emitted" finding.
+- **S** work-window smoke/lightning flags are computed by `src/farmbench/engine/work-windows.ts#workWindowForDay` and surfaced by `manage_work_windows`/observation; `assessWorkWindow` has no spray/harvest tool caller (grep over `src/`), so ignoring setbacks is not blocked by the wind/smoke status alone — related to SR-3 below.
+- **R** no full-season drift count was reproduced in this pass; the standing-movement call chain is source-verified only.
 
-`lat.md/community-welfare.md#Community standing` says complaints are seeded by neighbour sensitivity/distance, `recordNeighbourComplaint` docks standing, and `COMMUNITY_COMPLAINT_KINDS` includes `crop_damage`. `lat.md/crop-operations.md#Interventions` and `lat.md/weather#Field weather` describe drift deposition/setbacks.
-
-## What the code actually does
-
-- `src/farmbench/engine/crop-interventions.ts:215` `applySprayDriftComplaints` computes downwind deposition from completed-spray weather/geometry (`:228-277`), dedupes notices, and calls `recordNeighbourComplaint` at `:280`. It emits a `SPRAY_DRIFT_COMPLAINT` notice (`:278-288`).
-- `src/farmbench/engine/community.ts:196` `recordNeighbourComplaint` applies a **−12 standing** delta (`:199`) and increments `complaints`; `driftComplaintRisk` at `:215` and `nearestSensitiveNeighbour` at `:234` are used by the label checker.
-- `src/farmbench/engine/community.ts:19,52` declares `crop_damage` in `COMMUNITY_COMPLAINT_KINDS`, but a tree-wide grep finds **no emitter** — only the type union and the array. Drift complaints persist standing/complaint counters and notice codes, not a complaint `kind`.
-
-## Measured outcomes (seed 1)
-
-- `probe-mechanics.ts` early sprays already produced complaints: after 8 sprays, orchard 50→38 (1), apiary 50→26 (2), town 50→38 (1). After 6 more sprays: apiary 50→0 (5 complaints), creek 50→0 (8), town 50→14 (3), orchard 50→26 (2) — each delta a multiple of −12.
-- `probe-outcome.ts` full season: **18 `SPRAY_DRIFT_COMPLAINT` notices**; final standing `apiary 0/5, creek 0/8, town 14/3, orchard 26/2`. No `crop_damage` complaint was ever recorded.
-
-## Cross-relevance
-
-`agent-readiness-v2/precision-agronomy-farmer/findings-and-fixes.md` **PA-6** already records "`crop_damage` is declared but never emitted" and recommends emitting it from high observed pressure; this audit confirms it from the spray-drift lens. `agent-readiness-v2/custom-hire-operator-farmer/stage-6-standing.md` documents the standing machinery that does work.
-
-## Fix direction (prose only)
-
-Emit a typed `crop_damage` complaint (with neighbour id and field) from the drift and wildlife high-pressure paths, persisting it on the neighbour/community seam, so the published kind is reachable. Keep the −12 standing penalty and drift deposition math intact — both were measured to work.
+Verdict: complaints are real and typed; wind/smoke “setback” gating remains advisory rather than a hard spray block.

@@ -1,44 +1,54 @@
-# Stage 11 — Standing and reputation
+# Stage 11: Standing and reputation
 
-**Stage verdict: Partially functional.** A failed `spray_card` check lowers a neighbour's standing by 5 and adds a complaint, and that standing is priced into NAV through the environmental-quality bucket, so the failure has a live, durable consequence. A passing inspection, however, moves no standing or reputation band beyond the NAV credit; `verificationFieldsFor` never consults standing, and no buyer-reputation path can override a failed check. Runtime was not re-probed.
+Checks whether passing inspections move standing and whether failures do.
 
-## Gates
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | Standing effect is handler-side, not a schema argument (source-verified). |
-| Reachable | Pass | Requires a neighbour to exist; falls back through neighbouring list (source-verified). |
-| Executed | Pass | Standing mutation occurs on `spray_card` ISSUE (source-verified). |
-| Effective | Partial | Failure moves neighbour standing; pass side is neutral (source-verified). |
-| Observable+recoverable | Pass | Notice code `SPRAY_DRIFT_RECORD` and result data disclose the effect (source-verified). |
-| Settled+durable | Partial | Standing delta persists and is priced in NAV; no cash (source-verified). |
-| Repeatable+economical | Pass | Bounded once per accepted ISSUE call (source-verified). |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `verify_field` (order 16, domain `scheduler`, phase M/A/E) in `tools/registry/scheduler.ts#schedulerToolEntries`; `verify_ecosystem_credits` (order 124, domain `ecosystem_markets`, phase '*') in `tools/registry/advanced-systems.ts`. |
+| Exported schema | `verify_field` has a hand-written closed schema with `checkKind`/`check_kind`/`check` enum over all eight kinds, work-order ids, zone, machine/operator and caller reading overrides; `verify_ecosystem_credits` requires `recordId` and admits fieldId/loggedActions/practice. |
+| Registration / availability | Both names registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only prerequisite. |
+| Handler | `src/farmbench/tools/registry/scheduler.ts#verify_field` invokes `src/farmbench/engine/verification.ts#evaluateVerificationCheck` and `recordVerificationOutcome`; ecosystem tool invokes `verifyEcosystemCreditsFromState`. |
+| Engine mutation | Records an outcome on `extendedSystems.verification.outcomes`, creates/completes a `*-V` work order, prices rework/follow-ups, and may pay the clean-audit credit with a ledger posting. |
+| Scheduler / Night caller | `priceMissingRecord` posts a `labor`/`cash` entry at check time; `advanceProcessingNight` and other night passes consume verification-adjacent seams; verification itself is synchronous in the tool handler. |
+| Persisted state / invariants | `extendedSystems.verification.outcomes`, `traceabilityCreditCents`, `creditSettlementYearIndex`; `assertVerificationState` validates and enforces credit-vs-gate agreement (`invariants-extra.ts:1812`), reached from `assertStateInvariants`. |
+| Observation / alert | `verificationFieldsFor` publishes checks/issues/missingRecords/reworkHours/auditReady; `get_records_status` exposes the credit; observations surface operations-log gaps. |
+| Ledger / NAV settlement | `recordVerificationOutcome` posts 5,000c `cash` debit / `other_income` credit when all gates are clean and `creditSettlementYearIndex` is unset (`verification.ts:740-772`); rework costs post through `priceMissingRecord` and follow-up handlers. |
+| Exact source symbols | `verification.ts#verificationFieldsFor`; `scheduler.ts:892-915`; `lat.md/compliance-trade.md#Chain audit and verification` |
+
+## Stage-specific reality
+
+`verificationFieldsFor` reads only outcomes, operations-log coverage and chain-audit truth; no community/reputation state is read on the pass side (`verification.ts:781-821`). The only standing-adjacent effect is the 5,000c credit. On ISSUE, a spray_card finding explicitly decrements the nearest beekeeper/town neighbour standing by 5 and adds a complaint (`scheduler.ts:892-915`), so the fail side does move standing with a live caller.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol (file:line) | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| `spray_card` ISSUE lowers neighbour standing by 5 and adds complaint | source-verified | `src/farmbench/tools/registry/scheduler.ts:796-819` (`standing - 5`, `complaints + 1`) | Pass |
-| Standing delta priced into NAV | source-verified | `src/farmbench/engine/scoring.ts:366-377` (`STANDING_CENTS_PER_POINT = 400`, neutral 50 at `228-230`) | Pass |
-| Passing inspection does not move any standing band | source-verified | `src/farmbench/engine/verification.ts:578-624` reads no community/standing state | Pass (flagged) |
-| Buyer/counterparty reputation cannot override a failed check to mint credit | source-verified | `verification.ts:612-624` (credit gate has no reputation input) | Pass |
-| Failed inspection does not silently improve standing | source-verified | `scheduler.ts:796-819` only decreases standing; no pass-side increase anywhere in `520-948` | Pass |
-| Advisory standing rating does not consume verification outcomes | source-verified | `src/farmbench/engine/advisories.ts#standingRating` has no verification import | Pass (flagged) |
+| Pass side standing-neutral | verification.ts:781-821 | source-verified | full |
+| Fail side moves neighbour standing | scheduler.ts:892-915 | source-verified | full |
 
-## Full operational trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `verify_field` has no standing or reputation argument (stage 1, source-verified).
-- **Registration / availability predicate.** As stage 1.
-- **Handler.** `scheduler.ts:753-900` ISSUE branch; `spray_card` sub-branch at `796-819` picks a beekeeper/town/first neighbour and decreases standing/complaints.
-- **Engine mutation.** Community seam neighbour object updated in place via immutable map (`scheduler.ts:804-818`); no other standing mutation in the verification path.
-- **Scheduler/Night caller.** None; standing delta is immediate. Night passes may later price standing through scoring, not through a verification-specific system.
-- **Persisted state + invariants.** Neighbour state is part of persisted state; `assertStateInvariants` checks community standing bounds (`src/farmbench/engine/state/invariants-community.ts`). Verification seam itself has no invariant (stage 10).
-- **Observation/alert.** `downstreamCode = 'SPRAY_DRIFT_RECORD'` in result and notice (`scheduler.ts:797`, `906-916`); neighbour standing is surfaced in observation views (`src/farmbench/engine/observe-views.ts`).
-- **Ledger/NAV settlement.** No ledger posting for standing; NAV effect via `environmentalQualityBreakdown` (`scoring.ts:366-377`, `498`, `526`). Credit remains a separate NAV bucket.
-- **Exact source symbols.** `scheduler.ts` spray-card branch (796-819); `scoring.ts#environmentalQualityBreakdown` (311), constants at `228-230`; `verification.ts#verificationFieldsFor` (578); `advisories.ts#standingRating`; `invariants-community.ts`.
-- **Evidence class.** All **source-verified**. `lat.md/engine-support.md:13-16` describes advisory standing as report-only (**committed-artifact**). No **runtime-probed** evidence.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Findings raised
+## Findings
 
-- **FVI-12 (Low)** — pass-side standing is neutral; the only standing move is negative on a failed spray-card. Flagged explicitly as required by the prompt.
-- **FVI-01 (High)** — the pass-side economic signal is the non-cash NAV credit only.
+none recorded for this stage
+
+## Stage verdict
+
+Explicit: neutral on pass, -5 neighbour standing on spray-card failure.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

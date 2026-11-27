@@ -1,41 +1,17 @@
-# Stage 2 — Construction: cash, lead and placement
+# Stage 2 — Construction, cash, lead and placement
 
-Verdict: **Not functional**. No build action prices a cooler, applies a lead time or produces a condition-100 structure with a resale/NAV basis; no duplicate-build rollback can be exercised.
 
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No cooler build argument or kind |
-| Reachable | Fail | No kind/cash target in `infrastructureToolEntries:100`/`storageToolEntries:1388` |
-| Executed | Fail | No handler mutation |
-| Effective | Fail | No structure created; no placement gate |
-| Observable and recoverable | Fail | No build notice or enabling tool |
-| Settled and durable | Fail | No construction ledger post |
-| Repeatable and economical | Fail | No build cycle to repeat |
+**Verdict: Not functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Ledger is single cash authority | `src/farmbench/engine/ledger.ts#postLedgerEntry:141` | Balanced postings only; no cooler debit | source-verified |
-| Registration is bounded | `src/farmbench/engine/infrastructure-assets.ts#addInfrastructureAsset:241` | Known kinds only | source-verified |
-| Field-blocking gate is live | `src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField:734` | Failed assets block field work; no cooler kind | source-verified |
-| Opening resale basis pattern exists | `src/farmbench/engine/scenario.ts#STRUCTURES:83` | Structures carry `condition` and `resaleValueCents` | source-verified |
-| Design intent requires construction cost | `lat.md/invariants.md:11`, `lat.md/finance.md:11` | Ledger/NAV rules documented; no cooler cost | committed-artifact |
+| Claim | Evidence class | Source |
+|---|---|---|
+| No cooler build tool exists | source-verified | tools/registry/infrastructure.ts:101-946 (no cooler entry) |
+| No cooler build spec / price | source-verified | `STRUCTURE_BUILD_SPECS` only barn/machine_shed (infrastructure-assets.ts:207-239) |
+| Construct work orders require a real `structureId` | source-verified | tools/registry-work-orders.ts:296-337 |
+| `infrastructureBlocksField` can gate placement for known kinds | source-verified | infrastructure-assets.ts:735-744 |
 
-## Full trace
+## Trace
 
-1. **Public tool/action + schema.** `build_*` infrastructure/storage tools are generic; no cooler input.
-2. **Registration / availability.** `TOOL_REGISTRY:578`; no cooler prerequisite.
-3. **Handler.** No cooler build handler branch.
-4. **Engine mutation.** `addInfrastructureAsset:241` cannot create an unknown kind.
-5. **Scheduler / Night caller.** No construction work order for a cooler.
-6. **Persisted state + invariants.** No structure row; `assertStateInvariants:102` has nothing to validate.
-7. **Observation / alert.** No build-ready or duplicate-build notice.
-8. **Ledger / NAV settlement.** `postLedgerEntry:141` posts no construction cost.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc rows **committed-artifact**.
-
-## Findings
-
-FCOOL-01 and FCOOL-06 (High). Fix: add a priced `flower_cooler` kind and a build action that debits once, applies the lead, sets condition 100 and refuses duplicate/blocked placement. See `findings-and-fixes.md`.
+`buildFixedStructure` (infrastructure-assets.ts:285-336) posts one `structures`/`cash` entry but is only wired for barn/shed build specs; `buildGrainBinStructure` (:345-407) is bin-specific. Neither exposes a cooler. `createOperationWorkOrder` construct requires an existing `structureId` (tools/registry-work-orders.ts:296-337), so no agent can book a cooler construction. There is therefore no construction cash, lead time or placement gate for this entity (**F-C4**). `infrastructureBlocksField` is live only for registered infrastructure kinds, not a cooler.

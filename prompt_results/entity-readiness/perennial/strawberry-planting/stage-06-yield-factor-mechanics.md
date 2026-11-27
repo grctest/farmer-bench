@@ -1,20 +1,40 @@
-# Stage 6 — Yield factor mechanics (`strawberry`)
+# Stage 6: Yield factor mechanics - `strawberry` (Strawberry planting)
 
-**Verdict: Partially functional.** All terms implemented and used by harvest; agronomy consumer unreachable for pure block.
+## Stage verdict
+
+**Fully functional** Persona/frame (analytical, not a runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening, horizon **365 days / 1 crop year** (a 730-day second year is assessed only by source arithmetic). Runtime **not re-probed**: no dispatcher probe, `bun test`, check chain or live model provider was run. Evidence labels: **source-verified** from current `src/`; **committed-artifact** from dated docs/CHANGELOG; **historical** only as prior context, never as current status.
 
 ## Evidence matrix
 
-| Claim | Class | Source | Result |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Base `0.25 + age/(1×1.5)` → ≈0.917 at age 1 | S | `perennial-blocks.ts:646–647` | pass |
-| Unpruned ×0.85 → ≈0.779 (US No. 2 band) | S | `perennial-blocks.ts:648`, `:467–474` | pass |
-| Overload `×(1 − min(0.25,(load−75)×0.005))` | S | `perennial-blocks.ts:649–652` | pass |
-| Biennial ×(1−0.05) on non-advisory history where last > mean | S | `perennial-blocks.ts:653–659` | pass |
-| Noise ×(0.97 + noise×0.03) on `agronomy.yield_noise` | S | `perennial-blocks.ts:660–667`; `core/rng.ts#RNG_STREAMS:13` | pass |
-| Clamp [0.6,1.2], round 1e-3 | S | `perennial-blocks.ts:668` | pass |
-| Persists via history; agronomy call exists | S | `perennial-blocks.ts:423–430`, `:156`; `agronomy.ts:1165` | pass |
-| Live for pure block field in agronomy | S | `field-work.ts:116` prevents co-planting | fail P-06 |
+| base 0.25 + age/(bearingAgeYears x 1.5) | src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor:713-745 | source-verified | PASS - :723 |
+| unpruned x0.85, overload x(1-min(0.25,(load-target)x0.005)) | src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor:713-745 | source-verified | PASS - :724-728 |
+| biennial x(1-0.05) only when last > mean over non-advisory history | src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor:713-745 | source-verified | PASS - :729-735 |
+| noise x(0.97+noise x0.03); clamp [0.6,1.2]; round 1e-3 | src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor:713-745 | source-verified | PASS - :736-744 |
+| factor consumed in agronomy and persists on block | src/farmbench/engine/agronomy.ts:1272; src/farmbench/tools/registry/observability.ts:507-516 | source-verified | PASS - settlement consumer at agronomy.ts:1272 |
 
-## Trace
+## Complete end-to-end trace
 
-`harvest_perennial_block` passes seed (`registry/perennial-blocks.ts:173`) → `harvestBlock:454` → `perennialBlockFactor` filters advisory history (`:653`) → `recordBlockYield` appends bounded rounded score → factor drives quantity and grade (`:458–477`) → lot value enters inventory NAV; cash only if sale worked (stage 8) → `invariants-extra.ts:391–395`. At bearing the base ≈0.917 (pruned → US No. 1, unpruned → US No. 2). Gross realizable at maximum factors: `14,000 × 110 × 1.38 = 2,125,200¢/ac`, above the 600,000¢/ac establishment cost — but this uses the provisional, unsourced price (P-13) and cannot be realized through the broken sale path (P-01).
+1. **Public tool/action + schema.** All nine block tools are declared once in `tools/registry/perennial-blocks.ts:117-555` with domain `field_work` and phases `M/A/E` or `*`; establish (`order 147`) and thin (`149`) declare closed `inputSchema` objects with `fieldId`/`field_id`, `cropId`/`crop`/`crop_id`, `trainingSystem`/`training_system` aliases and `dry_run`; the care/harvest/sale/removal entries take field/lot ids. `TOOL_REGISTRY` wraps them and asserts name uniqueness (`tools/registry.ts:578-644`).
+2. **Registration and availability.** `providerVisibleTools()` keeps non-placeholders (`registry.ts:736-738`); `exportToolSchemas()` emits closed schemas (`:802-830`); `availableToolsForState(state, phase)` filters phase plus `available`/`prerequisite` predicates (`:714-733`). The `field_work` domain is active from the canonical opening; no hidden state is required to call the tools.
+3. **Dispatcher execution.** `invokeTool` (`runner/dispatcher.ts:832`) validates with `validateToolArgs` (`tool-validation.ts:39`) and normalises aliases with `normalizeToolArgKeys` (`tools/registry-types.ts:325`) before the handler runs. Runtime success **not re-probed**.
+4. **Handler and engine mutation.** `establishBlock`/`pruneBlock`/`thinFruit`/`harvestBlock`/`sellPerennialFruitLot`/`removeBlock` are synchronous pure reducers; the paid actions mutate `fields[].perennialBlock` and post exactly one ledger entry through `applyBlockWork` or `postLedgerEntry`.
+5. **Scheduler/Night caller.** Perennial care is synchronous with owner-hour charging (`PERENNIAL_OWNER_HOURS`/`perennialCapacityGate`, tools/registry/perennial-blocks.ts:30-87); no work order is queued. Night settlement runs `structuresWearNight` (household-night.ts:14-32) and `computeNav` consumes the block structure (scoring.ts:559-565).
+6. **Persisted state and invariants.** src/farmbench/engine/state/invariants-extra.ts:447-464 validates crop id, training system, established day, crop-load bounds and `yieldHistory.length <= 4`.
+7. **Observation/alert.** src/farmbench/engine/perennial-blocks.ts#perennialBlockView:754-790 supplies age/load/next tool to observability.ts:507-516; src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts:818-880 feeds observe-views.ts:2876 and observe-alerts.ts:2077.
+8. **Ledger/NAV settlement.** src/farmbench/engine/lender.ts#lienSaleGuard:661-669; src/farmbench/engine/scoring.ts#structureNavBasisCents:276-298 / #computeNav:559-565. Establishment debits equipment/credits cash; care debits labor/credits cash; sale debits cash/credits crop_sales; removal debits cash/credits equipment.
+9. **Exact source symbols.** src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES, src/farmbench/engine/perennial-blocks.ts#establishBlock:216-294, src/farmbench/engine/perennial-blocks.ts#harvestBlock:463-548, src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot:555-645, src/farmbench/engine/perennial-blocks.ts#removeBlock:648-710, src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor:713-745, src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts:818-880.
+10. **Evidence class.** All rows are source-verified; no runtime-probed result is claimed.
+
+## Stage-specific analysis
+
+PASS - :723 The entity facts are taken from the state/catalog profile, never from a caller label. See the stage index in `README.md` for the other stages of the loop.
+
+## Runtime probe
+
+**Not re-probed.** No dispatcher call, `bun test`, check chain or live model provider was run; any "PASS" above is a source-verified wiring or arithmetic finding only.
+
+## Related findings
+
+No stage-specific finding; see `findings-and-fixes.md` for entity-level findings.

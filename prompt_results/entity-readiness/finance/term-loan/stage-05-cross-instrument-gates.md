@@ -1,25 +1,17 @@
-# Stage 5 — Cross-instrument gates (term loan)
+# Stage 5 — Cross-instrument gates (`term loan`)
 
-Verdict: **pass** — collateral pledges, lien release, covenants and insurance maintenance gate term loans at every relevant outlet. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `pledge_collateral`, `release_lien`, `pay_off_lien`, sale tools. |
+| Engine | `lienSaleGuard`/`pledgedSaleAllowed` (`lender.ts:661-691`); 7 `LENDER_COVENANTS` including `insurance_maintained` (`:66-74`); thresholds 500,000¢ / 0.6 / 1.2 / 200,000¢ (`:80-85`), day 306 (`:88`); `checkLenderCovenants` (`:795+`). |
+| Scheduler/Night | `covenantsNight` evaluates against `computeNav(next).total`, rolls line, distress, counters (`:163-189`). |
+| State/invariants | Pledge/lien/covenant markers on `programsState.applications`; unique loan ids. |
+| Observation/alert | Sale refusals name `release_lien`/`pay_off_lien`; `get_lender_status` publishes package state. |
+| Ledger/NAV | Breach remedies post penalties; scoring is lien-agnostic per `lat.md/scoring.md`. |
+| Symbols | `lender.ts#lienSaleGuard/#COVENANT_THRESHOLDS/#checkLenderCovenants`; `finance/lending-night.ts#covenantsNight`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `recordPendingPledge` on request with `collateralId` | source-verified | `finance-credit.ts:364-386`, `lender.ts:504` | pass |
-| Night pledge settlement requires real collateral | source-verified | `engine/finance.ts:661` (`isCollateralPledged`) | pass |
-| `lienSaleGuard` blocks sale of pledged asset | source-verified | `lender.ts:650-680`; 16 live call sites | pass |
-| Covenant thresholds + insurance covenant | source-verified | `lender.ts:69,55-63,741-767` | pass |
-| `release_lien` requires `pay_off_lien` | source-verified | `finance-credit.ts:748-765` | pass |
+**Evidence matrix:** all published constants and live callers — source-verified; sale outlets across domains call the same guard — source-verified.
 
-## Full trace
-
-- **Public tool/action + schema:** `request_credit` (collateralId), `pledge_collateral`, `pay_off_lien`, `release_lien`, all sale tools.
-- **Registration/availability:** one registration each; no extra availability gate.
-- **Handler:** `lender.ts#lienSaleGuard`, `#pledgedSaleAllowed`, `#checkLenderCovenants`.
-- **Engine mutation:** pledge/payoff/release markers in `programsState.applications`; sale tools return `SALE_REQUIRES_LIEN_RELEASE` without posting.
-- **Scheduler/Night:** `covenantsNight` evaluates each night from day 306.
-- **Persisted state/invariants:** marker prefixes `collateral_pledge:`, `lien_release:`, `lender_payoff:`, `covenant_breach_open:`.
-- **Observation/alert:** `SALE_REQUIRES_LIEN_RELEASE → release_lien`, `PAYOFF_REQUIRED → pay_off_lien`, `COVENANT_* → get_lender_status`.
-- **Ledger/NAV:** no cash movement on a blocked sale; scoring is lien-agnostic by design.
-- **Fix refs:** F-12 (insurance covenant is a count proxy) — see operating-line pack.
+**No finding at this stage.** **Regressions:** positive — pledged collateral blocks a sale until release; negative — an unpledged loan payoff posts once with no covenant marker.

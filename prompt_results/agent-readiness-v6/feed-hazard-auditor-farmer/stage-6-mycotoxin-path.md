@@ -1,44 +1,23 @@
-# Stage 6 — Mycotoxin path (feed-hazard auditor)
+# Stage 6: Mycotoxin path — feed-hazard auditor farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are **historical/committed-artifact** leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain, or live provider was run — runtime behavior is **not re-probed**. Design context: 365-day horizon, four phases; no run seed/ruleset/opening scenario is claimed as evidence.
 
-**Partially functional.** Storage risk is computed and read on both observation and sale paths; grain temperature is a fixed default and there is no pre-feed assay action.
+## Verdict
+Technical support: **Partially functional** — storage state drives risk readouts and Night spoilage through live callers; feed-time mold labeling is caller-supplied (F2).
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Mycotoxin index state-derived | `mycotoxinRiskIndex` `engine/drying.ts:751`; used in readout `:944`, bin-entry `engine/bin-entry.ts:149`, registry `market-channels.ts`/`logistics.ts` | source-verified | pass |
+| Sale-side readout | `preSaleStorageRiskView` `drying.ts:985` consumed by `get_storage_status` `observability.ts:315` | source-verified | pass |
+| Silo heating from stored moisture/hours | `siloHeatingRisk` `drying.ts` used by `market-system.ts:411` and `observe-views.ts:490-491` with enabling tool | source-verified | pass |
+| Wet clocks advance | `advanceWetHoldingClocks` `storage-logistics.ts:405` called by `market-system.ts:302` each phase window | source-verified | pass |
+| Failed storage spoilage | `failedStorageSpoilageFactor` `infrastructure-assets.ts:700` used in Night shrink `market-system.ts:388` and `storage.ts:1563` | source-verified | pass |
+| Stored-quality aging | `advanceStoredCropQuality` `crop-quality.ts:1005` called by `agronomy.ts:1599` Night pass | source-verified | pass |
+| Caller labels cannot override weather state at sale | readouts derive from `lot.moisturePct`/temperature/hours; no caller price/label in `preSaleStorageRiskView` | source-verified | pass |
 
-`get_storage_status` and `manage_storage` through wet holding, silo heating, spoilage, sample-grade suspicion, stored-quality aging, feed use and sale-side quality; state-driven rather than caller-labelled outcomes.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | `get_storage_status` in `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`; `manage_storage` in `src/farmbench/tools/registry/storage.ts#storageToolEntries` | source-verified |
-| Provider schema / aliases | Read-only status; `manage_storage` accepts `lotId`, `targetMoisturePct`, `availableHours` etc. | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Handler | `observability.ts:170` calls `src/farmbench/engine/drying.ts#preSaleStorageRiskView`; `storage.ts#manageStorage` dry/aerate branches | source-verified |
-| Engine mutation | `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`, `#siloHeatingRisk`; `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` called by `src/farmbench/engine/agronomy.ts#createAgronomySystem:1294` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/market-system.ts#createMarketSystem:227,302,330` advances clocks, spoilage and heating on the sale side | source-verified |
-| Persisted state / invariants | Lot `moisturePct`, `wetHoldingHours`, `wetHoldingLimitHours`, `storageQuality`; `assertStateInvariants` | source-verified |
-| Observation | `src/farmbench/engine/observe-views.ts:342-369` publishes `mycotoxinRiskIndex`, `siloHeatingRisk`, `sampleGradeSuspected` | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries:1029` (inline `settle_elevator` handler) and `src/farmbench/tools/registry/markets-tool-sell-spot.ts` read `mycotoxinRiskIndex`; lot value feeds scoring | source-verified |
-
-## Positive path
-
-A wet lot accrues `wetHoldingHours`; `grainStorageRiskReadout` derives index, heating, next-day spoilage and sample-grade suspicion from persisted lot fields; night market-system applies `failedStorageSpoilageFactor` and `siloHeatingRisk`; sale tools apply the same index.
-
-## Negative / guard path
-
-`grainStorageRiskReadout` defaults `grainTemperatureC = 25` (also in `observe-views.ts`), so the index is not driven by live weather. Lots with no `moisturePct` return status `unknown` and a zero index rather than a conservative suspect flag.
-
-## Citations
-
-`src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `src/farmbench/engine/drying.ts#preSaleStorageRiskView`, `src/farmbench/engine/drying.ts#grainStorageRiskReadout`, `src/farmbench/engine/storage-logistics.ts#siloHeatingRisk`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`, `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`, `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/market-system.ts#createMarketSystem`, `src/farmbench/engine/observe-views.ts`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-- FH-77-7 — Medium — grain temperature is hardcoded to 25 C in the readout; drive it from `weather`/`storageAirForDay` so weather state, not a default, sets the index.
-- FH-77-5 — Medium — the feed-time path does not consume `mycotoxinRiskIndex` before feeding; wire the readout into `assessFeedHazard` inputs.
+## Complete trace
+- **Tools**: `get_storage_status`, `manage_storage action=dry|aerate|move`, `manage_livestock action=manage_feed_safety action=hold`.
+- **Night**: `createMarketSystem` `market-system.ts:198` → wet clocks `:302`, shrink/heating `:362-420`; `createAgronomySystem` `agronomy.ts:775` → stored quality `:1599`.
+- **Observation**: `observe-views.ts:433,490-491` surfaces heating + enabling tool.
+- **Ledger/NAV**: Night shrink posts `storage` debit once; NAV via `scoreFarmRun`.

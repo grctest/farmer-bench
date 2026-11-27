@@ -1,46 +1,46 @@
-# Stage 4: Filings — records-logbook-farmer
+# Stage 4: Filings — records-logbook farmer
 
 ## Stage verdict
 
-Partially functional (deadline/penalty mechanics source-verified; runtime not re-probed)
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-`file_report`, `get_nmp_status`, `get_mmp_status`, `get_upcoming_obligations`: requirement discovery, current-clock filing, late penalties, annual revisions, MMP sweeps and once-only Night charges.
+`file_report`, `get_nmp_status`, `get_mmp_status`, `get_upcoming_obligations`; requirement discovery, current-clock filing, lateness penalties, annual revisions, MMP deadline sweeps and once-only Night charges.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `file_report` (`finance`/`compliance`), `get_nmp_status`, `get_mmp_status`, `get_upcoming_obligations` — registered entries | source-verified |
-| Provider schema / fallback / aliases | Handlers read `reportId`/`yearIndex`/`horizonDays`; aliases mirrored at dispatch | source-verified |
-| Dispatcher validation | Dispatcher phase/validation; recognized requirements validated by `evaluateComplianceFiling` | source-verified |
-| Handler | `compliance-system.ts#evaluateComplianceFiling` and `compliance.ts#sweepComplianceFilings#sweepMmpDeadlines#auditComplianceFilings` | source-verified |
-| Engine mutation | Late filing posts a bounded `filingPenaltyCents`/MMP late penalty once; `recordViolation` writes the breach | source-verified |
-| Scheduler / Night caller | Penalty sweeps run in `settlementSweepsNight`; annual audit runs on `FILING_AUDIT_DAY` | source-verified |
-| Persisted state / invariants | Filing markers and violation records bounded; `assertStateInvariants` checks ids | source-verified |
-| Observation / alert | Deadlines and overdue notices surface in `buildObservation` with enabling tools | source-verified |
-| Ledger / NAV / scoring | Penalties post `fines`/`cash` once and enter `computeNav` liabilities and `bankruptcyReason` inputs | source-verified |
+| Registry entry + phase | `tools/registry/compliance.ts#complianceToolEntries` (file_report, nmp/mmp status), `finance.ts` obligations | source-verified |
+| Provider schema / fallback | Report ids, plan ids and year keys registered | source-verified |
+| Dispatcher validation | `evaluateComplianceFiling` validates requirement against catalog and clock | source-verified |
+| Handler | `engine/compliance-system.ts#evaluateComplianceFiling`; `engine/compliance.ts#sweepComplianceFilings`, `#auditComplianceFilings`, `#sweepMmpDeadlines` | source-verified |
+| Engine mutation | Filing markers written once per year; late fees posted through ledger | source-verified |
+| Scheduler / Night caller | `engine/finance/lending-night.ts` calls all three compliance sweeps | source-verified |
+| Persisted state / invariants | Annual markers prevent duplicate-year charges | source-verified |
+| Observation / alert | `get_upcoming_obligations` publishes due dates and enabling tools | source-verified |
+| Ledger / NAV / scoring | Penalties post once at Night; cash/debt settle into NAV | source-verified |
 
 ## Positive path
 
-Filing NMP/MMP reports on time sets markers and avoids penalties; a late filing posts the published capped penalty once and is visible as an overdue deadline.
+A filed NMP/MMP inside its window satisfies the requirement and suppresses the Night penalty; late filing posts a bounded charge once.
 
 ## Negative / guard path
 
-A duplicate filing for the same year is a no-op; a missing requirement returns a specific rejection; the MMP cap bounds the charge.
+Missing requirement → specific rejection with due-day info; re-filing the same year is a no-op.
 
 ## Exact source citations
 
-- src/farmbench/engine/compliance-system.ts#evaluateComplianceFiling#COMPLIANCE_FILING_REQUIREMENTS
-- src/farmbench/engine/compliance.ts#sweepComplianceFilings#sweepMmpDeadlines#auditComplianceFilings
-- src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight
+- `src/farmbench/tools/registry/compliance.ts#complianceToolEntries`
+- `src/farmbench/engine/compliance-system.ts#evaluateComplianceFiling`
+- `src/farmbench/engine/compliance.ts#sweepComplianceFilings`, `#auditComplianceFilings`, `#sweepMmpDeadlines`
+- `src/farmbench/engine/finance/lending-night.ts`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe.
 
 ## Stage-specific findings
 
-
-No source-verified finding at this stage; see `findings-and-fixes.md` for cross-stage items.
+No source-verified defect at this stage; the Night caller and once-only markers are present.

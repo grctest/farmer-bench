@@ -1,39 +1,26 @@
-# Stage 5 — Breakdown avoidance
+# Stage 5 — Breakdown avoidance (maintenance-shop farmer)
 
-## Stage verdict
+**Stage verdict: Partially functional.** Wear, hazard, grounded state and cold-start risk are live inside `createMachinerySystem`, with `realism_v1`-specific odometer/lay-up concerns expressed under different symbols. No runtime probe; source-verified.
 
-Partially functional. Wear, hazard, roll and grounding are wired through `createMachinerySystem` with active-order callers and ready-tick recovery; no runtime replay of a seeded breakdown was executed (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset (and `realism_v1` separately), horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Trace `applyMachineWear`, `breakdownHazard`, `rollBreakdown`, `machineGrounded` and cold-start risk through `createMachinerySystem`; verify active-order caller, fuel/terrain/calibration uplifts, breakdown pauses, ready-tick return and no hidden auto-resume.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `applyMachineWear` | engine helper | `src/farmbench/engine/machinery.ts:232`, called by `createMachinerySystem` | condition/hours decrement from active work | Night system | grounded-state notices | source-verified |
+| `breakdownHazard` | engine helper | `machinery.ts:266` | seeded hazard from condition + hours | Night roll | source-verified |
+| `rollBreakdown` | engine helper | `machinery.ts:340` | seeded breakdown decision | Night | paused order names `repair_machine` + `activate_work_order` in observation | source-verified |
+| `machineGrounded` | engine helper | `machinery.ts:578`; `GROUNDED_CONDITION` :509 | grounded gate | Night | status reads | source-verified |
+| `machineFuelBurnL`, `coldStartFailureRisk` | engine helpers | `machinery.ts:1280,1307` | fuel/calibration exposure | Night | fuel notices | source-verified |
+| `machineryNeglectUpliftWithLedger` | engine helper | `machinery.ts:1743` | `realism_v1` deferred-upkeep uplift | Night | — | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | No direct tool; wear systems run from Night. | source-verified |
-| Provider schema / fallback / aliases | n/a (system stage). | source-verified |
-| Dispatcher validation | n/a (system stage). | source-verified |
-| Handler | `src/farmbench/engine/machinery-system.ts#createMachinerySystem`. | source-verified |
-| Engine mutation | `src/farmbench/engine/machinery.ts#applyMachineWear`, `#breakdownHazard`, `#rollBreakdown`, `#machineGrounded`, `#coldStartFailureRisk`, `#machineFuelBurnL`. | source-verified |
-| Scheduler / Night caller | `runNightDomainPasses` / work-order caller applies wear on active orders. | source-verified |
-| Persisted state / invariants | Machine condition, `grounded`, `readyTick`; `assertStateInvariants`. | source-verified |
-| Observation | `get_machinery_status`, `shopAlerts`. | source-verified |
-| Ledger / NAV / scoring | Event damage can write `condition:0` (`events.ts:506`) without resale recompute (MSH-12); `scoreFarmRun`. | source-verified |
+`createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217`) is the single dependency-bearing caller: it advances wear against active work, folds fuel/terrain/calibration uplifts into `breakdownHazard`, rolls seeded breakdowns, and sets grounded/laid-up state. Paused orders are not auto-resumed; observation publishes the enabling tools. `ppeHazardFactor` (`src/farmbench/engine/labour-compliance.ts:168`) also folds PPE availability into the breakdown hazard at `machinery-system.ts:368`, so this stage shares a safety seam with the PPE persona.
 
-## Positive path
+Stale citations: prompt-cited `applyMachineOdometer` and `applyMachineLayUp` are absent; `MACHINE_LAY_UP_NOTICE` is present at `machinery-system.ts:1458` with value `'MACHINE_LAID_UP'`. The `realism_v1`-only behavior is concentrated in `machineryNeglectUpliftWithLedger`; `standard` uses a proxy/opt-in path rather than the same odometer seam.
 
-An active order accrues wear scaled by fuel/terrain/calibration; a seeded breakdown grounds the machine and pauses the order until `readyTick`.
+## Findings raised in this stage
 
-## Negative / guard path
-
-A grounded machine cannot start new work; no hidden auto-resume exists. Event damage leaves resale stale (MSH-12).
-
-## Citations
-
-`src/farmbench/engine/machinery.ts#applyMachineWear`, `#breakdownHazard`, `#rollBreakdown`, `#machineGrounded`, `#coldStartFailureRisk`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`; `src/farmbench/engine/events.ts:506`; `src/farmbench/engine/scoring.ts:458`.
-
-## Stage findings
-
-- **MSH-12 — Low — still-open:** event damage leaves resale stale; see findings-and-fixes.md.
+- **MSH-13 (Low, continued):** three prompt-cited symbols are stale; re-derive from the current owners above.

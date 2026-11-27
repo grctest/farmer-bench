@@ -1,42 +1,54 @@
-# Stage 9 — Interaction with fields, herds, machines and staff
+# Stage 9: Interaction with fields, herds, machines and staff
 
-**Stage verdict: Fully functional.** The adjuster relationship touches policy, loss and ledger state only; it creates no work order, consumes no crew or machine capacity, and does not mutate field inventory or sale liens.
+Checks claims touch policy/loss/ledger, not work orders or machine capacity.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `insuranceToolEntries`: `enroll_insurance`, `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `get_non_crop_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `claim_non_crop_loss`, `get_insurance_status`. |
+| Exported schema | Generated fallback schemas (no hand-written entries found in `insurance.ts`) admit policyId, claimId, noticeId, lossDay, reportedDay, evidence keys via `COMMON_TOOL_ARG_KEYS`; caller date/amount/evidence overrides are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; `get_insurance_status` phase '*' via observe group, mutations phase M/A/E. |
+| Handler | `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries`; engine authority `src/farmbench/engine/insurance-engine.ts` and `src/farmbench/engine/non-crop-insurance.ts`. |
+| Engine mutation | `report_crop_loss` writes claim fields on the policy plus a notice id; appeal grants post a cash/other_income ledger pair; year-end settlement writes settledYear/settledCents and indemnity entries. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` runs only on day 365; `insuranceBillingNight` bills on premiumDueDay; claim readiness is checked there. |
+| Persisted state / invariants | `state.insurance.policies` plus notices; `assertInsuranceState` in `invariants-insurance.ts` validates claim days, hold bounds and paid-claim prerequisites; reached from `assertStateInvariants`. |
+| Observation / alert | `get_insurance_status` reports policies, totals, decoded non-crop policies, claim counts and `adjusterService: INSURANCE_ADJUSTER_SERVICE` (`observe.ts:1198`); notice codes carry enabling tools (`observe-alerts.ts:2291-2292`). |
+| Ledger / NAV settlement | `postLedgerEntry` posts indemnity (`insurance` credit / `cash` debit at year end) and appeal payout (`other_income` credit / `cash` debit); cash recomputed from ledger. |
+| Exact source symbols | `insurance.ts#insuranceToolEntries`; `finance/insurance-night.ts#insuranceSettlementNight`; `non-crop-insurance.ts#hasInsuredAsset#deriveNonCropLossCents` |
+
+## Stage-specific reality
+
+`report_crop_loss` writes policy and notice state only; indemnity settlement reads planted acres and APH from fields/history (`finance/insurance-night.ts:156-233`) without creating work orders. Non-crop claims read `hasInsuredAsset` and `deriveNonCropLossCents` (`non-crop-insurance.ts:508-537`). Livestock sale gates share the `lotConsumptionBlock` residue/traceability authority but insurance claim handlers do not mutate inventory. No labour dependency exists in the claim path.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / location |
-|---|---|---|
-| No insurance tool declares a domain prerequisite or staff/capacity predicate | source-verified | `tools/registry/insurance.ts:57-878`; `tools/registry.ts#availableToolsForState` :498-517 |
-| No insurance work orders exist in the scheduler's operation set | source-verified | `engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS`; `engine/scheduler/index.ts#runScheduler` — no insurance branch; `insurance.ts` never calls scheduler helpers |
-| `report_crop_loss` mutates only `insurance.policies` and `notices` | source-verified | `tools/registry/insurance.ts:216-262` (spread state with only `insurance` and `notices` changed) |
-| Settlement reads harvest log and standing crop but does not mutate them | source-verified | `engine/finance/insurance-night.ts:105-119` (read-only loops), :178-183 (compute), :240-266 (ledger/cash only) |
-| Non-crop policy id must name a real machine, equipment item or structure | source-verified | `engine/non-crop-insurance.ts#hasInsuredAsset` :422-424; `tools/registry/insurance.ts:630-641` |
-| Loss derivation reads machine/structure book value and event targets without mutating them | source-verified | `engine/non-crop-insurance.ts#insuredAssetValueCents` :427-448, `#deriveNonCropLossCents` :451-519 |
-| Insurance never creates a lien or collateral pledge read by sale outlets | source-verified | search of `insurance.ts`, `insurance-engine.ts`, `non-crop-insurance.ts`, `insurance-night.ts` for lien/pledge symbols: none; `engine/lender.ts#lienSaleGuard` :562 is called by market/machinery/logistics/perennial/leases/manure outlets (`market-system.ts:984`, `machinery.ts:526`, etc.) |
-| Insurance does not modify herd, labour or owner-work state | source-verified | `tools/registry/insurance.ts:57-878` has no herd/labour state writes |
-
-## Complete end-to-end trace
-
-- **Public tool/action + exact schema:** all eight insurance tools and `get_insurance_status`; schemas as in stage 1; no `machine_id`, `operator`, `crew`, or `field_id` argument is consumed by an insurance handler.
-- **Registration / availability predicate:** domain `insurance`, M/A/E (or `*` for `get_non_crop_insurance`), no `prerequisite`, no `LIVESTOCK_ONLY_TOOLS` membership; `DRY_RUN_DOMAINS` excludes insurance.
-- **Handler:** `tools/registry/insurance.ts:67-876`; `tools/registry/observe.ts:1058-1106` for status.
-- **Engine mutation:** `insurance.policies`, `programsState.applications/funds`, `scheduled`, `notices`, `ledger`, `finance.cashCents`; never `fields`, `livestock`, `workOrders`, `machinery`, or `labour`.
-- **Scheduler / Night caller:** `finance-system.ts:116,118`; `lending-night.ts:101-102`; `engine/scheduler/index.ts` has no insurance participation.
-- **Persisted state + invariants:** claim state in `insurance.policies`; no cross-domain seam; `assertStateInvariants` generic checks still hold for these writes except the duplicate-id cases in IA-01/IA-02.
-- **Observation / alert:** `get_insurance_status`, `namedDeadlines`, Dec-10 deadline; no field/herd status is changed by a claim.
-- **Ledger / NAV settlement:** `cash`/`other_income` / `insurance` / `fines` accounts via `postLedgerEntry`; NAV reads cash and receivables (`scoring.ts:488,508`).
-- **Exact source symbols:** `TOOL_REGISTRY` → `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` → `invokeTool` → `normalizeToolArgKeys` → `tool.invoke` → insurance engine helpers → Night finance passes → `buildObservation` → `postLedgerEntry` → `scoreFarmRun` → `assertStateInvariants`.
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| No work-order/labour binding | insurance.ts:247-1199 | source-verified | full |
+| Planted acres checked before indemnity | insurance-night.ts:178-233 | source-verified | full |
 
 ## Gate assessment
 
-- **Exposed — PASS.**
-- **Reachable — PASS:** no hidden field/herd/machinery dependency beyond a real insured asset id for non-crop enrollment (which is itself an honest gate).
-- **Executed — PASS.**
-- **Effective — PASS for scope:** the claim variable changes without silently mutating field inventory or herd state.
-- **Observable and recoverable — PASS for scope.**
-- **Settled and durable — PARTIAL only because of IA-01/IA-02/IA-03, which are claim-internal rather than cross-domain.**
-- **Repeatable and economical — NOT VERIFIED.**
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Finding links
+## Findings
 
-No new stage-9 finding. Cross-domain isolation is source-verified. Existing mint/crash findings (IA-01, IA-02, IA-03, IA-14) remain in scope because they originate in claim handlers, not in field/herd/machinery state.
+none recorded for this stage
+
+## Stage verdict
+
+Cross-domain reads are truth-based; no hidden capacity gate.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

@@ -1,9 +1,13 @@
 # Stage 4 — Discounts
 
-**Design intent.** `lat.md/events-markets.md#Markets and prices` and `lat.md/marketing-channels.md` say delayed/damaged deliveries are discounted against the receivable.
+**Question:** are weight/quality discounts driven by heat or rain delay, and do they reach cash?
 
-**Exposed / reachable / functional.** On a miss, `penaltyPct = reason === 'WELFARE_REFUSAL' ? 15 : 10 + Math.round(weatherSeverity * 10)` (`livestock-health.ts:340-341`), so a weather miss costs 10–20 % of the scheduled amount. `livestock.ts:615-619` applies `amount * (1 - penaltyPct/100)` to the receivable and posts a notice; the reduced amount is what eventually settles to cash. Transport-welfare discounts are separate and live in `processorTransportSettlement` (`livestock-processing.ts:599+`), applying `welfarePremiumMultiplier` and `transport.payoutMultiplier` once.
+**Source-verified mechanics:**
+- `src/farmbench/engine/livestock-health.ts:353-355` — `penaltyPct` is 15 for `WELFARE_REFUSAL`, else `10 + round(weatherSeverity×10)`, so a forced 28 mm rain or 35 °C day applies a 20% cut; a moderate 8–28 mm day applies 10–20% by severity.
+- `src/farmbench/engine/livestock.ts:647-650` — the cut is applied once, to the scheduled item's `amountCents`, before settlement.
+- `src/farmbench/engine/market-system.ts:884-895` — `settleProcessingItems` posts exactly that reduced `amountCents` to `cash`/`receivables`; no caller can override it.
+- Sale-side quality pricing is separate and state-derived: `sellLivestockProduct` ignores caller `grade`, `netPriceMultiplier`, `tankTempC` etc. (`registry-livestock-sales.ts:365-385`) and uses catalog/component authority (`:975-990`). Weight grading for processing uses `PROCESSOR_WELFARE_MINIMUM` and herd health at `livestock.ts:623-634`.
 
-**Broken / missing.** The weather discount is a flat 10 + severity band, not a calibrated heat-vs-rain price curve, and it is invisible until after settlement — no tool or observation field reports `expectedDiscountPct` for a pending pickup. The processor standing hit (`adjustReputation(..., -min(6, misses*3))`, `livestock.ts:654-659`) is observed (`observe.ts` reputation view) but **no livestock sale path consults processor reputation**: `reputationPriceMultiplier` is imported only by `market-sale-paths.ts:2,130` (elevator/crop) and `observe-views.ts:318,696`, not by `registry-livestock-sales.ts`. So the standing penalty is economically cosmetic for this lens.
+**Assessment:** Weather-driven discounts are real and land in cash at settlement. They are applied to the *scheduled receivable*, not to a sale-time caller argument, so they cannot be negotiated away. A heat/rain "quality discount" in the strict weight-grade sense is not separately modeled — the mechanism is a payment penalty plus rescheduling.
 
-**Fix.** Publish `expectedDiscountPct`/`weatherSeverity` on pending scheduled pickups; wire processor reputation into `sell_product`/`send_to_processing` price or slot priority; calibrate the discount against a published rain/heat delay band.
+**Fix (LOW):** document in `lat.md/marketing-channels.md` that weather sale loss is a pickup penalty on the receivable rather than a grade haircut, so agents do not look for a grade field that does not exist.

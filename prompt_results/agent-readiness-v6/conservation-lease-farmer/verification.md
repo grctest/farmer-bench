@@ -1,21 +1,24 @@
-# Verification — conservation-lease farmer (v6)
+# Verification — conservation-lease farmer
 
-## Docs read
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-`lat.md/land-water.md`, `lat.md/crops.md`, `lat.md/enterprise-economics.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/community-welfare.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md`; root `README.md` and `CHANGELOG.md`.
+## Overall verdict
+- Technical support: **Partially functional** (orientation pass; enrollment, duties, termination, opportunity cost partial; cropping stop fails for partial acres).
+- Economic viability: **Not verifiable** — no fixed-seed run, no payment-vs-foregone-crop quantification from runtime.
 
-## Source modules read
+## Gate summary
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | pass | 4 tools at `tools/registry/land-enterprises.ts:19-140`, single spread at `registry.ts:154`, no placeholders |
+| Reachable | pass | `operations` domain tools; no hidden certification; field existence checked `land-enterprises.ts:142` |
+| Executed | pass | handlers → engine → ledger traced; Night caller `events.ts:655` (night-only `events.ts:654`) |
+| Effective | partial | cash payment live; partial-acre restriction unenforced (F2) |
+| Observable/recoverable | pass | full status view + alerts + clawback previews; specific rejection codes |
+| Settled/durable | partial | cash/ledger once; NAV bucket excluded from total (F1); breach shortfall unposted (F4) |
+| Repeatable/economical | not verifiable | expiry sweep and re-enrollment verified in source; no run |
 
-`src/farmbench/tools/registry.ts`, `src/farmbench/runner/dispatcher.ts` (symbol verification), `src/farmbench/tools/registry/land-enterprises.ts`, `src/farmbench/tools/registry/profit-levers.ts`, `src/farmbench/engine/land-enterprises.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/animal-enterprises.ts`, `src/farmbench/engine/profit-opportunities.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/state/invariants.ts`, `src/farmbench/engine/state/invariants-extra.ts`, `src/farmbench/engine/state/foundation-seams.ts`, `src/farmbench/engine/state/field-state.ts`.
+## Symbol-location audit
+All prompt-cited symbols resolved in current source: `LAND_ENTERPRISES:33`, `publishedLandEnterpriseBands:53`, `enrollLandEnterprise:132`, `honourLandEnterpriseDuty:357`, `terminateLandEnterprise:289`, `advanceLandEnterpriseNight:422`, `sweepExpiredLandEnterprises:250`, `landEnterpriseAlerts:513`, `landEnterpriseStatusView:600`, `landEnterpriseNavBucket:640` (all `engine/land-enterprises.ts`); `createEventSystem` `events.ts:290` with night call `:655`; `landEnterpriseToolEntries` `tools/registry/land-enterprises.ts:19`; `computeDetailedNav` `scoring.ts:1484`; `assertLandEnterpriseState` `invariants-extra.ts:1599`; `FieldState` `state/field-state.ts:241`. No stale-path findings.
 
-## Evidence classes used
-
-**source-verified** for all findings. `docs/reference/scripted-year-baseline.json` was read as a **committed-artifact** and is not used as proof of current runtime behavior. `agent-readiness-v4/conservation-lease-farmer/` was read after source analysis as a **historical** lead only; its probe results were not adopted.
-
-## Not run
-
-No `bun test`, full check chain, CLI command, script, runtime probe, dispatcher invocation, or live provider was run. No `lat check` was run as part of the audit.
-
-## Caveats and unresolved checks
-
-A parallel session is editing source under a consolidated A1–A16 plan; this is a working-tree snapshot and pending fixes were treated as absent unless visible in cited lines. Unresolved: runtime success of each stage, executed payment-versus-crop contribution comparison, cross-year expiry/re-enrollment under an executed season, and whether partial-acre whole-field semantics are intended product behavior. The required `lat check` validation returned `Check failed` without detail; this audit modified no `lat.md/` file, so the failure is attributed to the concurrent source-editing stream or pre-existing graph state and remains unresolved here.
+## Probe limitations
+No runtime/test/provider probe; seed/ruleset/opening/horizon not re-probed (365-day horizon is design context). Line numbers from 2026-11-27 reads; parallel edits may shift them.

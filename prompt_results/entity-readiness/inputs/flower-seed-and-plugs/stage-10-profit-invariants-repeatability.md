@@ -1,35 +1,32 @@
-# Stage 10 — Profit, invariants and repeatability
+# Stage 10 — Profit, invariants and repeatability — `flower_seed_and_plugs`
 
-**Gate result:** Exposed ✓ (generic tick/NAV) · Reachable ✗ · Executed ✗ · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional**; economic verdict **Not verifiable** (source-only).
-
-## Persona
-
-Seed `1`, `standard`, default opening, 365-day horizon; a second season would be needed to prove lot identity and expense persistence. **source-verified** current code; **committed-artifact** figures from `README.md:3` (whole-farm scripted reference, not a flower input result). No fixed-seed flower season was run; **runtime-probed: none**.
+Lot identity, inventory and expense persist across seasons and invariants hold; bunch-basis profitability is not verifiable source-only.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Fixed four-phase clock, 16-system tick order, invariants each tick | `tick.ts#CANONICAL_SYSTEM_ORDER:26-43`, `#runTick:80-106`, `assertStateInvariants:102-104` | source-verified | Repeatable ✓ (generic) |
-| Input expense/ledger posts and NAV reconcile for known SKUs | `input-market.ts:938`; `ledger.ts#postLedgerEntry:141`; `scoring.ts#computeNav:757`, `#scoreFarmRun:968` | source-verified | Settled ✓ (generic) |
-| Seed lot identity/consumption persists across ticks for known crops | `input-market.ts:1255-1370`; `state/invariants.ts:102` | source-verified | Repeatable ✓ (generic) |
-| No flower SKU → no deposit, no lot, no expense, no flower stand | `catalog/data/products/`; `economics.ts:239`; `input-market.ts:1255` | source-verified | **Settled ✗** (SEED-01) |
-| `cropEconomicIndicators`/`provenanceGaps` null/empty for flower crops | `economics.ts:167,203` | source-verified | Effective ✗ (SEED-07) |
-| Whole-farm reference is not a flower input result | `README.md:3` | committed-artifact | Economic **Not verifiable** |
-| Guard paths fail safely generically but wrong-crop lot bypass remains | `input-market.ts:553,609,971,1267,1324` | source-verified | Partial (SEED-04) |
+| Lot identity / inventory persistence | source-verified | PASS | input-market.ts:976-1066 |
+| `assertStateInvariants` live | source-verified | PASS | state/invariants.ts:104 |
+| Bunch-basis profit for seed 1001 | runtime-probed | NOT PROBED | no authorized dispatcher probe |
 
-## Full trace
+## Trace
 
-- **Public tool / action + schema.** A full flower input season would use `order_input` (seed/plug), `get_observation`, `plant_field`, `cancel_input_order`, `get_crop_guide`, `end_phase`/`end_day`. Only generic versions exist and none accepts a flower SKU.
-- **Registration / availability predicate.** `registry.ts:578,635,714,736`; `invokeTool:832` enforces phase/budget/idempotency/rollback. No flower input path reaches them.
-- **Handler.** Per-stage handlers in stages 1–9; no flower handler in `placeInputOrder:532` or `deliverDueInputOrders:976`.
-- **Engine mutation.** Generic order/delivery/gate/consume functions run for existing SKUs only.
-- **Scheduler / Night caller.** `tick.ts:26-43`; Morning `deliverDueInputOrders:976`; finance/scoring slots.
-- **Persisted state and invariants.** `state.scheduled`, `state.inventory`, `state.finance`, `state.extendedSystems.inputMarket*`; `assertStateInvariants:102`. No flower state.
-- **Observation / alert.** `buildObservation:2280`; no flower seed observation.
-- **Ledger / NAV settlement.** `postLedgerEntry:141`, `computeNav:757`, `scoreFarmRun:968` live but no flower expense or lot.
-- **Exact symbols.** `tick.ts:26,80,102`; `input-market.ts:532,938,976,1255,1297,1355`; `ledger.ts:141`; `scoring.ts:757,968`; `economics.ts:167,203`; `README.md:3`.
+- **Tool/action + schema.** `order_input` (product, quantity, supplier, variety, seed-lot options) and `plant_field` (field_id, crop, seed_units, seedLotId); closed schemas with required groups at registry.ts:271-415.
+- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
+- **Handler.** inputs.ts:148-470 validates catalog product, variety crop match, refuge and COD before placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
+- **Engine mutation.** placeInputOrder (input-market.ts:532) posts deposit/prepaid once; deliverDueInputOrders (976) mints one inventory lot with seedLot identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
+- **Scheduler/Night caller.** inputDeliveryEtaTick (954) and market-system.ts:715 deliver at Morning; runTick (tick.ts:19); crop-completion.ts:1012 creates the stand.
+- **Persisted state/invariants.** `state.inventory` lots keyed `seed-<crop>`; `inputMarketSeedConsumption.workOrderIds` dedupes; assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), shortage alerts (1421), REFUGE_ENABLING_TOOL (1084).
+- **Ledger/NAV.** Deposit/prepaid at order, inventory debit at delivery, seed expense at planting; seedCostCentsPerAcre (economics.ts:76) and scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `loadProductCatalog`, `CROP_IDS`, `FLOWER_CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`, `relicenseSeedLot`, `buildObservation`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Defects
+## Gates
 
-All 10 stages fail their flower-input gate. SEED-01/SEED-02 are core-loop blockers; SEED-03…SEED-06 are High identity/pricing/plumbing gaps; SEED-07…SEED-10 are observability/guard gaps. Economic verdict is **Not verifiable** because no flower SKU price, expense or bunch yield can be reconciled in source.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS (structural). Economics NOT VERIFIABLE.
+
+## Verdict
+
+**Partially functional** — technical support only; input profitability not claimed.

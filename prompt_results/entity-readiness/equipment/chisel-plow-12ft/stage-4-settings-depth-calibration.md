@@ -1,33 +1,52 @@
 # Stage 4 — Settings, depth and calibration
 
-**Verdict: Not functional.** No validated working depth or pass count exists for a till pass, and no tillage/depth-gauge calibration kind is published. The only live till-relevant calibration is the tyre fuel uplift (8%), which is applied to the bound power unit. The no-kind `calibrate_equipment` branch is a free repeatable condition/NAV mint (CP12-001).
+**Scope:** the single `chisel_plow_12ft` machine (`Chisel plow (12 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Material claim | Source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `CALIBRATION_KINDS` = planter/sprayer/combine/tyres; intervals 365/180/365/365 d | `calibration.ts#CALIBRATION_KINDS:35-40`, `#CALIBRATION_INTERVAL_DAYS:56-63` | source-verified | Exposed | Pass (as published) |
-| No depth-gauge/tillage calibration kind | `calibration.ts:35-40` | source-verified | Effective | **Fail (CP12-004)** |
-| `applyCalibrationConsequences` live in the tick | `machinery-system.ts:297`, `#applyCalibrationConsequences:620-...` | source-verified | Executed | Pass (no till branch) |
-| Tyre calibration (8% fuel) reaches till work | `calibration.ts#SOFT_TYRE_FUEL_UPLIFT_PCT:187`, `#tyreFuelUpliftPct:248`; `machinery-system.ts#regimeFuelUplift:473-478` | source-verified | Effective | Pass (power unit) |
-| `calibrate_equipment` stamps `calibrationDays[kind]` + worker-hours | `machinery-logistics.ts#calibrateToolEntry:41-177` (kind path `:143-175`) | source-verified | Executed | Pass |
-| No-kind `calibrate_equipment` = free +1 condition/resale | `machinery-logistics.ts:64-74`; `machinery.ts#withRecomputedResale:286` | source-verified | Settled | **Fail (CP12-001)** |
-| Validated working depth / pass count consumed by completion | `crop-operations.ts#applyFieldOperationCompletion:1000-1181` | source-verified | Executed | **Fail (CP12-004)** |
-| Deeper pass changes residue/compaction | `crop-operations.ts:1095-1168`; `tillage-policy.ts:23-60` | source-verified | Effective | **Fail (CP12-004)** |
-| Header annotation accurate | `calibration.ts:2` | source-verified | Document | **Fail (CP12-016)** |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| chisel_plow_12ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + schema.** `calibrate_equipment` (`domain: machinery`, `action: calibrate`, `phase: M/A/E`, `order: 69`, `machinery-logistics.ts:41-49`), generated schema admits `machineId`, `kind`, `workerId`, `hours` equivalents (`input-schema-fallbacks.json` key `calibrate_equipment`); `configure_machine` admits `implementWeightKg`, `tyrePressureKpa`, `ballastKg`. No till-depth or pass-count argument exists on any tool.
-- **Registration/availability predicate.** `calibrateToolEntry` and `configureMachineToolEntry` spread into `machineryToolEntries` (`machinery.ts:841,679`); one registry entry each; phase M/A/E; machinery dry-run domain.
-- **Dispatcher path.** `invokeTool` → `validateToolArgs` → `normalizeToolArgKeys`; repeated no-kind calls are not deduplicated except within the same round/callId (`dispatcher.ts:775-793`).
-- **Handler.** `calibrate_equipment` rejects unknown kinds (`:76-90`), charges hired worker hours through `updateWorkerDay` (`:95-142`), stamps `calibrationDays[kind]` and returns next-due day (`:143-175`); the no-kind branch calls `withRecomputedResale(condition + 1)` with no posting (`:64-74`).
-- **Engine mutation.** `calibrationOverdue` (`calibration.ts:202-230`) decides debits against the ordinal; `regimeFuelUplift` (`machinery-system.ts:465-490`) folds tyre/planter/sprayer/combine debits and configured weight into burn; `applyCalibrationConsequences` (`:620-...`) posts sprayer over-application and planter emergence notices but has no till consequence.
-- **Scheduler/Night caller.** `createMachinerySystem` calls `applyCalibrationConsequences` every tick (`:297`) and `runScheduledMaintenance` at Night (`:301-303`); `calibrationFuelUpliftPct` is consumed on every progressed order (`:473`).
-- **Persisted state + invariants.** `machine.calibrationDays`, `machine.configure.{implementWeightKg,tyrePressureKpa,ballastKg}`, `machine.condition`, `resaleValueCents`; no depth/pass field on `WorkOrderState` (`scheduler/work-orders.ts#WorkOrderEffectData`).
-- **Observation/alert.** `get_machinery_status` exposes `calibrationDays` and `hoursUntilService` (`machinery.ts:288,245-246`); alerts cite `refuel`/`lay_up_machine` but none advertises a depth or tillage calibration action.
-- **Ledger/NAV settlement.** Kind-based calibration posts no cash (worker pay only) and changes future fuel waste; the no-kind branch changes NAV directly without any ledger entry (CP12-001).
-- **Evidence class:** source-verified; runtime not re-probed.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gaps carried forward
-CP12-001 (Critical), CP12-004 (High), CP12-016 (Low). See `findings-and-fixes.md`.
+## Stage notes
+
+- `CALIBRATION_KINDS` has no implement-specific kind for this machine beyond the catalog-applicable routines in `src/farmbench/tools/registry/machinery-logistics.ts:64-103`.
+- `applyCalibrationConsequences` emits `CULTIVATOR_DEPTH_UNCALIBRATED` for `till` orders and `regimeFuelUplift` adds the published 3% depth-gauge fuel uplift (`src/farmbench/engine/machinery-system.ts:766-795,1066-1076`, `src/farmbench/engine/calibration.ts:371-397`).
+- The notice claims the seedbed is coarsened, but `applyFieldOperationCompletion` till settlement never reads `calibrationDays` (`src/farmbench/engine/crop-operations.ts:1336-1515`) — finding T-01.
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

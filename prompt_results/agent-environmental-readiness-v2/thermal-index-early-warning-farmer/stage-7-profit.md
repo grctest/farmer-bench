@@ -1,9 +1,14 @@
 # Stage 7 — Profit
 
-**Design intent.** `lat.md/scoring.md#NAV and outcomes` makes NAV the single source of truth; `README.md:3-5` publishes the 365-day reference result and flags.
+**Question:** does a fixed-seed 365-day year reward early response and punish ignored warnings?
 
-**What reaches cash.** Thermal stress is not a pure no-op: `thermalBandsForDay` (`livestock-ration.ts:799-810`) applies health penalties and small mortality on raw temperature bands, and the wind-chill overlay (`livestock-tick.ts:182-196`) adds a nightly health penalty and up to 0.01 mortality on cold-danger days; `adjustedHealthPct` (`livestock-tick.ts:284-304`) applies it and suppresses healing. These reduce product yield through `gainMultiplier`/`yieldMultiplier` and health, so an unprotected herd earns less on dangerous days.
+**Status:** source-derived prediction; **no runtime probe was executed**, no provider invoked.
 
-**What breaks the profit proof.** (1) The effects are tiny relative to a year's revenue: seed 1 has no `tMaxC >= 35` or `tMinC <= -15` day, so only the wind-chill overlay acts, costing at most a few health points on 57 nights. (2) NAV uses fixed `herd.valueCents` (`scoring.ts:392-395`), so thermal mortality/condition never writes down terminal herd value. (3) No `thermal` driver exists in `lifecycle-drivers.ts` and no thermal lens in `lifecycle-drivers-environmental.ts:6-12`, so no published counterfactual proves early response pays. (4) Heat warnings are mostly false positives (34/37), so an agent acting on them spends shelter fees without benefit. (5) Reference profit seed 1 = −470,673 cents and the scripted driver is crop-and-layer only.
+**Source-verified profit levers:**
+- Punish: same-day wind-chill danger adds health penalty and up to 0.01 nightly mortality (`livestock-tick.ts:217-220`); heat ≥32 °C with an unmitigated intake factor raises the thermal health penalty and mortality (`livestock-tick.ts:230-249`), reducing weight, product units and cull value.
+- Reward: shelter/ventilation/water seams cut those terms (`:207-249`), and shear/shelter relief recovers a share of intake loss (`livestock-husbandry.ts:224-239`, `SHEAR_HEAT_RECOVERY_SHARE = 0.5`).
+- `lat.md/environmental-systems.md#Environmental readiness integration` cites paired lens counterfactuals generally, but no thermal-warning-specific result is published.
 
-**Fix.** Align heat damage with THI; add a `thermal_warning` careful/control driver with a published NAV delta and profit floor; price health/condition into NAV; exercise shelter in the scenario driver.
+**Verdict:** The indices are live and consequential; the year rewards response in expectation. The remaining readiness issue is actionability — warnings carry no enabling tool (F1), so the agent must already know which structural tool to call. Fix that, then add a `warned` vs `unwarned` fixed-seed lens.
+
+**Fix:** attach enabling tools to danger flags and publish realized `thermalLossCents` in observation.

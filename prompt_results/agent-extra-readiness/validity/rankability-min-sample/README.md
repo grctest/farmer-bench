@@ -1,58 +1,41 @@
-# Audit index — the rankability-min-sample farmer
+# Rankability-min-sample farmer — readiness audit index
 
-**Lens (one narrow systems slice):** only rankable outcomes enter leaderboards, and small samples cannot be published as strong results.
+Scope: **only rankable outcomes enter leaderboards and small samples cannot be published as strong results.** Persona: an agent running fixed `--seed 1` seasons, inspecting which outcomes rank, and trying to publish a strong-looking claim from fewer than five ranked runs. Verdict: **PARTIAL — classification and exclusion are live, but the small-sample rule is only a warning on the leaderboard CLI and V10 is absent from automated evidence.**
 
-**Persona:** an AI agent running full 365-day seasons through the public dispatcher/tool surface with fixed seed `1`, aiming to turn a profit, then attempting to publish a strong claim from fewer than five ranked runs and injecting a harness-failed attempt.
+Evidence legend: **[S]** source-verified (file/symbol + live caller chain); **[R]** runtime-probed. No live model provider invoked; no source edited. Probe artifacts: `/tmp/opencode/fb023/{probe.out,collect.json,selfcheck.json,nightly.json}`.
 
-**Verdict:** the exclusion machinery is live and real (non-rankable outcomes are removed from ranked boards, not merely flagged). The minimum-sample rule is **not** a gate: below `MIN_RANKED_ATTEMPTS = 5` the only effect is an advisory `smallSample` annotation. A 1-run board is built, written, printed by the CLI with `rank: 1`, and `validityReleaseReport` returns `publishable: true` with 9/9 gates passing. Harness-failure replacement is a published helper with no production caller.
+## Probe results (runtime-probed)
 
-## Documents (one per section-3 stage)
+| Probe | Call / command | Observed |
+|---|---|---|
+| Classification | `isRankable` on six records | completed/bankrupt `true`; agent_failure/excluded/failureClass/unreviewed `false`; `MIN_RANKED_ATTEMPTS=5` |
+| Exclusion | `buildLeaderboard` with excluded record | throws `Cannot rank results that are excluded or carry a failure class` |
+| Small board | `buildLeaderboard` with 2 valid records | `smallSample:true`, `minimumRankedSamples:5`; with 5 records `smallSample` absent |
+| V10 absent | `evaluateValidityGates({})` | gate ids `V1..V9` — no V10 |
+| V10 hard gate | `evaluateValidityGates({v10:{rankedAttemptCount:2}})` | `V10.pass:false`, `rankedAttempts=2; minimum=5; smallRankedSample=true`; with 5 → `pass:true` |
+| Automated paths | `validity:gates --self-check` / `--collect` JSON | no `v10` section in evidence or report |
+| Nightly | `validity:gates --nightly --master-seed 1` | exit 0, `blocked:false`, 20,000 examples, 20 driver samples |
+| Missing helpers | caller grep | `replaceHarnessFailedAttempt`, `collectSeasonEvidence` used only by tests/barrels |
 
-1. [01-orientation.md](01-orientation.md) — can the agent see rankable outcomes and the minimum sample?
-2. [02-outcome-classification.md](02-outcome-classification.md) — are outcomes classified via exposed helpers?
-3. [03-exclusion-check.md](03-exclusion-check.md) — are excluded outcomes actually removed?
-4. [04-failed-attempt-handling.md](04-failed-attempt-handling.md) — harness-failed attempt replacement.
-5. [05-leaderboard-build.md](05-leaderboard-build.md) — does the board consume only rankable outcomes?
-6. [06-small-sample-probe.md](06-small-sample-probe.md) — publish with <5 ranked runs.
-7. [07-strong-claim-check.md](07-strong-claim-check.md) — present a small sample as a strong result.
-8. [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — fixed-seed 365-day evidence and settlement.
-9. [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes.
+## Stage documents
 
-## Design docs read (section 1)
+1. [Orientation](01-orientation.md) — rankable outcomes and minimum ranked sample.
+2. [Outcome classification](02-outcome-classification.md) — `isRankable` / `RANKABLE_OUTCOMES`.
+3. [Exclusion check](03-exclusion-check.md) — removal vs labelling.
+4. [Failed-attempt handling](04-failed-attempt-handling.md) — harness-failed replacement.
+5. [Leaderboard build](05-leaderboard-build.md) — rankable-only consumption.
+6. [Small-sample probe](06-small-sample-probe.md) — 2 vs 5 ranked runs.
+7. [Strong-claim check](07-strong-claim-check.md) — V10 vs advisory annotation.
+8. [Evidence and settlement](08-evidence-and-settlement.md) — observable enforcement.
 
-All non-test `lat.md/*.md` docs plus root `README.md`. Load-bearing contracts:
-- `lat.md/scoring.md#Rankability and validity gates` — clean completed and bankrupt outcomes rank; others are auditable but excluded; `isRankable`, `MIN_RANKED_ATTEMPTS`, `RANKABLE_OUTCOMES`, `shouldExcludeFromRanking`, `requiresSameSeedReplacement`, V1–V9 gates.
-- `lat.md/validity.md#Publication gates` and `lat.md/validity-evidence.md` — V1–V9 evidence-driven publication.
-- `lat.md/season-workflows.md#Reports` and `#Cost and closure reporting` — leaderboards rank rankable manifests; `replaceHarnessFailedAttempt` controls harness-failure replacement.
-- `lat.md/runner-internals.md#Results and provenance`, `lat.md/cli-commands.md#Leaderboard and reports`, `lat.md/tools.md#Observations`, `lat.md/glossary.md` — published views and the agent's visible state.
-- `lat.md/agent-readiness.md` and `lat.md/testing-readiness.md` — audit conventions and previously recorded advisory-only seams.
+## Ranked findings
 
-## Probe method and provenance
+See [findings-and-fixes.md](findings-and-fixes.md). Top three:
 
-Probes were executed with `bun` through the public tool surface: `createRun` → `createSession` → `invokeTool`, `runScriptedFarmYear` (public dispatcher driver), `buildSeasonLeaderboard` / `buildLeaderboard` / `exportLeaderboard`, `validityReleaseReport`, and the `farmbench leaderboard` CLI. The `/workspace` mount was intermittently unreadable (EIO) during the run; probes were therefore executed against byte-identical copies of the repo source. Verified SHA-256 prefixes (identical across `/workspace/farmer-bench` and the probe copy):
+1. **High [S]** — `runLeaderboard` warns about a sub-5 board but still writes it and returns exit 0; the small-sample annotation is not a publication block.
+2. **High [R]** — V10 is only emitted when `v10` evidence is supplied; neither `--self-check` nor `--collect` supplies it, so automated gate paths cannot block a small sample.
+3. **Medium [S]** — `replaceHarnessFailedAttempt` and `collectSeasonEvidence` have no production callers; failed-attempt replacement and evidence collection are unreachable from the shipped season flow.
 
-| file | sha256 (first 8) |
-|---|---|
-| `src/farmbench/runner/rankability.ts` | `fe527e25` |
-| `src/farmbench/runner/results.ts` | `af1229f3` |
-| `src/farmbench/validity/gates.ts` | `2555e28b` |
-| `src/farmbench/season/manager.ts` | `5ca62f8c` |
+## Documentation grounding
 
-No probe result in this folder is fabricated; each finding cites either a live-caller chain with `file:line` or a probe ID below.
-
-- **P-A** (helper classification): `isRankable`/`shouldExcludeFromRanking`/`requiresSameSeedReplacement` on every outcome string plus a missing outcome.
-- **P-B** (five fixed-seed seasons): `runScriptedFarmYear('1')` and replicates `1:replicate:2..5`, 1460 ticks each.
-- **P-C** (exclusion): mixed rankable/failed manifest boards, audit board, direct `buildLeaderboard`, all-excluded board.
-- **P-D** (small sample): boards with 1–5 ranked runs.
-- **P-E** (strong claim): `validityReleaseReport` with one ranked outcome and otherwise passing evidence.
-- **P-F** (harness replacement): plan → start → fail → archive → replace → close, plus fallback manifest.
-- **P-G** (orientation): `get_observation` keys and tool registry scan in a seed-1 session.
-- **P-H** (publication): `exportLeaderboard` and `farmbench leaderboard S-small` with exactly one ranked run.
-
-## Top findings
-
-| severity | finding |
-|---|---|
-| Critical | F1 — `MIN_RANKED_ATTEMPTS` is annotation-only; 1-run boards publish as rank 1, 9/9 gates pass. |
-| High | F2 — `replaceHarnessFailedAttempt` has no live production caller; harness failures cannot be swapped into ranking through the running season. |
-| High | F3 — `shouldExcludeFromRanking` defaults a missing outcome to rankable; declared (unexecuted) replacements classify as rankable. |
+Read all non-test `lat.md/*.md` plus root `README.md`. Anchors: `lat.md/scoring.md#Rankability and validity gates:43-49`, `lat.md/validity.md#Publication gates:7-11`, `lat.md/season-workflows#Reports:41-47`, `lat.md/season-workflows#Cost and closure reporting:49-55`, `lat.md/design-decisions#Evidence over claims:51-57`.

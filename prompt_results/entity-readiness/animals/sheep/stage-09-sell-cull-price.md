@@ -1,36 +1,31 @@
-# Stage 9 — When to sell or cull, and price by quality
+# Stage 9 — When to sell or cull, and price by grade
 
-**Verdict:** Mostly functional. The sale gate is authoritative across outlets, caller price overrides are rejected, and cull class is state-derived. Residual: lamb/wool grade premiums are unreachable (SH-04) and price is catalog-base rather than a dynamic graded-lb quote. Runtime not re-probed.
+**Verdict: Mostly functional.** Cull class is state-derived; sale gate is shared across outlets; price uses grade from persisted lots. Runtime not re-probed.
 
 ## Evidence matrix
 
 | Claim | Exact source | Class |
 |---|---|---|
-| `lame_ewe` cull from condition ≤2, health <75, disease | `src/farmbench/engine/livestock-cohorts.ts:1256-1284` | source-verified |
-| Single sale gate: standstill/quarantine/withdrawal/certificate | `src/farmbench/engine/livestock-sale-gate.ts:236-338` | source-verified |
-| Gate applied to every livestock product sale | `src/farmbench/tools/livestock/registry-livestock-sales.ts:213-255`, `:446-452` | source-verified |
-| Caller price args rejected | `src/farmbench/tools/livestock/registry-livestock-sales.ts:156-166`, `:283-295` | source-verified |
-| Grade multiplier consumes persisted lot grade | `src/farmbench/tools/livestock/registry-livestock-sales.ts:407-430`; `market-sale-paths.ts:208-212` | source-verified |
-| Cull/processing mint graded lots from persisted weight/health | `src/farmbench/tools/livestock/registry-livestock-depth.ts:523-533`; `src/farmbench/engine/animal-enterprises.ts:109-145` | source-verified |
-| Growth market weight 55 kg, wean 25 kg, FCR 5 | `src/farmbench/engine/livestock-growth.ts:76-87` | source-verified |
+| `cullClassForHerd` sheep → `lame_ewe` when condition≤2, health<75 or disease | `src/farmbench/engine/livestock-cohorts.ts:1383-1491` (sheep branch `:1468-1479`) | source-verified |
+| Cull price curve `lame_ewe` 0.55× with lateness | `src/farmbench/engine/livestock-ration.ts:1228-1264` | source-verified |
+| Unified sale gate across outlets | `src/farmbench/engine/livestock-sale-gate.ts:274`; callers `registry-livestock.ts:1265/:2090`, `registry-livestock-sales.ts:319`, `registry/animal-care.ts:1110`, `registry/markets.ts:1118` | source-verified |
+| Grade/price not caller-controlled | `registry/markets.ts:1284-1287` records ignored `grade`/`gradeMultiplier` args | source-verified |
+| Withdrawal/quarantine/standstill/deadstock codes | `livestock-cohorts.ts:1493-1639` | source-verified |
 
 ## Full trace
 
-- **Public tool / exact schema.** `sell_product` (`product`, `qty`, `channel`, `schedulePickup`, `pickupDay`), `send_to_processing` (`registry/markets.ts:930`), `manage_livestock action=sell`, `manage_livestock_depth` cull/process actions (`registry-livestock-depth.ts`), `get_cull_quote` style read tools. Schemas generated/closed; price-like keys filtered from fallbacks (`input-schema-fallbacks.ts:18-39`, `:574-590`).
-- **Registration / availability.** `sell_product` gated on livestock domain (`registry.ts:485-495`, `:514`); `send_to_processing` likewise.
-- **Handler.** `sellLivestockProduct()` (`:258`): rejects caller price (`:283-295`), resolves catalog product (`:296-311`), checks lot holds (`:384-395`), computes lot quality multiplier (`:400-430`), validates integer quantity (`:431-441`), runs sale gate across source herds (`:442-452`), residue test (`:453+`), then settles. `cullClassForHerd` (`livestock-cohorts.ts:1256`) feeds cull quote.
-- **Engine mutation.** Inventory lots drawn down; payments to cash/receivables; herd head/value removed for live sales via `removeHeadAndValue` (`livestock-value.ts`).
-- **Scheduler/Night caller.** Sales are synchronous; processor pickup scheduled items exist (`livestock-processing.ts:processorPickupFromSale`), settled by Night passes. No work order binds transport in this audit's scope.
-- **Persisted state + invariants.** `herd.treatments`, `herd.disease`, `herd.conditionScore`, `herd.healthPct`, inventory `grade`/`valueCents`, `scheduled` pickup items. Invariants: unique lots, non-negative money, sale-gate codes known (`tool-codes.ts`).
-- **Observation / alert.** `get_cull_quote`/`get_herd_status` expose cull class and readiness; enabling tools surfaced on rejection (`livestockSaleEnablingTool`, `livestock-sale-gate.ts:66`).
-- **Ledger / NAV settlement.** Catalog base price × grade × welfare multiplier; ledger debits inventory, credits sales/receivables; NAV inventory and receivables buckets (`scoring.ts:452-488`, `:509-518`).
-- **Exact source symbols.** `cullClassForHerd` `livestock-cohorts.ts:1256`; `livestockSaleGate` `livestock-sale-gate.ts:236`; `livestockProductGateBlock` `registry-livestock-sales.ts:214`; `sellLivestockProduct` `:258`; `gradeMultiplier` `market-sale-paths.ts:208`; `processorDeliveryAcceptance` `livestock-processing.ts:623`.
-- **Evidence class.** source-verified.
+- **Public tool / exact schema.** `sell_livestock`, `send_to_processing` and market contract paths; seller-supplied `grade`/`gradeMultiplier` are explicitly ignored and recorded.
+- **Registration / availability.** All sale outlets route through the same `livestockSaleGate`.
+- **Handler / engine mutation.** Gate refuses `WITHDRAWAL_BLOCKED`/`WITHDRAWAL_ACTIVE`/`COHORT_MIXED_WITHDRAWAL`/`QUARANTINE_BLOCK`/`STANDSTILL_BLOCK`/`DEADSTOCK_NOT_SALEABLE`; accepted sale removes head/lot and posts cash.
+- **Scheduler/Night caller.** Sale is synchronous; Night settlement consumes persisted lots.
+- **Persisted state + invariants.** Herd condition/health/disease and per-head withdrawal stamps drive eligibility; dead animals cannot be sold.
+- **Observation / alert.** Rejection codes are specific and non-destructive; enabling tools published.
+- **Ledger / NAV settlement.** Cash debited, `livestock_sales` credited once; inventory write-down on cull.
+- **Exact source symbols.** `cullClassForHerd` `livestock-cohorts.ts:1383`; `livestockSaleGate` `livestock-sale-gate.ts:274`; `cullPriceCurve` `livestock-ration.ts:1228`.
+- **Evidence class.** source-verified; no runtime probe.
 
 ## §3 specific checks
 
-- **Cull eligibility from persisted condition/health/disease:** pass (`livestock-cohorts.ts:1273-1283`).
-- **Selling lamb too early forfeits value:** collectable lamb lots are minted by cull/processing paths from persisted weight (`animal-enterprises.ts:109-145`), and underweight lambs are rejected at processor delivery (`livestock-processing.ts:632`); holding wastes feed at FCR 5 (`livestock-growth.ts:84`). Pass.
-- **Cull timing:** `monthsLate` derived from condition (`livestock-cohorts.ts:1277-1279`). Pass.
-- **Price by graded lb (180¢/113¢):** catalog base prices pass; however grade is always A/null → multiplier 1 (SH-04), so no outlet can pay a premium or discount by sheep grade. Partial.
-- **No caller override / withdrawal bypass:** caller price args rejected (`:283-295`); the same `livestockProductGateBlock` runs for all products (`:446-452`), so a withdrawn/toxic ewe cannot be routed through another live-sale outlet. Pass.
+- "Sell lamb near 55 kg / FCR 5 / wean 25 kg": growth curve and wean gate live (`livestock-growth.ts:87-98`, `:250-303`); selling below wean weight is refused at wean gate.
+- "180¢/lb lamb, 113¢/lb wool": wool 113 is live (`animal-enterprises.ts:24`); lamb price is catalog-derived per-lb in market paths, not a literal 180 constant — record as figure drift (SH-07, Low).
+- Copper-withdrawal sale refusal is enforced at every outlet via the shared gate (stage 3/5).

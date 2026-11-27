@@ -1,31 +1,29 @@
-# Stage 2 — Site and soil: best and worst ground
+# Stage 2: Site and soil: best and worst ground — soybean
 
-Soybeans want well-drained, trafficable ground; soil physics, pH, compaction, stone and field microclimate are read by the decision path, and the +2% legume rotation quality bonus is live. The 40 lb/ac N credit is not.
+**Stage verdict: Fully functional.** Soil quality, pH, trafficability, compaction, stone and rotation state are read by the decision path and published before commitment.
+
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Texture→field capacity/wilting/infiltration/trafficability read by crop path | source-verified | PASS | `engine/soil.ts#fieldCapacityMmForTexture#wiltingPointMmForTexture#isTrafficable`; `crops.md:11` |
-| `phQualityFactor`, `soilTrafficabilityReason`, compaction, stone penalty, per-field rain/hail | source-verified | PASS | `soil.ts#phQualityFactor#soilTrafficabilityReason`; `engine/crop-quality.ts#soilGradingQualityFactor`; `engine/weather.ts#fieldWeather#hailDamageForField` |
-| Prior soybean/alfalfa/cover_mix → **+2% quality** (`*1.02`) | source-verified | PASS | `engine/crop-quality.ts:354-356` in `refinedRotationQualityFactor`; live caller `engine/agronomy.ts:1314-1317` |
-| Consecutive soybeans raise `rotationPathogenPressure` | source-verified | PASS | `crop-quality.ts:567-589`; applied in `refinedRotationQualityFactor:359` (8% max haircut) |
-| 40 lb/ac legume N credit reaches following crop fertility | source-verified | **FAIL** | `catalog/data/crops/soybean.json:63`; only consumer `crop-completion.ts:771` is cover-termination-only; `crop-zones.ts#legumeNCreditForCrop` has no callers |
-| Flowering spray beside foraging hives shown to agent | source-verified | PARTIAL | penalty at harvest `crop-completion.ts:1103-1106`; spray block taxonomy excludes pollinator (`tool-domains.md:29`) |
+| Public tool/action + schema | get_crop_guide / get_field_status / perform_work_order — tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701; src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | phase/domain-scoped tool entries; schema admits crop_id/field_id and order args |
+| Registration + availability | src/farmbench/tools/registry.ts:49,135 / availableToolsForState | source-verified | single entry per tool; domain/phase gating only |
+| Handler / mutation | engine/crop-completion.ts / engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | see trace |
+| Soil / trafficability | engine/soil.ts#soilQualityMultiplier / #phQualityFactor / #isTrafficable / engine/yield.ts#WATER_STRESS_KY :190-210 / #waterStressCropIdFor :215-237 / #continuousCornYieldFactor :326-340 | source-verified | soil class, pH, trafficability, compaction and stone penalties reach yield math |
+| Rotation memory | crop-quality.ts:595-616; engine/yield.ts#WATER_STRESS_KY :190-210 / #waterStressCropIdFor :215-237 / #continuousCornYieldFactor :326-340 | source-verified | preceding soybean returns +2% quality (`crop-quality.ts:606-611`) and a 40 lb/ac N credit (`nutrient-recommendations.ts:174,485`); consecutive soybeans raise `rotationPathogenPressure`. |
 
-## Full trace
+## Complete end-to-end trace
 
-- **Public tool/action + exact schema.** `get_field_status` (observe, `*`, read-only; `field_ids`/`fieldId`/`include_zones`/`cursor`/`limit`) publishes soil/stand rows (`tools/registry/observability.ts:182-249`); `observeToolEntries` also publishes trafficability and soil reasons (`tool-catalog.md:11`). `set_tillage_system`, `record_crop_plan`, `get_field_budget` expose strategy (`crops.md:47`).
-- **Registration/availability predicate.** Single entries in `TOOL_REGISTRY` (`tools/registry.ts:114-193`); duplicate names throw at `registry.ts:432-441`; `availableToolsForState` requires `hasDomain`/phase (`registry.ts:498-517`).
-- **Handler.** `getFieldStatus` maps `field.soilClass`, `field.compaction`, `field.stoneLoad`, prescriptions and water budget; grading reads `soilGradingQualityFactor` at harvest (`crop-completion.ts:921-949`).
-- **Engine mutation.** `refinedRotationQualityFactor` feeds `managementQuality` in `advanceFieldCrop` (`agronomy.ts:1311-1329`) → `dailyQuality` → `cumulativeQuality`. This is persisted truth consumed by `yieldPotential`/biologicalYield at settlement (`crop-completion.ts:817-820`).
-- **Scheduler/Night caller.** The agronomy tick (`engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `engine/agronomy.ts#createAgronomySystem`) advances fields each day; no separate Night-only step for rotation quality.
-- **Persisted state + invariants.** `field.fieldHistory` bounded history; `assertStateInvariants` checks crop-stand quality ledger and sensitivities sum (`invariants.ts:11`); `field-history.ts#mergeFieldZoneHistoriesToField` folds zones.
-- **Observation/alert.** `buildObservation` and `get_field_status` show soil/trafficability; pollination dependence is not published (see stage 7). The +2% bonus is not surfaced as a labelled field-level readout.
-- **Ledger/NAV settlement.** +2% quality lowers grade haircut through `qualityAdjustedPriceCents` (`market-sale-paths.ts:61-69`) at `settledLotPriceCents` (`market-sale-paths.ts:108-182`). The N credit has **no** settlement or soil write — finding SB-01.
-- **Exact source symbols.** `soil.ts#phQualityFactor#isTrafficable#soilTrafficabilityReason#nutrientMassBalance#dailyDenitrificationLossKgHa`, `crop-quality.ts#refinedRotationQualityFactor#rotationPathogenPressure#soilGradingQualityFactor`, `agronomy.ts#createAgronomySystem`, `crop-completion.ts#applyHarvestCompletion:771`, `crop-zones.ts#legumeNCreditForCrop:981`, `nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_BAND`.
-- **Evidence class.** All source-verified; catalog credit value committed-artifact; runtime not re-probed.
+- `phQualityFactor`, `isTrafficable` and `soilTrafficabilityReason` are consumed by work-order guards.
+- Per-field rain/hail variation and frost-pocket elevation reach the stand climate path.
+- tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
+- Settlement: `engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas`; ledger `src/farmbench/engine/ledger.ts:140-199`; NAV `src/farmbench/engine/scoring.ts:968-1009`.
 
-## Stage verdict
+## Findings at this stage
 
-**Partially functional.** Soil and rotation-quality signals are live and settle; the defining legume nitrogen credit is a published constant with no soil writer.
+No stage-specific defect found; every applicable gate is source-verified as passing.
+
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

@@ -1,21 +1,24 @@
 # Stage 5 — Wear and fuel
 
-**Question:** does muddy or frozen work add real wear and fuel burn (`applyMachineWear`, `machineFuelBurnL`)?
+Question: does muddy or frozen work add real wear and fuel burn?
 
-## What works — this is the strongest part of the lens
+## Design intent
 
-- `MachineWearInput` now carries an optional `MachineWeatherContext` (`src/farmbench/engine/machinery.ts:143-147`), and `weatherWearMultiplier` (`:95-118`) publishes a bounded multiplier: mud 2.5×, frozen 1.6×, forced work ×1.5. `terrainFuelUplift` (`:121-140`) publishes 15% mud, 5% frozen, +10% forced.
-- `applyMachineWear` (`:175-198`) multiplies base wear by the weather multiplier and persists `mudWorkHours` / `weatherWearDeltaPct` only when the multiplier exceeds 1.
-- The context is derived from **real field state**, not constants: `machinery-system.ts#workWeatherContext` (`src/farmbench/engine/machinery-system.ts:96-139`) reads `soil.waterMm / soil.fieldCapacityMm`, `soil.temperatureC`, and `soilTrafficabilityReason`; the live machinery tick passes it to wear and fuel (`:173-201,231,248`), and `workOrderFuelBurnL` passes it to fuel (`:438-453`).
-- The scheduler prices forced work separately: `forcedWorkWeatherContext` (`scheduler/index.ts:1122-1144`) builds the same soil context, `postWorkOrderCosts` (`:1155-1194`) posts fuel to `fuel` and wear to `repairs` with a balancing `cash` credit, and the per-order settlement multiplies wear by `weatherWearMultiplier` and burn by `terrainFuelUplift` via `workOrderFuelBurnL` (`:1499-1521`).
+`lat.md/machinery-labor.md#Machinery wear` / `#Fuel and logistics` make condition and burn state-derived; `lat.md/crops.md#Crop development` notes GDD only while trafficable.
 
-## What is broken / missing for an agent
+## What works (source-verified + runtime-probed)
 
-- The mud threshold is `waterFraction >= 0.85` where `waterFraction = waterMm / fieldCapacityMm` (`machinery.ts:75,106-109`), while the trafficability block uses 95% plant-available water. A field can be blocked with no forced work (no wear debit) and can be worked "muddy" well before it is blocked. The two curves are not calibrated to one another, so the agent cannot predict the extra cost from the trafficability readout.
-- Cold work wear in the machinery tick uses `wearFactor = freezing ? COLD_WEAR_MULTIPLIER (2) : 0.5` with `freezing` from calendar-aware `isFreezingSeason(day, weather.temperatureC)` (`machinery-system.ts:180,217`), which stacks with `weatherWearMultiplier`'s frozen 1.6×. The combined multiplier is undocumented in tool output, so the quoted cost of forced winter work is opaque.
+- `src/farmbench/engine/machinery.ts#weatherWearMultiplier(context)` (`:152-175`) returns 2.5 for water fraction ≥ 0.85 (`MUD_WEAR_MULTIPLIER`, `:136`), 1.6 for frozen (`FROZEN_WEAR_MULTIPLIER`, `:138`) and ×1.5 when `trafficOverride` (`FORCED_WORK_WEAR_MULTIPLIER`, `:146`). `#applyMachineWear` (`:232-255`) multiplies `hours * wearFactor * 0.1` by it, caps at 5 points and calls `withRecomputedResale` (`:244`), stamping `mudWorkHours`/`weatherWearDeltaPct` when multiplier > 1 (`:246-253`).
+- `#terrainFuelUplift` (`:178-197`) returns 0.15 muddy (`MUD_FUEL_UPLIFT`, `:142`), 0.05 frozen (`:144`) and +0.1 forced (`:148`).
+- `createMachinerySystem` builds a per-order `workWeatherContext` from the field soil and weather (`machinery-system.ts:309-315`), computes `terrainUplift` and passes it to `machineFuelBurnL` (`:332-351`), and passes `weather` to `applyMachineWear` (`:382,395,416`). Both wear and fuel are real state mutations (condition/resale, tank draw, ledger at Night).
+- **Runtime-probed:** `weatherWearMultiplier({waterFraction:0.9,temperatureC:12}) = 2.5`, frozen `= 1.6`, muddy+override `= 3.75`; `terrainFuelUplift(muddy) = 0.15`.
+
+## What is broken / missing for an AI agent
+
+- `src/farmbench/engine/machinery.ts#machineFuelBurnL` (`:1280-1304`) accepts only `calibrationUplift` and `terrainUplift`; there is **no weather-driven term inside it**. Callers that omit `terrainFuelUplift` (including direct helper users and some code paths) burn flat fuel in mud/frost. The prompt's cited symbol therefore contains no weather mechanic; the live weather term lives in `terrainFuelUplift` and `createMachinerySystem`.
+- `applyMachineWear` accepts a `weather` context but not the season-level `COLD_WEAR_MULTIPLIER`; the system applies that separately by setting `wearFactor = 2` on freezing days (`machinery-system.ts:382`), so a direct caller sees only 1.6× frozen wear.
 
 ## How to fix
 
-Publish a single `mudWorkCostPreview` helper returning `{ wearMultiplier, fuelUplift, expectedCents }` from the same `MachineWeatherContext`, call it from `createOperationWorkOrder`/the planting and harvest work-order tools, and include the preview in the `FIELD_NOT_TRAFFICABLE` and forced-override result data. Align the mud threshold to `plantAvailableWaterFraction` used by `isTrafficable`, and document the cold × forced stacking in `lat.md/machinery-labor.md#Machinery wear`.
-
-**Docs:** `lat.md/machinery-labor.md#Machinery wear`, `#Fuel and logistics`; `lat.md/scheduler.md#Capacity`.
+- Expose `machineFuelBurnLWithWeather(hours, rate, weather, calibrationUplift)` that folds `terrainFuelUplift` internally, and document `machineFuelBurnL` as the base helper.
+- Publish `appliedWearMultiplier` and `appliedFuelUpliftPct` in the work-order result data so the agent can verify the surcharge.

@@ -1,23 +1,19 @@
 # Stage 4 — Drying decision
 
-`estimateDrying` and `grainGradeAfterDrying` are genuinely reachable from the storage tool layer and mutate lot state, grade and value; the dried-lot paid-fee credit now prevents double charging at the elevator. This closes v1 F-04/F-05.
+Check: Call `estimateDrying` and `grainGradeAfterDrying`; do they change the lot state, grade and eventual price?
 
 ## What works
 
-- `estimateDrying` (`src/farmbench/engine/drying.ts:77`) is called by `dryGrainLot` (`:345`); `dryGrainLot` (`:331-370`) rewrites `quantity`, `moisturePct`, `valueCents` and `grade = grainGradeAfterDrying(lot.grade, targetMoisturePct)` (`:364`). [[lat.md/crops#Yield and harvest]]
-- `grainGradeAfterDrying` is defined in `src/farmbench/engine/crop-quality.ts:834` and has live callers in `drying.ts:364,928` and `src/farmbench/tools/registry/storage.ts:448,597`, so `dry_batch`/aeration really regrade a sellable lot.
-- The paid drying fee is persisted on the lot (`dryingFeePaidCents` at `drying.ts:353-365`) and read back at `src/farmbench/tools/registry/logistics.ts:949-958`, where `dryingFeeCents = max(0, rawFee − alreadyPaid)`, so a lot dried on-farm is not charged twice.
-- `aerateGrainLot` (`drying.ts:928`) also regrades after moisture change; both are reachable through the storage tools. [[lat.md/tool-catalog#Markets and logistics]]
+`estimateDrying` (`src/farmbench/engine/drying.ts:132-170`) is reachable through the storage tool family: `src/farmbench/tools/registry/storage.ts:1375-1380` calls it to price a dry batch. `dryGrainLot` (`drying.ts:457-489`) rewrites quantity, moisture, value and `grade: grainGradeAfterDrying(...)` (`:476-482`); public `store_grain`/`manage_storage` paths apply the same regrade at `storage.ts:707-724` and `:899-920`. `grainGradeAfterDrying` promotes `high moisture` to `US No. 1` inside the crop safe band (`src/farmbench/engine/crop-quality.ts:1836-1854`), changing the haircut from 0.12 to 0 (`grade-discounts.ts:29,38`).
 
 ## What is broken or missing for an AI agent
 
-- There is no dry-run `get_drying_quote` tool that returns `estimateDrying` plus the post-dry `grade` and the net cash effect; an agent must commit `dry_batch` before seeing the regrade.
-- `dryingFeePaidCents` is credited at elevator settlement but not at `sell_spot`'s drying-fee calculation (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:353`), so the two sale tools can charge a dried lot differently.
+Citation drift: the prompt names `drying.ts#grainGradeAfterDrying`, but `drying.ts:10` only imports it; the definition is `crop-quality.ts:1836`. The tool publishes the estimate but not a projected post-dry settlement price. No seed-1 cash comparison was run.
 
 ## How to fix
 
-- Expose a `dry_batch dry_run: true` preview with cost, output bushels and projected grade, and apply the `dryingFeePaidCents` credit in `sell_spot` as well as `settle_elevator`.
+Update the citation to `crop-quality.ts#grainGradeAfterDrying` and add `projectedSettlementCentsPerBu` to `estimateDrying` output.
 
 ## Evidence
 
-Source-verified: `drying.ts:77,331-370,928`; `crop-quality.ts:834`; `storage.ts:448,597`; `logistics.ts:949-958`; `markets-tool-sell-spot.ts:353`. Runtime probe unavailable (EIO), see folder README.
+Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.

@@ -1,49 +1,25 @@
-# Stage 3 — Chain audits — verification-ready farmer
+# Stage 3: chain audits
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Latest row per duty | get_chain_audit | Single read entry | `chainAuditReport` summarizes latest row, missing/waived counts and dates | n/a | bounded chain seam | n/a | n/a | chain-audit.ts:37 | source-verified |
+| Duplicate/record-cap handling | record_chain_audit | `recordChainAudit` deduplicates by chain/duty/day | Bounded retention in chain seam | n/a | invariant bounds | n/a | n/a | chain-audit.ts:115 | source-verified |
+| Production vs manual rows | n/a | Manual rows are agent-authored; domain actions do not auto-insert chain rows | No double-count path found in source | n/a | separate seams | n/a | n/a | chain-audit.ts, operations-log.ts | source-verified |
 
-`record_chain_audit` persists bounded evidence and `get_chain_audit` reports the latest row per duty, missing/waived counts and dates; check duplicate IDs, record-cap eviction, caller-supplied evidence claims and overwrite/double-count with production rows.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `record_chain_audit` `foundation.ts:163`; `get_chain_audit` `:131` | Exposed | source-verified |
-| Provider schema / fallback / aliases | `status=complete|missing|waived`, `evidenceTool`, `note` | Admits keys | source-verified |
-| Dispatcher validation | chain/duty validation `foundation.ts:753-790` | Enforced | source-verified |
-| Handler | `recordChainAudit` `chain-audit.ts:95` | Real handler | source-verified |
-| Engine mutation | bounded row append with dedupe | Mutates | source-verified |
-| Scheduler / Night caller | Night notice via `events.ts` | Runs | source-verified |
-| Persisted state / invariants | bounded chain-audit seam | Guarded | source-verified |
-| Observation | `chainAuditReport` summary | Observable | source-verified |
-| Ledger / NAV / scoring | chain ratio feeds `stewardshipSignals` `scoring.ts:758` | Settled | source-verified |
-
-## Positive path
-
-`chainAuditReport(state).summary` reports latest row per duty with missing/waived counts; `stewardshipSignals` converts `chainDutiesComplete/chainDutiesTotal` into `auditReadiness`, and `cleanAuditCreditCents` posts a bounded credit once verification fields are clean (`verification.ts:590`).
-
-## Negative / guard path
-
-`evidenceTool` and `note` are caller-supplied claims; the row records the label rather than proving the tool ran. Manual rows and production-driven records can coexist for the same duty, so the "latest row" view can hide a duplicate evidence claim.
-
-## Exact citations
-
-- `src/farmbench/engine/chain-audit.ts#recordChainAudit` (`:95`)
-- `src/farmbench/engine/chain-audit.ts#chainAuditReport` (`:35`)
-- `src/farmbench/engine/verification.ts#verificationFieldsFor` (`:546`)
-- `src/farmbench/engine/verification.ts#cleanAuditCreditCents` (`:590`)
-- `src/farmbench/engine/scoring.ts#stewardshipSignals` (`:758`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+`chainAuditReport` is called from foundation.ts, community.ts, verification.ts and conduct.ts, so one summarizer feeds the read, the check and the conduct profile. `recordChainAudit` writes a bounded row keyed by duty; no source path lets a production action silently overwrite a manual row, and the invariant hub bounds the seam. The residual gap is an agent-trusted evidence claim: a `status=complete` row is an assertion, not an inspection of the work (the same trust boundary as V-01 for log entries).
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| V-06 | Medium | Caller-supplied `evidenceTool`/`note` are labels, not proof; duplicate manual/production rows can coexist. |
+- V-04: read and write entries sit in the same registry group but different files.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

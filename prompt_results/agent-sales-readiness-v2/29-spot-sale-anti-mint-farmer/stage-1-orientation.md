@@ -1,26 +1,11 @@
 # Stage 1 — Orientation
 
-The agent needs lot ids, grade and the live buyer bid before any sale. `buildObservation` now exposes a `sales.saleableLots` slice with grade, moisture, a computed quote and `enablingTool:'sell_spot'`, which closes v1's "no saleable-lot view" gap. The remaining problem is that the displayed quote is a simplified formula, not the `settledLotPriceCents` amount that will actually be paid.
+**Status: works, with a stale secondary quote.**
 
-## What works
+`buildObservation` (`src/farmbench/engine/observe.ts:2280`) publishes the sales slice built at `src/farmbench/engine/observe-views.ts:614-682`. For every held lot with `quantity > 0` it exposes `lotId`, `cropId`, `quantity`, `unit`, `grade`, `moisturePct`, `mycotoxinRiskIndex`, `crackedGrainPct`, `binMixingDockagePct`, `dockagePct` and `inspectionRecommended` (`observe-views.ts:651-677`), plus `enablingTool:'sell_spot'` at `:679`. The agent can therefore list saleable lots and read grade before any tool call.
 
-- `buildObservation` (`engine/observe.ts:1179-1249`) attaches `sales` from `buildSalesObservationSlices` (`:1249`; `observe-views.ts:310-377,1971`). [[lat.md/tool-catalog#Tool catalog#Observation and memory]]
-- `saleableLots` (`:320-376`) reports `lotId`, `cropId`, `quantity`, `grade`, `moisturePct`, `mycotoxinRiskIndex`, `buyerStandingMultiplier`, `netQuoteCentsPerUnit` and `enablingTool:'sell_spot'`.
-- `get_market_prices`, `get_market_offers`, `manage_markets action=bid` and `get_market_standing` are live read tools ([[lat.md/events-markets#Markets and prices#Market report rhythm]]).
-- `cashBidCents` provides a noisy daily bid (`engine/market-rhythm.ts:131-147`). [[lat.md/events-markets#Markets and prices]]
+The authoritative pre-sale price is present: `spotQuoteForLot` (`engine/markets.ts:721-791`) is called at `observe-views.ts:648`, and its `priceCentsPerUnit`/`source` are surfaced as `spotQuoteCentsPerUnit`/`spotQuoteSource` at `:671-672`.
 
-## What is broken or missing for an AI agent
+**Finding (low, source-verified):** a second field `netQuoteCentsPerUnit` is computed at `observe-views.ts:624-629` as `basePrice × (1 - canonicalGradeDiscountRate) × elevatorStanding.priceMultiplier`. It ignores the lot's booked value, quality index and delivery-miss penalty that `settledLotPriceCents` (`engine/market-sale-paths.ts:205-290`) applies, so it can disagree with `spotQuoteCentsPerUnit` and with settled cash. An agent reconciling against the wrong field will report a false variance. Fix: either delete `netQuoteCentsPerUnit` or mark it explicitly `advisoryPreview` and point reconciliation at `spotQuoteCentsPerUnit`.
 
-- The quoted `netQuoteCentsPerUnit` is `basePriceCentsPerUnit × (1 − gradeDiscountRate) × elevatorMultiplier` (`observe-views.ts:327-335`), whereas the payable price is `settledLotPriceCents(...)` with lot `valueCents`, `valueCentsPerUnit`, `settledValueFactor`, `qualityIndex`, grade, reputation and delivery penalties (`markets-tool-sell-spot.ts:398-431`). The two can differ materially for a graded lot. (F-03)
-- No `get_spot_quote(lotId)` read tool runs the authoritative chain; the payable quote is echoed only *after* settlement as `priceCentsPerUnit`/`effectivePriceCentsPerUnit` (`markets-tool-sell-spot.ts:616-617`). (F-03)
-- `saleableLots` is capped and keyed by id, so a large inventory can hide the lot the agent wants to sell. [[lat.md/tool-catalog#Tool catalog#Observation and memory]]
-
-## How to fix
-
-1. Add `get_spot_quote(lotId)` that calls the same `counterpartySalePriceCents` → `settledLotPriceCents` chain as `sell_spot`, returning quote, graded floor, reputation score and premium.
-2. Make observation's `netQuoteCentsPerUnit` call that shared function rather than duplicating the formula.
-3. Add a `sell_spot` opportunity with the evening-phase prerequisite.
-
-## Evidence
-
-`observe.ts:1179-1249`; `observe-views.ts:310-377`; `markets-tool-sell-spot.ts:398-431,616-617`; `market-rhythm.ts:131-147`. Fixed-seed probe unavailable (EIO); no runtime quote captured.
+Live-caller chain: `buildObservation` (`observe.ts:2280`) → sales slice (`observe-views.ts:619`) → `spotQuoteForLot` (`:648`) → `settledLotPriceCents` (`markets.ts:763`). No runtime probe was run; this is source-verified only.

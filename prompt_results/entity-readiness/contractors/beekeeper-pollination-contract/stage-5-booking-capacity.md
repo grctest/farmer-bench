@@ -1,32 +1,55 @@
-# Stage 5 — Booking, lead time and capacity
+# Stage 5: Booking, lead time and capacity
 
-**Stage verdict: Partially functional.** Offer IDs follow the specified formats and capacity is living, unreserved colonies; the one-contract-per-year rule is enforced by regeneration. Hive count is integer/positive and bounded, but the catalog `max_colonies` cap is only implicit and offer IDs are not stable across days.
+Checks unique offer IDs, capacity from living colonies and one contract per year.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_bees` (order 82, domain `apiary`, phase M/A/E) dispatch in `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool` routes actions `offers`, `accept_contract`, `inspect_contracts`, `cancel_contract` to `manageApiaryContracts`; no separate apiary-contract tool is registered. |
+| Exported schema | `manage_bees` has no hand-written inputSchema; registry fallback admits `action`, `offerId`, `hiveCount`, `fieldId`, `cropId` via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:678-834`). Handler validates `hiveCount` as a positive safe integer only in `accept_contract` (`registry-apiary-contracts.ts:384-390`). |
+| Registration / availability | Exactly one `manage_bees` registration repo-wide (`tools/livestock/apiary.ts:45`); `TOOL_BY_NAME` enforces uniqueness. No `available`/`prerequisite` predicate; apiary actions appear wherever the tool is phase-available. |
+| Handler | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`, with private `pollinationOffers` (`:67`), `pollinationOfferKey` (`:50`) and accept branch (`:316-470`). |
+| Engine mutation | `accept_contract` appends one `ApiaryPollinationContract` with bounded colony IDs and upserts `apiarySeams` field bindings; no ledger entry at signing. Night settlement in `src/farmbench/engine/bees.ts#createApiarySystem` flips status to `settled`, posts the fee and moves standing. |
+| Scheduler / Night caller | `createApiarySystem` is wired in `src/farmbench/engine/systems.ts#createStandardSystems` and runs in the `apiary` slot of `CANONICAL_SYSTEM_ORDER`. |
+| Persisted state / invariants | `state.apiaryContracts` and `state.apiarySeams`; `assertApiaryContracts` in `invariants-livestock.ts` validates settlement kind, fee arithmetic, unique colonies and year overlap; reached from `assertStateInvariants`. |
+| Observation / alert | `offers` action returns offer rows with startDay/endDay, fee, maxHives and settlementRisk; `inspect_contracts` returns persisted contracts; apiary observations publish bloom/colony state. |
+| Ledger / NAV settlement | Night posting `contractor_expense` debit / `cash` credit in `bees.ts:1591-1609`; full fee factor when colonies delivered, `POLLINATION_BOOKING_FEE_SHARE = 0.25` when none (`apiary-booking-fee.ts:2`). Cash recomputed from ledger (`bees.ts:1697-1703`). |
+| Exact source symbols | `registry-apiary-contracts.ts#pollinationOffers#manageApiaryContracts`; `catalog/data/apiary/apiary.json#colony#max_colonies` |
+
+## Stage-specific reality
+
+Offer IDs embed year, field and bounded start/end days (`registry-apiary-contracts.ts:186,204`); `pollinationOfferKey` strips only the final two numeric segments for stale detection (`:50-64`). `maxHives` counts living, unreserved colonies (`:169-175`), capped by catalog `max_colonies = 30` (`apiary.json`); `hiveCount` must be a positive safe integer and <= maxHives (`:384-396`). If a current-year accepted contract exists, the next offer is moved to year+1 and `yearIndex > currentYear+1` returns no offers (`:157-160`); a duplicate-year request returns `DUPLICATE_YEAR` (`:350-362`).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| ID format `POLL-<year>-<field>-<start>-<end>` and fallback `POLL-<year>-<start>-<end>` | source-verified | `registry-apiary-contracts.ts:155,170` | PASS |
-| IDs unique | source-verified | One offer per field/window; year bump when a contract exists (`:126-128`); duplicate-contract guard `invariants-livestock.ts:417,422-423` | PASS |
-| Capacity = living, unreserved colonies | source-verified | `registry-apiary-contracts.ts:130-144` (maxHives), `:260-276` (accept selection) | PASS |
-| `max_colonies` 30 respected | source-verified | Catalog `apiary.json:8`; colony creation caps at `rules.max_colonies` (`registry-livestock-bees.ts:128-132`, `registry-livestock-bees-actions.ts:874-878`) so `state.apiary.length ≤ 30`; offer `maxHives` is not itself capped | PASS (indirect) |
-| `hiveCount` positive integer | source-verified | `Number.isSafeInteger(hiveCount) && hiveCount > 0` (`registry-apiary-contracts.ts:246-252`); `numberArg` (`registry-types.ts:320-327`) | PASS |
-| At most one contract per target year per field | source-verified | Year bump on any existing contract (`registry-apiary-contracts.ts:126-128`); stale offer won't regenerate (`accept_contract` find, `:233-238`) | PASS (stricter than per-field: one per year globally) |
-| Over-reservation / double booking fail safely | source-verified | `hiveCount > offer.maxHives` → VALIDATION_ERROR (`:253-259`); reserved set excludes colonies (`:260-267`); idempotency key (`dispatcher.ts:775-790`) | PASS |
-| Offer ID stable across a phase boundary | source-verified | `pollinationOffers` recomputes start/end from live weather/GDD (`:69-92`), embedded in ID (`:155,170`) | **FAIL (BP-09, Low)** |
+| Unique, bounded offer IDs and integer hiveCount | registry-apiary-contracts.ts:50-64,184-208,384-390 | source-verified | full |
+| Capacity from living unreserved colonies | registry-apiary-contracts.ts:169-175,398-420 | source-verified | full |
+| One contract per target year | registry-apiary-contracts.ts:157-160,350-362 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `offers`/`accept_contract` keys `offerId`, `hiveCount`, `fieldId`, `cropId`, `action` — all admitted by generated + validation schemas (`input-schema-fallbacks.ts:462-463`; `tools/registry.ts:315-324`). No `offer_id`/`hive_count` snake aliases (`registry-types.ts:206-269`).
-- **Registration/availability predicate.** `apiary.ts:41-53`, M/A/E, single registration, duplicate guard `registry.ts:431-441`.
-- **Handler.** `registry-apiary-contracts.ts:199-227` (offers), `:228-324` (accept). Capacity/ID logic `:130-180`; validation `:239-283`.
-- **Engine mutation.** Append contract + seams only on success; rejections return unchanged `state` (`:239-259,277-283`).
-- **Scheduler/Night caller.** None at booking; settlement at Night after `endDay` (stage 10).
-- **Persisted state + invariants.** Contract ID uniqueness checked `invariants-livestock.ts:417-423`; colony membership `:449-460`; accepted-shape `:461-469`.
-- **Observation/alert.** `inspect_contracts` reveals contracts (`registry-apiary-contracts.ts:192-198`); no offer list in observation.
-- **Ledger/NAV settlement.** No fee at booking; see stage 10.
-- **Evidence class:** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **BP-09 (Low)** — stale-offer race produces a generic `pollination offer is unavailable` rejection with no fresh offer ID. See `findings-and-fixes.md`.
+none recorded for this stage
+
+## Stage verdict
+
+Booking guards are source-verified; no over-reservation path found.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

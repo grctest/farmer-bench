@@ -1,25 +1,29 @@
-# Verification — pure tenant farmer
+# Verification — Pure tenant farmer (lease-only, zero owned acres)
 
 ## Documents read
 
-Non-test `lat.md/`: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, plus `land-water.md`, `finance.md`, `finance-night.md`, `scoring.md`, `enterprise-economics.md`, `compliance-trade.md`, `information-programs.md`, `crops.md`, `crop-operations.md`, `scheduler.md`, `state-model.md`, `state-seams.md`, `invariants.md`, `season-workflows.md`. Root `README.md` and `CHANGELOG.md`.
+Non-test `lat.md/` read directly: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `land-water.md`, `finance.md`, `finance-night.md`, `scoring.md`, `enterprise-economics.md`, `compliance-trade.md`, `information-programs.md`, `crops.md`, `crop-operations.md`, `scheduler.md`, `state-model.md`, `state-seams.md`, `invariants.md`, `season-workflows.md`. Root `README.md` and `CHANGELOG.md`.
 
-Source modules traced: `src/farmbench/tools/registry/leases.ts`, `src/farmbench/tools/registry/land-auctions.ts`, `src/farmbench/tools/registry/finance.ts`, `src/farmbench/tools/registry/programs.ts`, `src/farmbench/tools/registry/field-work.ts`, `src/farmbench/tools/registry/inputs.ts`, `src/farmbench/tools/registry.ts`, `src/farmbench/tools/registry-types.ts`, `src/farmbench/tools/input-schema-fallbacks.ts` (+ JSON), `src/farmbench/runner/tool-validation.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/engine/lease-engine.ts`, `src/farmbench/engine/lease-shared.ts`, `src/farmbench/engine/leases.ts`, `src/farmbench/engine/parcel-transfers.ts`, `src/farmbench/engine/finance/obligations-night.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/state/land-state.ts`, `src/farmbench/engine/state/opening-scenarios.ts`, `src/farmbench/engine/run-config.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/state/nav.ts`, `src/farmbench/engine/observe.ts`. Every cited path/symbol was confirmed present in the current tree.
+## Source modules traced
+
+`tools/registry/leases.ts`, `tools/registry/land-auctions.ts`, `tools/registry/finance.ts`, `tools/registry/programs.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `engine/lease-engine.ts`, `engine/lease-shared.ts`, `engine/leases.ts`, `engine/parcel-transfers.ts`, `engine/finance/obligations-night.ts`, `engine/finance/lending-night.ts`, `engine/state/land-state.ts`, `engine/state/opening-scenarios.ts`, `engine/run-config.ts`, `engine/water-rights.ts`, `engine/programs.ts`, `engine/crop-completion.ts`, `engine/scheduler/index.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/nav.ts`, `engine/observe.ts`.
+
+All cited paths/symbols in this audit folder were resolved against the current source tree; no cited symbol was found stale or absent.
 
 ## Evidence classes used
 
-- **source-verified**: verdicts, evidence chains, and both findings (traced through the handler and Night caller).
-- **committed-artifact**: README/CHANGELOG statements on caller-trusted settlement remediation elsewhere and the scripted driver.
-- **historical**: prior audits not used as authority.
+- **source-verified**: registry → schema → dispatcher → handler → engine → Night → observation → ledger/NAV → invariants traces, and all current findings.
+- **committed-artifact**: root README reference baseline (seeds 1-3 unprofitable) and prior report leads.
+- **historical**: prior audit findings explicitly re-checked against current source and recorded as remediated where fixed.
 
-No claim is **runtime-probed**.
+No claim in this audit is **runtime-probed**.
 
 ## Not run
 
-No `bun test`, full check chain, CLI commands, scripts, runtime probes, dispatcher runs, or live providers. Seed 1 is a documentation header only.
+No `bun test`, full check chain, CLI run, dispatcher probe, fixed-seed 365-day run, or live model provider. `--seed 1` is a header only. Operator authorization for a dispatcher probe was not given.
 
 ## Caveats and unresolved checks
 
-- Parallel A1–A16 remediation may close mapped findings after this snapshot; re-check live source.
-- F20-01 and F20-02 remain unresolved in current source; the cash-mint is a code-trace conclusion, not a runtime observation.
-- Tenant profitability and the zero-owned-acre opening path were not executed.
+- Prior F20-01/F20-02 caller-forged settlement findings are remediated in current source; they are not repeated as current findings.
+- Payable-wall and flex-attribution findings are code-trace conclusions, not runtime observations.
+- Zero-owned-acre opening path and 365-day tenant profit were not executed.

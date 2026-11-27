@@ -1,44 +1,30 @@
-# Stage 12 — Unsellable and failed output
+# Stage 12 — Unsellable and failed output (sugar_beet)
 
-**Stage verdict: Partially functional.** Failed/gated lots degrade to a priced fallback
-or a hard stop rather than minting cash; the grade downgrade and double-sale guards are
-real. The coop fallback factor is invisible to the agent and there is no dedicated
-"rejected at delivery → feed diversion" tool for sugar beets.
+**Stage verdict:** Partially functional  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+
+## Intent
+
+Rejected lot cannot become cash or be sold twice.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Gate(s) |
-|---|---|---|---|
-| Coop gate fallback 0.8 | `timing-curves.ts#contractSettlementMode:813`, `#CONTRACT_FALLBACK_FACTOR:822`; `crop-completion.ts:952-955,1141` | source-verified | Effective (invisible) |
-| Grade downgrade US No.2/sample | `crop-quality.ts#sugarBeetQuality:163-168`; `GRADE_DISCOUNTS` in `market-sale-paths.ts:22-37` | source-verified | Effective |
-| Clamp freeze/overlong → rot/grade loss | `advanceStoredCropQuality:465-511`, `regradedRootGrade:1376-1393` | source-verified | Effective (partial per SB-03) |
-| Rejected delivery / no cash mint | `sellSpotLot` validates `paidQuantity ≤ quantity`, lot existence, positive price; `assertSaleAmounts` (`markets.ts:674`); `sale` posts from settled price only | source-verified | Effective |
-| No double sale | lot quantity consumed once by `sellSpotLot`; `assertStateInvariants` uniqueness/safe-integer sweeps | source-verified | Settled |
-| Feed diversion outlet | `feed` grade discount `market-sale-paths.ts:31`; spot fallback documented `timing-curves.ts:804-809` | source-verified | Partial |
-| Hard stop when nothing saleable | `sell_spot` returns `INVALID_SALE` when no quote (`markets-tool-sell-spot.ts:152-158`); zero-quantity lots filtered (`crop-quality.ts:510`) | source-verified | Recoverable |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| No double sale | source-verified | inventory lot removal at sale handlers; invariants on graded lots | settle paths | lot consumed once |
+| Fallback factor | source-verified | timing-curves.ts#contractSettlementMode / #CONTRACT_FALLBACK_FACTOR | contract-gated crop sale | 0.8, no mint |
+| State invariants | source-verified | engine/state/invariants.ts#assertStateInvariants; invariants-extra.ts#assertHistoryAndGradedLots | end of tick | bounded lots |
 
-## Full trace
+## Complete trace
 
-- **Public tool / action + schema**: `sell_spot` (`markets`, `E`, args include `lotId`, `qty`, `scheduleHaul`), `sell_direct` (`market-channels`), `store_root_crop` (`storage`), `get_contract_settlement` (`quotes`, read-only).
-- **Registration / availability predicate**: single registrations; `sell_spot` phase E; contract tools in `markets.ts`.
-- **Handler**: `contractSettlementMode` decides 1 vs 0.8 at harvest; sale handlers validate lot/quantity/price; rejected calls return specific codes without state change.
-- **Engine mutation**: lot created with 0.8-embedded book value when no open contract; sale consumes lot and posts cash; overlong clamp regrades and shrinks lot.
-- **Scheduler / Night caller**: Night collections and clamp decay as above.
-- **Persisted state + invariants**: ledger balanced; lot quantities safe integers; unique IDs; `assertStateInvariants` runs on every tick and persisted read.
-- **Observation / alert**: no alert about the 0.8 factor (SB-11); `rootHoldingAlerts` for overlong clamp.
-- **Ledger / NAV settlement**: no money mint; rejected sale leaves cash unchanged.
-- **Evidence class**: source-verified.
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Gate assessment
+## Gaps and findings
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass |  |
-| Reachable | Pass |  |
-| Executed | Pass |  |
-| Effective | **Partial** | Fallback real but hidden; no condition-specific feed-diversion tool (SB-11, SB-03). |
-| Observable/recoverable | **Partial** | Specific rejection codes; fallback not disclosed. |
-| Settled/durable | Pass |  |
-| Repeatable/economical | Pass (tech) |  |
-
-Findings: **SB-11** (primary), **SB-03** (clamp conditions), **SB-08** (`elevatorSettlementCents` legacy lookup is not the settlement path).
+The hard-stop 'nothing can be sold' path is expressed as zero payable price in settledLotPriceCents when the quote is <=0; no explicit SUGAR_BEET_UNSELLABLE code was found.

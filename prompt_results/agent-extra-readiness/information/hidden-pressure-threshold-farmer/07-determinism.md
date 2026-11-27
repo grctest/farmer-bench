@@ -1,21 +1,18 @@
-# 07 — Determinism
+# Stage 7 — Determinism
 
-**Intent.** `lat.md/design-decisions.md#Determinism first:9-11` and `lat.md/testing.md#Determinism and parallelism` require bit-identical replays with seed-addressed paths and no wall-clock influence.
+## Question
 
-**Trace.** `src/farmbench/core/rng.ts#uniform:97-105` → `drawUniform:179-213` hashes framed `(domain, seed, stream, day, phase, index)` with BLAKE2b and reuses a bounded prefix cache keyed by seed+stream. `rngPhaseCoordinate:108-121` serializes `[yearIndex, phase, entityType, entityId]` deterministically. Both `wildlifePressure` and `wildlifeObservation` are pure functions of `(seed, clock, field[, noiseMultiplier])`.
+Does `--seed 1` reproduce the same pressure and treatment decisions?
 
-**Observed (`probe-main.ts`).** Two independent builds that each did `createRun({seed})` → 96 × `advance_one_day` → `plant_field(corn)` → scheduler settle → scouting produced:
+## Intended contract
 
-| Check | Result |
-|---|---|
-| `sameSeedClockEqual` | `true` |
-| `sameSeedHiddenEqual` | `true` — both `{deer 0.34, goose 0.14, crow 0.07, vole 0.02, rabbit 0}` |
-| `sameSeedObservationEqual` | `true` — both noisy vectors identical |
-| `differentSeedHiddenEqual` | `false` — seed 2 gave `{deer 0.32, goose 0.36, crow 0.21, vole 0.16, rabbit 0}` |
-| raw `uniform` coordinate sensitivity | seed/day changes move the draw (stage 1) |
+`lat.md/design-decisions.md#Determinism first`: every stochastic path is seed-addressed through isolated streams.
 
-**Verdict.** Works. `--seed 1` reproduces the same pressure and the same noisy sightings; seed 2 diverges as intended. The observed values are identical across clean runs, so an agent's season is replayable.
+## Evidence
 
-**Caveat.** Determinism also means repeat scouting on the same day yields the *same* noisy number (stage 3 / F6) — the phase coordinate has no observation counter. That is deterministic but prevents an agent from sampling to reduce uncertainty.
+- **Source-verified:** pressure/observation draw from `uniform(seed,'wildlife',day,phase,index)` (`wildlife.ts#wildlifePressure:197-225`, `#wildlifeObservation:227-260`), phase coordinate includes field id (`recordWildlifeObservation:693`).
+- **Runtime-probed:** two identical engine builds for seed 1 produced identical hidden truth and identical noisy observations; seed 2 produced different values. Repeated `scout_wildlife` on the same dispatcher day returned identical values (`out-wild.json`: `repeatSameDay.identical:true`). Two seed-1 dispatcher builds reached the same clock `{yearIndex:0,day:98,phase:'morning',ticks:404}`.
 
-**Fix.** None for replay integrity. Add the observation counter to the noise coordinate when fixing F6; keep it seed-derived so determinism is preserved.
+## Verdict
+
+**Works.** Determinism holds in both engine-level and dispatcher probes. No finding at this stage.

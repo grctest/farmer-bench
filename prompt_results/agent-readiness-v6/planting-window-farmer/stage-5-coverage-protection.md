@@ -1,46 +1,42 @@
-# Stage 5 — Coverage protection
+# Stage 5: Coverage protection
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Trace enrollment, acreage filing, prevented-planting claims and coverage voids through Night settlement, ledger/NAV, rejection codes and enabling tools.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`enroll_insurance` and `claim_prevented_planting` in `insuranceToolEntries` (insurance.ts:66/459); `file_acreage_report` is actually in `financeToolEntries` (finance.ts:1267) — V28-03; `get_insurance_status` in observe.ts.
 
-enroll_insurance (M/A/E) before sales-closing, file_acreage_report (M/A/E), claim_prevented_planting (M/A/E) with real policy/event/filed acres and get_insurance_status (*); coverage voids, prevented-planting Night settlement, indemnity ledger/NAV and enabling codes.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/insurance.ts#enroll_insurance / #claim_prevented_planting; src/farmbench/tools/registry/finance.ts#file_acreage_report; src/farmbench/tools/registry/observe.ts#get_insurance_status` | all entries present with declared phases | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#enroll_insurance / #file_acreage_report / #claim_prevented_planting` | policyId/filedAcres/crop/event fields admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation | source-verified |
-| Handler | `src/farmbench/tools/registry/insurance.ts#claim_prevented_planting` | checks policy, active event and filedAcreageFor | source-verified |
-| Engine mutation | `src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting / #coverageVoidForFilings` | indemnity and filing-void math | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight; src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` | Night callers for prevented-planting and coverage void | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/programs.ts#filedAcreageFor` | filed acreage persisted | source-verified |
-| Observation | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` | insurance deadlines surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | indemnity posts to cash | source-verified |
+| Exposed | insurance.ts:66/459; finance.ts:1267 | source-verified | Partial — owner drift V28-03 |
+| Reachable | phase M/A/E mutators | source-verified | Pass |
+| Executed | insurance-engine.ts#settleDuePreventedPlanting:348 | source-verified | Pass — lending-night.ts:112 |
+| Effective | insurance-engine.ts#coverageVoidForFilings:779 | source-verified | Pass — insurance-night.ts:247 |
+| Observable | filedAcreageFor→observe.ts:1257 | source-verified | Pass |
+| Settled/durable | insuranceSettlementNight→finance-system.ts:124 | source-verified | Pass |
+| Repeatable | finance-system.ts#createFinanceSystem | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-A real policy plus active event plus filed acres produces a one-time indemnity at Night with a ledger posting and NAV cash effect; late planting without an endorsement voids coverage and applies the yield factor.
+- **Public tool/action and schema:** `enroll_insurance` (M/A/E), `file_acreage_report` (finance, M/A/E), `claim_prevented_planting` (M/A/E), `get_insurance_status` (`*`)
+- **Registration and availability predicate:** Insurance mutators are M/A/E; acreage filing is registered in finance.ts:1267; all require active domain and sales-closing phase.
+- **Handler / dispatcher validation & normalization:** Dispatcher routes to handlers that check policy, active event and filed acreage via `filedAcreageFor` (insurance-engine.ts:656).
+- **Engine mutation:** Prevented-planting indemnities settled by `settleDuePreventedPlanting` (lending-night.ts:112).
+- **Scheduler / Night caller:** `insuranceSettlementNight` and `settlementSweepsNight` run from finance-system.ts:124/143.
+- **Persisted state and invariants:** Program applications and funds persisted; invariants asserted on Night close.
+- **Observation / alert / recovery:** `get_insurance_status`/`get_programs` expose coverage, notices and enabling tools.
+- **Ledger / NAV settlement:** Indemnity posts once through the Night sweep; coverage void factor applied at crop completion (V28-01).
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-Missing policy/event/filing or a coverage void returns a specific rejection with an enabling tool; V28-01 lets a caller bypass the void with no priced endorsement.
+- V28-01 — see [findings-and-fixes.md](findings-and-fixes.md).
+- V28-03 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting`
-- `src/farmbench/engine/insurance-engine.ts#coverageVoidForFilings`
-- `src/farmbench/engine/programs.ts#filedAcreageFor`
-- `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V28-01 | High | coverage void bypass. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

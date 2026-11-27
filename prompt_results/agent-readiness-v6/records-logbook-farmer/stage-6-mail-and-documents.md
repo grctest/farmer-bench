@@ -1,46 +1,46 @@
-# Stage 6: Mail and documents — records-logbook-farmer
+# Stage 6: Mail and documents — records-logbook farmer
 
 ## Stage verdict
 
-Partially functional (arrival/triage real; two required actions not dispatched — source-verified)
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-`manage_mail action=receive|list|open|flag|route`, `close_program_documents` and program status tools: arrival/expiry, required-action matching, dispatched engine effects, document closure and rejection recovery.
+`manage_mail action=receive|list|open|flag|route`, `close_program_documents`, program status tools; arrival/expiry, required-action matching, engine effects, closure and rejection recovery.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `manage_mail` (`observe`, M/A/E), `close_program_documents` (`programs`), program status reads — single entries | source-verified |
-| Provider schema / fallback / aliases | Handlers read `letterId`, `toolName`, `programId`; aliases mirrored at dispatch | source-verified |
-| Dispatcher validation | Dispatcher phase/schema validation; `PREREQUISITE` before opening/routing, `DISPATCH_FAILED` on a bad route | source-verified |
-| Handler | `letters.ts#routeLetter` with `letters.ts#letterDispatcher`, `receiveLetters`, `openLetter`, `flagLetter` | source-verified |
-| Engine mutation | `letterDispatcher` dispatches only `test_forage` and `consult_union_rep`; other required actions return state unchanged | source-verified |
-| Scheduler / Night caller | `advanceLettersNight`/arrival streams resolve mail on seeded postal days | source-verified |
-| Persisted state / invariants | Letters bounded with `requiredAction`/`reliability`; `assertLettersState` validates triage | source-verified |
-| Observation / alert | `lettersAlerts` surfaces arrived/flagged letters and enabling tools in `buildObservation` | source-verified |
-| Ledger / NAV / scoring | Dispatched forage tests/consultations post their own costs; undelivered routes leave cash unchanged | source-verified |
+| Registry entry + phase | `tools/registry/letters.ts#lettersToolEntries`; `tools/registry/programs.ts#programsToolEntries` | source-verified |
+| Provider schema / fallback | Mail actions/ids registered in fallback table | source-verified |
+| Dispatcher validation | Letter id and route target must exist | source-verified |
+| Handler | `engine/letters.ts#routeLetter` (routing reaches engine effects); program closure tool | source-verified |
+| Engine mutation | Routing writes program/finance effects; closure marks documents | source-verified |
+| Scheduler / Night caller | Night letter arrival/expiry pass creates and ages letters | source-verified |
+| Persisted state / invariants | Letter ids unique; bounded notices | source-verified |
+| Observation / alert | `buildObservation` publishes letter deadlines and enabling tools | source-verified |
+| Ledger / NAV / scoring | Routed effect posts once; closure does not double-count | source-verified |
 
 ## Positive path
 
-Receiving and opening a lab letter then routing `test_forage` invokes the real forage test and records the result on the lot; closing program documents sets closure markers.
+A received letter with a required action is routed to the engine effect, and the matching program document closes once.
 
 ## Negative / guard path
 
-Routing an unopened letter returns `PREREQUISITE`; routing `file_log_entry` or `schedule_delivery` only records intent (M-38-3); a failed dispatch leaves the letter state intact.
+Unknown letter/target returns a specific rejection with pristine state; duplicate routing is a no-op.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/letters.ts#lettersToolEntries#letterDispatcher
-- src/farmbench/engine/letters.ts#LETTER_TEMPLATES#routeLetter#letterDispatchRequest
-- src/farmbench/tools/registry/programs.ts#programsToolEntries
+- `src/farmbench/tools/registry/letters.ts#lettersToolEntries`
+- `src/farmbench/engine/letters.ts#routeLetter`
+- `src/farmbench/tools/registry/programs.ts#programsToolEntries`
+- `src/farmbench/engine/observe.ts#buildObservation`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe.
 
 ## Stage-specific findings
 
-
-- **M-38-3 (Medium)** — Two letter required actions have no dispatched effect.
+No source-verified defect at this stage.

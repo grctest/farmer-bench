@@ -1,31 +1,41 @@
-# Stage 2 — Acquisition (solo)
+# Stage 2 — Acquisition
 
-**Stage verdict:** Partially functional.
+**Question:** Do `order_input`, `buy_machine`/`lease_machine` and the contractor boundary work for a no-hire owner, with delivery, condition/fuel, cash and owner operating hours?
 
-**Scope:** `order_input`, `buy_machine`/`lease_machine`, `hire_contractor`/`get_contractor_market` boundary, delivery, machine condition/fuel, cash and owner installation/operating hours.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`, `src/farmbench/tools/registry/machinery.ts`, `src/farmbench/tools/registry/labor.ts:79` | source-verified | Input/machine/contractor tools registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts:504-506` | source-verified | `hire_contractor` gated by `externalLaborAllowed`. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Cash gate. |
-| Handler | `src/farmbench/tools/registry/inputs.ts:494-560` | source-verified | Lot creation/value decrement. |
-| Engine mutation | `src/farmbench/engine/equipment-acquisition.ts`, `src/farmbench/engine/machinery.ts` | source-verified | Machine condition/fuel persisted. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Delivery/upkeep passes. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Machine/inventory bounds. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | `pendingInputs`. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | Capital in NAV buckets. |
+| `order_input` registered | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` | source-verified | Pass |
+| `buy_machine` / `lease_machine` registered at orders 44/68 | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`tool-catalog.md:47`) | source-verified | Pass |
+| `hire_contractor` additionally gated by run external-labor policy | `src/farmbench/tools/registry.ts#availableToolsForState` (`tool-catalog.md:47`) | source-verified | Pass |
+| `get_contractor_market` registered | `tools/registry/machinery.ts#machineryToolEntries` (v4 fix) | source-verified | Pass |
+| Delivery lead times and deposits; pending inputs | `inputsToolEntries`; `lat.md/tool-catalog.md:39` | source-verified | Pass |
+| Machine condition/fuel and owner hours tracked | `engine/machinery.ts`; `tools/registry/machinery.ts` | source-verified | Pass |
 
-## Positive path
+## Trace
 
-Inputs and machines are bought/leased through public tools with catalog-derived prices; `hire_contractor` is hidden when `runConfig.allowExternalLabor` is false, so a strict solo run can avoid it.
+- **Tools/actions:** `order_input`, `buy_machine`, `lease_machine`, `get_machine_status`, `refuel_machine`, `get_contractor_market`, `hire_contractor` (out of persona).
+- **Availability:** `hire_contractor` disappears when external labor is disabled in run config; a solo agent can avoid it by policy or by choice.
+- **Handler:** catalog-priced machine purchase/lease, cash debit, machine record with condition/fuel; input order with due day.
+- **Engine mutation:** `state.machinery`, `state.pendingInputs`, `finance.cashCents`.
+- **Night caller:** input delivery absorption; machinery wear from `runScheduler` dispatch.
+- **Observation:** machine condition/fuel in status; `pendingInputs` with due day.
+- **Ledger/NAV:** purchase debit; machine resale basis in NAV.
 
-## Negative / guard path
+## What works
 
-Some exposed contractor paths remain source-verified only and are out of persona; custom-work income is now engine-computed with caps (`src/farmbench/tools/registry/finance.ts:1774-1997`), so the prior caller-priced ancillary concern is closed in current source.
+The solo owner can buy or lease kit and inputs through ordinary public tools. Custom work is an explicit run-policy choice rather than a hidden helper, so a no-hire persona can be enforced by configuration as well as by agent discipline.
 
-## Findings
+## What is broken or missing
 
-- None stage-unique source-verified; see [findings-and-fixes.md](findings-and-fixes.md).
+Custom hire occupies a policy boundary: with external labor enabled, `hire_contractor` is provider-visible and can silently supplement the one-person crew, breaking the strict persona. No observation flag states whether external labor is enabled, so an agent cannot prove it has not used it. Machine purchases add owner-hours for setup that are not included in the acquisition result.
+
+## Fix
+
+Publish `externalLaborPolicy` in `get_action_capacity` and add `ownerSetupHours` to `buy_machine`/`lease_machine` results.
+
+## Regression scenarios
+
+- **Positive:** with external labor disabled, `hire_contractor` is absent from `availableToolsForState` and a solo run completes with owner-only dispatch.
+- **Negative:** with external labor enabled, the tool is visible and the observation flag warns the no-hire persona not to use it.

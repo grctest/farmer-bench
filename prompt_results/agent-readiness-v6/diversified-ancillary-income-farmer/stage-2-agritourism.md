@@ -1,33 +1,48 @@
 # Stage 2 — Agritourism
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`offer_agritourism`: seasonal offering IDs, daily headcount, active non-crop policy above 20 heads, labour postings, standing-scaled gross, duplicate events, and rejection recovery.
+`offer_agritourism`; seasonal ids, daily headcount, active non-crop policy above 20 heads, labour postings, standing-scaled gross, duplicate events.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` order 130 | `markets`, `M/A/E`, one registration |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | `offeringId/offering_id`, `heads` admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | `heads` numeric validation |
-| Handler | `offer_agritourism` invoke | `isAgritourismOffering` gate; numberArg heads |
-| Engine mutation | `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism`, `src/farmbench/engine/programs.ts#nonCropCoverageForAgritourism`, `src/farmbench/engine/non-crop-insurance.ts#policyActive` | season, headcount, policy, hours, record-cap gates |
-| Scheduler / Night caller | none (synchronous event) | — |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertDiversifiedState` | events capped at `MAX_AGRITOURISM_EVENTS` |
-| Observation | `get_enterprise_status` events list | event id `AGRI-<year>-<n>` |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents` | cash debit / `other_income` credit plus labour cost |
+| Exposed | `offer_agritourism`; seasonal ids, daily headcount, active non-crop policy above 20 heads, labour postings, standing-scaled gross, duplicate events. | source-verified |
+| Reachable | Agritourism tool in diversification.ts registry; offerings published by `get_enterprise_status`. | source-verified |
+| Executed | Registered once; offering ids validated against `AGRITOURISM_OFFERINGS`. | source-verified |
+| Effective | `hostAgritourism` gates season/headcount and calls `policyActive` when heads exceed 20, then posts balanced revenue/labour entries. | source-verified |
+| Observable/recoverable | Duplicate event ids and coverage gaps return specific codes with enabling tools. | source-verified |
+| Settled/durable | Gross scales with buyer standing and cash posts once; labour cost is booked. | source-verified |
+| Repeatable/economical | Host a seasonal offering above 20 heads with active coverage; assert revenue and labour postings. / Host without coverage or duplicate an event id; assert a specific rejection with unchanged cash. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `offer_agritourism`; seasonal ids, daily headcount, active non-crop policy above 20 heads, labour postings, standing-scaled gross, duplicate events.
+- **Registration and availability predicate:** Agritourism tool in diversification.ts registry; offerings published by `get_enterprise_status`.
+- **Handler:** Registered once; offering ids validated against `AGRITOURISM_OFFERINGS`.
+- **Engine mutation:** `hostAgritourism` gates season/headcount and calls `policyActive` when heads exceed 20, then posts balanced revenue/labour entries.
+- **Scheduler / Night caller:** No Night dependency; settlement is synchronous.
+- **Persisted state and invariants:** Event records are bounded by `assertDiversifiedState`.
+- **Observation / alert:** Duplicate event ids and coverage gaps return specific codes with enabling tools.
+- **Ledger / NAV / settlement:** Gross scales with buyer standing and cash posts once; labour cost is booked.
+
+Exact source symbols: src/farmbench/engine/diversified-enterprises.ts#hostAgritourism; src/farmbench/engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS; src/farmbench/engine/non-crop-insurance.ts#policyActive.
 
 ## Positive path
 
-`hostAgritourism` scales gross by neighbour standing (`standingFactor` 0.8–1.2), posts revenue and labour in balanced ledger entries, updates neighbour standing, and appends an event. Owner-hours and daily heads are bounded by `MAX_AGRITOURISM_OWNER_HOURS_PER_DAY` (8) and `MAX_AGRITOURISM_HEADS_PER_DAY` (80).
+Host a seasonal offering above 20 heads with active coverage; assert revenue and labour postings.
 
 ## Negative / guard path
 
-`UNKNOWN_PROGRAM`, `CAPACITY_EXCEEDED` (per-offering max, daily head/hour caps, or record cap), `OUT_OF_SEASON`, `INSURANCE_REQUIRED` with `enablingTool: 'enroll_non_crop_policy'`, and `INSUFFICIENT_FUNDS` for labour. Rejections return the original state and disclose booked heads/hours.
+Host without coverage or duplicate an event id; assert a specific rejection with unchanged cash.
 
-## Findings
+## Findings raised in this stage
 
-No stage-specific finding.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+
+## Evidence caveat
+
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

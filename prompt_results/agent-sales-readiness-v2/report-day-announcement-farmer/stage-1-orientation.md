@@ -1,25 +1,44 @@
-# Stage 1 — Orientation
+# Stage 1: Orientation
 
-The agent needs a tool that exposes the four report days and the current phase clock before deciding whether to hold or sell around an announcement.
+## Claim under audit
 
-## What works
+Does a tool expose the four report days and the phase clock before any sale?
 
-- `manage_markets action=calendar` returns `MARKET_REPORTS` plus the alert ids currently visible (`tools/registry/market-rhythm.ts:46-54`); the report table carries `id`, `day`, `crops` and `bandBps` (`engine/market-rhythm.ts:17-32`). `[[lat.md/events-markets#Market report rhythm]]`
-- `marketRhythmAlerts` emits a `"<id> due in N day(s)"` low-severity alert within 7 days for an opted-in run (`market-rhythm.ts:169-192`) and is included in observation alerts (`engine/observe-views.ts:1786`).
-- The phase clock is 4 phases × 365 days (`clock.ts#PHASE_WINDOWS`; `[[lat.md/simulation#Phase clock]]`) and the observation carries `clock` alongside market reads.
-- A `marketReport:{enabled,appliedReports}` projection appears in `buildObservation` when the seam exists (`observe.ts:1305-1312`).
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Tool registry plumbing | source-verified | `TOOL_REGISTRY` asserts name uniqueness at module load (`tools/registry.ts:578-644`); `providerVisibleTools()` filters placeholders (`:736-738`); `exportToolSchemas()` emits closed schemas (`:802-834`); `availableToolsForState()` filters phase/availability/domain (`:714-733`). |
+| `manage_markets action=calendar` | source-verified | `tools/registry/market-rhythm.ts:46-54` returns `MARKET_REPORTS` and alert ids; `get_market_prices` returns market state. |
+| Clock | source-verified | `state.clock` and `advancePhase` are in observation; `marketRhythmAlerts` is included in observation alerts (`observe-views.ts:2897`). |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- The step **direction is never pre-announced**: `reportStepBps` is drawn only inside the nightly application (`market-rhythm.ts:61,98`), and `marketRhythmAlerts` carries no direction or magnitude. An agent cannot pre-position; it can only react after the step is in the close.
-- The `market_rhythm` profit opportunity has relevance 5 (25 only with a co-op domain) and observations surface at most four opportunities (`profit-opportunities.ts:622,681-695`), so the enabling `manage_markets` action can be crowded out. `[[lat.md/tools#Observations]]`
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Orientation | `manage_markets`, `get_market_prices` | phase `M/A/E` + `*` | read-only | none | read-only | calendar + alerts | none | `market-rhythm.ts#marketRhythmAlerts`, `observe-views.ts:2897` | source-verified |
 
-- Add an always-on `marketReport` observation hint with `enablingTool:'manage_markets'`, `action:'calendar'` and days-to-next-report; publish a fidelity-limited direction field if the design allows.
-- Raise `market_rhythm` relevance when `appliedReports` is empty for the year and exempt it from the four-item truncation.
+## Verdict
 
-## Evidence
+**Partially functional.** Calendar is reachable through `manage_markets` and alerts appear in observation, but not in the primary price read (RPT-03). No runtime probe.
 
-- `market-rhythm.ts:17-32,61,98,169-192`; `tools/registry/market-rhythm.ts:46-54`; `observe-views.ts:1786`; `observe.ts:1305-1312`; `profit-opportunities.ts:622,681-695`.
-- Probe unrun (EIO); calendar reachability is verified by tool handler and caller chain.
+## Findings raised by this stage
+
+### RPT-03 — Low — `get_market_prices` does not surface upcoming report days
+
+`marketRhythmAlerts` warns up to seven days ahead (`market-rhythm.ts:169-192`) and `manage_markets action=calendar` lists `MARKET_REPORTS` (`tools/registry/market-rhythm.ts:46-54`), but `get_market_prices` returns only market state. An agent that does not call the rhythm tool sees no announcement calendar in its primary price orientation.
+
+**Fix:** Add a `reportCalendar` slice to `buildObservation` sourced from `MARKET_REPORTS` and `marketRhythmAlerts`.
+
+**Positive regression:** Observation on day 83 warns that planting intentions is due on day 90.
+
+**Negative regression:** No calendar appears in observation; test must fail after fix.
+
+## Regression scenarios
+
+Positive: day-83 calendar shows the day-90 report. Negative: calendar absent from `get_market_prices` today.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

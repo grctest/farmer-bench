@@ -1,36 +1,43 @@
-# Futures-margin-liquidation farmer — agentic readiness audit (v2)
+# Futures-margin-liquidation farmer — agentic readiness audit (agent-sales-readiness-v2)
 
-**Verdict: Partially ready.** Initial margin, nightly mark-to-market, expiry settlement, forced liquidation and balanced cash/NAV are now genuinely live and covered by a committed fixed-seed scenario. **The single most important gap is that the agent-facing margin-call risk signal is computed from a different mark and a different notional than the liquidation rule** — `Observation` warns from the deferred mark against an entry-price-based floor, while enforcement liquidates on the spot close against a mark-based floor, with no proactive alert — so the "watch P&L and survive a call" loop is unsafe to steer.
+**Verdict: Mostly ready — margin/P&L postings are balanced and live; maintenance mark uses spot rather than the persisted deferred mark.**
 
-**Lens:** initial/maintenance margin, mark-to-market P&L and forced liquidation must post balanced cash; one 365-day, fixed-seed, public-tool-surface season. No live model provider was invoked.
+`buy_futures` debits an 8% margin from cash, `close_position` and expiry post balanced P&L, and a forced liquidation posts through `futuresSettlementEntries`. The suspect seam is partly fixed: cash balances, but enforcement recomputes P&L from spot while nightly marks use the deferred convergence price.
+
+**Lens:** Initial and maintenance margin, mark-to-market P&L and forced liquidation must post balanced cash.
+
+**Persona:** Seed-1 agent opening a hedged futures position, posting initial margin, watching mark-to-market P&L and surviving or suffering a maintenance call.
 
 ## Scope and method
 
-- Grounded in root `README.md` and [[lat.md/marketing-channels#Contracts and futures]] (via [[lat.md/events-markets#Contracts and futures]]), [[lat.md/finance#Ledger]], [[lat.md/finance-night]], [[lat.md/compliance-trade]], [[lat.md/validity-evidence#Baselines]], [[lat.md/tool-catalog]], [[lat.md/tool-domains]], [[lat.md/agent-readiness]], [[lat.md/simulation]].
-- Opened every section-4 symbol: `FuturesPosition`, `FUTURES_INITIAL_MARGIN_RATE`, `futuresSettlementEntries`, `enforceFuturesMaintenance`, `buy_futures`, `close_position`, `createFinanceSystem`, `buildObservation`, fallbacks; traced all callers, night wiring, ledger postings, NAV buckets and the committed artifact.
-- One fixed-seed `--seed 1` probe was attempted; all bun binaries failed with `EIO reading ...` / `Input/output error` / missing paths. Source reads intermittently raised EIO and were retried. No probe result was fabricated; settlement evidence is source-verified plus `docs/reference/scripted-year-baseline.json`.
+- Design grounding: [[lat.md/marketing-channels.md]], [[lat.md/finance.md#Ledger]], [[lat.md/finance-night.md]], [[lat.md/compliance-trade.md]], [[lat.md/events-markets.md#Markets and risks#Contracts and futures]], [[README.md.]].
+- All section-3 symbols were opened in current source and their live callers traced recursively across `src/`; caller-price rejection was checked at each settlement path.
+- Probe method: isolated engine functions imported with a Node 26 ESM loader that transpiles TypeScript via typescript.transpileModule; calls made with the fixed seed `1` where the function is seeded. These are runtime-probed pure-function calls, NOT dispatcher or full-season probes.
+- Full `farmbench run --driver ... --seed 1` dispatcher probe NOT run: bun is not installed in this environment and `node src/farmbench/cli.ts` fails with ERR_UNSUPPORTED_ESM_URL_SCHEME on `bun:` imports. The Node loader covers pure engine functions only. No live model provider was invoked.
+- No source, test, config, `lat.md/`, golden or reference artifact was modified.
 
 ## Document index
 
-| Stage | Document | One-line status |
+| Stage | Document | Status |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | `Observation` now exposes positions, margin, mark, P&L and expiry; no dedicated price/positions read tool. |
-| 2. Position shape | [stage-2-position-shape.md](stage-2-position-shape.md) | `FuturesPosition` carries quantity, entry, margin and persisted mark/unrealized fields. |
-| 3. Initial margin | [stage-3-initial-margin.md](stage-3-initial-margin.md) | 8% debit posts balanced `margin`/`cash` and resyncs `cashCents` on a live tool. |
-| 4. Mark-to-market | [stage-4-mark-to-market.md](stage-4-mark-to-market.md) | Nightly MTM persists deferred mark/unrealized; no cash posting until close/expiry (by design). |
-| 5. Maintenance | [stage-5-maintenance.md](stage-5-maintenance.md) | 6% floor with live forced liquidation; warning math and liquidation mark disagree. |
-| 6. Cash balance | [stage-6-cash-balance.md](stage-6-cash-balance.md) | Balanced postings in every P&L regime and a real `margin` NAV bucket. |
-| 7. Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | Entry/exit/liquidation marks all engine-derived; schema still advertises an ignored price alias on sales. |
-| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Committed `futures_options_settlement` scenario proves balanced P&L; no stress/liquidation scenario. |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | F-01…F-09 ranked, including verified mechanics and the EIO probe limitation. |
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | WORKS: futures tools, margin rates and cash are published before entry. |
+| 2. Position shape | [stage-2-position-shape.md](stage-2-position-shape.md) | WORKS: quantity, entry, margin, expiry and nightly mark fields exist. |
+| 3. Initial margin | [stage-3-initial-margin.md](stage-3-initial-margin.md) | WORKS: 8% of notional is debited from cash at open. |
+| 4. Mark-to-market | [stage-4-mark-to-market.md](stage-4-mark-to-market.md) | WORKS with a caveat: nightly marks use deferred convergence, enforcement does not. |
+| 5. Maintenance | [stage-5-maintenance.md](stage-5-maintenance.md) | PARTIAL: call fires and liquidates, but threshold is spot-based. |
+| 6. Cash balance | [stage-6-cash-balance.md](stage-6-cash-balance.md) | WORKS: balanced postings verified for profit, partial loss and loss beyond margin. |
+| 7. Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | WORKS: entry and mark are engine-derived. |
+| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | BALANCED CASH IS REAL; published lens is a spot-price proxy. |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) | 6 ranked findings with file/symbol fixes |
+| Evidence log | [verification.md](verification.md) | probe inventory, artifact evidence and unprobed boundaries |
 
 ## Cross-cutting facts
 
-- The clock is four phases × 365 days = 1460 ticks (`src/farmbench/engine/clock.ts:20`, `src/farmbench/core/calendar.ts:30`; [[lat.md/simulation#Phase clock]]). The market step is evening-only (`src/farmbench/engine/markets.ts:377`).
-- `FuturesPosition` fields are at `src/farmbench/engine/markets.ts:50-66` (`id`, `crop`, `expiryDay`, `expiryYearIndex`, `quantityBu`, `side`, `entryPriceCents`, `marginCents`, `markCents`, `unrealizedCents`, `lastMark*`). Initial rate 0.08 at `:71-72`; maintenance 0.06 at `:78-79`.
-- Night wiring is real: `settleExpiredFutures`, `markFuturesToMarket`, `enforceFuturesMaintenance`, then limit orders, run in the market system's night branch (`src/farmbench/engine/market-system.ts:251-256`). [[lat.md/simulation#Tick ordering]]
-- `futuresSettlementEntries` returns balanced `cash`/`margin` plus `marketing`/`other_income`/`accounts_payable` legs (`src/farmbench/engine/market-system.ts:780-822`). `enforceFuturesMaintenance` calls it and resyncs `cashCents` from the ledger (`:849-862`).
-- NAV counts margin at par: `futuresMarginAssetCents` (`market-system.ts:911-913`) → `src/farmbench/engine/scoring.ts:408,436,473,494,515`. [[lat.md/scoring#NAV and outcomes]]
-- Observation exposes `SalesObservation.marketPositions` (`src/farmbench/engine/observe.ts:643-644`) built at `src/farmbench/engine/observe-views.ts:379-426` (mark, unrealized, `marginAssetCents`, `marginCallRisk`, expiry, `enablingTool:'buy_futures'`).
-- Pricing is engine-only: `buy_futures` uses `futuresQuoteCents` (`src/farmbench/tools/registry/markets.ts:707-714`), `close_position` uses `futuresMarkPriceCents` (`:841-845`); `IGNORED_SALE_PRICE_ARGS` rejects caller marks (`src/farmbench/engine/markets.ts:91-103`).
-- Artifact: `docs/reference/scripted-year-baseline.json:95-124` records `futures_options_settlement` with `buy_futures`/`close_position` OK, `ledgerBalanced:true`, `targetValueFlowCents:3572`, `profitCents:-3`; driver steps at `src/farmbench/runner/scripted.ts:1038-1055`. [[lat.md/validity-evidence#Baselines]]
+- Committed artifact `docs/reference/scripted-year-baseline.json`: scripted seeds 1/2/3 profit −20,105,289 / −26,548,381 / −13,077,812 cents (all `profitable:false`); `README.md:3-5`.
+- All eight sales lenses in that artifact are `marketLens` rows that set `market.corn price` and run `sell_spot` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:630-655,1061-1101`); none was marked `proxy:true` even though `LensCounterfactualSpec.proxy` exists (`:199-200,224-244,1453-1456`).
+- Engine-derived prices win at settlement: `IGNORED_SALE_PRICE_ARGS` (`src/farmbench/engine/markets.ts:113-130`) and `fallbackArgKeysFor` rejection filter (`src/farmbench/tools/input-schema-fallbacks.ts:881-899`).
+- Four-phase/365-day clock is in `src/farmbench/engine/clock.ts:20`; evening-only close in `src/farmbench/engine/markets.ts:459-534`; night settlement in `src/farmbench/engine/market-system.ts:323-331` and `src/farmbench/engine/finance-system.ts:90-151`.
+
+## Blockers
+
+No bun runtime for dispatcher probe. Maintenance/mark inconsistency needs a live multi-day run to quantify the P&L divergence.

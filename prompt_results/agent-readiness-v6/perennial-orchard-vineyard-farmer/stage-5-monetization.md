@@ -1,33 +1,48 @@
 # Stage 5 — Monetization
 
-Stage verdict: **Not functional** for a block established in the scored season. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified** (arithmetic impossibility; dispatcher success not probed).
+Stage verdict: **Partially functional**.
 
 ## Scope
 
-`harvest_perennial_block` → `sell_perennial_fruit`: fruit-lot grade/value, caller-price rejection, lien gate, inventory consumption, cash posting, and rejection before bearing or after the annual harvest.
+`harvest_perennial_block` → `sell_perennial_fruit`; fruit lot grade/value, caller-price rejection, lien gate, inventory consumption, bearing/harvest rejections.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` orders 150.5/150.55 | both `field_work`, `M/A/E`, one each |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `#COMMON_TOOL_ARG_KEYS` | `fieldId`, `lotId/lot_id` admitted; no price arg |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | no caller price reaches `sellPerennialFruitLot` |
-| Handler | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` sell invoke | passes only `lotId` and clock |
-| Engine mutation | `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot`, `#isPerennialCropId` | price = `lot.valueCents / lot.quantity`; calls `sellSpotLot`; filters consumed lot |
-| Scheduler / Night caller | none (synchronous sale) | — |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | integer quantity/price guard via `Number.isSafeInteger` |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | sale result exposes grade, revenue, price |
-| Ledger / NAV / scoring | `src/farmbench/engine/markets.ts#sellSpotLot`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents` | cash debit / crop-sales credit once |
+| Exposed | `harvest_perennial_block` → `sell_perennial_fruit`; fruit lot grade/value, caller-price rejection, lien gate, inventory consumption, bearing/harvest rejections. | source-verified |
+| Reachable | Both tools registered once; fruit lot carries graded value from profile price and factor. | source-verified |
+| Executed | Harvest enforces `age >= bearingAgeYears` and one real harvest per year; sale enforces lien guard. | source-verified |
+| Effective | `harvestBlock` mints a value-bearing fruit lot with `provisional` banner where applicable; `sellPerennialFruitLot` consumes it via `consumeInventoryQuantity`. | source-verified |
+| Observable/recoverable | Rejections name `NO_PERENNIAL_BLOCK`/`NOT_BEARING`/`SALE_REQUIRES_LIEN_RELEASE` with enabling tools. | source-verified |
+| Settled/durable | Cash debit and crop-sales credit post once; caller price is ignored. | source-verified |
+| Repeatable/economical | Harvest and sell a bearing strawberry block; assert one graded lot, one cash posting and no lien bypass. / Harvest apple at day 365 or sell a lot after the annual harvest; assert `NOT_BEARING`/`NO_SUCH_LOT` with unchanged cash (F17-01). | source-verified |
 
-## Positive path (reachable only on a pre-bearing or multi-year block)
+## Complete trace
 
-`sellPerennialFruitLot` finds a lot whose `productId` is an orchard id and `quantity > 0`, checks `lienSaleGuard`, derives `priceCentsPerUnit` from the recorded book value (no caller mark), calls `sellSpotLot` at full lot quantity, and removes the consumed lot. Returns `grade` and `revenueCents`.
+- **Public tool / action and schema:** `harvest_perennial_block` → `sell_perennial_fruit`; fruit lot grade/value, caller-price rejection, lien gate, inventory consumption, bearing/harvest rejections.
+- **Registration and availability predicate:** Both tools registered once; fruit lot carries graded value from profile price and factor.
+- **Handler:** Harvest enforces `age >= bearingAgeYears` and one real harvest per year; sale enforces lien guard.
+- **Engine mutation:** `harvestBlock` mints a value-bearing fruit lot with `provisional` banner where applicable; `sellPerennialFruitLot` consumes it via `consumeInventoryQuantity`.
+- **Scheduler / Night caller:** No Night dependency for sale; valuation is state/profile-derived.
+- **Persisted state and invariants:** Lot quantities are integers; `assertStateInvariants` holds after sale.
+- **Observation / alert:** Rejections name `NO_PERENNIAL_BLOCK`/`NOT_BEARING`/`SALE_REQUIRES_LIEN_RELEASE` with enabling tools.
+- **Ledger / NAV / settlement:** Cash debit and crop-sales credit post once; caller price is ignored.
+
+Exact source symbols: src/farmbench/engine/perennial-blocks.ts#harvestBlock; src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot; src/farmbench/engine/lender.ts#lienSaleGuard; src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity.
+
+## Positive path
+
+Harvest and sell a bearing strawberry block; assert one graded lot, one cash posting and no lien bypass.
 
 ## Negative / guard path
 
-`NO_SUCH_LOT` for missing/non-perennial/zero-quantity lots, `SALE_REQUIRES_LIEN_RELEASE` under lien, `INVALID_SALE` for non-safe-integer or non-positive price. **Horizon blocker:** `harvestBlock` returns `NOT_BEARING` for `age < bearingAgeYears`; `age = yearIndex - establishedYearIndex + 1` is at most 1 within a single 365-day run while every profile requires 3–5, so no lot exists to sell for this persona.
+Harvest apple at day 365 or sell a lot after the annual harvest; assert `NOT_BEARING`/`NO_SUCH_LOT` with unchanged cash (F17-01).
 
-## Findings
+## Findings raised in this stage
 
-- **F17-01 (High, shared with stage 7):** bearing ages 3–5 make the advertised harvest/sale stage unreachable within one season. Fix is a product decision (fast-bearing profile or multi-year scoring), not a dispatcher change.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+
+## Evidence caveat
+
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

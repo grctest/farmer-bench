@@ -1,34 +1,33 @@
 # Stage 4 — Rent and settlement
 
-Stage verdict: **Not functional** for caller-forged economics. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-## Scope
+## Complete trace
 
-Compare automatic `leaseRentNight` installments with public `settle_crop_share` for flex/crop-share: `leaseInstallments`, due dates, landlord/tenant splits, caller-price controls, payable-wall visibility, and exactly-once Night postings.
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `leaseRentDueToday` / `payableLeaseInstallmentCents` for fixed; `settleDueCropShare` consumes the lot through `sellSpotLot` and posts the landlord split; `leaseRentNight` posts fixed installments on days 1 and 215. | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` | source-verified |
+| Observable / recoverable | `get_upcoming_obligations` uses `upcomingObligationItems`, which omits `crop_share_settlement` (F20-01); `get_lease_status` discloses the agreement and rent. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
-|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` name `settle_crop_share`, `M/A/E` | one registration; required `leaseId` |
-| Provider schema / fallback / aliases | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` hand-written `inputSchema` admits `bushels`, `priceCentsPerUnit`/`price`, `landlordSharePct`, `inputCostCents`, `revenueCents`, `triggerCents` | caller economics admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | type-safe but economically permissive |
-| Handler | `settle_crop_share` invoke | computes `revenueCents = bushels × priceCentsPerUnit` from caller values and stores split in `programsState.funds` |
-| Engine mutation | `src/farmbench/engine/lease-engine.ts#settleDueCropShare`, `src/farmbench/engine/lease-shared.ts#leaseInstallments`, `src/farmbench/engine/parcel-transfers.ts#cropShareFiftyFiftyCents`, `#flexLeaseRentWithTriggerCents`, `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight` | crop-share Night posts cash from caller revenue; fixed rent posts from installments |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (shared night domain passes); `src/farmbench/engine/finance-system.ts#createFinanceSystem` calls `leaseRentNight`; `settleDueCropShare` called in Night domain pass | exactly-once by due-day stamp |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | integer cents; no economic truth check |
-| Observation | `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` | payable wall shows rent |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`, `src/farmbench/engine/scoring.ts#computeDetailedNav` | crop-share branch debits cash by full caller revenue |
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `settle_crop_share` (M/A/E) with a hand-written closed schema; fixed rent has no public settle tool. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Flex: engine-derived cycle/revenue/trigger, rent floored at `annualRentCents`; crop-share: requires real graded `bu` lot, engine price from `cropShareLotPriceCents`, `quantity` bounded by lot, 50/50 split. All caller economics are collected in `ignoredArgs`. | `settleDueCropShare` is called from `finance/lending-night.ts`; `leaseRentNight` from `finance-system.ts` (ninth in Night order). | `state.scheduled` item kind `crop_share_settlement`; `programsState.funds` carries per-item settlement metadata and is cleared after settlement. | `get_upcoming_obligations` uses `upcomingObligationItems`, which omits `crop_share_settlement` (F20-01); `get_lease_status` discloses the agreement and rent. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/tools/registry/leases.ts#leasesToolEntries`; `src/farmbench/engine/lease-engine.ts#settleDueCropShare`; `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`; `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`; `src/farmbench/engine/lease-shared.ts#leaseInstallments` | source-verified | Partially functional |
 
-## Positive path
+## Gate assessment
 
-Fixed leases post `leaseInstallments` exactly once per due day via Night; `leaseRentDueToday` uses term days 1–365. Flex settlement derives landlord share from `leaseStructureSettlement` with a contractual floor. These paths consume persisted agreement data.
+Source-verified: the money-mint is gone and exactly-once posting is enforced by lot consumption and a cleared scheduled item. Two current defects remain: F20-01 (share settlement absent from payable wall) and F20-02 (flex revenue from cumulative whole-farm crop sales). F20-03 records the misleading schema surface.
 
-## Negative / guard path
+## Findings touching this stage
 
-`UNKNOWN_LEASE`, `VALIDATION_ERROR` for non-fixed/flex structures, and validation of positive bushels/price/share. **Critical defect:** for `structure === 'crop_share'`, the handler accepts caller `bushels`/`priceCentsPerUnit`/`landlordSharePct`/`inputCostCents`; `settleDueCropShare` then posts `cash debit / crop_sales credit` of `item.amountCents = bushels × price` with no delivered lot or catalog price, minting cash. Flex accepts caller `revenueCents`/`triggerCents`, letting the tenant suppress landlord rent.
+- **F20-01 (Medium):** `settle_crop_share` schedules items of kind `crop_share_settlement`, but `upcomingObligationItems` only admits `contractor_booking`, `lease_payment` and `coop_capital_call`; the pending flex/crop-share rent is absent from `get_upcoming_obligations` payable wall.
+- **F20-02 (Medium):** Flex settlement revenue is `Math.max(0, accountBalanceCents(state.ledger, "crop_sales"))`, i.e. cumulative whole-farm crop-sales revenue across all leases and years, not revenue attributable to the leased acreage or the current year; landlord rent can be inflated by unrelated sales.
+- **F20-03 (Low):** The exported `settle_crop_share` inputSchema still admits `bushels`, `quantity`, `price`, `priceCentsPerUnit`, `landlordSharePct`, `inputCostCents`, `revenueCents`, `triggerCents` and `flexSharePct`; the handler collects them into `ignoredArgs`. A provider can express caller economics that are silently discarded, which is materially misleading after the caller-trust remediation.
 
-## Findings
-
-- **F20-01 (Critical):** caller-forged crop-share settlement mints cash at Night from caller bushels/price with no backing sale. Fix: derive bushels from a delivered graded lot and price from catalog/market truth in the `settle_crop_share` handler, and reject caller price/quantity keys.
-- **F20-02 (High):** flex branch credits caller `revenueCents`/`triggerCents` into rent settlement, allowing understated rent. Fix: derive revenue/trigger from a state/catalog source and ignore caller values.
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

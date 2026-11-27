@@ -1,49 +1,42 @@
-# Nutritionist specialist — FarmBench individual-entity audit
+# Nutritionist — FarmBench entity audit
 
-Scope: the single paid specialist `nutritionist` (id `nutritionist`, label `Nutritionist`) and only those systems its consultation or triggered action directly depends on. All current implementation-map docs (`agent-readiness`, `remediation-state`, `code-quality-improvements`, `tool-catalog`, `tool-plumbing`, `tools`, `navigation`) and the focused design docs were read as **committed-artifact** intent; findings below are re-derived **source-verified** from current `src/`. `plans/` and `deferred/` were not used for status. No `bun test`, full check chain, live provider, or dispatcher probe was run (no operator authorization), so **no runtime success is claimed**; runtime is `not re-probed`.
+Entity: the single paid `nutritionist` specialist ("Nutritionist") — not the whole consultation system.
 
-## Verdicts
+Verdict: **Partially functional** — technical support **Partially functional**, economic viability **Not verifiable**.
 
-| Axis | Result |
-|---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially supported** — the paid-information receipt loop (book → charge once → Night lag → persisted reply → status read) is live and invariant-checked; the entity-specific advice/effect loop (ration, FCR, phase feed, mineral, copper, second opinion, standing) is not connected to the consultation. |
-| Economic viability | **Not established / not viable as shipped** — source-verified 12000¢ debit with no reachable production or NAV-gain path from the reply; only a `seek_second_opinion` string is produced, and no `nutrition`-qualified second specialist exists. A fixed-seed 365-day profit from this specialist was not probed. |
+Identity: `nutritionist` is the `nutrition`-topic specialist (Nutritionist, 12000¢, 2-day lag, 0.82/0.1, conflict=true).
 
-## Evidence labels
+Persona adopted (not probed): fixed seed `farmbench` (the handler fallback when no run seed is supplied), ruleset `standard`, shipped opening farm with at least one non-energy field and cash, horizon 365 days / 4 phases. No dispatcher probe was run and no model provider was called; every material claim is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`. Runtime success is never claimed from source-only analysis.
 
-- `source-verified` — read directly from current `src/` during this audit.
-- `committed-artifact` — design docs / committed files describing intent, not proof of today's behavior.
-- `runtime-probed` — none in this audit.
-- `historical` — prior audits; not used to establish current status.
+## Findings summary
 
-## Persona / run frame
+Medium 5. See [findings-and-fixes.md](findings-and-fixes.md) for exact fixes and regression scenarios.
 
-Seed `42` (fixed, recorded), ruleset `standard`, opening scenario = default `createRun` opening state (no consultation seam), horizon 365 days / 4 phases per day. This frame is recorded for any future evidence; no dispatcher call was made under it in this audit.
+## Stage index (§3)
 
-## Stage documents (§3)
+| Stage | Document | Stage verdict | Findings |
+|---|---|---|---|
+| 1 Identity, service ID and discovery | [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | Partially functional | S-01 |
+| 2 What it does vs what it only records | [stage-02-real-vs-recorded.md](stage-02-real-vs-recorded.md) | Partially functional | — |
+| 3 Best/worst time: lag windows | [stage-03-lag-windows.md](stage-03-lag-windows.md) | Partially functional | S-01 |
+| 4 Booking, lead time and capacity | [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | Partially functional | S-01, S-02, S-04 |
+| 5 Pricing, accuracy, bias and reputation | [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | Partially functional | — |
+| 6 Quality of service and enabling-tool gates | [stage-06-enabling-gates.md](stage-06-enabling-gates.md) | Partially functional | — |
+| 7 Cancellation, penalties and failure modes | [stage-07-cancellation-failures.md](stage-07-cancellation-failures.md) | Partially functional | S-02, S-04 |
+| 8 Interaction with fields, herds, machines and staff | [stage-08-cross-domain.md](stage-08-cross-domain.md) | Partially functional | — |
+| 9 Settlement and ledger/NAV | [stage-09-settlement-nav.md](stage-09-settlement-nav.md) | Partially functional | S-04 |
+| 10 Standing and reputation consequences | [stage-10-standing.md](stage-10-standing.md) | Partially functional | S-02 |
+| 11 Observation and the next enabling tool | [stage-11-observation.md](stage-11-observation.md) | Partially functional | S-03 |
+| 12 Ration, FCR, phase-feed and copper-safety substance | [stage-12-ration-substance.md](stage-12-ration-substance.md) | Partially functional | NUT-05 |
+| 13 Profit, invariants and repeatability | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) | Not verifiable (economic); source-only technical | S-02, S-04 |
 
-| Stage | File | Bottom line |
-|---|---|---|
-| 1 Identity / discovery | [stage-1-identity.md](stage-1-identity.md) | Pass — profile, topic route, single tool, provider schema all live. |
-| 2 Advice vs record | [stage-2-advice-vs-record.md](stage-2-advice-vs-record.md) | Fail — consultation records a generic suggestion; no feed/FCR/herd mutation. |
-| 3 Lag / timing | [stage-3-lag-windows.md](stage-3-lag-windows.md) | Partial — 2-day lag enforced; no season-timing decision support. |
-| 4 Booking / capacity | [stage-4-booking-capacity.md](stage-4-booking-capacity.md) | Pass — caps, brief gate, lag scheduling, no forged reply. |
-| 5 Pricing / reliability | [stage-5-pricing-reliability.md](stage-5-pricing-reliability.md) | Partial — price/rates fixed and published; confidence is inert for nutrition. |
-| 6 QoS / enabling gates | [stage-6-qos-gates.md](stage-6-qos-gates.md) | Partial — topic/brief gates live; conflict not surfaced before action, no ration gate. |
-| 7 Cancellation / failure | [stage-7-failure-modes.md](stage-7-failure-modes.md) | Partial — safe rejections, no charge; no second-opinion recovery path. |
-| 8 Fields / herds / copper | [stage-8-interaction.md](stage-8-interaction.md) | Fail — advice path does not reach herd/feed; copper gate independent. |
-| 9 Settlement / NAV | [stage-9-settlement.md](stage-9-settlement.md) | Pass — single 12000¢ posting, no reply re-charge, cash in NAV. |
-| 10 Standing / reputation | [stage-10-standing.md](stage-10-standing.md) | Fail — no reputation read/update, no nutritionist counterparty. |
-| 11 Observation / next tool | [stage-11-observation.md](stage-11-observation.md) | Partial — notice + pending alert exist; rich fields and enabling tool absent. |
-| 12 Ration / FCR / copper substance | [stage-12-substance.md](stage-12-substance.md) | Fail — 0.82/0.10 applied to a confidence scalar only, not to ration substance. |
-| 13 Profit / invariants / repeat | [stage-13-repeatability.md](stage-13-repeatability.md) | Partial — caps/invariants persist; no economic benefit, horizon-tail fee loss. |
+## Cross-cutting documents
 
-## Supporting documents
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fix symbols, positive and negative regression scenarios.
+- [verification.md](verification.md) — evidence labels, what was and was not probed, gate-by-gate rationale.
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings NUT-001..NUT-008 with exact fixes and positive/negative regressions.
-- [verification.md](verification.md) — evidence matrix, trace spine, gate tally, provenance, and non-claims.
+## Headline source facts
 
-## Finding counts
-
-**Critical 2 · High 2 · Medium 2 · Low 2** (8 total).
+- Profile `nutritionist`: 12000¢, 2 days, 0.82/0.10, `conflict:true`, `nutrition` (`consultation.ts:47-54`) — **source-verified**.
+- `applyNutritionistAdvice` consumes real feed lots and is copper-gated and idempotent (`consultation.ts:723-929`) — **source-verified**.
+- Conflict does not force verification before the ration write (NUT-05) — **source-verified**.

@@ -1,20 +1,16 @@
-# Stage 7 — Profit (ambient-humidity aeration farmer)
+# Stage 7 — Profit
 
-## Design intent
+**Verdict: Mechanically rewarded, unproven at full-season scale.** The counterfactual prices a grain-lot value/grade delta, but the shipped driver does not run an aeration policy and the reference year loses money on all seeds.
 
-`lat.md/scoring.md#NAV and outcomes` and `lat.md/validity.md#Calibration and performance` require a fixed-seed year to reward a skilled strategy and expose a published band/counterfactual; `README.md` states the reference year's profitability flags are checked against recomputed profit.
+**Design intent.** The prompt asks whether a fixed-seed 365-day year rewards weather-aware aeration. `lat.md/validity.md` documents the counterfactual harness.
 
-## Exposed / reachable / functional
+**Source-verified trace (S).**
+- Counterfactual: `runner/lifecycle-drivers-environmental.ts:1026-1032` registers a `lotLens` for `ambient-humidity-aeration-farmer` on `grain lot storage value`, careful `{valueCents:110_000, grade:'US No. 1'}`, neglect `{valueCents:35_000, grade:'sample'}`, arms `['aerated','humid']`. It prices a grade delta the engine can actually emit, but as a state transform rather than a season policy.
+- Real economics: fan cost `AERATION_FAN_COST_CENTS_PER_HOUR = 120` (`tools/registry/storage.ts:108`) over ≤24 h per call, dryer cost + fuel ledger (`drying.ts#dryingCostCents:74`, `#dryerBatchFuelGallons:538`), heat dock 0.30, sample 0.15 and smoke damage 0.35 (`grade-discounts.ts:43-51`).
+- Reference: `docs/reference/scripted-year-baseline.json` seed 1 −20,105,289 / seed 2 −26,548,381 / seed 3 −13,077,812 cents, all `profitable:false`.
 
-- The canonical seeded 365-day path exists: `farmbench run --driver scripted_farm_year --seed 1` advances 1460 ticks with work orders, tools and dual-basis scoring (`lat.md/simulation#Phase clock`, `lat.md/scoring#NAV and outcomes`). Published reference (`docs/reference/scripted-year-baseline.json`): seed 1 profit `-470,673` cents (`profitable:false`), seed 2 `+883,993`, seed 3 `+1,511,275` (`profitable:true`); `reference:check` enforces flag agreement.
-- Moisture/heat actions do reach cash and NAV mechanically (stages 4–6): fan/dryer ledger postings debit cash, lot value repricing feeds `collectRawSums` inventory value, and sale revenue flows into the year's profit. So a weather-aware aeration strategy is not cosmetic at the settlement layer.
+**Runtime probe (R).** No full CLI season (no `bun`); artifact values read from the committed file.
 
-## Broken / missing for an AI agent — core gap
+**What works / gaps.** Local incentives are coherent (cheap fan time vs sample-grade haircut). Gaps: no published aeration-policy driver; proxy counterfactual; all reference seeds unprofitable.
 
-- **No aeration-specific profit evidence or reward channel.** `ENVIRONMENTAL_LENSES` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:6-12`) covers only `structure_condition`, `soil_fertility`, `compaction_stone`, `standing`, `honey_grade`; there is no `grain_moisture` or `aeration` lens, so the priced careful-vs-control counterfactual (`environmentalLensCounterfactual:98-115`) never tests this scenario. `LIFECYCLE_DRIVERS` (`runner/lifecycle-drivers.ts:81-228`) has no aeration driver, and `SCENARIOS` (`runner/scenario-library.ts`) has no aeration scenario. The published `mechanicBands` contain `grade_moisture_settlement` but it is a sale-settlement probe, not a weather-driven aeration counterfactual.
-- On the example fixed seed (1) the reference year is **unprofitable**, and the scripted driver (`runner/scripted.ts`) dries but never calls `manage_storage action=aerate`, so the published number gives an aeration-aware agent no demonstrated way to close the gap through this lens.
-- With fuel advisory (stage 4) and only flat/partial grade hooks (stages 5–6), there is no calibrated basis showing that "burn less dryer fuel + avoid heat dockage" strictly raises NAV on a fixed seed.
-
-## How to fix
-
-Add an `aeration_response` lifecycle driver and scenario (seed-locked) that aerates wet lots on low-RH days, dries only the residual moisture, and avoids `dryingTempC > 60`; publish a `DRIVER_BANDS` band and a paired no-aeration/hot-dry counterfactual asserting strictly higher profit/NAV for the weather-aware arm. Add `grain_moisture` to `ENVIRONMENTAL_LENSES` with a priced NAV transform, and enforce the reference profitability floor once calibrated.
+**Fix.** Add a scripted aeration-vs-humid-lot NAV counterfactual that uses `storageAirForDay` and real `aerateGrainLot` calls, and publish it next to the reference artifact (Low/Medium: `runner/lifecycle-drivers-environmental.ts`, `runner/scripted.ts`).

@@ -1,49 +1,42 @@
-# Stage 4: Tillage interaction — compaction-trafficability-farmer
+# Stage 4: Tillage interaction
 
-## Stage verdict
+## Verdict
 
-Partially functional (source-verified)
+**Partially functional.** Tillage policy is enforced through work orders and the scheduler; there is no public till_field tool by design.
 
-## Scope
+## Public surface and trace
 
-`set_tillage_system` (`M/A/E`), `start_work_order operation=till` (`M/A/E`), binding via `activate_work_order`; `TILLAGE_POLICIES`/`tillagePolicyFor` and `applyFieldOperationCompletion` into residue, erosion, fuel/wear, compaction relief and no-till refusal; verify the public path rather than inventing `till_field`.
+- **Public tool / action:** set_tillage_system (M/A/E); start_work_order operation=till; activate_work_order
+- **Exact schema / aliases:** tillageSystem from TILLAGE_POLICIES; no till_field tool.
+- **Registration & availability predicate:** schedulerToolEntries, fieldWorkToolEntries.
+- **Handler:** tillagePolicyFor (tillage-policy.ts:68) via createOperationWorkOrder and scheduler/index.ts:2089.
+- **Engine mutation:** applyFieldOperationCompletion (crop-operations.ts:1203) settles residue/erosion/fuel/wear/compaction relief.
+- **Scheduler / Night caller:** runScheduler completes orders at tick (scheduler/index.ts:2152).
+- **Persisted state & invariants:** field.tillageSystem, residue, compaction.
+- **Observation / alert:** No-till refusal reason via tillageSystemForbids.
+- **Ledger / NAV settlement:** Fuel/wear and residue once.
 
-## Evidence chain
+## Gate matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `set_tillage_system` in `fieldWorkToolEntries` (`M/A/E`); `start_work_order` in `schedulerToolEntries` (`M/A/E`); no `till_field` entry exists | source-verified |
-| Provider schema / fallback / aliases | Closed keys include `system`/`tillageSystem`, `operation`, `fieldId`/`field_id` | source-verified |
-| Dispatcher validation | Unknown system rejected by `isTillageSystem`; tillage conflict checked in `createOperationWorkOrder` | source-verified |
-| Handler | `set_tillage_system` writes `field.tillageSystem`; work-order handler books `till` with machine physics | source-verified |
-| Engine mutation | `runScheduler` applies `tillagePolicySettlement` and `tillagePolicyFor(...).fuelMultiplier`; `applyFieldOperationCompletion` reduces compaction and updates residue/erosion | source-verified |
-| Scheduler / Night caller | `runScheduler` and Night field-weather pass apply the policy once | source-verified |
-| Persisted state / invariants | `field.tillageSystem`, `residueKgHa`, `compaction` persist | source-verified |
-| Observation / alert | `get_field_status` publishes tillage system; conflicts return `TILLAGE_SYSTEM_CONFLICT` with reason | source-verified |
-| Ledger / NAV / scoring | Fuel/wear posts once; residue/compaction affect yield/quality downstream | source-verified |
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Work-order path only (source-verified). |
+| Reachable | Machine/operator binding (source-verified). |
+| Executed | Scheduler live (source-verified). |
+| Effective | Residue/compaction/fuel mutate (source-verified). |
+| Observable | Policy reason (source-verified). |
+| Settled | Once at completion (source-verified). |
+| Repeatable | No probe. |
 
-## Positive path
+## Evidence matrix
 
-A conventional till order on a compatible field relaxes compaction, incorporates residue and charges fuel/wear according to the policy.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| TILLAGE_POLICIES closed set and policyFor | source-verified | tillage-policy.ts:23, :68 |
+| applyFieldOperationCompletion live in scheduler | source-verified | scheduler/index.ts:2152 |
+| No-till refusal | source-verified | tillage-policy.ts:123; scheduler/index.ts:2089 |
+| No till_field tool | source-verified | src-wide tool-name search |
 
-## Negative / guard path
+## Notes
 
-No-till forbids the till operation with `TILLAGE_SYSTEM_CONFLICT`; `set_tillage_system` to an unknown system is rejected. Wet-pass smearing from `compactionUplift` remains unreachable (H-59-2).
-
-## Exact source citations
-
-- src/farmbench/tools/registry/field-work.ts#set_tillage_system
-- src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder
-- src/farmbench/engine/tillage-policy.ts#tillageConflictReason
-- src/farmbench/engine/tillage-policy.ts#TILLAGE_POLICIES#tillagePolicyFor#tillagePolicySettlement#TILLAGE_COMPACTION_RELIEF_PER_TICK
-- src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion
-- src/farmbench/engine/tillage-policy.ts#tillagePolicySettlement
-- src/farmbench/engine/scheduler/index.ts#runScheduler
-
-## Evidence labels
-
-**source-verified** for all traced rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **H-59-2 (High)** — wet-pass compaction uplift is unreachable; detailed in stage 5.
+No additional stage-specific notes.

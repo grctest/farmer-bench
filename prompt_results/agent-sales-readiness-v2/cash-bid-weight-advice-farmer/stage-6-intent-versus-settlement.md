@@ -1,23 +1,43 @@
-# Stage 6 — Intent versus settlement
+# Stage 6: Intent versus settlement
 
-A parked order must either be honestly labelled as intent-only or have a live executor that settles at the engine quote.
+## Claim under audit
 
-## What works
+Does `place_limit_order` record intent only, and is there a live executor?
 
-- `place_limit_order` (`src/farmbench/tools/registry/markets.ts:233-271`) parks a `limit_order` scheduled item with `productId`, `quantity`, `inventoryLotId`, a `priceCents` threshold and `dueDay`.
-- `[src/farmbench/engine/market-system.ts#settleLimitOrdersNight]` (`market-system.ts:915-1019`) is **live** (called at `:254` in the Night path): it compares the engine `marketPrice` to the threshold, fills crossing orders via `sellSpotLot` at `quoteCents` (never the caller price), posts `LIMIT_ORDER_FILLED`, records `recordSaleReputation`, and expires/removes unfilled orders with `LIMIT_ORDER_EXPIRED`. `tests/unit/engine/p0-markets-core-integrity.test.ts:285-335` asserts cash increases on fill and is unchanged on expiry. `[[lat.md/validity#Exploits, metamorphic, and counterfactual]]`
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| `place_limit_order` | source-verified | `tools/registry/markets.ts:302-354` parks a `limit_order` scheduled item with `cashEffectCents:0`, `fillsAt:'night_close'`. |
+| Executor | source-verified | `market-system.ts:1252-1399` `settleLimitOrdersNight` fills at engine close via `sellSpotLot` when `quoteCents>=limitCents`, rejects gated lots and expires unfilled orders; caller at `:329`. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- The tool description still says "No intraday price path is modeled, so fills are NOT simulated: this tool records intent only and never moves cash or inventory" (`registry/markets.ts:237-238`) and its result reports `status:'resting', fillSimulated:false, cashEffectCents:0` (`:262-271`). A signal-reading agent is told the generic executable bridge is a no-op.
-- The `limit_order_fill` baseline scenario parks an order with no inventory lot (`runner/scripted.ts:1029-1037`), so the committed artifact still shows `NOT_SIMULATED`/0 cash (`scripted-year-baseline.json:75-93`) despite the live executor.
-- `sell_spot` has a separate crop path that settles immediately (`markets-tool-sell-spot.ts:476-501`); the two execution routes are not unified for signal-driven use.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Intent | `place_limit_order` (phase `M/A/E`) | registry single entry | scheduled item only | markets Night executor | scheduled row persists; invariants hold | `LIMIT_ORDER_FILLED`/`REJECTED`/`EXPIRED` notices | cash posts at fill | `market-system.ts#settleLimitOrdersNight` | source-verified |
 
-- Update the `place_limit_order` description/result to describe Night fills at the engine quote, document required `productId`/`lotId`/`quantity`, and change the baseline scenario to include a saleable lot; add a `sell_signal` bridge (Stage 4) or document the limit order as the signal execution path.
+## Verdict
 
-## Evidence
+**Fully functional (executor).** The suspected dead executor seam is stale source-verified. No runtime probe.
 
-- `registry/markets.ts:233-271`; `market-system.ts:915-1019,254`; `tests/unit/engine/p0-markets-core-integrity.test.ts:285-335`; `runner/scripted.ts:1029-1037`; `docs/reference/scripted-year-baseline.json:75-93`.
-- Probe unrun (EIO); executor verified by caller chain and committed unit test.
+## Findings raised by this stage
+
+### CB-02 — Low — Stale suspicion: `place_limit_order` has no executor
+
+The prompt suspects intent-only with no executor. `place_limit_order` does park intent with `cashEffectCents:0` (`tools/registry/markets.ts:302-354`), but `settleLimitOrdersNight` is live (`market-system.ts:1252-1399`, called at `:329`) and fills at the engine close through `sellSpotLot`, with rejection and expiry notices. The suspicion is stale.
+
+**Fix:** Update the sales prompt/docs to cite `market-system.ts#settleLimitOrdersNight` beside `place_limit_order`.
+
+**Positive regression:** A resting limit order fills at Night and posts cash.
+
+**Negative regression:** A resting order never fills; test must fail after doc fix.
+
+## Regression scenarios
+
+Positive: a crossing order fills at Night and cash lands. Negative: a non-crossing order expires without cash.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

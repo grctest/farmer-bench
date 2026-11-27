@@ -1,31 +1,19 @@
-# Stage 2 — Invest in information (precision agronomy)
+# Stage 2 — Invest in information
 
-**Stage verdict:** Partially functional.
+Verdict: **Partially functional** (purchases are live; economic effect is not wired into settlement).
 
-**Scope:** `buy_sensor`, `get_sensors`/`list_sensors`, `subscribe`, `get_subscriptions`, `manage_consultation request/status`, `manage_mail receive/list/open/flag/route`; catalog ids, field assignment, cash/owner hours, expiry, latency, noise reduction, duplicate aliases and dated freshness.
+## Evidence matrix
 
-## Evidence chain
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass | `buy_sensor`, `get_sensors`, `subscribe`, `get_subscriptions` (`info-economy.ts`), `manage_consultation` (`consultation.ts`), `manage_mail` (`letters.ts`) — one entry each (source-verified) |
+| Reachable | Pass | Catalog sensor/offer ids, cash, owner hours; aliases `subscription`/`subscription_id` normalised (source-verified) |
+| Executed | Pass | `buy_sensor` posts cost and stores sensor; `subscribe` posts cost and stores subscription (source-verified) |
+| Effective | Partial | `sensorNoiseMultiplier` (0.15 floor) and `subscriptionNoiseMultiplier` tighten only read-tool noise (source-verified) |
+| Observable/recoverable | Pass | `get_sensors`/`list_sensors` and `get_subscriptions`/`get_value_of_information` expose coverage, expiry and noise (source-verified) |
+| Settled/durable | Pass | Sensor residual priced at or below cost (`info-sensors.ts#sensorResidualCents`) so no NAV mint (source-verified) |
+| Repeatable/economical | Not verifiable | No settlement consumes observation precision; no seeded run shows a yield/profit delta |
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` (255), `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` (44), `src/farmbench/tools/registry/letters.ts` | source-verified | Info tools registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Catalog-derived ids. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Cash/hour gate. |
-| Handler | `src/farmbench/tools/registry/info-economy.ts:277,430` | source-verified | Sensor/subscription catalogs. |
-| Engine mutation | `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier` (161), `src/farmbench/engine/info-subscriptions.ts#subscriptionNoiseMultiplier` (151) | source-verified | Noise reduction live. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Information aging. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Record bounds. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | Alerts name tools. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | Sensor/automation NAV buckets. |
+## Trace
 
-## Positive path
-
-Purchased sensors/subscriptions reduce observation noise through live multipliers, expire by date, and mail/consultation routing invokes real tools; costs post and NAV carries sensor capital.
-
-## Negative / guard path
-
-Consultation alerts without named enabling tools are source-verified as a residual; no runtime claim is made about latency or freshness enforcement in a full season.
-
-## Findings
-
-- PRC-02 (Medium): enabling-tool validation is unwired — [findings-and-fixes.md](findings-and-fixes.md).
+`buy_sensor` (`tools/registry/info-economy.ts:259`) computes `costCents = catalog.costCents * quantity`, checks cash and posts a ledger entry; `subscribe` (`:407`) does the same for catalog offers. `sensorNoiseMultiplier` (`engine/info-sensors.ts:161`) multiplies active-sensor `noiseMultiplier` values by kind and field, clamped to `[0.15,1]`; its only consumers are `field-work.ts#scout_field`, `info-advice.ts` and `observe.ts` (read tools). `subscriptionNoiseMultiplier` (`engine/info-subscriptions.ts:151`) is consumed by `observe.ts`, `info-economy.ts` and `subscribedNoiseMultiplierFor` helpers — none in a settlement. `consultation` and `manage_mail` handlers are single registrations with owner-hour costs. Finding **F08-02 (Medium)** is recorded in [findings-and-fixes.md](findings-and-fixes.md). No runtime probe was run.

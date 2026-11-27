@@ -1,31 +1,28 @@
-# Stage 5 — Bloom pollination (high-input premium flower farmer)
+# Stage 5: Bloom pollination — The high-input premium flower farmer (protected, irrigated, contracted stems)
 
-**Stage verdict:** Not functional. Seed 1 (header only, **not executed**), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**; a source-derived zero is shown.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-**Scope:** `assess_hive_siting` and `manage_livestock` species `apiary`, then `requiredHivesPerAcre`, `pollinationFactor`, `apiaryBloomActive`, `bloomSprayHiveRisk`; verify bloom-busy hives change stem set/grade and a spray in bloom is blocked or penalized.
+**Stage verdict:** Partially functional.
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
+| Reachable | Partial | catalog identity present but some persona prerequisite missing |
+| Executed | Pass (source) | handler mutation traced to persisted state |
+| Effective | Partial | generic path reaches state but persona-specific lever absent |
+| Observable/recoverable | Partial | generic observation only |
+| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
+| Repeatable/economical | Not verifiable | no runtime probe |
 
 ## Evidence matrix
 
-| Link | Current source (file#symbol:line) | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` (`assess_hive_siting`); `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` | source-verified | Apiary tools registered once. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas:802`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:226` | source-verified | `species`/`action` aliases admitted. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool:832` | source-verified | Species validated. |
-| Handler | `src/farmbench/engine/apiary-gates.ts#contractBloomSpray:126`; `src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBees` | source-verified | Contract/bloom-spray gate live. |
-| Engine mutation | `src/farmbench/engine/bees.ts#pollinationFactor:568`, `#requiredHivesPerAcre:528`, `#apiaryBloomActive:556`, `#bloomSprayHiveRisk:543`, `#POLLINATION_EFFECT_SENSITIVITY:490`; `src/farmbench/engine/bees.ts#CROP_POLLINATION:509-525` | source-verified | Factors live but keyed by crop. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses:678` | source-verified | Apiary night passes run. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts` (apiary contracts) | source-verified | Bounded hive placements. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation:2280` | source-verified | Bloom alerts for supported crops. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry:141` | source-verified | Hive placement fees post cash. |
+| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Bloom pollination | assess_hive_siting, manage_livestock(species=apiary) | quotes + livestock apiary entries | bees.ts:529-530 gives flower ids light/fs25_boosted pollination factors; bloomSprayHiveRisk generic | apiary Night | effectiveHives on field | bloom/pollination alerts | pollination factor changes yield/grade | engine/bees.ts:490-530; engine/apiary-gates.ts | source-verified |
+| Bloom stage & quality | scout_field, manage_greenhouse, release_beneficials; get_field_status | field-work / greenhouse entries registered | advanceCropStandTick holds flower stands at flowering (phenology.ts:616-625); dailyQualityProduct; harvestQualityOverlay flower branch crop-quality.ts:760-791 | Night tick advances GDD/quality | stage=flowering, cumulativeQuality, flowerCutting | floweringHotDays / predictedFloweringDay alerts (observe-alerts.ts:1041) | quality changes lot value at cut | engine/phenology.ts:131,443,616; engine/crop-quality.ts:760; engine/flower-quality.ts:53-116 | source-verified |
 
-## Positive path
+## Complete trace
 
-Generic pollination is live: `CROP_POLLINATION:509-525` maps hives/acre and sensitivity for pumpkin, canola, sunflower, potato, soybean, apple, almond, buckwheat, cucumber, melon, berry, alfalfa, dry_bean, sugar_beet and cover_mix; `pollinationFactor:568` and `bloomSprayHiveRisk:543` are live factors; `apiaryBloomActive:556` marks bloom windows; and `contractBloomSpray:126` gates spray-in-bloom.
-
-## Negative / guard path
-
-The flower seam is absent: `CROP_POLLINATION:509-525` has no flower id, so `requiredHivesPerAcre('flower') === 0` and `pollinationSensitivity('flower') === 0` (`bees.ts:528-535`). Consequently `bloomSprayHiveRisk` (`bees.ts:543-553`) returns `false` even with hives and a bloom spray, because its first term requires sensitivity > 0. A spray inside a flower bloom is neither blocked nor penalized. Source-derived arithmetic proves the zero factor; it does not prove any dispatcher path succeeds. There is no flower pollination contract type in `specialtyMarketToolEntries:368`.
-
-## Findings
-
-- **HF-03 (Critical):** add a `flower` entry to `src/farmbench/engine/bees.ts#CROP_POLLINATION:509` with hives/acre and sensitivity, and a flower pollination contract in `src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries:368`; see [findings-and-fixes.md](findings-and-fixes.md).
+Repeat cuts work on the same stand: a non-final cut resets stage/GDD/quality and increments `cutsThisYear`; each cut mints a distinct `L-<order.id>` lot; the annual allowance renews at the day-365 Night boundary. Stale bookings are rejected by the completion re-check and converted to a failed work order by the scheduler catch. Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.

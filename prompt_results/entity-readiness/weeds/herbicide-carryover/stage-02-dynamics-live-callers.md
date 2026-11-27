@@ -1,34 +1,30 @@
-# Stage 2 — Dynamics and live callers — `herbicide-carryover`
+# Stage 02 — Dynamics and live callers
 
-`decayHerbicideCarryover` implements `daily = min(0.5, 0.02 + organicMatterPct×0.006)` and `current×(1−daily)^days`. It has a live caller in `agronomy.ts`, but the caller omits `days`, so with `AGRONOMY_TICKS_PER_DAY = 4` the field decays four times per day at the full daily rate.
+**Gate bottom line:** PASS.
+
+Read the whole loop as: carryover decays at Night, is observable, and penalizes follow-on yield — but is not a hard plant-back refusal.
+
+## Trace
+
+- **Exposed** — No dedicated tool; dynamics run inside Night/agronomy systems.
+- **Reachable** — `advanceWeedSeedbank` is called for every field, including bare ones (`agronomy.ts:976-990`).
+- **Executed** — `advanceWeedSeedbank` uses `(escaped ? 0.06 : 0.01)×days`, control `−0.18`, cover `−0.05×days`, clamped 0..1 (`soil.ts:1134-1151`); caller passes `days = 1 / AGRONOMY_TICKS_PER_DAY` (`agronomy.ts:989`).
+- **Effective** — The returned seedbank and carryover are written to persisted field state (`agronomy.ts:1067-1068,1262-1265`).
+- **Observable** — `HERBICIDE_CARRYOVER_HIGH` and `WEED_SEEDBANK_HIGH` alerts are published (`observability.ts:389-415`).
+- **Settled** — No direct ledger posting from the dynamics helpers; their consequence is via yield/settlement paths.
+- **Repeatable** — Loop uses current field state each tick; no dispatcher season was run.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Helper formula matches prompt | source-verified | PASS | src/farmbench/engine/soil.ts#decayHerbicideCarryover:1206-1222 |
-| Live caller in `agronomy.ts` writes persisted field state | source-verified | PASS | src/farmbench/engine/agronomy.ts:885-890, :963, :1156-1158 |
-| Caller omits `days` (defaults to 1) while agronomy runs 4 ticks/day | source-verified | FINDING (High) | src/farmbench/engine/agronomy.ts:886-889, #AGRONOMY_TICKS_PER_DAY:226 |
-| Effective daily decay is `(1−daily)^4`, not `(1−daily)` | source-verified | FINDING (High) | derived from soil.ts:1220-1221 and agronomy.ts:886 |
-| Organic matter comes from persisted soil | source-verified | PASS | src/farmbench/engine/agronomy.ts:888 |
+| Seedbank formula matches the prompt | `soil.ts#advanceWeedSeedbank:1142-1150` | source-verified | PASS |
+| Live caller in agronomy | `agronomy.ts:979-995` | source-verified | PASS |
+| Carryover decay formula matches | `soil.ts#decayHerbicideCarryover:1209-1225` | source-verified | PASS |
 
-## Full trace
+## Findings raised in this stage
 
-- **Public tool/action + exact schema.** No direct decay tool; decay is a Night system effect. `spray_field` creates the residue source (stage 1).
-- **Registration and availability predicate.** Agronomy is a fixed system in the canonical set; `runTick` rejects divergent system sets, so the decay cannot be skipped by a caller.
-- **Handler.** `createAgronomySystem` field loop calls `decayHerbicideCarryover(field.herbicideCarryover ?? 0, field.soil.organicMatterPct)` with two arguments (agronomy.ts:886-889).
-- **Engine mutation.** Result stamped into the next field object at agronomy.ts:963 and :1156-1158.
-- **Scheduler/Night caller.** `runTick` (tick.ts:80-106) × 4 phases/day; clock advances at clock.ts:118-130. The helper's own doc comment calls it "Nightly"—the live caller is not night-only.
-- **Persisted state and invariants.** `field.herbicideCarryover`; no bound in `assertStateInvariants` (invariants.ts:452-460).
-- **Observation/alert.** No alert on decay; raw status reflects the post-tick value.
-- **Ledger/NAV settlement.** Decay itself posts no cash; it changes yield seats (stage 8).
-- **Exact source symbols.** soil.ts#decayHerbicideCarryover:1206-1222; agronomy.ts#AGRONOMY_TICKS_PER_DAY:226, :885-890, :963, :1156-1158; tick.ts#runTick:80; clock.ts:118-130.
-- **Evidence class.** source-verified arithmetic; runtime not re-probed.
+- **WFD-02 (Medium)** — Herbicide carryover now reaches settlement, but still has no hard plant-back refusal See [findings-and-fixes.md](findings-and-fixes.md).
+- **WFD-05 (Verdict-level)** — Economic viability is not verifiable without an authorized fixed-seed dispatcher probe See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Gate notes
-
-Exposed n/a. Reachable PASS. Executed PASS. Effective PARTIAL (cadence wrong). Observable PARTIAL. Settled/durable PASS. Repeatable PASS.
-
-## Stage verdict
-
-**Partially functional** — the helper is live and consequential, but the call cadence makes the advertised daily decay about four times faster.
+No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

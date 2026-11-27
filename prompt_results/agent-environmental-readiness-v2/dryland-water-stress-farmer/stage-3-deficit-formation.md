@@ -1,26 +1,27 @@
 # Stage 3 — Deficit formation
 
-**Functional for rainfed fields.** Dry spells accumulate an ET deficit relative to potential demand, and the deficit is priced; the demand side is generic and the deficit is not observable in millimetres.
+**Verdict: The ET-deficit calculation is live, but the defining drought multiplier is unreachable on the example seed.** Dry-spell deficits form only from ordinary soil drying; the calibrated severe-drought event never arms, so ET potential stays generic.
 
 ## Design intent
 
-`lat.md/crops.md#Yield and harvest` expects `1 - Y/Ym = Ky × (1 - ETa/ETm)` with stage-specific Ky; the persona wants a dry spell to accumulate an ET deficit relative to crop water demand.
+`lat.md/crops.md#Yield and harvest` specifies `1 − Y/Ym = Ky × (1 − ETa/ETm)`; `lat.md/weather.md#Daily weather` makes ET0 part of the daily record; the persona expects stage-weighted deficits to accumulate during a dry spell.
 
-## What works
+## Traced caller chain
 
-- The former irrigation precondition is gone: `etWaterQualityFactor` (`agronomy.ts#etWaterQualityFactor:107-133`) now returns the `Math.min(legacyWaterQuality, etDeficitYieldFactor(...))` overlay for every stand with a recognized crop, checking only that `wsCrop` exists and `etPotentialMm > 0`. The `irrigated` argument is accepted but ignored.
-- ETa comes from the live soil flux (`soilWeatherFlux.waterFlux.evapotranspirationMm`) and ETm from `localWeather.et0Mm × (drought ? 1.5 : 1) / 4` (`agronomy.ts:1142-1143`), so a dry soil profile produces `ETa < ETm` and a nonzero deficit.
-- `etDeficitYieldFactor` computes `max(0, 1 - Ky × (1 - ETa/ETm))` (`yield.ts#etDeficitYieldFactor:239-255`), and the result becomes `waterQuality` in `advanceFieldCrop` (`agronomy.ts:1195-1200`), so it is a real yield input, not a notice.
-- Telemetry records `etDeficitFactor` on the stand (`agronomy.ts:1180-1182`) and an alert fires below 0.85 (`observe-alerts.ts:868-879`).
+`agronomy.ts#etWaterQualityFactor:142-168` → `yield.ts#etDeficitYieldFactor:293-309` with `etActualMm = soilWeatherFlux.waterFlux.evapotranspirationMm` and `etPotentialMm = (localWeather.et0Mm × (drought ? 1.5 : 1)) / 4` (`agronomy.ts:1432-1443`) → stage via `waterStressStageFor` (`:1444-1448`) → `waterQuality` → `advanceFieldCrop` (`:1502-1507`).
 
-## What is broken / missing for an AI agent
+## What works (source-verified)
 
-- ETa and ETm both scale from the same `et0/4` (`agronomy-field-weather.ts:204-205`, `agronomy.ts:1143`), so atmospheric drought (`×1.5`) raises supply and demand together when water is ample; the deficit only reflects soil-water depletion, not a crop-specific atmospheric demand shortfall.
-- No deficit magnitude is observable — only the final multiplier. An agent cannot tell whether a 0.8 factor came from 2 mm or 20 mm of ET shortfall, nor project future deficit from the forecast.
-- The overlay applies only to crop groups in `WATER_STRESS_KY` (`corn`, `soybean`, `small_grain`, `potato`, `sugar_beet`, `alfalfa`; `yield.ts:167-176`); other crops fall back to the flat `waterStress` multiplier.
+- `etDeficitYieldFactor` clamps ETa/ETm to ≤1 and applies `1 − Ky × (1 − ratio)` (`yield.ts:307-309`), so a genuine soil-moisture shortfall lowers the water-quality channel.
+- The drought branch raises ETm 1.5× and suppresses rain (`agronomy.ts:1437`, `agronomy-field-weather.ts:252,268`), widening deficits when an event is active.
+- Telemetry `etDeficitFactor` is written to the stand (`agronomy.ts:1474-1479`) and observed (`observe-views.ts:2030-2031`).
+
+## What is broken / missing for an AI agent (source-verified / probed)
+
+- `[runtime-probed]` Replicating `createEventSystem`'s catalog roll for seed `"1"` across all 365 days × 4 phases with `uniform(seed,'events',day,rngPhaseCoordinate(0,phase,'event',id),0)` and `p_tick = 1-(1-p)^(1/1460)` produced **zero** triggers for `drought` (p=0.12), `frost`, `hail`, `heat_wave`, `flood`, `pest_outbreak`, `cold_snap` and `heat_dome`; seed `"2"` produced one `heat_wave` (day 50). This is a reimplementation of the source roll, not a full dispatcher run. Therefore the `drought ? …` branch never executes in the example season.
+- `et0Mm` is `(tMean + 10)/5 + 0.5·u1` (`weather.ts:354`) — temperature-only, no crop coefficient or VPD — so "crop water demand" is really a generic atmospheric proxy.
+- `etWaterQualityFactor` accepts `irrigated?: boolean` but never reads it (`agronomy.ts:143-168`); the rainfed-isolation flag is inert.
 
 ## How to fix
 
-Introduce a crop/stage ET crop coefficient so ETm is demand-specific (e.g. `et0 × Kc(stage)`), keep ETa as the water-limited flux, and publish `etActualMm`, `etPotentialMm` and `etDeficitMm` in telemetry/observation. Add a seeded test that the same soil moisture at two stages yields different deficits and bushels, and keep the `Math.min(legacy, Ky)` clamp so the overlay can only worsen a run.
-
-Citations: [[lat.md/crops#Yield and harvest]], [[lat.md/weather#Daily weather]], [[lat.md/land-water#Irrigation timing]].
+Add a fixed-seed drought scenario (or an `arm_drought` public tool / higher annual probability) so the 1.5× ET and rain suppression fire for the audit seed. Replace `et0Mm` in ETm with a crop-coefficient demand (`et0 × Kc(stage)`), and either consume or remove the `irrigated` argument. Add a seeded same-weather/different-soil-moisture counterfactual band.

@@ -1,30 +1,21 @@
 # Stage 2 — Assemble
 
-## Contract
+Intent: `buildValidityEvidence` with partial input must leave absent sections absent, not defaulted.
 
-`src/farmbench/validity/evidence.ts#buildValidityEvidence` (evidence.ts:48-77) takes a `ValidityEvidenceInput` whose nine fields are all optional and returns a `ValidityEvidence` with only the supplied sections. V1 is emitted only if *both* `committedSeedSetHash` and `models` are present; each other section is emitted only if its input is not `undefined`. The file header (evidence.ts:1-5) states the intent: "missing sections remain absent so the release gate fails closed."
+## Source trace (source-verified)
 
-`src/farmbench/validity/gates.ts#evaluateValidityGates` (gates.ts:182-235) pairs each section with `missing()` when `evidence.vN === undefined`; `missing()` returns `pass:false, evidence:'required evidence was not supplied'` (gates.ts:483-485).
+`src/farmbench/validity/evidence.ts#buildValidityEvidence:49-78` — each key is emitted only when the corresponding input field is defined (`input.committedSeedSetHash === undefined || input.models === undefined ? {} : {v1:...}`, etc.). No fallback values. `ValidityEvidenceInput:29-45` supplies flat optional fields.
 
-## Live-caller chain
+## Evidence matrix
 
-- `buildValidityEvidence` — defined at evidence.ts:48; internal callers at evidence.ts:118 and evidence.ts:124 (`collectAutomatedValidityEvidence`); re-exported at `src/farmbench/public/ops-validity.ts:9` → `src/farmbench/public/validity.ts:3` → `src/farmbench/index.ts:16`. No other production caller.
-- `evaluateValidityGates` — defined at gates.ts:182; live caller `validityReleaseReport` at gates.ts:241; re-exported through the same public barrel; all other call sites are tests (`tests/unit/validity/validity-gates.test.ts`, `tests/unit/scripts/calibration-report.test.ts`).
+| Claim | Class | Evidence |
+|---|---|---|
+| Absent sections omitted | runtime-probed | Inline probe `buildValidityEvidence({outcomes:[]})` → `Object.keys = ["v2"]`; all other keys absent. |
+| No defaulted sections | source-verified | Every spread in `:52-77` is conditional on `=== undefined`. |
+| Missing sections fail closed downstream | source-verified/runtime-probed | `evaluateValidityGates:193-243` calls `missing()` for `undefined`; probe `missingEvidenceSections` returned V1–V9 for the partial bundle. |
 
-## Probe result (script probe, partial input)
+## Works
+The assembly seam is correct: a partial input produces a partial evidence object and the gate reports each absent section as failing.
 
-Command: `bun scripts/validity-gates.ts --collect --base /tmp/opencode/base-partial.json --pretty` where the base contains only a `"note"` key (no V1–V5/V8).
-
-Observed (probe P1, exit 1):
-```
-publishable: false
-missing   : ["V1","V2","V3","V4","V5","V8"]
-V1..V5,V8: false — "required evidence was not supplied"
-V6        : true  — passed=27/27; confirmedScoreBreaking=0
-V7        : true  — strategies=23; seeds=4; obviousRiskFreeDominant=false
-V9        : true  — declaredToolsOnly=true; forbidden=none; secrets=none
-```
-
-## Verdict
-
-**Works as intended.** Absent sections stay absent, `evaluateValidityGates` fails them closed, and the specific gate ids surface in `--collect` output. No defect at this stage; the defects are at collection, reporting, and release (stages 3, 5, 7).
+## Broken / fix
+None in `buildValidityEvidence` itself. The defect is that `--collect --base` casts the base file to the wrong shape (see stage 6/F2). Fix there, not here.

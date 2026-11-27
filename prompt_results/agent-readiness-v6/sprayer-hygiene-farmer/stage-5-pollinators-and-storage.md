@@ -1,46 +1,47 @@
-# Stage 5: Pollinators and storage — sprayer-hygiene-farmer
+# Stage 5: Pollinators and storage — sprayer-hygiene farmer
 
 ## Stage verdict
 
-Partially functional (notice/expiry mechanics real; identity and rollover gaps — source-verified)
+Partially functional (source-verified; runtime not re-probed).
 
 ## Scope
 
-`manage_sprayer action=notify`/`inventory`/`status`: field/apiary notice identity, 30-day validity, storage expiry/efficacy, alerts and bloom-spray outcomes; year rollover arithmetic.
+Apiary notice identity, 30-day validity, storage expiry/efficacy, alerts, and how notices modify bloom-spray outcomes and year rollover.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `manage_sprayer` notify/inventory/status actions — single registered entry | source-verified |
-| Provider schema / fallback / aliases | Fallback JSON includes `apiaryId`/`apiary_id`; handler mirrors snake aliases at dispatch | source-verified |
-| Dispatcher validation | Dispatcher schema/caps validation; unknown field or absent seam returns typed rejection | source-verified |
-| Handler | `notifyPollinators` appends a `POLL-` record; `pollinatorNoticeActive` checks same-year 30-day window | source-verified |
-| Engine mutation | `storageEfficacyFactor` degrades after expiry (floor 0.5); `sprayEfficacyMultiplier` combines stock and contamination | source-verified |
-| Scheduler / Night caller | Bee pollination gate (`bees.ts`) and spray completion read `pollinatorNoticeActive` at settlement | source-verified |
-| Persisted state / invariants | `MAX_POLLINATOR_NOTICES=12`, `MAX_STORAGE_RECORDS=24`; ids bounded; expiry stored as year/day | source-verified |
-| Observation / alert | `sprayerHygieneAlerts` reports expired stock; spray work-order result names `manage_sprayer notify` when uncovered | source-verified |
-| Ledger / NAV / scoring | No direct posting on notice; efficacy/standing effects reach yield and lot value in `computeNav` | source-verified |
+| Registry entry + phase | `manage_sprayer action=notify|inventory|status` (`field_work`, `M/A/E`) | source-verified |
+| Provider schema / aliases | `apiaryId`, `apiary_id` in fallback; handler also accepts `siteId` (line 121), which the fallback omits | source-verified |
+| Dispatcher validation | `notifyPollinators` validates only `state.fields` (line 529); no apiary lookup | source-verified |
+| Handler | `tools/registry/sprayer-hygiene.ts:115-146` (notify), `:147-174` (inventory) | source-verified |
+| Engine mutation | `engine/sprayer-hygiene.ts#notifyPollinators` (521-551) appends a 30-day notice; `#inventoryPesticide` stores expiry | source-verified |
+| Scheduler / Night caller | `pollinatorNoticeActive` consumed in `engine/bees.ts:992,1493` and `crop-operations.ts:717` | source-verified |
+| Persisted state / invariants | `MAX_POLLINATOR_NOTICES=12`; notice id `POLL-<year>-<day>-<fieldId>-<length>`; validity uses absolute day `yearIndex*365+day` (596-605) | source-verified |
+| Observation / alert | Expiry alert at `sprayerHygieneAlerts:668-677`; status exposes `storage[].efficacy` | source-verified |
+| Ledger / NAV / scoring | Notices and inventory post zero cost; the efficacy effect reaches crop production via `crop-operations.ts:718` | source-verified |
 
 ## Positive path
 
-A valid notice for a field plus a real apiary suppresses bloom-spray pollination harm for 30 days; expired stock reduces efficacy after its shelf life.
+A notice for a real field + apiary makes `pollinatorNoticeActive` true for 30 absolute days; on a bloom spray with foraging hives the 0.9 efficacy debit is skipped, and bee-side hive-risk gates read the same flag. Storage expiry degrades efficacy linearly to a 0.5 floor after 180 overdue days.
 
 ## Negative / guard path
 
-A notice older than 30 days or from a different year is inactive; an unknown apiary id is currently accepted as coverage (M-36-3), and a cross-year notice cannot cover post-rollover bloom.
+Unknown field → `UNKNOWN_FIELD`; cap → `RECORD_CAP_EXCEEDED`; a notice from a previous year cannot cover the current year because the id window compares `notice.yearIndex===clock.yearIndex`.
 
 ## Exact source citations
 
-- src/farmbench/engine/sprayer-hygiene.ts#notifyPollinators#pollinatorNoticeActive#POLLINATOR_NOTICE_VALID_DAYS
-- src/farmbench/engine/bees.ts#pollinatorNoticeActive
-- src/farmbench/engine/sprayer-hygiene.ts#storageEfficacyFactor
+- `src/farmbench/engine/sprayer-hygiene.ts#notifyPollinators`, `#pollinatorNoticeActive`, `#storageEfficacyFactor`, `#sprayerHygieneAlerts`
+- `src/farmbench/engine/crop-operations.ts:717-720`
+- `src/farmbench/engine/bees.ts:992,1493`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe.
 
 ## Stage-specific findings
 
-
-- **M-36-3 (Medium)** — Apiary identity unvalidated and notice window is year-local.
+- **H-36-1 (High):** `notifyPollinators` (529-549) never checks `apiaryId` against `state.apiary` or an apiary contract, and `pollinatorNoticeActive` (591-607) keys solely on `fieldId + yearIndex + day`. An agent can manufacture coverage with an arbitrary string, avoiding the priced bloom-spray debit and satisfying bee-side notice gates. Fix: validate apiary identity at notify and include `apiaryId` in the coverage predicate.
+- **H-36-2 (High, see stage 2):** `storageEfficacyFactor` uses the first matching storage record and ignores stored litres, so buying fresh stock after an expired lot cannot restore efficacy and a 1-litre expired record can penalise a full tank.
+- **L-36-6 (Low):** the `siteId` alias for `apiaryId` is handler-accepted but absent from provider-facing fallback keys.

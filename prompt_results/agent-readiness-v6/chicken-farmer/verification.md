@@ -1,30 +1,34 @@
-# Verification — chicken farmer (v6)
+# Verification — chicken farmer
 
-## Documents read
+## Probes executed
 
-- `prompts/01-chicken-farmer.md` (full).
-- Non-test `lat.md/*.md` read for method and implementation map, with special attention to `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `livestock.md`, `livestock-systems.md`, `nutrient-herd-detail.md`, `environmental-systems.md`, `machinery-labor.md`, `compliance-trade.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`. `lat.md/tests/**` and `lat.md/.cache/**` were not read as design docs.
-- `README.md`, `CHANGELOG.md`.
-- Current source modules read/traced: `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `tools/registry/poultry.ts`, `tools/registry/animal-care.ts`, `tools/registry/markets.ts`, `tools/livestock/registry-livestock-sales.ts`, `engine/poultry.ts`, `engine/species-husbandry.ts`, `engine/care.ts`, `engine/livestock.ts`, `engine/livestock-tick.ts`, `engine/livestock-tick-helpers.ts`, `engine/labor-system.ts`, `engine/livestock-sale-gate.ts`, `engine/food-safety.ts`, `engine/observe-views.ts`, `engine/scoring.ts`, `engine/state/invariants-livestock.ts`.
-- Prior `agent-readiness-v5/chicken-farmer/` and `agent-readiness-v4/chicken-farmer/` were consulted only after current-source analysis, as leads.
+None. No fixed-seed public-dispatcher probe, no `bun test`, no full check chain, and no live model provider were run. No explicit operator authorization for a runtime probe was present, so all runtime behavior is marked **not re-probed**. Every source-derived arithmetic claim (e.g. 21-day incubation + 126-day pullet rearing < 365 days) is labelled **source-verified arithmetic**, not runtime success.
 
 ## Evidence classes used
 
-- **source-verified** for every finding and evidence-chain row: symbols were confirmed present in the current tree by direct read or export search before citation.
-- **committed-artifact** for the published reference baseline and profitability flags; read, not recomputed.
-- **historical** for prior-audit finding IDs reused only after independent confirmation.
-- No claim is labelled **runtime-probed**.
+| Label | Meaning | Used for |
+|---|---|---|
+| source-verified | Read directly from current `src/` and non-test `lat.md/` docs | All stage traces and findings |
+| committed-artifact | Dated persisted artifact | Published scripted-year reference (`README.md:3–5`, `docs/reference/scripted-year-baseline.json`) |
+| runtime-probed | A tool call was executed against a real dispatcher session | Nothing in this pack |
+| historical | Prior audit report used only as a lead | Design-doc references to earlier sweeps; not treated as current evidence |
 
-## Explicit non-execution
+## Symbol existence checks (source-verified)
 
-No `bun test`, check chain, CLI command, script, runtime probe, file-diff probe or live model provider was run. No repository file outside `agent-readiness-v6/chicken-farmer/` was modified.
+Present and exported at the cited locations: `poultryToolEntries` (`tools/registry/poultry.ts:23`), `registerPoultryCycle` (`engine/poultry.ts:106`), `advanceHatcheryNight` (`:199`), `advanceLayerProgramNight` (`:477`), `layerProductionFactor` (`:446`), `INCUBATION_DAYS`/`PULLET_REARING_DAYS`/`BROILER_GROWOUT_DAYS` (`:23–25`), `SPECIES_LIFECYCLE_BASELINES` (`engine/calibrated-livestock.ts:43`), `reserveCoverageDays` (`livestock-reserves.ts:272`), `dailyMortality` (`:194`), `checkHousingCapacity` (`engine/housing.ts:500`), `manageLivestock` (`tools/livestock/registry-livestock.ts:157`), `buyLivestock` (`registry-livestock-sales.ts:1403`), `animalCareToolEntries` (`tools/registry/animal-care.ts:1900`), `speciesHusbandryToolEntries` (`tools/registry/species-husbandry.ts:17`), `predationToolEntries` (`tools/registry/predation.ts:23`), `sellLivestockProduct` (`registry-livestock-sales.ts:356`), `speciesForLivestockProduct` (`:104`), `marketsToolEntries` (`tools/registry/markets.ts:216`), `livestockSaleGate` (`engine/livestock-sale-gate.ts:274`), `assertPoultryState`/`assertPredationState` (`engine/state/invariants-livestock.ts:250,181`), `buildObservation` (`engine/observe.ts:2280`), `postLedgerEntry` (`engine/ledger.ts:141`), `scoreFarmRun` (`engine/scoring.ts:968`), and `createLaborSystem` (`engine/labor-system.ts:719`).
 
-## Source-snapshot caveat
+Live callers confirmed by symbol search: `advanceHatcheryNight` and `advanceLayerProgramNight` called from `engine/labor-system.ts:694–695`; `layerProductionFactor` called from `engine/livestock-tick-helpers.ts:353` and `engine/species-husbandry.ts:242`; `livestockSaleGate` called by sales handlers.
 
-`git status` showed uncommitted `src/` changes and a new `src/farmbench/engine/enabling-tool-integrity.ts`, consistent with the concurrent A1–A16 remediation stream. This audit reads the working tree as-is; a fix mapped to an action may land after this snapshot. All current-source findings must be re-verified before being reported as open.
+No stale or absent cited symbol was found in this persona's source set. Where a cited capability is an action rather than a standalone tool, that is recorded in the relevant stage.
 
-## Unresolved checks
+## Filesystem limitation
 
-- No fixed-seed dispatcher run was executed, so terminal state, invariants across a tick/year boundary and persona profitability remain unobserved here.
-- The haul/limit-order and honey/chicken outlet parity questions were not probed at runtime; outlet parity conclusions are source-verified only.
-- Lint, typecheck and `lat check` were not run per the source-only instruction.
+`lat.md/navigation.md` could not be opened: `FileSystem.open/stat` and `cat` returned `Input/output error`. Its content was not used as evidence. A research mirror of `src/farmbench` was used for stable reads; file sizes were checked against the workspace originals for the files most heavily cited (`insurance-engine.ts`, `poultry.ts`, `registry.ts`, `observe.ts`) and matched. All line numbers cited in this pack refer to the workspace `src/farmbench/...` layout.
+
+## Design-doc coverage
+
+Read: every non-test Markdown file directly under `lat.md/` that was readable, with focused reads of `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md` (unreadable), `lat.md/v6-remediation.md`, plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not read. `lat.md/tests/**` and `lat.md/.cache/**` were not read.
+
+## Non-modification
+
+No source, test, catalog, configuration, golden/reference artifact or `lat.md/` file was modified. Deliverables were written only to `prompt_results/agent-readiness-v6/chicken-farmer/`.

@@ -1,15 +1,47 @@
 # Findings and fixes
 
-Current-source findings for Grain dry-down and moisture farmer, ranked by severity. All source paths/symbols below were verified to exist in the tree at audit time. No fix was applied; no regression scenario was executed.
+Severity-ranked findings with exact fixes and regression scenarios.
 
-Audit frame: seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days. Evidence labels: source-verified / committed-artifact / historical; no runtime-probed claim.
+Frame: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-| ID | Severity | Stage | Grounded finding (source-verified) | Current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) | A-map |
-|---|---|---|---|---|---|---|---|---|
-| V31-01 | High | 3 Drying | manage_storage action=dry/dry_batch resolves dryer capacity and fuel rate from caller arguments when no dryer state exists, and takes rateCentsPerBu from the caller (default 8) to compute the only ledger cost; resolved fuelLitresPerBu is never consumed by any cash/fuel posting, so an agent can declare unlimited throughput and zero-cost drying. | `src/farmbench/tools/registry/storage.ts#resolveDryer; src/farmbench/tools/registry/storage.ts#manage_storage; src/farmbench/engine/drying.ts#estimateDrying` | Derive capacity, fuel rate and rateCentsPerBu from persisted dryer/structure state and catalog profiles only; reject caller overrides, and post a separate fuel expense computed from estimateDrying.fuelGallons (or resolved litres) in the same ledger memo. | Dry a wet lot with the persisted dryer and confirm capacity, shrink, heat damage, fuel cost and storage cost all post from state-derived values. | Call dry_batch with capacityBuPerHour/fuelLitresPerBu/rateCentsPerBu forged and confirm they are ignored or rejected, with no cheaper or larger batch. | A12 (pending) |
-| V31-02 | Medium | 6 Sale | sell_spot and settle_elevator enforce a severe-moisture ELEVATOR_REJECTED gate, but settleLimitOrdersNight sells any bu lot through sellSpotLot at Night using only quantity and market quote, so a too-wet lot can be sold without the rejection or drying/shrink fees. | `src/farmbench/engine/market-system.ts#settleLimitOrdersNight; src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries; src/farmbench/tools/registry/logistics.ts#settle_elevator; src/farmbench/engine/elevator.ts#elevatorMoistureDisposition` | Apply the same handlingProfile severe-moisture and drying-fee checks in settleLimitOrdersNight before sellSpotLot, and refuse or defer a wet lot with ELEVATOR_REJECTED plus enablingTool manage_storage. | Park a limit order on a dry lot and confirm a normal fill with grade/dockage lines. | Park a limit order on a severely wet lot and confirm no fill, with a specific moisture rejection and a dry_batch enabling tool. | A11 (pending) |
-| V31-03 | Low | 4 Aeration / 5 risk | resolveAerationHumidity and dryerBatchFuelGallons (alias batchDryingFuelGallons) are exported helpers with no callers anywhere in src; aeration uses a different inline humidity resolver and the batch fuel math is not shared with the dryer handler. | `src/farmbench/engine/harvest-moisture.ts#resolveAerationHumidity; src/farmbench/engine/drying.ts#dryerBatchFuelGallons; src/farmbench/tools/registry/storage.ts#aerateGrainLot` | Call resolveAerationHumidity from the aerate handler and dryerBatchFuelGallons from the drying cost path so the published equilibrium/fuel math actually governs state instead of remaining advisory. | Aerate a lot at high ambient humidity and confirm the equilibrium moisture uses the resolved humidity. | Aerate with unsupported profile inputs and confirm a typed rejection with a recovery hint. | A12 (pending) |
+| ID | Severity | Title | Primary evidence |
+|---|---|---|---|
+| V31-01 | Low | resolveAerationHumidity is an uncalled helper | engine/harvest-moisture.ts#resolveAerationHumidity:323; engine/storage-logistics.ts#storageAirForDay:213 |
+| V31-02 | Low | Harvest moisture discount is preview-only | engine/harvest.ts#moistureDiscountCents:193; observability.ts:1771; logistics.ts:1982-1985 |
+| V31-03 | Low | Moisture-source precedence in docs contradicts the live aeration path | engine/harvest-moisture.ts#resolveAerationHumidity:323-345; tools/registry/storage.ts#aerateStorage:983-995 |
 
-## Notes
+## V31-01 — resolveAerationHumidity is an uncalled helper (Low)
 
-Every finding has a concrete file/symbol fix. Fixes are proposals only; the concurrent A1–A16 stream may already have landed some of them.
+**Evidence class:** source-verified
+
+`resolveAerationHumidity` would let caller RH win over weather RH, but a whole-tree caller search finds only its definition. The live aeration path uses `storageAirForDay`, which ignores caller temperature/humidity overrides and uses seeded weather with a neutral fallback (storage-logistics.ts:208-243). No live caller-trust leak exists today; the seam is latent (source-verified).
+
+**Fix:** Remove `resolveAerationHumidity` or make it delegate to `storageAirForDay` so future wiring cannot reintroduce caller RH dominance.
+
+**Positive regression:** Aeration with caller `relativeHumidityPct:5` yields the same equilibrium moisture as without it.
+
+**Negative regression:** If a future caller is wired to `resolveAerationHumidity`, a regression must assert `source === "weather"` and caller RH in `ignoredArgs`.
+
+## V31-02 — Harvest moisture discount is preview-only (Low)
+
+**Evidence class:** source-verified
+
+`moistureDiscountCents` produces a per-point preview estimate explicitly labeled preview-only; cash dockage is computed by buyer terms and the scale ticket in `settle_elevator`/`sell_spot`. An agent summing preview and ticket dockage would double-count, but the source discloses this (source-verified).
+
+**Fix:** Keep the `basis` string and add the same disclosure to the `sell_spot` response so both outlets describe the preview identically.
+
+**Positive regression:** A wet lot sale posts exactly the ticket dockage, with `moistureDiscountPreviewCents` present but not posted.
+
+**Negative regression:** A caller cannot pass a `moistureDiscountCents` argument to change posted cash; it must appear in `ignoredArgs`.
+
+## V31-03 — Moisture-source precedence in docs contradicts the live aeration path (Low)
+
+**Evidence class:** source-verified
+
+The prompt asks to trace aeration with caller airflow/exchange/current weather. The live path accepts caller `airflowHours` and `exchangeRatePerHour` (storage.ts:989-990) but resolves humidity only from seeded weather (storage-logistics.ts:234). The unused helper documents the opposite precedence, so prose and live behavior can diverge (source-verified).
+
+**Fix:** Document `storageAirForDay` as the single humidity authority and delete or deprecate the contradicting helper comment.
+
+**Positive regression:** Weather RH changes equilibrium moisture; caller RH does not.
+
+**Negative regression:** A stale doc link to `resolveAerationHumidity` must fail documentation validation.

@@ -1,25 +1,22 @@
-# Stage 7 — Observation and alerts (collateral and lien)
+# Stage 07 — Observation and alerts
 
-Verdict: **partial** — specific codes and enabling tools are published, but `get_lender_status` exposes no per-asset pledge/lien status and the covenant days are not named deadlines. Evidence: source-verified; runtime not re-probed.
+**Verdict: Partial — state disclosed, schema parity and whatIf caveat.**
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| `get_lender_status` returns base/covenants/termLoans/defaultedLoanId | source-verified | `finance.ts:1040-1080` | pass |
-| `SALE_REQUIRES_LIEN_RELEASE → release_lien` | source-verified | `observe-alerts.ts:2015` | pass |
-| `buildObservation` validates enabling tools | source-verified | `observe.ts:338-341` | pass |
-| Per-asset pledge/lien status in a read tool | source-verified | no read tool enumerates pledge/release markers | **fail (F-16)** |
-| Covenant/line days in `namedDeadlines` | source-verified | `observe-alerts.ts:378` | **fail (F-09)** |
+| `get_lender_status` discloses terms, collateral, lien release, deadlines | `finance.ts#getLenderStatus:1029-1188` | Returns `borrowingBaseCents`, `covenants`, `covenantInputs`, `lineLimit`, `persistedLineLimitCents`, `persistedSpreadPts`, `pledgedCollateral` with `lienRelease`, `primePct`, `rateBps`, `nextDue` | S |
+| `buildObservation` discloses deadlines | `finance.ts#namedDeadlines:199-207`, `engine/observe.ts#buildObservation` | `line_due`, `covenant_check`, `loan_due:<id>` with `get_lender_status` enabling tool | S |
+| Alert codes | `finance.ts:285` enabling hint on limit breach; `COVENANT_COLLATERAL_SALE_MARKER` via `credit.ts#withCovenantMarker` | Specific rejection + enabling tool | S |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + schema:** `get_lender_status`, `get_programs`, `get_observation`.
-- **Registration/availability:** phase `*`.
-- **Handler:** `getLenderStatusTool`, `buildObservation`, `namedDeadlines`.
-- **Engine mutation:** none on the read.
-- **Scheduler/Night:** night covenant checks reflected in status.
-- **Persisted state/invariants:** markers in `programsState.applications` readable via `get_programs`.
-- **Observation/alert:** enabling tools for rejection codes; no direct "which assets are pledged" readout.
-- **Ledger/NAV:** no divergence.
-- **Fix refs:** F-16, F-09.
+- **Tool / schema**: `get_lender_status` (`'*'`, readOnly); generated fallback schema omits `rating`/`guaranteePct` though handler reads them under `whatIf` (LIEN-01).
+- **Handler / read**: `finance.ts:1034-1188`; no mutation.
+- **Night caller**: none; observation rebuilt per round.
+- **Persistence**: read-only; `whatIf` does not persist (`finance.ts:1065-1098`).
+- **Observation / alert**: `get_upcoming_obligations` high-severity finance alert when payables exceed cash (CA `finance.md`).
+- **Ledger / NAV**: `navCents = computeNav(state).total` is published (`finance.ts:1040`) so covenant inputs are NAV-consistent.
+- **Fix LIEN-02**: put caller-derived `whatIf` values under a distinct `hypothetical` object; leave the top-level `rateBps`/`rating` from persisted state.
+- **Evidence class**: S; no runtime probe.

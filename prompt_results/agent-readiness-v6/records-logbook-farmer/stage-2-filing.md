@@ -1,45 +1,44 @@
-# Stage 2: Filing — records-logbook-farmer
+# Stage 2: Filing — records-logbook farmer
 
 ## Stage verdict
 
-Partially functional (bounded unique entries real; action truth gap — source-verified)
+Partially functional (source-verified; runtime not re-probed).
 
 ## Scope
 
-`file_log_entry` with actor, action, target and note: validation, daily identity, bounded retention, duplicate handling and agent-filed evidence treatment.
+`file_log_entry` with actor/action/target/note; validation, daily identity, bounded retention, duplicate handling and agent-filed evidence status.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `file_log_entry` (`documents`, M/A/E) — single registered mutation | source-verified |
-| Provider schema / fallback / aliases | Fallback/alias keys cover `actor`, `action`, `targetId`/`target_id`/`fieldId`, `note`; normalized at dispatch | source-verified |
-| Dispatcher validation | Dispatcher phase/schema/idempotency; empty or >64-char action returns `VALIDATION_ERROR` | source-verified |
-| Handler | `registry/records.ts#file_log_entry` → `fileOperationsLog` | source-verified |
-| Engine mutation | Appends a `LOG-<year>-<day>-<n>` entry with `filedByAgent:true`, note capped at 200 chars, retained to `MAX_OPERATIONS_LOG_ENTRIES` | source-verified |
-| Scheduler / Night caller | No Night caller re-files agent entries; verification reads them at check time | source-verified |
-| Persisted state / invariants | Ids deduplicated by scanning existing ids; `assertOperationsLogState` bounds entries and fields | source-verified |
-| Observation / alert | `get_records_status` lists entries; coverage/due lists update after filing | source-verified |
-| Ledger / NAV / scoring | No direct cash posting; filed entries feed verification and audit credit in scoring | source-verified |
+| Registry entry + phase | `file_log_entry` (`tools/registry/records.ts:40`) | source-verified |
+| Provider schema / fallback | `action`, `actor`, `targetId`, `note` registered in fallback table | source-verified |
+| Dispatcher validation | `action.trim()` length 1-64 → `VALIDATION_ERROR` otherwise (`operations-log.ts:180-183`) | source-verified |
+| Handler | `fileOperationsLog` (176-209) → `appendOperationsLogEntry` (74-84) | source-verified |
+| Engine mutation | Appends an entry with `filedByAgent:true`, `yearIndex`, `day`, `phase` | source-verified |
+| Scheduler / Night caller | None required; synchronous | source-verified |
+| Persisted state / invariants | Id `LOG-<year>-<day>-<suffix>` with a taken-id loop (186-192); retention `slice(-120)`; `assertOperationsLogState` | source-verified |
+| Observation / alert | Filed entries removed from `recordsDue` once the action/target match exists | source-verified |
+| Ledger / NAV / scoring | No cash posting; evidence affects verification outcomes | source-verified |
 
 ## Positive path
 
-Filing an entry for a completed spray with actor/target/note stores a unique dated log row and raises coverage.
+A valid entry is retained with a unique daily id and clears the matching due record.
 
 ## Negative / guard path
 
-An empty action or a 65-char action is rejected with no entry; a bare `action:'plant'` with no work order is currently accepted (M-38-2).
+Empty or >64-char action fails non-destructively; `note` is silently truncated to 200 chars (line 201), which is bounded but loses detail.
 
 ## Exact source citations
 
-- src/farmbench/engine/operations-log.ts#fileOperationsLog#MAX_OPERATIONS_LOG_ENTRIES
-- src/farmbench/engine/state/invariants-extra.ts#assertOperationsLogState
+- `src/farmbench/engine/operations-log.ts#fileOperationsLog`, `#appendOperationsLogEntry`
+- `src/farmbench/tools/registry/records.ts#recordsToolEntries`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe.
 
 ## Stage-specific findings
 
-
-- **M-38-2 (Medium)** — Action string is self-attested rather than work-derived.
+- **L-38-4 (Low):** note truncation at 200 characters is silent; an agent cannot tell that evidence detail was dropped from the response.

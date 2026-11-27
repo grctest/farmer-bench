@@ -1,38 +1,32 @@
-# Stage 10 — Settlement, ledger and NAV
+# Stage 10: Settlement, ledger and NAV — paid weather service
 
-**Gate verdict:** Settled + durable = pass. **Stage: fully functional** for settlement mechanics (independent of whether the service is useful).
+**Stage verdict: Fully functional.** A charge posts once as a balanced double entry; cash and NAV are derived from the ledger and survive ticks.
 
-## Question
-
-Does the 2,000¢ subscription/visit post once through `postLedgerEntry`, do cash and NAV reflect it at the same tick, does `scoreFarmRun` account for it, and does no second path recharge it?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Claim | Status | Source symbols (file:line) | Evidence class |
+| Claim | Exact source symbol | Class | Result |
 |---|---|---|---|
-| Fee posts once via `postLedgerEntry` | Holds — per uncached call; balanced professional_fees/cash pair | `info-advice.ts#invoke:205-224`; `ledger.ts#postLedgerEntry:132-191` | source-verified |
-| Subscription posts 18,000¢ once | Holds via `payCash`, guarded by `ALREADY_ACTIVE` | `info-economy.ts:436-448,474-478`; `info-common.ts#payCash:54-81` | source-verified |
-| Cash from ledger at same tick | Holds — `cashCents: accountBalanceCents(ledger,'cash')` in returned state | `info-advice.ts:230-233`; `info-common.ts:76-79` | source-verified |
-| NAV reflects cash | Holds — `computeNav` raw sums use `state.finance.cashCents` | `scoring.ts#collectRawSums:508`; `#computeNav:635-641`; `#scoreFarmRun:813` | source-verified |
-| Ledger invariant | Holds — global balance plus cash==finance.cashCents checked by invariant hub | `ledger.ts#assertLedgerBalanced:214`; `invariants.ts:698-709` | source-verified |
-| No second recharge path | Holds — grep shows only handler/postLedgerEntry/payCash; idempotency key dedupes identical calls | `dispatcher.ts:774-793`; `registry.ts#TOOL_BY_NAME:432-441` | source-verified |
-| Persistence across tick/year | Holds structurally — state committed by dispatcher and re-validated on read | `dispatcher.ts:1459-1511`; `tick.ts#runTick:95-105`; `persistence/snapshot-storage.ts#writeSnapshotImpl` | source-verified |
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| Balanced posting | src/farmbench/tools/registry/info-advice.ts:512-531; src/farmbench/engine/ledger.ts:140-199 | source-verified | professional_fees debit = cash credit; postLedgerEntry rejects imbalance |
+| NAV | src/farmbench/engine/scoring.ts:968-1009 | source-verified | scoreFarmRun computes NAV from ledger cash and receivables |
 
-## End-to-end trace
+## Complete end-to-end trace
 
-| Step | Detail | Symbol / location | Class |
-|---|---|---|---|
-| Public tool / schema | No amount argument on either paid tool | `info-advice.ts:48-53`; `info-economy.ts:405-412` | source-verified |
-| Registration / availability | Single registrations, phase `*` | `info-advice.ts:46-51`; `info-economy.ts:407-410` | source-verified |
-| Handler | Cost from `advisedVisitCostCents`/catalog `costCents`; balanced postings | `info-advice.ts:113-128,205-224`; `info-common.ts:54-81` | source-verified |
-| Engine mutation | `ledger`, `finance.cashCents`, `adviceVisits`, `subscriptionRecords` | `info-advice.ts:226-252`; `info-economy.ts:479-490` | source-verified |
-| Scheduler / Night caller | Night settlement does not re-charge advice; no advice receivable | `finance-system.ts#createFinanceSystem` (grep: no advice item) | source-verified |
-| Persisted state / invariants | `assertStateInvariants` after every tick and on persisted read | `tick.ts:102-104`; `persistence/persisted-json.ts#parsePersistedState` | source-verified |
-| Observation / alert | Fee visible in `data.costCents`/`publishedCostCents`; `get_subscriptions` shows records | `info-advice.ts:258-259`; `info-economy.ts:518-526` | source-verified |
-| Ledger / NAV settlement | Postings stable across tick/year; NAV includes cash at par in both bases | `scoring.ts:508,656-704`; `ledger.ts:181-190` | source-verified |
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- `finance.cashCents` is replaced by `accountBalanceCents(ledger,'cash')` (`src/farmbench/tools/registry/info-advice.ts:549-552`).
+- Deduped requests prevent a second charge on the same day/topic.
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-## Findings
+## Findings at this stage
 
-No settlement defect found. Note: this stage being sound does **not** make the service economically viable — see stage 12.
+No stage-specific defect found; every applicable gate is source-verified as passing.
 
-Runtime: **not re-probed**. Ledger/NAV arithmetic is source-verified; a persisted-run replay was not executed.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

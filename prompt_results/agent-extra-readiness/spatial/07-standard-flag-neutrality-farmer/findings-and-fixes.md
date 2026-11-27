@@ -1,130 +1,80 @@
 # Findings and fixes — standard-flag neutrality
 
-Severity order: Critical → High → Medium → Low. Every finding cites a file/symbol pair with its live-caller chain or a fixed-seed `--seed 1` probe that produced the observed result. Probe outputs are summarized in [README.md](README.md). All probes ran against the `/tmp/opencode/probe-spatial-07-mirror` snapshot described there; lens-critical source symbols were cross-checked in the live tree.
+Severity order: High → Medium → Low. Every finding cites a file/symbol pair with its live-caller chain or a `--seed 1` probe actually executed (see [README.md](README.md)). `[SOURCE]` = direct read; `[PROBE]` = executed.
 
 ---
 
-## F1 — Critical: explicit standard flags write provenance into scored state and split the hash
+## F1 — High: explicit standard `cellM:1` changes `stateHash` with identical NAV
 
-**File/symbol:** `src/farmbench/engine/facade.ts#createRun:92-141` (line 92 `explicitConfig`, line 105 `resolveRunConfig(...)`, line 140 `applyRunConfigToState`) and `:144-153` (explicit-only `competitors` seeding); `src/farmbench/engine/run-config.ts#applyRunConfigToState:295-357` (line 356 `runConfig: config`); `src/farmbench/engine/facade.ts#stateHash:326-330`.
+**File/symbol:** `src/farmbench/engine/run-config.ts#resolveSpatialConfig:144-161` honors `cellM:1` while forcing zones/grid off; `#isCanonicalStandardConfig:318-335` requires `config.spatial.cellM === 10` (`:328`); `src/farmbench/engine/facade.ts:101-105` treats `cellM !== 10` as explicit and `:158-163` stamps `runConfig` onto state; `#stateHash:397-398` hashes the stamp. Live-caller chain: `cli/commands/run.ts:268-270` → `resolveRunConfig:255` → `createRun:121-163` → `stateHash`.
 
-**Live-caller chain:** `src/farmbench/cli/commands/run.ts#runRunCommand:174-227` (parse at 177-183, forward at 199-226) → `src/farmbench/runner/dispatcher-scripted.ts#runDispatcherNoopYears:50-59` → `createRun` → `resolveRunConfig` (`run-config.ts:200-261`) → `applyRunConfigToState` → `stateHash`; the session systems are then built by `src/farmbench/runner/dispatcher.ts#createSession:360-415` and ticked by `src/farmbench/engine/facade.ts#endPhase:232-289`.
+**`--seed 1` probe:** implicit `09ca647bb41fbcf671229a7354e047f840e884fe3b3b52cbc787a3c84e720f26`; explicit `STANDARD_SPATIAL` identical; explicit standard `{cellM:1,zonesEnabled:true,gridEnabled:true}` → `b43dbf822cbb2fafe564a415fdfe6fb53b7a05e2452a908934a3b2d75b317e6c`. After 4 phases: `76e98f0c…` vs `9723033f…`. `gridTickEnabled=false`, no zones/grid on all three.
 
-**`--seed 1` probe:** implicit `finalHash 718082a31150592b7f6f3caba4ca4a924242b791e0a9fa72465d54c90ac977c3` vs explicit `1d73c3fa0f60d33b47bcb25e503415a24a4bd3276b0fed27987977829c29fd5b`, both `navCents 21175513`, both 1460 steps. Opening attribution: implicit `a103cd89…`; explicit `b1305710…`; explicit minus `runConfig` *and* `competitors` = `a103cd89…`; implicit plus resolved `runConfig` = explicit minus competitors = `5d256165…`. Both writes are independently sufficient.
+**Impact:** `lat.md/architecture.md#Rulesets and comparability:29` and `lat.md/design-decisions.md#Realism behind data presence:47-49` promise explicit standard stays bit-identical; a legal flag breaks that promise for hash while physics is untouched.
 
-**Impact:** `lat.md/architecture.md#Rulesets and comparability` ("legacy-identical hashes") and `lat.md/design-decisions.md#Realism behind data presence` ("standard hashes stay legacy-identical") are false on every flagged path. Standard runs with identical physics cannot share a leaderboard, and the exact strategy this persona relies on — proving flag neutrality — fails.
-
-**Fix:** (1) remove `runConfig: config` from the returned state in `applyRunConfigToState` (run-config.ts:350-357) and carry the config on `FarmRun` as a new non-hashed `provenance` field (facade.ts:60-68); (2) stop seeding `state.competitors` from the `explicitConfig` branch at facade.ts:142-153 — seed it for every run that has `catalog.competitors`, or keep it out of `FarmState` entirely; (3) keep `gridTickEnabled` (`grid-tick.ts:217-222`) reading ruleset from the new provenance so physics gating survives; (4) add a golden/metamorphic assertion (F5) that opening and 1460-tick hashes are equal for implicit vs explicit standard.
+**Fix:** in `resolveSpatialConfig`, canonicalize `cellM` to 10 when `ruleset === 'standard'` (zones/grid already forced off), or relax `isCanonicalStandardConfig:328` to ignore `cellM` when the grid is disabled. Add a regression test asserting `stateHash(implicit) === stateHash(explicit cellM:1 standard)` across 4 phases.
 
 ---
 
-## F2 — High: a no-op standard override (`cellM`, `livestockDetail`) changes the hash without changing physics
+## F2 — Medium: full standard spatial flags are not reachable through the public CLI
 
-**File/symbol:** `src/farmbench/engine/run-config.ts#resolveSpatialConfig:109-111` (standard branch honours `override.cellM` although line 98 says "no engine system reads spatial config in PRE"), `:121-136` (`resolveLivestockDetail` records non-herd detail with "behavior same"), and `src/farmbench/engine/facade.ts#createRun:133-141` (passes `config.spatial.cellM` to `buildStartingState`).
+**File/symbol:** `src/farmbench/cli/commands/run.ts:62-69` registers only `--ruleset` and `--cellM`; `:268-270` passes `spatial = {cellM}` only. `STANDARD_SPATIAL`/`REALISM_SPATIAL` (`run-config.ts:62-80`) include `zonesEnabled`/`gridEnabled` but are programmatic-only. `src/farmbench/tools/input-schema-fallbacks.json` normalizes `zoneId`/`cellM` on work-order tools but exposes no run-config setter.
 
-**Live-caller chain:** `cli/commands/run.ts:179,183` → `parseSpatialCellM`/`parseLivestockDetail` → `createRun` options → `resolveRunConfig:208-212` → `createRun:133-141` → `applyRunConfigToState` → hashed `runConfig`.
+**Impact:** an agent cannot pass the exact flags the persona is told to compare; "explicit `STANDARD_SPATIAL`" exists only in the engine API. `lat.md/architecture.md#Rulesets and comparability:29` describes constants as consumed by run creation, but the public surface reaches only one of three fields.
 
-**`--seed 1` probe:** `createRun({seed:'1', rulesetId:'standard', spatial:STANDARD_SPATIAL})` opening hash `b1305710…`; same with `spatial:{cellM:1,zonesEnabled:true,gridEnabled:true}` → `6268d7cd…`; same with `livestockDetail:'individual'` → `3f85b622…`. All three: NAV `26586000`, 0 `gridRef`, 0 zones, `gridTickEnabled:false`. So a flag that cannot change any simulation outcome still changes run identity.
-
-**Impact:** hash drift is demonstrably provenance leakage, not a physics difference; it makes `--cellM 10` (the documented standard default) unsafe as an "explicit is harmless" flag.
-
-**Fix:** in `resolveSpatialConfig`, when `ruleset === 'standard'` return `STANDARD_SPATIAL` verbatim and ignore `override.cellM`; in `resolveLivestockDetail`, return `'herd'` for `standard` regardless of override (or record the override only on the non-hashed provenance from F1). Keep the validation of *valid* override values so typos still fail closed.
+**Fix:** add `--zones`/`--grid` flags (or `--spatial standard|realism`) to `cli/commands/run.ts` and a read-only `get_run_config` tool returning resolved `rulesetId`, `spatial`, `livestock.detail`, `difficulty`, `observability`.
 
 ---
 
-## F3 — High: scoring and run results carry no ruleset/spatial fingerprint, so equal NAV hides hash drift
+## F3 — Medium: equal NAV cannot detect hash drift; no physics-only digest exists
 
-**File/symbol:** `src/farmbench/engine/scoring.ts#scoreFarmRun:596-631` / `#FarmScoreBreakdown:558-569` (no hash/config fields), `#SCORING_POLICY_HASH:546-556` (versions policy, not run config); `src/farmbench/runner/dispatcher-scripted.ts#DispatcherScriptedResult:25-32` (only `finalHash`/`navCents`).
+**File/symbol:** `src/farmbench/engine/scoring.ts#scoreFarmRun:968-1014` prices state without `runConfig`; `facade.ts#stateHash:397-398` hashes the whole state including provenance. `[PROBE]` `terminal.total = 35181000` on all three runs while hashes differ.
 
-**Live-caller chain:** `runRunCommand:188-237` → `runDispatcherNoopYears:103-114` → CLI JSON result; scoring reaches snapshots/leaderboards via `src/farmbench/engine/facade.ts#snapshot:312-324` and `src/farmbench/runner/rankability.ts#isRankable`.
+**Impact:** "identical NAV" (F1 probe) is not evidence of comparability; no digest separates cosmetic provenance from physics. `lat.md/design-decisions.md#Comparability contracts:19-25` is enforced for system sets but not for hashes.
 
-**`--seed 1` probe:** `scoreFarmRun` for both arms returned the identical object `{nav: 21175513, profit: -5410487, outcome: 'completed'}` while terminal hashes were `718082a3…` and `1d73c3fa…`. `navEqual: true`, `hashEqual: false`.
-
-**Impact:** the benchmark cannot distinguish "same run, same identity" from "different standard hash, same money" at the publication boundary — the exact blind spot flagged by `lat.md/testing-readiness.md#Stress horizons and comparability`.
-
-**Fix:** add `stateHash`, `rulesetId` and a canonical `spatial`/`livestockDetail` fingerprint to `FarmScoreBreakdown` (scoring.ts:558-569,596-631) from `snapshot(run)`/`run.provenance`; add the same fields to `DispatcherScriptedResult` (dispatcher-scripted.ts:25-32,103-114); make `isRankable` reject same-NAV runs whose standard fingerprint differs.
+**Fix:** publish `physicsHash = canonicalHash(state without runConfig/provenance)` alongside `stateHash`; require both in the validity evidence bundle; alert when standard runs share NAV but differ in `stateHash`.
 
 ---
 
-## F4 — Medium: orientation hides the resolved config for implicit standard runs
+## F4 — Medium: `enforceLOD`/`lodBriefingWarning` are dead helpers; the warning that reaches notices bypasses them
 
-**File/symbol:** `src/farmbench/tools/registry/foundation.ts#runConfigReport:539-548` (returns `state.runConfig ?? null`, tool declared at `:122`, dispatched at `:694`) and `src/farmbench/engine/observe.ts#buildObservation:777` (no ruleset/spatial field).
+**File/symbol:** `src/farmbench/engine/spatial/parallel/lod.ts#enforceLOD:69-80` has no caller anywhere in `src`, `scripts`, `tests`; `#lodBriefingWarning:57-59` is called only by `enforceLOD:75`. `src/farmbench/engine/spatial/grid-tick.ts:836-848` instead pushes a notice with `message: entry.lodWarning` (set from `decideLOD` at `:428`). `lat.md/spatial-internals.md#Level of detail:35-37` claims `lodBriefingWarning` surfaces downgrades to the agent.
 
-**Live-caller chain:** `src/farmbench/runner/dispatcher.ts#invokeTool` → `foundation.ts:694` → `runConfigReport`; `get_observation` → `registry/observe.ts:251-272` → `buildObservation`.
+**Impact:** a doc-named publication helper is a no-caller seam, though the warning itself does reach `state.notices` → `buildObservation` (`observe.ts:2450`). An audit that trusts the doc would count a warning that the helper never emits.
 
-**`--seed 1` probe:** `invokeTool(session,'get_run_config')` on the implicit run returned `{configId:'standard', difficulty:'standard', observabilityLevel:'full', perturbationProfile:'baseline', runConfig:null}`; the explicit run returned the full config object. `JSON.stringify(buildObservation(state)).includes('ruleset')` was `false` in both.
-
-**Impact:** an agent cannot confirm from its own tools that an implicit run actually resolved to canonical standard; it sees `null` for the very case that must be the baseline.
-
-**Fix:** have `runConfigReport` resolve defaults through `resolveRunConfig(catalog, {})` when `state.runConfig` is absent (the catalog is available on `FarmRun`), and add `rulesetId`/`spatial`/`livestockDetail` to `buildObservation`'s compact view.
+**Fix:** call `enforceLOD` from `ensureFieldGrid:392` and use its `briefingWarning` for the notice, or delete both helpers and update the doc. `decideLOD`/`estimateGridMB` themselves are live (`:392`, `:1043`) — do not remove those.
 
 ---
 
-## F5 — Medium: no executable check enforces flag neutrality
+## F5 — Low: resolved ruleset/spatial config is absent from observation
 
-**File/symbol:** `src/farmbench/validity/metamorphic.ts#METAMORPHIC_RELATIONS:169-249` and `#REQUIRED_METAMORPHIC_IDS:252-266` (no `standard-flags-hash-neutral` relation); `src/farmbench/validity/gates.ts#ValidityGateId` (V1–V9 cover horizon/fairness/outcomes, not spatial-flag neutrality).
+**File/symbol:** `src/farmbench/engine/observe.ts#buildObservation` has no `runConfig`/`spatial` section; `[PROBE]` the seed-1 observation includes notices and field data but no resolved flags. `src/farmbench/tools/registry.ts` has no `get_run_config` tool.
 
-**Live-caller chain:** `runMetamorphicSuite`/`assertMetamorphicCoverage` → these lists; `evaluateValidityGates` → V1–V9 — neither calls `stateHash` on an implicit/explicit standard pair.
+**Impact:** the persona cannot confirm "which ruleset/config am I in" before acting, so a hash-neutrality experiment cannot be preflighted; `lat.md/tool-domains.md#Registry groups` implies broader observability.
 
-**`--seed 1` probe:** the drift was only observable because the audit wrote its own A/B probe; neither `bun run farmbench run --seed 1` metadata nor any validity/metamorphic suite reports it. `lat.md/testing-readiness.md#Stress horizons and comparability` is prose, not a gate.
-
-**Impact:** the contract can regress silently; there is no red test for the critical finding.
-
-**Fix:** add a `standard-flags-hash-neutral` relation to `METAMORPHIC_RELATIONS` and `REQUIRED_METAMORPHIC_IDS` that builds both runs with `seed:'1'`, asserts equal opening `stateHash` and equal hash after 1460 `end_phase`/`end_day` calls, and that no field gains `gridRef`/`zones`. Wire it into `runMetamorphicSuite` so `bun test` and `bun run methodology:check` fail if the relation disappears.
+**Fix:** embed `runConfig: {rulesetId, spatial, livestockDetail, difficulty}` in `buildObservation` (omit entirely for canonical standard to preserve hashes) and register a read-only tool for it.
 
 ---
 
-## F6 — Low: `zonesEnabled`/`gridEnabled` are advisory fields with no engine reader
+## F6 — Low: `computeDirtyChunks` (parallel codec) and `encodeFieldDelta` have no production callers
 
-**File/symbol:** `src/farmbench/engine/run-config.ts:47-58,109-116` (constructed) and `src/farmbench/engine/state/invariants-advanced-systems.ts:394-398` (shape-checked); no production reader in `src/`.
+**File/symbol:** `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#computeDirtyChunks:21-45` is called only from `scripts/bench/parallel-bench.ts:198,201`; `src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta:1186-1210` has no caller. The live persisted path instead uses `#encodeRecordFieldDelta:1217-1245` via `persistence/grid-snapshots.ts:73`. `decodeDelta` is live via `grid-tick.ts:1260`.
 
-**Live-caller chain:** `resolveRunConfig:208` → stored on hashed `runConfig` → invariant validator. The real physics switch is data presence plus `gridTickEnabled` (`grid-tick.ts:217-222`, called by `applyGridTickToState:670` from `agronomy.ts:1259`).
+**Impact:** two doc-named helpers are advisory-only; `lat.md/spatial-internals.md#Delta encoding:41-45` names them as the replay path. Not directly a standard-flag defect, but relevant to "published helper with no caller" discipline.
 
-**`--seed 1` probe:** `resolveSpatialConfig('standard',{cellM:1,zonesEnabled:true,gridEnabled:true})` forced both flags to `false`; standard runs had 0 `gridRef`/0 zones and `gridTickEnabled:false`, so forcing the flags true changed no physics.
-
-**Impact:** the "spatial flags" in `lat.md/spatial-realism.md` are documentation-level knobs; a reader may assume they are the live gate. They are not — and they still reach the hash (F1/F2).
-
-**Fix:** either delete the two fields from `SpatialConfig` and document realism as data-presence-only, or give them a live consumer: make `gridTickEnabled` and zone creation check `runConfig.spatial.zonesEnabled`/`gridEnabled` in addition to data presence, and add a test that a realism run with `gridEnabled:false` allocates no raster.
-
----
-
-## F7 — Low: the agent has no tool to state flags, so the A/B loop is operator-only
-
-**File/symbol:** `src/farmbench/tools/registry/foundation.ts:122` (`get_run_config` is read-only), `src/farmbench/tools/input-schema-fallbacks.ts` / `.json` (no `ruleset`/`cellM`/`spatial` keys), `src/farmbench/tools/registry.ts#TOOL_REGISTRY`.
-
-**Live-caller chain:** `parseCliOptions` → `cli/commands/run.ts:174-227` is the only flag-entry path; `createSession` → `invokeTool` exposes no setter.
-
-**`--seed 1` probe:** 403 registered tools; `get_run_config` and `get_observation` present, `set_run_config` absent; fallback schema inventory has no run-config keys. The persona's two farms had to be created by separate CLI invocations.
-
-**Impact:** acceptable by immutability design (`lat.md/catalog.md#Run configuration`), but it means "agent runs with explicit standard flags" is impossible with tools alone; only `public/engine.ts#resolveRunConfig`/`createRun` library callers can stage both arms.
-
-**Fix:** document flags as creation-time/operator-only for this persona, and expose the resolved standard config through `get_run_config` (F4) so the agent can at least verify which arm it is in. Do not add a mutable setter — run config must remain immutable.
-
----
-
-## F8 — Low: two validators for one vocabulary with unreachable CLI error path
-
-**File/symbol:** `src/farmbench/engine/run-config.ts#parseRulesetId:68-73` (`RangeError('--ruleset must be one of standard, realism_v1.')`) vs `#resolveRunConfig:204-207` (`unknown ruleset: …`); CLI gate at `src/farmbench/cli/commands/run.ts:56-61` (`enumFlag`).
-
-**Live-caller chain:** `enumFlag` rejects bad strings before `run.ts:177` calls `parseRulesetId`; library callers reach only `resolveRunConfig`'s check.
-
-**`--seed 1` probe:** CLI `--ruleset bogus` → exit 2 with the `enumFlag` message; direct `parseRulesetId('bogus')` → the `RangeError`; no production path emits both.
-
-**Impact:** harmless duplication; two error strings for the same rejection make CLI and library diagnostics diverge.
-
-**Fix:** have `resolveRunConfig` call `parseRulesetId` on a string selection (or export one `parseRulesetSelection` used by both) so there is a single error vocabulary; keep `enumFlag` for early CLI feedback.
-
----
+**Fix:** call `encodeFieldDelta` from session snapshot capture or remove it and its doc mention; route `computeDirtyChunks` into `grid-tick` dirty detection or label it bench-only.
 
 ## Severity summary
 
 | ID | Severity | One-line |
 |---|---|---|
-| F1 | Critical | Explicit standard flags attach `runConfig` + competitor arena to scored state; 365-day hashes split with equal NAV |
-| F2 | High | No-op standard overrides (`cellM:1`, `livestockDetail:individual`) change the opening hash with zero physics effect |
-| F3 | High | Scores/results carry no ruleset/spatial fingerprint, so equal NAV hides the hash drift |
-| F4 | Medium | Implicit `get_run_config` reports `runConfig: null`; observation omits ruleset entirely |
-| F5 | Medium | No metamorphic relation or validity gate checks standard-flag hash neutrality |
-| F6 | Low | `zonesEnabled`/`gridEnabled` are invariant-checked only; data presence plus `rulesetId` is the real gate |
-| F7 | Low | No tool can state flags; A/B comparison is operator/library-only |
-| F8 | Low | Two ruleset validators with different error strings; CLI makes the parser's error unreachable |
+| F1 | High | Explicit standard `cellM:1` forks `stateHash` with equal NAV |
+| F2 | Medium | Public surface cannot pass `zonesEnabled`/`gridEnabled`; no config read tool |
+| F3 | Medium | Equal NAV hides hash drift; no physics-only digest |
+| F4 | Medium | `enforceLOD`/`lodBriefingWarning` have no live caller |
+| F5 | Low | Resolved config absent from observation |
+| F6 | Low | `computeDirtyChunks`/`encodeFieldDelta` are bench/advisory-only |
+
+## Blocker
+
+None. All probes ran with Bun 1.4.5; no source or doc file was modified.

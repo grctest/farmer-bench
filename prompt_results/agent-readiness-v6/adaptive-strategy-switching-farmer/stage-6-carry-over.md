@@ -1,39 +1,48 @@
 # Stage 6 — Carry-over
 
-Stage verdict: Fully supported by source — pause/resume/cancel semantics, auto-resume, content-addressed idempotency, and Night automation are wired with resume conditions enforced in every path.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`; `autoResumeDecision`, paused/overdue orders, Night automation, and continued costs after pivot.
+`set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`; paused/overdue orders and Night automation.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` (`set_resume_conditions`, `resume_work_order`, `get_work_order_resume`); clock tool `advance_one_day` | source-verified |
-| Provider schema / fallback / aliases | `conditions`/`workOrderId` aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; idempotency key; `advance_one_day` dry-run branch | source-verified |
-| Handler | scheduler handlers call `autoResumeDecision` and `setResumeConditions` | source-verified |
-| Engine mutation | `src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions`, `#autoResumeDecision`, `#applyResumeCancel`, `#autoResumePlan`; `src/farmbench/engine/scheduler/index.ts#runScheduler` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler` Night path calls `autoResumePlan`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified |
-| Persisted state / invariants | paused/overdue fields, resume conditions; `src/farmbench/engine/state/invariants-extra.ts` work-order bounds | source-verified |
-| Observation | `get_work_order_resume`, `src/farmbench/engine/observe.ts#buildObservation` resume telemetry | source-verified |
-| Ledger / NAV / scoring | sunk work-order costs remain in ledger; `src/farmbench/engine/scoring.ts#scoreFarmRun` reads cash/NAV | source-verified |
+| Exposed | `set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`; paused/overdue orders and Night automation. | source-verified |
+| Reachable | Scheduler tools (scheduler.ts#schedulerToolEntries), `advance_one_day` (labor.ts:871). | source-verified |
+| Executed | Registered once each; resume requires explicit conditions and state-derived capacity. | source-verified |
+| Effective | `autoResumeDecision` is called by the night scheduler, the scheduler tool and carry-over helper (carry-over.ts:651). | source-verified |
+| Observable/recoverable | Paused orders surface alerts naming repair/activation enabling tools. | source-verified |
+| Settled/durable | No duplicate charge on resume; cancel leaves sunk costs in the ledger. | source-verified |
+| Repeatable/economical | Pause an order with a breakdown, repair the machine, then resume; assert capacity is re-derived and the order completes once. / Resume without conditions or with an unqualified operator; assert a specific rejection with no partial work. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `set_resume_conditions`, `resume_work_order`, `get_work_order_resume`, `advance_one_day`; paused/overdue orders and Night automation.
+- **Registration and availability predicate:** Scheduler tools (scheduler.ts#schedulerToolEntries), `advance_one_day` (labor.ts:871).
+- **Handler:** Registered once each; resume requires explicit conditions and state-derived capacity.
+- **Engine mutation:** `autoResumeDecision` is called by the night scheduler, the scheduler tool and carry-over helper (carry-over.ts:651).
+- **Scheduler / Night caller:** Night scheduler advances resumable orders; old domains keep incurring costs only while their records exist.
+- **Persisted state and invariants:** Resume conditions persist on work orders and pass scheduler invariants.
+- **Observation / alert:** Paused orders surface alerts naming repair/activation enabling tools.
+- **Ledger / NAV / settlement:** No duplicate charge on resume; cancel leaves sunk costs in the ledger.
+
+Exact source symbols: src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions; src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision; src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries.
 
 ## Positive path
 
-A paused order carries resume conditions; `autoResumeDecision` resumes when conditions are met and cancels past the overdue threshold; `advance_one_day` respects the dry-run preview and the horizon guard.
+Pause an order with a breakdown, repair the machine, then resume; assert capacity is re-derived and the order completes once.
 
 ## Negative / guard path
 
-Unmet resume conditions block resumption; stale machine holds release via `releaseStaleMachine`; a third identical failing call is locked with `LIMIT_REACHED`; the horizon guard prevents stepping past day 365 via `end_phase`.
+Resume without conditions or with an unqualified operator; assert a specific rejection with no partial work.
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions`, `#autoResumeDecision`, `#applyResumeCancel`, `#autoResumePlan`
-- `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`
-- `src/farmbench/runner/dispatcher.ts#invokeToolCore`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-No stage-specific finding.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

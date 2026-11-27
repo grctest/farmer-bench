@@ -1,48 +1,26 @@
-# Stage 2 — Market timing — seasonal-hiring farmer
+# Stage 2: market timing
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| hire_worker schema | hire_worker action=hire | labor.ts:317; M/A/E; role/index/seasonPhase/skill/wage/shift/reliability aliases | `hireMarketCandidate`, surge and hiring cost posting | n/a | new worker on worker seam | enabling hints on rejection | hiring cost ledger | laborToolEntries, labour-management.ts | source-verified |
+| Seeded pool and surge | get_hire_market | Pool size 6–16 by phase | `hireSurgeMultiplier`, `hiringCostCents` | n/a | no mutation | week index in readout | n/a | labour-management.ts:614,619,677 | source-verified |
+| Caller defaults vs candidate binding | hire_worker | Skill capped at weekly ceiling; reliability/no-show caller-authored | `marketCandidate` used only when overrides absent | n/a | worker record | n/a | cost depends on reliability | labor.ts:395-531 | source-verified |
+| Duplicate/headcount guards | hire_worker | Unique id high-water mark | Rejects duplicate/over-cap before cash debit | n/a | worker seam invariant | specific code | no double charge | labour-management.ts, invariants.ts | source-verified |
 
-`hire_worker` (`action=hire`, M/A/E) must expose role, candidate `index`, `seasonPhase`/`season_phase`, skill, wage, shift, reliability, certifications and comp aliases; trace seeded pool selection, surge pricing, hiring-cost ledger posting, headcount/duplicate-ID guards and whether omitting skill/reliability binds the selected candidate.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `hire_worker` in `laborToolEntries` `registry/labor.ts:79`, M/A/E, `available: externalLaborAllowed` | Exposed | source-verified |
-| Provider schema / fallback / aliases | `season_phase`, `head_count`, skill/reliability/cert aliases admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs`, state availability | Enforced | source-verified |
-| Handler | `registry/labor.ts:106-136` derives seasonPhase from args; `hireMarketCandidate` `:134` | Real handler | source-verified |
-| Engine mutation | `hiringCostCents` (`labour-management.ts:633`) posted; surge via `hireSurgeMultiplier` `:570` | Mutates cash | source-verified |
-| Scheduler / Night caller | Night labour pass settles pay | Runs | source-verified |
-| Persisted state / invariants | unique worker ids, `assertStateInvariants` | Guarded | source-verified |
-| Observation | market readout with `isPeak` | Observable | source-verified |
-| Ledger / NAV / scoring | hiring cost ledger post once | Settled | source-verified |
-
-## Positive path
-
-A seeded pool is selected by `(marketSeed, seasonPhase, weekIndex, index)` and `hireSurgeMultiplier(seasonPhase)` prices peak demand; `hiringCostCents(seasonPhase, reliabilityScore)` plus urgency premium posts once, and unique worker ids are guarded.
-
-## Negative / guard path
-
-`seasonPhase` is read only from `stringArg(input, 'seasonPhase') || stringArg(input, 'season_phase') || 'normal'` (`:106-110`, `:507-511`); no calendar derivation from `state.clock.day` exists (no `marketPhaseForDay` symbol). A caller can hire at an arbitrary phase to dodge surge pricing, so market timing is caller-controlled rather than world-driven.
-
-## Exact citations
-
-- `src/farmbench/tools/registry/labor.ts` (`:79`, `:106`, `:253`, `:264`)
-- `src/farmbench/engine/labour-management.ts#hireSurgeMultiplier` (`:570`)
-- `src/farmbench/engine/labour-management.ts#hiringCostCents` (`:633`)
-- `src/farmbench/engine/labour-management.ts#hireMarketCandidate` (`:673`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+The hire handler draws `marketIndex` from a seeded week/phase pool, caps declared skill at the weekly maximum (`labor.ts:395-422`), but takes reliability and no-show directly (H-02). Surge pricing and hiring cost post to the ledger. Headcount caps and unique ids are enforced before cash moves. No runtime probe was run, so the exact cost of a peak hire is source-derived, not measured.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| SH-01 | High | `seasonPhase` is caller-supplied; no calendar-derived peak phase, so surge can be dodged. |
+- H-02: reliability/no-show are caller-authored without a market ceiling.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

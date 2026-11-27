@@ -1,28 +1,20 @@
 # Stage 2 — Acquisition and distinctness (`skid_loader_blade`)
 
-**Stage verdict:** Partially functional (new/used/lease work and the entity is not a free label; lease id caveat SLBLADE-005). All evidence `source-verified`; runtime `not re-probed`.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `buy_machine` (order 44), `lease_machine` (order 68), `sell_machine` (order 45). |
+| Schema | Generated closed keys from `input-schema-fallbacks.json` (`equipmentId`, `used`, `financed`, `machineId`, `options`, `recommendationId`); validated by `tool-validation.ts:39-71`. |
+| Availability | T1 passes `machineTierAllowedFor` with no certificate (`equipment-acquisition.ts:38-50`). |
+| Handler | Catalog row resolution, tier/used/options/lead/horizon/cash gates, issuer-owned machine id (`registry/machinery.ts:870-1310`); lease posts month 1 and schedules 11 payments (`:1707-1925`). |
+| Engine mutation | `buyMachine` appends a new `MachineState`, `recordPurchaseBasis` stamps basis (`equipment-acquisition.ts:53-80`); balanced equipment/cash posting (`:1284-1304`). |
+| Scheduler/Night | `leaseMachineCostCents` (`equipment-acquisition.ts:107-112`) is the single pricing authority for all 12 payments; `machineryLeaseNight` settles them. |
+| State/invariants | Caller `machineId` ignored and echoed (`:935-940`); duplicates refused (`:983-987`); unique ids checked (`invariants.ts:1084`). |
+| Observation | Result includes price, used flag, lead, delivery, queue position; status shows condition/hours/lease. |
+| Ledger/NAV | Owned machine adds `resaleValueCents` to NAV (`scoring.ts:549-550`); leased machine carries `resaleValueCents: 0`, `leased: true` (`registry/machinery.ts:1880-1893`). |
+| Symbols | `equipment-acquisition.ts#buyMachine/#sellMachine/#leaseMachineCostCents`; `machinery.ts#USED_MACHINE_CONDITION` (`:512`). |
 
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| New 180,000¢ / used 90,000¢ / lease 4,800¢/mo from catalog, 0-day lead | `catalog/data/equipment.json:466-491`; `tools/registry/machinery.ts#buy_machine:844-1257`, `#lease_machine:1681-1879` | source-verified | Executed / Effective | Pass — prices from catalog, no caller economics |
-| Used mint at condition 58 / 2000 h | `tools/registry/machinery.ts:1167-1197`; `engine/machinery.ts#USED_MACHINE_CONDITION:512`, `#realisticResaleValueCents:477-492` | source-verified | Executed | Pass |
-| Caller cannot acquire a free label on base loader | `tools/registry/machinery.ts#buy_machine:846-859` (`UNKNOWN_EQUIPMENT`), `:909-915` (caller `machineId` ignored/echoed), `:1258-1276` (ledger debit) | source-verified | Reachable / Effective | Pass |
-| Distinct `machineId` per acquisition, engine-issued | `tools/registry/machinery.ts#nextMachineId:264-272`; `engine/equipment-acquisition.ts#buyMachine:53-80` | source-verified | Settled | Pass |
-| Lease months 1+11 scheduled, ledger posted | `tools/registry/machinery.ts:1805-1843`; `engine/equipment-acquisition.ts#leaseMachineCostCents:107-112` | source-verified | Settled | Pass |
-| Caller-supplied machineId on lease | `tools/registry/machinery.ts:1740-1742` | source-verified | Reachable | Fail — SLBLADE-005 |
+**Evidence matrix:** published prices are catalog-derived (`:923-925`, `:1736-1765`) — source-verified; used mint is 58 condition / 2000 h (`:1192-1194`) — source-verified; no free label on base loader (a new machine with an issuer id is always appended) — source-verified; 0-day lead from catalog (`machinery.ts:525-542`) — source-verified.
 
-## Full trace
-
-- **Public tool / schema:** `buy_machine` (`phase: M/A/E`, schema keys `equipmentId`, `used`, `financed`, `machineId`, `options` verified in `input-schema-fallbacks.json#buy_machine`); `lease_machine` (`#lease_machine`).
-- **Availability:** T1 passes `machineTierAllowedFor` (`engine/equipment-acquisition.ts:38-50`) with no certificate; cash gate at `:1151-1157` / `:1798-1804`.
-- **Handler / engine mutation:** catalog lookup → option parse → idempotency marker (`equipmentOrderKey:229-244`) → `applyEffects` `equipment`/`cash` posting → `buyMachine` append; used `resaleValueCents` uses `realisticResaleValueCents` so the buy/sell spread cannot mint NAV.
-- **Scheduler/Night:** 0-day lead means `machineDelivered` (`engine/machinery.ts:567-575`) returns true immediately; lease payments settle in `finance/obligations-night.ts#machineryLeaseNight`; lease return at expiry.
-- **State / invariants:** `state.machinery.machines`, ledger, `state.scheduled`; `assertStateInvariants` enforces unique machine ids (`state/invariants.ts:1003`) and non-negative money.
-- **Observation:** `get_machinery_status` discloses `leased`, `leaseRemainingDays`, `resaleValueCents`, `fullConditionValueCents`; rejection codes `UNKNOWN_EQUIPMENT`, `INSUFFICIENT_CASH`, `USED_UNAVAILABLE`, `LEASE_UNAVAILABLE` are state-preserving.
-- **NAV:** distinct `fullConditionValueCents` basis per machine; `scoring.ts:546-548`.
-
-## Finding references
-
-- SLBLADE-005 (Medium) — lease caller machineId.
+**No finding at this stage.** **Regressions:** positive — used purchase yields a distinct machine at condition 58/2000 h; negative — forged price/machineId cannot reprice or duplicate the asset.

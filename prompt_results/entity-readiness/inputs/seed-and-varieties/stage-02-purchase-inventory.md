@@ -1,36 +1,33 @@
 # Stage 2 — Purchase and inventory — `seed-* / variety ids`
 
-Seed purchase uses the catalog-derived `order_input` path with variety premium, named seed lot, integer quantity, one cash debit and lead time. Cancellation forfeits a 10% seed deposit; rejection posts nothing.
+Order → deposit → lead → delivery → inventory is source-live and at-most-once.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Product + variety resolved from catalog/engine; crop match checked | source-verified | PASS | src/farmbench/tools/registry/inputs.ts:154-212 |
-| Premium from catalog `seed_cost_premium_pct` or engine premium | source-verified | PASS | src/farmbench/tools/registry/inputs.ts:224-243; catalog/varieties.ts#applyPremiumMultiplier:162 |
-| Positive safe-integer quantity and catalog unit | source-verified | PASS | src/farmbench/engine/input-market.ts:509-515 |
-| Single ledger debit (`prepaid_expenses`/`cash`) | source-verified | PASS | src/farmbench/engine/input-market.ts:800-812 |
-| Named seed lot minted with germination/vigor/purity/storage/age/trait | source-verified | PASS | src/farmbench/engine/input-market.ts#mintOrderedSeedLot:431; inputs.ts:326-345 |
-| Seed deposit 10% forfeited on cancellation | source-verified | PASS | src/farmbench/engine/input-market.ts#SEED_ORDER_DEPOSIT_PCT:280; #cancelInputOrder:321 |
-| Rejection posts nothing | source-verified | PASS | src/farmbench/engine/input-market.ts:719-728 |
+| Positive safe-integer quantity | source-verified | PASS | input-market.ts:553-560 |
+| Deposit pct and COD | source-verified | PASS | input-market.ts:285-302; inputs.ts:365-405 |
+| Lead time from supplier delivery mode | source-verified | PASS | input-market.ts:570-575 |
+| Delivery mints one inventory lot, duplicate throws | source-verified | PASS | input-market.ts:976-1066 |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `order_input` (inputs, M/A/E) with optional `varietyId`, `savedSeed`, `germTested`, `traitLicensed`, `germinationPct`, `vigor`, `purity`, `storageCondition`, `harvestYear`, `refugeAcres`/`refugeTotalAcres`.
-- **Registration/availability.** Single `inputs.ts:140`; phase M/A/E; supplier must offer `seed`.
-- **Handler.** `inputs.ts:146-467` → `placeInputOrder:488`, with refuge gate (`refugeOrderGate:1114`) and COD check.
-- **Engine mutation.** Schedules `input_delivery` with `seedLot`/`specialtyIdentity`; posts ledger once; `deliverDueInputOrders:912` mints inventory lot.
-- **Scheduler/Night caller.** `deliverDueInputOrders` on morning phase.
-- **Persisted state/invariants.** `scheduled`, `inventory` with `seedLot`, ledger, cash; invariants validate seed lots.
-- **Observation/alert.** `get_input_market`, `inputMarketObservation` seed shortage alerts.
-- **Ledger/NAV.** `prepaid_expenses` at par; seed inventory at book value in NAV.
-- **Exact source symbols.** `placeInputOrder:488`, `mintOrderedSeedLot:431`, `cancelInputOrder:321`, `seedOrderDepositCents:283`, `varietyOrderAvailability:188`.
-- **Evidence class.** Source-verified; runtime not re-probed.
+- **Tool/action + schema.** `order_input` (product/item, quantity/qty, supplier, variety, seed-lot options) and `plant_field` (field_id, crop/crop_id, seed_units); schemas closed with required alternatives in registry.ts:271-415.
+- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
+- **Handler.** inputs.ts:148-470 validates product against catalog, variety crop match, refuge, COD then calls placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
+- **Engine mutation.** placeInputOrder (input-market.ts:532) debits deposit/prepaid once; deliverDueInputOrders (976) mints inventory lot with `seedLot` identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
+- **Scheduler/Night caller.** inputDeliveryEtaTick (954) schedules morning delivery; market-system.ts:715 calls deliverDueInputOrders; runTick (tick.ts:19) drives phases.
+- **Persisted state/invariants.** `state.inventory` lots with productId `seed-<crop>` and optional `seedLot`; `inputMarketSeedConsumption.workOrderIds` dedupes consumption; assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), input seed shortage alerts (1421).
+- **Ledger/NAV.** Deposit/prepaid at order; inventory debit at delivery (postLedgerEntry); expense at planting; scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `ProductCatalogSchema`, `loadProductCatalog`, `CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled/durable PASS. Repeatable PASS.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled PASS. Repeatable PASS (structural).
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — purchase mechanics source-complete; no runtime order placed.
+**Fully functional** — priced inventory state is real and posts once.

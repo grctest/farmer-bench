@@ -1,33 +1,29 @@
 # Stage 3 — Cutting and curing
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-## Scope
+## Complete trace
 
-`manage_forage action=schedule operation=mow_forage` then `rake_forage`: work-order effects, seeded weather, `advanceForageNight`, rain/moisture/quality changes, and actionable blocked/recovery notices.
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `applyForageWorkOrderCompletion` writes windrow moisture/quality/rain hits; `dailyWeather` supplies seeded rain. | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
-|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` (`schedule`) | one `manage_forage` registration; `FORAGE_OPERATIONS` gates operation |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | `operation`, `cropId`, `fieldId`, `storageId` admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | operation enum validated in handler |
-| Handler | `schedule` case → `createOperationWorkOrder` | binds a resource or queues |
-| Engine mutation | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion`, `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, `src/farmbench/engine/scheduler/index.ts#runScheduler` | mow/rake create windrows with moisture/quality |
-| Scheduler / Night caller | `src/farmbench/engine/forage.ts#advanceForageNight`, `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | Night cures windrows, applies rain hits |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertForageState` | windrow fields bounded |
-| Observation | `manage_forage status` windrow `cureAdvice`, `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts` | actionable cure guidance |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeDetailedNav` | field-work costs posted once |
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `manage_forage action=schedule operation=mow_forage\|rake_forage`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Schedule creates forage work orders; blocked windows return an actionable `deferred` notice with enabling operation. | `advanceForageNight` has a live caller in `labor-system.ts` and cures windrows exactly once per night. | `extendedSystems.forage.fields` windrows with status, moisture, quality and rainHits. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion`; `src/farmbench/engine/forage.ts#advanceForageNight`; `src/farmbench/engine/scheduler/index.ts#runScheduler`; `src/farmbench/engine/labor-system.ts#createLaborSystem` | source-verified | Fully functional |
 
-## Positive path
+## Gate assessment
 
-Mow/rake completions create windrows with target moisture from `FORAGE_CROPS.alfalfa.targetMoisturePct`; `advanceForageNight` lowers moisture and applies seeded rain, lowering quality on rain hits. `status` reports `ready` cure advice at or below target moisture.
+Source-verified: mow/rake completion reaches real windrow state and Night curing/spoilage; no double advancement was found in the traced caller.
 
-## Negative / guard path
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-Unknown operation returns `VALIDATION_ERROR`; ineligible stand returns a specific rejection with enabling tool. Work orders that cannot bind a resource queue with an actionable notice rather than silently advancing.
-
-## Findings
-
-No stage-specific finding.
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

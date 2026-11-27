@@ -1,40 +1,24 @@
-# Stage 6 — Value effects
+# Stage 6 — Value effects (maintenance-shop farmer)
 
-## Stage verdict
+**Stage verdict: Partially functional.** Value helpers are published and one (`withRecomputedResale`) has a live caller, but event damage bypasses it and scoring reads the stale basis; upkeep debt is hidden outside `realism_v1`.
 
-Partially functional. Stable value and quote helpers are wired into sale quotes and NAV; upkeep debt is hidden in standard runs and event damage leaves resale stale (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` plus `realism_v1`, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Compare `fullConditionValueCents`, `withRecomputedResale`, `repairQuoteCents`, `dealerRepairQuoteCents` and `machineSaleQuoteCents`; verify stable basis, condition applied once, shop-versus-dealer economics and no NAV compounding from repeated low-condition repairs.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `fullConditionValueCents`, `withRecomputedResale` | engine helpers | `src/farmbench/engine/machinery.ts:395,453` | `withRecomputedResale` recomputes resale when condition changes | live caller `src/farmbench/tools/registry/machinery-configure.ts:558` | condition/resale basis disclosed | source-verified |
+| `dealerRepairQuoteCents`, `machineSaleQuoteCents` | engine helpers | `machinery.ts:875,1511` | catalog-derived quotes; caller prices ignored | sale/posting through engine | quote echoed | source-verified |
+| `get_upkeep` | read | `src/farmbench/tools/registry/finance.ts:660` | debt ledger only when `rulesetId === 'realism_v1'` | — | standard ruleset hides debt | source-verified |
+| event damage | engine path | `src/farmbench/engine/events.ts:507` | writes `condition: 0` without resale recompute | scoring reads raw `resaleValueCents` | — | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `machineryToolEntries`, `repairToolEntries`, `financeToolEntries` (`get_upkeep` :518). | source-verified |
-| Provider schema / fallback / aliases | `machineId`, `vendor` keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | Sale-quote and upkeep invokes. | source-verified |
-| Engine mutation | `src/farmbench/engine/machinery.ts#fullConditionValueCents`, `#withRecomputedResale`, `#repairQuoteCents`, `#dealerRepairQuoteCents`, `#machineSaleQuoteCents`; `src/farmbench/engine/machinery-system.ts#machineryLedgerDebtPoints` (:949, realism-only at :950). | source-verified |
-| Scheduler / Night caller | Night resale recompute on service completion. | source-verified |
-| Persisted state / invariants | Machine resale/condition; `assertStateInvariants`. | source-verified |
-| Observation | `get_upkeep` hides debt ledger unless `realism_v1` (`finance.ts:540`). | source-verified |
-| Ledger / NAV / scoring | `scoreFarmRun` reads raw `resaleValueCents` (:458). | source-verified |
+`withRecomputedResale(stamped, stamped.condition)` is called only in `machinery-configure.ts:558`, so a condition change made there keeps resale consistent. Event damage at `events.ts:507` writes `{...machine, condition: 0}` directly; resale remains at its pre-damage value and `scoreFarmRun`/NAV machinery buckets continue to read `machine.resaleValueCents`. A single damaged machine can therefore be counted at full NAV while being grounded — a localized money-misstatement, not a mint (MSH-12). `get_upkeep` reduces asset value from `resaleValueCents` (`:668`) and adds `debtByCategory`/`debtVsClean` only under `realism_v1` (`:683-687`), so a `standard` run cannot see deferred-upkeep debt (MSH-06). `repairQuoteCents` remains absent (MSH-13).
 
-## Positive path
+## Findings raised in this stage
 
-A shop repair at a stable full-condition basis raises `resaleValueCents` once, and `machineSaleQuoteCents` reflects it without NAV compounding.
-
-## Negative / guard path
-
-Repeated low-condition repairs do not mint NAV; in standard runs the upkeep debt ledger is hidden (MSH-06), and event damage leaves resale stale (MSH-12).
-
-## Citations
-
-`src/farmbench/engine/machinery.ts#fullConditionValueCents`, `#withRecomputedResale`, `#repairQuoteCents`, `#dealerRepairQuoteCents`, `#machineSaleQuoteCents`; `src/farmbench/engine/machinery-system.ts#machineryLedgerDebtPoints` (:949-950); `src/farmbench/tools/registry/finance.ts:518-540`; `src/farmbench/engine/scoring.ts:458`.
-
-## Stage findings
-
-- **MSH-06 — Medium — still-open:** upkeep debt hidden in standard runs; see findings-and-fixes.md.
-- **MSH-12 — Low — still-open:** event-damage resale staleness; see findings-and-fixes.md.
+- **MSH-12 (Medium):** event damage does not recompute resale; NAV keeps pre-damage value.
+- **MSH-06 (Medium):** upkeep debt hidden in `standard` ruleset.
+- **MSH-08 (Low):** `DEFAULT_SHOP_BAY_HOURS = 16` fixed, no upgrade tool (`shop.ts:35`).

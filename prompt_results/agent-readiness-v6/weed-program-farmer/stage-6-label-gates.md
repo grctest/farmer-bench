@@ -1,39 +1,45 @@
-# Stage 6 — Label gates
+# Stage 6: Label gates — weed-program farmer
 
 ## Stage verdict
 
-Partially functional. Label authority is centralized and applied on live spray/activation/harvest paths with non-destructive rejection; no runtime replay of the full window matrix was executed (source-verified; runtime not re-probed).
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-Trace `spray_field`, `activate_work_order` and harvest/re-entry paths; verify crop/stage windows, annual rate, buffer, wind, rainfast, PHI, REI, supervisor override consequences and non-destructive recovery.
+`spray_field`, `activate_work_order` and harvest/re-entry paths; crop/stage windows, annual rate, buffer, wind, rainfast, PHI, REI, supervisor override and non-destructive recovery.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `spray_field` (`fieldWorkToolEntries`), `activate_work_order` (`scheduler.ts`), harvest (`fieldWorkToolEntries`). | source-verified |
-| Provider schema / fallback / aliases | `bufferM`/`buffer_m`, `stopRule`, `readBack`, `expiredStockOverride` present in `input-schema-fallbacks.ts` and tool description (`field-work.ts:124`). | source-verified |
-| Dispatcher validation | `validateToolArgs` rejects unsupported `dry_run`; `invokeTool` returns typed codes. | source-verified |
-| Handler | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`; `createSprayWorkOrder`; activation handler. | source-verified |
-| Engine mutation | `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`, `#reiOverrideConsequence`; product/crop window tables in `application-constraints.ts`. | source-verified |
-| Scheduler / Night caller | Work-order activation and harvest completion call the same label authority. | source-verified |
-| Persisted state / invariants | Spray tickets and residue notices; `assertStateInvariants`. | source-verified |
-| Observation | `buildObservation` and label notices. | source-verified |
-| Ledger / NAV / scoring | Supervisor override injury consequence posts through `postLedgerEntry`. | source-verified |
+| Registry entry + phase | `spray_field` (`field_work`, M/A/E), `activate_work_order` | source-verified |
+| Provider schema / fallback | `bufferM`, `strict`, `expiredStockOverride`, `reiOverride`, `harvestDay`, `plantBackElapsedDays` keys registered | source-verified |
+| Dispatcher validation | `checkStandardSprayBlocks` refuses `PHI,REI,PLANT_BACK,BUFFER,CROP_UNLABELED`; strict mode adds rate/wind/pollinator cuts | source-verified |
+| Handler | `applySprayLabelChecks` records advisory cuts once; `reiOverrideConsequence` prices worker injury (`crop-interventions.ts`) | source-verified |
+| Engine mutation | REI/plant-back stamps written at completion (`crop-operations.ts:743-769`) | source-verified |
+| Scheduler / Night caller | Harvest/re-entry reads consume the same stamps through `application-constraints.ts` | source-verified |
+| Persisted state / invariants | Single-writer stamps with `Math.max` on plant-back | source-verified |
+| Observation / alert | Specific `LABEL_VIOLATION` blocks and warning strings | source-verified |
+| Ledger / NAV / scoring | Overrides post priced violations; non-destructive rejection preserves inventory | source-verified |
 
 ## Positive path
 
-A compliant spray passes `checkApplicationLabel` with `bufferM` and `stopRule`, activation binds an applicator, and residues survive settlement into harvest PHI checks.
+A label-clean pass books and activates; REI/plant-back are stamped so harvest and re-entry read the same truth.
 
 ## Negative / guard path
 
-REI violation with supervisor override produces a worker-injury consequence; wind/rain/buffer/annual-rate breach returns a specific rejection without mutating state; the agent re-sprays with corrected inputs. Earlier `bufferM` schema rejection is fixed in current source.
+A buffer or plant-back breach refuses with `LABEL_VIOLATION`; a supervisor REI override applies a priced consequence rather than silently waiving the gate.
 
-## Citations
+## Exact source citations
 
-`src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`; `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`, `#reiOverrideConsequence`; `src/farmbench/tools/registry/field-work.ts:124`.
+- `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `#checkStandardSprayBlocks`
+- `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`, `#reiOverrideConsequence`
+- `src/farmbench/engine/crop-interventions.ts#reiOverrideConsequence`
 
-## Stage findings
+## Evidence labels
 
-No new stage-specific defect confirmed (source-verified).
+**source-verified**; no runtime probe.
+
+## Stage-specific findings
+
+No source-verified defect at this stage.

@@ -1,24 +1,21 @@
-# Stage 5 — Cross-instrument gates (forward contract)
+# Stage 05 — Cross-instrument gates
 
-Verdict: **pass** — covenant, lien and insurance gates apply at every sale/delivery outlet; caller floors are clamped. Evidence: source-verified; runtime not re-probed.
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| `LENDER_COVENANTS`, thresholds, day 306 | source-verified | `lender.ts:55,69,77` | pass |
-| `lienSaleGuard` at 16 live sale call sites | source-verified | `lender.ts:650`; grep | pass |
-| Contract floors/basis clamped to `FORWARD_TERM_BANDS` | source-verified | `marketing-contracts.ts#signForwardContract`; `calibrated-finance.ts#FORWARD_TERM_BANDS` | pass |
-| Insurance-maintained covenant | source-verified | `lender.ts#covenantInputsFromState:761` | pass (proxy, F-12) |
+| `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE` at sale outlets | `engine/lender.ts#lienSaleGuard:661-669`, `#pledgedSaleAllowed:679-691`; 16 call sites enumerated in the futures audit and re-verified here | Pledged unreleased lot refused with `release_lien` hint | S |
+| Covenant day 306, thresholds 500,000¢ / 0.6 / 1.2 / 200,000¢ | `lender.ts#COVENANT_CHECK_DAY = 306`, `#COVENANT_THRESHOLDS:80`, `#COVENANT_CHECK_DAY` consumer `800` | Night `covenantsNight` checks from day 306 (CA `finance-night.md`) | S/CA |
+| Insurance-maintained requirement | `engine/insurance-engine.ts#createInsurancePolicy`, `#indemnityCents`, `#cropClaimReadiness`; `finance/insurance-night.ts#insuranceBillingNight` | Policies bill on premium day; claim readiness gates settlement | S/CA |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + schema:** `sign_marketing_contract`, delivery/sale tools, `release_lien`.
-- **Registration/availability:** single registrations.
-- **Handler:** `lender.ts#lienSaleGuard/#checkLenderCovenants`; `marketing-contracts.ts#signForwardContract`.
-- **Engine mutation:** covenant markers; contract state; no cash on blocked sale.
-- **Scheduler/Night:** `covenantsNight` from day 306; market settlement nightly.
-- **Persisted state/invariants:** contract/facility seams validated.
-- **Observation/alert:** `SALE_REQUIRES_LIEN_RELEASE → release_lien`; `COVENANT_* → get_lender_status`.
-- **Ledger/NAV:** no cash on a blocked delivery.
-- **Fix refs:** F-12 (cross-cutting).
+- **Tool / handler**: `sign_marketing_contract`, `settle_elevator`, `sell_spot`, `sell_direct`, `sell_product` — all sale outlets route through the shared guard sites listed in stage 05 of the futures pack (same source reading).
+- **Engine mutation**: `pledge_collateral`/`release_lien` in `tools/registry/finance-credit.ts:663,753`; aliases at `1168-1186` via `creditAliasInvoke`.
+- **Night caller**: `finance/lending-night.ts#covenantsNight`, `finance/insurance-night.ts#insuranceBillingNight` (CA).
+- **Persisted state / invariants**: `programsState.applications` marker set, `state.finance`, `state.insurance`.
+- **Observation / alert**: `get_lender_status` (`finance.ts:1029-1188`) publishes `covenantBreached`, `covenants`, `pledgedCollateral`; `get_insurance_status` publishes policies/claims.
+- **Ledger / NAV**: covenant breach markers price spread/step-up; insurance indemnity posts via ledger at year end.
+- **Evidence class**: S/CA; no runtime probe. No forward-specific lien bypass found at signing or settlement.

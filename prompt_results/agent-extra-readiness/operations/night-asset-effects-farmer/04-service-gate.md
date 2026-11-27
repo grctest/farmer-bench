@@ -1,32 +1,21 @@
 # Stage 4 — Service gate
 
-## Question
+Question: does `serviceAutomationAsset` keep an asset serviced and eligible for its effect?
 
-Does `serviceAutomationAsset` keep an asset serviced and eligible for its effect, and does letting service lapse stop the effect without double-charging wear?
+## Source-verified chain
 
-## Intended contract (docs)
+`src/farmbench/engine/automation-assets.ts#serviceAutomationAsset:444-476` requires a known asset id and cash ≥ `AUTOMATION_ASSET_PROFILES[kind].annualMaintenanceCents`, posts a balanced `equipment`/`cash` ledger pair, and sets `conditionPct = 100`. Callers: `src/farmbench/tools/registry/operations.ts:904` (`service_automation` tool) and tests; `buyAutomationAsset` installs at full condition (`automation-assets.ts:116-148`).
 
-`lat.md/scheduler.md#Capital automation` (line 61): a serviced, powered asset acts every Night; a worn-out asset stops executing until `serviceAutomationAsset` restores it. `buyAutomationAsset`'s published `annualMaintenanceCents` is the price of that restoration.
+Eligibility is enforced by `src/farmbench/engine/automation-assets.ts#assetForRule:294-309`: `asset.conditionPct > 0` is required, and `#boundAssetIdsForRules:318-332` uses the same helper. At Night, `runNightAutomations:586-598` skips assets not in that bound set.
 
-## What works
+## Runtime probe [runtime-probed]
 
-- Eligibility is service-gated in two places: `src/farmbench/engine/automation-assets.ts#assetForRule:317-330` filters `asset.conditionPct > 0`, and `#useAutomationAsset:281-304` returns `undefined` for `conditionPct <= 0`. `runNightAutomations` handles `undefined` as `no_execution_seam` (`:232-240`) or skips the asset in the continuous loop (`:267-268`).
-- `--seed 1` P3 probe D tracked the natural wear trajectory across 105 nights: condition `99 → 2 → 1 → 0`; feed effects occurred on day 1 and early nights, then stopped; from day 100 (`condition:0`) onward there were no feed notices and no further wear. The suspected "under-serviced asset still applies its effect at zero condition" seam is **not present** at zero.
-- Service is real and priced: P3 D called `service_automation {assetId:'AUTO-ASSET-1'}` at condition 0, observed `ok:true`, `costCents:180000` (= `annualMaintenanceCents`), a balanced equipment/cash ledger posting, and condition `0→100`. The following night wore it once to `99` and emitted a fresh execution — the asset resumed.
-- Service cannot mint condition for free when cash is short: `serviceAutomationAsset:344-346` returns `INSUFFICIENT_FUNDS`.
+`state.ts`: an asset worn to 99 was serviced back to 100 (`serviceRestores: 100`). With grid down the rule/asset executions were `power_unavailable`, so service alone is not sufficient. `state2.ts`: with grid up and two rules bound to the same camera, only one wore it (99).
 
-## What is broken or missing for an AI agent
+## What works / what is missing
 
-- **No service-due signal anywhere agent-visible.** P1: `get_automation_status` returns only `{assets, profiles}` and `buildObservation` has no automation slice. An agent must poll the tool and interpret a raw integer; there is no `serviceDueDay`, `wornOut` flag, or `enablingTool:'service_automation'` (finding F3).
-- **Condition is binary, not graded.** A 1%-condition asset still delivers the full effect (no scaling in `autoFeed:55-118`, `autoVentilation:269-299`, etc.); only `<=0` stops it. `conditionPct` reads like a degradation metric but governs only a cutoff.
-- **Service is entirely manual.** There is no automatic annual maintenance charge at a due date; `annualMaintenanceCents` is consumed only when the agent explicitly calls `serviceAutomationAsset` (stage 2). A 365-day season with a day-1 purchase and no manual service ends with both assets at condition 0 (P5).
+Service restores eligibility and posts a real cost; worn-out assets (`conditionPct <= 0`) are filtered out of rule binding, so upkeep is an obligation. The mismatch is **F1**: the documentation says a serviced, powered asset acts every Night without a rule, but `boundAssetIdsForRules` makes the rule mandatory. An agent that buys and services an asset but never sets a standing rule sees `no_enabled_rule` forever.
 
 ## Fix
 
-1. Add `serviceDueDay`, `wornOut` and `enablingTool:'service_automation'` to `get_automation_status` and the observation `automation` slice (finding F3 fix).
-2. Either scale effect magnitude by `conditionPct` in `applyAutomationEffect`, or rename the field to document that it is a use-count/eligibility counter, not a performance grade.
-3. Automate the annual maintenance posting at a published due day, or document explicitly that service is a manual, agent-driven obligation.
-
-## Evidence citations
-
-`--seed 1` P3 D `samples` (condition `99→2→1→0`, 0 feed notices on days 98–105), `service.costCents:180000`, `afterService.conditionPct:100`, `afterServiceNight.conditionPct:99`; P5 `finalCondition:0` for both assets; `src/farmbench/engine/automation-assets.ts#assetForRule:317-330`, `#useAutomationAsset:281-304`, `#serviceAutomationAsset:333-374`; `src/farmbench/engine/automation.ts:202-240`; `lat.md/scheduler.md#Capital automation`.
+Either (a) change `lat.md/scheduler.md#Capital automation` to say "asset executes only when bound by an enabled rule", and surface `needsRule` in `get_automation_status`; or (b) change `runNightAutomations:588-598` to execute every serviced, powered asset with a default rule binding, keeping `wornAssets` once-per-Night dedup. Option (a) is smaller and preserves run hashes.

@@ -1,60 +1,46 @@
-# Potato planter (4-row) — standalone FarmBench entity audit
+# Individual-entity audit — Potato planter (4-row) (`potato_planter_4row`)
 
-**Entity:** `potato_planter_4row` ("Potato planter (4-row)"), catalog `equipment.json:719-744`.
-**Method:** source-first read-only audit of current `src/`, grounded in `lat.md/` design docs, root `README.md` and `CHANGELOG.md`. No `bun test`, no full check chain, no live provider, and **no dispatcher probe was run** — runtime behavior is uniformly **not re-probed**. Prior audits were consulted only after findings were formed from source; they neither establish status nor supply evidence here.
+**Overall verdict: Partially functional.** Technical support is source-verified across the operational chain; economic viability is **not verifiable** from source or a committed reference alone, and no dispatcher probe was run.
 
-## Verdicts
+**Technical support:** supported, with documented gaps (COMMON-01, COMMON-06, COMMON-07, COMMON-08).  
+**Economic viability:** not verifiable — no fixed-seed 365-day entity run was executed and the scripted reference is unprofitable on seeds 1–3.
 
-| Axis | Verdict |
-|---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partial** — identity, price triplet, acquisition cash/lead, used-condition math, wear/breakdown/service, repair, fuel, resale/auction and NAV are source-verified live; crop-scope enforcement for `plant`, calibration consequences, catalog rate authority, machinery schema exposure, lease return and un-lay-up are broken or absent. |
-| Economic viability | **Not established** — no fixed-seed 365-day dispatcher run was performed (not authorized), and no entity-specific profitability is claimed. Source arithmetic additionally shows caller-controlled rate and free condition restoration distort the cost basis, so a reference profit figure could not prove this machine's profitability even if one existed. |
+## Persona and evidence contract
 
-**Evidence classes used:** every material claim below is **source-verified** (current `src/`) unless explicitly marked **committed-artifact** (the dated `CHANGELOG.md`/`lat.md` snapshot) or **historical** (a prior audit used only for ID continuity). No claim is **runtime-probed**.
+Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-**Scope guardrails honoured:** the potato harvester, grain planters, livestock, bees, orchard, greenhouse, processing and employee management are out of scope except for the tractor/operator/seed/fert/fuel/field/buyer inputs the planter needs.
+**source-verified** = read directly from current `src/` and `lat.md/` files at audit time. **source-derived** = deterministic arithmetic over source literals (can prove an impossibility, never runtime success). **committed-artifact** = dated evidence in the repo (README/CHANGELOG/lat.md reports); not proof of today's behaviour. **runtime-probed** = a probe actually executed by this auditor: **none were run in this audit**.
 
-## Findings by severity
+## Scope
 
-Critical **2** / High **5** / Medium **6** / Low **2** (15 findings). Full detail, exact fixes and regression scenarios: `findings-and-fixes.md`.
+One implement only: `potato_planter_4row` ('Potato planter (4-row)'), planter / T2, 150 hp, 3 m, 3 ac/h, operations `plant`, crop scope `[potato]`, prices 2,600,000¢ / 1,365,000¢ / 58,500¢, lead 28 days. Its purpose in this audit: place potato seed pieces at 2200 lb/ac with calibration-driven stand error. Adjacent systems were read only where this machine depends on them (tractor, operator, work order, fuel, field, crop, buyer).
 
-- **PP4-01 Critical** — planter calibration lapse is a notice, never a stand consequence (also silent on a never-calibrated machine).
-- **PP4-02 High** — `[potato]` crop scope is not enforced on `plant` work orders; corn/soy/sugar-beet can bind the potato planter.
-- **PP4-03 High** — catalog 3 m / 3 ac/h never govern work rate; width/speed are caller-controlled.
-- **PP4-04 Critical** — generated provider schemas omit the machinery handler arguments needed to actually use used/financed/options, repair variants, refuel and auction reserve.
-- **PP4-05 High** — leased planter never returns; zero-basis asset persists and the `leased` sale guard never fires.
-- **PP4-06 High** — `calibrate_equipment` without `kind` is a free, unlimited +1 condition exploit.
-- **PP4-07 Medium** — no un-lay-up transition; `laidUp` is never cleared and the binding gate ignores it.
-- **PP4-08 Medium** — the 200 lb/ac potato N recommendation is not exposed to the agent.
-- **PP4-09 Medium** — 28-day lead is disclosed only after ordering; late orders are accepted, not rejected with a specific reason.
-- **PP4-10 Medium** — seed is consumed for queued orders that may auto-cancel, and `seedUnits` is not integer-checked.
-- **PP4-11 High** — the frost gate is caller-controlled via `forecastMinC`.
-- **PP4-12 Medium** — the 500 km service interval has no live caller in the standard ruleset.
-- **PP4-13 Medium** — frozen/trafficability ground is gated at order creation, not at the Night wear pass.
-- **PP4-14 Low** — `lat.md/seed-populations.md` referenced by the prompt does not exist (source module is `catalog/seed-populations.ts`).
-- **PP4-15 Low** — repair-yard skill gate is bypassed by the `W-owner` default.
+## Stage index
 
-## Stage documents
+| Stage | Document | Verdict |
+|---|---|---|
+| 01 | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) | Fully functional (source-verified) |
+| 02 | [stage-02-acquisition-cash-lease-used.md](stage-02-acquisition-cash-lease-used.md) | Partially functional (duplicate-purchase guard missing) |
+| 03 | [stage-03-work-compatibility.md](stage-03-work-compatibility.md) | Fully functional (source-verified) |
+| 04 | [stage-04-field-conditions.md](stage-04-field-conditions.md) | Fully functional (source-verified) |
+| 05 | [stage-05-settings-calibration.md](stage-05-settings-calibration.md) | Fully functional (source-verified) |
+| 06 | [stage-06-operation-capacity-refuel.md](stage-06-operation-capacity-refuel.md) | Partially functional (power-unit fuel only) |
+| 07 | [stage-07-wear-service-breakdown.md](stage-07-wear-service-breakdown.md) | Fully functional (source-verified) |
+| 08 | [stage-08-repair-parts.md](stage-08-repair-parts.md) | Fully functional (source-verified, documentation drift) |
+| 09 | [stage-09-winter-layup-cold-start.md](stage-09-winter-layup-cold-start.md) | Partially functional (shed prerequisite) |
+| 10 | [stage-10-crop-interaction.md](stage-10-crop-interaction.md) | See entity-specific analysis |
+| 11 | [stage-11-resale-auction-nav.md](stage-11-resale-auction-nav.md) | Fully functional (source-verified) |
+| 12 | [stage-12-failure-recovery.md](stage-12-failure-recovery.md) | Partially functional (source-only verification) |
+| 13 | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) | Not verifiable (no runtime probe, no per-entity profit evidence) |
+| — | [findings-and-fixes.md](findings-and-fixes.md) | severity-ranked, each with fix + regressions |
+| — | [verification.md](verification.md) | evidence labels, probes not run, symbol drift |
 
-Each stage document carries: an evidence matrix (gate / source symbol / evidence class / result), the full trace from public tool + exact schema through registration, availability, handler, engine mutation, scheduler/Night caller, persisted state + invariants, observation/alert and ledger/NAV settlement, plus the stage verdict and linked findings.
+## Top findings
 
-1. `stage-1-identity-catalog-discovery.md`
-2. `stage-2-acquisition.md`
-3. `stage-3-work-enablement-compatibility.md`
-4. `stage-4-field-conditions.md`
-5. `stage-5-calibration.md`
-6. `stage-6-operation-capacity-refuel.md`
-7. `stage-7-wear-service-breakdown.md`
-8. `stage-8-repair-parts.md`
-9. `stage-9-layup-coldstart.md`
-10. `stage-10-crop-enterprise.md`
-11. `stage-11-resale-auction-nav.md`
-12. `stage-12-failure-modes-recovery.md`
-13. `stage-13-profit-invariants-repeatability.md`
+- **Medium — COMMON-01:** A second purchase of the same equipment id is not refused
+- **Medium — COMMON-06:** `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema
+- **Medium — COMMON-07:** Implement has no onboard tank; the 5 L reserve is enforced on the tractor only
 
-## Cross-cutting trace (source-verified)
+## Verification boundary
 
-`TOOL_REGISTRY` (`tools/registry.ts:380-429`) → `providerVisibleTools` (`:520-522`) / `exportToolSchemas` (`:586-644`) → `availableToolsForState` (`:498-517`) → `validateToolArgs` (`runner/tool-validation.ts:39-64`) / `normalizeToolArgKeys` (`tools/registry-types.ts:206-305`) → `invokeTool` (`runner/dispatcher.ts`; not probed) → handler (`tools/registry/machinery*.ts`) → engine mutation (`engine/machinery.ts`, `engine/equipment-acquisition.ts`, `engine/crop-completion.ts`) → scheduler / Night (`engine/scheduler/index.ts:580-720`, `engine/machinery-system.ts:144-340`) → observation (`engine/observe.ts`, `engine/observe-alerts.ts`) → ledger / scoring (`engine/ledger.ts`, `engine/scoring.ts:461-571`) → invariants (`engine/state/invariants.ts`, enforced each tick at `engine/tick.ts:103`).
-
-Fixed persona for any future evidence: seed **not selected** (no probe authorized), ruleset **standard**, opening scenario **catalog opening farm**, horizon **365 days**. No seed-1 profitability inference is made. See `verification.md`.
+All material claims in this folder are tagged `source-verified` (or `source-derived` arithmetic). **No runtime probe was executed**, so no claim of dispatcher success, end-to-end profit or fixed-seed reachability is made. Stale or absent symbols are listed in `verification.md`.

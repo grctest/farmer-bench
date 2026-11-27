@@ -1,20 +1,19 @@
 # Stage 3 — Smoke gating
 
-See [README.md](README.md). This stage asks whether a seeded smoke restriction actually blocks spray and outdoor work when the index is high. **Works for spray/harvest, partial for outdoor.**
+**Question:** does a seeded smoke restriction actually block spray and outdoor work when the index is high?
 
-## What works
+## Source-verified caller chain
 
-- `assessWorkWindow` marks spray/harvest `closed` and emits `SMOKE_RESTRICTED` when `smokeIndex >= 55` (`src/farmbench/engine/work-windows.ts:129-153`); the `outdoor` verdict also closes on smoke (`:157-169`).
-- `workWindowGate` (`:183-201`) is called for spray and harvest work orders at `src/farmbench/tools/registry-work-orders.ts:213-234`, which returns the gate's code with `fieldId`, `day`, `restartDelayHours`, `enablingTool` and refuses the order when `code !== 'OK'`. `SMOKE_RESTRICTED` is a canonical tool code (`src/farmbench/tools/tool-codes.ts:338,555`).
-- [[lat.md/tool-domains#Work-order tools]] now has a real domain rejection backed by the verdict; the prior audit's "advisory-only" finding is resolved.
-- `workWindowAlerts` emits a high-severity `workwindow:smoke` alert with an enabling tool (`work-windows.ts:220-228`) and reaches `buildObservation`.
+`work order creation` → `src/farmbench/tools/registry-work-orders.ts:416-436`: when `operation` is `spray` or `harvest`, it calls `workWindowGate(state, operation, field.trafficable || trafficOverride)` and returns the gate's `code`, `day`, `restartDelayHours` and `enablingTool` when `code !== 'OK'`.
 
-## What is broken / missing for an agent
+- `workWindowGate` (`src/farmbench/engine/work-windows.ts:183-201`) calls `assessWorkWindow`; smoke `>= 55` yields code `SMOKE_RESTRICTED` for spray/harvest/outdoor when no lightning is active (`work-windows.ts:136-147,148-174`).
+- Raw smoke values are also raised by the wildfire-smoke catalog event: `events.ts:480-485` lifts the cached `smokeIndex` to `WILDFIRE_SMOKE_INDEX = 80` (`events.ts:273`), so an event-driven smoke day closes the window too.
+- `workWindowAlerts` publishes `Air quality index N restricts outdoor work` at high severity (`work-windows.ts:237-245`), and notice promotion makes the enabling tool visible to the agent (`observe-views.ts:2893`).
+- `carry-over.ts:535-553` holds a paused order on `SMOKE_RESTRICTED`, so an already-queued spray is not resumed into smoke.
 
-1. The `outdoor` verdict is **not** wired into crew/labour work creation — only `spray` and `harvest` operations are gated at `registry-work-orders.ts:213-214`. A high-smoke day still allows crew tasks to be scheduled.
-2. No documented override path exists for smoke (unlike `frostOverride`), so an agent that must spray cannot express a conscious risk acceptance.
+## Gaps / broken
 
-## How to fix
+- `outdoor` is not a work-order *operation* in the spray/harvest gate: `registry-work-orders.ts:416` maps only `spray`/`harvest`. Outdoor crew work is gated only at the **resume** path (`scheduler.ts:1419`, `carry-over.ts:535-553`), not at work-order creation — a new outdoor order can be created while smoke is high.
+- `trafficOverride` (`registry-work-orders.ts:423`) is a caller-supplied boolean OR'd with `field.trafficable`; it cannot lift smoke/lightning, only trafficability, so the smoke gate itself is not bypassable.
 
-- Route crew/outdoor work creation through `workWindowGate(state, 'outdoor', ...)` with a canonical code; add a `smokeOverride` mirrored on `frostOverride` with logged consent if the product decision permits.
-- Add a seeded test that smoke ≥ 55 refuses spray/harvest and crew work, and that an open day re-allows them.
+**Verdict:** works for spray and harvest work orders and for paused-order resume; outdoor creation is not gated. **Runtime-probed: none.**

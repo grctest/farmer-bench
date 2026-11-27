@@ -1,22 +1,13 @@
-# Stage 6 — Harvest and grade (bloom-calendar)
+# Stage 6 — Harvest and grade
 
-**Status: working.** Bloom-driven flow changes extractable honey, lot grade and settlement.
+**Question:** does bloom-driven flow change extractable honey, grade and cash?
 
-## Design intent
+**Source-verified mechanics:**
+- `src/farmbench/tools/livestock/registry-livestock-bees.ts:156` routes `manage_bees action=harvest` to `harvestApiaryHoney` (`registry-apiary-harvest.ts:62`, evening only).
+- `registry-apiary-harvest.ts:114-166` — `harvestCapacity` (`apiary-quality.ts:817`) caps the lot at `min(honeyKg, extractionCapacityKg, storageCapacityKg)`; bloom-driven `honeyKg` therefore changes extractable volume and the cash line (`:168-180` labour cost, `:344,376` lot/result).
+- `:225-250` — `honeyGrade` uses persisted moisture, floral purity, smoke taint, crystallization and residue; caller `moisturePct`/`smokeTaintPct`/`tempC` etc. are ignored (`ignoredGradeArgs` at `:203-211`).
+- Sale: `sell_product`/`sellLivestockProduct` uses catalog price × state-derived grade multiplier; caller price keys are rejected (`registry-livestock-sales.ts:383-396`).
 
-`lat.md/enterprise-economics.md#Apiary quality` and `lat.md/tool-domains.md#Bee and apiary actions` define the grade/extraction/harvest chain.
+**Assessment:** Extractable honey and cash are genuinely bloom-dependent. **Grade is not directly bloom-dependent** — a low-flow but clean lot keeps grade A; the only indirect route is persisted `honeyFloralPurityPct` from `advanceHoneyStorage` (`lat.md/livestock.md:55`). The prompt's "grade" link is therefore source-verified as indirect/absent.
 
-## What works
-
-- `harvestCapacity` (`apiary-quality.ts:763-795`) gates extraction/storage; `extractionLabour` (`:178-200`) posts real labour cost; `manageBees` routes `harvest`, `grade`, `extraction_plan` and `storage` (`tools/livestock/registry-livestock-bees.ts:72-87`).
-- `harvestApiaryHoney` grades from live moisture/purity/residue/smoke and storage quality (`registry-apiary-harvest.ts:168-234`), mints a graded lot with `valueCents = base × multiplier` (`:317-329`) and posts ledger/chain-audit rows (`:283-312`).
-- Bloom-derived floral purity (`bees-winter-storage.ts:115-116`) flows into the grade, so aligning to anthesis yields A honey while mowing a bloom field can push the lot toward B/C. Sale applies the grade multiplier to cash (`registry-livestock-sales.ts:316-346`).
-
-## What is broken / missing
-
-- `crystallized` is still a caller-supplied boolean at harvest (`registry-apiary-harvest.ts:168`), while storage quality derives it internally (`apiary-quality.ts:327`), so the two can disagree.
-- The honey sale is also subject to withdrawal/buyer gates (`registry-livestock-sales.ts:573-665`), which the bloom-only persona must satisfy separately.
-
-## How to fix
-
-Derive `crystallized` from persisted storage state and surface the grade breakdown (moisture, purity, storage) in the harvest result so the bloom→grade link is auditable.
+**Fix (LOW):** state the indirect purity path in `lat.md/enterprise-economics.md#Apiary quality`, or derive purity partly from the bloom source at harvest through one authority.

@@ -1,24 +1,18 @@
 # Stage 6 — Alerts
 
-**Verdict: Partially ready.** There is a structured freeze alert with an enabling tool and a nightly low-water notice, but no forecast lead, trend or escalation, and the alert is keyed to settled frozen share only.
+**Question:** do `waterOpsAlerts` / `thermalReserveForHerd` warn before thirst kills?
 
-## What works
+## Source-verified mechanics
 
-- `src/farmbench/engine/observe-alerts.ts:921-930` emits `water:freeze:{herdId}` (high severity) when `herd.waterQuality.frozenFraction >= 0.5`, naming the drinker and `enablingTool: 'manage_water_ops'`.
-- `src/farmbench/engine/observe-alerts.ts` also includes `waterOpsAlerts(state)` (`observe-views.ts:1784`), which derives alerts from recorded `troughChecks` (`water-operations.ts:408-444`).
-- The tick posts `WATER_AVAILABILITY_LOW` with the drinkable percentage (`livestock-tick-helpers.ts:206-217`) and the husbandry discipline adds a frozen-water leading note (`livestock-husbandry.ts:321-334`).
-- Paddock-level freeze is visible in `check_rotation` data (`tools/registry/housing.ts:433,469,500`).
+- `waterOpsAlerts(state)` (`src/farmbench/engine/water-operations.ts:630-666`) emits high-severity frost-arm alerts and medium-severity `Stock water freezing on <herd>` alerts, but only for entries in `ops.troughChecks.slice(-3)` where `check.clear === false`.
+- `checkStockWater` itself emits a `STOCK_WATER_FROZEN` notice when ice-breaking is charged (`water-operations.ts:463-479`).
+- The tick's `thermalReserveForHerd` writes `waterQuality.frozenFraction` and `waterAvailabilityForHerd` publishes warnings through the Night notices (`src/farmbench/engine/livestock-tick-helpers.ts:180-210`), and `get_observation` surfaces frozen share directly.
+- `manage_water_ops action=status` returns `alerts: waterOpsAlerts(state).map(a => a.id)` (`registry/water-operations.ts:240`) — ids only, like the work-window tool.
 
-## What is broken / missing for an agent
+## Gaps / broken
 
-- No forecast-driven warning: `waterOpsAlerts` only reads existing checks, and `buildObservation` does not project tomorrow's `tMinC` into frozen share (`freezeRiskTonight` is irrigation-specific, `observe.ts:975`). The agent learns after the night has applied losses.
-- `waterOpsAlerts` scans only `ops.troughChecks.slice(-3)` and `checkStockWater` caps records at 24, so there is no multi-day freeze trend or escalating severity.
-- Alert payloads carry no `frozenFraction`, `projectedHeadLoss` or explicit action string; the `manage_livestock` thaw escape is not named anywhere.
+- **No proactive freeze alert.** `waterOpsAlerts` can only report a herd the agent already checked; a herd with no `troughChecks` entry is silent even at −20 °C. The warning therefore cannot precede the first check, which may be after losses start.
+- Prompt-cited `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` exists at :182 but is **not exported** — it cannot be called or imported by tools/tests; it is reached only through `advanceHerdForTick` at :879.
+- Alert payload through the tool drops message/severity; the agent must read `get_observation` for actionable text.
 
-## How to fix
-
-- Add `freezeForecastAlerts()` from next-day weather + `waterFreezeFraction`, track bounded `frozenDays` in `WaterOpsState`, and include `herdId`, `frozenFraction`, `projectedHeadLoss` and an `action:'heater'` hint on each alert.
-
-## Citations
-
-`lat.md/tools#Observations`; `lat.md/weather#Forecasts`; `src/farmbench/engine/observe-alerts.ts:921-930`; `src/farmbench/engine/water-operations.ts:251-279,408-444`; `src/farmbench/engine/observe-views.ts:1784`; `src/farmbench/engine/observe.ts:975`; `src/farmbench/engine/livestock-tick-helpers.ts:206-217`.
+**Verdict:** partial — alerts are reactive and the cited tick symbol is private. **Runtime-probed: none.**

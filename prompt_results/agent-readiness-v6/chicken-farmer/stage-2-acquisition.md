@@ -1,31 +1,41 @@
-# Stage 2 — Acquisition (chicken)
+# Stage 2 — Acquisition
 
-**Stage verdict:** Partially functional.
+**Question:** Does `buy_livestock` for canonical `layer`/`broiler` (and aliases) acquire birds with correct housing caps, returned herd id, starter reserves and cash charge?
 
-**Scope:** `buy_livestock` for `layer`/`broiler` and aliases, `order_input` for feed/bedding, pending deliveries, cash and confined/range housing caps; verify returned herd id and starter reserves.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` | source-verified | Reached via livestock group entries. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#fallbackInputSchema` | source-verified | Species aliases normalized in handler. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Cash/bankruptcy gate applies. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-sales.ts:1034` | source-verified | No `lactationDay`/poultry-cycle write at purchase. |
-| Engine mutation | `src/farmbench/engine/housing.ts#checkHousingCapacity` | source-verified | Cap enforced on placement, not bare purchase. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Delivery work orders settle at Night. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertPoultryState` | source-verified | Cycle only exists after `register`. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` (`pendingInputs`) | source-verified | Undelivered inputs disclosed. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Purchase debits cash, credits livestock. |
+| `buy_livestock` is registered once with sales handler | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` line 1403; registration in `src/farmbench/tools/registry/livestock.ts` | source-verified | Pass |
+| Aliases `layer`/`layers`, `broiler`/`meat_chicken` canonicalize | `registry-livestock-sales.ts#canonicalSpeciesId` lines 1343–1388 | source-verified | Pass |
+| Per-species caps are enforced (layer 1500, broiler 2500) and minimum flock size (broiler 300) | `HERD_CAPACITY_CAPS` lines 1316–1317, `HERD_MIN_CAPACITY_CAPS` line 1334; gate at lines 1429–1483 | source-verified | Pass |
+| New herds receive starter feed/water reserves | `PURCHASE_STARTER_RESERVE_DAYS` (3) applied in `buyLivestock` (per `lat.md/tool-plumbing.md`) | source-verified | Pass |
+| Purchased bird age defaults exist for poultry | `SPECIES_GROWTH_CURVES[speciesId]?.daysToMarket` used for layer/broiler at lines 1534–1537 | source-verified | Pass |
+| Housing capacity is checked at placement/build | `src/farmbench/engine/housing.ts#checkHousingCapacity` line 500; structure headroom layered at `buyLivestock` lines 1464–1483 | source-verified | Pass |
+| `order_input` buys feed/bedding with delivery lead time | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` | source-verified | Pass |
 
-## Positive path
+## Trace
 
-A correct agent buys laying/broiler head, orders feed and bedding, waits for `pendingInputs` to clear, then registers the flock; cash invariant holds because purchases post balanced ledger lines.
+- **Public tools/actions:** `buy_livestock` (`species`, `head`, optional `housingId`), `order_input` (feed/bedding), `manage_housing`.
+- **Availability:** mutation tools are hidden until `hasDomain(state, 'livestock')` (`src/farmbench/tools/registry.ts#availableToolsForState`); acquisition is the enabling step.
+- **Handler:** `buyLivestock` canonicalizes species, rejects `bees`, enforces min/cap, charges cash, creates a herd with a deterministic id and starter reserves.
+- **Engine mutation:** `state.livestock` append; ledger cash debit; inventory reserve write.
+- **Observation:** returned `herdId` plus `get_herd_status` / `buildObservation` herd rows.
+- **Settlement:** cash at purchase; inventory feed/water drawn down daily at Night.
 
-## Negative / guard path
+## What works
 
-Buying more head than housing allows is rejected on placement via `checkHousingCapacity` in `placeChicks` (`src/farmbench/engine/poultry.ts:283-297`) with `HOUSING_FULL` and `enablingTool:'create_housing'`. Purchase itself does not seed a poultry cycle, so an unregistered flock uses the legacy head-count accrual path.
+The canonical layer/broiler ids and common aliases are accepted; caps are state-derived and include structure headroom, so a purchase cannot silently overstock housing. The returned herd id and starter reserves make the next care actions reachable. Feed/bedding can be ordered with a delivery date, so an agent can plan the bunk before birds arrive.
 
-## Findings
+## What is broken or missing
 
-- CHK-05 (High): partial disposals retain full herd value — [findings-and-fixes.md](findings-and-fixes.md).
+A 2,500-head broiler purchase is legal at the cap but cannot be housed by default structures without an explicit `build_structure`/housing setup; the gate is permissive until a housingId is named. The prompt's "verify returned herd id rather than assuming unlimited housing" is therefore a real agent obligation, not a guarantee. Minimum broiler flock 300 also raises the entry cash floor; no persona-specific acquisition budget is published.
+
+## Fix
+
+Return `housingHeadroom` and `requiresHousing: true` in the `buy_livestock` success payload when the requested head exceeds current structure capacity, with `enablingTool: 'build_structure'`. Publish a layer/broiler starter-cost band in `get_profit_levers` as a catalog estimate.
+
+## Regression scenarios
+
+- **Positive:** `buy_livestock species:layer head:200` returns a new `herdId`, 3 days of feed/water, and a single cash debit.
+- **Negative:** `species:broiler head:100` is rejected below the 300-head minimum; `head:3000` is rejected above the 2500 cap; neither mutates cash or herds.

@@ -1,27 +1,17 @@
 # Stage 1 — Identity and catalog (`skid_loader_blade`)
 
-**Stage verdict:** Fully functional. All evidence `source-verified`; runtime `not re-probed`. Seed 7 / `standard` / canonical opening / 365-day horizon.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tool/action | `get_machinery_status` (order 43, phase `*`, action `status`) publishes catalog rows and owned machines (`src/farmbench/tools/registry/machinery.ts:694-860`). |
+| Registration/availability | One entry in `machineryToolEntries`; `TOOL_REGISTRY` frozen with duplicate-name guard (`registry.ts:578`); `providerVisibleTools` hides only placeholders (`:736-738`); phase `*` admits every phase. |
+| Handler | Maps `context.catalog.equipment.machines` into `equipmentCatalog[]` and `state.machinery.machines` into `machines[]` (`:728-855`). |
+| Engine mutation / scheduler | None (read-only). |
+| State/invariants | Unique machine ids and bounded money fields (`invariants.ts:1084,1271-1279`). |
+| Observation/ledger/NAV | Status publishes per-machine condition/hours/attachment; NAV later sums each machine's resale value separately (`scoring.ts:549-550`). |
+| Symbols | `catalog/data/equipment.json:466-491`; `catalog/equipment.ts:8-30,177-209,268-289`. |
 
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| Distinct T1 `construct` catalog machine, 0-day lead, `Skid loader blade`, 2.1 m, 180,000¢ new / 90,000¢ used / 4,800¢ per month | `catalog/data/equipment.json:466-491` | source-verified | Exposed | Pass — all prompt literals match; `kind: loader`, `mount: self_propelled`, `fuel_l_per_hour: null`, `fuel_capacity_l: null` |
-| `parseEquipmentCatalog` loads and validates the row | `catalog/equipment.ts#parseEquipmentCatalog:176-209`, `#validateMachine:212-244` | source-verified | Executed | Pass — duplicate-id rejection, self-propelled T1 row accepted |
-| `construct` is a published operation | `catalog/equipment.ts#EQUIPMENT_OPERATIONS:8-29` | source-verified | Exposed | Pass |
-| `get_machinery_status` exposes it separately from `skid_loader` | `tools/registry/machinery.ts:702-716` (`equipmentCatalog` maps every catalog row by `equipmentId`) and `:717-829` (state machines) | source-verified | Observable | Pass — `skid_loader_blade` and `skid_loader` are distinct `equipmentId` rows |
-| Registered exactly once, provider-visible | `tools/registry.ts#TOOL_REGISTRY:401-450`, `#providerVisibleTools:541-543`, name uniqueness `:452-462` | source-verified | Exposed | Pass — no placeholder/shadow entry |
-| Schema admits status read | `tools/input-schema-fallbacks.json#get_machinery_status` | source-verified | Exposed | Pass |
+**Evidence matrix:** distinct T1 `construct` machine, 0-day lead and 180000/90000/4800 prices — **source-verified** (`equipment.json:466-491`: width 2.1, `capabilities: ["construct"]`, `lead_time_days: 0`, matching prices). `EQUIPMENT_OPERATIONS` includes `construct` — **source-verified** (`equipment.ts:28`). `parseEquipmentCatalog` loads it — **source-verified** (`:177-209`). Exposed separately from base loader — **source-verified** (status emits every catalog row and every machine record with own `machineId`/`equipmentId`).
 
-## Full trace
-
-- **Public tool / schema:** `get_machinery_status` (`domain: machinery`, `action: status`, `phase: '*'`, generated closed schema from `input-schema-fallbacks.json`); `buy_machine` schema admits `equipmentId`/`equipment_id` (`fallbackArgKeysFor`, `input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS`).
-- **Registration / availability:** one entry each in `TOOL_REGISTRY`; `availableToolsForState` (`tools/registry.ts:519-538`) applies no machinery-specific gate — reachable in M/A/E.
-- **Handler / engine mutation:** catalog resolution is generic over `equipmentId`; no entity-specific branch exists outside `equipment.json`.
-- **Scheduler/Night:** catalog bundle hashed by `catalog/loader.ts#hashCatalogBundle`; no special Night path for this row.
-- **State / invariants / observation / settlement / NAV:** catalog row only; state machine minted on acquisition (stage 2); `scoring.ts#computeDetailedNav:546-548` sums per-machine resale.
-- **Caller checks:** `validateToolArgs` (`runner/tool-validation.ts`) + `normalizeToolArgKeys` (`tools/registry-types.ts`) at `runner/dispatcher.ts#invokeTool`.
-
-## Finding references
-
-- SLBLADE-007 (Low) — width is descriptive capacity metadata only.
+**Finding BLF-05 (Low):** the prompt's "grading and snow" framing has no distinct operation; the catalog row publishes only `construct`, so there is no grading/snow-specific settlement to audit. Fix: add a published operation or correct the prompt/design doc. **Regressions:** positive — catalog row appears once with width 2.1; negative — duplicate id fails `parseEquipmentCatalog` at `equipment.ts:185-187`.

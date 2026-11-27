@@ -1,20 +1,16 @@
-# Stage 2 — Weather humidity (ambient-humidity aeration farmer)
+# Stage 2 — Weather humidity
 
-## Design intent
+**Verdict: Works.** Humidity is derived from seeded daily weather, varies day to day, and cannot be caller-forged through the public tool.
 
-`lat.md/weather.md#Daily weather` states that seeded daily weather produces temperature, precipitation and humidity, with `relativeHumidityForDay` deriving humidity and a calibrated Ames anchor/Markov generator driving the live series.
+**Design intent.** `lat.md/weather.md#Daily weather` promises daily RH derived from weather; `lat.md/season-workflows.md` expects aeration to use ambient conditions.
 
-## Exposed / reachable / functional — fully ready
+**Source-verified trace (S).**
+- `weather.ts#relativeHumidityForDay` (`:413-444`): `78 − diurnalRange×1.2 − max(0,mean-20)×1.5 + (precip>0 ? 12 : 0) + seeded anomaly ∈ [-8,8]`, clamped `[30,98]`; uses its own `humidity` RNG coordinate so temperature/precipitation draws stay bit-identical. Called from `dailyWeather` (`:389`) and `weatherForRunDay` paths (`:1179`, `:1570`).
+- `storage-logistics.ts#storageAirForDay` (`:213-243`): "Resolves storage air only from the seeded daily weather"; explicitly `void overrides` (`:234`) and returns `source:'weather'` when both temperature and RH are finite, else `source:'default'` (20 °C / `NEUTRAL_STORAGE_HUMIDITY_PCT`).
+- `tools/registry/storage.ts#storageWeather` (`:111-136`) reads `weatherForRunDay({seed, climate, yearIndex, day})`; `#aerateStorage` passes it through `storageAirForDay` and echoes `ignoredArgs:['airTemperatureC','grainTemperatureC','relativeHumidityPct']` when a caller supplies them (`:1010-1020`).
 
-- `relativeHumidityForDay(seed, day, {tMinC,tMaxC,precipMm})` (`src/farmbench/engine/weather.ts#relativeHumidityForDay:413-444`) computes a diurnal/heat/wet-day/seeded-anomaly model bounded to 30–98% with its own `humidity` RNG coordinate. It is called inside `dailyWeather` (`weather.ts:380-393`), so every real weather day carries a distinct RH.
-- `weatherForRunDay` (`weather.ts#weatherForRunDay:1465-1499`) builds the regional day and applies the climate regime; both `applyClimateRegime` (`:1055-1062`) and `applyClimateRegimeState` (`:1446-1449`) **recompute** `relativeHumidityPct` from the regime-adjusted temperature/precipitation via `relativeHumidityForDay`, so humidity is not a static neutral value.
-- The live aeration tool reaches this series: `manage_storage action=aerate` calls `storageWeather(state, context?.seed)` (`src/farmbench/tools/registry/storage.ts:630-633`), which calls `weatherForRunDay` with `seed`, `yearIndex`, `day` (`storage.ts:56-81`). The dispatcher supplies `seed: session.run.seed` (`src/farmbench/runner/dispatcher.ts:1373`), so the humidity is the real seed-1 series, not the `'farmbench'` default.
-- `storageAirForDay` (`engine/storage-logistics.ts#storageAirForDay:110-148`) resolves caller overrides → real weather → neutral fallback and publishes `source: 'caller'|'weather'|'default'`; the aerate result echoes `airSource` and `relativeHumidityPct` (`storage.ts:655`).
+**Runtime probe (R).** With seed `1`, days 1–5 at tMin 5/tMax 20 and 5 mm rain on day 3: RH = `[66.4, 58.3, 77.4, 55.2, 64.8]` — real day-to-day variation and a wet-day bump.
 
-## Broken / missing for an AI agent
+**What works / gaps.** Weather linkage is genuine and anti-forgery is enforced at the tool boundary. Gap: the *engine helper* `drying.ts#aerateGrainLot:1228-1280` still accepts `airTemperatureC`/`relativeHumidityPct` directly (needed for pure tests); only the registry tool enforces weather truth.
 
-- Residual inconsistency only: `aerateGrainLot` uses `input.relativeHumidityPct ?? 50` (`drying.ts:901`) while the documented neutral day is `NEUTRAL_RELATIVE_HUMIDITY_PCT = 65` (`weather.ts:90`, `storage-logistics.ts:10`). In the live tool path the humidity is always supplied from weather, so the 50% fallback is unreachable; a direct engine caller would still get the conflicting value (Low; see findings).
-
-## How to fix
-
-Unify the fallback constant inside `aerateGrainLot` on `NEUTRAL_RELATIVE_HUMIDITY_PCT`, and add a seeded test asserting two different humidity days produce different equilibrium targets through the `manage_storage` tool (not just the helper).
+**Fix.** Add an optional `airSource` assertion or weather-attestation to `aerateGrainLot` so a caller that bypasses the registry cannot claim arbitrary air (Low: `drying.ts#aerateGrainLot`).

@@ -1,23 +1,23 @@
-# Nitrogen / MRTN steward farmer — agent readiness v6 (source-only)
+# Nitrogen-MRTN steward farmer — agent readiness v6 (source-only)
 
-A current-source audit of the fertility-math tech tree through the public tool surface. Findings were re-derived from source; no runtime success is claimed.
+A source-only audit of the MRTN/nitrogen-math tech tree through the public tool surface; no runtime success or persona profitability is claimed.
 
 **Overall verdict: Partially functional**
 
-- **Technical support:** Partially functional — soil tests, MRTN readouts, fertilizer orders, timing/demand curves, uptake and capped harvest export are live, but nitrate-credit decay is unwired and the recommendation used by the work-order builder is advisory-only, so credits are reported rather than subtracted.
-- **Economic viability:** Not verifiable — no fixed-seed 365-day fertility season was run; right-rate profitability and over-application penalties are not measured.
+- **Technical support:** Partially functional — soil tests, credited-rate ordering, fall/wet timing gates, beta uptake, harvest export and manure accounting have live callers; nitrate-credit decay is an uncalled helper and the MRTN read tool publishes a raw band instead of the credited rate the order builder enforces.
+- **Economic viability:** Not verifiable — no fixed-seed 365-day fertility-season probe was run; generic reference profitability does not establish this persona.
 
 ## Scope
 
-The seven stages of prompts/29-nitrogen-mrtn-steward-farmer.md §3: orientation, guidance, application, timing, uptake/export, manure overlap and profit. Tillage, pest control, irrigation hardware and marketing are excluded except where a nutrient decision changes them.
+Seven stages of prompt 29 §3; conventional fertilizer economics only, no tillage/pest/irrigation/marketing except where a nutrient decision changes them.
 
 ## Method and evidence
 
-- Read the assigned prompt in full, the non-test `lat.md/` implementation map, root `README.md` and `CHANGELOG.md`, then traced current `src/` source only. Prior `agent-readiness*/` reports were consulted, where available, only after current-source analysis and only as leads; no v1–v5 verdict was copied as authority.
-- No `bun test`, full check chain, CLI command, script, runtime probe, or live provider was run. Dispatcher/schema success is **not** claimed; a source-only audit can establish a defect or impossibility but cannot prove runtime success.
-- Evidence labels: source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
-- Audit frame recorded in every document: seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-- Concurrent-remediation caveat: a parallel session was editing source under consolidated plan A1–A16. Planned fixes were treated as pending unless already visible in this snapshot; a finding mapped to an action ID may be closed later. Re-check live source before claiming any item remains open.
+- Assigned prompt read in full; non-test `lat.md/` implementation map plus root `README.md`/`CHANGELOG.md` read first; current `src/` re-derived afterwards. Prior audit material was treated as historical leads only.
+
+- No `bun test`, full check chain, CLI invocation, fixed-seed probe, or live model provider was run. Dispatcher/schema runtime success is **not** claimed.
+
+- Audit frame recorded in every artifact: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
 ## Severity counts
 
@@ -26,26 +26,24 @@ The seven stages of prompts/29-nitrogen-mrtn-steward-farmer.md §3: orientation,
 | Critical | 0 |
 | High | 0 |
 | Medium | 2 |
-| Low | 0 |
+| Low | 1 |
 
 ## Stage documents
-
 | # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 1 | Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
 | 2 | Guidance | Partially functional | [stage-2-guidance.md](stage-2-guidance.md) |
-| 3 | Application | Partially functional | [stage-3-application.md](stage-3-application.md) |
+| 3 | Application | Fully functional | [stage-3-application.md](stage-3-application.md) |
 | 4 | Timing | Partially functional | [stage-4-timing.md](stage-4-timing.md) |
-| 5 | Uptake and export | Partially functional | [stage-5-uptake-export.md](stage-5-uptake-export.md) |
-| 6 | Manure overlap | Partially functional | [stage-6-manure-overlap.md](stage-6-manure-overlap.md) |
+| 5 | Uptake and export | Fully functional | [stage-5-uptake-export.md](stage-5-uptake-export.md) |
+| 6 | Manure overlap | Fully functional | [stage-6-manure-overlap.md](stage-6-manure-overlap.md) |
 | 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **V29-01 (Medium)** — src/farmbench/engine/nutrient-timing.ts#nitrateCreditDecay; src/farmbench/engine/nutrient-recommendations.ts#cornNitrogenRecommendation; src/farmbench/engine/soil.ts#dailyNitrogenMineralizationKgHa
-- **V29-02 (Medium)** — src/farmbench/tools/registry/observe.ts#get_corn_mrtn_n_rate_band; src/farmbench/tools/registry-work-orders.ts#cornNitrogenRecommendation; src/farmbench/engine/nutrient-recommendations.ts#cornMRTNNitrogenBand
+- **V29-01 (Medium)** — Advertised nitrate-credit decay has no production caller (engine/nutrient-timing.ts#nitrateCreditDecay:126)
+- **V29-02 (Medium)** — MRTN read tool publishes the raw band, not the credited rate the builder enforces (observe.ts#get_corn_mrtn_n_rate_band:676; nutrient-recommendations.ts#authoritativeCreditedNRecommendation:454; registry-work-orders.ts:1113)
+- **V29-03 (Low)** — Credit-band constants are dead metadata (nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_BAND:177; #ALFALFA_NITROGEN_CREDIT_BANDS:214)
 
-## Detail
-
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and proposed regressions.
-- [verification.md](verification.md) — documents/source read, evidence classes, limits and unresolved checks.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and regression scenarios.
+- [verification.md](verification.md) — documents, symbols, evidence classes, limits and unresolved checks.

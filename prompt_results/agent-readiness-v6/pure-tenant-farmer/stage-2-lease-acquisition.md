@@ -1,33 +1,29 @@
 # Stage 2 — Lease acquisition
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-## Scope
+## Complete trace
 
-`create_lease`, `lease_pasture`, or `bid_on_land_auction`: catalog parcel/auction windows, fixed/flex/crop-share/grazing structures, rent pricing, field materialization, tenure, and lease IDs. `settleLeaseAuction` is an engine helper, not a public tool.
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `createLeaseAgreement` computes rent from catalog per-acre rate and splits via `splitLeaseRent` (odd cents use floor/ceil); `settleLeaseAuction` is an engine helper called from `landAuctionsToolEntries`. | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
-|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/leases.ts#leasesToolEntries`, `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries` | `leases`, `M/A/E`, one each |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` | required alternatives for `parcelId`, `acres`/`rate`, `auctionId`/`bid` |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | closed required alternatives via `allOf anyOf` |
-| Handler | lease/auction invokes | call `createLeaseAgreement`/auction bid engine |
-| Engine mutation | `src/farmbench/engine/lease-engine.ts#createLeaseAgreement`, `#LEASE_TERM_LENGTH_DAYS`, `#LEASE_TERM_START_DAY`, `#LEASE_TERM_END_DAY`, `src/farmbench/engine/lease-engine.ts#settleLeaseAuction` | term days 1–365, lease records, field materialization |
-| Scheduler / Night caller | `src/farmbench/engine/lease-engine.ts#leaseRentDueToday` | installments due at Night |
-| Persisted state / invariants | `src/farmbench/engine/state/land-state.ts#LandParcelState`, `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` | unique lease/field ids |
-| Observation | `get_lease_status`/`get_land_auctions` | ids and windows visible |
-| Ledger / NAV / scoring | `src/farmbench/engine/parcel-transfers.ts#flexLeaseRentWithTriggerCents`, `#cropShareFiftyFiftyCents`, `#grazingLeaseCents`, `src/farmbench/engine/scoring.ts#computeDetailedNav` | rent formulas engine-derived; leased land not owned NAV |
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `create_lease` (M/A/E), `lease_pasture`, `bid_on_land_auction`, `settle_negotiated_lease`; hand-written closed schemas with `parcelId`/`lease_id` alternatives. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `create_lease` validates catalog parcel, acres, landlord and structure, calls `createLeaseAgreement`, appends a `tenure: leased` parcel and a plantable `FieldState` with generated `nextFieldId`. Caller `annualRentCentsPerAcre` is ignored. | Auction expiry and lease rent are handled in Night; acquisition itself is synchronous. | Lease IDs `LEASE-n`, parcel `tenure: leased`, new field id; `assertStateInvariants` covers lease/parcel seams. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/tools/registry/leases.ts#leasesToolEntries`; `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries`; `src/farmbench/engine/lease-engine.ts#createLeaseAgreement`; `src/farmbench/engine/lease-engine.ts#splitLeaseRent`; `src/farmbench/engine/state/land-state.ts#LandParcelState` | source-verified | Fully functional |
 
-## Positive path
+## Gate assessment
 
-`createLeaseAgreement` accepts the published structures and assigns a term covering days 1–365. `lease_pasture` uses `grazingLeaseCents`; flex/crop-share rent formulas are engine helpers. Leased parcels materialize plantable fields with unique ids, so acquisition reaches production.
+Source-verified: one registration per lease/auction tool, catalog-derived pricing, and field materialization with unique generated IDs. Lease binding authority defaults to owner when `managerId` is omitted, so a tenant-run does not require a separate owner agent.
 
-## Negative / guard path
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-Invalid parcel, unsupported structure, out-of-window auction, or insufficient cash returns specific codes without creating a lease. `settleLeaseAuction` remains a non-public helper.
-
-## Findings
-
-No stage-specific finding.
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

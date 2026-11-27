@@ -1,24 +1,17 @@
 # Stage 1 — Orientation
 
-**Verdict: Mostly ready.** The agent sees newborn counts, bedding freshness, shelter kind and cold-wet risk in the observation plus a dedicated alert; the gaps are an incomplete tool description and a risk flag that disagrees with settlement.
+**Question:** does the agent see rain/cold, young-stock counts, bedding status and brooder/creep inventory?
 
-## What works
+## Source-verified reads
 
-- `src/farmbench/engine/observe.ts#HerdObservation` (`observe.ts:194-262`) exposes `shelterKind`, `daysSinceBirth`, `newbornHead`, `beddingDry`, `coldWetRisk`, plus thermal indices; they are populated in `observe-views.ts:1389-1413` using `assessColdWetNewborn` and `colostrum.newborns`.
-- `src/farmbench/engine/observe-alerts.ts:931-958` emits `newborn:cold_wet:{herdId}` with `severity: 'high'`, a note from the assessment and `enablingTool: 'manage_livestock'`.
-- `get_weather_forecast`, `get_climate` and `get_herd_status` provide the rain/cold input and care-ledger context (`foundation.ts`), consistent with `lat.md/tools#Observations`.
-- A seed-1 opening probe confirmed `coldWetRisk`, `newbornHead` (when present) and weather keys are actually emitted.
+- `get_observation` publishes `weather.tMinC/precipMm` (regime-aware via `weatherForRunDay`) and per-herd `newbornHead`, `beddingDry`, `beddingStale`, `coldWetRisk`, `coldDanger` and `heaterEffective` (`src/farmbench/engine/observe-views.ts:2149-2182`, `observe.ts:905-908`).
+- `get_herd_status` publishes a `newborn` block (`head`, `daysSinceBirth`, `beddingDry`, `coldWetRisk`) computed with `assessColdWetNewborn` (`src/farmbench/tools/registry/foundation.ts:441-464`).
+- `manage_livestock action=microclimate` accepts `brooderTempC`, `creepZoneWarmed`, `predatorProofed` and `airflowHours` (`src/farmbench/tools/livestock/livestock.ts:90`); `perform_animal_care action=bedding` stamps fresh bedding (`animal-care.ts:308`).
+- `get_field_status` / `get_weather_forecast` provide the regional rain/temperature signal behind the newborn risk.
 
-## What is broken / missing for an agent
+## Gaps / broken
 
-- The alert's `enablingTool` is the generic `manage_livestock` and does not name the `microclimate`/`shelter` action or the `bedding` husbandry task, so the agent still has to guess the lever.
-- `beddingDry` is computed with `clock.day - lastBeddingDay <= 2` in observation (`observe-views.ts:1391-1393` and `observe-alerts.ts:933-935`) but with `<= 7` ordinal days in `herdDiscipline` (`livestock-husbandry.ts:353-364`). The flag an agent sees can say “dry” while settlement treats bedding as damp.
-- `manage_livestock`'s description omits `microclimate`, `shelter` and `parturition`, even though all three are dispatched and their argument keys exist in the schema fallbacks.
+- **Bedding-dry mismatch:** `get_herd_status` uses `<= 2` days since bedding (`foundation.ts:444-447,455-460`), while the engine and `get_observation` use `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:531,661`; `observe-views.ts:2154-2157`). The same herd can be shown as dry by one tool and stale by another.
+- Neither read surface publishes the cold-wet `exposure` value or `newbornLossShare`; the agent sees only a boolean `coldWetRisk`.
 
-## How to fix
-
-- Use one `BEDDING_DRY_DAYS` constant in both paths; put `action='microclimate'/'shelter'` and `husbandry_task task=bedding` in the alert message; advertise the actions in the tool description.
-
-## Citations
-
-`lat.md/tools#Observations`; `lat.md/livestock#Herds`; `src/farmbench/engine/observe.ts:194-262`; `src/farmbench/engine/observe-views.ts:1389-1413`; `src/farmbench/engine/observe-alerts.ts:931-958`; `src/farmbench/engine/livestock-husbandry.ts:353-364`; `src/farmbench/tools/livestock/livestock.ts`.
+**Verdict:** works with a material read inconsistency. **Runtime-probed: none.**

@@ -1,27 +1,22 @@
-# Stage 06 — Interaction with the enterprise it serves — field entrance
+# Stage 06 — Interaction with the enterprise it serves
 
-Gate classification: **Not functional (no live service consumer)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Partial — drainage derate 0.8 live on tiled fields only (ENT-03).**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: `structureProvidesService` live callers are barn and shed only | `src/farmbench/tools/registry/housing.ts:185; tools/registry/machinery-logistics.ts:1109` |
-| source-verified: `failedStorageSpoilageFactor` live callers are storage and market only | `src/farmbench/tools/registry/storage.ts:1446; engine/market-system.ts:380` |
-| source-verified: `failedInfrastructureCount` live kinds are barn/grain_bin/silo | `src/farmbench/tools/registry/housing.ts:325-326; infrastructure-assets.ts:625-628` |
-| source-verified: entity-specific service consumer status | `grep of src/farmbench/engine and src/farmbench/tools` |
-| committed-artifact: design intent claims per-kind service | `lat.md/land-water.md#Farm utilities` |
+| Claim | Source symbol | Current source behavior | Class |
+|---|---|---|---|
+| Live condition consumer | `infrastructure-service.ts#drainageAssetServiceFactor:197-210` → `applyInfrastructureServiceDerates:219-235` → `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay:178-196` | Failed field entrance derates drainage to `INFRASTRUCTURE_SERVICE_DERATES.field_entrance = 0.8` (`infrastructure-service.ts:153`) | S |
+| `structureProvidesService` only barn/shed | `infrastructure-assets.ts:684-688`, callers `housing.ts:185`, `machinery-logistics.ts:1109` | No entrance consumer here | S |
+| `failedStorageSpoilageFactor` only bin/silo | `infrastructure-assets.ts:700-719` | No entrance consumer | S |
+| Work-order interaction | `scheduler/index.ts:828,1073,1433,1491` blocks work orders on failed assets | Real work-order blocker | S |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: none dedicated; the service claim is tested through dependent engine reads.
-Registration/availability: the generic field gate is live (stage 04); it does not encode a per-kind service.
-Executed/effective: NO live consumer of the field_entrance condition for entry control. Work orders are blocked generically by `infrastructureBlocksField` and the pause reason is hardcoded to weather/field-not-trafficable; no code names the failed entrance. The pasture gate is likewise kind-agnostic.
-Dependent reads and settlement consume persisted truth where a consumer exists; for this asset there is no persisted service value that changes with condition, so the advertised interaction is a notice-only/generic-gate effect at best (finding F-04).
-Evidence class: source-verified for absence of consumers (grep across src); no runtime probe.
-
-## Entity-specific conclusion (field_entrance, due day 180)
-
-NO live consumer of the field_entrance condition for entry control. Work orders are blocked generically by `infrastructureBlocksField` and the pause reason is hardcoded to weather/field-not-trafficable; no code names the failed entrance. The pasture gate is likewise kind-agnostic.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+- **Handler / mutation**: every asset mutation reapplies service derates.
+- **Night caller**: `agronomy-field-weather.ts` reads drainage daily.
+- **Observation / alert**: `get_drainage_status.infrastructureServiceFactor` (`infrastructure.ts:864`), status `serviceFactor`.
+- **Finding ENT-03**: fields without `field.drainage` are skipped (`infrastructure-service.ts:224-226`), so a failed entrance on an untiled field has no persisted service effect beyond the work gate. Fix: general `field.infrastructureServiceFactor` or require tiled field.
+- **Positive regression**: failed entrance on tiled field → 80% drainage coefficient and blocked work; repair restores both.
+- **Negative regression**: unrelated fields unchanged.
+- **Evidence class**: S; no runtime probe.

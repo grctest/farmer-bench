@@ -1,23 +1,16 @@
 # Stage 3 — Sell branches
 
-The agent expects `sell_spot` to have two distinct delivery paths: `DELIVERY_REQUIRED` when enforcement is on and the lot is not at the elevator, and a deferred/settled path otherwise. **Ready when reached:** both branches exist, are ordered correctly, and caller prices are rejected before either runs. The problem is reachability (stages 2 and 6).
+**Status: both branches exist and route correctly once enforcement is on.**
 
-## What works
+`enforceDelivery` is computed at `tools/registry/markets-tool-sell-spot.ts:224-229`. When true:
 
-- Caller price aliases are rejected first with `INVALID_SALE`, `rejectionCode:'CALLER_PRICING_IGNORED'` and `ignoredArgs` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:132-144`); the price is then derived from `counterpartySalePriceCents` (`:151-160`).
-- With enforcement on and an undelivered lot, the tool returns `DELIVERY_REQUIRED` naming `haul_load/settle_elevator` (or books a haul when `scheduleHaul === true`) (`:224-272`).
-- A deferred settlement path exists via `DELIVERY_DEFERRED` when the queue defers the offered load (`:439-471`), and the settled path uses `sellSpotLot` (`:473-496`). [[lat.md/events-markets#Markets and prices]]
+- Preflight prefers lots already at the elevator or at the chosen destination (`:230-245`).
+- `rankHaulDestinations` supplies a ranked buyer (`:246-256`).
+- If a named lot is not delivered and the caller did not request scheduling, the tool returns `DELIVERY_REQUIRED` with `lotId`, `quantity`, `destination`, `reason:'spot sale requires the lot to be delivered (haul_load/settle_elevator) or scheduleHaul=true'` (`:286-304`).
+- If `scheduleHaul:true` or a `truckId` is present, `scheduleHaulBooking` creates a binding delivery booking and haul work order and returns `DELIVERY_SCHEDULED` (`:305-331`; helper at `logistics.ts:598-752`).
+- Queue overflow returns `DELIVERY_DEFERRED` (`:594-608`).
+- A missed window is reflected in standing (`:707-750`; see prompt 31 F-01).
 
-## What is broken or missing for an AI agent
+When false, none of these gates run: the tool falls through to certification, pricing and `sellSpotLot` (`:333-819`). The result omits the delivery block (`:795-817`).
 
-- **F-03:** both branches are gated by the local `enforceDelivery` flag (`:173-184`), so a caller-supplied `enforceDelivery:false` or a no-haul default run bypasses them entirely.
-- `scheduleHaul === true` books a delivery but does not haul or settle (`:247-271`), so the argument can still imply a completed haul that never happened.
-
-## How to fix
-
-1. Enforce through `effectiveDeliveryEnforcement` and keep the gate escalation-only.
-2. Either honour `scheduleHaul` through a full book→haul→activate chain or return `SCHEDULE_ONLY` with explicit `remainingSteps` so the result cannot be mistaken for settlement.
-
-## Evidence
-
-Source-verified: `markets-tool-sell-spot.ts:132-144,151-160,173-184,224-272,439-496`; `logistics.ts:126-132`. Fixed-seed probe unavailable (F-08). [[lat.md/marketing-channels#Forward contracts and collections]]
+**No branch-implementation finding.** The defect is the flag computation in stage 2, not the branches. Live-caller chain: `sell_spot` (`:286,305,594`) → `scheduleHaulBooking` (`logistics.ts:598`) / `elevatorQueueCost` (`elevator.ts:149`). Source-verified, not runtime-probed.

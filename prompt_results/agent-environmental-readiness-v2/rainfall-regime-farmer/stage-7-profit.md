@@ -1,16 +1,11 @@
 # Stage 7 — Profit
 
-**Design intent.** The prompt asks whether a fixed-seed 365-day year makes the calibrated rainfall regime consequential, or whether the forecast is cosmetic. `lat.md/scoring.md#NAV and outcomes` defines the score basis.
+**Verdict: NOT DEMONSTRATED for this lens.**
 
-**Exposed / reachable / functional**
+- Published reproducibility evidence (`docs/reference/scripted-year-baseline.json`, read directly) shows the deterministic `scripted_farm_year` driver on seed 1: `profitCents: -20105289`, `profitable: false`; seeds 2 and 3 are also negative. Root `README.md:3-5` states plainly that the scripted driver is a regression driver, not a playability or AI-evaluation proof. **This is source-verified from the committed artifact; this audit did not run a season.**
+- No rainfall-regime counterfactual exists: there is no driver/tool that compares "read the regime and adapt" against "ignore it" under a fixed seed. The env lens registry (seed profiles) has no dedicated rainfall-regime scenario for this audit to point at.
+- **Economic reachability of the edge is indirect but real:** rain changes fieldwork windows (`agronomy.ts:955-970`), ET-deficit yield (`yield.ts#etDeficitYieldFactor`), erosion and runoff debits (`agronomy.ts:1006-1031`). A profitable seed has not been published for a regime-aware strategy, so the agent cannot confirm the calibrated rainfall structure pays.
 
-- Rain reaches profit through soil water → yield → graded lots → cash and NAV (`agronomy.ts:1138-1233`; `lat.md/crops.md#Yield and harvest`). The regime also shifts temperature/solar and therefore GDD and quality (`weather.ts:982-1064`).
-- A fixed seed is reproducible (`lat.md/design-decisions.md#Determinism first`, `src/farmbench/core/rng.ts#RNG_STREAMS`), and seeds 2/3 of the scripted reference year are profitable (`docs/reference/scripted-year-baseline.json:26-42`).
+**Fix:** add a deterministic regime-aware counterfactual driver and publish a fixed-seed season where regime reading changes profit, with the anchor-gap readout corrected first (stage 3).
 
-**Broken / missing for an AI agent**
-
-- The prompt's example seed 1 is unprofitable (`docs/reference/scripted-year-baseline.json:16-21`, `-470673` cents), and the scripted driver makes no regime-based scheduling decision; no committed year demonstrates a profitable rainfall-regime strategy.
-- `ENVIRONMENTAL_LENSES` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:6-12`) has no precipitation-regime lens, so the paired steward/neglect drivers do not price a regime advantage.
-- The forecast is genuinely informational only; there is no scoring credit for forecast skill beyond `get_forecast_calibration` (observed in the tool inventory), so an agent that reads it perfectly gets no direct reward.
-
-**Fix.** Add a `rainfall_regime` counterfactual (same seed, regime-on vs baseline-neutral weather) with published NAV delta on a profitable seed, and credit forecast calibration in an agent-facing score line.
+Design intent: `lat.md/design-decisions.md#Evidence over claims`; `lat.md/weather.md#Seed and rate authority`.

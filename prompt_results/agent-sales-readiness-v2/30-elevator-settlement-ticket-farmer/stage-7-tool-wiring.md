@@ -1,26 +1,14 @@
 # Stage 7 — Tool wiring
 
-`settle_elevator` is registered, routed and caller-price-safe; the committed baseline proves it returns `OK`. The operational seam is the haul work order: the lot must reach `storageStructureId:'elevator'` via `haul_load` → activation before settlement, and an early call gets `NOT_AT_ELEVATOR` with a reason but no `enablingTool`.
+**Status: exposed, reachable, and settled through the dispatcher.**
 
-## What works
+`settle_elevator` is defined at `src/farmbench/tools/registry/logistics.ts:1290-2008` (`name` at `:1292`, `action:'settle_elevator'` at `:1294`, `phase:'M/A/E'` at `:1295`), exported in `logisticsToolEntries` (`:892`) and spread into the global registry (`tools/registry.ts:159`). The dispatcher reaches it by name through `invokeTool` (`runner/dispatcher.ts:832-915`).
 
-- `settle_elevator` is registered once in `logisticsToolEntries` (`tools/registry/logistics.ts:800-1431`, order 54, phase `M/A/E`) and assembled into the registry (`tools/registry.ts`). [[lat.md/tool-domains#Tool domains#Registry groups]]
-- Caller price/basis/premium are never used on the lot path (`:880-887`) and are echoed in `ignoredArgs` (`:1307-1311`); the engine price comes from `rankHaulDestinations`/`destinationRealizedPriceCents` (`:863-888`).
-- Liens block the sale with `SALE_REQUIRES_LIEN_RELEASE` and `enablingTool:'release_lien'` (`:830-839`); `NOT_AT_ELEVATOR` requires haul first (`:841-851`).
-- `haul_load` requires a same-day delivery booking and creates a work order (`logistics.ts:521` description); `applyHaulWorkOrder` moves the lot into buyer storage (`engine/crop-haul.ts:62-91`) via crop-work-order completion. [[lat.md/tool-domains#Tool domains#Work-order tools]]
+Two branches matter to the agent:
 
-## What is broken or missing for an AI agent
+- **No lot supplied** (`:1302-1317`): returns `PREVIEW_ONLY` with `calculator:true`, `previewOnly:true` and an explicit `reason:'no lot: no cash, ledger or inventory mutation'`. A caller-supplied `priceCentsPerBu` is used only in this preview; it never posts cash. This is correctly notice-only.
+- **Lot supplied** (`:1319-2007`): derives a state-based replay key via `elevatorSettlementTicketId` (`engine/elevator.ts:1113-1133`), refuses duplicates with `ALREADY_SETTLED` (`:1335-1351`), enforces moisture and lien gates (`:1359-1380`), requires the lot to be at the elevator with `NOT_AT_ELEVATOR`/`enablingTool:'haul_load'` (`:1381-1418`), then posts cash and inventory through `sellSpotLot` (`:1764-1775`).
 
-- The `NOT_AT_ELEVATOR` result names `haul_load` in prose but carries no `enablingTool` field (`:845-849`), unlike the lien rejection. (F-05)
-- The haul work order must be activated after booking; an agent that books but does not activate stalls, and observation does not alert on a proposed/queued haul order with an `activate_work_order` hint. (F-05)
-- `schedule_haul_booking` is advertised in the fallback schema with no registered `.ts` tool; an agent calling it gets no handler. (F-06)
+Caller-supplied `priceCentsPerBu`, `basisCentsPerBu` and `premiumCentsPerBu` are read at `:1466-1468` but only echoed in `ignoredArgs` (`:1951-1956`); the payable price is `realized.realizedPriceCentsPerBu` (`:1469`). That silent-ignore pattern is the same low-grade issue recorded in the spot-sale audit (F-05 there); it does not change cash.
 
-## How to fix
-
-1. Add `enablingTool:'haul_load'` (and `activate_work_order` when an order is queued) to `NOT_AT_ELEVATOR`.
-2. Add a work-order observation alert while a haul order is proposed/queued.
-3. Register `schedule_haul_booking` as an alias of `schedule_delivery` or remove its fallback entry.
-
-## Evidence
-
-`logistics.ts:800-851,863-888,1307-1311,521`; `crop-haul.ts:62-91`; `tools/input-schema-fallbacks.json`; `docs/reference/scripted-year-baseline.json:125-143`. Probe unavailable (EIO); registration and codes are source-verified plus committed artifact.
+**No wiring finding.** Source-verified, not runtime-probed.

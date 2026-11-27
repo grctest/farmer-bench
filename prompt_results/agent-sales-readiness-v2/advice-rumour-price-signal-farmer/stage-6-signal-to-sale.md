@@ -1,24 +1,26 @@
 # Stage 6 — Signal-to-sale
 
-The lens requires that a signal change a sale price or timing through a system-enforced decision. Current source has no such bridge: advice and rumours live in info state and tool responses; sale handlers derive prices from the engine quote and lot data only.
+WORKS for paid advice: the named advisory-only seam is fixed..
 
 ## What works
 
-- The agent can manually choose when to call a real sale tool. `sell_spot` settles a graded lot at the engine-controlled quote (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:150-160`, `src/farmbench/engine/markets.ts:528-560`), and `sign_marketing_contract` requires engine-set prices. So an agent that *internally* interprets a signal can still time a real sale — but the engine neither records nor validates that basis.
-- `send_to_processing` exposes a `pickupDay` argument to time delivery (tool description at `src/farmbench/tools/registry/markets.ts:900`), again as free agent choice.
+- `sell_spot` resolves `signalRef` via `adviceSaleDecision` before any cash moves, rejecting `UNKNOWN_ID`/`STALE_ADVICE` (`markets-tool-sell-spot.ts:129-155`).
+- `adviceSalePriceMultiplier` applies a fresh persisted `price` topic signal with a ±100 bps cap; non-price topics return 1 (`market-advice.ts:438-455`); the applied factor is used at `:558-575` and echoed in the ledger memo (`:148-155`).
 
 ## What is broken or missing for an AI agent
 
-- `get_advice` persists only `adviceVisits`, existing rumours and `knowledgeFlags` (`src/farmbench/tools/registry/info-advice.ts:205-252`); it does not store a `lastPriceSignal`. No sale handler reads `info.adviceVisits`, `info.rumours` or `info.knowledgeFlags` as a pricing/timing input.
-- Retry-verified scans find no `priceSignal`/`lastPriceSignal` field and no sale-side consumer of info-network state. The chains are disjoint: `get_advice → info state + response` and `sell_spot → counterpartySalePriceCents → settledLotPriceCents → ledger` (`src/farmbench/engine/market-sale-paths.ts:101-153`).
-- No `advice_sale` opportunity exists in `visibleProfitOpportunities` (`src/farmbench/engine/profit-opportunities.ts:18-365`), so an observation-driven agent is never shown the next tool. [[lat.md/events-markets#Markets and prices]]
-- Buyer standing is earned through sale behavior, not through information reads (`src/farmbench/engine/reputation.ts#recordSaleReputation`; [[lat.md/community-welfare#Counterparty reputation]]), so a signal cannot improve terms indirectly either.
+- Only the `price` topic moves cash; yield/basis/HTA/options/supply_shock/buyer_reputation signals are advisory at sale time despite being grounded in engine truth (`market-advice.ts:213-284`).
+- Rumour items are not accepted as a `signalRef`, so the rumour half of the lens remains cosmetic.
 
 ## How to fix
 
-Persist a bounded `lastPriceSignal` from `get_advice` and accepted rumours from `get_observation`; add a sale-decision tool (or `signalRef` on `sell_spot`/`sign_marketing_contract`) that reads the stored signal, records the decision basis in the ledger memo, and leaves the engine quote untouched; add a seed-1 test asserting a different realized price/NAV between advice-led and naive sellers.
+- Add bounded decision bridges for the other grounded topics, or document them as advisory; keep caller values out of settlement.
 
 ## Evidence
 
-- `src/farmbench/tools/registry/info-advice.ts:205-252`; `src/farmbench/tools/registry/observe.ts:264-280`; `src/farmbench/tools/registry/markets-tool-sell-spot.ts:150-160`; `src/farmbench/engine/market-sale-paths.ts:101-153`; `src/farmbench/engine/profit-opportunities.ts:18-365`.
-- Probe unavailable; absence verified by retry-traced identifier scan plus direct reads. No runtime result fabricated.
+- Source-verified: `markets-tool-sell-spot.ts:129-155,558-575`; `market-advice.ts:37-45,213-284,400-455`; `market-system.ts` night call is via `finance-system.ts:146`.
+- Runtime-probed: signal value 550 vs engine price 500 → multiplier 1.01 (cap hit).
+
+Lens: Noisy advice and rumours with published accuracy, bias and lag should improve sale timing.
+
+Persona: Seed-1 agent reading published advice accuracy/bias/lag and seeded briefing rumours, then timing a sale on the signal.

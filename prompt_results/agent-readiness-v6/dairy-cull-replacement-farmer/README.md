@@ -1,27 +1,27 @@
-# Dairy-cull and replacement farmer — agent readiness v6
+# Dairy-cull and replacement farmer — agent readiness v6 (source-first re-audit)
 
-## Overall verdict
+## Overall verdict: Partially functional
 
-**Partially functional.** Cull quotes, replacement purchases, arrival standstill, sale gates and multiple cull outlets reach real state and cash. The turnover strategy is weakened by caller-controlled processor capacity/weight gates, caller-declared purchase age and breeding state, an unwired herd-scale capacity helper and advisory-only replacement pressure. Economic viability is **not verifiable** from source alone.
+Cull quotes are state-derived, the authoritative sale gate is shared across outlets, purchases respect species/housing caps and honest catalog prices, and processing/auction economics are engine-owned. Two gaps remain: a buyer can set `lactating`/`lactationDay` to buy a productive milker at the same fixed catalog price as an open replacement, and the published replacement-rate helpers have no live production caller. Source-only audit; no runtime success claimed.
 
-- Technical support: Partial — buy/cull/settle loop is wired; several gates trust caller values.
-- Economic result: Not verifiable — no fixed-seed 365-day run executed; committed artifacts carry no turnover band.
+- **Technical support:** Partially functional — buy/cull/sell loops execute; replacement pressure is advisory only.
+- **Economic viability:** Not verifiable — no authorized fixed-seed buy-cull-replace counterfactual; committed reference seeds 1–3 are unprofitable (committed-artifact).
 
-## Scope
+## Scope and run parameters
 
-One narrow strategy: culling on value, sourcing replacements honestly, respecting housing caps and arrival standstills, and routing culls to the best-paying outlet over 365 days. Out of scope: mate selection, ration formulation, health programmes and dairy processing (prompt section 5).
+Persona: herd-turnover manager culling on value, sourcing replacements without inventing performance, respecting housing caps/arrival standstills and routing culls to the best outlet. Out of scope: mate selection, ration formulation, health programmes, milk processing, household/succession. Default `standard` detail; `realism_v1` cohort/individual tested separately. Horizon 365 days. Any authorized probe would use `--seed 1`; **no probe was run** — runtime behavior **not re-probed**.
 
-## Method and evidence
+## Method and evidence labels
 
-Read `prompts/72-dairy-cull-replacement-farmer.md` in full, non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, then current source. Traced registry → schemas/fallbacks → dispatcher → handlers → engine → Night → observation → ledger/scoring → invariants. Prior reports used only as leads after current-source analysis. No tests, check chain, CLI commands, scripts, runtime probes or live providers were run.
+Prompt read in full; non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md` and current `src/` registries, cull/purchase/processing/housing/sale-gate/observe/settlement code were traced. Prior audits were historical leads only. No `bun test`, check chain, CLI, provider or probe was run. Labels: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
 
 ## Severity counts
 
 | Severity | Count |
 |---|---|
 | Critical | 0 |
-| High | 2 |
-| Medium | 2 |
+| High | 1 |
+| Medium | 1 |
 | Low | 1 |
 
 ## Stage documents
@@ -29,20 +29,17 @@ Read `prompts/72-dairy-cull-replacement-farmer.md` in full, non-test `lat.md/` d
 | Stage | Verdict | Document |
 |---|---|---|
 | 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Cull signals | Partially functional | [stage-2-cull-signals.md](stage-2-cull-signals.md) |
+| 2 Cull signals | Fully functional | [stage-2-cull-signals.md](stage-2-cull-signals.md) |
 | 3 Replacement sourcing | Partially functional | [stage-3-replacement-sourcing.md](stage-3-replacement-sourcing.md) |
-| 4 Arrival discipline | Partially functional | [stage-4-arrival-discipline.md](stage-4-arrival-discipline.md) |
-| 5 Cull outlets | Partially functional | [stage-5-cull-outlets.md](stage-5-cull-outlets.md) |
-| 6 Rate pressure | Partially functional | [stage-6-rate-pressure.md](stage-6-rate-pressure.md) |
+| 4 Arrival discipline | Fully functional | [stage-4-arrival-discipline.md](stage-4-arrival-discipline.md) |
+| 5 Cull outlets | Fully functional | [stage-5-cull-outlets.md](stage-5-cull-outlets.md) |
+| 6 Rate pressure | Not functional | [stage-6-rate-pressure.md](stage-6-rate-pressure.md) |
 | 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **DC-01 (High):** `manage_livestock action=processor_delivery` accepts caller `dailyCapacityHead`, `minWeightKg` and `maxWeightKg`, unlike `send_to_processing` which derives them from constants/catalog (`src/farmbench/tools/livestock/registry-livestock-depth.ts:521-557`).
-- **DC-02 (High):** `buyLivestock` trusts caller `ageDays` and `daysBred`, so bought calves can be declared mature or already near term without a catalog basis (`src/farmbench/tools/livestock/registry-livestock-sales.ts:1114-1136`).
-- **DC-03 (Medium):** `processorDailyCapacity`/`processorCapacityGate` have no live callers.
-- **DC-04 (Medium):** replacement pressure is published only by a read tool and never drives a production action.
+- **DC-01 (High):** `buyLivestock` lets a caller set `lactating:true`/`lactationDay` (clamped 0..305) at the unchanged catalog price, inventing a productive replacement without paying for it.
+- **DC-02 (Medium):** `replacementRate`/`replacementTargetForHerd` are advisory helpers with no live buy/cull caller.
+- **DC-03 (Low):** no disciplined-vs-overholding-vs-overpaying turnover counterfactual.
 
-## Links
-
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

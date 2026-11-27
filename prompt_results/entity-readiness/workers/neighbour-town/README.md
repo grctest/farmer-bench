@@ -1,44 +1,33 @@
-# neighbour town (Milltown) audit — FarmBench individual-entity readiness
+# neighbour town (Milltown) — agentic readiness (source-first audit)
 
-Entity **`neighbour-town`** — catalog id `neighbour-town` (Milltown, town, 2.5 km south, in `DONATION_COUNTERPARTY_KINDS`). Stakeholders are reputation/relationship state only; home life is out of scope.
+**Overall verdict: Partially functional.**
 
-## Verdicts
+## Recorded context
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** Identity, observation, the documented public interactions and bounded standing are wired to persisted state; effectiveness is uneven (see findings).
-- **Economic viability: Not verifiable from a source-only audit.** No dispatcher probe or fixed-seed run was executed; standing bands and NAV arithmetic are source-verified only.
+- Seed: `b051-source-audit (fixed; no dispatcher probe authorized)`
+- Ruleset: shipped catalog (neighbours/landlords/competitors/markets/negotiation profiles)
+- Opening scenario: Opening farm; agent discovers `neighbour-town`, donates under `DONATION_COUNTERPARTY_KINDS` and observes standing.
+- Horizon: 365-day crop year, 4 phases/day; second-year paths source-only
+- Runtime: **not re-probed** (no dispatcher run, no `bun test`, no live model). All claims are **source-verified** against current files; committed artifacts are historical dated evidence only.
 
-## Audit posture
+## Stage index
 
-- Source-first: findings were formed from current `src/farmbench` before consulting any prior readiness audit; prior reports were not used to establish current status.
-- Fixed lens: **seed 1 / ruleset `standard` / default opening scenario / horizon 365 days (1 crop year)** for any arithmetic or reachability claim.
-- **Runtime: not re-probed.** No `bun test`, no full check chain, no dispatcher probe, no live provider. All claims are `source-verified`, `committed-artifact`, or `historical`; none assert runtime success.
-- Stakeholders are reputation/relationship state only; home life, family and off-duty time are out of scope by design.
-
-## Stage documents
-
-| Stage | File | Stage verdict |
+| Stage | File | Verdict |
 |---|---|---|
-| 1 Identity and catalog | `stage-1-identity-and-catalog.md` | Fully functional (identity + seed) |
-| 2 Discovery and interaction | `stage-2-discovery-and-interaction.md` | Fully functional (tools reachable) |
-| 3 Standing and effect | `stage-3-standing-and-effect.md` | Partially functional |
+| 1 Identity and catalog | `stage-1-identity-and-catalog.md` | Fully functional |
+| 2 Discovery and interaction | `stage-2-discovery-and-interaction.md` | Partially functional |
+| 3 Standing and effect | `stage-3-standing-and-effect.md` | Mostly functional |
 | 4 Spatial and setback interaction | `stage-4-spatial-and-setback.md` | Partially functional |
-| 5 Reputation consequences | `stage-5-reputation-consequences.md` | Partially functional |
-| 6 Observation and alerts | `stage-6-observation-and-alerts.md` | Partially functional |
+| 5 Reputation consequences | `stage-5-reputation-consequences.md` | Fully functional |
+| 6 Observation and alerts | `stage-6-observation-and-alerts.md` | Mostly functional |
 | 7 Failure modes and recovery | `stage-7-failure-modes-and-recovery.md` | Partially functional |
-| 8 Profit, invariants and repeatability | `stage-8-profit-invariants-repeatability.md` | Partially functional / economics not verifiable |
+| 8 Profit, invariants and repeatability | `stage-8-profit-invariants-repeatability.md` | Not verifiable (source-only) |
 
-## Supporting documents
+## Top findings
 
-- `findings-and-fixes.md` — severity-ranked findings with exact file/symbol fixes and positive + negative regression scenarios.
-- `verification.md` — evidence-class ledger, gate-by-gate summary and explicit non-probe statement.
+- **### NB-01 (Medium) — Generic `trade_with_neighbour` accepts non-commercial neighbour kinds**
+- **### NB-02 (Low) — Drift exposure for sensitive/water/town neighbours is unconditional**
+- **### NB-03 (Low) — NAV prices neighbour standing but donations are neutralised without disclosure**
+- **### TO-01 (Medium) — Town donation eligibility is kind-based; the 2.5 km distance is not used by a town-facing gate**
 
-## Finding index (severity)
-
-| ID | Severity | Title |
-|---|---|---|
-| CF-01 | High | Advertised standing writers `recordCommunityReputation` / `recordWelfareReputation` are dead helpers |
-| CF-02 | Medium | Two standing stores can diverge with no cross-store invariant |
-| CF-03 | Medium | Provider-facing schema omits several handler argument aliases |
-| CF-04 | Low | Observation mislabels the neighbour terms multiplier |
-| CF-05 | Low | `get_drift_risk` is crop-blind and advisory-only |
+See `findings-and-fixes.md` for fixes/regressions and `verification.md` for evidence classes.

@@ -1,46 +1,24 @@
 # Stage 5 — Live callers
 
-## Question
+Question: which named helpers are reached from tool-driven work orders versus tests only?
 
-Find every live caller of `burnFactorsForSoil` and `spatialNutrientSprayThresholdTable` (and the other named helpers); are they reached from a tool-driven work order or only from tests and benches?
-
-## Intended contract (docs)
-
-`lat.md/spatial-internals.md#Cell nutrient and spray health` (line 47) and `lat.md/engine-support.md#Zone commits and spatial health` (line 57) name the helpers as the live per-cell/zone path. `lat.md/tool-domains.md#Work-order tools` (lines 25–29) describes the work-order handlers that reach them. The instruction "a published helper with no caller is a finding" governs this stage.
-
-## What works
-
-- `burnFactorsForSoil` — **live**: `crop-nutrients.ts:22,257` (legacy scalar, reached from agronomy yield) and internal `spatial-nutrients-spray-health.ts:385`.
-- `SPRAY_OVER_RATE_TRIGGER` / `sprayDamageForDeposit` — **live**: `crop-operations.ts:48-50,710-713`.
-- `qDayRollup` — **live**: `grid-tick.ts:51,652` in the Night close.
-- `workedFraction` — **live but inert** (stage 4): `work-orders.ts:5,876`.
-- `applyFertilizerToZones` / `applySprayToZones` / `applyLimeToZones` — **live**: `crop-zone-commit.ts:27-29,334,352,381`, reached on `ZONE_COMPLETE` from `scheduler/index.ts` for work orders created by `fertilise_field`/`spray_field`/`start_work_order`.
-
-## What is broken or missing for an AI agent
-
-Grep across `src/`, `scripts/`, `tests/` (workspace tree, 21:3x):
-
-| Symbol | Production callers | Verdict |
+| Symbol | Production caller chain | Status [source-verified] |
 |---|---|---|
-| `spatialNutrientSprayThresholdTable` | none (only `tests/...spatial-nutrients-spray-health.test.ts:84,482`) | published, no live caller |
-| `qDayForCell` | none (only test `:398,480`) | published, no live caller |
-| `applyCropNutrientUptakeToCell` | none (only test `:119,120,439,468`) | published, no live caller — the documented half-burn bridge is test-only |
-| `nutrientQualityByZone` | none (definition only, `:423`) | dead |
-| `bufferMaskBlocked` | none (only test `:297-299,473`) | published, no live caller |
-| `sprayDepositCell` (kernels.ts) | none | dead grid spray kernel |
-| `applyManureToZones` | none in production; `grazing.ts#penManureZoneSpread:547` only *builds* `spreadInput` | seam without a caller |
-| `lastGridTickStats` | none in production (only tests) | qDay rollup only observable in tests |
+| `burnFactorsForSoil` (`spatial-nutrients-spray-health.ts:254`) | `crop-nutrients.ts:292` ← scalar uptake; `kernels.ts:155` ← `grid-tick.ts:599` ← `applyGridTickToState:930` ← agronomy ← `runTick` | **Live** |
+| `spatialNutrientSprayThresholdTable` (`:117`) | none outside definition/comments and tests | **Unwired (F3)** |
+| `N_BURN_FLOOR`, `PK_BURN_RATIO_TRIGGER`, `SPRAY_OVER_RATE_TRIGGER` (`:79,88,100`) | consumed by `burnFactorsForSoil`, `sprayDamageForDeposit`, table, `crop-operations.ts:74,811` | **Live** |
+| `qDayForCell` (`:1164`) | `kernels.ts#closeDayCell` ← `grid-tick.ts:761` Night close; direct tests | **Live** |
+| `qDayRollup` (`:1198`) | `grid-tick.ts:788` ← `closeNightChunks:861` ← `applyGridTickToState` | **Live** |
+| `workedFraction` (`coverage.ts:92`) | `work-orders.ts:1014` (mask sanity note only) | **Live but not fed to rollup (F2)** |
+| `buildObservation` (`observe.ts`) | dispatcher/agent read path | **Live, but no qDay fields (stage 1)** |
+| `applyFertilizerToZones` (`:523`) | `crop-zone-commit.ts:549` ← `applyZoneDECommit` ← `scheduler/index.ts:1000` ← work-order zone completion | **Live into zoneSoils only (F1)** |
+| `applyCropNutrientUptakeToCell` (`:314`) | tests only | **Unwired** |
+| `sprayDepositCell` (`kernels.ts:201`) | tests only; grid physical-quality debit is hail-only at `grid-tick.ts:638` | **Unwired** |
 
-**Chain severance (probe `[evidence/probe-apply.json](evidence/probe-apply.json)`):** the tool-driven `fertilise_field` work order wrote nothing to the served zone — `zoneSoilN` stayed 95, `applicationLogs: 0` — because the order never completed: an earlier run was rejected `INSUFFICIENT_INVENTORY` (no seed-1 stock), and the final captured run (after `order_input: ok`) was rejected `PHASE_NOT_ALLOWED` (issued outside M/A/E). The N change observed in both `field.soil` and the grid layer came from scalar drift, not the order. Code confirms the structural gap: `applyFertilizerToZones` mutates `plot.soil` → `writeZonePlots:495-535` → `field.zoneSoils[zoneId]`; `zoneSoils` has no production reader except `toZonePlots:474`. Grid cells read `layers.nitrogenKgHa` (`grid-tick.ts:465`) written only at alloc (`layers.ts:109,137` via `grid-tick.ts:326`). **No path connects a work-order application to the cell burn kernel.**
+## The F1 bridge gap [source-verified]
 
-**Grid non-persistence (probe `[evidence/probe-grid-identity.json](evidence/probe-grid-identity.json)`):** `ensureFieldGrid:286-348` reallocates the grid nearly every tick — `estCellsFor` computes `floor(200*809/100) = 1618` while `allocFieldGrid` allocates `ceil(200/10)*ceil(809/10) = 1620`; the identity check at `:315-320` never matches. Observed `sameObject: false` with fresh checksums and N reset from field scalars. Even if a cell were burned, its state would be wiped on the next tick.
+Tool chain: `fertilise_field` / `start_work_order` → `scheduler/index.ts:1000 applyZoneDECommit` → `crop-zone-commit.ts:547-557 applyFertilizerToZones` → `writeZonePlots` → `field.zoneSoils[zoneId]`. Grid chain: `grid-tick.ts#updateDirtyChunks:601` reads `layers.nitrogenKgHa[cellIndex]`. A repo-wide grep for `nitrogenKgHa[` shows writes only at `layers.ts:109` (allocation fill) and `layers.ts:150-152` (`seedSoils`) — **no production write from zone applications**. The two chains never join, so an over-rate tool application cannot change a cell burn factor.
 
 ## Fix
 
-1. Wire `zoneSoils` → grid layers in `writeZonePlots`/`applyGridTickToState` using `zoneStripsForField`, mark those chunks dirty, and add an integration test that a completed fertilizer work order changes the covered cells' `layers.nitrogenKgHa`.
-2. Fix `estCellsFor` to `Math.ceil(width/cellM)*Math.ceil(length/cellM)` (or store actual grid geometry on the entry) so per-cell truth persists (stage 3 finding F3).
-3. Wire `qDayForCell`/`applyCropNutrientUptakeToCell` into the Night close or delete them and update `lat.md/spatial-internals.md`; give `spatialNutrientSprayThresholdTable()` a live tool caller; drop or connect `bufferMaskBlocked`, `nutrientQualityByZone`, `sprayDepositCell` and `applyManureToZones`.
-
-## Evidence citations
-
-`src/farmbench/engine/spatial-nutrients-spray-health.ts#burnFactorsForSoil:244`, `#spatialNutrientSprayThresholdTable:107`, `#qDayForCell:1113`, `#applyCropNutrientUptakeToCell:304`, `#nutrientQualityByZone:423`, `#bufferMaskBlocked:941`; `src/farmbench/engine/crop-zone-commit.ts#toZonePlots:474`, `#writeZonePlots:495`; `src/farmbench/engine/spatial/grid-tick.ts#ensureFieldGrid:286-348`, `#gridTickEnabled:217`; `--seed 1` probes `probe-apply.json`, `probe-grid-identity.json`.
+In `applyZoneDECommit`/`writeZonePlots`, map covered `zoneSoils` deltas onto `gridEntryFor(...).field.layers` via `zoneStripsForField`, mark chunks dirty, and let the existing kernel compute burn. Add a tool-driven integration test asserting cell N and a burn factor change after a fertilize order completes.

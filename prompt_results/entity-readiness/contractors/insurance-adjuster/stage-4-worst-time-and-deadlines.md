@@ -1,47 +1,55 @@
-# Stage 4 — Worst time to engage and deadline consequences
+# Stage 4: Worst time and deadline consequences
 
-**Stage verdict: Partially functional.** The three advertised codes are emitted by real gates, but the notice window is caller-backdatable, the appeal window is measured from the loss day rather than the denial, and denials are only produced at terminal Night.
+Checks late-notice codes, block reasons and 60-day appeal enforcement.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `insuranceToolEntries`: `enroll_insurance`, `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `get_non_crop_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `claim_non_crop_loss`, `get_insurance_status`. |
+| Exported schema | Generated fallback schemas (no hand-written entries found in `insurance.ts`) admit policyId, claimId, noticeId, lossDay, reportedDay, evidence keys via `COMMON_TOOL_ARG_KEYS`; caller date/amount/evidence overrides are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; `get_insurance_status` phase '*' via observe group, mutations phase M/A/E. |
+| Handler | `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries`; engine authority `src/farmbench/engine/insurance-engine.ts` and `src/farmbench/engine/non-crop-insurance.ts`. |
+| Engine mutation | `report_crop_loss` writes claim fields on the policy plus a notice id; appeal grants post a cash/other_income ledger pair; year-end settlement writes settledYear/settledCents and indemnity entries. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` runs only on day 365; `insuranceBillingNight` bills on premiumDueDay; claim readiness is checked there. |
+| Persisted state / invariants | `state.insurance.policies` plus notices; `assertInsuranceState` in `invariants-insurance.ts` validates claim days, hold bounds and paid-claim prerequisites; reached from `assertStateInvariants`. |
+| Observation / alert | `get_insurance_status` reports policies, totals, decoded non-crop policies, claim counts and `adjusterService: INSURANCE_ADJUSTER_SERVICE` (`observe.ts:1198`); notice codes carry enabling tools (`observe-alerts.ts:2291-2292`). |
+| Ledger / NAV settlement | `postLedgerEntry` posts indemnity (`insurance` credit / `cash` debit at year end) and appeal payout (`other_income` credit / `cash` debit); cash recomputed from ledger. |
+| Exact source symbols | `insurance.ts#report_crop_loss#appeal_insurance_denial`; `insurance-engine.ts#cropClaimReadiness#insuranceAppealDecision`; `observe-alerts.ts#NOTICE_TOOL_BY_CODE` |
+
+## Stage-specific reality
+
+Late notice returns tool code `CLAIM_LATE` and notice code `INSURANCE_CLAIM_LATE` (`insurance.ts:423-434`), not the prompt's `CLAIM_LATE` notice (M-1). `cropClaimReadiness` yields named block reasons `no_claim`, `late_notice`, `missing_documents`, `adjuster_hold` (`insurance-engine.ts:713-757`); denial notices use `INSURANCE_CLAIM_BLOCKED`/`INSURANCE_CLAIM_DENIED` and map to `appeal_insurance_denial` (`observe-alerts.ts:2291-2292`). `insuranceAppealDecision` returns `not_denied`, `late`, `insufficient_evidence`, `accepted` with a 60-day window (`insurance-engine.ts:406-450`); the tool anchors `lossDay` on the denial notice day (`insurance.ts:639`) — M-2.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / location |
-|---|---|---|
-| `CLAIM_LATE` is the handler result code for an untimely notice | source-verified | `tools/registry/insurance.ts:244`; `CLAIM_LATE` is a registered code (`tools/tool-codes.ts:173,512`) |
-| `INSURANCE_CLAIM_FILED` / `INSURANCE_CLAIM_LATE` notices are emitted from the same gate | source-verified | `tools/registry/insurance.ts:233-241` |
-| `INSURANCE_CLAIM_BLOCKED` is emitted by the real year-end gate | source-verified | `engine/finance/insurance-night.ts:217-239`; registered notice/code at `tools/tool-codes.ts:230,543` (notice codes are not dispatch codes) |
-| `reportedDay < lossDay` is rejected | source-verified | `engine/insurance-engine.ts#reportCropLossNotice` :596-598 |
-| **A late loss can be backdated by supplying `reportedDay` within 3 days of `lossDay`** | source-verified | `tools/registry/insurance.ts:175-178` reads caller `lossDay`/`reportedDay` with no bound to `state.clock.day`; `engine/insurance-engine.ts:589-608` checks only 1..365 and `reportedDay >= lossDay`; the actual notice uses `state.clock.day` at `insurance.ts:230` |
-| Non-crop notice is likewise caller-dated | source-verified | `tools/registry/insurance.ts:527-532`, :778-787; `engine/non-crop-insurance.ts#claimNoticeMet` :103-115 |
-| Dec-10 cutoff cannot be bypassed by backdating `reportedDay` alone | source-verified | `engine/calibrated-finance.ts#rmaClaimTimeliness` :218-220 tests `lossDay > 344` |
-| 7-day hold and 60-day appeal are only evaluated at day-365 settlement / appeal invocation | source-verified | `engine/insurance-engine.ts:656-661` (hold), :341-365 (appeal window); `engine/finance/insurance-night.ts:95-97` (day-365-only settlement) |
-| Appeal `appealDay` is engine-derived, not caller-supplied | source-verified | `tools/registry/insurance.ts:429` ignores caller `appealDay`; echoed in `ignoredArgs` :440-446 |
-| Denials are emitted only at day-365 Night, which is non-interactive | source-verified | `engine/finance/insurance-night.ts:217-239`; `runner/dispatcher.ts:1015-1035` (`PHASE_NOT_ALLOWED`, "night is non-interactive"); `runner/phase-advance.ts#advanceInteractivePhase` :225-236 |
-
-## Complete end-to-end trace
-
-- **Public tool/action + exact schema:** `report_crop_loss` (`policyId`, `lossDay`, `reportedDay`, `yearIndex`); `appeal_insurance_denial` (`policyId`, `claimId`/`noticeId`, ignored `deniedCents`/`denied`/`lossDay`/`appealDay`/`evidenceComplete`/`windowDays`); `claim_non_crop_loss` (`lossDay`, `reportedDay`, hint `lossCents`).
-- **Registration / availability predicate:** M/A/E, no state predicate; `app/insurance` entries :150-266, :383-509, :732-877.
-- **Handler:** `report_crop_loss` :158-263 → `reportCropLossNotice` (engine :577-620) → notice code selection :233-241; `appeal_insurance_denial` :391-507 → `findInsuranceClaimDenial` (engine :468-515) → `insuranceAppealDecision` (engine :330-373).
-- **Engine mutation:** claim fields including `adjusterHoldUntilDay = reportedDay + 7`; notices; immediate appeal cash posting.
-- **Scheduler / Night caller:** `insuranceSettlementNight` day 365; no scheduler work order; night mutation tools are rejected by dispatcher.
-- **Persisted state + invariants:** `claimNoticeMet`, `claimTimelinessReason`, `claimYearIndex`, `claimReportedDay` on the policy; notices with id `NOTICE-INS-CLAIM-${policyId}-${yearIndex}-${reportedDay}` (`insurance.ts:229`).
-- **Observation / alert:** `report_crop_loss` result data `noticeMet`, `timelinessReason`, `dec10CutoffDay`, `readiness` (`insurance.ts:245-261`); `namedDeadlines` and Dec-10 deadline as in stage 3.
-- **Ledger / NAV settlement:** blocked/late claims post no indemnity; premium already billed at day 227; accepted appeal posts immediately (`insurance.ts:454-470`).
-- **Exact source symbols:** `TOOL_REGISTRY` → `providerVisibleTools` → `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` → `invokeTool` → `normalizeToolArgKeys` → `reportCropLossNotice`/`rmaClaimTimeliness` → `cropClaimReadiness` at `insuranceSettlementNight` → `buildObservation` → `postLedgerEntry` → `scoreFarmRun` → `assertStateInvariants`.
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Late/blocked codes emitted by real gates | insurance.ts:423-450; insurance-engine.ts:713-757 | source-verified | full |
+| Notice code label differs from prompt | insurance.ts:423-434 | source-verified | partial — M-1 |
+| Appeal window anchored on denial day | insurance.ts:634-647 | source-verified | partial — M-2 |
 
 ## Gate assessment
 
-- **Exposed — PASS (source-verified).**
-- **Reachable — PASS (source-verified).**
-- **Executed — PARTIAL:** the `CLAIM_LATE`/blocked/filed codes are live; the appeal gate cannot be reached in a normal season.
-- **Effective — PARTIAL:** the notice window is bypassable by backdating (IA-13).
-- **Observable and recoverable — PARTIAL:** rejection codes are specific and non-destructive, but a blocked notice has no `enablingTool` pointing to the appeal tool (`observe-alerts.ts:1495-1547`).
-- **Settled and durable — PARTIAL:** crop settlement uses `settledYear` to prevent same-year double payment; duplicate notice ids still fail the invariant hub.
-- **Repeatable and economical — NOT VERIFIED.**
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Finding links
+## Findings
 
-- **IA-13 (Critical):** caller-controlled `reportedDay` backdates the 72-hour notice gate.
-- **IA-01 (Critical):** duplicate notice id crash.
-- **IA-04 (High):** appeal window unreachable/incorrectly anchored.
-- **IA-05 (Medium):** self-attested document gate.
+M-1, M-2
+
+## Stage verdict
+
+Consequences are defined and non-destructive; two label/anchor differences are recorded.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

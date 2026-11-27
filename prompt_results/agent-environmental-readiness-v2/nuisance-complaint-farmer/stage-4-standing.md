@@ -1,21 +1,16 @@
-# Stage 4 — Standing (nuisance-complaint farmer)
+# Stage 4 — Standing
 
-## Design intent
+**Verdict: Works.** Standing is bounded, deterministic and translates into both price terms and a NAV book adjustment.
 
-`lat.md/community-welfare.md#Community standing` defines 0–100 standing with bands and multipliers; `lat.md/scoring.md#NAV and outcomes` requires standing to translate into economics rather than a decorative number.
+**Design intent.** `lat.md/community-welfare.md` expects standing to matter beyond a score.
 
-## Exposed / reachable / functional — fully ready
+**Source-verified trace (S).**
+- `community.ts#adjustNeighbourStanding` (`:461-484`) clamps the delta and stamps the interaction day/year; `#communityStandingBand` (`:119-126`) maps 0–100 to ally/friendly/neutral/strained/hostile.
+- `#communityStandingMultiplier` (`:129-131`) = `0.95 + standing/1000`; `#communityTermsMultiplier` (`:137-140`) = `1 − (standing−50)/1000`.
+- `scoring.ts#...` values standing at `STANDING_CENTS_PER_POINT = 400` around `NEUTRAL_STANDING_POINTS = 50` (`:256-259`), accumulating `standingCents` (`:399-423`) into the book-quality adjustment and NAV (`:505-515`). Donation-originated points are neutralized at `:407-418`.
 
-- `adjustNeighbourStanding` (`src/farmbench/engine/community.ts:234-257`) is the single bounded mutation used by every complaint path, `donate`, `negotiate_lease` fallout, and `respond_to_complaint`.
-- `communityStandingMultiplier(standing) = 0.95 + standing/1000` (`:91-93`) and the monotonic `communityTermsMultiplier(standing) = 1 - (standing-50)/1000` (`:99-102`) are both **live** through `neighbourPriceCents` (`tools/registry/community.ts:36-46`) at `trade_with_neighbour` (`:167-171`), so better standing earns a higher sell price and a lower buy price.
-- Standing enters NAV directly: `environmentalQualityBreakdown` (`src/farmbench/engine/scoring.ts:248-363`) adds per-neighbour `(standing - 50) × 400¢` (`:222-224,329-338`), and the bucket is applied to book NAV at `scoring.ts:438` via `environmentalQualityCents` (`:365-368`). Both forcing and holding bases therefore price standing.
-- `communityStandingNavHint` (`:925-928`) and `communityConductScore` (`:918-923`) expose the same signal to reads/observation.
+**Runtime probe (R).** `communityStandingMultiplier(10)=0.96`, `(50)=1`, `(90)=1.04`; `communityTermsMultiplier(10)=1.04`, `(90)=0.96`; `communityStandingBand(10)='hostile'`.
 
-## Broken / missing for an AI agent
+**What works / gaps.** A −12 complaint is roughly −4,800 cents of NAV book adjustment plus a small surcharge. Gap: `communityStandingMultiplier`'s 0.95 floor means even a hostile neighbour still pays 96% of spot — the price lever is intentionally mild.
 
-- No blocking gap. The buy-side sign is correct (`communityTermsMultiplier` rises with standing → lower buy price), fixing the prior "perversely signed" finding.
-- The NAV adjustment is a simple book mark, not a cash conversion; an agent must use `trade_with_neighbour` or realize it through NAV. This is a design choice, not a wiring defect.
-
-## How to fix
-
-None required; optionally echo the standing price multiplier and NAV delta in `get_community` result data so the agent can quantify the consequence of a complaint.
+**Fix.** None required for agentic readiness; if nuisance is meant to bite harder, scale `STANDING_CENTS_PER_POINT` or widen the multiplier band in `community.ts#communityStandingMultiplier` (calibration change, not an audit fix).

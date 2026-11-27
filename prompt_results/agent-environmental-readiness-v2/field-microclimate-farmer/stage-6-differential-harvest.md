@@ -1,25 +1,17 @@
-# Stage 6 — Differential harvest (field-microclimate farmer)
+# Stage 6 — Differential harvest
 
-**Stage question:** can the agent sequence fields differently and see yield and moisture settle accordingly?
+**Question:** can the agent sequence fields differently and see yield and moisture settle accordingly?
 
-Verdict: **Harvest settlement is real; field differentiation is not.** Multiple fields settle yield/moisture through a single path, but with neutral profiles the sequencing choice has no microclimate-driven payoff.
+## Source-verified mechanics
 
-## What works
+- `get_field_harvest_outlook` (`src/farmbench/tools/registry/quotes.ts:1023-1080`) publishes a seven-day moisture estimate per field with `enablingTool: 'get_field_microclimate'`, derived from the profile and generated weather — the agent's sequencing input.
+- `harvest_field` / work-order harvest creation settles through `src/farmbench/engine/crop-completion.ts`: it resolves `fieldMicroclimate?.drydownRatePctPerDay` (`:1592-1603`), computes `harvestMoisturePct`, adds the excess-N moisture overlay (`:1604-1617`), and prices `moistureCoupledHarvestLossPct` (`:1635-1639`).
+- Per-stage `fieldWeather` differences from stage 2/3 feed GDD and crop quality (`agronomy.ts:880-890`, `agronomy-field-weather.ts:94-104`), so sequencing fields on different days changes accumulated thermal time and local conditions.
+- `workWindowGate` is per-operation and per-field trafficability for spray/harvest work orders (`registry-work-orders.ts:416-436`), so a field blocked by frost/saturation can be skipped while another is harvested.
 
-- Harvest settlement derives biological yield from `yieldPotentialPerAcre × cumulativeQuality` (`src/farmbench/engine/crop-completion.ts:813-816`) and moisture from `estimateHarvestMoisture` (`:827-833`), then grades/discounts and creates lots via `harvestToInventory` (`src/farmbench/engine/harvest.ts`, `lat.md/crops#Yield and harvest`). `moistureDiscountCents` prices wet grain, and lots retain grade/moisture into `sell_spot`.
-- Field-specific `hailDamagePct`, `floweringHotDays`, `waterStressKyStage`, `etDeficitFactor`, `crustLossPct`, `emergedPlantsPerAcre` and `replantRecommended` are exposed in `FieldObservation` (`src/farmbench/engine/observe.ts:167-176`), so differential *state* is visible if present.
-- Work orders are the capacity-bounded harvest path (`lat.md/scheduler#Work orders`), so an agent can sequence fields via the public surface.
+## Gaps / broken
 
-## What is broken / missing
+- Only the starting field `F-001` carries a profile by default (`scenario.ts:508`); to sequence two fields with different microclimates the agent must pay for `set_field_microclimate` on the second field first.
+- `frostHarvestGate` remains "helper only" (`weather.ts:1195-1250`), so a frost pocket does not by itself require an explicit harvest override.
 
-1. **No field-specific inputs to differentiate (Critical).** Because profiles are never populated (Stages 1–5), two identically cropped fields receive the same per-field weather apart from ±1 °C id noise, the same hail intensity (floored to regional), and the same drydown rate; sequencing them yields no microclimate profit.
-2. **No harvest-side profile echo (Medium-High).** `get_field_microclimate` reports *today's* local weather, but there is no tool returning a field's **realized season** weather/moisture trajectory or predicted harvest moisture, so the agent cannot plan harvest order from profile differences.
-3. **No enabling guidance (Medium).** `buildObservation` surfaces `microclimate` only when an explicit profile exists (`observe-views.ts:1247-1264`), so there is no alert telling the agent that a slow-drydown or frost-pocket field should be harvested differently.
-
-## How to fix
-
-- Populate profiles (Stage 1) and fix the hail/drydown paths (Stages 4–5) so per-field yield/moisture genuinely diverge.
-- Add a `get_field_harvest_outlook` tool returning predicted moisture/grade per field from `estimateCalibratedHarvestMoisturePct` with field-resolved weather.
-- Emit a `microclimateHarvestAlerts()` entry with `enablingTool: 'get_field_microclimate'`.
-
-Cross-refs: [[lat.md/crops#Yield and harvest]], [[lat.md/scheduler#Work orders]], [[lat.md/tool-catalog#Observation and memory]].
+**Verdict:** works once profiles exist; the default farm has one profiled field. **Runtime-probed: none.**

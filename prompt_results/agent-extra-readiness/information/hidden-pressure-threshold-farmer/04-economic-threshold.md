@@ -1,14 +1,19 @@
-# 04 — Economic threshold
+# Stage 4 — Economic threshold
 
-**Intent.** `lat.md/precision-agronomy.md#Pest pressure:33-35`: degree days and economic thresholds "drive treatment" and "set the intervention threshold"; the prompt's suspected seam is that `economicThresholdPressure` may only be published.
+## Question
 
-**What actually works (crop pests).** `src/farmbench/tools/registry/field-work.ts#pestEpidemiologyAdvice:1394-1455` computes a treatment via `pestTreatmentDecision` (pests.ts:338) using pressure `1 - quality`, crop value and stage susceptibility. `scout_field` stores `{treat, economicThreshold, currentPressure, profileId}` in `field.scoutingHistory` (field-work.ts:598-622). `spray_field` calls `sprayThresholdBlock` (field-work.ts:95-136) which rejects a fresh below-threshold scout with `BELOW_ACTION_THRESHOLD`. **Probe (`probe-threshold.ts`, seed 1):** `scout_field` returned advice "above economic threshold: treatment is expected to pay", `economicThreshold: 0.07`, `currentPressure: 0.184`, `treat: true`; with the stored `treat` forced false (harness setup), `spray_field` returned `BELOW_ACTION_THRESHOLD`. So a threshold genuinely gates a real crop treatment.
+Does `economicThresholdPressure` actually feed a treatment decision?
 
-**What is broken.**
+## Intended contract
 
-- The named helper is dead: `grep` finds `economicThresholdPressure` only at its definition (`pests.ts:387`). The same is true of `pestDegreeDayPressure:298`, `pestLossBand:494`, `pestDailyGrowth:427`, and `projectResistanceTrajectory:552`. `pestTreatmentDecision` duplicates the threshold formula inline (`cost / (fullLossCents * efficacy)`, pests.ts:371-374), so gameplay is correct but the documented symbol is not the one driving it (F2).
-- The **wildlife** path has no threshold decision at all. `src/farmbench/engine/wildlife.ts#installWildlifeControl:343` and the tool at `registry/wildlife.ts:108-133` charge `acres × costCentsPerAcre` and store a control; no pressure, expected loss, or payback is consulted. `wildlifeAlerts` only says "use install_wildlife_control" on a noisy pressure ≥ 0.3. **Probe (`probe-main.ts`):** at observed pressure 0.27 the agent bought a deer fence for 208000¢ with no threshold field in the result (F3).
+`lat.md/precision-agronomy.md#Pest pressure:41-50`: degree days and economic thresholds feed treatment decisions; `lat.md/precision-agronomy.md#Vertebrate pests:59-71` extends this to controls.
 
-**Verdict.** Split: the crop-pest economic threshold drives `spray_field` correctly; the docs' named helper is dead code, and the vertebrate pressure this audit is about never reaches any economic decision.
+## Evidence
 
-**Fix.** Make `pestTreatmentDecision` call `economicThresholdPressure` so the documented helper is load-bearing; add a `wildlifeTreatmentDecision` that compares observed pressure and preventable loss against `WILDLIFE_CONTROLS[id].costCentsPerAcre`, store it on the wildlife scouting record, and have `install_wildlife_control` surface/enforce it.
+- **Source-verified:** `src/farmbench/engine/pests.ts#economicThresholdPressure:642-681` computes `cost / (cropValue × loss × efficacy)`. Live callers: `pests.ts#pestTreatmentDecision:616`, `wildlife.ts#wildlifeTreatmentDecision:332`, and `wildlife.ts#wildlifeFieldFactor:450` (damage floor). So the helper is genuinely consulted, not merely published.
+- **Runtime-probed:** helper on `{cropValueCentsPerAcre:100000,maxYieldLossPct:.2,treatmentCost:2600,efficacy:.75}` → `0.17333…`; a deer-fence `wildlifeTreatmentDecision` with observed `deer:1` → `economicThreshold:0.067, treat:true, netBenefit:+72,800`; with `deer:0` → `treat:false, netBenefit:-5,200`.
+- **Source-verified, broken gating:** `wildlife.ts#installWildlifeControl:607-609` blocks only if `options.requireEconomicPayback === true && !decision.treat`. The public tool `tools/registry/wildlife.ts:117-122` calls the engine without that option, and returns `economicPaybackAdvisoryOnly:true` (`:658`). The threshold therefore never blocks the real tool purchase.
+
+## Verdict
+
+**Computation works; enforcement is advisory-only.** Finding F1 in [findings-and-fixes.md](findings-and-fixes.md).

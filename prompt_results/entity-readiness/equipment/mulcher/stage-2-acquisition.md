@@ -1,72 +1,52 @@
 # Stage 2 — Acquisition: cash, lease and used condition
 
-The persona buys (`12,000.00` in cents) or leases the mulcher and expects one
-cash debit, a unique yard machine, and a genuinely degraded used unit. All claims
-are `source-verified` unless noted.
+**Scope:** the single `mulcher` machine (`Mulcher`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `buy_machine` posts `equipment` debit / `cash` credit of catalog price once, then calls `buyMachine(..., cashAlreadyPosted:true)` | `tools/registry/machinery.ts:463-483`; `engine/equipment-acquisition.ts#buyMachine` (17-44) | source-verified | Executed / Settled |
-| `buyMachine` refuses duplicate ids; tool derives id from `nextSequenceNumber` | `machinery.ts#nextMachineId` (82-90), duplicate check `359-363` | source-verified | Reachable / Settled |
-| Used path: 630,000¢, condition 58, 2,000 h, lower resale/full basis | `machinery.ts:331-355,430-445`; `engine/machinery.ts#USED_MACHINE_CONDITION` (335) | source-verified | Effective |
-| Used condition lowers rate factor and raises hazard | `machineWorkRateFactor` (machinery.ts:214-221), `breakdownHazard` (201-211) | source-verified | Effective |
-| Lease debits 27,000¢ month 1 through `rent`/`cash` ledger and schedules 11 more payments | `machinery.ts:705-779`; `engine/finance.ts#issueTermLoan` for financed buy `409-415` | source-verified | Settled |
-| `leaseMachineCostCents` is live but only as a readout (`totalLeaseCents`) | `machinery.ts:823`; `equipment-acquisition.ts#leaseMachineCostCents` (71-76) | source-verified | Observable |
-| Catalog literals | `catalog/data/equipment.json:505-507` | committed-artifact | Exposed |
+| mulcher catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema.** `buy_machine` (`action: buy`, phase
-  `M/A/E`, generated closed schema keys include `equipmentId`, `used`,
-  `financed`, `options`, `machineId`); `lease_machine` (`action: lease`, same
-  phase, keys `equipmentId`, `machineId`, `options`); `sell_machine`
-  (`action: sell`). Schemas verified in `tools/input-schema-fallbacks.json`.
-- **Registration / availability predicate.** Both are in
-  `machineryToolEntries` (`tools/registry/machinery.ts:180`) at orders 44 and 68,
-  assembled once into `TOOL_REGISTRY` (`tools/registry.ts:169`), visible to
-  providers (`providerVisibleTools`, 520-522) and gated only by phase
-  (`availableToolsForState`, 498-517). No opening-domain prerequisite applies.
-- **Handler.** `buy_machine.invoke` at `machinery.ts:315-505`; `lease_machine.invoke`
-  at `689-838`. Both fail closed on unknown equipment, duplicate machine id,
-  insufficient cash, unknown factory option, and loan-limit breach.
-- **Engine mutation.** `applyEffects` posts the balanced entry and recomputes
-  `finance.cashCents` from the ledger; `buyMachine` appends one `MachineState`
-  and records purchase basis via `recordPurchaseBasis`
-  (`equipment-acquisition.ts:29-43`). Lease appends a machine with
-  `purchaseCostCents: 0, resaleValueCents: 0, fullConditionValueCents: 0`
-  (`machinery.ts:788-794`) and 11 `lease_payment` scheduled items (769-779).
-- **Scheduler / Night caller.** None at acquisition; delivery is predicate-based
-  via `machineDelivered` (`machinery.ts:379-398`) and the Night arrival notice
-  `applyDeliveryNotices` (`machinery-system.ts:843-859`). The mulcher's lead time
-  is 0, so it is yard-immediate.
-- **Persisted state + invariants.** Machine id uniqueness and non-negative
-  money sweep run in `assertStateInvariants` (`state/invariants.ts:795,896-903`);
-  ledger balance via `assertLedgerBalanced` (`engine/ledger.ts`).
-- **Observation / alert.** `get_machinery_status` returns purchase cost, resale,
-  full-condition basis, `delivered`, `queuePosition` data from the buy/lease
-  handlers (`machinery.ts:239-300,484-503,819-836`).
-- **Ledger / NAV settlement.** Buy: `equipment` debit / `cash` credit exactly
-  once (`machinery.ts:463-480`); `buyMachine` is invoked with
-  `cashAlreadyPosted: true` (481-483), so no second cash mutation. Lease: `rent`
-  debit / `cash` credit for 27,000¢ (`741-758`).
-  `scoreFarmRun#computeDetailedNav` sums `machine.resaleValueCents`
-  (`scoring.ts:461-462`), so the owned machine contributes once; a leased
-  machine carries a zero carrying value.
-- **Exact symbols:** `buy_machine`, `lease_machine`, `buyMachine`,
-  `leaseMachineCostCents`, `USED_MACHINE_CONDITION`, `machineDelivered`,
-  `applyDeliveryNotices`, `applyEffects`, `assertStateInvariants`,
-  `computeDetailedNav`.
-- **Evidence class:** source-verified; catalog prices are committed-artifact.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gate results
+## Stage notes
 
-Exposed PASS · Reachable PASS (cash gate explicit) · Executed PASS · Effective
-PASS (used path changes numbers, not just a label) · Observable PASS · Settled
-PASS (single posting) · Repeatable PASS (id sequence prevents reuse).
+- `buy_machine` debits 1,200,000¢ once and issues ids from persisted state (`src/farmbench/tools/registry/machinery.ts:938-982,1284-1302`); lease charges 27,000¢/month for 12 months with persisted expiry and zero equity (`:1875-1893`).
+- Used-basis finding S2 (used resale ≈ 182700¢ from the 630,000¢ used price, source-derived).
+- Like the roller, there is no per-equipment duplicate guard outside `milking_parlor` (`:988-999`).
 
-**Stage verdict: fully functional.** No finding is raised. One informational
-note (not a finding): `leaseMachineCostCents` only reports the 12-month total;
-the actual charges are posted directly by the handler, so the helper is live but
-is not the posting authority.
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

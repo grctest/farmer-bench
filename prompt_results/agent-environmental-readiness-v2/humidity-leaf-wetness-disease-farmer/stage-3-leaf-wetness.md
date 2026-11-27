@@ -1,20 +1,27 @@
 # Stage 3 — Leaf wetness
 
-See [README.md](README.md). This stage asks whether humidity and rain accumulate leaf-wetness hours rather than a constant.
+**Verdict: Functional.** Rain and humid nights accumulate leaf-wetness hours from a real continuous model, bounded 0–24, rather than a constant.
 
-## What works
+## Design intent
 
-- `pests.ts#leafWetnessHours` (`:229-254`) computes `rainHours = min(24, precipMm × 2.5)` and `dewHours = min(10, max(0, 12 - tMinC) × humidity × 1.5)`, returning the max. Both rain and real humidity contribute.
-- The live caller is now `src/farmbench/engine/crop-zones.ts#cropWeatherStress` (`:1316-1325`), which passes `precipMm`, `tMinC`, `tMaxC` and **`humidityPct: weather.relativeHumidityPct ?? NEUTRAL_RELATIVE_HUMIDITY_PCT`** — the previously missing humidity argument is fixed. [[lat.md/precision-agronomy#Pest pressure]]
-- Seed-1 probe at tMin = 5 °C: wetness `4.72 h @ RH 45`, `6.82 @ 65`, `8.93 @ 85`, `10.0 @ 98`; an 8 mm rain day gives 20 h. So humidity genuinely accumulates wetness hours.
-- The result is persisted on the stand as telemetry (`agronomy.ts:1177-1179` → `withStandTelemetry`) and exposed in `get_field_status`.
+`lat.md/weather#Field weather` and `lat.md/precision-agronomy#Pest pressure` describe wetness-driven disease; the persona expects humidity and rain to accumulate hours.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. The dew term only activates when `tMinC < 12` (`pests.ts:251`); warm humid nights produce zero dew wetness, so the signal is seasonally gated. This is physically reasonable but means midsummer humid spells only matter via rain.
-2. Wetness is recomputed per tick from same-day weather rather than accumulated across consecutive wet days; there is no multi-day canopy-duration memory in `cropWeatherStress`.
+`cropWeatherStress` (`crop-zones.ts#cropWeatherStress:1423-1522`) → `leafWetnessHours({precipMm, tMinC, tMaxC, humidityPct})` (`pests.ts#leafWetnessHours:473-498`) → `leafWetnessHoursValue` → `diseaseInfectionPressure` (`:1500-1510`) and telemetry (`agronomy.ts:1105-1106,1471-1473`).
+
+## What works (source-verified / runtime-probed)
+
+- `leafWetnessHours` takes `max(rainHours, dewHours)`: `rainHours = min(24, precipMm × 2.5)`, `dewHours = min(10, max(0, 12 − tMinC) × humidity × 1.5)` (`pests.ts:493-497`); humidity is the real RH or the neutral 65 fallback.
+- Drought zeroes rain input (`crop-zones.ts:1477`), so a dry spell shortens wetness.
+- `[runtime-probed]` Seed `"1"` leaf wetness max 24 h, mean 8.2 h, so the 10–16 h disease thresholds in `PEST_PROFILES` are crossed on wet days.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- The "hours" are a same-day synthetic estimate from one day's rain/temperature, not an integrated multi-day canopy-wetness duration; a 2-day drizzle is treated as two independent days.
+- `leafWetnessHoursValue` is computed even when no crop stand exists (returns 0, `crop-zones.ts:1473-1475`), which is correct but means a bare field shows 0 rather than "not applicable".
+- No per-crop threshold in the same observation (Stage 1 gap), so the agent cannot tell whether 8 h matters for its crop.
 
 ## How to fix
 
-- If agronomic fidelity is desired, add a bounded trailing wetness accumulator on the field seam (neutral default 0) so consecutive humid nights raise infection pressure; otherwise document that wetness is a same-day estimate.
-- Add a seeded assertion that two fields with identical rain but different field-local humidity produce different `leafWetnessHours`.
+Publish the crop's `leafWetnessThresholdHours` and a `wetnessHoursAdequate` boolean; consider integrating consecutive wet days in `leafWetnessHours` with a bounded carry-over, keyed by a named band test.

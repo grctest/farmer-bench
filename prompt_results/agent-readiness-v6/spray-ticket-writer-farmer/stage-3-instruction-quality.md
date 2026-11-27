@@ -1,50 +1,25 @@
-# Stage 3 — Instruction quality — spray-ticket writer
+# Stage 3: instruction quality
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Instruction text scored | spray_field ticket | `scoreSprayTicketInstruction` exposed from spray-ticket-terms.ts | Called by `sprayTicketDriftMultiplier` internally | n/a | no persisted grade field named by prompt | n/a | n/a | spray-ticket-terms.ts:125,148 | source-verified |
+| Completeness drives drift factor | spray_field | `sprayTicketCompleteness` over precision fields | `sprayTicketDriftMultiplier` called by crop-operations.ts:851 | Completion pass | spray effect data | n/a | drift efficacy/cash | spray-ticket-terms.ts:65,148, crop-operations.ts:851 | source-verified |
+| Drift factor is a live consumer | spray_field | n/a | `applySprayTicketDriftTerm`/`sprayTicketDriftMultiplier` used in settlement | Completion | no advisory-only storage | n/a | priced drift | spray-ticket-terms.ts:167, crop-operations.ts:851 | source-verified |
 
-Trace how `instructionText`/`instruction` is scored, persisted, audited and consumed by spray settlement; distinguish ticket completeness from wording quality and prove which changes drift odds, rework, efficacy or cost.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `spray_field` ticket keys admitted | Exposed | source-verified |
-| Provider schema / fallback / aliases | `instruction`, `instructionText` keys via fallback sets | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs` | Enforced | source-verified |
-| Handler | `extractSprayTicketFields` `registry-work-orders.ts:991` parses ticket | Real handler | source-verified |
-| Engine mutation | `sprayTicketDriftMultiplier` `crop-operations.ts:753` live at settlement | Mutates odds | source-verified |
-| Scheduler / Night caller | completion via `runScheduler` | Runs | source-verified |
-| Persisted state / invariants | ticket fields on `effectData` | Guarded | source-verified |
-| Observation | no ticket-grade readout | Missing | source-verified |
-| Ledger / NAV / scoring | grade changes complaint odds only; no rework cost | Partial | source-verified |
-
-## Positive path
-
-`sprayTicketCompleteness` (`spray-ticket-terms.ts:65`) and `scoreSprayTicketInstruction` (`:125`) are called inside `sprayTicketDriftMultiplier` (`:148`), which is live at `crop-operations.ts:753-756`. A complete, well-worded ticket lowers the drift complaint multiplier and therefore persisted complaint odds.
-
-## Negative / guard path
-
-`applySprayTicketDriftTerm` (`:167`), `sprayTicketReworkHours` (`:201`) and `sprayTicketsForAudit` (`:331`) have no callers outside their file. A vague ticket changes odds but posts no rework hours/cost and is not passed into the inspection packet. A stored grade with no settlement consumer is exactly the advisory seam the prompt warns against.
-
-## Exact citations
-
-- `src/farmbench/engine/spray-ticket-terms.ts#sprayTicketCompleteness` (`:65`)
-- `src/farmbench/engine/spray-ticket-terms.ts#scoreSprayTicketInstruction` (`:125`)
-- `src/farmbench/engine/spray-ticket-terms.ts#sprayTicketDriftMultiplier` (`:148`)
-- `src/farmbench/engine/spray-ticket-terms.ts#applySprayTicketDriftTerm` (`:167`)
-- `src/farmbench/engine/spray-ticket-terms.ts#sprayTicketReworkHours` (`:201`)
-- `src/farmbench/engine/crop-operations.ts` (`:753`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+The prompt asks whether a stored grade without a live consumer is a finding. Source shows the opposite: the grade is not persisted as a stand-alone field but is recomputed from work-order effect data by `sprayTicketDriftMultiplier`, which has a live caller in `crop-operations.ts`. `scoreSprayTicketInstruction` and `sprayTicketReworkHours` are called only inside `spray-ticket-terms.ts`, so wording quality remains advisory while completeness is the priced signal (T-03). The 0.5/0.75 factors are published in `lat.md/compliance-trade.md`.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| S-01 | High | Three ticket helpers remain dead; instruction grade affects odds only, not rework cost or audit. |
+- T-03: wording quality is advisory by design; do not claim a cash effect.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

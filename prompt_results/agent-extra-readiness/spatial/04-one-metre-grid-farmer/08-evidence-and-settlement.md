@@ -1,33 +1,18 @@
 # Stage 8 — Evidence and settlement
 
-## Question
+Question: does a fixed-seed 365-day year produce observable evidence that the 1 m grid guarantee holds?
 
-Does a fixed-seed 365-day year produce observable evidence that the 1 m grid guarantee holds, or is the mechanic cosmetic?
+## Probe results [runtime-probed]
 
-## Intended contract (docs)
+- Geometry/addressing/allocation: `pure.ts` (1 m → 161,800 cells, 52 chunks, 18 layers × 400 floats on a 20×20 test field).
+- Live tick: `state2.ts` (1 m cropped Night close wrote `gridQuality`, 52 chunks closed).
+- Season: `bun run farmbench run --seed 1` → 1460 steps, NAV 12,083,605 cents, hash `26d5020f…` (standard ruleset, no grid).
+- `realism_v1 --cellM 1` full year: SIGTERM after 300 s; **no completed 1 m season evidence**.
 
-`lat.md/persistence-formats.md#Grid snapshots` (lines 31-35) says realism grid rasters persist beside state snapshots so replay restores exact truth. `lat.md/runner-internals.md#Concurrency and commit helpers` (line 53) names `snapshotSessionGrid` as the phase-commit grid capture. `lat.md/spatial-realism.md#Grid truth` (line 17) describes per-run worlds and `encodeFieldDelta`. `lat.md/scoring.md#NAV and outcomes` is the settlement source of truth.
+## Verdict
 
-## What works
-
-- Grid snapshots are genuinely wired into persistence. `src/farmbench/runner/session-commit.ts#snapshotSessionGrid:21-36` is called from `commitSessionPhase` (`:79`) and from `src/farmbench/season/attempt.ts:624,684`; `src/farmbench/persistence/run-store.ts#writeSnapshot:481-509` passes them to `src/farmbench/persistence/grid-snapshots.ts#persistGridSnapshots`, which inserts into the `grid_snapshot` SQLite table with a record hash. `readLatestGridSnapshots` restores them into a new session's `gridWorld` (`dispatcher.ts:382-385`).
-- A `--seed 1` probe produced a complete snapshot record: 1 field, `cellM:5` (forced-LOD case), `rows:162/cols:40`, 18 raster layers, digest `454b0a20`, and dirty bits — proving the record is real, bounded, and checksummed. `encodeFieldDelta`/`decodeFieldDelta` (`grid-tick.ts:999-1069`) implement dirty-chunk delta encoding for replay.
-- The no-op fixed-seed year is reproducible evidence for the four-phase clock (`steps:1460`, `finalHash:8a648f99…`), and `get_grid_status` returns agent-visible moisture/checksum evidence after a tick.
-
-## What is broken or missing for an AI agent
-
-- **The full 1 m evidence run is not practical.** The 365-`advance_one_day` probe on the real 1 m field did not finish within 600 s (Section "Probe setup"), while 8 phases took 8.4 s. The persona therefore cannot produce a completed fixed-seed 1 m year through the public tool surface in a normal audit window; only the standard year completes, and it has no grid.
-- **Grid truth is explicitly parallel, not settlement truth.** `src/farmbench/engine/spatial/grid-tick.ts:15-21` states: "Scalar `FieldState` (soil, stands, yields) is NEVER written — the grid is a parallel truth until consumers (§C/§E/§H) wire it in." A source-wide search for live raster readers finds only `observability.ts#liveGridSummary` (`get_grid_status`) and `parallel/rollup-cache.ts#zoneMean`, which is reached from the same observability path. No production yield, crop-quality, NAV, or scoring function reads a grid raster or `q_day` rollup. The 1 m grid therefore cannot change a decision or a score: it is cosmetic for settlement.
-- **Night close on fallow fields does not produce `q_day` evidence.** `applyGridTickToState` (`:751-767`) clears dirty bits and reports `fieldQDay:1` without calling `closeDayCell` when there is no live crop stand; the persona's opening field is fallow, so even the quality-channel math is inert until a crop is planted.
-- **No tool exposes snapshot/delta evidence to the agent.** `get_grid_status` shows a checksum but no snapshot id, record hash, or "grid ticks applied" count; the agent cannot verify from its tool surface that raster truth was actually persisted at each phase.
+1 m geometry, allocation, deterministic addressing and tick wiring are live and probed. Degradation notices exist in state. The guarantee is not fully evidenced end-to-end because (a) no 1 m season completed within the budget (F1), (b) degradation is invisible in the grid status view (F2), and (c) the cap notice lacks structured fields (F3).
 
 ## Fix
 
-1. Make grid truth settlement-relevant for realism runs: feed the Night `qDayByZone` rollup from `closeNightChunks` into `src/farmbench/engine/agronomy.ts`' per-zone quality/ yield path (and hence `scoreFarmRun`), so a 1 m pass can change NAV. If the product decision is to keep it parallel, say so explicitly in `Observation.grid` (`mode:'parallel-non-scoring'`) and in `lat.md/spatial-realism.md#Grid truth`.
-2. Add a bounded agent-facing `grid_evidence` view (snapshot count, latest record hash, `gridTicksApplied`, last nightly close day) backed by `readLatestGridSnapshots`/`lastGridTickStats`, so the 1 m guarantee is auditable through tools.
-3. Optimize the 1 m tick path (dirty-chunk budgeting / cached zone-cell lists reuse beyond Night) and add a fixed-seed 1 m performance budget so a full 365-day evidence run can complete in the harness.
-4. Either close `q_day` for fallow fields at a neutral value with a recorded stat, or label `fieldQDay:1` as "no stand — not closed" in the tool output so an agent does not read it as evidence.
-
-## Evidence citations
-
-`src/farmbench/runner/session-commit.ts#snapshotSessionGrid:20-36`, `:79`; `src/farmbench/season/attempt.ts:624,684`; `src/farmbench/persistence/run-store.ts#writeSnapshot:481-509`; `src/farmbench/persistence/grid-snapshots.ts#persistGridSnapshots:8-33`; `src/farmbench/runner/dispatcher.ts:382-385`; `src/farmbench/engine/spatial/grid-tick.ts:15-21`, `#closeNightChunks:541-664`, `#encodeFieldDelta:999-1035`, `#decodeFieldDelta:1037-1069`; live-raster reader search: `src/farmbench/tools/registry/observability.ts:419-455`, `src/farmbench/engine/spatial/parallel/rollup-cache.ts:126`; `--seed 1` probe fields `season`, `snapshotEvidence`, and CLI `farmbench run --seed 1` (`steps:1460`).
+Add a scripted `realism_v1 --cellM 5` season probe (bounded runtime) that asserts allocation, 1460 ticks, emitted LOD/cap notices and per-night `qDay`, and publish a 1 m micro-benchmark (one day, not a year) to document the performance envelope. Expose the degradation fields from stage 7 so the evidence is agent-visible.

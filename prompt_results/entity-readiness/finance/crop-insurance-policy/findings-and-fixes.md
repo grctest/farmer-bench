@@ -1,27 +1,29 @@
-# Findings and fixes — crop insurance policy
+# Findings and fixes — `crop insurance policy`
 
-## F-01 — High — generated provider schemas omit handler arguments
+## CI-01 — Medium — prompt deadlines stale; live tool uses calibrated 74/196/227
 
-`src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS`/`ALL_TOOL_ARG_KEYS` omit `premiumRate`, `premiumCents`, `salesClosingDay`, `acreageReportDay`, `premiumDueDay`, `claimId`, `reportedDay`, `lossDay` (lossDay is present), `evidenceType` (present in REJECTED set). `src/farmbench/tools/registry.ts#fallbackInputSchema` closes generated schemas, so a native tool caller cannot send the very fields the handlers declare as ignored/what-if. For this entity the impact is **Low** because those fields are caller-proof by design, but the Exposed gate is still formally failed.
-**Fix:** add the missing keys to `COMMON_TOOL_ARG_KEYS` in `src/farmbench/tools/input-schema-fallbacks.ts` or declare a hand-written `inputSchema` for `enroll_insurance`/`report_crop_loss` in `src/farmbench/tools/registry/insurance.ts`.
-**Positive:** exported schema contains every key the handler reads/ignores. **Negative:** a new caller-supplied premium field remains ignored and reported in `ignoredArgs`.
+- **Finding:** prompt cites 15/137/200 from `insurance-engine.ts#createInsurancePolicy:171-175`, where they are only defaults when no `deadlines` argument is supplied. The public `enroll_insurance` tool passes `RMA_INSURANCE_DEADLINES` (`tools/registry/insurance.ts:207-229`), forwarded from `calibrated-finance.ts#RMA_DEADLINES` (`:215-225`) as 74/196/227; `get_insurance_status` publishes the same (`observe.ts:1199`). `preventedPlantingCents` factor 0.55 **is** current (`insurance-engine.ts:239-245`).
+- **Fix:** update the prompt/design doc to the calibrated deadlines and label 15/137/200 as legacy fallback literals; optionally remove the fallback once all callers pass explicit deadlines.
+- **Positive regression:** enrollment and status agree on 74/196/227; **negative:** a caller-supplied `premiumDueDay` cannot change the stored policy.
 
-## F-12 — Medium — `insurance_maintained` covenant is a policy-count proxy
+## CI-02 — Medium — fraud fine skipped when cash is insufficient
 
-`src/farmbench/engine/lender.ts#covenantInputsFromState:761` returns `(state.insurance?.policies?.length ?? 0) > 0`; a lapsed or wrong-crop policy still satisfies the covenant.
-**Fix:** derive from `policyActive`/`cropClaimReadiness` for the crop being sold in `covenantInputsFromState`, passing the crop id through `CovenantInputs`.
-**Positive:** an uninsured crop sale breaches the covenant. **Negative:** an active policy on the sold crop does not breach.
+- **Finding:** `src/farmbench/engine/finance/insurance-night.ts:184-211` detects insured acres > planted × 1.05 and computes a 25%-of-premium fine, but posts it only inside `if (fine > 0 && next.finance.cashCents >= fine)` (`:188`). An insolvent over-insurer keeps the denial but accrues no payable, so the published compliance consequence is evadable by being broke.
+- **Fix:** post the fine as an accounts-payable obligation (or disclose a cash-capped recovery with an explicit remaining liability) at `:188-211`.
+- **Positive regression:** a cash-poor fraudster still accrues the published fine; **negative:** an honest policy with matched acres posts none.
 
-## F-09 — Medium — non-insurance deadlines omitted (no impact on this entity)
+## CI-03 — Medium — entity economics not evidenced
 
-`src/farmbench/engine/observe-alerts.ts#namedDeadlines:378` fully publishes the RMA insurance deadlines (`:425-483`) but omits `OPERATING_LINE_DUE_DAY`/`COVENANT_CHECK_DAY`. Recorded for cross-cutting completeness; crop-insurance deadlines themselves are fully observable.
-**Fix:** add loan/covenant deadline pushes as in the operating-line pack.
-**Positive:** day-300 observation names the day-306 covenant check. **Negative:** no phantom deadlines when no loans exist.
+- **Finding:** no seed-1 insurance driver or published premium-minus-indemnity figure; `README.md:3-5` limits the scripted artifact to reproducibility evidence.
+- **Fix:** add a driver/lens in `runner/lifecycle-drivers.ts` / `runner/scenario-library.ts` publishing recomputed insurance cash and two-year claim/hold continuity.
+- **Positive regression:** recomputed cash matches ledger; **negative:** forged claim amount cannot alter it.
 
-## Non-findings (verified)
+## CI-04 — Low — adjuster is standing-neutral, contradicting prompt stage 6
 
-- `createInsurancePolicy` 15/137/200 and `preventedPlantingCents` 0.55 exist with live callers.
-- `indemnityCents` is live in `finance/insurance-night.ts:233` and `settledYear` prevents double pay.
-- No caller-supplied rate/premium/price reaches cash; `ignoredArgs` records overrides.
-- No duplicate registrations for any insurance tool.
-- `scoreEventResponse` is advisory only (`emergency-response.ts:68` writes `data.responseScore`; no scoring/NAV consumer found) — not treated as a payout.
+- **Finding:** `insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE` (`:57-68`) declares `standingNeutral: true`; no insurance handler reads a reputation score, and `COUNTERPARTY` has no insurance key (`reputation.ts:18-42`). The prompt's expectation that `reputationPriceMultiplier`/`reputationTermsMultiplier`/`recordDefaultReputation` move insurance terms is not implemented.
+- **Fix:** update the prompt/design doc, or add a published standing-linked premium adjustment with a live caller.
+- **Positive regression:** status discloses the neutral descriptor; **negative:** a default in another domain cannot silently reprice a policy.
+
+## Verified present (no finding)
+
+`createInsurancePolicy` catalog-bound terms, `indemnityCents` live at day-365 settlement (`insurance-night.ts:233-238`), `preventedPlantingCents` 0.55 and dedupe key, appeal/denial machinery, premium billing on due day, insurance-maintained covenant (`lender.ts:374-378`), lien gate, `assertInsuranceState` payout guard, balanced ledger, observation deadlines/hold flags.

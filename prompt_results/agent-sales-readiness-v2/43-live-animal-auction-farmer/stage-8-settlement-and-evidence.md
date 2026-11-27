@@ -1,25 +1,29 @@
-# Stage 8 — Settlement and evidence
+# Stage 8: Settlement and evidence
 
-The final question is whether auction value lands in cash, NAV, receivables or buyer standing over a season. Real cash is posted on a settled auction, but buyer standing is untouched, no unsold loss exists, and no committed season artifact exercises a live-animal auction.
+Does a fixed-seed 365-day year show auction proceeds and unsold loss landing?
 
-## What works
+## Design intent
 
-- A settled auction posts a balanced `cash`/`livestock_sales` entry for `result.netCents` and refreshes `finance.cashCents` from the ledger (`src/farmbench/tools/livestock/registry-livestock-depth.ts:418-440`). NAV folds cash and remaining herd value (`src/farmbench/engine/scoring.ts#scoreFarmRun`).
-- The auction removes sold head and reduces remaining herd `valueCents` proportionally (`:394-417`), so a settled sale does not double-count book value.
-- Four phases × 365 days run 1460 ticks (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`). [[lat.md/simulation#Phase clock]]
+lat.md/validity-evidence#Baselines.
 
-## What is broken or missing for an AI agent
+## Source-verified evidence
 
-- The handler appends `counterpartyId: result.buyerId` (`:413`) but never updates `counterpartyStanding`/`livestock_buyer` or calls `recordSaleReputation`; other sale paths do (e.g. `src/farmbench/tools/livestock/registry-livestock-sales.ts`). Buyer reputation is inert for the persona's channel. [[lat.md/community-welfare#Counterparty reputation]]
-- `docs/reference/scripted-year-baseline.json:1-45` (seed 1 −470,673c; seeds 2/3 +883,993 / +1,511,275c) and its 12 mechanics (`:48-330`) contain no live-animal auction scenario. The `livestock_cull_auction` mechanic (`:211-218`, 116c value flow) calls `cull_livestock`, not the auction tool. [[lat.md/validity-evidence#Baselines]]
-- The below-reserve arm records no loss (stage 6), so no counterfactual can show an unsold penalty reaching NAV.
+- The baseline's `livestock_cull_auction` scenario calls `cull_livestock` (`scripted.ts:1216-1226`) rather than `manage_livestock action:auction`; no seeded auction ladder/reserve comparison is committed.
+- Proceeds posting is source-verified (`registry-livestock-depth.ts:407-418`); unsold loss is absent (stage 6).
+- Fixed-seed probe blocked by EIO (README Probe note).
 
-## How to fix
+## Verdict
 
-- Update `extendedSystems.marketSalePaths.counterpartyStanding['livestock_buyer']` on settled and failed auctions, persist it, and echo it in result data and observation.
-- Add an `auction_reserve` driver publishing cash, ledger and NAV deltas for both arms, verified by `scripts/check-reference-year.ts`.
+GAP — no committed artifact exercises the sealed-bid auction tool.
 
-## Evidence
+## Finding (MEDIUM)
 
-- `src/farmbench/tools/livestock/registry-livestock-depth.ts:394-440`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `docs/reference/scripted-year-baseline.json:1-45,211-218`; `src/farmbench/runner/scripted.ts:1127-1137`. [[lat.md/validity-evidence#Baselines]] [[lat.md/marketing-channels]]
-- Probe availability: `--seed 1` blocked by EIO; season claims rest on the committed artifact.
+No reference-year scenario drives `manage_livestock action:auction`, so neither proceeds nor unsold loss has artifact evidence.
+
+**Evidence:** scripted.ts:1216-1226; scripted-year-baseline.json
+
+**Fix:** Add `livestock_sealed_auction` with reserve-met and reserve-failed runs; assert cash/herd deltas and the new unsold loss posting.
+
+---
+
+Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)

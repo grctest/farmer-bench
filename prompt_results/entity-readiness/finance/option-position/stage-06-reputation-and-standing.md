@@ -1,24 +1,17 @@
-# Stage 6 — Reputation and standing (option position)
+# Stage 6 — Reputation and standing (`option position`)
 
-Verdict: **partial** — reputation machinery exists and feeds sale prices, but option premium/exercise contains no persisted-standing input. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Engine | `standingPriceFactor` widens/tightens premium by up to ±10% from a persisted score (neutral 50 = 1.0) — `options.ts:122-128`; `quoteOptionPremiumCents` multiplies by it (`:111-114`); `optionPremiumCentsPerUnit` two-arg form applies it (`:144-151`). |
+| Handler | `open_option` supplies `getReputationScore(state, COUNTERPARTY.processor)` to `optionPremiumTotalCents` (`advanced-systems.ts:753-761`); no caller score is accepted. |
+| Scheduler/Night | Night auto-settlement uses the stored position premium, not a fresh reputation factor. |
+| State/invariants | Reputation graph persisted; `COUNTERPARTY.processor` is closed-set (`reputation.ts:18-42`). |
+| Observation/alert | Quote publishes premium; standing read via `get_reputation`. |
+| Ledger/NAV | Premium charge reflects persisted standing (see OP-02 for the stored-position mismatch). |
+| Symbols | `options.ts#standingPriceFactor/#quoteOptionPremiumCents`; `reputation.ts#getReputationScore`; `advanced-systems.ts:760`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `COUNTERPARTY` + multipliers + `recordDefaultReputation` exist | source-verified | `reputation.ts:18,75,81,93,209` | pass |
-| Multipliers feed sale/elevator/consult | source-verified | `market-sale-paths.ts:162`, `elevator.ts:1158`, `consultation.ts:393` | pass |
-| Premium derived from volatility/strike/underlying, not standing | source-verified | `options.ts#quoteOptionPremiumCents:64-106` | pass (no caller label) |
-| Standing changes option terms | source-verified | grep: no `reputation*` import in `options.ts` | **fail (F-13, low relevance)** |
+**Evidence matrix:** prompt's reputation-stage requirement is satisfied for options — source-verified, unlike the loan/insurance packs. `reputationTermsMultiplier` itself is not the authority here; `standingPriceFactor` is the published option-specific factor.
 
-## Full trace
-
-- **Public tool/action + schema:** `get_options`, `get_credit_status`/`get_lender_status` for standing reads.
-- **Registration/availability:** read tools phase `*`.
-- **Handler:** `reputation.ts#counterpartyReputationMultipliers`; option math in `options.ts`.
-- **Engine mutation:** reputation records separate from option positions.
-- **Scheduler/Night:** none standing-linked in option lifecycle.
-- **Persisted state/invariants:** reputation state vs option state.
-- **Observation/alert:** `observe-views.ts:961` publishes multipliers; `get_options` does not.
-- **Ledger/NAV:** no standing-linked option price effect.
-- **Fix refs:** F-13 (cross-cutting; no option-specific wiring proposed because premium is a market-derived quote).
+**No finding at this stage.** **Regressions:** positive — a low processor score widens the quoted premium; negative — a caller `standingScore` argument cannot alter it.

@@ -1,40 +1,19 @@
-# Stage 3 — Diagnostics
+# Stage 3 — Diagnostics (preventive herd-health farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** Diagnostics are due-gated, use state-derived skill and certifications, charge published veterinary costs, persist noisy results and refuse early/repeat calls. No runtime probe; source-verified.
 
-Partially functional. Diagnostics charge veterinary cash and persist seeded noisy results, but `operatorSkill` defaults to 1 so skill floors never bind, and results other than FEC do not drive production/treatment/sale decisions (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `run_herd_diagnostic kind=... operatorSkill=...`: skill authority, seeded noisy results, veterinary-account charges, result persistence, repeat calls, and whether pregnancy/lameness/FEC/SCC outputs drive any decision.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `run_herd_diagnostic kind=... operatorSkill=...` | `kind`/`task`, `operatorId`, `operatorSkill` (echoed ignored), `allowEarly` | `herdHealthToolEntries` order 94.2, `available: hasDomain(livestock)` | `runHealthDiagnostic` `src/farmbench/engine/herd-health-programme.ts:200` validates skill, cert (`VET_ASSISTANT_CERTIFICATION` for vaccinate/preg_check), due date (:234), cash (:249), then writes a seeded noisy result and posts the charge | result stored on task; no Night consumer posted here | `TASK_NOT_DUE` carries `nextDueDay`; `OPERATOR_NOT_QUALIFIED` names `manage_workforce` | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `run_herd_diagnostic` in `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `herdId`, `kind`, `operatorSkill` (default 1 at `registry/herd-health.ts:67`). | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `herdHealthToolEntries` diagnostic invoke. | source-verified |
-| Engine mutation | `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` (:135-215): skill floor check (:150), seeded `uniform` result (:165), cash gate (:156), task status/result write (:171), `postLedgerEntry` (:217). `HEALTH_TASKS.minSkill` 0.4–0.6. | source-verified |
-| Scheduler / Night caller | FEC result feeds drench via `src/farmbench/tools/registry/herd-work.ts:52-70`; other results read only by status tools. | source-verified |
-| Persisted state / invariants | Task `result`, `lastDoneDay/YearIndex`; unique notice ids; `assertStateInvariants`. | source-verified |
-| Observation | `get_herd_health_status` results. | source-verified |
-| Ledger / NAV / scoring | Veterinary charge via `postLedgerEntry`; `scoreFarmRun`. | source-verified |
+The tool layer replaces caller `operatorSkill` with `routineOperatorSkill(state, operatorId)` and records the original key in `ignoredArgs`, closing PHH-4. `runHealthDiagnostic` then enforces `profile.minSkill`, certification, `taskIsDue`, and `state.finance.cashCents >= profile.costCents` before any mutation. Rejections return the original state, so a failed diagnostic leaves no partial charge or result. Results are stored on the herd task; whether they reach a production decision is stage 6's question (coverage/disease), not a diagnostic defect.
 
-## Positive path
+## Findings raised in this stage
 
-A skilled operator runs a due SCC/FEC diagnostic; a noisy result is persisted, a veterinary charge posts once, and FEC feeds a drench decision.
-
-## Negative / guard path
-
-Insufficient cash or unknown herd/task returns a specific code. Skill floors cannot bind at the default (PHH-4); repeats are allowed (PHH-6).
-
-## Citations
-
-`src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` (:135-224), `#HEALTH_TASKS`; `src/farmbench/tools/registry/herd-health.ts:67`; `src/farmbench/tools/registry/herd-work.ts:52-70`; `src/farmbench/engine/livestock-disease.ts:106`.
-
-## Stage findings
-
-- **PHH-4 — Low — still-open:** default skill bypasses all floors; see findings-and-fixes.md.
-- **PHH-6 — Medium:** repeats allowed; see stage 2.
+- None. PHH-6 and PHH-4 are closed.

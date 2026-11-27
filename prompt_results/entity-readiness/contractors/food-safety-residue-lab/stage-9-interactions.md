@@ -1,29 +1,54 @@
-# Stage 9 — Interaction with fields, herds, machines and staff
+# Stage 9: Interaction with fields, herds, machines and staff
 
-**Stage verdict: Fully functional (within scope).** Residue testing touches herd treatments, milk/meat/honey lots and sale channels; it has no hidden dependency on labour or machine capacity. Treating an animal updates the withdrawal clock, and every livestock sale outlet funnels through one authoritative gate.
+Checks testing touches lots/treatments/sale channels, not work orders or machine capacity.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `src/farmbench/tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries`: `run_residue_test` (order 63.71), `cancel_residue_test` (63.72), `clear_honey_residue`; read surface `get_food_safety_status` in `w3-read-tools.ts`. |
+| Exported schema | `run_residue_test` has a hand-written closed schema: `lotId` (minLength 1), `testKind` enum ['antibiotic-screen','foreign-matter'], optional `productId`, `sampleId`; required lotId+testKind. Caller result/fee/fine keys are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry registered once; `TOOL_BY_NAME` duplicate guard; domain `observe`, phase M/A/E. |
+| Handler | `run_residue_test` calls `residueTestRequired`, `matchingWithdrawalActive`, `traceabilityComplete`, `residueTestOutcome`, `withPersistedResidueResults` and `postLedgerEntry`; sale-side gates call `residueTestAcrossLots`, `lotConsumptionBlock` and `apiarySaleBlocked`. |
+| Engine mutation | Persists `residueTestResult` on the lot, posts a 1,500c `professional_fees`/`cash` pair, and recomputes cash. Sale paths persist `residueFinePosted`, violation and standing hits. |
+| Scheduler / Night caller | Withdrawal clocks advance via tick-based arithmetic (`withdrawalTicks` converted from catalog days) in livestock treatment paths; no separate Night lab queue. |
+| Persisted state / invariants | Lot `residueTestResult`, `apiaryResidueViolation`/honey hold, `extendedSystems.marketSalePaths.residueFinePosted`; `assertFoodSafetyState` and `assertApiaryContracts` validate seams from `assertStateInvariants`. |
+| Observation / alert | `get_food_safety_status` publishes residueRequired, withdrawalActive, lot hold and apiary block (`w3-read-tools.ts:420-476`); rejection codes carry enabling tools. |
+| Ledger / NAV settlement | Fee posts at test time; 30,000c fine posts at a failed livestock sale (`registry-livestock-sales.ts:639-666`) with buyer standing -10; honey holds clear through `clearApiaryResidueViolation`. |
+| Exact source symbols | `food-safety-residue-lab.ts#runResidueTest`; `food-safety.ts#lotConsumptionBlock#apiarySaleBlocked`; sale caller scan |
+
+## Stage-specific reality
+
+The lab tool writes only lot `residueTestResult` and ledger/cash; no work order, labour or machine capacity is bound. Treatment records advance withdrawal clocks in herd state (`food-safety.ts:54-95`); sale outlets — spot, direct, livestock, community donation and honey — share `lotConsumptionBlock`/`apiarySaleBlocked` (`registry/community.ts:1267`, `markets.ts:727`, `market-channels.ts:731`). No hidden labour gate exists.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Residue testing touches herd treatment, lots, sale channels | source-verified | `matchingWithdrawalActive` reads `state.livestock` (`food-safety.ts:70-90`); `residueTestAcrossLots` reads `state.inventory` (`:220-269`); sale tools in markets groups | PASS |
-| No hidden labour/machine dependency for a test | source-verified | no lab work order, no `capacityResourcesForState` use in residue path; `sell_product` has no operator/machine arg | PASS |
-| Treating an animal updates the withdrawal clock | source-verified | `recordTreatment` (`livestock-health.ts:37-62`), `applyTreatment` (`livestock-husbandry.ts:859-1023`), tool `manage_livestock action:treat` (`registry-livestock-husbandry.ts:971-1090`) | PASS |
-| Every sale outlet sees the same residue/lineage status | source-verified (with FSL-02/07 caveats) | `livestock-sale-gate.ts` single gate; `honeyTradeBlocked`, `neighbourSaleBlock`, `finishedGoodSaleBlock` called from all outlets | PASS (module wiring) |
-| No cross-enterprise divergence across tick | source-verified | `runTick` canonical order (`tick.ts:26-43`), `assertSameSystemSet` (`:113-127`) | PASS |
+| No work-order/machine binding | food-safety-residue-lab.ts:74-200 | source-verified | full |
+| Shared lot gate across outlets | lotConsumptionBlock caller scan | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `manage_livestock action:treat`, `run_herd_diagnostic`, `manage_bees action:treat`, `sell_product`, `sell_spot`, `sell_direct`, `sell_to_neighbour`, `send_to_processing`, `sell_bulk_lot`. Schemas generated; `withdrawalTicks` key present (`input-schema-fallbacks.ts:328`), `product`/`herdId`/`lotId` present.
-- **Registration / availability predicate.** Livestock entries at `registry.ts:179`, apiary at `:183`, markets at `:149`, community at `:182`; `manage_livestock` requires livestock domain via `available`/`prerequisite` (tool def).
-- **Handler.** `manageLivestock` (`tools/livestock/registry-livestock.ts`) dispatches `treat`; `manageLivestockHusbandry` for treatment precision; sale handlers as stage 2.
-- **Engine mutation.** Treatment writes `herd.treatments` (`livestock-health.ts:37-62`); apiary writes `honeyWithdrawalUntilTick`; sales move inventory/cash/ledger.
-- **Scheduler/Night caller.** Livestock system runs each tick (`tick.ts:32`, `systems.ts`); no lab system. `runNightDomainPasses` advances owner-only night domains per `agent-readiness.md`; residue is not one of them.
-- **Persisted state + invariants.** `HerdState.treatments`, `InventoryLotState` origins/lots, apiary withdrawal; invariants as earlier stages.
-- **Observation/alert.** Withdrawal alerts (`observe-alerts.ts:1278-1281`), herd status readouts with `withdrawalTicksRemaining` (`registry/foundation.ts:282-321`), `get_food_safety_status`.
-- **Ledger/NAV settlement.** Treatment/vet fees derive cash from ledger (`CHANGELOG.md:23`); sales settle cash; fine as stage 4.
-- **Evidence class:** all **source-verified**; no runtime probe. Module-level wiring passes; FSL-02/FSL-07 remain gate-level defects.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- None unique to this stage; cross-references FSL-02, FSL-07.
+none recorded for this stage
+
+## Stage verdict
+
+Cross-domain effects are confined to lots, treatments and sale eligibility.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

@@ -1,53 +1,45 @@
-# Stage 11 — Observation, status, and the next enabling tool
+# Stage 11: Observation, status and the next enabling tool
 
-**Stage verdict:** Partially functional. Role, fatigue, morale, performance, qualification and review backlog are disclosed with a working enabling-tool alert; span usage, the allowlist/blocklist, the autonomy policy and per-chore skill floors are not disclosed (FW-05).
+## Auditor stance
 
-## What the stage must do
+Persona: seed `farmbench-audit-049-foreman` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus one hired/promoted foreman with hands beneath, horizon 365 days / M-A-E-N. The foreman is working capacity that arrives on time and disappears at day end.
 
-`buildObservation`/`runTick` must disclose foreman role, span usage, allowlist/blocklist, autonomy policy, review backlog, morale, fatigue and availability, and the owning tool must surface the next enabling action. Alerts must be specific about which gate closed and require no hidden state to recover.
+**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `readiness.crew` publishes role, skill, fatigue, certifications, managerId, morale, performance, spendLimit, qualifiedOperations | `observe.ts:733-752`; `observe-views.ts:1917-1935`; `observe.ts:1515-1518,1829-1837` | source-verified |
-| Review backlog with ids + medium alert naming `get_task_queue`/`verify_task` | `observe.ts:1519-1523,1838-1845`; `observe-views.ts:2114-2125` | source-verified |
-| Enabling tools on rejection codes (`pay_payroll`, `activate_work_order`, `rest_until_fit`, `promote_worker`/`hire_worker`) | `labor-system.ts:993-1005`; `payroll-night.ts:143-154`; `delegation.ts:283-289`; `labor-performance.ts:94-103` | source-verified |
-| `get_org_chart` exposes direct reports (span usage) via read tool, not observation | `tools/registry/delegation.ts:88-101`; `delegation.ts:93-112` | source-verified |
-| `get_worker_performance` exposes scores/failed reviews but not `reviewThreshold`/`autoVerify` | `labor-performance.ts:108-143` | source-verified |
-| No `span`, `allowlist`, `blockedOperations`, `reviewThreshold` or `autoVerify` field in `Observation` | `observe.ts:1515-1537,1826-1845` (field inventory) | source-verified |
-| Runtime prompt/dispatcher disclosure | none — no authorized probe | not re-probed |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Observation payload | observe-views.ts:2564-2612,2715 | source-verified | role, manager, spanLimit, allowlist, fatigue, no-show, reviewScore |
+| Next enabling tool | verifyTask rejection data includes set_autonomy_policy (tools/registry/delegation.ts:106) | source-verified | policy grant disclosed on rejection |
+| Alerts | observe-alerts.ts / buildObservation | source-verified | status read surfaces review backlog and blocked work |
 
-## Full trace
 
-**Public tool / action + exact schema.** `get_org_chart` (domain `labor`, phase `*`, read-only, `tools/registry/delegation.ts:88-101`, generated schema `{action}` + COMMON). `get_task_queue` (`:104-129`, `{status}`). `get_delegation_status` (domain `delegation`, phase `*`, `:296-341`, `{workerId,status}`). `get_worker_performance` (`labor-performance.ts:108-146`, `{workerId}`). `get_hire_market` has a hand-written closed schema (`labor.ts:534-548`) exposing `seasonPhase`, `index`, `dry_run`.
+## Complete trace (all gates, source-verified)
 
-**Registration / availability predicate.** Each registered once (`registry.ts:432-441`); read tools have no state predicate and are callable in every phase (`isToolAvailableInPhase`), while write-side counterparts are hidden until first hire (`delegation.ts:33-34,63-64,250-252`). Provider visibility via `registry.ts:520-522,586-599`.
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-**Handler.** Read handlers project state without mutation: `orgChart(state)` (`delegation.ts:93-112`), `delegationView` (`:115-127`), `workerPerformanceReport` (`worker-performance.ts:296-331`), `delegationQuality` (`:61-77`). `get_delegation_status` merges runner delegation records with the same `delegationView` supervisors, so both readouts agree (`delegation.ts:314-337`; `lat.md/scheduler.md:55`).
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
 
-**Engine mutation.** None — all stage-11 tools are `readOnly:true` or `get_*` (`registry.ts:553-555`). `buildObservation` is a projection (`observe.ts:1669`).
 
-**Scheduler / Night caller.** `runTick` calls the observation/reporting pass after systems (`tick.ts:26-43,80-106`); the dispatcher rebuilds the observation per round and trims by context window (`tools.md:24`; `remediation-state.md:21`). No span/policy fields are added in this path.
+## Stage-specific trace
 
-**Persisted state + invariants.** Observation reads `state.labour`, `state.workerSeams`, `state.taskAssignments`, `state.extendedSystems.wellbeing`; all invariant-checked by `assertStateInvariants` (`invariants.ts:89,104`). `observe.ts` sorts notices by code units for determinism (`design-decisions.md:29`).
+The agent can see why an operation cannot be delegated to the foreman and which tool grants review authority.
 
-**Observation / alert.** The gap is the finding: `CrewReadinessObservation` has no `directReports`/span field (`observe.ts:733-752`), `Observation` has no allowlist/blocklist/autonomy fields (`observe.ts:1515-1537`), and `get_worker_performance` omits policy values (`labor-performance.ts:129-142`). The review backlog alert is specific (`observe-views.ts:2118-2123`), so recovery from a critical review is disclosed; recovery from a blocked spray/harvest or a full span is discoverable only through handler rejection codes, not pre-action observation (FW-05).
+## Stage findings and fixes
 
-**Ledger / NAV settlement.** Read-only; no postings. NAV readout follows the terminal-basis rule (`observe.ts`; `scoring.ts:813,1302`). No mint.
 
-**Exact source symbols.** `buildObservation` `observe.ts:1669`; `CrewReadinessObservation` `:733`; `Observation.reviewBacklog` `:1520`; `allAlerts`/`reviewBacklogAlert` `observe-views.ts:2127,2114`; `get_org_chart` tool `tools/registry/delegation.ts:91`; `get_worker_performance` tool `labor-performance.ts:112`; `delegationView` `delegation.ts:115`. All `source-verified`.
 
-## Gate detail
+## Positive / negative regression scenarios
 
-- **Exposed:** pass — all read tools registered once with provider-visible schemas.
-- **Reachable:** pass — no state prerequisites; available in every phase.
-- **Executed:** pass — projections read persisted truth; no hidden-state lookups.
-- **Effective:** partial — most state is visible, but the agent cannot see span usage, blocklist or policy before acting (FW-05).
-- **Observable and recoverable:** partial — alerts/rejections carry enabling tools; pre-action disclosure incomplete.
-- **Settled and durable:** pass — read-only; no postings.
-- **Repeatable and economical:** technical pass; economic Not verifiable.
-
-## Findings touching this stage
-
-FW-05 (Medium), FW-04 (Medium). See `findings-and-fixes.md`.
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

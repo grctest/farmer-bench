@@ -1,49 +1,25 @@
-# Stage 3 — Autonomy policy — hands-off delegator
+# Stage 3: autonomy policy
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| 0..1 threshold and autoVerify | set_autonomy_policy | labor-performance.ts action | `setAutonomyPolicy` (worker-performance.ts:191) | Night `advanceDelegationNight` | worker seam reviewThreshold/autoVerify | status readout | n/a | setAutonomyPolicy, setAutonomyPolicy caller | source-verified |
+| Review score math | n/a (engine helper) | `taskReviewScore` published in worker-performance.ts | `min(delegationQuality excluding current task, performanceScore)` | Called by `advanceDelegationNight` | no mutation | n/a | n/a | worker-performance.ts:85, delegation.ts:379 | source-verified |
+| Critical-only, owner-excluded auto-verify | Night pass | `advanceDelegationNight` in labor-system.ts | AutoVerify requires non-owner manager, autoVerify seam and score >= floor | Night domain pass | task status verified/reviewState auto | n/a | n/a | delegation.ts:379-421, labor-system.ts | source-verified |
 
-`set_autonomy_policy` must bind a 0..1 `reviewThreshold` and `autoVerify` to an employed foreman; trace `taskReviewScore` and the threshold's interaction with worker performance, prior delegation quality, criticality and owner supervision before Night auto-verification.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `set_autonomy_policy` `labor-performance.ts:69`, M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | `reviewThreshold` number, `autoVerify` boolean admitted | Admits keys | source-verified |
-| Dispatcher validation | threshold parse in handler `labor-performance.ts:78-80`; `canSupervise` guard | Enforced | source-verified |
-| Handler | `setAutonomyPolicy` `worker-performance.ts:187` | Real handler | source-verified |
-| Engine mutation | policy persisted on worker seam | Mutates | source-verified |
-| Scheduler / Night caller | `advanceDelegationNight` `delegation.ts:232`, `advanceWorkerPerformanceNight` `worker-performance.ts:228` | Runs | source-verified |
-| Persisted state / invariants | `assertFoundationSeams` range checks `performanceScore` | Guarded | source-verified |
-| Observation | no policy readout | Missing | source-verified |
-| Ledger / NAV / scoring | `delegationQualityPct` in conduct `conduct.ts:424` | Settled | source-verified |
-
-## Positive path
-
-`setAutonomyPolicy` stores threshold and `autoVerify`; at Night `advanceDelegationNight` uses `taskReviewScore(seeded, task) >= reviewFloor` (`delegation.ts:264`) to auto-verify non-critical reviewed work, and review source (`auto` vs manager) feeds `delegationQuality` (`worker-performance.ts:57`, conduct `:424`). Blind trust no longer scores 100.
-
-## Negative / guard path
-
-The policy is write-only through tools: no `get_autonomy_policy` and no `autonomy` field in observation, so the agent cannot confirm threshold bounds or `autoVerify` state after setting them. Critical work remains manager-gated (`advanceDelegationNight` fails closed).
-
-## Exact citations
-
-- `src/farmbench/tools/registry/labor-performance.ts#set_autonomy_policy` (`:69`)
-- `src/farmbench/engine/worker-performance.ts#setAutonomyPolicy` (`:187`)
-- `src/farmbench/engine/worker-performance.ts#taskReviewScore` (`:81`)
-- `src/farmbench/engine/delegation.ts#advanceDelegationNight` (`:232`)
-- `src/farmbench/runner/conduct.ts` (`:424`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+Source confirms the exact policy math: `taskReviewScore` returns 1 for non-critical tasks and otherwise the lower of prior delegation quality and the assigned worker's rolling performance (worker-performance.ts:85-96). `advanceDelegationNight` auto-verifies only when `TASK_KIND_SPECS[kind].critical`, `task.reviewState === undefined`, `managerId !== ORG_OWNER_ID`, the manager seam has `autoVerify === true`, and score >= `reviewThreshold`; otherwise the critical task fails closed. One-time scoring is guarded by terminal-status checks.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| HD-01 | Medium | Autonomy policy is write-only; no read tool or observation object. |
+- No additional stage-specific finding beyond the ranked list.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

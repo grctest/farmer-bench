@@ -1,21 +1,22 @@
 # Stage 6 — Sediment
 
-**Question:** are erosion losses settled with real consequences (`waterwaySedimentLossKgHa`)?
+Question: are erosion losses settled with real consequences?
 
-## What works
+## Design intent
 
-- `waterwaySedimentLossKgHa` (`src/farmbench/engine/tile-drainage.ts:488+`) is **now called** in the live agronomy tick for tiled fields: `src/farmbench/engine/agronomy.ts:770-780` passes runoff depth, slope, `waterwayFraction` and `waterwayCondition`, and adds the result to `erosionLossKgHa` (`:781-783`). This closes the prior audit's dead-code finding.
-- `applyTileBlowout` degrades `waterwayCondition` to 70% (`tile-drainage.ts:454`), so a blowout raises subsequent sediment loss.
-- The erosion rate is converted to a nightly soil/nutrient debit (`agronomy.ts:784-792`: `nightlySoilLossKgHa = erosionLossKgHa / 365`, `applyNightlyErosionLoss`).
+`lat.md/crops.md#Soil` says erosion and P/K runoff are priced; `lat.md/land-water.md#Drainage` names `waterwaySedimentLossKgHa`.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- The settled consequence is **economically negligible**. `lossFraction = min(0.002, nightlySoilLossKgHa / 100_000)` (`agronomy.ts:788`), so even a large sediment number is capped at 0.2% of the soil pool per night and typically orders of magnitude smaller. There is no water-quality credit/penalty and no way to spend on waterway upkeep (F-49-04).
-- `waterwayConveyanceShare` and `waterwayAnnualMaintenanceCents` (`tile-drainage.ts:250,473+`) are uncalled, so the maintained-waterway benefit is not priced.
-- Sediment is not exposed as a named observation field; the agent sees only `waterwayConditionPct` in `get_drainage_risk`.
+- `src/farmbench/engine/tile-drainage.ts#waterwaySedimentLossKgHa(input)` (`:601-619`) returns `round(min(5000, rainMm * slopePct * 2 * (1 - waterwayFraction*condition)))`, with `waterwayCondition` defaulting to 1. `#waterwaySedimentLossForField` (`:626-641`) folds conveyance share and rounds to 0.01 kg/ha.
+- A blowout reduces `waterwayCondition` to 70% (`applyTileBlowout:567`), so the live sediment path (`observe-views.ts:2246`) reports a higher loss until repair; `agronomy.ts:1016` also calls `waterwaySedimentLossKgHa` for managed fields.
+- `src/farmbench/engine/observe-views.ts:2246,2274` publishes the loss and an enabling tool (`install_tile`/`repair_tile`), so the agent sees the erosion consequence of a blown drain.
+
+## What is broken / missing for an AI agent
+
+- `waterwaySedimentLossKgHa` is a pure calculator with **no ledger posting**; kg/ha lost is not converted to a cash cost or NAV soil-quality debit in the blowout path. `scoring.ts#environmentalQualityBreakdown` prices soil N/compaction/stone but not sediment kg (`scoring.ts:349-354`), so the sediment number is advisory despite the prompt's "settled with real consequences" question.
+- `repairTileBlowout` does not restore `waterwayCondition` (stage 3), so published sediment loss remains elevated after repair.
 
 ## How to fix
 
-Add `waterwaySedimentLossKgHa` to `FieldObservation` and a priced consequence: route the sediment debit into `soilMemoryYieldFactor` with a calibrated coefficient, wire `waterwayConveyanceShare` into the erosion calculation, and add a paid `maintain_waterway` action sourced from `waterwayAnnualMaintenanceCents`.
-
-**Docs:** `lat.md/crops.md#Soil`, `lat.md/land-water.md#Drainage`, `lat.md/tools#Observations`.
+- Price sediment into the existing soil-quality NAV component or a `losses` posting using a published cents/kg rate, and restore `waterwayCondition` on repair.

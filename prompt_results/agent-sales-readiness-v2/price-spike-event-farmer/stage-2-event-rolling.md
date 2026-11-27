@@ -1,23 +1,43 @@
-# Stage 2 — Event rolling
+# Stage 2: Event rolling
 
-The event system must actually roll a seeded `price_spike` in a default run and be wired into the tick.
+## Claim under audit
 
-## What works
+Does `createEventSystem` roll a seeded `price_spike` in a default `--seed 1` run?
 
-- `price_spike` is in the shipped catalog with `annual_probability:0.2`, `duration_ticks:1`, `affected_systems:['markets']` (`catalog/data/events/events.json:31-39`).
-- `[src/farmbench/engine/events.ts#createEventSystem]` (`events.ts:231-313`) iterates every catalog event each phase tick, derives `tickProbability = 1-(1-annualProbability)^(1/1460)` (`:248-255`) and draws phase-addressed `uniform(seed,'events',day,rngPhaseCoordinate(...),0)` (`:274-285`); heat-dome/theft are special-cased but price_spike is not.
-- It is wired through `events: run.catalog.events` in `systems.ts:162-164` and the dispatcher session options (`dispatcher.ts:392`), and `events` precedes `markets` in `CANONICAL_SYSTEM_ORDER` (`tick.ts:26-40`). `[[lat.md/events-markets#Markets and risks#Events]]`
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| `createEventSystem` | source-verified | `events.ts:290+` wired by `createStandardSystems` when `catalog.events` is supplied (`systems.ts:170-172`, `dispatcher.ts:404`). |
+| `rollEvents` | source-verified | `events.ts:131-161` rolls four entries including `price_spike` with `severity:'low'` on the `events` stream. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- The parallel hard-coded `rollEvents`/`EVENT_CATALOG` path (`events.ts:114-152`) is still **dead code** — only re-exported by public barrels (`public/engine-misc.ts:59`, `public/engine.ts:776`), never called in production. A published "roll events" seam suggests behaviour that does not exist.
-- `duration_ticks:1` means a rolled spike is active for exactly one tick; the phase-addressed roll spreads triggers across all four phases, so most rolls are not on an evening tool phase (Stage 4/6).
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Rolling | no direct tool | n/a | `rollEvents` records events into state | events tick system | `state.events` persists | stage/alerts from `eventStage` | no direct ledger | `events.ts#createEventSystem`, `#rollEvents` | source-verified |
 
-- Remove or route the dead `rollEvents` helper through `createEventSystem`; document the 1-tick window and consider a longer `duration_ticks` so the agent has a realistic chance to perceive and sell into the spike.
+## Verdict
 
-## Evidence
+**Fully functional (source).** Rolling and wiring are source-verified; whether seed 1 actually rolls a spike was not probed.
 
-- `events.json:31-39`; `events.ts:114-152,231-313`; `systems.ts:162-164`; `dispatcher.ts:392`; `tick.ts:26-40`; `public/engine-misc.ts:59`, `public/engine.ts:776`.
-- `[[lat.md/simulation#Determinism]]`; probe unrun (EIO) — roll path verified by source caller chain.
+## Findings raised by this stage
+
+### PS-02 — Low — Suspected missing event→market wiring is stale
+
+The prompt suspects no wiring from the price-spike multiplier to a sale. Source shows `createEventSystem` is pushed by `createStandardSystems` when `options.events` is supplied (`systems.ts:170-172`) and the dispatcher/facade supply `catalog.events` (`runner/dispatcher.ts:404`, `facade.ts:286`); `createMarketSystem` reads active spikes at `:225-233` and writes bumped closes at `:262-279`.
+
+**Fix:** Update the prompt's suspected-seam note to cite `market-system.ts#createMarketSystem:225-279` as the live wiring.
+
+**Positive regression:** A rolled `price_spike` produces a higher close that a sale consumes.
+
+**Negative regression:** A rolled spike never reaches a sale; test must fail after doc fix.
+
+## Regression scenarios
+
+Positive: a seeded run records an active `price_spike` row. Negative: `events` option absent means no event system is installed (`systems.ts:170`).
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

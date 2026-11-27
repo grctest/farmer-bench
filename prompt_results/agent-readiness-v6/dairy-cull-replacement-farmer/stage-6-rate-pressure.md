@@ -1,39 +1,27 @@
-# Stage 6 — Rate pressure
+# Stage 6 — Rate pressure (not functional)
 
-## Stage verdict
+The published replacement-rate helpers have no live buy/cull production caller; replacement decisions are not driven by an engine-computed pressure signal.
 
-Partially functional. Replacement rate and target are computed from herd state and published in the depth read tool, but no production or settlement path consumes them; turnover pressure is advice, not a live decision driver (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `replacementRate` `src/farmbench/engine/livestock-genetics.ts:361`; `replacementTargetForHerd` :611 |
+| Reachable | Fail | source-verified | repo-wide search finds no caller outside `livestock-genetics.ts` itself (:622) |
+| Executed | Fail | source-verified | no tool or tick calls either helper |
+| Effective | Fail | source-verified | no buy/cull decision consumes `replacementTargetForHerd` |
+| Observable | Fail | source-verified | no replacement-due alert in observation from these helpers |
+| Settled | N/A | — | advisory only |
+| Repeatable | N/A | — | advisory only |
 
-Trace replacement-rate/target calculations and determine whether they drive real decisions or only advice; balance turnover cost against lost production and empty-stall time.
+## Trace
 
-## Evidence chain
+`replacementTargetForHerd` calls `replacementRate` internally (`:622`) but neither is imported by `buyLivestock`, `cullQuoteForHerd`, `buildObservation` or any tick system. A separate `livestock-cohorts.ts:1427` local variable named `replacementRate` exists for cull-class curve math but is not the genetics helper. The persona's "replacement due" signal is therefore absent from live decisions.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | Advice exposed through `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` action `genetics`/`replacement` (:681-718); no dedicated tool. | source-verified |
-| Provider schema / fallback / aliases | `manage_livestock` generated fallback admits `maxPairs`, `cullRate`, `mortalityRate`, `growthRate`, `deductions`. | source-verified |
-| Dispatcher validation | `validateToolArgs` over closed fallback. | source-verified |
-| Handler | `manageLivestockDepth` calls `replacementTargetForHerd` and returns `replacementRate` in result data (:681,:718). | source-verified |
-| Engine mutation | None from the read path; `src/farmbench/engine/livestock-genetics.ts#replacementRate` (:261) and `#replacementTargetForHerd` (:498-520) are pure. | source-verified |
-| Scheduler / Night caller | No Night caller; `src/farmbench/engine/livestock-growth.ts:378-402` has its own `replacementRate` input for a separate projection helper. | source-verified |
-| Persisted state / invariants | No replacement-pressure field written by the helper; `rebreedingPressure` on herd state comes from dairy operations, not this rate. | source-verified |
-| Observation | Advice appears in tool result data only; `get_herd_status` has `rebreedingPressure` from lactation state. | source-verified |
-| Ledger / NAV / scoring | No posting from the advice path; turnover economics only through actual buy/cull handlers. | source-verified |
+| Helpers have no live caller | source-verified | `grep` across `src/farmbench`: only `livestock-genetics.ts:361,611,622,632` |
 
-## Positive path
-
-An agent reads a computed replacement target and chooses to cull/buy in response; the decision itself posts cash through the stage 3/5 handlers.
-
-## Negative / guard path
-
-Ignoring the advice leaves state untouched and no invariant fails, confirming advisory status rather than an enforced mechanic.
-
-## Citations
-
-`src/farmbench/tools/livestock/registry-livestock-depth.ts:681-718`; `src/farmbench/engine/livestock-genetics.ts#replacementRate`, `#replacementTargetForHerd`; `src/farmbench/engine/livestock-growth.ts:378-402`.
-
-## Stage findings
-
-- **DC-04 — Medium:** replacement pressure has no live production/settlement caller; either wire the target into `buyLivestock`/cull decisions or label it explicitly advisory in tools and docs.
+Finding: DC-02. No runtime probe.

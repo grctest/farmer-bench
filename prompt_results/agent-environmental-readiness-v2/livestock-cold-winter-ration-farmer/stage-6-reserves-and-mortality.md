@@ -1,25 +1,18 @@
 # Stage 6 — Reserves and mortality
 
-**Verdict: Mostly ready.** Real inventory consumption, shortfall mortality and condition drift settle every tick; the documented cover helper is still dead and cold-specific mortality remains a small term.
+**Question:** do cover days and cold-driven demand raises actually consume reserves and drive losses?
 
-## What works
+## Source-verified mechanics
 
-- `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` (`:380-449`) now calls `src/farmbench/engine/livestock-reserves.ts#dailyMortality` (`:194-263`) with condition, health, feed and water sufficiency; the debt accumulator converts fractional expected deaths into whole head.
-- Feed/water sufficiency is derived from real reserves after the winter top-up (`livestock-tick.ts:873-909`), so under-feeding in a cold snap reduces sufficiency and increases head loss.
-- `conditionDrift` runs from thermal/reserve state in `updateLivestock` (`livestock.ts:274`), and `reserveQualityReport` publishes feed/water days remaining and frozen-water share to `get_herd_status` (`foundation.ts` reserve read).
-- `waterFreezeFraction` (`livestock-reserves.ts:100-110`) is shared by the tick's drinkable-water path (`livestock-tick-helpers.ts:195-205`) and the winter-ration math, so freeze losses are consistent within settlement.
+- `reserveCoverageDays(reserve, dailyNeed)` (`src/farmbench/engine/livestock-reserves.ts:272-284`) returns `Infinity` at zero need; clients map it to a sentinel (`UNBOUNDED_DAYS_SENTINEL` = 999 per `lat.md/nutrient-herd-detail#Reserves and mortality`).
+- `reserveQualityReport` (`:295-344`) applies `waterFreezeFraction(tMinC, heatedWater)` to usable water, computes feed/water days remaining and emits alerts for low quality, frozen water and under-one-day cover.
+- `dailyMortality` (`:194-269`) adds feed shortfall `(1-feed)*0.02`, water shortfall `(1-water)*0.035`, condition, health, thermal >0.5, crowding and disease causes, returning a bounded expected rate and integer head loss.
+- `conditionDrift` (`:136-188`) subtracts up to 0.25 for feed shortfall and 0.35 for water shortfall, plus 0.15 × thermal stress; this feeds the next night's condition and mortality.
+- The tick wires thermal mortality/penalty into these via `thermalReserveForHerd` (`livestock-tick.ts:222-253`) and `herdSufficiency`; winter top-up debits inventory (`livestock-tick.ts:1008-1018`).
 
-## What is broken / missing for an agent
+## Gaps / broken
 
-- `reserveCoverageDaysForHerd` (`livestock-reserves.ts:286-291`) still has **no callers**; `reserveCoverageDays` is used only inside the read-only `reserveQualityReport`. The documented “forward cover projection tied to uplifted need” is dead code.
-- `dailyMortality` does not carry a structured cause, and no `FEED_COVER_LOW` alert fires when cover <2 days; the agent must infer danger from a numeric readout.
-- The ≥−15/−20 °C thermal mortality bands (`livestock-ration.ts:805-809`) are unreachable on seeds 1–3 (min tMin −9.5…−11.3 °C); only wind chill creates cold mortality in a published year.
-- `herd.valueCents` is never rescaled when mortality cuts head (`scoring.ts:392-393`), so losses reach NAV only through forgone product revenue.
+- `waterFreezeFraction` returns 0 whenever `heated === true` (`livestock-reserves.ts:100-105`), and `winterRationForHousing` assumes `heated` for all confined housing (`grazing.ts:470`), so a confined herd without a purchased trough heater can be reported as having full drinkable water. This defeats the cold-driven water-shortfall mortality path for the common confined case.
+- Mortality rounding uses `floor` below a 0.5 rate (`livestock-reserves.ts:260-263`), so small chronic shortfalls on small herds can produce zero realized head loss for many nights.
 
-## How to fix
-
-- Call `reserveCoverageDaysForHerd` in the Night tick with uplifted need and post a `FEED_COVER_LOW` alert with an enabling tool; add a `causes` field to mortality notices; calibrate the deep-cold band into a reachable range or document its multi-year-only role; price head loss into NAV.
-
-## Citations
-
-`lat.md/nutrient-herd-detail#Reserves and mortality`; `src/farmbench/engine/livestock-reserves.ts:100-110,194-263,266-291,295-353`; `src/farmbench/engine/livestock-tick-helpers.ts:380-449`; `src/farmbench/engine/livestock-tick.ts:873-909`; `src/farmbench/engine/livestock.ts:274`; `src/farmbench/engine/scoring.ts:392-393`.
+**Verdict:** works — real reserve consumption and loss settlement — with the confined-heating conflation as the main defect. **Runtime-probed: none.**

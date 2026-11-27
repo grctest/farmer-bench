@@ -1,30 +1,28 @@
-# Verification — tax-aware farmer (v6)
+# Verification — tax-aware farmer
 
-## Documents read
+## What was run
 
-- `prompts/51-tax-aware-farmer.md` (full).
-- Non-test `lat.md/*.md` for method and implementation map, including `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `navigation.md`, `finance.md`, `finance-night.md`, `machinery-labor.md`, `land-water.md`, `scoring.md`, `invariants.md`. `lat.md/tests/**` and `lat.md/.cache/**` were not read as design docs.
-- `README.md`, `CHANGELOG.md`.
-- Current source modules read/traced: `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `tools/registry/finance.ts`, `tools/registry/finance-tax.ts`, `tools/registry/finance-filings.ts`, `tools/registry/observe.ts`, `tools/registry/observability.ts`, `tools/registry/machinery.ts`, `tools/registry/structures.ts`, `tools/registry/leases.ts`, `tools/registry/inputs.ts`, `engine/calibrated-finance.ts`, `engine/tax.ts`, `engine/property-tax.ts`, `engine/parcel-transfers.ts`, `engine/finance-system.ts`, `engine/finance/tax-audit-night.ts`, `engine/finance/obligations-night.ts`, `engine/finance/lending-night.ts`, `engine/financial-lifecycle.ts`, `engine/ledger.ts`, `engine/financial-report.ts`, `engine/farm-plan.ts`, `engine/scoring.ts`, `engine/observe-alerts.ts`, `season/attempt.ts`, `scripts/unused-exports-baseline.json`, `runner/dispatcher.ts`.
-- Prior `agent-readiness-v4/tax-aware-farmer/` and `agent-readiness-v3/tax-aware-farmer/` were consulted only after current-source analysis, as leads.
+No application execution: no `bun test`, no check chain, no CLI command, no dispatcher probe, no live provider. **Runtime behavior is not re-probed.** Findings are **source-verified**; reference statements are **committed-artifact**/**historical**.
 
-## Evidence classes used
+## Source-verified checks
 
-- **source-verified** for every finding and evidence-chain row: symbols confirmed present in the current tree before citation.
-- **committed-artifact** for `docs/reference/scripted-year-baseline.json`; read, not recomputed.
-- **historical** for prior-audit finding IDs reused only after independent confirmation.
-- No claim is labelled **runtime-probed**.
+| Check | Result | Citation |
+|---|---|---|
+| Registry uniqueness / visibility / schemas | Pass | `src/farmbench/tools/registry.ts:578,635,714,736,802` |
+| Dispatcher validation, alias normalization, idempotency | Pass | `dispatcher.ts:832,1416-1438`; `tool-validation.ts:39`; `registry-types.ts:325` |
+| Tax tool registrations (close/balance-sheet/cash-flow) | Pass (TAX-03 closed) | `tools/registry/finance-tax.ts:308,365,384` |
+| Purchase basis recorded from buy_machine | Pass | `equipment-acquisition.ts:65`; `tools/registry/machinery.ts:1302` |
+| Depreciation + asset gains Night callers | Pass | `financial-lifecycle.ts:393-394` |
+| Land/asset disposal gains with markers | Pass (TAX-04 closed) | `tax.ts:729,748,912`; `assets.ts` memo prefixes `tax.ts:344` |
+| Election keys ignored (no mutation) | Fail (TAX-01) | `tax.ts#validateTaxElection:153-208`; `finance-tax.ts:136` |
+| Night audit deduction/basis check | Fail (TAX-02) | `finance/tax-audit-night.ts:55-60` |
+| Tax counterfactual | Fail (TAX-05) | `lifecycle-drivers-environmental.ts:1589` |
 
-## Explicit non-execution
+## Symbol status
 
-No `bun test`, check chain, CLI command, script, runtime probe, file-diff probe or live model provider was run. No repository file outside `agent-readiness-v6/tax-aware-farmer/` was modified.
+All section-4 named symbols for this prompt resolve in current source, including `financeToolEntries`, `financeTaxToolEntries`, `financeFilingsToolEntries`, `observeToolEntries`, `machineryToolEntries`, `structuresToolEntries`, `leasesToolEntries`, `inputsToolEntries`, `CALIBRATED_TAX`, `section179DeductionCents`, `bonusDepreciationPct`, `macrsLifeYears`, `prepaidInputCapCents`, `taxElectionState`, `recordedPurchaseBasisCents`, `stateDerivedTaxPosition`, `validateTaxElection`, `taxableIncome`, `estimatedTaxDue`, `cashBasisTaxableIncome`, `depreciationExpenseCents`, `expensingDeductionCents`, `depreciationScheduleCents`, `TAX_FILING_THRESHOLD_CENTS`, `underpaymentPenalty`, `postUnderpaymentPenalty`, `landSaleGainCents`, `postLandSaleGain`, `applyPropertyTax`, `parcelClosingCostsCents`, `parcelCapitalGainCents`, `createFinanceSystem`, `taxAuditNight`, `propertyTaxNight`, `settlementSweepsNight`, `advanceFinancialLifecycles`, `closePeriod`, `trialBalanceCents`, `profitAndLossCents`, `balanceSheetCents`, `cashFlowCents`, `buildFinancialReport`, `buildBalanceSheetReport`, `buildCashFlowReport`, `buildObservation`, `noticeEnablingTool`, `namedDeadlines`, `computeNav`, `assertStateInvariants`. No absent symbol recorded.
 
-## Source-snapshot caveat
+## Limitations
 
-A separate parallel session is editing source under a consolidated remediation plan (A1–A16). This audit reads the working tree as-is. Several v4 gaps are already closed here (day-300 filing window, once-per-year guard, unsupported-deduction assessment, `capital_gains` account); a finding mapped to an action may land after this snapshot. Re-verify live source before reporting any finding as open.
-
-## Unresolved checks
-
-- No fixed-seed dispatcher run was executed, so terminal state, invariants across the filing night/year boundary and persona profitability remain unobserved here.
-- Whether `recordedPurchaseBasisCents` can be nonzero through an untraced state injection was not probed; the no-caller conclusion is source-derived.
-- Lint, typecheck and `lat check` were not run per the source-only instruction.
+- Source-only analysis can establish the absence of a public election mutation; it cannot establish profitable tax timing over a season.
+- Filesystem reads intermittently returned `Input/output error`; every cited line was re-read until clean. No claim rests on a failed read.

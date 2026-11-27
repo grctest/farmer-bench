@@ -1,35 +1,55 @@
-# Stage 7 — Service quality and gates (options, calibration, draws)
+# Stage 7: Service quality and gates
 
-**Verdict: Partially functional.** Accuracy/bias draws and calibration debits reach real state, but factory options cannot be supplied through the exported `buy_machine` schema and no "calibration kit" exists as a purchasable dealer item.
+Checks the 0.65/0.20 draw, factory options, calibration kits and conflict bias.
 
-## Gate assessment
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Partial | `buy_machine` exported schema lacks `options`/`optionIds`/`option_ids` even though the handler reads them (ED-04). |
-| Reachable | Partial | Text-only callers can pass `options` through broad dispatch validation; native callers following the exported schema cannot. |
-| Executed | Pass (source-verified) | `parseAcquisitionOptions` validates ids; `calibrate_equipment` stamps calibration days and debits worker-hours. |
-| Effective | Pass | Options stamp `configure.implementWeightKg` and price; calibration debits reach fuel, seed error, sprayer overapply, combine fuel. |
-| Observable + recoverable | Pass | Options echoed in result; `get_machinery_status` exposes `calibrationDays`, `configure`. |
-| Settled + durable | Pass | Option price folded into the single purchase posting; calibration consumes labour/pay seam. |
-| Repeatable + economical | Pass | Deterministic; second season path can re-buy and re-calibrate. |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (order in `infoAdviceToolEntries`, domain `info`, phase M/A/E) with `sourceId: 'equipment_dealer'`, `topic: 'equipment'`; purchase via `buy_machine`, `lease_machine`, configure/repair/auction tools in machinery domain. |
+| Exported schema | `get_advice` has a hand-written schema admitting sourceId, topic, signalRef/adviceReadId; `buy_machine` fallback admits machineId/equipmentId, used, financed, recommendationId, options/optionIds (`input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS#DEALER_HANDLER_ARG_KEYS`). |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; `equipment_dealer` appears only in `PUBLISHED_ADVICE_SOURCES`, not as a separate provider identity. |
+| Handler | `tools/registry/info-advice.ts#infoAdviceToolEntries` → `dealerEquipmentRecommendation`; `tools/registry/machinery.ts#buy_machine` consumes `recommendationId`; repair quote `machinery.ts#dealerRepairQuoteCents`; financing `dealerFinancingTerms`. |
+| Engine mutation | Advice read is persisted on `extendedSystems.infoNetwork.adviceReads` with a recommendation; `buy_machine` appends a machine with a delivery day and posts purchase/loan ledger entries; options and kits mutate machine configuration. |
+| Scheduler / Night caller | Lead-time delivery is resolved by clock day/dayOrdinal checks in `buy_machine` and machinery Night passes (`machinery-system.ts#createMachinerySystem`); no dedicated dealer Night queue. |
+| Persisted state / invariants | `state.machinery.machines`, `finance.termLoans`, `extendedSystems.infoNetwork.adviceReads`, `programsState.applications` funding keys; validated by `assertMachinery`/`assertAdviceState` and financial invariants via `assertStateInvariants`. |
+| Observation / alert | `get_advice` reports source accuracy/bias/fee/lag/ownerHours and seller conflict; `get_machine_status`/`get_quote`-family reads publish delivery day, condition and options. |
+| Ledger / NAV settlement | `postLedgerEntry` posts purchase cost, loan disbursement, repair quote, auction/relist fees (`AUCTION_RELIST_COST_CENTS = 7_500`) and financing fees; cash recomputed from ledger; `scoreFarmRun` counts machine assets and term-loan liabilities. |
+| Exact source symbols | `info-advice.ts:443-470`; `equipment-advice.ts#dealerEquipmentRecommendation`; `machinery.ts#resolveFactoryOptions#checkMachineConfigure`; `foundation-seams.ts#COMBINE_BOUNDS#SPRAYER_BOUNDS` |
+
+## Stage-specific reality
+
+`get_advice` computes `fidelityMultiplier` from sensors, subscriptions, `adviceQualityMultiplier(source.id)` and knowledge flags (`info-advice.ts:443-470`); `dealerEquipmentRecommendation` computes quality = accuracy*fidelity*(1-bias), then `preferredNew = bias > 0.15 && accuracy >= 0.6` — true for all dealer reads (0.20/0.65) — so the conflict always selects new stock (M-3). `buy_machine` applies `resolveFactoryOptions` and calibration-kit purchases through `machinery.ts#checkMachineConfigure`, and calibrated machines feed `COMBINE_BOUNDS`/`SPRAYER_BOUNDS` through configure tools.
 
 ## Evidence matrix
 
-| Element | Current reality | Source symbol (file:line) | Evidence class |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Public tool / action + schema | `buy_machine` handler reads `options`/`optionIds`/`option_ids`; exported fallback schema has none of them | `src/farmbench/tools/registry/machinery.ts:136-166, 344-351`; `src/farmbench/tools/input-schema-fallbacks.json` | source-verified |
-| Registration / availability | `buy_machine` phase `M/A/E`; `calibrate_equipment` phase `M/A/E`, one entry | `machinery.ts:312`; `src/farmbench/tools/registry/machinery-logistics.ts:41-49`; `src/farmbench/tools/registry.ts:113-193` | source-verified |
-| Handler | `resolveFactoryOptions` fails closed on unknown ids; `factoryOptionsAdjustments` sums weight/price; calibrate stamps `calibrationDays[kind]` | `src/farmbench/engine/machinery.ts:715-737`; `machinery-logistics.ts:76-149` | source-verified |
-| Engine mutation | Machine `configure.implementWeightKg`; calibration `calibrationDays`; worker hours/pay accrued when a named hand is used | `machinery.ts:446-452`; `machinery-logistics.ts:92-160` | source-verified |
-| Scheduler / Night caller | Calibration overdue read in machinery Night pass (`sprayerOverapplyPct`, `planterSeedErrorPct`, `calibrationFuelUpliftPct`, combine) and in scheduler tool | `src/farmbench/engine/machinery-system.ts:472-473, 644-651, 691, 778`; `src/farmbench/tools/registry/scheduler.ts:641`; `src/farmbench/engine/calibration.ts:233-268` | source-verified |
-| Persisted state + invariants | `MachineState.configure`, `calibrationDays` part of canonical state; no factory-option invariant beyond bounds on configure weight | `src/farmbench/engine/state/foundation-seams.ts:290-295`; `src/farmbench/engine/state/invariants-foundation.ts:300-341, 755-773` | source-verified |
-| Observation / alert | `get_machinery_status` returns `calibrationDays`, `configure` via `attachmentId`; `calibrate_equipment` returns `nextDueDay/nextDueYearIndex` | `machinery.ts:288-292`; `machinery-logistics.ts:162-175` | source-verified |
-| Ledger / NAV settlement | Option price in purchase debit; calibration has no direct cash charge for owner default, hired hand accrues pay through `updateWorkerDay` | `machinery.ts:348-354, 463-480`; `machinery-logistics.ts:128-141` | source-verified |
-| Bounds ownership | `COMBINE_BOUNDS`/`SPRAYER_BOUNDS` live in `state/foundation-seams.ts`, enforced by `verification.ts` and invariants; calibration debits are separate engine effects, not bound violations | `src/farmbench/engine/state/foundation-seams.ts:125-145`; `src/farmbench/engine/verification.ts:234-306`; `src/farmbench/engine/state/invariants-foundation.ts:328-341, 755-773` | source-verified |
+| 0.65/0.20 fidelity applied | info-advice.ts:443-470; equipment-advice.ts:47-70 | source-verified | full |
+| Options and kits change machine state | machinery.ts#resolveFactoryOptions; machinery-configure.ts | source-verified | full |
+| Conflict is a graded draw | equipment-advice.ts:47-49 | source-verified | coarse — M-3 |
 
-## Full trace
+## Gate assessment
 
-The 0.65/0.20 draw is applied through `adviceQualityMultiplier → adviceBiasScore × adviceConflictDiscount` (`info-network.ts:331-357`) into `fidelityMultiplier` (`info-advice.ts:176-185`), so a poor draw reduces precision. Factory options are five engine-declared ids (`MACHINE_FACTORY_OPTIONS`, `machinery.ts:678-712`): `no_till_coulter`, `precision_seed_meter`, `lime_spreader_kit`, `wheel_ballast_package`, `guidance_rtk_kit`. `parseAcquisitionOptions` validates them and `factoryOptionsAdjustments` adds price and weight; `buy_machine` stamps `configure.implementWeightKg`, which `machinePhysicsForOrder` reads for planting compaction. A capability check exists only in `configure_machine` (`machinery-configure.ts:220-241`), not in `buy_machine`.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-`calibrate_equipment` (separate tool, not a purchase option) stamps `calibrationDays[kind]` and consumes worker-hours; `machinery-system.ts` consumes those stamps to apply real sprayer/planter/combine/fuel penalties. **No calibration kit appears anywhere in source or catalog** (repository-wide search for `calibration kit`/`calibration_kit`/`calibrationKit` returns nothing), and `MACHINE_FACTORY_OPTIONS` has no calibration entry. The persona's "factory options and calibration kits" are therefore only half implemented: options are reachable for permissive callers but absent from the exported schema (ED-04); calibration exists as a service, not as a dealer kit that reaches `COMBINE_BOUNDS`/`SPRAYER_BOUNDS` (ED-12).
+## Findings
+
+M-3
+
+## Stage verdict
+
+Advice quality is real but the seller conflict is a fixed branch rather than a draw.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

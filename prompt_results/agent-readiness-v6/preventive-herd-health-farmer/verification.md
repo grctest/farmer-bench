@@ -1,23 +1,30 @@
 # Verification — preventive herd-health farmer
 
-## Documents and source read
+## What was run
 
-- Prompt: `prompts/48-preventive-herd-health-farmer.md` (full).
-- Design docs: non-test `lat.md/` inventory and `lat.md/agent-readiness.md`; root `README.md` and `CHANGELOG.md` consulted.
-- Source modules read or symbol-verified: `src/farmbench/tools/registry.ts`, `src/farmbench/runner/tool-validation.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/registry/herd-health.ts` (`herdHealthToolEntries`, default `operatorSkill` :67), `src/farmbench/tools/registry/animal-care.ts` (`animalCareToolEntries`), `src/farmbench/tools/registry/herd-work.ts` (:52-70), `src/farmbench/tools/registry/foundation.ts`, `src/farmbench/tools/registry/observe.ts`, `src/farmbench/tools/livestock/livestock.ts`, `src/farmbench/tools/livestock/registry-livestock-sales.ts`, `src/farmbench/providers/prompt.ts` (`CORE_TOOL_ARGUMENTS` :117-135), `src/farmbench/engine/herd-health-programme.ts` (`scheduleHealthProgramme`, `runHealthDiagnostic` :135-224, `HEALTH_TASKS` :22-47, `taskIsDue` :269, `dueHealthTasks` :301, `herdHealthAlerts`, `healthProgrammeCoverage`), `src/farmbench/engine/livestock-disease.ts` (`vaccinateHerd` :210-238, `vaccinationCoverageFor` :46-64, `programmeCoveragePct` :112, coverage consumer :179-181, `advanceHerdDisease`), `src/farmbench/engine/vaccine-efficacy.ts` (`vaccineEfficacy`), `src/farmbench/engine/herd-work.ts` (`advanceHerdWorkNight` :419-446, `herdWorkFor` :86-93, `herdWorkAlerts` :454), `src/farmbench/engine/labor-system.ts` (`runNightDomainPasses`), `src/farmbench/engine/livestock-health.ts` (`healthCoverageRiskFactor` :136), `src/farmbench/engine/care.ts` (`recordCareTask`, `careStatus`, `herdIsNeglected`), `src/farmbench/engine/livestock-sale-gate.ts` (`livestockSaleGate`), `src/farmbench/engine/observe.ts` (`buildObservation`), `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/state/invariants.ts`.
+No application execution: no `bun test`, no check chain, no CLI command, no dispatcher probe, no live provider. **Runtime behavior is not re-probed.** Findings are **source-verified**; generic reference statements are **committed-artifact**/**historical**.
 
-## Evidence classes used
+## Source-verified checks
 
-- **source-verified** for registry, handler, diagnostic, cold-chain, coverage and care claims, including the unwired `taskIsDue`, default skill and synthetic fridge.
-- **committed-artifact** for published profitability flags.
-- **historical** for prior v4 material used only as leads.
-- No claim is labelled **runtime-probed**.
+| Check | Result | Citation |
+|---|---|---|
+| Registry uniqueness / visibility / schemas | Pass | `src/farmbench/tools/registry.ts:578,635,714,736,802` |
+| Dispatcher validation, alias normalization, idempotency | Pass | `dispatcher.ts:832,1416-1438`; `tool-validation.ts:39`; `registry-types.ts:325` |
+| Livestock-only tool availability | Pass | `registry.ts#availableToolsForState:701-732` |
+| Due-gated diagnostics | Pass (PHH-6 closed) | `herd-health-programme.ts#runHealthDiagnostic:234-247` |
+| State-derived operator skill | Pass (PHH-4 closed) | `tools/registry/herd-health.ts:87-93` |
+| Vaccination minimum interval / expiry / efficacy | Pass | `livestock-disease.ts#vaccinateHerd:237`; `vaccine-efficacy.ts:6` |
+| Cold-chain Night caller | Pass (private owner) | `herd-work.ts:438`; `labor-system.ts:678,700,1256` |
+| Coverage consumes risk factor; sale gate reads disease truth | Pass | `livestock-disease.ts:201`; `livestock-sale-gate.ts:274` |
+| Synthetic fridge seam | Fail (PHH-8) | `herd-work.ts:86` |
+| Care stamp from programme | Fail (PHH-11) | `herd-health-programme.ts:200` |
+| Health counterfactual | Fail (PHH-12) | `lifecycle-drivers-environmental.ts:1589` |
 
-## What was not run
+## Symbol status
 
-No `bun test`, full check chain, CLI commands, scripts, dispatcher probes, or live providers were executed. No seed/ruleset/opening scenario was played.
+All section-4 named symbols resolve in current source except `runNightDomainPasses`, which is present but **private** (`src/farmbench/engine/labor-system.ts:678`) and therefore cannot be imported as a public symbol. No absent symbol recorded; the citation is recorded as a visibility nuance rather than a defect.
 
-## Caveats and unresolved checks
+## Limitations
 
-- A parallel remediation stream (A1–A16) may have changed source after this snapshot; re-check before treating PHH-4/6/8/11/12 as open.
-- Diagnosis-result downstream effects, full-year disease/quarantine deltas and persona economics remain unresolved without a runtime probe.
+- Source-only analysis can establish unwired seams; it cannot establish that a full programme season prevents disease profitably.
+- Filesystem reads intermittently returned `Input/output error`; every cited line was re-read until clean. No claim rests on a failed read.

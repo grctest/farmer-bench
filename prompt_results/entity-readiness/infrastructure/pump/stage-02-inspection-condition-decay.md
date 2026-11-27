@@ -1,31 +1,25 @@
 # Stage 02 — Inspection and condition decay — pump
 
-Gate classification: **Partially functional (formula and handler live; year-boundary night risk disagrees)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Pass (source-verified).**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: inspection risk `min(0.95, ((100-condition)/100)*0.3 + overdue*0.002)` | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset:429-448` |
-| source-verified: seeded `machinery` stream key `infrastructure:<id>` | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset:441-447` |
-| source-verified: failed draw stamps failed/failedYearIndex/failedDay, not a condition penalty | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset:449-460` |
-| source-verified: passed or failed inspection updates lastInspectedDay/lastInspectedYearIndex | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset:449-453` |
-| source-verified: -15 condition penalty is applied at Night, not by inspection | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight:1229-1237` |
-| source-verified: handler requires `context.seed` | `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries:190-218` |
-| source-verified: overdue clock formula disagrees across year boundary | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset:429-436 vs #advanceInfrastructureNight:1214-1217` |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Inspection risk formula is exact | source-verified | infrastructure-assets.ts:424-427 |
+| Seeded `machinery` stream `infrastructure:<id>` | source-verified | infrastructure-assets.ts:428-434 |
+| Failed draw sets failed stamps, not condition penalty | source-verified | infrastructure-assets.ts:436-447 |
+| Passed draw updates lastInspected stamps | source-verified | infrastructure-assets.ts:437-439 |
+| Overdue clock does not reset at year boundary | source-verified | infrastructure-service.ts:89-101 `infrastructureOverdueDays` |
+| Seed required at tool boundary | source-verified | infrastructure.ts:199-205 |
 
-## Full implementation trace
+## Trace
 
-Public tool/action: `inspect_infrastructure_asset` / `inspect_infrastructure`, phase `M/A/E`, domain `operations`.
-Schema/registration: one entry (infrastructure.ts:184-219); fallback schema admits `assetId`; dispatcher `validateToolArgs` + `normalizeToolArgKeys` then `invokeTool` (runner/tool-validation.ts:39-71; registry-types.ts:311-328; dispatcher.ts:1191,1407-1411). The tool context supplies `seed: session.run.seed` (dispatcher.ts:1389-1396).
-Handler -> engine mutation: rejects with `VALIDATION_ERROR` when no seed, `UNKNOWN_ID` for an unknown asset, otherwise returns code `INSPECTION_DEFECT` on a failed draw or `OK` on a pass (infrastructure.ts:190-218). `inspectInfrastructureAsset` returns a new state with updated asset and `{asset, failed}` (infrastructure-assets.ts:461-474); no ledger posting occurs on inspection.
-Scheduler/Night caller: condition decay is delegated to `advanceInfrastructureNight` (see stage 03), invoked from `runNightAutomations` (automation.ts:326-329) with the run seed.
-Persisted state/invariants: inspection stamps are validated as a pair by `assertInfrastructureState` (infrastructure-assets.ts:1143-1150); failure stamps require both year and day (:1151-1158).
-Observation/ledger: inspection result is returned in the tool envelope; no notice is emitted for a passed inspection, and a failed inspection sets state only (no notice until the next Night pass) (source-verified).
-Evidence class: source-verified; no runtime probe.
+- **Public tool:** `inspect_infrastructure_asset`, domain `operations`, action `inspect_infrastructure`, phase `M/A/E` (infrastructure.ts:187-226). Requires `context.seed`; otherwise `VALIDATION_ERROR` (:199-205).
+- **Handler:** reads `assetId`, calls `inspectInfrastructureAsset(state, assetId, context.seed)` (:207-211); returns `INSPECTION_DEFECT` on a failed draw (:214).
+- **Engine mutation:** `inspectInfrastructureAsset` (infrastructure-assets.ts:410-461) computes `overdue = infrastructureOverdueDays(state, existing)`, `risk = min(0.95, ((100-condition)/100)*0.3 + overdue*0.002)`, draws `uniform(seed,'machinery',clock.day,'infrastructure:'+assetId,0)`, and on `draw < risk` sets `failed/failedYearIndex/failedDay` only; it always stamps `lastInspectedYearIndex/lastInspectedDay`. `applyInfrastructureServiceDerates` is re-run (:451).
+- **Night caller:** condition loss is deliberately applied at Night, not at inspection (`advanceInfrastructureNight`, :1425).
+- **Year boundary:** `infrastructureOverdueDays` uses `lastInspectedYearIndex ?? registeredYearIndex ?? clock.yearIndex-1`, so a never-inspected asset accumulates years from its registration stamp (infrastructure-service.ts:93-100). The prior year-boundary reset defect is gone in current source.
+- **Observation:** the tool returns `{asset, failed}`; the status tool recomputes `overdueDays` from the same helper (infrastructure.ts:347).
 
-## Entity-specific conclusion (pump, due day 110)
-
-PARTIAL live consumer: `field-work.ts#irrigate_field` reads `failedInfrastructureKinds(state, field.id)` and rejects with `IRRIGATION_ASSET_FAILED` when `well` or `pump` is failed (field-work.ts:172-179). This blocks creation of a new irrigation work order and names the failed assets. There is NO live read of pump condition for stock water (`livestock-tick.ts#...` reports stock-water loss from `water_system`, not from the pump asset), and no water-service field on `get_infrastructure_status`.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+No runtime probe was run; risk arithmetic is source-derived only.

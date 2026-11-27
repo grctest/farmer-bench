@@ -1,44 +1,29 @@
-# Stage 04 — Night execution and the advisory trap (auto_feeder)
+# Stage 4 — Night execution and the advisory trap
 
-Entity: `auto_feeder` (Auto feeder, 2,500,000¢ capital, 180,000¢/yr, 3 kW, 40 head minimum, rule `auto_feeder`). Verdict for this stage: **Partially functional**.
-
-**Audit posture.** Source-only, no runtime probe. Persona: AI agent running one 365-day `standard`-ruleset season, canonical opening scenario (`engine/state/opening-scenarios.ts`), fixed seed `3`, horizon 365 days, buying and operating this one asset. No `bun test`, no full `check` chain, no dispatcher probe, no live model provider. Runtime behavior is **not re-probed**; committed artifacts are dated evidence only.
-
-**Evidence labels.** `source-verified` = read from current `src/farmbench`; `committed-artifact` = checked-in dated JSON/doc; `runtime-probed` = none in this audit; `historical` = prior reports/CHANGELOG (context only). Every claim below carries one label.
-
-**Gate legend.** Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+**Verdict: Mostly functional.** Execution is asset- and power-gated; the `applied` flag is over-inclusive. Runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Source symbol / artifact | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `runNightAutomations` default seed `'farmbench'`; called on night ticks only | automation.ts#runNightAutomations (318-322); scheduler/index.ts:1839-1852 | source-verified | Executed | PASS |
-| Missing asset -> `no_execution_seam` + advisory notice, no state change from rule | automation.ts:465-481 | source-verified | Executed | PASS (F3 caveat) |
-| No power -> `power_unavailable` + `POWER_UNAVAILABLE` notice | automation.ts:482-497 | source-verified | Executed | PASS |
-| Continuous loop executes all serviced powered assets even with no rule | automation.ts:522-550 | source-verified | Effective | FAIL (F3) |
-| Wear charged once per asset per night only when effect did work | automation.ts:128-135,499-510 | source-verified | Settled | PASS |
+| Claim | Exact source | Class |
+|---|---|---|
+| `runNightAutomations` default seed `'farmbench'` | `src/farmbench/engine/automation.ts:374-378` | source-verified |
+| Non-irrigation rule requires serviced asset | `automation.ts:523-543` | source-verified |
+| `no_execution_seam` + `AUTOMATION_RULE_ADVISORY`, no state change | `automation.ts:529-543` | source-verified |
+| Power gate returns `power_unavailable` + notice | `automation.ts:545-560` | source-verified |
+| `applied: outcome.notes.length > 0` | `automation.ts:577`, `:621` | source-verified |
 
-## Stage focus
+## Full trace
 
-The advisory trap is real for the *rule* path, but the asset still executes nightly through the rule-independent loop. Advisory-only means 'no rule authority', not 'no physics' (F3).
+- **Public tool / exact schema.** No direct tool; Evening `set_automation` commits the rule before `end_phase`; Night is passive.
+- **Handler / engine mutation.** `executeAutomationAsset` (`:117-140`) evaluates effect first, wears condition only if `didWork` (state changed or a non-no-op note), avoiding wear on idle assets.
+- **Night caller.** `runTick` calls the Night pass.
+- **State + invariants.** Execution log stored in result; rule/asset state persists.
+- **Observation / alert.** Advisory/power notices disclose next tool.
+- **Ledger / NAV.** Annual maintenance and labour charged in the Night pass (`:388-389`).
+- **Exact source symbols.** `runNightAutomations` `automation.ts:374`; `executeAutomationAsset` `:117`; `applyAutomationEffect` `automation-effects.ts:507`.
+- **Evidence class.** source-verified; no runtime probe.
 
-## Full trace (source-verified unless labelled)
+## §3 specific checks
 
-1. **Registry / exposure** — `tools/registry.ts#TOOL_REGISTRY` (401-450) sorts domain entries and asserts unique names (453-462); `buy_automation`/`service_automation`/`get_automation_status`/`set_automation`/`report_grid_outage`/`get_power_status` are registered once in `tools/registry/operations.ts` (756/787/813/304/845/872), `domain: operations`, phases `M/A/E` or `*`, no placeholder. `providerVisibleTools` (541) and `exportToolSchemas` (607) publish them. [source-verified]
-2. **Schema** — generated closed schemas from `tools/input-schema-fallbacks.json` (`buy_automation`: assetKind/kind/linkedId; `set_automation`: ruleType/triggerPct/amount/kind; `service_automation`: assetId) via `registry.ts#fallbackInputSchema` (256-269) and `#withRequiredArgs` (373-395); `runner/tool-validation.ts#validateToolArgs` (39) enforces at dispatch; `registry-types.ts#normalizeToolArgKeys` (311) mirrors snake aliases. [source-verified]
-3. **Availability** — `tools/registry.ts#availableToolsForState` (519-538) filters by phase via `isToolAvailableInPhase`; these tools declare no `prerequisite`/`available`, so the canonical opening reaches them in morning/afternoon/evening and the `*` reads at any phase. [source-verified]
-4. **Dispatcher** — `runner/dispatcher.ts#invokeTool` (805) -> `#invokeToolCore` (888) applies idempotency, phase and arg-shape gates, then calls the handler; result codes pass through unchanged. No dispatcher probe was run. [source-verified]
-5. **Handler** — `operations.ts#buy_automation` (762-781) validates `isAutomationAssetKind` and forwards state/clock; `#service_automation` (793-807); `#set_automation` (310-391) validates rule kind and bounds. No caller price, capacity or condition is accepted. [source-verified]
-6. **Engine mutation** — `automation-assets.ts#buyAutomationAsset` (207-274), `#useAutomationAsset` (281-304), `#serviceAutomationAsset` (357-398) and `automation-effects.ts#applyAutomationEffect` (506-551). Entity effect: `autoFeed` draws `AUTO_FEED_KG_PER_HEAD = 2` kg/head from real `state.inventory` (preferred feed products) and tops up `herd.feedReserveKg` / `feedReserveValueCents`; empty inventory yields `AUTOMATION_NO_FEED`. [source-verified]
-7. **Scheduler / Night** — `scheduler/index.ts:1839-1852` calls `automation.ts#runNightAutomations` on night ticks (seed `context.seed` or default `'farmbench'`); rule path 337-517, continuous asset path 522-550, `advancePowerNight` at 564. `tick.ts#runTick` (80-106) advances phase, runs systems and asserts invariants. [source-verified]
-8. **Observation / alert** — `operations.ts#get_automation_status` (813-840), `#get_power_status` (872-887); `observe.ts#buildObservation` (2170) with camera-only security summary (133-155). Published per-asset and low-reserve helpers have test-only callers (F4). [source-verified]
-9. **Ledger / NAV / invariants** — `ledger.ts#postLedgerEntry` (141) / `#accountBalanceCents` (203); `scoring.ts#automationCapitalCents` (205-215) feeds the `automationAssets` NAV bucket (655/677); `state/invariants.ts#assertStateInvariants` (98) plus `invariants-extra.ts#assertLeverageState` (267) and `invariants-advanced-systems.ts:180` validate assets, power and rule kinds. [source-verified]
-10. **Evidence boundary** — no `runtime-probed` claim: no dispatcher probe, no `bun test`, no 365-day run, no live provider. `README.md`/`CHANGELOG.md`/`lat.md` are `committed-artifact`/`historical` context only.
-
-## Finding links
-
-F3
-
-## Stage conclusion
-
-The advisory trap is real for the *rule* path, but the asset still executes nightly through the rule-independent loop. Advisory-only means 'no rule authority', not 'no physics' (F3).
+- Advisory-only rule is not counted as a working loop by the engine's `applied` field? **No** — `applied` is derived from note count, so a no-op note can be logged as applied; AF-03 (Medium). The *state* is unchanged, so no money/feed is minted.
+- Control Night with no asset/power/input leaves state unchanged at source. Pass.

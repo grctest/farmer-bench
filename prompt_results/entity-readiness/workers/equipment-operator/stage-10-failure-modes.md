@@ -1,41 +1,46 @@
-# Stage 10 — Failure modes: no-show, injury, quit, failed review, gate rejection
+# Stage 10: Failure modes: no-show, injury, quit, failed review, gate rejection
 
-**Stage verdict: Partially functional.** Gate rejections are specific and non-destructive, injury/quit/failed-review remove availability or pay, but no-show never applies to work-order operators and the advertised exhaustion recovery tool is unavailable to hired hands.
+## Auditor stance
+
+Persona: seed `farmbench-audit-049-operator` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus hired operators as default capacity, horizon 365 days / M-A-E-N. Operator is working capacity only; no off-duty simulation.
+
+**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Gate |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| `OPERATOR_EXHAUSTED`, `NOT_CERTIFIED`, `INSUFFICIENT_SKILL`, `REGULATORY_BLOCK` are specific codes | `tools/tool-codes.ts:239,302,318,561-562`; `registry-work-order-activation.ts:199-309` | source-verified | Observable pass |
-| Rejections return original state (no hour/cash consumption) | `registry-work-order-activation.ts:100-310`; `delegation.ts:454-487` | source-verified | Recoverable pass |
-| Injury removes availability; quit sets `employed=false` | `labor.ts#workerAvailable:191-198`; `labor-system.ts:727-845` | source-verified | Effective pass |
-| Failed review withholds pay, offers `verify_task` | `labor.ts#settleWorkerPay:156-165`; `labor-system.ts:869-884` | source-verified | Recoverable pass |
-| No-show driven by 0–0.4 probability | `task-assignments.ts#rollTaskAttendance:479-515`; callers `planChore:760`, `advanceStandingDuties:321` | source-verified | EO-03 |
-| Exhausted operator recovery surfaces `rest_until_fit` | `tools/registry/delegation.ts:287-289`; `tools/registry/labor.ts:491-512` | source-verified | EO-04 |
-| Paused `operator_exhausted` alert has no enabling tool | `observe-views.ts:2093-2108` | source-verified | EO-04 |
+| No-show | noShowProbFor (task-assignments.ts:422); reliability/no-show validated at hire | source-verified | seeded absence |
+| Exhaustion | OPERATOR_EXHAUSTED (workforce.ts:255,419); fatigue>=90 | source-verified | specific code |
+| Missing cert/skill | operatorQualifiedForOperation returns false; delegateWorkOrder OPERATOR_NOT_QUALIFIED | source-verified | non-destructive |
+| Over-cap hours | withinOperatorDailyShiftCap (labor.ts:337-348) | source-verified | rejects split-day bypass |
 
-## Full end-to-end trace
 
-**Public tool / action + exact schema.** `activate_work_order`, `delegate_work_order`, `verify_task`, `assign_task`, `hire_worker`, `resume_work_order`, `get_work_order_resume`, `get_observation`. Codes are validated at dispatch via `isKnownToolCode` (`src/farmbench/runner/dispatcher.ts:1408-1421`) and mapped to agent status by `toolStatusForCode`.
+## Complete trace (all gates, source-verified)
 
-**Registration / availability predicate.** All entries registered once (`registry.ts:113-193`); `resume_work_order` requires a paused order; `delegate_work_order` requires an employed worker. No duplicate/shadow registration detected.
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-**Handler.** Activation gate chain (`registry-work-order-activation.ts:100-372`) returns the original `state` on every failure. `delegateWorkOrder` (`delegation.ts:443-512`) returns `OPERATOR_EXHAUSTED`, `APPROVAL_REQUIRED`, `FOREMAN_NOT_AUTHORISED`, `OPERATOR_NOT_QUALIFIED` without mutation. `payrollPenaltyNight` charges late fines incrementally (`finance/payroll-night.ts:97-158`).
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
 
-**Engine mutation.** Successful recovery paths mutate state: `verify_task` releases withheld pay at next settlement; `repair_machine` resumes machine-bound orders; `resume_work_order` re-validates gates via `observedConditionsForOrder` (`scheduler/index.ts:336-359`). No failure path mints cash; wage withholdings are bounded by `accrued` (`labor.ts:133-137`).
 
-**Scheduler / Night caller.** Night injury/quit rolls (`labor-system.ts:763-845`), `advanceDelegationNight` fails critical unreviewed tasks (`delegation.ts:237-283`), and carry-over auto-cancel/overdue bumps run in `createSchedulerSystem` (`scheduler/index.ts:1397-1462`).
+## Stage-specific trace
 
-**Persisted state + invariants.** `WorkerState.injury/resignedDay/fatigue`, `workOrders[].status/pausedReason`, `workerSeams.noShowProb`, `labour.wagesPayableCents`; invariants check ledger balance and bounded seams.
+None of the cited rejection branches mint cash or crash; no runtime probe was run.
 
-**Observation / alert.** `WORKER_INJURY`, `WORKER_QUIT`, `PAYROLL_NOW`, `PAYROLL_LATE_PENALTY`, `CRITICAL_TASK_REVIEW_FAILED`, `WORK_ORDER_PAUSED` notices; alerts name the exact paused reason but not the next tool for operator exhaustion (`observe-views.ts:2063-2108`).
+## Stage findings and fixes
 
-**Ledger / NAV settlement.** Payroll late penalty posts `fines`/`cash` once per day increment (`finance/payroll-night.ts:105-131`); comp claim posts employer share; unpaid wages remain off the NAV liability list (EO-02).
 
-**Exact source symbols.** `tool-codes.ts#CANONICAL_TOOL_ERROR_CODES:239-318`; `registry-work-order-activation.ts#activateWorkOrder:100-310`; `delegation.ts#delegateWorkOrder:443`; `labor.ts#workerAvailable:191`, `#settleWorkerPay:125`; `labor-system.ts#rollInjury:110`, quit roll `:817-845`; `observe-views.ts#buildAlerts:2044`.
 
-**Evidence class:** source-verified; no runtime probe.
+## Positive / negative regression scenarios
 
-## Findings raised
-
-EO-02 (High), EO-03 (High), EO-04 (Medium). See `findings-and-fixes.md`.
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

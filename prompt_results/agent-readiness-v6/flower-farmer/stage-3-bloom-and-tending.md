@@ -1,33 +1,29 @@
-# Stage 3 — Bloom and tending (flower farmer)
+# Stage 3: Bloom and tending — The cut-flower farmer (annual repeat-cut bunch enterprise)
 
-**Stage verdict:** Partially functional. Seed 1 (header only, **not executed**), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-**Scope:** `scout_field`, `spray_field`, `irrigate_field`, `manage_greenhouse`, `release_beneficials`; trace `stageForGdd`, `FLOWERING_GDD_FRACTION`, `floweringHeatGroup`, label/REI gates, and weather windows into live quality rather than advisory notes.
+**Stage verdict:** Partially functional.
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
+| Reachable | Partial | catalog identity present but some persona prerequisite missing |
+| Executed | Pass (source) | handler mutation traced to persisted state |
+| Effective | Partial | generic path reaches state but persona-specific lever absent |
+| Observable/recoverable | Partial | generic observation only |
+| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
+| Repeatable/economical | Not verifiable | no runtime probe |
 
 ## Evidence matrix
 
-| Link | Current source (file#symbol:line) | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries:108`; `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries:38`; `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries:63` | source-verified | Tending tools registered once. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas:802`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:226` | source-verified | `action`/`product_id` aliases admitted. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool:832`; `src/farmbench/runner/tool-validation.ts#validateToolArgs:39` | source-verified | Action enums validated. |
-| Handler | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder:1411`, `#createFertilizerWorkOrder:903`, `#createIrrigateWorkOrder:1757` | source-verified | Work orders bind/queue; label/REI gates in `application-constraints`. |
-| Engine mutation | `src/farmbench/engine/agronomy.ts#createAgronomySystem:775`, `#fieldPestQuality:558`; `src/farmbench/engine/phenology.ts#dailyQualityProduct:604` | source-verified | Daily stress folds into live stand quality. |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler:599`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses:678`, `#dailyLaborCycle:134` | source-verified | Work orders and night domains actually run, including owner-only farms. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants:102` (field chemical state) | source-verified | Spray resistance/REI bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts:1717`; `src/farmbench/engine/observe.ts#buildObservation:2280` | source-verified | Weather windows and alerts published. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry:141` | source-verified | Spray/irrigation charges post real cash. |
-| Bloom semantics | `src/farmbench/engine/phenology.ts#stageForGdd:374-388`, `#FLOWERING_GDD_FRACTION:127`; `src/farmbench/engine/crop-zones.ts#floweringHeatGroup:1201-1235` | source-verified | `flowering` stage exists generically; no flower crop in heat group. |
+| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Bloom stage & quality | scout_field, manage_greenhouse, release_beneficials; get_field_status | field-work / greenhouse entries registered | advanceCropStandTick holds flower stands at flowering (phenology.ts:616-625); dailyQualityProduct; harvestQualityOverlay flower branch crop-quality.ts:760-791 | Night tick advances GDD/quality | stage=flowering, cumulativeQuality, flowerCutting | floweringHotDays / predictedFloweringDay alerts (observe-alerts.ts:1041) | quality changes lot value at cut | engine/phenology.ts:131,443,616; engine/crop-quality.ts:760; engine/flower-quality.ts:53-116 | source-verified |
+| Flowering-heat gate | no dedicated flower heat tool | n/a | floweringHeatGroup returns undefined for flower ids | Night heat rule skipped | no flower heat state | no flower heat alert | no heat yield haircut | engine/crop-zones.ts:1338-1372; engine/timing-curves.ts:595 | source-verified |
+| Bloom pollination | assess_hive_siting, manage_livestock(species=apiary) | quotes + livestock apiary entries | bees.ts:529-530 gives flower ids light/fs25_boosted pollination factors; bloomSprayHiveRisk generic | apiary Night | effectiveHives on field | bloom/pollination alerts | pollination factor changes yield/grade | engine/bees.ts:490-530; engine/apiary-gates.ts | source-verified |
 
-## Positive path
+## Complete trace
 
-Tending is fully live for catalog crops: `stageForGdd` labels a `flowering` window at 0.5–0.7 of maturity GDD (`phenology.ts:115,384-385`), `dailyQualityProduct` folds stress into quality (`phenology.ts:604`), `fieldPestQuality`/`pestPressureComponents` price pest pressure (`agronomy.ts:558`, `#pestPressureComponents:494`), and `runNightDomainPasses` advances systems on owner-only farms (`labor-system.ts:678`). Spray/fertilize/irrigate work orders (`registry-work-orders.ts:1411/903/1757`) bind qualified resources or queue, and label/REI/weather gates are enforced before completion.
-
-## Negative / guard path
-
-The flower persona cannot reach any of it because no flower stand can be created (Stage 2) and `floweringHeatGroup('flower') === undefined` (`crop-zones.ts:1201-1235`); the `flowering` concept exists only for corn/soybean/sorghum/sunflower/pumpkin/canola/small grains. `manage_greenhouse`/`release_beneficials` reach generic climate and beneficial seams, but neither carries a flower-specific quality or post-harvest effect: greenhouse disease reaches crop settlement through `agronomy.ts` (`crops.md#Greenhouse climate and IPM:89`) for a planted catalog crop only. There is no `manage_flower` tool or flower bloom-pollination seam (see high-input scenario). All tending effects are therefore real but unreachable by this persona.
-
-## Findings
-
-- **FF-03 / FF-06:** no flower stand or cut-stem action to tend — see [findings-and-fixes.md](findings-and-fixes.md).
-- **FF-08 (High):** `floweringHeatGroup` has no flower branch (`crop-zones.ts:1201-1235`), so even generic flowering-heat advisories cannot name a flower crop.
+Bloom is a first-class persisted stage: `advanceCropStandTick` holds a flower stand at `flowering` once 50% of maturity GDD accrues, and `harvestQualityOverlay` derives a florist grade from stand health. Dedicated flowering-heat pressure is absent for flower ids. Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.

@@ -1,4 +1,4 @@
-# Agent readiness v6 — hands-off delegator farmer (prompt 88)
+# Agent readiness v6 — the hands-off delegator farmer (prompt 88)
 
 ## Overall verdict
 
@@ -6,47 +6,48 @@ Partially functional.
 
 ### Technical support
 
-The delegation spine is live: `promote_worker`/`assign_report` build a guarded org tree (`canSupervise`, `assertOrgHierarchy`), `set_autonomy_policy` binds a threshold to an employed foreman, `verify_task`/`reinstruct_task` close the review loop, `advanceDelegationNight` fails critical unreviewed work closed, and the scheduler owns delegated execution with real cost. Residuals: no autonomy policy read tool or observation object, performance counters hidden from the agent, a wrong enabling tool on `FOREMAN_NOT_AUTHORISED`, and no delegation-only counterfactual. No runtime probe was run.
+The autonomy dial is live: `setAutonomyPolicy` binds a 0..1 threshold and autoVerify to an employed foreman, `taskReviewScore` combines prior delegation quality and worker performance, and `advanceDelegationNight` auto-verifies only critical tasks under a non-owner foreman. Hierarchy, spend authority and foreman blocks have live callers. Delegated task reviews, however, do not feed rankability telemetry, and owner-unavailable cover is a manual Evening call rather than a Night pass. No runtime probe was run.
 
 ### Economic viability
 
-Not established for this persona. The committed reference is profitable on seeds 2–3 and negative on seed 1; no calibrated-autonomy versus blind-trust A/B exists.
+Not established. No calibrated-autonomy versus blind-trust A/B season is published; the committed reference is unprofitable on seeds 1–3.
 
 ## Scope
 
-Prompt 88 stages 1–7: orientation, foreman setup, autonomy policy, delegation, review, failure modes, profit. Out of scope: hiring depth, skill training and production planning except where a delegation decision changes them.
+Prompt 88 stages 1–7; delegation calibration, hierarchy, review and failure modes. Hiring depth, skill training and production planning are out of scope except where a delegation decision changes them.
 
 ## Method and evidence labels
 
-Read the full prompt, current non-test `lat.md/`, root `README.md`/`CHANGELOG.md`, then current `src/`. Prior v3/v4 (and v2 large-crew) reports used only as leads after source tracing. Labels: **source-verified**, **committed-artifact**, **historical**; nothing **runtime-probed**. A1–A16 remediation treated as pending unless visible.
+Source-first audit of the current tree. Prior `agent-readiness*/`, `code-quality*/` and sales/environmental audits were treated as leads only. Labels: **source-verified** (traced in current source), **committed-artifact** (dated repository artifact), **historical** (prior report). Nothing is labelled **runtime-probed**; no test, check chain, script, probe or provider was run.
 
 ## Severity counts
 
-| Severity | Open | Closed in source |
-|---|---|---|
-| High | 1 | 2 |
-| Medium | 2 | 0 |
-| Low | 1 | 0 |
+| Severity | Open | Partially closed | Closed in source |
+|---|---|---|---|
+| Critical | 0 | 0 | 0 |
+| High | 1 | 0 | 0 |
+| Medium | 1 | 0 | 0 |
+| Low | 1 | 0 | 0 |
 
 ## Stage documents
 
 | Stage | File | Verdict | Top issue |
 |---|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | No autonomy readout |
-| 2 Foreman setup | [stage-2-foreman-setup.md](stage-2-foreman-setup.md) | Partially functional | Enabling tool wrong on rejection |
-| 3 Autonomy policy | [stage-3-autonomy-policy.md](stage-3-autonomy-policy.md) | Partially functional | Write-only policy |
-| 4 Delegation | [stage-4-delegation.md](stage-4-delegation.md) | Partially functional | Single `get_delegation_status` verified |
-| 5 Review | [stage-5-review.md](stage-5-review.md) | Partially functional | Counters hidden |
-| 6 Failure modes | [stage-6-failure-modes.md](stage-6-failure-modes.md) | Partially functional | Owner recovery wired |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | No delegation-only reference |
+| 1 orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | D-03: vestigial filter implies a shadow registration that no longer exists. |
+| 2 foreman setup | [stage-2-foreman-setup.md](stage-2-foreman-setup.md) | Partially functional | See stage doc |
+| 3 autonomy policy | [stage-3-autonomy-policy.md](stage-3-autonomy-policy.md) | Partially functional | See stage doc |
+| 4 delegation | [stage-4-delegation.md](stage-4-delegation.md) | Partially functional | See stage doc |
+| 5 review | [stage-5-review.md](stage-5-review.md) | Partially functional | D-01: blind trust has no rankability consequence. |
+| 6 failure modes | [stage-6-failure-modes.md](stage-6-failure-modes.md) | Partially functional | D-02: no automatic Night cover resolution. |
+| 7 profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | No finding ID: persona profitability unproven. |
 
 ## Top open issues
 
-- HD-01 (Medium): no `autonomy` object in observation and no `get_autonomy_policy` read tool; `set_autonomy_policy` is write-only.
-- HD-02 (Medium): `workerPerformanceReport` omits coaching/warning/rework/incident counters.
-- HD-03 (Low): `FOREMAN_NOT_AUTHORISED` returns `enablingTool: 'hire_worker'` instead of `promote_worker`.
-- HD-04 (High): no delegation-only counterfactual; seed 1 negative.
+- D-01 (High): Delegated-task review outcomes never feed rankability verification telemetry
+- D-02 (Medium): Owner-unavailable emergency cover is caller-invoked, not a Night domain pass
+- D-03 (Low): Vestigial shadow filter for `get_delegation_status`
 
 ## Links
 
 [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+

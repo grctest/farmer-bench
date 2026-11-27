@@ -1,24 +1,35 @@
-# Stage 8 — Settlement and evidence
+# Stage 8: Settlement and evidence
 
-A fixed-seed 365-day year must show announcement-timed proceeds landing in cash/NAV, with a counterfactual proving the edge.
+## Claim under audit
 
-## What works
+Does a fixed-seed 365-day year show report-driven value landing in cash/receivables/NAV?
 
-- Real settlement chain: `sell_spot` → `sellSpotLot` cash/receivables + `crop_sales` ledger (`markets.ts:567-681`) → `recordSaleReputation` standing (`reputation.ts:154-161`) → NAV (`observe.ts:1273`, `scoring.ts#scoreFarmRun`). `[[lat.md/scoring#NAV and outcomes]]`
-- The published baseline verifies profitability flags bidirectionally: seed 1 −470,673c unprofitable, seeds 2/3 +883,993c/+1,511,275c profitable (`docs/reference/scripted-year-baseline.json:14-44`), with several sale mechanic scenarios posting real cash flow (`:47-74`). `[[lat.md/validity-evidence#Baselines]]`
-- `tests/unit/engine/market-rhythm.test.ts:29-111` proves the mechanic: four reports, bounded steps, calendar reachability and mutation of `state.market.pricesCents`.
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Evidence chain | source-verified | reports → `pricesCents` → `getBuyerStanding`/`counterpartySalePriceCents` → `sellSpotLot`/`settleLimitOrdersNight` → ledger/standing. |
+| Committed artifact | committed-artifact | `CHANGELOG.md:5` records completed agentic remediation; dated evidence only. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- No `report_day_announcement` driver, scenario or NAV band exists in `docs/reference/`; the scripted driver sells the first harvested lot with no `manage_markets` call (`runner/scripted.ts:685-733`).
-- Only one crop lot settles per seed; seed 1 remains unprofitable; and because two reports precede harvest and one targets untradeable livestock quotes (Stage 3), the four-report calendar yields at most one usable crop announcement in year 1.
-- The step is not provenance-tagged in the sale result (Stage 6), so a regression that makes it cosmetic would be invisible in the artifact.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Settlement | sale tools | registry gated | ledger/standing mutations | markets + finance Night | persist across tick/year | notices | cash + NAV + standing | `market-system.ts#settleLimitOrdersNight`, `scoreFarmRun` | source-verified |
 
-- Add a `report_day_announcement` driver that sells the evening after a favourable post-report quote, publish its seed-band, and add a seeded counterfactual showing higher net cash/terminal NAV than a naive harvest-day sale; tag the sale result with report provenance.
+## Verdict
 
-## Evidence
+**Technical support: functional.** **Economics: not verifiable** — no fixed-seed 365-day report-timing probe was run.
 
-- `markets.ts:567-681`; `reputation.ts:154-161`; `observe.ts:1273`; `runner/scripted.ts:685-733`; `docs/reference/scripted-year-baseline.json:14-74`; `tests/unit/engine/market-rhythm.test.ts:29-111`.
-- Probe unrun (EIO on bun reading `cli/commands/verify-bundle.ts` / `catalog/loader.ts`); no runtime announcement observation claimed.
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: a seeded year shows higher cash after selling into a positive report step. Negative: report day has no effect on any sale; test must fail after a probe is authorized.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

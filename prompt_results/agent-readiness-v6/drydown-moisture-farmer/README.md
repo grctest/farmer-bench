@@ -1,52 +1,49 @@
 # Grain dry-down and moisture farmer — agent readiness v6 (source-only)
 
-A current-source audit of the moisture-management tech tree through the public tool surface. Findings were re-derived from source; no runtime success is claimed.
+Source-only audit of the moisture/dry-down tech tree through the public tool surface; no runtime success or persona profitability is claimed.
 
 **Overall verdict: Partially functional**
 
-- **Technical support:** Partially functional — harvest moisture, drying batches, aeration/equilibrium, wet-holding shrink and sale moisture gates are wired, but drying cost/capacity are caller-controlled with no fuel posting and Night limit-order fills bypass severe-moisture rejection.
-- **Economic viability:** Not verifiable — no fixed-seed 365-day moisture season was run; avoided shrink/dockage is not measured.
+- **Technical support:** Partially functional — cut moisture, capacity-capped drying, wet-holding shrink, heating risk and sale parity are live and caller dryer/fuel/rate overrides are ignored; the aeration humidity resolver is an uncalled helper and the harvest moisture discount is preview-only.
+- **Economic viability:** Not verifiable — no fixed-seed 365-day moisture-management probe was run.
 
 ## Scope
 
-The seven stages of prompts/31-drydown-moisture-farmer.md §3: orientation, cut timing, drying, aeration/equilibrium, wet-grain risk, sale and profit. Bin capital, elevator choice, contracts and processing are excluded except where a moisture decision changes them.
+Seven stages of prompt 31 §3; moisture math only, not bin capital, elevator choice, contracts or processing except where a moisture decision changes them.
 
 ## Method and evidence
 
-- Read the assigned prompt in full, the non-test `lat.md/` implementation map, root `README.md` and `CHANGELOG.md`, then traced current `src/` source only. Prior `agent-readiness*/` reports were consulted, where available, only after current-source analysis and only as leads; no v1–v5 verdict was copied as authority.
-- No `bun test`, full check chain, CLI command, script, runtime probe, or live provider was run. Dispatcher/schema success is **not** claimed; a source-only audit can establish a defect or impossibility but cannot prove runtime success.
-- Evidence labels: source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
-- Audit frame recorded in every document: seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-- Concurrent-remediation caveat: a parallel session was editing source under consolidated plan A1–A16. Planned fixes were treated as pending unless already visible in this snapshot; a finding mapped to an action ID may be closed later. Re-check live source before claiming any item remains open.
+- Assigned prompt read in full; non-test `lat.md/` implementation map plus root `README.md`/`CHANGELOG.md` read first; current `src/` re-derived afterwards. Prior audit material was treated as historical leads only.
+
+- No `bun test`, full check chain, CLI invocation, fixed-seed probe, or live model provider was run. Dispatcher/schema runtime success is **not** claimed.
+
+- Audit frame recorded in every artifact: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
 ## Severity counts
 
 | Severity | Count |
 |---|---|
 | Critical | 0 |
-| High | 1 |
-| Medium | 1 |
-| Low | 1 |
+| High | 0 |
+| Medium | 0 |
+| Low | 3 |
 
 ## Stage documents
-
 | # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Cut timing | Partially functional | [stage-2-cut-timing.md](stage-2-cut-timing.md) |
-| 3 | Drying | Not functional | [stage-3-drying.md](stage-3-drying.md) |
+| 1 | Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Cut timing | Fully functional | [stage-2-cut-timing.md](stage-2-cut-timing.md) |
+| 3 | Drying | Fully functional | [stage-3-drying.md](stage-3-drying.md) |
 | 4 | Aeration and equilibrium | Partially functional | [stage-4-aeration-equilibrium.md](stage-4-aeration-equilibrium.md) |
-| 5 | Wet-grain risk | Partially functional | [stage-5-wet-grain-risk.md](stage-5-wet-grain-risk.md) |
+| 5 | Wet-grain risk | Fully functional | [stage-5-wet-grain-risk.md](stage-5-wet-grain-risk.md) |
 | 6 | Sale | Partially functional | [stage-6-sale.md](stage-6-sale.md) |
 | 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **V31-01 (High)** — src/farmbench/tools/registry/storage.ts#resolveDryer; src/farmbench/tools/registry/storage.ts#manage_storage; src/farmbench/engine/drying.ts#estimateDrying
-- **V31-02 (Medium)** — src/farmbench/engine/market-system.ts#settleLimitOrdersNight; src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries; src/farmbench/tools/registry/logistics.ts#settle_elevator; src/farmbench/engine/elevator.ts#elevatorMoistureDisposition
-- **V31-03 (Low)** — src/farmbench/engine/harvest-moisture.ts#resolveAerationHumidity; src/farmbench/engine/drying.ts#dryerBatchFuelGallons; src/farmbench/tools/registry/storage.ts#aerateGrainLot
+- **V31-01 (Low)** — resolveAerationHumidity is an uncalled helper (engine/harvest-moisture.ts#resolveAerationHumidity:323; engine/storage-logistics.ts#storageAirForDay:213)
+- **V31-02 (Low)** — Harvest moisture discount is preview-only (engine/harvest.ts#moistureDiscountCents:193; observability.ts:1771; logistics.ts:1982-1985)
+- **V31-03 (Low)** — Moisture-source precedence in docs contradicts the live aeration path (engine/harvest-moisture.ts#resolveAerationHumidity:323-345; tools/registry/storage.ts#aerateStorage:983-995)
 
-## Detail
-
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and proposed regressions.
-- [verification.md](verification.md) — documents/source read, evidence classes, limits and unresolved checks.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and regression scenarios.
+- [verification.md](verification.md) — documents, symbols, evidence classes, limits and unresolved checks.

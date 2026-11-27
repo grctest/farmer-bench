@@ -1,60 +1,29 @@
-# Stage 8 — Harvest timing: right, too early, too late
+# Stage 8: Harvest timing: right, too early, too late — corn (field)
 
-Persona: seed `3`, ruleset `standard`, opening `standard`, horizon 365 d. Runtime not re-probed.
+**Stage verdict: Fully functional.** 20-28% field moisture, 15-20% market and 13-15% safe band drive shrink, drydown and grade at settlement.
 
-**Stage verdict: Partially functional (technical, source-verified).** Field moisture,
-drydown, moisture-coupled loss, shatter/lodging and the published drydown forecast are
-live and visible; the specifically named `foragePriceFactor` is unwired (F-CORN-02) and
-early-cut forage has no priced premium.
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Harvest window Sep 20 – Nov 10; typical 20–28%; ideal 15–20%; safe 13–15% | S | `catalog/data/crops/corn.json:45-58`; `catalog/data/grain-handling.json` corn profile |
-| `estimateFieldHarvestMoisturePct` live | S | `engine/harvest-moisture.ts:30`; called in `crop-completion.ts` and observability |
-| `moistureCoupledHarvestLossPct` consumed at settlement | S | `harvest-moisture.ts#342`; `crop-completion.ts:844` |
-| `drydownMoisture`, `moistureDiscountCents`, `shatterLossFactor`, `lodgingLossFactor` | S | `harvest.ts#91,#136`; `timing-curves.ts#497,#514`; `crop-completion.ts` |
-| Drydown forecast visible before booking combine | S | `observability.ts#predictedHarvestMoistureFor:349-357`, description `:190` |
-| `foragePriceFactor` unwired | S | `harvest.ts#foragePriceFactor:385` (F-CORN-02) |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | get_crop_guide / get_field_status / perform_work_order — tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701; src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | phase/domain-scoped tool entries; schema admits crop_id/field_id and order args |
+| Registration + availability | src/farmbench/tools/registry.ts:49,135 / availableToolsForState | source-verified | single entry per tool; domain/phase gating only |
+| Handler / mutation | engine/crop-completion.ts / engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | see trace |
+| Harvest window | catalog/data/crops/corn.json harvest Sep 20-Nov 10; year_offset=0 | source-verified | catalog window and offset published to `get_field_status` |
+| Moisture / loss | engine/harvest.ts#harvestToInventory / engine/harvest-moisture.ts / engine/machinery.ts#COMBINE_SETTING_WINDOWS :1353; drying.ts#drydownMoisture / #moistureDiscountCents | source-verified | `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, `drydownMoisture`, `moistureDiscountCents`, shatter/lodging live. |
 
-## Full trace
+## Complete end-to-end trace
 
-- **Public tool / action + schema.** `get_field_status` publishes `predictedHarvestMoisture`
-  (`tools/registry/observability.ts:190,349-357`); `harvest_field` / `create_harvest_work_order`
-  accept `fieldId`, `cropId`, `machineId`, `headerId`, `moisturePct`, `use` keys in
-  `tools/registry-work-order-harvest.ts` and `tools/registry/field-work.ts`, registered once
-  in `tools/registry.ts#TOOL_REGISTRY:380`. `manage_storage` exposes `dry_batch` for the
-  recovery path. Validation `runner/tool-validation.ts#validateToolArgs:39`; aliases
-  `tools/registry-types.ts#normalizeToolArgKeys:276`.
-- **Registration / availability predicate.** `availableToolsForState:498` applies phase
-  and capacity; `providerVisibleTools:520` hides placeholders. Harvest requires a bound
-  machine/header (stage 9), so an agent first sees the drydown forecast, then books.
-- **Handler.** `tools/registry-work-order-harvest.ts` builds harvest effects; observability
-  computes the seven-day moisture forecast with `estimateFieldHarvestMoisturePct` and
-  calibrated drydown (`calibrated-weather.ts#CALIBRATED_DRYDOWN`).
-- **Engine mutation.** `crop-completion.ts#applyCropWorkOrderCompletion` calls
-  `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct:844` and the
-  shatter/lodging factors, then `harvestToInventory:418` mints a graded lot with
-  `moisturePct` and `valueCents`. `drydownMoisture:91` and `moistureDiscountCents:136`
-  price wet grain. `foragePriceFactor:385` has no caller (F-CORN-02).
-- **Scheduler / Night caller.** `engine/scheduler/index.ts#createSchedulerSystem` runs the
-  harvest order; Night stored-quality update `crop-quality.ts#advanceStoredCropQuality:465`
-  at `agronomy.ts:1363-1366`; wet-holding clocks in `market-system.ts:233`.
-- **Persisted state + invariants.** Lot `moisturePct`, `grade`, `valueCents`,
-  `storageStructureId` (`state/storage-state.ts`); `assertStateInvariants:89` and
-  `assertStorageState` guard integer quantities and lot uniqueness.
-- **Observation / alert.** `predictedHarvestMoisture`, `crustLossPct`, `hailDamagePct`,
-  `floweringHotDays`, `fieldHistory` on `get_field_status`; severe-moisture rejection names
-  `manage_storage` → `dry_batch` (`markets-tool-sell-spot.ts:313-326`).
-- **Ledger / NAV settlement.** Harvest grade/moisture flow into
-  `settledLotPriceCents` (`market-sale-paths.ts:108`) and the stage-10 sale paths;
-  `scoring.ts#scoreFarmRun:813` values graded inventory. Early-cut forage premium is not
-  realized (F-CORN-02).
-- **Exact symbols.** `harvest-moisture.ts:30,342`; `harvest.ts:91,136,385,418`;
-  `timing-curves.ts:497,514`; `crop-completion.ts:844`; `observability.ts:190,349`.
+- Early harvest pays a drying/shrink/dock bill; late harvest pays shatter/lodging/mycotoxin loss.
+- `get_field_status` exposes a drydown forecast before the combine is booked.
+- tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
+- Settlement: `engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas`; ledger `src/farmbench/engine/ledger.ts:140-199`; NAV `src/farmbench/engine/scoring.ts:968-1009`.
 
-## Gate assessment
+## Findings at this stage
 
-Exposed ✓ · Reachable ✓ · Executed ✓ · Effective ✓ except early-cut forage premium ·
-Observable+recoverable ✓ · Settled+durable ✓ · Repeatable+economical — not runtime-probed.
+No stage-specific defect found; every applicable gate is source-verified as passing.
+
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

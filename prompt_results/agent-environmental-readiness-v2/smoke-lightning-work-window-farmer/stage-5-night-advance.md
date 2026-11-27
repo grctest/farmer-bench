@@ -1,20 +1,18 @@
 # Stage 5 — Night advance
 
-See [README.md](README.md). This stage asks whether the window and its alerts advance correctly each night so restrictions track the season. **Works.**
+**Question:** does the window and its alerts advance correctly each night so restrictions track the season?
 
-## What works
+## Source-verified mechanics
 
-- `advanceWorkWindowNight` (`src/farmbench/engine/work-windows.ts:104-119`) caches the **upcoming** day (`clock.day + 1`, rolling year at 365) and computes flags with the real run seed — both prior off-by-one and mixed-seed defects are fixed. Its docstring at :100-103 records the `runTick`-advances-clock-first rationale ([[lat.md/simulation#Tick ordering]]).
-- It is called from the shared night domain pass (`src/farmbench/engine/labor-system.ts#runNightDomainPasses`) for owner-only and crewed farms, so the seam refreshes every night.
-- `createClimateSystem` (`src/farmbench/engine/weather.ts:944-961`) default-enables the seam with the run seed on the first climate tick, so a seeded year contains smoke/lightning without an explicit tool call (prior "opt-in never enabled" defect resolved).
-- `workWindowForDay` includes `yearIndex` in its RNG coordinate (`:55-60`), so multi-year flags differ.
+- `advanceWorkWindowNight(state, clock, seed)` (`src/farmbench/engine/work-windows.ts:104-119`) is a no-op when the seam is absent; otherwise it caches the **upcoming** day: `day+1`, or `{yearIndex+1, day: 1}` when `clock.day >= DAYS_PER_CROP_YEAR` (365). It calls `workWindowForDay(seed, upcoming.yearIndex, upcoming.day)` and writes `extendedSystems.workWindow.today`.
+- The "upcoming day" rule matches the engine contract that `runTick` advances the clock before systems run (`lat.md/architecture#Run lifecycle`, `src/farmbench/engine/tick.ts#runTick`); morning reads therefore see the day about to be worked.
+- Wiring: `createClimateSystem` (`src/farmbench/engine/weather.ts:1065-1101`) default-enables the seam; the nightly refresh is called from `src/farmbench/engine/labor-system.ts:697` (`next = advanceWorkWindowNight(next, clock, seed)`), i.e. the labor/night system, not the climate system. This split is **source-verified** and not stated in `lat.md/weather#Work windows`.
+- Wildfire smoke raises the cached index in place at Night (`src/farmbench/engine/events.ts:476-487`), so alerts recomputed the next morning reflect `smokeIndex = 80`.
+- `workWindowAlerts` is derived from the cached `today` on every observation (`work-windows.ts:221-256`, `observe-views.ts:2893`), so alerts follow the refreshed day.
 
-## What is broken / missing for an agent
+## Gaps / broken
 
-1. `enableWorkWindows` can still be called from the tool with the literal seed `'farmbench'` (`src/farmbench/tools/registry/work-windows.ts:34`), producing a one-day mismatch if an agent enables before the first climate tick.
-2. `restartDelayHours` is cached but not consumed anywhere (stage 6) — the nightly alert says the window is closed but no downstream delay is applied.
+- Prompt-cited `advanceWorkWindowNight` signature requires the caller to pass the seed explicitly; if a caller passes a different seed from `enableWorkWindows`, the cached day and the initially enabled day come from different streams. Engine callers use `systemSeed(context)` (`system-seed.ts:3-5`), so the canonical path is consistent.
+- No dedicated work-window tick-system name appears in `CANONICAL_SYSTEM_ORDER` (`src/farmbench/engine/tick.ts:26`); the refresh lives inside the climate/weather system rather than a separately assertable slot.
 
-## How to fix
-
-- Pass `context.seed` into `enableWorkWindows` (or no-op an already-enabled seam) and consume `restartDelayHours` in the scheduler's resume logic.
-- Add a 5-day night-advance test asserting morning reads match the current day's flags, including a year rollover.
+**Verdict:** works — upcoming-day caching is correct and rolls the year. **Runtime-probed: none.**

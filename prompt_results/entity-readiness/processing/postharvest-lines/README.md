@@ -1,51 +1,43 @@
-# Audit pack: postharvest lines (`wash_pack` / `hydro_cooler` / `forced_air_cooler` / `grader_sizer`)
+# Postharvest line (`wash_pack / hydro_cooler / forced_air_cooler / grader_sizer`) — entity audit
 
-Source-only individual-entity readiness audit from prompt `processing-06-postharvest-lines.md`. All stages share one engine trace; entity specifics are below.
+## Verdicts
 
-## Verdict
-
-**Overall: Not functional.** Technical support: **Failed on repeated use** — profiles, build, single-day grading, NAV and status are source-present, but the fourth distinct processing day inside the seven-day window violates the three-key invariant and a partial-capacity repeat duplicates the `${lot.id}-GRADED` lot id; both crash `assertStateInvariants`. Graded lots also bypass the finished-good register and sale gate entirely and have no shelf-life spoilage. Economic result: **Not demonstrated** — no runtime 365-day probe was run; the 10-22% premium is capitalized into lot value at processing rather than settled from a caller-proof register, and no terminal-state or profitability claim is made.
-
-**Audit posture.** Source-only; no runtime probe. Persona: AI agent running one 365-day `standard`-ruleset season, canonical `standard` opening (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), fixed seed `3`, horizon 365 days, building and operating postharvest lines. No `bun test`, full check chain, dispatcher probe or live provider. Runtime behavior is **not re-probed**; no runtime success is claimed.
-
-**Evidence labels.** `source-verified` = read from current `src/farmbench`; `committed-artifact` = checked-in dated test/doc; `runtime-probed` = none in this audit; `historical` = prior reports/CHANGELOG (context only). Every claim below carries one label.
-
-**Gate legend.** Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
-
-## Entity parameters (source-verified at `engine/postharvest.ts#POSTHARVEST_LINES`)
-
-| Line id | Capital | Capacity kg/day | Trim loss | Value premium |
-|---|---|---|---|---|
-| `wash_pack` | 1,200,000¢ | 4,000 | 3% | 18% |
-| `hydro_cooler` | 900,000¢ | 6,000 | 1% | 12% |
-| `forced_air_cooler` | 700,000¢ | 5,000 | 1% | 10% |
-| `grader_sizer` | 500,000¢ | 8,000 | 4% | 22% |
-
-Distinct caps: `MAX_POSTHARVEST_LINES = 8` (`postharvest.ts:95`) vs `MAX_PROCESSING_LINES = 6` (`value-added-processing.ts:202`). `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` (`postharvest.ts:98`) is a processed-mass retention window, not a shelf life.
-
-## Gate-by-gate index
-
-| Stage document | Verdict |
+| Dimension | Verdict |
 |---|---|
-| [stage-01-identity-and-line-profile.md](stage-01-identity-and-line-profile.md) | Partially functional |
-| [stage-02-build-and-capital.md](stage-02-build-and-capital.md) | Partially functional |
-| [stage-03-batch-processing-and-lot-minting.md](stage-03-batch-processing-and-lot-minting.md) | Not functional |
-| [stage-04-shelf-life-and-spoilage.md](stage-04-shelf-life-and-spoilage.md) | Not functional |
-| [stage-05-sale-gate-and-price-authority.md](stage-05-sale-gate-and-price-authority.md) | Not functional |
-| [stage-06-postharvest-interaction.md](stage-06-postharvest-interaction.md) | Partially functional |
-| [stage-07-observation-and-alerts.md](stage-07-observation-and-alerts.md) | Partially functional |
-| [stage-08-failure-modes-and-recovery.md](stage-08-failure-modes-and-recovery.md) | Not functional |
-| [stage-09-profit-invariants-and-repeatability.md](stage-09-profit-invariants-and-repeatability.md) | Not functional |
+| Overall | **Partially functional** |
+| Technical support | **Partially functional** — the four lines are catalog-backed, priced, NAV-bearing, bounded, batch-processing, dated, dated-spoiling, observed and sold through caller-proof outlets. Two gaps remain: the packhouse premium is booked into inventory value without a matching ledger entry, and non-flower raw quality does not reach the stamped grade. |
+| Economic viability | **Not verifiable** — no fixed-seed 365-day dispatcher probe was authorized; all economics are source-derived arithmetic only. |
 
-| [findings-and-fixes.md](findings-and-fixes.md) | 4 High, 2 Medium, 2 Low (plus 2 Critical) |
-| [verification.md](verification.md) | symbol/name existence checks, constraints and evidence labels |
+## Frame / evidence labels
 
-## Top findings for this entity
+- Seed **7**, ruleset `standard`, opening scenario: shipped default farm with no postharvest line installed, horizon 365 days / 1460 ticks; second-season continuity assessed from source only. **No dispatcher, `bun test`, full check chain or live provider was run.** Runtime behavior is **not re-probed**.
+- **source-verified**: current `src/farmbench/**` reads with exact symbols below. **committed-artifact**: `lat.md/*.md`, `README.md`, `CHANGELOG.md`. **runtime-probed**: none. **historical**: prior audit folders not used to establish status.
 
-1. **F1 Critical** — Seven-day retention window vs three-key invariant crashes on the fourth processing day.
-2. **F2 Critical** — Partial-capacity repeat mints a duplicate `${lot.id}-GRADED` lot id.
-3. **F3 High** — No shelf-life spoilage for graded lots; the seven-day constant is not a shelf life.
-4. **F4 High** — `finishedGoodPriceCentsPerKg` and `finishedGoodSaleGate` never see graded lots.
-5. **F5 High** — `buildPostharvestLine` has no duplicate-build guard.
+## Entity and bounds
 
-No source, test, catalog, config, `lat.md/` or `plan-prompt/` file was modified by this audit.
+`POSTHARVEST_LINES` (`src/farmbench/engine/postharvest.ts:36`) loads `wash_pack`, `hydro_cooler`, `forced_air_cooler`, `grader_sizer` (and `flower_grading`). `MAX_POSTHARVEST_LINES = 8` (line 129) bounds owned lines; `MAX_PROCESSING_LINES = 6` (`engine/value-added-processing.ts:277`) is the separate value-added cap. `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` (postharvest.ts:136) is the `processedKg` day-key age window, **not** shelf life; dated shelf life is `POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7` (line 154), and `POSTHARVEST_MAX_RETAINED_DAY_KEYS = 3` (line 146) keeps the map inside the invariant.
+
+## Top findings
+
+| ID | Sev | Summary |
+|---|---|---|
+| PH-01 | High | Value premium capitalized into lot value with no balancing ledger entry |
+| PH-02 | Medium | Non-flower raw quality does not feed the stamped grade (fixed profile `A`) |
+| PH-03 | Medium | No duplicate-batch rejection on a second pass over a still-live raw lot |
+| PH-04 | Low | Prompt's "grade-dependent ¢/kg" authority is stale: price is per value-added line |
+
+## Stage documents
+
+| Stage | File | Bottom line |
+|---|---|---|
+| 1 | [stage-01-identity-and-line-profile.md](stage-01-identity-and-line-profile.md) | PASS |
+| 2 | [stage-02-build-and-capital.md](stage-02-build-and-capital.md) | PASS |
+| 3 | [stage-03-batch-processing-and-lot-minting.md](stage-03-batch-processing-and-lot-minting.md) | PASS with PH-01 |
+| 4 | [stage-04-shelf-life-and-spoilage.md](stage-04-shelf-life-and-spoilage.md) | PASS |
+| 5 | [stage-05-sale-gate-and-price-authority.md](stage-05-sale-gate-and-price-authority.md) | PASS with PH-04 |
+| 6 | [stage-06-postharvest-interaction.md](stage-06-postharvest-interaction.md) | PARTIAL (PH-02) |
+| 7 | [stage-07-observation-and-alerts.md](stage-07-observation-and-alerts.md) | PASS |
+| 8 | [stage-08-failure-modes-and-recovery.md](stage-08-failure-modes-and-recovery.md) | PARTIAL (PH-03) |
+| 9 | [stage-09-profit-invariants-and-repeatability.md](stage-09-profit-invariants-and-repeatability.md) | NOT VERIFIABLE |
+
+Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).

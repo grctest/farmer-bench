@@ -1,45 +1,79 @@
-# Findings and fixes — hill quarter 160 (`hill_quarter_160`)
+# Findings and fixes — hill quarter 160
+Ranking: Critical 0, High 2, Medium 3, Low 1. Every finding is source-verified against current `src/`; none is runtime-probed. No source, test, catalog, config or `lat.md/` file was modified.
+### F-01 — Capital gain is inert within the 365-day horizon; the year>=1 revaluation is an unpersisted jump [High]
 
-Severity-ranked. All claims are source-verified against current `src/farmbench` unless marked otherwise. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
+- **Evidence (source-verified):** parcel-transfers.ts#revaluedLandQuoteCents returns the book quote when yearIndex===0 (catalog opening is yearIndex 0, clock.ts:77). Opening year-0 purchases therefore post capitalGainCents=0 all season. From yearIndex 1 the helper overwrites the quote with farmlandValueCentsPerAcre() midpoint = 1,215,000c/ac (calibrated-finance.ts:576), 1.6x-6.8x the catalog prices (180,000-790,000c/ac), and `revaluedLandQuoteCents` deliberately never persists the mark. `leases.ts#sell_land` uses it live at line 833 and posts the gain to other_income at 888-896.
 
-### F-13 — Documented land-rights and lease advisory helpers have no live caller [High]
+- **Exact fix:** Persist a bounded, state-derived annual land-value index on LandParcelState.marketValueCents and have sell_land quote that mark; remove the yearIndex-0 short-circuit and the hard jump to a calibrated midpoint that is unrelated to the parcel's catalog purchase price.
 
-- **Evidence:** `parcel-transfers.ts#drainageAssessmentCents`, `#seedProductionContractCents`, `#practicePremiumCentsPerAcre`, `leases.ts#cropShareSettlementCents`, `lease-engine.ts#leaseEarlyTerminationCents`, `#leaseImprovementCompensationCents`, `programs.ts#crpEnrollmentEffects` — grep finds definitions only (plus public-barrel re-exports for cropShareSettlementCents/crpEnrollmentEffects); no engine or tool call site.
-- **Impact:** Advertised drainage assessments, seed-production premiums, practice premiums, crop-share cents, early-termination/improvement compensation and CRP enrolment effects have no production path; the prompts ask to prove or disprove them and source disproves.
-- **Exact fix:** Either wire `src/farmbench/engine/parcel-transfers.ts#drainageAssessmentCents/#seedProductionContractCents/#practicePremiumCentsPerAcre`, `engine/leases.ts#cropShareSettlementCents`, `engine/lease-engine.ts#leaseEarlyTerminationCents/#leaseImprovementCompensationCents` and `engine/programs.ts#crpEnrollmentEffects` into named public tools/Night paths with state-derived inputs, or remove them from the implementation map and mark them explicitly unimplemented in `plan-prompt/land-0*.md`.
-- **Positive regression scenario:** After wiring, each helper posts or prices exactly one state change reachable from a registered tool and appears in observation/NAV.
-- **Negative regression scenario:** Calling the tool with an invalid rate or missing prerequisite returns a specific rejection code and leaves state byte-identical.
+- **Symbol targets:** engine/parcel-transfers.ts#revaluedLandQuoteCents; engine/calibrated-finance.ts#farmlandValueCentsPerAcre; tools/registry/leases.ts#sell_land
 
-### F-02 — Capital-gain path is structurally zero and land mortgage is never written [High]
+- **Positive regression scenario:** A held parcel sold after a published, persisted appreciation posts one other_income gain equal to saleQuote - recordedBasis, and the mark survives a tick and a snapshot.
 
-- **Evidence:** `parcel-transfers.ts#parcelSaleQuoteCents` returns marketValueCents; `leases.ts#buy_land` sets marketValueCents=price+closing (l.533) and cost basis via `recordPurchaseBasis` = same total; `land-auctions.ts` buy sets marketValueCents=catalog quote without closing while cost basis adds 2% closing. `parcelCapitalGainCents` = max(0, sale-cost). No production writer of `mortgageBalanceCents` anywhere (only fixtures).
-- **Impact:** Advertised capital-gain math and mortgage/collateral financing for high-value parcels (river_bottom_80, irrigated_120, dads_place_240) cannot produce a non-zero gain in one season; buy requires full cash.
-- **Exact fix:** `src/farmbench/engine/scoring.ts#landMarketValueCents` / `src/farmbench/engine/tick.ts` Night — add a state-derived annual land-value revaluation consumed by `parcelSaleQuoteCents`; add a live mortgage writer in `src/farmbench/tools/registry/leases.ts#buy_land` invoked by `finance-system.ts` so `mortgageBalanceCents` settles through `forcedLiquidationBreakdown`.
-- **Positive regression scenario:** After a published revaluation, sell_land on an owned parcel returns capitalGainCents>0 and posts exactly one other_income credit; a financed buy sets mortgageBalanceCents>0 and NAV subtracts it.
-- **Negative regression scenario:** Without revaluation, repeated sell_land quotes equal cost basis -> capitalGainCents=0 with no gain entry; a financed buy with insufficient cash returns INSUFFICIENT_FUNDS and leaves state unchanged.
+- **Negative regression scenario:** A same-season (yearIndex 0) sale posts capitalGainCents 0 and no other_income leg; a forged salePriceCents is echoed in ignoredArgs and does not change the quote.
 
-### F-06 — Prompt-note defects are stale in current source [Medium]
 
-- **Evidence:** Prompt note claims renegotiations are stored accepted|refused so `expireRentRenegotiations` never sees pending; source `tools/registry/land-auctions.ts#request_rent_renegotiation` stores status:"pending" (l.641) with a 14-day deadline and `lease-engine.ts#expireRentRenegotiations` transitions pending->expired (l.1377-1388). Prompt note calls `leases.ts#leaseNoticeRequiredDay`/`#missedNoticeRecurrenceDay` advisory with no engine callers; source shows live calls at `lease-engine.ts#1197` and `#1244`.
-- **Impact:** The audit narrative asserts defects that current code does not have; a reader may "pass" a non-defect or miss the real behavior.
-- **Exact fix:** Update `plan-prompt/land-0*.md` notes (documentation only) to state that pending renegotiations and notice-day helpers are live; no source change is required for these two specific claims.
-- **Positive regression scenario:** A pending request reaches its decision deadline and is expired once with a notice; a day-185 renewal uses leaseNoticeRequiredDay and missedNoticeRecurrenceDay.
-- **Negative regression scenario:** A decided or expired request is not re-expired and rent is not re-mutated by `decide_rent_renegotiation`.
+### F-02 — Financed purchase lets the caller pick the down payment with no published LTV or lender gate [High]
 
-### F-12 — Missed-notice renegotiation expiry uses pending status (verified live) [Medium]
+- **Evidence (source-verified):** leases.ts:582-603: with `financed:true`, downPaymentCents is `numberArg(input,'amountCents',0)`, bounded only to (0,totalCents]; mortgageCents = totalCents - downPaymentCents is written to LandParcelState.mortgageBalanceCents (line 654) and credited to the term_loan ledger (629-637). No credit.ts#creditDecision, borrowingBaseCents or LTV floor is consulted, so a 1-cent down payment buys a 240-acre parcel. scoring.ts:1188 subtracts the full mortgage from NAV while the full market value is counted as an asset.
 
-- **Evidence:** `lease-engine.ts#expireRentRenegotiationsForState` is the state-level sweep (l.1413) and is called from `financial-lifecycle.ts#343`; requests are stored pending in `land-auctions.ts#641` with a 14-day deadline from `#rentRenegotiationDeadline`.
-- **Impact:** Not a defect: the renegotiation deadline/expiry loop is live and specific. Recorded here because the prompt note asserts the opposite; agents cannot treat the path as dead.
-- **Exact fix:** No source fix. Keep `lease-engine.ts#decideRentRenegotiationForState` as the single decision writer and preserve ALREADY_DECIDED/UNKNOWN_REQUEST codes.
-- **Positive regression scenario:** A pending request decided on day < deadline applies the priced rent once and returns accepted/refused.
-- **Negative regression scenario:** A request past its deadline returns ALREADY_DECIDED/expired and does not change rent or standing.
+- **Exact fix:** Derive the minimum down payment from state (credit.ts#eligibleCollateralCents / borrowingBaseCents) with a published LTV floor and ignore caller amountCents below it, echoing the override in ignoredArgs.
 
-### F-10 — Observation does not expose parcel-level features or auction soil class [Medium]
+- **Symbol targets:** tools/registry/leases.ts#buy_land (financed branch); engine/credit.ts#borrowingBaseCents; engine/scoring.ts#outstandingObligationsCents
 
-- **Evidence:** `tools/registry/observability.ts#get_field_status` exposes field.soilClass, soil state, drainage, zones and fieldHistory but not parcel features; `tools/registry/land-auctions.ts#get_land_auctions` exposes acres/opening/reserve/rent but no soilClass or flood/program flags.
-- **Impact:** Stage 1/10 claims that observations disclose flood risk, program eligibility, yard/shed/hopper and A+ soil are not met for the parcel entity.
-- **Exact fix:** `src/farmbench/tools/registry/observability.ts#get_field_status` and `#get_land_auctions` — join catalog parcel features and soilClass into each row from `context.catalog.parcels`.
-- **Positive regression scenario:** get_field_status on F-001 shows home_yard/shed/hopper and soil class B; get_land_auctions shows soil A for hill_quarter.
-- **Negative regression scenario:** A field with no parcelId returns rows without feature keys (no crash, no fabricated labels).
+- **Positive regression scenario:** A 20% state-derived down payment posts one mortgageBalanceCents and term_loan credit, and NAV counts equity once.
 
-Shared advisory helpers with no live caller are findings, not passes. The prompt's two stale notes are recorded as F-06/F-12. No source, test, catalog, config or `lat.md/` file was modified.
+- **Negative regression scenario:** A 1-cent down payment is refused with VALIDATION_ERROR naming the LTV floor and leaves state and ledger byte-identical.
+
+
+### F-03 — Land-rights helpers are live only as advisory read quotes, not settlement [Medium]
+
+- **Evidence (source-verified):** drainageAssessmentCents/seedProductionContractCents/practicePremiumCentsPerAcre are called from observability.ts#get_field_status in `landRightsAdvisory` (lines 545-557) with the explicit note 'advisory only, no ledger posting'. Their existence as live callers corrects the dated audit claim that they are dead, but no Night pass or tool consumes the quotes for cash/NAV; land-water.md presents them as part of the land-rights set.
+
+- **Exact fix:** Either wire the quotes into a priced settlement (e.g. tile-install Night assessment via tile-drainage.ts#installTile) or label them explicitly advisory in land-water.md so the implementation map matches shipped behavior.
+
+- **Symbol targets:** tools/registry/observability.ts#get_field_status; engine/parcel-transfers.ts#drainageAssessmentCents; lat.md/land-water.md#Leases
+
+- **Positive regression scenario:** Installing tile on the parcel posts a single assessed debit derived from the published band and appears in NAV/observation.
+
+- **Negative regression scenario:** A field without tile reports drainageAssessmentCents 0 and no ledger entry; a caller-supplied assessment is ignored.
+
+
+### F-04 — Rotation-quality helper chain has no live caller [Medium]
+
+- **Evidence (source-verified):** field-history.ts#plantingRotationQuality is used only by field-history.ts#withPlantingHistoryQuality, which has no call site in current source. The planting work-order builder instead publishes advisory `rotationIntervalYears`/`rotationViolated` facts (registry-work-order-planting.ts:227-305), so the published quality credit/penalty does not reach establishment. rotationAcceptance is live through crop-zones.ts#rotationPenaltyForZone (line 1113), so the penalty itself is not wholly dead.
+
+- **Exact fix:** Call withPlantingHistoryQuality from the crop-completion establishment path (crop-completion.ts) so history-derived quality changes the stand's initialQuality, and surface the factor in get_field_status.
+
+- **Symbol targets:** engine/field-history.ts#plantingRotationQuality/#withPlantingHistoryQuality; tools/registry-work-order-planting.ts
+
+- **Positive regression scenario:** A legume/alfalfa/cover predecessor raises initial stand quality by the published factor and the value persists on the stand.
+
+- **Negative regression scenario:** Repeated corn on the same field lowers initial quality by the published acceptance factor and a missing history stays neutral.
+
+
+### F-05 — Zone roll-up factor is published in a read view but is not itself a settlement input [Medium]
+
+- **Evidence (source-verified):** field-zones.ts#fieldZonesYieldFactor and #rollupZoneScalars are consumed only inside describeManagementZoneSeam (lines 543-544), which builds the observation rows. No yield or scoring call site reads the roll-up; per-zone yield reaches stands separately through validateZonePlant's yieldPotentialPct. Under realism_v1 the zones are observable and plant-time effective, but the advertised roll-up into field yield/NAV is a read-side summary.
+
+- **Exact fix:** Consume the roll-up factor in crop-valuation.ts#growingCropValueCents / scoring.ts when zones are present under realism_v1, keeping absent-zone standard state bit-identical.
+
+- **Symbol targets:** engine/field-zones.ts#fieldZonesYieldFactor/#rollupZoneScalars; engine/realism/zone-nav.ts#zoneCropValues
+
+- **Positive regression scenario:** A six-zone field's rolled-up yield potential changes its growing-crop NAV exactly once and matches the sum of per-zone values.
+
+- **Negative regression scenario:** A standard field with no zones key produces identical NAV with and without the realism module loaded.
+
+
+### F-10 — Dated audit findings in these folders assert dead helpers and missing observation that current source disproves [Low]
+
+- **Evidence (source-verified):** The Nov-26 audit packs recorded drainageAssessmentCents/seedProductionContractCents/practicePremiumCentsPerAcre, cropShareSettlementCents, leaseEarlyTerminationCents and leaseImprovementCompensationCents as dead, and said get_field_status/get_land_auctions omit parcel features and soil class. Current source shows live callers at observability.ts:545-557 and leases.ts:1363/1578/1592, and soilClass/parcelFeatures at observability.ts:529-544 and land-auctions.ts:187-198. Those findings are historical, not current.
+
+- **Exact fix:** No source fix. Regenerate or annotate the dated packs so readers do not grade fixed behavior as an open defect.
+
+- **Symbol targets:** tools/registry/observability.ts; tools/registry/leases.ts; tools/registry/land-auctions.ts
+
+- **Positive regression scenario:** A current re-audit marks those items FIXED with the exact live caller lines.
+
+- **Negative regression scenario:** A regression that removes any of those callers re-opens the finding; absence of the caller in a dated pack is not evidence of absence in current source.
+

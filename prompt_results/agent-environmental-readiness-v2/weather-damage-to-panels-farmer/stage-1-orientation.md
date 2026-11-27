@@ -4,21 +4,20 @@ Question: does the agent see panel and structure condition before a storm?
 
 ## Design intent
 
-`lat.md/tool-catalog.md#Observation and memory` and `lat.md/tools.md#Observations`: compact views expose farm truth without leaking internals; `lat.md/state-model.md#NAV views` folds NAV for snapshots.
+`lat.md/tool-catalog.md#Observation and memory` says `get_field_status` (1.5) and `get_nav_breakdown` (6.6) are phase-`*` reads; `lat.md/enterprise-economics.md#Diversified enterprises` makes each energy site a structure.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/engine/observe.ts#buildObservation` publishes `infrastructure.structures` (`{id, condition, resaleValueCents}`, `:952-956`) and `externalities.environmentalQuality.structureConditionCents` (`:979-986`), assembled at `:1324-1325`. Structure condition is therefore in the agent's compact view.
-- `get_enterprise_status` (`src/farmbench/tools/registry/diversification.ts:324-369`) publishes `energySites` with `capacityKw`, `performanceRatio`, `acres` and `lastSettledConditionFactor`, so an agent can see the panel installation and its last-derated condition.
-- `get_field_status` fallback schema accepts `fieldId` (`input-schema-fallbacks.json`, `tools.get_field_status`).
-- `repair_structure` is registered (`src/farmbench/tools/registry/machinery-repair.ts:297-364`) with a closed `structureId`/`conditionGain` schema, so recovery is expressible.
+- `src/farmbench/tools/registry/diversification.ts#get_enterprise_status` (`:488-564`) publishes `energySiteStatus[]` with `id`, `fieldId`, `technology`, `condition`, `capacityKw`, `performanceRatio`, `conditionFactor` (`:540-563`). The site id doubles as the structure id assigned in `convertFieldToEnergy` (`diversified-enterprises.ts:633-673`).
+- `src/farmbench/engine/observe.ts#buildObservation` (`:2280`) publishes `infrastructure.structures` with `id`, `condition`, `resaleValueCents`, `stormDamagePct`, `floodProtected`, `cause` and optional `enablingTool` (`:1955-1963`); `externalities.environmentalQuality.structureConditionCents` is published at `:1986-1993`.
+- `get_observation` supplies the dispatcher seed (`tools/registry/observe.ts:310-320`), while the structure rows are seeded independently of weather.
+- Structure repair is exposed: `repair_structure` (`tools/registry/machinery-repair.ts:421`) and infrastructure repair tools.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- There is no **storm-onset or damage-alert field** in the compact observation tied to structures: `buildObservation` shows current condition but not the delta, `cause`, `stormDamagePct` or `lastStormDamageDay` written by `applyStructureWeatherDamage` (`infrastructure-assets.ts:391-399`). An agent must compare snapshots to infer a storm hit.
-- The `weather` block (`observe.ts:904-931`) publishes temperature/solar/wind but no hail intensity or storm-warning flag; the agent sees the storm as an `EVENT_*` notice only after it fires (events are revealed at onset).
+- `conditionFactor` is published but not `effectiveCapacityKw`; the agent must multiply capacity by condition itself.
+- `get_nav_breakdown` reports the aggregate `structureConditionCents`, not a per-structure haircut; matching a damaged panel back to its NAV contribution requires reading both blocks and `scoring.ts#structureWriteDownCents` semantics.
 
 ## How to fix
 
-- Include `{condition, previousCondition, cause, stormDamagePct, lastStormDamageDay}` per structure in `infrastructure.structures`.
-- Add a `weather.stormRisk`/`hailSwath` advisory sourced from `hailSwathIntensity` and the active extreme pack.
+- Add `effectiveCapacityKw` and a per-structure `navWriteDownCents` to the enterprise/status read.

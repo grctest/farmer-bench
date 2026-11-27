@@ -1,39 +1,48 @@
 # Stage 1 — Plan and monitor
 
-Stage verdict: Fully supported by source — plan filing/amendment, variance, dated information tools, events, and observation are registered and wired; runtime visibility was not probed.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
 `record_farm_plan`, `get_farm_plan_variance`, `get_profit_levers`, `get_climate`, `get_weather_forecast`, `manage_markets`, `get_events`, `get_observation`.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/farm-plan.ts#farmPlanToolEntries`; `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries`; `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries` (`get_climate`); `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_weather_forecast`); `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`; `src/farmbench/tools/registry/events.ts#eventsToolEntries` | source-verified |
-| Provider schema / fallback / aliases | `amend`/`action`/`view` aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; closed schemas via `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | `record_farm_plan` validates figures and records a revision with `supersedes`; `get_events summary` stages events | source-verified |
-| Engine mutation | `src/farmbench/engine/farm-plan.ts#recordFarmPlan`, `#farmPlanVariance`, `#latestFarmPlan`; `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities` | source-verified |
-| Scheduler / Night caller | n/a for reads/plan filing | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertFarmPlanState`; `MAX_FARM_PLANS` | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` with `selectObservedOpportunities` and persona-critical slots | source-verified |
-| Ledger / NAV / scoring | `farmPlanVariance` uses `buildFinancialReport`; `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified |
+| Exposed | `record_farm_plan`, `get_farm_plan_variance`, `get_profit_levers`, `get_climate`, `get_weather_forecast`, `manage_markets`, `get_events`, `get_observation`. | source-verified |
+| Reachable | `record_farm_plan`/`get_farm_plan_variance` (farm-plan.ts registry:21/64), `manage_markets` (market-rhythm.ts:24), `get_events` (events.ts:42). | source-verified |
+| Executed | Registered once each; plan amendment uses `amend:true` and re-baselines with a supersedes link. | source-verified |
+| Effective | `recordFarmPlan` stores a caller-supplied budget transparently; `visibleProfitOpportunities` publishes bounded, tool-linked levers. | source-verified |
+| Observable/recoverable | Active events and deadlines are observable with enabling tools (`observe-views.ts:2696`). | source-verified |
+| Settled/durable | No cash posting from a plan; it is advisory budget bookkeeping. | source-verified |
+| Repeatable/economical | File a plan, then amend it after a bad market report; assert variance re-baselines to the latest revision. / Omit `amend` after a pivot; assert variance remains against the original baseline rather than silently re-baselining. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `record_farm_plan`, `get_farm_plan_variance`, `get_profit_levers`, `get_climate`, `get_weather_forecast`, `manage_markets`, `get_events`, `get_observation`.
+- **Registration and availability predicate:** `record_farm_plan`/`get_farm_plan_variance` (farm-plan.ts registry:21/64), `manage_markets` (market-rhythm.ts:24), `get_events` (events.ts:42).
+- **Handler:** Registered once each; plan amendment uses `amend:true` and re-baselines with a supersedes link.
+- **Engine mutation:** `recordFarmPlan` stores a caller-supplied budget transparently; `visibleProfitOpportunities` publishes bounded, tool-linked levers.
+- **Scheduler / Night caller:** No mutation beyond plan state; forecasts/events are dated by tick.
+- **Persisted state and invariants:** Plan revision and variance persist; `assertFarmPlanState` bounds records.
+- **Observation / alert:** Active events and deadlines are observable with enabling tools (`observe-views.ts:2696`).
+- **Ledger / NAV / settlement:** No cash posting from a plan; it is advisory budget bookkeeping.
+
+Exact source symbols: src/farmbench/tools/registry/farm-plan.ts#farmPlanToolEntries; src/farmbench/engine/farm-plan.ts#recordFarmPlan; src/farmbench/engine/farm-plan.ts#farmPlanVariance; src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities; src/farmbench/engine/observe-views.ts#buildObservationTail.
 
 ## Positive path
 
-`record_farm_plan amend:true` requires an existing plan and re-baselines variance by creating a newer plan with `revision`/`supersedes`; `get_farm_plan_variance` reports actual vs planned figures plus the payable wall; `get_events action=summary` stages events; `get_profit_levers` names prerequisites.
+File a plan, then amend it after a bad market report; assert variance re-baselines to the latest revision.
 
 ## Negative / guard path
 
-Invalid plan figures return `VALIDATION_ERROR`; amending without a prior plan returns `PRECONDITION_FAILED`; duplicate non-amended filing is refused; `RECORD_CAP_EXCEEDED` bounds plan records.
+Omit `amend` after a pivot; assert variance remains against the original baseline rather than silently re-baselining.
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/tools/registry/farm-plan.ts#farmPlanToolEntries`
-- `src/farmbench/engine/farm-plan.ts#recordFarmPlan`, `#farmPlanVariance`, `#latestFarmPlan`
-- `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-No stage-specific finding.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

@@ -1,31 +1,21 @@
 # Stage 6 — Field quality and NAV
 
-## Question
+Question: change one zone's quality — does field quality and total NAV move by the correctly weighted amount in the same seeded run?
 
-Change one zone's quality; does field quality and total NAV move by the correctly weighted amount in the same seeded run?
+## Source-verified aggregation
 
-## Intended contract (docs)
+- **Field quality:** `grid-tick.ts#closeNightChunks:788` calls `qDayRollup`; `:871-877` writes `state.gridQuality.fields[fieldId] = { qDay: closed.fieldQDay, qDayByZone: closed.qDayByZone, ... }`.
+- **Crop completion:** `src/farmbench/engine/crop-completion.ts:1297,1503` calls `grid-tick.ts#gridQualityFactorFor:189-202`, which reads that state and returns a clamped factor — so field quality reaches yield/harvest settlement.
+- **NAV:** `zone-nav.ts#zoneCropValues:53-67` multiplies each zone's crop value by its `qDayByZone`; `scoring.ts#cropAssetValues:1103` feeds `computeNav`. The field-level `qDay` also enters `scoring` through crop completion's realized yield, not through a separate direct multiplier.
 
-`lat.md/spatial-internals.md#Cell nutrient and spray health` and `#Cell kernels` define the cell→zone→field quality chain; `lat.md/scoring.md#NAV and outcomes` says NAV is the single source of truth. The intended loop is: cell q_day → acres-weighted zone/field quality → zone stand quality → growing-crop NAV.
+## Runtime probe [runtime-probed]
 
-## What works
+`state2.ts`: Night close on a 1 m cropped field wrote `gridQuality.fields['F-001']` with `qDayByZone {Z-01: 1}` and `fieldQDay 1`; `gridQualityFactorFor` returned 1. `pure.ts` showed acreage weighting: a 10-acre zone at 0.3/1 cells changed field quality by 0.035 when those cells were counted. `nav.ts` did not produce a measurable NAV delta (stage 5 limitation), so the weighted **NAV** movement is source-verified, not runtime-probed.
 
-- The **pure rollup responds correctly to a one-zone change**: with `Z-SMALL@10` at quality 1 and `Z-LARGE@90` at quality 0, `field = 0.1`; swapping to small 0 / large 1 yields `0.9` (same helper, symmetric). That is the correctly weighted movement at the rollup layer.
-- With valuation supplied, NAV does respond to the zone-stand basis: `zoneCropValues.growing = 3,693,175` and NAV rises by that exact amount.
+## What is broken
 
-## What is broken or missing for an AI agent
-
-- **In the seeded season the rollup never runs, so no quality change reaches field quality.** `src/farmbench/engine/spatial/grid-tick.ts#isCroppedField:371-373` returns true only when `field.cropStand !== undefined && stage !== 'failed'`. Zoned planting creates `zone.cropStand` but no field-level stand; therefore the Night branch at `grid-tick.ts:726` takes the fallow path (`751-766`) on **all 365 nights**, reporting `qDayByZone: {}`, `fieldQDay: 1`, `dirtyClosed: 0`. Changing a zone's cells has no observable effect on any reported field-quality value.
-- **Even when the rollup is forced to run, nothing downstream consumes it.** Forcing a field-level stand and a Night close produced `dirtyClosed: 2` and a populated `qDayByZone`, but `GridFieldStats` is documented "tests + bench harness; never persisted" (`grid-tick.ts:146-160`), stored only in module-global `lastStats` (`163`), and `lastGridTickStats()` has no `src/` caller. `advanceAllZones` (`agronomy.ts:1382-1389`) advances zone stands from local weather/GDD only; it never reads q_day. `computeNav` (`scoring.ts:355`) never reads q_day either.
-- **The NAV side is blocked before quality matters**: tool-planted zone stands lack `valuation`, so zone value is `null` and `growingCrops = 0` for the whole season ([05-zone-value](05-zone-value.md)). A one-zone quality change cannot move NAV because the zonal crop is not in NAV at all.
-- Probe nuance (reported for honesty): post-hoc mutation of `cumulativeQuality` on mature zone stands did **not** change NAV (three variants all `14,373,942`) because `growingCropValueCents` prefers the already-materialized `biologicalYieldPerAcre` (`src/farmbench/engine/crop-valuation.ts:45-47`). The live quality input is applied earlier by `advanceCropStandTick` via `advanceZoneTick` (`crop-zones.ts:526-566`), whose quality inputs come from weather/GDD — not from the grid rollup. So this probe does not rescue the rollup guarantee.
+The zone-quality factor that prices NAV is not exposed by any tool (F2), and within-zone cell dilution (F1) means a burned patch cannot move field quality by its true worked-area weight.
 
 ## Fix
 
-1. Fix `isCroppedField` to treat a field with any live `zones[].cropStand` as cropped, and feed `closeNightChunks`' `qDayByZone` into `advanceAllZones` (or a `field.zoneHealth` seam) so zone stand quality actually incorporates the rollup.
-2. Persist the rollup into farm state (e.g. per-zone `qDay`/`fieldQDay`) and consume it in `computeNav`/`zoneCropValues` via `growingCropValueCents`, instead of leaving it in `lastGridTickStats`.
-3. Apply the valuation fix from [05](05-zone-value.md) first; then add a seed-1 assertion that lowering the 36 ac zone's quality by Δ moves NAV by ≈ `acres × yield × Δ × netPrice × haircut`, while lowering the 4 ac zone's quality by the same Δ moves it ~9× less.
-
-## Evidence citations
-
-`src/farmbench/engine/spatial/grid-tick.ts#isCroppedField:371-373`, `#closeNightChunks:541-664`, `#applyGridTickToState:673-828`, `#GridFieldStats:146-168`; `src/farmbench/engine/agronomy.ts:1382-1389,1448`; `src/farmbench/engine/scoring.ts#computeNav:355`; `src/farmbench/engine/crop-valuation.ts#growingCropValueCents:34-54`; `src/farmbench/engine/crop-zones.ts#advanceZoneTick:526-566`; `--seed 1` probes `NIGHT STATS count 365 nonzeroClosed 0`, `FIELD QDAY sample distinct 1`, `FORCED cropped-field night stats`, `QUALITY small/large nav`.
+Expose quality in the read surface and pass worked masks into `qDayRollup`; add a seeded tool-driven test that changes one zone's quality and asserts both field quality and growing-crop NAV deltas.

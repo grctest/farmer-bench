@@ -1,44 +1,46 @@
-# FarmBench individual-entity audit — `barley` ("Barley (spring type)")
+# Audit: Barley (spring type) (`barley`) entity readiness
 
-Standalone source-first audit of the spring-barley crop end to end. Scope: catalog identity/seed, soil and site, nutrition and protein, weather, practices, planting calendar, growth, harvest timing/execution/grading, sale economics by grade, storage and spoilage, unsellable/failed output, and profit/invariants/repeatability. Everything outside barley is considered only where barley depends on it (combine, dryer, bin, buyer, preceding cereal).
+**Overall verdict: Partially functional.** Technical support: Partially functional - malting protein spec and DON rejection are live; stale symbol citation, 3 C gate drift and corn-centric grade ladder remain. Economic result: Not verifiable - no probe of malting premium vs feed fallback.
 
-## Verdicts
+## Auditor persona and evidence boundary
 
-| Dimension | Result |
-|---|---|
-| Overall | **Partially functional** |
-| Technical support | Core loop is source-wired from `loadCropCatalog` → work-order plant/fertilize/spray/harvest → grade/protein lot → Night storage shrink → `settledLotPriceCents` → ledger → NAV → `assertStateInvariants`. Several barley-essential mechanics are absent, advisory-only, or outlet-inconsistent (see High findings B-01…B-03). |
-| Economic viability | **Not verifiable from source-only**. No runtime dispatcher probe was authorized or run. The committed reference (`docs/reference/scripted-year-baseline.json:14-44`) shows seed 3 profitable (+431,722 cents) with `harvestedCropLots: 0`, and seeds 1–2 unprofitable (−2,103,118 / −2,968,792 cents); that profit is not attributable to barley. No barley-specific fixed-seed 365-day profit figure exists. |
+- Fixed seed: `farmbench-crop-audit-barley`; ruleset: `standard`; opening scenario: `standard`; horizon: 365 days (one crop year).
+- Source-first audit against current `src/farmbench/**` and `lat.md/` implementation-map docs; `plans/` and `deferred/` excluded as current status.
+- Runtime: **not re-probed**. No fixed-seed public-dispatcher probe, no `bun test`, no full check chain, no live model provider. Source-derived arithmetic can prove an impossibility (e.g. a grade ladder threshold), never dispatcher success.
+- Labels used: **source-verified**, **committed-artifact**, **runtime-probed** (none in this audit), **historical**.
 
-## Audit posture
+## Entity facts verified at source
 
-- Persona/seed record: fixed seed `barley-audit-fixed-2026` (recorded, **not executed**), ruleset `standard`, opening `buildStartingState` default scenario with one barley field, horizon 365 days / 1460 ticks (4 phases/day).
-- Runtime dispatcher probes: **not authorized, not run**. All runtime claims are explicitly marked `runtime-probed: none`; no source-only statement is promoted to runtime success.
-- Evidence classes used: `source-verified`, `committed-artifact`, `historical` (prior audits / plans used only to preserve IDs and intent), `runtime-probed` (none in this audit).
-- No source, test, catalog, config, or `lat.md/` file was modified. No sibling audit folder was modified.
+- Catalog: `barley.json`; seed `90 lb/ac (provenance fs25_reference)`; stand `0.85`.
+- GDD: 4 / 28 C, 1,100 C-days, no vernalization; planting Mar 20 - Apr 25 (opt Mar 25 - Apr 10); final planting day 125; harvest Jul 5 - Aug 10.
+- Grain/handling profile: test weight 48 lb/bu; ideal 12.5-13%; safe 12-13%; severe 15%.
+- Nutrients/price: N 80 lb/ac; spot 450 cents/bu feed bid reference; ceiling 95 bu/ac.
+- Flags/programme: stubble_crop, storage_sensitive, straw_yielding; specialty programme `malting_barley`.
+- Water stress: small_grain: boot_anthesis 1.3.
 
-## Stage documents
+## Stage index
 
-| Stage | File | Bottom line |
-|---|---|---|
-| 1 | [stage-1-identity-catalog-discovery.md](stage-1-identity-catalog-discovery.md) | Fully discoverable; three catalog flags and the fs25 rate are stored but not read as barley branches. |
-| 2 | [stage-2-site-and-soil.md](stage-2-site-and-soil.md) | Soil/trafficability/rotation factors are live; mulch bonus is keyed on a constant, not the flag. |
-| 3 | [stage-3-nutrition.md](stage-3-nutrition.md) | N→protein is live but split-N overwrites the protein input; `nitrogenStressFactor` is unwired. |
-| 4 | [stage-4-weather-climate.md](stage-4-weather-climate.md) | GDD, crusting, flowering heat and wet-heading disease are live; calibrated gate is 3 °C vs canonical 4 °C. |
-| 5 | [stage-5-management-practices.md](stage-5-management-practices.md) | Seedbed/header/sprayer gates are real; straw flag is catalog-only; generic residue is live. |
-| 6 | [stage-6-planting-calendar.md](stage-6-planting-calendar.md) | Window/4 °C/final-planting/void factor are live; barley has no replant trigger. |
-| 7 | [stage-7-growth-monitoring.md](stage-7-growth-monitoring.md) | Stand advances and flowering date is published; stage names and protein projection drift. |
-| 8 | [stage-8-harvest-timing.md](stage-8-harvest-timing.md) | Moisture forecast/loss/drydown are live; `moistureDiscountCents` is advisory-only. |
-| 9 | [stage-9-harvest-execution-grading.md](stage-9-harvest-execution-grading.md) | Combine/header/lot and malting grade are live; no DON field or DON rejection gate. |
-| 10 | [stage-10-sale-economics-by-grade.md](stage-10-sale-economics-by-grade.md) | Settled-truth pricing is multi-outlet; outlets disagree on severe-moisture/mycotoxin gates; 0.8 fallback never applies to barley. |
-| 11 | [stage-11-storage-rot-price.md](stage-11-storage-rot-price.md) | Night shrink, wet clocks, bin prep, mycotoxin price are live; stored-grade regrade misses `malting`/`feed`. |
-| 12 | [stage-12-unsellable-failed-output.md](stage-12-unsellable-failed-output.md) | Severe-moisture rejection and spec→feed fallback exist; no hard DON hold and no cash-mint guard specific to barley grade. |
-| 13 | [stage-13-profit-invariants-repeatability.md](stage-13-profit-invariants-repeatability.md) | Ledger/NAV/invariants are durable; barley-specific profitability and second-season evidence are absent. |
+| Stage | Subject | Verdict | Document |
+|---|---|---|---|
+| 1 | Identity, catalog and discovery | Partially functional | stage-01-identity-catalog-discovery.md |
+| 2 | Site and soil - best and worst ground | Fully functional | stage-02-site-and-soil.md |
+| 3 | Nutrition - good and bad | Fully functional | stage-03-nutrition.md |
+| 4 | Weather and climate - good and bad | Partially functional | stage-04-weather-and-climate.md |
+| 5 | Management practices - best and worst | Fully functional | stage-05-management-practices.md |
+| 6 | Planting calendar - right, too early, too late | Partially functional | stage-06-planting-calendar.md |
+| 7 | Growth and monitoring | Fully functional | stage-07-growth-and-monitoring.md |
+| 8 | Harvest timing - right, too early, too late | Fully functional | stage-08-harvest-timing.md |
+| 9 | Harvest execution and quality grading | Fully functional | stage-09-harvest-execution-grading.md |
+| 10 | Sale economics by quality grade | Fully functional | stage-10-sale-economics.md |
+| 11 | Storage - ideal conditions, rot by condition, spoilage-to-price | Fully functional | stage-11-storage-spoilage-price.md |
+| 12 | Unsellable and failed output | Fully functional | stage-12-unsellable-failed-output.md |
+| 13 | Profit, invariants and repeatability | Not verifiable | stage-13-profit-invariants-repeatability.md |
 
-## Findings index
+## Top findings
 
-See [findings-and-fixes.md](findings-and-fixes.md) for 13 ranked findings (High 3 / Medium 6 / Low 4), each with an exact file/symbol fix and positive + negative regression scenarios.
+- **F-BAR-01 (Low)**: Prompt cites barleyProteinPctFromNitrogen in crop-quality.ts; the live symbol is in crop-nutrients.ts
+- **F-BAR-02 (Medium)**: Calibrated spring-grain gate is 3 C, not the published 4 C
+- **F-BAR-03 (Medium)**: Malting band source/plan discrepancy not reconciled from plans (out of scope)
+- **F-BAR-04 (High)**: Straw byproduct posts other_income at harvest
 
-## Verification
-
-See [verification.md](verification.md) for the source-first method, document set read, gate-by-gate coverage, label discipline, and what was explicitly not executed.
+See `findings-and-fixes.md` for fixes and regression scenarios, and `verification.md` for the evidence boundary.

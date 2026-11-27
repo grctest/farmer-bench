@@ -1,47 +1,42 @@
-# Entity readiness audit — wind turbine site (`wind-turbine`, energy)
+# Wind turbine site (wind) — individual-entity agentic-readiness audit
 
-## Overall verdict
+**Overall verdict:** Partially functional
 
-**Partially functional.** Technical support: **Partially functional** (field conversion, annual wind-multiplier generation, once-per-year contract settlement, export and NAV are real paths; the same schema/outage/lien/observation defects apply). Economic viability: **Not profitable within one 365-day horizon** by source-derived arithmetic; no runtime season was probed.
+**Technical support:** the wind site is wired as a distinct technology with its own 6 kW/acre PR 0.35 profile, annual `capacityKw * performanceRatio * 8760 * windMultiplier` generation, the same 40%/8c/50% settlement and export meter, and the same idempotency and invariant bounds. `energyKwhForDay` (solar) is not used for wind. Gaps: decommission has no discharge seam and the published regime wind multipliers are applied indirectly through daily wind speed.
 
-## Persona and evidence basis
+**Economic viability:** not established. 1,400,000c/acre capital and 160,000c/acre revenue are catalog constants; no fixed-seed season or second-year run was executed, so no realised margin is claimed.
 
-Adopted persona: one field-converted `wind` site, staged at 1 acre. Fixed seed: published run seed via `createRun`/`publishWeatherSeed`, fallback `energyWeatherSeedForState`; no dispatcher probe. Ruleset: `standard`. Opening scenario: canonical opening (10,000,000¢ cash, 40-acre F-001, 60-head layer herd). Horizon: 365 days / 4 phases. Claims are **source-verified**, **committed-artifact** (lat.md/README/CHANGELOG), **historical** (prior audits) or **runtime-probed** (none). No runtime success claimed.
+## Audit posture
 
-## Stage index
+Persona recorded: proposed fixed seed 'farmbench-audit-wind', ruleset standard, empty field with sufficient cash, horizon 365 days plus a second year. Source-first; no runtime probe; no prior report used as evidence.
 
-1. [Stage 01 — Identity and economics](stage-01-identity-economics.md)
-2. [Stage 02 — Field conversion and structure](stage-02-field-conversion-structure.md)
-3. [Stage 03 — Generation physics](stage-03-generation-physics.md)
-4. [Stage 04 — Weather dependence](stage-04-weather-dependence.md)
-5. [Stage 05 — Contract settlement](stage-05-contract-settlement.md)
-6. [Stage 06 — Export meter and power](stage-06-export-meter-power.md)
-7. [Stage 07 — NAV, decommission and resale](stage-07-nav-decommission-resale.md)
-8. [Stage 08 — Observation and alerts](stage-08-observation-alerts.md)
-9. [Stage 09 — Failure modes and recovery](stage-09-failure-modes-recovery.md)
-10. [Stage 10 — Profit, invariants and repeatability](stage-10-profit-invariants-repeatability.md)
+Evidence labels: **source-verified** = read from current source at the cited file/symbol; **committed-artifact** = prior report or dated artifact; **runtime-probed** = actually executed (none in this audit); **historical** = stale premise from the prompt or an older report.
 
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
+## Stage verdicts
 
-## Results by gate
+| # | Stage | Verdict | Doc |
+|---|---|---|---|
+| 1 | Identity and economics | Fully functional (source) | [stage-01-identity-economics.md](stage-01-identity-economics.md) |
+| 2 | Field conversion and structure | Fully functional (source) | [stage-02-field-conversion-structure.md](stage-02-field-conversion-structure.md) |
+| 3 | Generation physics | Fully functional (source) | [stage-03-generation-physics.md](stage-03-generation-physics.md) |
+| 4 | Weather dependence | Partially functional | [stage-04-weather-dependence.md](stage-04-weather-dependence.md) |
+| 5 | Contract settlement | Fully functional (source) | [stage-05-contract-settlement.md](stage-05-contract-settlement.md) |
+| 6 | Export meter and power | Fully functional (source) | [stage-06-export-meter-power.md](stage-06-export-meter-power.md) |
+| 7 | NAV, decommission and resale | Partially functional | [stage-07-nav-decommission-resale.md](stage-07-nav-decommission-resale.md) |
+| 8 | Observation and alerts | Fully functional (source) | [stage-08-observation-alerts.md](stage-08-observation-alerts.md) |
+| 9 | Failure modes and recovery | Partially functional | [stage-09-failure-modes-recovery.md](stage-09-failure-modes-recovery.md) |
+| 10 | Profit, invariants and repeatability | Not verifiable (runtime) | [stage-10-profit-invariants-repeatability.md](stage-10-profit-invariants-repeatability.md) |
 
-| Gate | Result | Basis |
+## Findings summary
+
+| ID | Severity | Finding |
 |---|---|---|
-| Exposed | Partial | one entry per name, but no `technology` in provider schema (F-01) |
-| Reachable | Partial | cash/cap guards real; native conversion blocked by schema |
-| Executed | Pass | dispatcher → handler → engine mutation real |
-| Effective | Partial | wind uses full 8760 h; season-to-date solar asymmetry remains (F-06) |
-| Observable and recoverable | Partial | no due day/floor/condition; `solarMjToday` unadjusted (F-07, F-09) |
-| Settled and durable | Partial | meter erased by outage (F-02); grid-down mint (F-03); no lien guard (F-04) |
-| Repeatable and economical | Partial | year stamps persist; 8.75-year payback exceeds horizon |
+| WI-01 | Medium | Decommission liability has no discharge or execution seam |
+| WI-02 | Medium | Published regime wind multipliers reach settlement only indirectly |
+| WI-03 | Low | Cited symbol paths are partly stale |
 
-## Top findings
+## Scope and limits
 
-- **F-01 [High]** `input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` omits `technology` (both energy sites).
-- **F-02 [High]** `power-system.ts#reportGridOutage` drops export meter state.
-- **F-03 [High]** `power-system.ts#settlePowerExport` ignores grid availability.
-- **F-04 [High]** export payout bypasses `lienSaleGuard`.
-- **F-06 [Medium]** wind uses 8760 h while solar uses season-to-date, so site economics are not comparable.
+Single `wind` site and its meter/power state. Fields, storms, lenders and the grid are audited only where an energy action depends on them; the advisory power-continuity bucket is confirmed neutral.
 
-Wind does **not** use `energyKwhForDay` for generation: the live wind branch is `capacityKw × performanceRatio × 8760 × windMultiplier`. The digester is a separate structure, not a converted field. No runtime success claimed.
+Runtime behaviour was **not re-probed** (no explicit operator authorization; prompts forbid `bun test`, the full check chain and live model providers). Source-only reasoning can prove an impossibility or a dead helper but cannot prove a dispatcher call succeeds.

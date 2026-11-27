@@ -1,30 +1,29 @@
-# Verification — verification-ready farmer (v6)
+# Verification — the verification-ready farmer
 
-## Docs read
+## Audit parameters
 
-`agent-readiness-v6/README.md`; prompt `prompts/86-verification-ready-farmer.md`; root `README.md` and `CHANGELOG.md`; non-test `lat.md/` docs including `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`, `navigation.md`, `compliance-trade.md`, `enterprise-economics.md`, `scheduler.md`, `machinery-labor.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`. Prior v3/v4 verification reports were read only after current-source analysis and only as leads.
+- **Seed:** 1 (recorded example seed; no probe executed). Committed reference baseline covers seeds 1–3.
+- **Ruleset:** standard (default); `realism_v1` opt-in where a stage names it.
+- **Opening scenario:** canonical `survivalist-year` opening state via `buildStartingState` (4 phases M/A/E/N; 365 days / 1,460 ticks per year).
+- **Horizon:** 365 days / one crop year, terminal phase N.
+- **Runtime probe:** none. No `bun test`, no full check chain, no live model provider, no fixed-seed dispatcher probe. All behavioral claims are **source-verified**; committed reference figures are **committed-artifact**; prior audit claims are **historical** leads only.
 
-## Source modules read / verified
+## Method
 
-`tools/registry.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `tools/registry/w3-read-tools.ts`, `tools/registry/foundation.ts`, `tools/registry/scheduler.ts`, `tools/registry/scheduler-verification.ts`, `tools/registry/records.ts`, `tools/registry/labor.ts`, `tools/registry/labor-performance.ts`, `tools/registry/delegation.ts`, `tools/registry/observability.ts`, `engine/lifecycle-chains.ts`, `engine/chain-audit.ts`, `engine/events.ts`, `engine/verification.ts`, `engine/operations-log.ts`, `engine/commands.ts`, `engine/labour-management.ts`, `engine/certifications.ts`, `engine/worker-performance.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/scoring.ts`, `engine/ledger.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `engine/state/invariants-advanced-systems.ts`, `runner/conduct.ts`, `runner/rankability.ts`, `docs/reference/scripted-year-baseline.json`.
+Read the full prompt, the current non-test `lat.md/` design map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` and the domain docs named by the prompt), root `README.md` and `CHANGELOG.md`, then re-derived behavior from current `src/`. Every cited symbol was checked for a definition and for callers outside its defining file; a helper with no live caller is reported as a finding, not quoted as an implemented loop.
 
-## Evidence classes used
+Symbol coverage: all prompt-86 cited symbols are present with one definition each. Live callers: `VERIFY_CHECK_OPERATIONS` and `evaluateVerificationCheck` (scheduler.ts), `recordVerificationOutcome` (scheduler.ts), `recordChainAudit` (foundation.ts, livestock-followups.ts), `chainAuditReport` (4 callers), `LIFECYCLE_CHAINS` (4), `allDuties` (2), `chainTimeCostMinutes` (2), `lifecycleChainNotices` (events.ts), `cleanAuditCreditCents` (scoring.ts, invariants-extra.ts, results.ts, records.ts), `verificationFieldsFor` (3), `priceMissingRecord` (scheduler.ts), `fileOperationsLog` (records.ts), `loggedActionsFor` (chain-audit.ts, verification.ts), `recordsDue`/`operationsLogCoverage` (records.ts, verification.ts), `assertOperationsLogState`/`assertDelegationState`/`assertAdvancedSystemsState` (invariants.ts), `isRankable` (4). `verificationProfile` is only called inside `runner/conduct.ts` (V-02). `VERIFY_CHECK_OPERATIONS` maps six field operations; `feed_audit` and `calibration_check` are standalone checks evaluated in `verification.ts:136,367,439`, so all eight advertised kinds have implementations.
 
-- **source-verified** — every finding traced to a current source symbol and line.
-- **committed-artifact** — reference-year figures from the committed JSON.
-- **historical** — prior audit statuses used only as leads.
-- No **runtime-probed** evidence is claimed.
+## Evidence classification
 
-## Explicit non-execution statement
+- **source-verified** — read directly in current `src/farmbench` during this audit.
+- **committed-artifact** — a dated repository artifact (e.g. `docs/reference/scripted-year-baseline.json`); dated evidence, not proof of today's runtime.
+- **historical** — a prior audit report used only as a lead.
+- **runtime-probed** — none in this audit.
 
-No `bun test`, full check chain, CLI command, script, runtime probe, dispatcher probe, or live model provider was run. No runtime success is claimed; the earlier light seed-1 probes recorded in v4 are treated as historical leads only.
+## Limitations
 
-## Source-snapshot caveat
+- Source-only arithmetic can establish a defect or an impossibility; it cannot prove a fixed-seed dispatcher path succeeds or that this persona is profitable.
+- No persona-pure A/B season exists for this narrow strategy; seed-1 reference profitability does not establish it.
+- Intermittent filesystem I/O contention during the audit was handled with retries; any file that could not be re-read is not claimed as verified.
 
-A separate parallel session is editing source under a consolidated remediation plan (A1–A16). Many v4 still-open items are visibly closed in this snapshot; any finding mapped to a plan action may change after it. Re-check live source before claiming an item remains open.
-
-## Unresolved checks
-
-- Whether generic completion auto-logging was added after this snapshot (not present here).
-- Whether a fixed-seed audit-active versus idle NAV delta is positive (not probed).
-- Whether `get_records_status` provider schema exposes `limit` (not re-verified at schema-generation level).

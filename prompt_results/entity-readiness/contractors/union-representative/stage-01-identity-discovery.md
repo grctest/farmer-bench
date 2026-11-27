@@ -1,76 +1,55 @@
-# Stage 1 — Identity, service ID and discovery
+# Stage 1: Identity, service ID and discovery
 
-**Stage verdict: Partially functional.** The `union_rep` catalog identity and
-the single registered tool are source-verified and correct, but the advertised
-second tool (`consult_union_rep`) is not registered, and fee/lag/topic are not
-published to the agent before committing.
+Verifies that union_rep is a distinct, discoverable specialist and that both advertised entry names resolve to a live handler.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_consultation` (order 92.6, domain `observe`, phase `M/A/E`; actions request/status/apply_advice/cancel/resolve_second_opinion) and `consult_union_rep` (order 92.65, domain `observe`, phase `M/A/E`); alias `request_consultation` → `manage_consultation` via `CONSULTATION_TOOL_ALIASES` |
+| Exported schema | `manage_consultation` has a hand-written closed schema admitting action/verb, specialistId/specialist_id, topic/subject, brief/question, requestKey/key, id variants with conditional required clauses. `consult_union_rep` declares no inputSchema; `TOOL_REGISTRY` generates a closed fallback from `fallbackArgKeysFor('consult_union_rep')` = `['action'] + COMMON_TOOL_ARG_KEYS`, which does not contain brief/question/requestKey/letterId (H-1). Dispatcher validation uses the broad open `validationInputSchema`, so direct calls still pass. |
+| Registration / availability | `consultationToolEntries` spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` throws on duplicate names at module load; no `available`/`prerequisite` filter, so both entries are provider-visible and phase-available in M/A/E. |
+| Handler | `manage_consultation` case 'request' → `requestConsultation`; case 'cancel' → `cancelConsultation`; `consult_union_rep` → `requestConsultation(state,'union_rep','labour',brief,...,requestKey)`; `pay_payroll` → `unionRepLabourBlock`. |
+| Engine mutation | Appends a `ConsultationRecord` to `extendedSystems.consultations.requests`, posts a balanced `professional_fees` debit / `cash` credit of 5,000c, and recomputes `finance.cashCents` from the ledger. |
+| Scheduler / Night caller | `advanceConsultationNight` is called from `src/farmbench/engine/finance-system.ts#createFinanceSystem` on Night; resolves due replies on the isolated `consult.reliability` stream. |
+| Persisted state / invariants | `extendedSystems.consultations.requests`; caps `MAX_CONSULTATIONS`=24 and `MAX_CONSULTS_PER_SPECIALIST`=6/year; validated by `assertConsultationState` in `invariants-extra.ts`, reached from `assertStateInvariants`. |
+| Observation / alert | `consultationAlerts` (pending/ready/expired, deadlineDay=arrivalDay) is spread into observation via `observe-views.ts#buildObservationContext`; `CONSULT_REPLY_READY` notice on resolution; `manage_consultation status` publishes fee, lag, accuracy, bias, topics, confidence, suggestion and expiry. |
+| Ledger / NAV settlement | `postLedgerEntry` debits `professional_fees` 5,000c / credits `cash`; cancel refunds by crediting `professional_fees` and debiting `cash` for union_rep; `scoreFarmRun` reads `computeNav` from ledger-derived cash. |
+| Exact source symbols | `consultation.ts#SPECIALISTS#SPECIALIST_TOPICS`; `tools/registry/consultation.ts#consultationToolEntries#CONSULTATION_TOOL_ALIASES`; `tools/registry.ts#TOOL_BY_NAME#exportToolSchemas`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor#COMMON_TOOL_ARG_KEYS` |
+
+## Stage-specific reality
+
+`SPECIALISTS.union_rep` is a distinct key with label 'Union representative', costCents 5_000, lagDays 1, accuracy 0.8, bias 0.06, conflict false (`consultation.ts:71-78`); `SPECIALIST_TOPICS.union_rep = ['labour']` (`:161`). `manage_consultation status` publishes all of these before booking. `consult_union_rep` is registered as a second tool entry (`consultation.ts:306-349`), but its exported fallback schema omits the brief/requestKey arguments the handler reads (H-1).
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `union_rep` entry: fee 5,000¢, lag 1 day, accuracy 0.80, bias 0.06, `conflict:false` | `src/farmbench/engine/consultation.ts:57-64` (`SPECIALISTS.union_rep`) | source-verified |
-| Fastest lag is the union rep's 1 day (vet 2, nutritionist 2, agronomist 3, accountant 5, lawyer 6) | `consultation.ts:16-65` | source-verified |
-| Qualified topic is `labour` | `consultation.ts:99-108` (`SPECIALIST_TOPICS.union_rep`) | source-verified |
-| `consultationToolEntries` registers exactly one tool, `manage_consultation` | `src/farmbench/tools/registry/consultation.ts:17-90` | source-verified |
-| Registry spread once; duplicate names throw | `src/farmbench/tools/registry.ts:130`, `:432-441` | source-verified |
-| Provider schema admits `specialistId`/`specialist_id`, `topic`/`subject`, `brief`/`question` | `src/farmbench/tools/input-schema-fallbacks.json` → `tools.manage_consultation` | source-verified |
-| `exportToolSchemas` publishes provider-visible tools only | `registry.ts:520-522`, `:586-645` | source-verified |
-| `consult_union_rep` is not a registered tool | `src/` scan: no `consultationToolEntries` entry; only internal letter string at `src/farmbench/engine/letters.ts:43` and `src/farmbench/tools/registry/letters.ts:44-53` | source-verified |
-| `manage_consultation status` publishes only `Object.keys(SPECIALISTS)` — no fee, lag, accuracy, bias or topic | `src/farmbench/tools/registry/consultation.ts:64-83` | source-verified |
-| Design docs describe one consultation tool (`manage_consultation`), not a letter tool | `lat.md/information-programs.md:51-55` | committed-artifact |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| union_rep identity, fee/lag/accuracy/bias | consultation.ts:71-78 | source-verified | full |
+| Exactly one registry entry per advertised name; alias resolves | registry/consultation.ts:34,306; registry.ts:635-675 | source-verified | full |
+| Exported schema admits every handler argument | registry/consultation.ts:306-325; input-schema-fallbacks.ts:881-900 | source-verified | partial — H-1 |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `manage_consultation` (domain
-  `observe`, phase `M/A/E`, action `manage_consultation`)
-  `src/farmbench/tools/registry/consultation.ts:19-27`. Generated closed input
-  schema keys from `fallbackArgKeysFor('manage_consultation')`: `action`,
-  `specialistId`, `specialist_id`, `topic`, `subject`, `brief`, `question`
-  plus `COMMON_TOOL_ARG_KEYS` (`src/farmbench/tools/input-schema-fallbacks.ts:573-590`,
-  `:422-491`; JSON `tools.manage_consultation`). No `required` alternatives are
-  declared for this tool (`src/farmbench/tools/registry.ts:259-313,351-375`).
-  The advertised `consult_union_rep` tool has **no** registry entry and **no**
-  exported schema — an agent calling it by name receives `UNKNOWN_TOOL`
-  (`src/farmbench/runner/dispatcher.ts:937-963`).
-- **Registration / availability predicate.** `TOOL_REGISTRY` is built from
-  ordered domain entries (`registry.ts:380-429`), indexed by unique name
-  (`:432-441`), projected by phase (`isToolAvailableInPhase`,
-  `src/farmbench/tools/registry-types.ts:118-126`) and state
-  (`availableToolsForState`, `registry.ts:498-517`). `manage_consultation` has
-  no `available`/`prerequisite` predicate, so it is visible in all interactive
-  phases on any opening state. `providerVisibleTools()` excludes only
-  placeholders (`registry.ts:520-522`); this tool is not a placeholder.
-- **Handler.** `consultationToolEntries[0].tool.invoke` switches `action`
-  between `request` and `status` (`registry/consultation.ts:27-87`). `request`
-  reads `specialistId`/`specialist_id`, `topic`/`subject`, `brief`/`question`
-  via `stringArgAny` and calls `requestConsultation(state, …, state.clock)`.
-- **Engine mutation.** `requestConsultation` (`consultation.ts:183-275`) — see
-  stage 5/10 trace. `status` is read-only.
-- **Scheduler / Night caller.** Not applicable to registration; the Night
-  resolution caller is traced in stages 3–4.
-- **Persisted state + invariants.** `ConsultationState.requests` on the
-  optional `extendedSystems.consultations` seam (`consultation.ts:138-148`),
-  guarded by `assertConsultationState`
-  (`invariants-extra.ts:1006-1044`) via `assertStateInvariants`
-  (`invariants.ts:133`).
-- **Observation / alert.** `consultationAlerts` feeds observation
-  (`observe-views.ts:49,2147`); `status` also projects request rows including
-  `specialistId` and `conflictOfInterest` but not fee/lag/accuracy/bias
-  (`registry/consultation.ts:69-80`).
-- **Ledger / NAV settlement.** Identity is independent of settlement; see
-  stage 10 for the debit.
-- **Exact source symbols.** `SPECIALISTS`, `SpecialistId`, `isSpecialistId`,
-  `SPECIALIST_TOPICS`, `CONSULT_TOPICS` (`consultation.ts:16,68,71,99,83`);
-  `consultationToolEntries` (`registry/consultation.ts:17`); `TOOL_REGISTRY`,
-  `TOOL_BY_NAME`, `availableToolsForState`, `providerVisibleTools`,
-  `exportToolSchemas` (`registry.ts:380,432,498,520,586`); `letterDispatcher`
-  (`registry/letters.ts:36`); `LETTER_TEMPLATES.union_notice`
-  (`letters.ts:39-46`).
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Findings referenced
+## Findings
 
-- **H-1** — `consult_union_rep` is not a registered tool (phantom second path).
-- **H-3** — fee/lag/accuracy/bias/topic are not discoverable before paying.
-- **L-1** — design docs do not document the letter-tool name or wage/condition
-  advice.
+H-1
+
+## Stage verdict
+
+`manage_consultation status` is a provider-visible read in M/A/E. Fee and lag are visible before committing; the direct tool's published schema is not argument-complete, so a strict native caller cannot supply the documented brief (H-1).
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

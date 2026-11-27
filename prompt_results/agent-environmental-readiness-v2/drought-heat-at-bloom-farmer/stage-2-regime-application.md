@@ -1,22 +1,11 @@
-# Stage 2 — Regime application (drought-heat-at-bloom)
+# Stage 2 — Regime application (drought-heat at bloom)
 
-**Status: working.** Selecting/drawing a dry or hot regime mutates real daily weather.
+**Intent.** Selecting a dry/hot regime must actually change daily weather and humidity (`lat.md/weather.md#Climate regimes`).
 
-## Design intent
+**Source-verified chain.** `createClimateSystem` enables the work-window seam and rolls `advanceClimateState` (`weather.ts:1011, 1081`). `climateRegimeForYear` (`:837`) draws from the catalog (`regimes.json`: drought 0.12, heat 0.08); `weatherForRunDay` (`:1586`) resolves the persisted regime via `applyClimateRegimeState` (`:1522`) or, absent a regime, `applyClimateRegime` (`:1104`). Drought: `precip×0.35, tMax+2, et0×1.25, solar×1.15`; heat: `tMax+4, precip×0.8`; both recompute RH with `relativeHumidityForDay` (`:413, 1176-1183, 1567-1574`). `REGIME_SOLAR_WIND:1626` adds drought/heat solar-wind multipliers. `climateToWeatherRegime` (`:864`) maps drought→dry, heat→normal (so a `heat` climate regime is *not* a dry regime).
 
-`lat.md/weather.md#Climate regimes` documents catalog-backed regimes and `applyClimateRegime`; prompt §3.2 asks whether selecting a dry/hot regime changes weather and nectar availability.
+**Runtime probe (pure functions).** Seed 1 max tMax: neutral 39 °C, drought 41 °C, heat 43 °C; days ≥35 °C: 7/7/17. Regimes are physically live.
 
-## What works
+**Finding (Medium) — fallback/authority divergence.** The no-catalog branch of `climateRegimeForYear` (`weather.ts:856-860`) uses thresholds `<0.12 drought, <0.24 wet, <0.34 heat`, while the catalog iterates in order neutral 0.50 → drought 0.12 → wet 0.10 → heat 0.08. The same draw therefore yields different regimes: seed 1 (0.0715) is `drought` without a catalog but `neutral` with it. This misleads source-only probes and any run lacking a catalog. **Fix:** derive fallback thresholds from the same cumulative catalog order, or require the catalog.
 
-- `climateRegimeForYear(seed, yearIndex, catalog)` (`src/farmbench/engine/weather.ts:716-740`) draws from the catalog (`catalog/data/climate/regimes.json`: drought 12%, wet 10%, heat 8%, neutral 50%, cool/variable probability 0). A read-only probe for seed 1 returned `drought` for year 0 — the "year 0 forced neutral" finding is resolved.
-- `createClimateSystem` (`weather.ts:944-979`) calls `advanceClimateState` (`:890-934`) with the post-tick clock, persisting a regime record on state; `weatherForRunDay` (`:1465-1502`) then applies `applyClimateRegime` (no persisted regime, `:983-1044`) or `applyClimateRegimeState` (persisted, `:1401-1455`), changing tMax/tMin, precipitation, ET, solar, wind and recomputed humidity (`relativeHumidityForDay` at `:1446-1453`).
-- Both the apiary tick (`bees.ts:724-729`) and agronomy (`agronomy.ts:585-589`) resolve weather via `weatherForRunDay` with `state.climate`, so the same regime reaches honey and crops.
-
-## What is broken / missing
-
-- There is no public tool to *select* a regime for the scored run; it is seed-determined. The prompt's "selecting a dry/hot regime" is only possible via seed choice or `start_disaster_campaign`, not a `set_climate`/`apply_climate_regime` tool. For fixed seed 1 the agent is handed drought, not offered a choice.
-- The comment at `weather.ts:1463` still says "Year zero stays neutral", contradicting the live code and docs — a documentation defect.
-
-## How to fix
-
-Either add an explicit `apply_climate_regime` tool that writes a state regime for scenario setup, or document that regime selection is seed-driven and add a scenario-library entry for hot/drought years; fix the stale comment.
+**Verdict:** regimes mutate weather and humidity as intended; only the fallback mapping is inconsistent.

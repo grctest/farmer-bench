@@ -1,34 +1,23 @@
 # Step 1 — Find meaningful literals
 
-Read-only inventory of numeric/string literals that carry meaning (thresholds,
-tolerances, windows, units, result-code strings) in `src/farmbench/**`.
-Every cited line was opened in source or matched with a targeted `grep`;
-nothing was changed.
+AST scan of 616 non-artifact `.ts` files (TypeScript 6.0.3): numeric literals that are the operand of a comparison (`>`, `<`, `>=`, `<=`, `===`, `!==`), excluding trivial 0/1, produced **1,295** candidates. Source review separated rule-bearing literals from argument-shape guards.
 
-## Inventory (current tree)
+## High-signal candidates (source-verified)
 
-| Literal / rule | Sites verified | Meaning / owner candidates |
-|---|---|---|
-| `365` (frozen crop-year days) | `core/calendar.ts:12` (definition); re-inlined at `engine/compliance.ts:190,213,258,662,663`; `engine/agronomy.ts:194,342,347,377,382,386,469,470,477,494,497,499,504,679,786,1042,1088`; `engine/workforce.ts:284,291,337,341`; `engine/bees.ts:716,833,930`; `engine/events.ts:260,575`; `engine/input-market.ts:910,914,952`; `tools/registry-work-order-planting.ts:276,360,602`; `runner/scenario-library.ts:76..252` (19 sites); plus ≥60 other files | Frozen horizon; owner `core/calendar.ts#DAYS_PER_CROP_YEAR` |
-| `1460` (frozen ticks/year) | `catalog/schemas.ts:550`; `runner/dispatcher-scripted.ts:46`; `engine/livestock-cohorts.ts:121`; definition `core/calendar.ts:30` | Frozen horizon in ticks; owner `TICKS_PER_CROP_YEAR` |
-| `4` (phases/day, day→tick) | `engine/events.ts:335`; `engine/bees.ts:716,831,1050,1057`; `engine/crop-zones.ts:1376`; `engine/livestock-cohorts.ts:121`; definition `core/calendar.ts:21` | Frozen phase count; owner `PHASES_PER_DAY` |
-| `yearIndex*365+day` / `+day-1` | `engine/water-rights.ts:570-572`; `engine/workforce.ts:284,337`; `engine/farm-plan.ts:180`; `engine/livestock-husbandry.ts:101,964,968,1163,1277`; `engine/info-state.ts:200,209,218,228`; `engine/finance/obligations-night.ts:60,73,246,247`; `engine/compliance.ts:662-663`; `engine/herd-work.ts:131-132` | Two distinct absolute-day coordinates; canonical zero-based helper `core/calendar.ts#absoluteRunDay` |
-| Axial tilt / equinox / hours / week / clamps | `core/calendar.ts:51,56,61,66,71-72` | Now named; frozen astronomy (verified fixed) |
-| Convective extent / solar floor / cloud factor | `engine/weather.ts:277,299,301,307` | Now named; frozen comparability values (verified fixed) |
-| Mite gates `0.25 / 0.5 / 0.7 / 0.4 / 50`, health deltas `-5/+1` | `engine/bees.ts:202,302-304,628,637,642`; `engine/bees-mite-constants.ts:4` | Provisional apiary gates; `0.5` now named, others inline |
-| Credit cutoffs `0.65,1,0.5,0.45,1.5,0.85,0.3` | `engine/credit.ts:340-348,365-375` | Now named `CREDIT_RATING_CUTOFFS` (verified fixed) |
-| Apiary thermal/drought/storage bands | `engine/apiary-quality.ts:97,104,229-239` | Provisional estimate/low — still inline |
-| Sprayer hard envelope `15/120`, `0.3/1.5`, `20/400`, `2/16`, wind `40` vs soft wind `25` | `engine/application-constraints.ts:867-898` and `:904-929` | Duplicated rule, already divergent on wind |
-| `1-365` in error text | `engine/timing-curves.ts:509`; `engine/agronomy.ts:470,499`; `engine/elevator.ts:643` | Agent-visible copies of the horizon |
-| Result-code strings | `core/errors.ts#ERROR_CODES`; `tools/tool-codes.ts:31` `CANONICAL_TOOL_ERROR_CODES` | Already closed/named — no extraction |
+| File / line | Literal | Context | Rule expressed |
+|---|---|---|---|
+| `catalog/crops.ts:265` | `365` | `day > 365` in `withinPlantingWindow`; error text hard-codes `'1-365'` | crop-year day bound — duplicates a frozen calendar constant |
+| `engine/agronomy.ts:488` | `365`, `21` | `now - (entry.yearIndex * 365 + entry.day) <= 21` in spray-drift re-entry check | year stride plus a 21-day re-entry window |
+| `catalog/labour.ts:50` | `24` | `owner_operator.max_hours_per_day > 24` with message "must not exceed 24" | hours-per-day cap, unit hours |
+| `catalog/loader.ts:503` | `40` | `startingAcres !== 40` with message "starting lease acres must equal 40" | frozen opening-scenario anchor, unit acres |
+| `cli/commands/smoke.ts:17` | `128` | `value.length > 128` for `--seed` | max seed characters — duplicated in `run.ts` |
+| `catalog/loader.ts:674` | `200` | `template.yield_potential_pct > 200` | catalogue yield-potential ceiling, percent |
+| `engine/agronomy.ts:645` | `66.5` | `Math.abs(latitudeDeg) > 66.5` | polar-daylight guard, degrees |
 
-## Method and limits
+## Explicit non-candidates
 
-- `grep -rln` for `365` in `src/farmbench` yielded 100+ matches before the
-  filesystem EIO truncated traversal; a per-file tally (see
-  `findings-and-fixes.md#NCE-01`) is a lower bound, not a complete count.
-- `src/farmbench/engine/agronomy.ts.new` was included only to document it as a
-  stray artifact (NCE-08); no proposed fix targets it beyond removal.
-- Catalog JSON under `catalog/data/**` is data, not code literals; it was read
-  only to confirm `estimate`/`low` provenance blocks are intact.
-- No live model provider; no simulation re-run; no state change.
+`cli.ts:99,108,120,146-184` `args.length !== 2|3|5` are argument-shape guards, not domain rules; extracting them would add names without meaning. `core/rng.ts:140` `0xffff_ffff` is part of a bit-mask algorithm with its own documentation. `catalog/genetics.ts:30` `traits.length > 64` is a schema bound already owned by its catalog module.
+
+## Interpretation
+
+Only literals that encode a **domain rule** with an owner and a unit were promoted to candidates. The extraction targets in step 3 keep each value's authority in the module that owns the rule (CLI arg rules in `cli/args.ts`, calendar rules in `core/calendar.ts`, catalog rules in their catalog module).

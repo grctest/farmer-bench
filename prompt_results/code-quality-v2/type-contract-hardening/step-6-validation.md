@@ -1,67 +1,26 @@
-# Step 6 — Validation
+# Step 6 — Validation (evidence attachment)
 
-## 6.1 Command-based validation was intentionally skipped
+All commands below were actually run (runtime-probed); no file was changed to make them pass.
 
-**Per operator instruction, no command-based validation was run.** This includes
-`bun`, `bun test`, `bun run check`, `bun run types`, `bun run lint`,
-benchmarks, coverage, and any scripted checker. No command was executed to make
-a gate pass, and no repository file was modified. Consequently this audit has
-**no captured command output** to attach as evidence; the prompt's request to
-attach `bun run types` / `bun run check` / `bun test` output is superseded by
-the operator's analysis-only / no-validation override.
+```
+$ bun run types                     EXIT=0
+$ bun run lint                      EXIT=0   (478 warnings, 3 infos; warnings are non-fatal)
+$ bun run check                     EXIT=1
+    file-size: observe-alerts.ts 2375 > baseline 2374
+               observe-views.ts 3467 > baseline 3466
+               two concurrent-agent prompt_results artifacts > 1500 lines
+$ bun run cycles                    EXIT=1   (71-module runtime import cycle in engine/)
+$ bun run arch                      EXIT=0   (307 engine files)
+$ bun run orphans                   EXIT=0   (491 layer files)
+$ bun run floating-promises         EXIT=0
+$ bun test tests/unit/core/errors.test.ts tests/unit/rng-isolation.test.ts tests/unit/parallel-determinism.test.ts
+    10 pass, 0 fail (1.52s)
+$ bun test tests/unit/engine/state-immutability.test.ts tests/unit/architecture.test.ts
+    4 pass, 0 fail (3.58s)
+```
 
-All findings in this folder are derived solely from reading source and docs
-with the Read, Grep, and Glob tools (plus the fast `lat_*` lookup tools), and
-each carries a `file:line` citation that can be re-checked by a reader.
+A full `bun test` was attempted and terminated at the 600 s tool timeout with 10 captured failures (missing `plan-prompt/**` fixtures and an `anti-mint` 5 s timeout) — see test-spec-alignment step 6 for the exact output. No green full-suite result is claimed.
 
-## 6.2 What the gates *would* enforce (from reading config/docs only)
+## Interpretation
 
-`package.json:15` defines `check` as the chain:
-`lint` → `file-size` → `function-size` → `types` → `arch` → `orphans` →
-`unused-exports` → `floating-promises` → `cycles` → `catalog` →
-`realities:check` → `checklist:check` → `security` → `methodology:check` →
-`api:check` → `api:barrels` → `release-check` → `reference:check` → `test`.
-
-Relevant to this focus:
-
-| Script | Definition | Relevance |
-|---|---|---|
-| `types` | `tsc --noEmit` (`package.json:18`) | Enforces the strict flags in `tsconfig.json:8-23` (including `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noPropertyAccessFromIndexSignature`); would surface any newly introduced `any`/`!` misuse that is not cast away. |
-| `lint` | `biome check src tests scripts` (`package.json:17`) | Style/static diagnostics; prior audit saw warnings only. |
-| `test` | `bun test` (`package.json:24`) | Runs the compiled-away `expect-type` blocks at runtime as no-ops but relies on `tsc` for their assertions; a revert of a contract block to `any` would only be caught by `types`. |
-| `check` (aggregate) | `package.json:15` | Also runs architecture/cycle/size gates that constrain where a proposed shared guard module could live (see `lat.md/design-decisions.md:55-59`: leaf modules, type-only imports excluded from cycles). |
-| `reference:check` | `package.json:32` | Pins golden NAVs/hashes — the regression guard for any runtime-affecting fix (notably TCH-03 envelope refactoring and any reordering in TCH-08). |
-
-`README.md:48` and `CONTRIBUTING.md:13-14` document the same chain and note
-these commands do not invoke model providers.
-
-## 6.3 Why this is safe for an analysis-only deliverable
-
-Every proposed fix in `findings-and-fixes.md` is text-only and was chosen to be
-runtime-neutral where possible:
-
-- TCH-01 / TCH-09 (error extraction) — behavior-identical substitution; no
-  runtime change.
-- TCH-02 / TCH-04 / TCH-05 / TCH-06 / TCH-07 / TCH-08 / TCH-10 — type-level or
-  guard-level tightening; must be re-verified with `types` + golden/reference
-  checks after implementation.
-- TCH-03 (envelope factory) — the only fix with a real runtime-shape surface;
-  explicitly flagged to require golden/no-op and `reference:check` regression
-  after implementation.
-
-## 6.4 Required validation at implementation time (not performed here)
-
-When the operator authorizes implementation, the following must be run in a
-healthy environment and treated as acceptance evidence, per `CONTRIBUTING.md:21-29`:
-
-1. `bun run types` — must pass with the strict flags unchanged (do not loosen
-   `tsconfig.json`).
-2. `bun run lint` — no new errors.
-3. `bun run check` — full chain including `arch`, `cycles`, `reference:check`.
-4. `bun test` — full suite; confirm no golden hash drift.
-5. `lat check` — confirm all `@lat:` backlinks and spec coverage remain valid
-   (the fast `lat_*` lookup tools were used for navigation here; the full check
-   was not run).
-
-Until those are run by an authorized implementation step, the findings in this
-folder remain **proposals**, not verified fixes.
+The compiler and linter accept the current tree, so the proposed changes are not required to fix a type error today; they are drift-prevention. `bun run check` is red for unrelated file-size and import-cycle reasons, so it cannot be used as evidence that type hardening is complete.

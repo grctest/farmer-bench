@@ -1,24 +1,24 @@
 # Stage 3 — Lay-up action
 
-Question: can the agent fog and store machines at a real cost?
+Question: can the agent fog/store machines at a real cost, and is the action reachable?
 
 ## Design intent
 
-`lat.md/machinery-labor.md#Acquisition and auctions` notes the public `lay_up_machine` tool sets `layUpRequested` and lays machines up in `standard` runs via the shared night pass.
+`lat.md/machinery-labor.md#Acquisition and auctions` names `MACHINE_LAY_UP_COST_CENTS` and the lay-up notice; `lat.md/tool-domains.md#Schema fallbacks` requires native callers to express handler arguments.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` (`:704-809`) registers `lay_up_machine` (`order 72.8`, domain `machinery`, phase `M/A/E`) with a closed schema `{machineId}`. It validates the machine, rejects already-laid-up machines, checks cash, posts `repairs`/`cash` for `MACHINE_LAY_UP_COST_CENTS` (8,500 c = $85, `machinery-system.ts:962`), stamps `laidUp`, `layUpRequested`, `layUpYearIndex`, `layUpDay` (`:768-775`), and emits a `MACHINE_LAID_UP` notice with a unique id (`:785-798`).
-- `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (`:984-1051`) runs on Night (`machinery-system.ts:304-307`) and completes the request: in `standard` it only acts on `layUpRequested === true` (`:988-995`), skips out-of-service/busy machines (`:999-1005`), posts the cost if not already posted by the tool (idempotent per year via `layUpYearIndex`, `:996`), and stamps the same seam.
-- Fallback schema for `lay_up_machine` exposes `machineId`/`machine_id` (`input-schema-fallbacks.json`), so a native tool caller can invoke it.
+- `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` (`:1114-1120`) registers `lay_up_machine`, domain `machinery`, order 72.8, phase `M/A/E`, with a hand-written schema exposing `machineId`, `machine_id`, `structureId`, `structure_id`, `daysUntilFreeze`, `fuelLitres`, `dry_run` (`:1123-1135`); the fallback JSON also lists machine id keys.
+- Guards: unknown machine `UNKNOWN_MACHINE` (`:1142-1147`), `ALREADY_LAID_UP` for same-year repeats (`:1149-1158`), `NO_COVERED_STORAGE` / `SHED_FAILED` / `SHED_FULL` via `coveredShedForLayUp` (`:1164-1193`), `UNKNOWN_IMPLEMENT` via catalog (`:1195-1207`), `INSUFFICIENT_FUNDS` (`:1208-1214`).
+- **Real cost:** `postLedgerEntry` debits `repairs` 8,500 and credits `cash` 8,500 (`MACHINE_LAY_UP_COST_CENTS`, `machinery-system.ts:1455`; tool `:1228-1244`). State stamps `laidUp`, `layUpStructureId`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpDay` (`:1245-1266`) and sprayers get a `sprayerLayUp` drained/segregated record (`:1257-1265`).
+- `MACHINE_LAY_UP_NOTICE` (`machinery-system.ts:1458`) is emitted with the cost in the message (`machinery-logistics.ts:1275-1288`).
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- The $85 cost is a **flat per-machine amount** independent of machine size, condition or exposure (`machinery-system.ts:962`), so the economic trade-off is crude.
-- Because the tool already stamps `laidUp: true` immediately, the night pass's idempotence check (`:996`) means the night pass mostly re-affirms the tool action in `standard`; the two write paths are near-duplicate logic that could diverge.
-- There is no "fog + fuel as separate actions" granularity — lay-up is one atomic flag.
+- `daysUntilFreeze` and `fuelLitres` are accepted but never read by the handler (grep of the handler shows only `machineId`, `structureId`, `dry_run`); an agent cannot pass a planned lay-up date or a fuel amount.
+- `applyMachineLayUp` (`machinery-system.ts:1541`) is module-private; the public action is a second implementation of the same cost/stamp/notice inside the tool, so the cited symbol is not directly reachable or callable from the tool surface.
 
 ## How to fix
 
-- Price lay-up from machine size/condition (e.g. a published per-kind cost table) and publish the quote in `get_machinery_status` before the call.
-- Consolidate the tool and night-pass writes into one helper so `layUpRequested` and `laidUp` cannot disagree.
+- Either remove the unused args or implement them (derive `daysUntilFreeze` from `daysUntilFreezingSeason`, use `fuelLitres` with `refuelTank`).
+- Export `applyMachineLayUp` and have the tool call it so one authority owns the cost/stamp.

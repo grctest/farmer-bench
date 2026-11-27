@@ -1,11 +1,19 @@
-# 01 — Stream isolation
+# Stage 1 — Stream isolation
 
-**Intent.** `lat.md/design-decisions.md#Determinism first` and `lat.md/simulation.md#Determinism` require every stochastic path to be seed-addressed through isolated streams; `lat.md/precision-agronomy.md#Vertebrate pests#Seeded pressure:51` says each seed "addresses its own isolated vertebrate field before any noise or control math applies."
+## Question
 
-**Trace.** `src/farmbench/core/rng.ts#RNG_STREAMS:72` lists `'wildlife'` as a dedicated canonical stream. `src/farmbench/core/rng.ts#uniform` frames seed, stream, day, `phase` and `index` into a BLAKE2b digest; `rngPhaseCoordinate(yearIndex, 'wildlife', 'field', field.id)` adds year and field identity to `phase`. `src/farmbench/engine/wildlife.ts#wildlifePressure:164-177` uses exactly that coordinate and `uniform(seed, 'wildlife', clock.day, phase, index)`; `wildlifeObservation:197-208` reuses the same stream with a distinct `'scout'` phase coordinate and index offset `20 + index`.
+Does `RNG_STREAMS` isolate the `wildlife` draw by seed, day and field?
 
-**Observed (`probes/probe-main.ts`, seed 1).** `hasWildlifeStream: true`; `phaseCoordinate: [0,"wildlife","field","F-001"]`; raw `uniform('1','wildlife',210,…,0) = 0.039186592431320943` vs seed 2 `0.11638361292675248` and seed 1 day 211 `0.9411508606575592` — one coordinate change moves the draw, so seed/day/field addressing is real. Two identical seed-1 builds produced identical clock and hidden pressure (stage 7).
+## Intended contract
 
-**Verdict.** Works. The `wildlife` stream is isolated and seed-addressed by day, year and field; changing the seed or day changes the draw without touching other domains.
+`lat.md/design-decisions.md#Determinism first`: every stochastic path is seed-addressed through isolated streams.
 
-**Fix.** None for isolation. The only adjacent defect is that the phase coordinate contains no observation counter, so repeat scouting on one day reuses the identical noise draw — see [03-noisy-sightings.md](03-noisy-sightings.md) and finding F6.
+## Evidence
+
+- **Source-verified:** `src/farmbench/core/rng.ts#RNG_STREAMS:7-92` includes `'wildlife'` at `:72`; `uniform`/`rngPhaseCoordinate` take `(seed, stream, day, phase, index)` so a draw is addressed by seed, run day and phase coordinate.
+- **Source-verified:** `src/farmbench/engine/wildlife.ts#wildlifePressure:197-225` draws through that stream; `src/farmbench/engine/soil-test.ts` and other systems use their own named streams.
+- **Runtime-probed:** `RNG_STREAMS.includes('wildlife') === true`; `uniform('1','wildlife',8,'field-phase',0)=0.785731…` vs `uniform('2','wildlife',8,'field-phase',0)=0.486215…` — seed separates the same-day draw.
+
+## Verdict
+
+**Works.** No finding at this stage.

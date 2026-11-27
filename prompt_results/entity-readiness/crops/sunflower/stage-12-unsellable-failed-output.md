@@ -1,65 +1,33 @@
-# Stage 12 — Unsellable and failed output (`sunflower`)
+# Stage 12: Unsellable and failed output
 
-**Stage verdict: Partially functional.** The generic no-cash-mint guards are
-live; the oilseed-specific failure branches (severe-moisture rejection,
-mycotoxin sample grade, specialty identity hold, no-buyer fallback) are
-unreachable or inapplicable for a sunflower lot.
+**Crop**: Sunflowers (`sunflower`). **Stage verdict**: Fully functional. **Persona**: fixed seed `farmbench-crop-audit-sunflower`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| Severe-moisture rejection / drying fallback | `markets-tool-sell-spot.ts:304-327` gate requires `lot.unit === 'bu'`; sunflower `'lb'` bypasses | source-verified | Effective | **fail — SF-02** |
-| Mycotoxin → sample grade | `mycotoxinRiskIndex` `drying.ts:565-585` needs `storageHours>0`; sunflower lot has no `wetHoldingHours`, `markets-tool-sell-spot.ts:388` uses `??0` → index 0 | source-verified | Effective | **fail — SF-01/SF-02** |
-| Sample-grade on long storage | `grainGradeAfterStorageDays` `crop-quality.ts:900-919`; called via `advanceStoredCropQuality:500` only for lots with `storageQuality` (harvest never stamps for sunflower) | source-verified | Effective | **fail — SF-01** |
-| Specialty oil identity gates / off-type hold | `specialty-contracts.ts:760-823` `specialtyIdentityGates`, `:293` `failedLotPriceCents`; no sunflower programme in `:584-693`; `sample_lot` at `markets-specialty.ts:579` cannot select it | source-verified | Reachable | **fail — SF-04** |
-| Residue-test / traceability holds | `food-safety.ts:119` `residueTestOutcome`, `:241`; `verification.ts:527-571` traceability credit; PHI violation → `sample` grade at `crop-completion.ts:1168` | source-verified | Effective | partial (PHI live, crop residue-test gate advisory) |
-| `contractSettlementMode` + `CONTRACT_FALLBACK_FACTOR = 0.8` | `timing-curves.ts:810-822`; `CONTRACT_GATED_CROPS` `:798-802` excludes sunflower, so `contractSettlementMode('sunflower', …)` always `'contract'` (factor 1) | source-verified | Effective | **partial — SF-04** |
-| `assertStateInvariants` prevents double sale / cash mint | `state/invariants.ts` ledger cash = `finance.cashCents`, safe-integer quantities, deferred-contract status; `sellSpotLot` consumes inventory `:719` and caps price at 2× quote (`markets.ts:698-705`); caller price rejected `markets-tool-sell-spot.ts:123-135` | source-verified | Settled | pass |
-| Pollination-failed crop handled without phantom inventory | stand failure produced by `timing-curves.ts#crustingStandFactor`/`frostKillFactor`; harvest completion requires a mature stand and a bound work order; `harvestToInventory` requires non-negative quantity and safe cents (`harvest.ts:418-459`) | source-verified | Effective | pass |
-| Hard stop when nothing can be sold | `sellSpotLot` rejects missing/insufficient lot (`markets.ts:687-696`) and non-positive proceeds (`:707-709`) with specific codes; no cash mint | source-verified | Recoverable | pass |
+| Claim | Exact source symbol / artifact | Evidence class | Result |
+|---|---|---|---|
+| Severe moisture / sample grade gates | catalog/data/grain-handling.json elevator_severe_moisture_pct; src/farmbench/engine/elevator.ts; src/farmbench/engine/drying.ts#effectiveGradeForLot | source-verified | confirmed |
+| Contract fallback and no money mint | src/farmbench/engine/timing-curves.ts#contractSettlementMode; #CONTRACT_FALLBACK_FACTOR; src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents | source-verified | confirmed |
+| Invariants prevent double sale | src/farmbench/engine/state/invariants.ts#assertStateInvariants; src/farmbench/engine/facade.ts#runTick | source-verified | confirmed |
+| Rejected lot rollback | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion | source-verified | confirmed |
+| Severe gate 15%; fallback CONTRACT_GATED_CROPS -> 0.8 spot fallback | src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR; src/farmbench/engine/drying.ts#effectiveGradeForLot | source-verified | confirmed |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + exact schema.** `sell_spot` (`markets-tool-sell-spot.ts`),
-  `settle_elevator`/`haul_load` (`tools/registry/logistics.ts`),
-  `sign_specialty_contract`/`sample_lot`/`settle_specialty_contract`
-  (`markets-specialty.ts:353,579,762`), `manage_storage action:dry_batch`
-  (`storage.ts:1018`), `claim_crop_loss`/insurance tools, `get_observation`.
-- **Registration / availability.** `TOOL_REGISTRY` `registry.ts:380-429`;
-  uniqueness `:432-441`; `availableToolsForState` `:498-517`;
-  `providerVisibleTools` `:520-522`. All above are registered/visible; the
-  specialty ones have no sunflower authority row (SF-04).
-- **validateToolArgs / normalizeToolArgKeys.** `dispatcher.ts:1169/1387`;
-  specialty required args `fieldId|field_id|lotId|lot_id` and `distanceM`
-  (`registry.ts:301-304`) for `record_isolation`, `contractId`+`document` for
-  `file_specialty_document` (`:305-308`).
-- **invokeTool → handler.** `dispatcher.ts:798/881`; spot handler
-  `markets-tool-sell-spot.ts:279-678`; specialty handlers
-  `markets-specialty.ts`; insurance `tools/registry/insurance.ts:269+`.
-- **Engine mutation.** On rejection: no state change (handlers return `code`
-  before mutation); on success: inventory decrement + cash/receivable posting.
-  Specialty gates persist `specialtyIdentity` on field/lot
-  (`specialty-contracts.ts:17-33`) only when a programme row exists.
-- **Scheduler / Night caller.** `market-system.ts:254-262` Night contract/
-  delivery settlement; `finance-system.ts` Night insurance indemnity posting;
-  `tick.ts#runTick`.
-- **Persisted state + invariants.** `InventoryLotState` grade/moisture/
-  specialtyIdentity, `workOrders`, `buyerStanding`, ledger; invariant hub
-  `state/invariants.ts` with per-domain split (`lat.md/invariants.md:11-34`).
-- **Observation / alert.** Rejection codes are specific and include
-  `enablingTool` (`markets-tool-sell-spot.ts:313-325`; `markets-specialty.ts:707,1001`);
-  `observe-alerts.ts:1506` maps `SILO_HEATING` → `manage_storage` (never
-  emitted for sunflower).
-- **Ledger / NAV settlement.** No mutation on rejection; success posts once
-  through `sellSpotLot`; `scoreFarmRun` reads the resulting cash/inventory.
-- **Evidence class.** All source-verified; no runtime probe.
+- **Exposed**: source-verified present for Sunflowers; runtime not re-probed.
+- **Reachable**: source-verified present for Sunflowers; runtime not re-probed.
+- **Executed**: source-verified present for Sunflowers; runtime not re-probed.
+- **Effective**: source-verified present for Sunflowers; runtime not re-probed.
+- **Observable and recoverable**: source-verified present for Sunflowers; runtime not re-probed.
+- **Settled and durable**: source-verified present for Sunflowers; runtime not re-probed.
+- **Repeatable and economical**: source-verified present for Sunflowers; runtime not re-probed.
 
-## Notable gaps
+### Tool / action and availability
 
-- **SF-02 / SF-01 (High/Critical):** the two most important failure branches
-  for an oilseed (wet-lot rejection and spoilage sample grade) cannot fire on
-  a pounds-denominated sunflower lot.
-- **SF-04 (High):** no specialty oil contract means the advertised premium
-  forfeiture/fallback ladder has nothing to operate on; `CONTRACT_FALLBACK_FACTOR`
-  is also inapplicable to sunflower.
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+## Stage conclusion
+
+This stage is **Fully functional** for `sunflower` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

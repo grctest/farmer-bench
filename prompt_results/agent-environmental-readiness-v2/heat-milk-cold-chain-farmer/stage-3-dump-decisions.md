@@ -1,23 +1,17 @@
 # Stage 3 — Dump decisions
 
-**Verdict: Fully ready.** Dumps are graded, state-derived and actually remove saleable milk and production; the two dump thresholds are now unified.
+**Question:** are dump notices real, and do forced dumps actually remove saleable milk?
 
-## What works
+**Design intent:** `lat.md/livestock.md:69,71` describes `tankDumpNotice` as the agent-visible failed-chain flag and the graded warm-tank gate.
 
-- `src/farmbench/engine/dairy-operations.ts#tankDumpShare` (`:190-203`) returns 0 ≤4 °C, 1 ≥9 °C and a linear grade between; `dairyTankTick` returns it (`:216-234`) and `tankDumpNotice` raises `WARM_TANK`/`COOLER_FAILURE` only when a dump actually occurs (`:248-267`).
-- Night settlement scales `productUnitsPerHead` by `(1 - tankDumpShareValue)` (`livestock-tick-helpers.ts:501-518`) and zeroes product units at a full dump (`livestock-tick.ts:1080-1083`), so saleable milk genuinely disappears.
-- Sale path: `sellLivestockProduct` derives temperature from herd state, refuses a sale only at full dump, and multiplies revenue by `(1 - dumpShare)` (`registry-livestock-sales.ts:498-505,714-733`) — the old binary `tankCoolingOk` block is neutralised by passing `Math.min(temp, 4)`, so a 6 °C load is discounted rather than all-or-nothing.
-- `WARM_TANK` notices are posted at Night and a dairy tank alert is published interactively.
+**Source-verified mechanics:**
+- `src/farmbench/engine/dairy-operations.ts:317-330` — `tankDumpShare(t)`: 0 at ≤4 °C, 1 at ≥9 °C, linear between.
+- `src/farmbench/engine/dairy-operations.ts:375-394` — `tankDumpNotice` returns `COOLER_FAILURE` when the event is active, `WARM_TANK` only when `dumpShare > 0`, and `null` when neither; requires `isDairy && night && productUnits > 0`.
+- `src/farmbench/engine/livestock-tick.ts:549-566` — the live tick calls `tankDumpNotice` with the real `dumpShare` and pushes a `NOTICE-WARM/COOLER-...` entry.
+- `src/farmbench/engine/livestock-tick.ts:568-581` — at full dump, `dumpedMilkLossCents` posts a real ledger debit.
+- `src/farmbench/engine/livestock-tick-helpers.ts:516,520-539` — `productUnitsPerHead` returns 0 at full dump and scales daily milk by `(1 - tankDumpShareValue)` otherwise: saleable milk is genuinely destroyed, not just flagged.
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts:995-1004` — at sale, `dumpShare >= 1` returns `COOLER_FAILURE` with no sale; a partial dump scales `revenueCents` by `(1 - dumpShare)`.
 
-## What is broken / missing for an agent
+**Broken / missing (HIGH):** `src/farmbench/engine/observe-alerts.ts:1311-1321` calls `tankDumpNotice` with a hard-coded `dumpShare: 0`. Because of the `!coolerFailure && dumpShare <= 0` guard at `dairy-operations.ts:385`, a warm tank *without* the cooler-failure event produces `null` — so the high-severity `finance` alert never fires, even though the outer condition `(tankTempC > 3 || coolerFailure)` is true. The nightly `get_notices` path still reports WARM_TANK from the live tick, so the information exists but the observation alert layer silently drops it.
 
-- `collect` still accepts a caller-supplied `tankTempC` override for `milkAndBlock` (`registry-livestock.ts:727-744`) while `sell` ignores it (`registry-livestock-sales.ts:490-505`). A text-only agent could pass a low reading and change the collect gate without cooling the tank.
-- `enterpriseAlerts` passes `dumpShare: 0` to `tankDumpNotice` (`observe-alerts.ts:1022-1027`), so that alert path under-reports graded dumps.
-
-## How to fix
-
-- Remove or validate the caller `tankTempC` against state in `collect`, and pass the real `tankDumpShare` in `enterpriseAlerts`.
-
-## Citations
-
-`lat.md/enterprise-economics#Chains and sale paths`; `src/farmbench/engine/dairy-operations.ts:190-203,216-267`; `src/farmbench/engine/livestock-tick-helpers.ts:501-518`; `src/farmbench/engine/livestock-tick.ts:1080-1083`; `src/farmbench/tools/livestock/registry-livestock-sales.ts:498-505,714-753`; `src/farmbench/tools/livestock/registry-livestock.ts:727-744`; `src/farmbench/engine/observe-alerts.ts:1022-1030`.
+**Fix:** in `observe-alerts.ts:1311-1317`, pass `dumpShare: tankDumpShare(herd.tankTempC ?? 3)` and replace the duplicated conditional with `if (dump !== null)`.

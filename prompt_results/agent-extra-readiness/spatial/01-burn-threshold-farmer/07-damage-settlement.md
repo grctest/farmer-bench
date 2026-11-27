@@ -1,32 +1,26 @@
 # Stage 7 — Damage settlement
 
-## Question
+Question: does a burned cell reduce `qDayRollup` quality, yield or NAV in the same seeded run?
 
-Does a burned or spray-damaged cell reduce `qDayRollup` quality, yield or NAV in the same seeded run?
+## Source-verified settlement path
 
-## Intended contract (docs)
+Night close: `grid-tick.ts#closeNightChunks:761` writes per-cell `qDay` via `closeDayCell`, `:788` calls `qDayRollup`, and `:871-877` stores `state.gridQuality.fields[fieldId] = { qDay, qDayByZone, day, checksum }`.
 
-`lat.md/spatial-internals.md#Cell kernels` (line 11) says `closeDayCell` closes the day as `q_day = prod Q_c^s_c`, with burn thresholds keeping per-cell means from reproducing the whole-field burn bug. `lat.md/spatial-internals.md#Cell nutrient and spray health` (line 47) says `qDayForCell` plus `qDayRollup` aggregate cell quality. `lat.md/finance-night.md` / `lat.md/crop-operations.md#Nutrient uptake and settlement` (lines 13–17) tie nutrient quality into harvest settlement.
+Consumers:
 
-## What works
+- `src/farmbench/engine/crop-completion.ts:1297,1503` calls `grid-tick.ts#gridQualityFactorFor:189-202`, which reads `state.gridQuality?.fields[fieldId]` and returns a clamped quality factor. This is the canonical yield/harvest path, so grid quality **does** reach settlement in the current tree (the older audit's "test-only rollup" claim is stale).
+- `src/farmbench/engine/realism/zone-nav.ts#zoneCropValues:37-66` multiplies zone growing/perennial value by `state.gridQuality.fields[fieldId].qDayByZone[zoneId]`, and `src/farmbench/engine/scoring.ts#cropAssetValues:1103` calls it from `computeNav`.
 
-- `qDayRollup` is live at the Night close: `src/farmbench/engine/spatial/grid-tick.ts#closeNightChunks:652` computes `rollup.byZone`/`rollup.field` and returns them as `qDayByZone`/`fieldQDay` (`:658-663`), pushed into `GridFieldStats` by `applyGridTickToState:737-750`.
-- The legacy scalar path does settle burn: `crop-nutrients.ts#applyCropNutrientUptake:270-279` multiplies `nutrientQuality` by the burn factors, and `src/farmbench/engine/agronomy.ts:1111` debits physical quality by `field.sprayDamage` in the yield chain.
+## Runtime probe [runtime-probed]
 
-## What is broken or missing for an AI agent
+`state2.ts`: a cropped realism field (1 m, 161,800 cells) Night tick closed 52 chunks, produced `qDayByZone {Z-01: 1}`, `fieldQDay: 1`, wrote one `gridQuality` field, and `gridQualityFactorFor` returned 1. The probe used a synthetic crop stand with no burn, so it proves the write path, not a quality debit. `pure.ts` proved `qDayForCell` with nutrient 0.3 → 0.818 (geometric blend); the dilution case at stage 4 shows how a burned cell is averaged.
 
-- **`fieldQDay`/`qDayByZone` never leave the grid module.** `applyGridTickToState:825` stores them in module-local `lastStats`; the only accessor is `lastGridTickStats():166`, whose callers are `tests/unit/engine/grid-tick-wiring.test.ts` and `tests/unit/engine/realism-materialization.test.ts` — no production consumer (repo-wide grep). `applyGridTickToState` returns `{...state, notices}` (`:827`), so no quality field is written to `FarmState`. Burn damage therefore cannot reduce quality, yield or NAV in a realism run.
-- **Zone spray damage does not reach the yield path.** `applySprayToZones` writes `zone.sprayDamage` (`spatial-nutrients-spray-health.ts:824`) → `writeZonePlots:495-513` → `zones[].sprayDamage`, but `src/farmbench/engine/crop-zones.ts` never reads `sprayDamage` for zone yield (`advanceZoneTick:545-566` builds quality from caller inputs, all default 1 in the realism zone lifecycle). Only the legacy `field.sprayDamage` is debited at `agronomy.ts:1111`.
-- **The grid's physical-quality channel ignores spray entirely.** `grid-tick.ts:497-505` passes `physicalQuality: Math.max(0, 1 - 0.5*delta.hailSwath01)` — hail only; the source comment at `:381-383` admits "per-cell pest/spray wiring belongs to §D/§E" (which is not wired). `kernels.ts#sprayDepositCell:200` has no caller (stage 5).
-- **Probe confirms flat quality:** `[evidence/probe-apply.json](evidence/probe-apply.json)` control and fertilize runs both report `qDay: 1` before and after 48 ticks despite nutrient-state changes; `[evidence/probe-orientation.json](evidence/probe-orientation.json)` shows no qDay/sprayDamage in any observation tool.
+## What is broken
+
+- Burn input is disconnected from tool applications (F1), so the quality that reaches yield/NAV is driven by seeded soil noise, not by what the agent applied.
+- `nutrientQByZone` and `qDayByZone` are written into `gridQuality` but no tool exposes them (stage 1), so the agent cannot verify the debit that changed NAV.
+- `sprayDepositCell` is unwired; grid physical quality is hail-only (`grid-tick.ts:638`), so a local over-spray cannot debit cell quality on the grid path.
 
 ## Fix
 
-1. Commit Night-close quality into state: add `field.qDayByZone`/`field.fieldQDay` in `applyGridTickToState:737-750` and have the agronomy quality/yield path multiply by `fieldQDay` (or zone mean) before settlement.
-2. In `writeZonePlots`, also fold `zone.sprayDamage` into the corresponding zone's physical-quality input so `crop-zones.ts#advanceZoneTick` receives a non-neutral `physicalQuality` at harvest.
-3. Call `kernels.ts#sprayDepositCell` in `updateDirtyChunks` so per-cell spray deposit debits physical quality, replacing the hail-only value at `grid-tick.ts:502`.
-4. Expose `fieldQDay`/`qDayByZone` through observation (stage 1) and add a seeded test asserting NAV/yield drops after a burned pass.
-
-## Evidence citations
-
-`src/farmbench/engine/spatial/grid-tick.ts#closeNightChunks:541-664`, `#applyGridTickToState:673-828`, `#lastGridTickStats:166`; `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayRollup:1147`; `src/farmbench/engine/crop-zones.ts#advanceZoneTick:526-567`; `src/farmbench/engine/agronomy.ts:1111`; `--seed 1` probe `probe-apply.json` (`qDay: 1` throughout).
+Wire tool applications into cell rasters (F1), pass worked masks into `qDayRollup` (F2), call `sprayDepositCell` in `updateDirtyChunks`, and expose `qDayByZone`/`nutrientQByZone` through `get_grid_status`.

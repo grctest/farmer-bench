@@ -1,260 +1,120 @@
-# Findings and fixes — stone picker
+# Findings and fixes — Stone picker
 
-Ranking: **Critical** = core-loop blocker / state corruption / harness crash / money
-mint; **High** = advertised capability dead, materially misleading, economically
-exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or
-material agent friction; **Low** = localized schema/document/helper drift.
+Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-Counts: Critical **0**, High **5**, Medium **5**, Low **2**.
+**source-verified** = read directly from current `src/` and `lat.md/` files at audit time. **source-derived** = deterministic arithmetic over source literals (can prove an impossibility, never runtime success). **committed-artifact** = dated evidence in the repo (README/CHANGELOG/lat.md reports); not proof of today's behaviour. **runtime-probed** = a probe actually executed by this auditor: **none were run in this audit**.
 
-All claims in this file are **source-verified** from current `src/`; no runtime probe
-was performed.
+Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead or materially misleading; Medium = partial mechanic, hidden state or agent friction; Low = localised schema/document/helper drift.
 
----
+## Ranked findings
 
-## SP-01 — High — Catalog 3 ac/h and 2.4 m never reach the work-order rate
+#### COMMON-01 — A second purchase of the same equipment id is not refused [Medium]
 
-The catalog row publishes `acres_per_hour: 3` and `working_width_m: 2.4`
-(`catalog/data/equipment.json#stone_picker`). The live rate comes instead from
-caller-supplied `implementWidthM`/`speedKmh` (defaults 6 m / 6 kph) in
-`tools/registry-work-orders.ts#createOperationWorkOrder` lines 316-326, which feeds
-`engine/physics.ts#planOperation`. `acres_per_hour` is read only by
-`catalog/economics.ts#representativeMachineHoursPerHa` (plant/harvest reporting). No
-bound is applied to the caller width/speed, so an agent can complete a 40-acre pass in
-one tick by passing large values, or unknowingly work at 7.1 ac/h with the defaults.
+Evidence class: source-verified. `buy_machine` dedupes only `milking_parlor` (`src/farmbench/tools/registry/machinery.ts:989-999`); all other ids, including every machine in this batch, can be bought repeatedly because the unique `machineId` is freshly issued (line 939) and `DUPLICATE_MACHINE` only checks that id (lines 983-987). The prompt's 'refuses a second purchase' is therefore false for this entity.
 
-**Fix.** In `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`,
-accept an optional `context` catalog and derive `implementWidthM` and `speedKmh` from
-the bound machine's `equipmentId`/`attachmentId` catalog row (use
-`acres_per_hour` as the authoritative rate; derive speed only when the row publishes
-it). Reject caller overrides with `VALIDATION_ERROR` unless within a catalog-derived
-band; apply the same derivation in
-`src/farmbench/tools/registry-work-order-zones.ts#planForZoneRequest`.
+**Fix:** Generalise the `DUPLICATE_EQUIPMENT` branch in `buy_machine` (`src/farmbench/tools/registry/machinery.ts:989-999`) to any `equipmentId`, keeping `DUPLICATE_EQUIPMENT` + `enablingTool: 'sell_machine'`; keep the used/new distinction if a second used unit is intentionally legal.
 
-**Regression.** Positive: create a stone_pick order bound to the picker/75 hp tractor
-and confirm `areaRateAcH ≈ 3` (after condition factor) without passing width/speed.
-Negative: submit `implementWidthM: 1000, speedKmh: 1000` and confirm
-`VALIDATION_ERROR` and unchanged `state.workOrders`.
+**Positive regression:** Buy one entity, expect OK and one owned machine; attempt a second buy of the same id, expect `DUPLICATE_EQUIPMENT` and unchanged cash.
 
----
+**Negative regression:** Buy a different equipment id after the first, expect OK; sell the first then rebuy, expect OK.
 
-## SP-02 — High — Picker/tractor compatibility is optional at activation and dispatch
+#### COMMON-06 — `recommendationId` on `buy_machine` is handler-only, absent from the closed provider schema [Medium]
 
-`checkMachineConfigure` (`engine/machinery.ts:463-524`) enforces 75 hp and the
-`stone_pick` capability only when `attachmentId` is supplied. Activation
-(`tools/registry-work-order-activation.ts#resolveMachineBinding`, 753-884) skips the
-check when the arg is absent, and `machineCapabilityVerdict`
-(`engine/scheduler/machine-capability.ts:68-220`) tests only fleet-wide capability
-(109-118), never that the *bound* machine carries `stone_pick`. An order can therefore
-run on a tractor or cultivator with no picker attached.
+Evidence class: source-verified. `buy_machine` reads `recommendationId` (`registry/machinery.ts:1029`) and enforces freshness/match, but the generated closed fallback key set for `buy_machine` in `src/farmbench/tools/input-schema-fallbacks.json` omits it; `exportToolSchemas` (`registry.ts:802-820`) publishes that closed schema, so a provider-driven call cannot use the advice-consumption path.
 
-**Fix.** In `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`,
-add a per-machine check: resolve the machine's `attachmentId`/`configure.attachmentId`
-catalog row and require `capabilities.includes(order.operation)` and
-`power_hp >= required_power_hp` for `stone_pick` (mirror the spray/harvest branch).
-In `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`,
-require an explicit `attachmentId` or an already-stamped attachment for
-`stone_pick`, returning `IMPLEMENT_INCOMPATIBLE` with a name of `configure_machine`.
+**Fix:** Add `recommendationId` (and any snake_case alias the handler accepts) to the `buy_machine` key list in `input-schema-fallbacks.json`; regenerate the schema manifest.
 
-**Regression.** Positive: bind picker to utility_tractor_75, activate, work order goes
-`active`. Negative: activate the same order with `machineId` of a machine whose
-attachment lacks `stone_pick` and confirm `IMPLEMENT_INCOMPATIBLE` with no state change.
+**Positive regression:** A provider call with a fresh persisted `recommendationId` passes validation and returns `recommendationConsumed`.
 
----
+**Negative regression:** A stale or mismatched id still returns `STALE_ADVICE`/`VALIDATION_ERROR` without debiting cash.
 
-## SP-03 — High — Leased picker becomes permanent capacity and the auction lease guard is dead
+#### COMMON-07 — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only [Medium]
 
-`lease_machine` (`tools/registry/machinery.ts:785-811`) appends the machine with
-`purchaseCostCents/resaleValueCents/fullConditionValueCents = 0` but never stamps
-`leased`, lease expiry, or a return site. `machineryLeaseNight`
-(`engine/finance/obligations-night.ts#machineryLeaseNight` 334-379) settles payments
-but does not release the asset. `list_machine_auction` checks `machine.leased === true`
-(`tools/registry/machinery-auction.ts:44-50`), a field no writer sets anywhere in
-`src/`. A lease that starts late in the year can also pay only a few of the 12
-monthly instalments inside the 365-day horizon while keeping the capacity.
+Evidence class: source-verified. Every implement in this batch publishes `fuel_capacity_l: null` in `equipment.json`, and `buy_machine` only stamps `fuelTankL` for irrigation/loader families (`registry/machinery.ts:1253-1265`). `FUEL_RESERVE_INSUFFICIENT` (`registry-work-order-activation.ts:943-970`) and `fuelBurnAgainstReserve` (`machinery.ts:1221-1241`) therefore gate the power unit; an 'empty implement tank' is not a modelled state.
 
-**Fix.** Stamp `leased: true`, `leaseExpiryYearIndex`, `leaseExpiryDay` in
-`src/farmbench/tools/registry/machinery.ts#lease_machine`; add a Night release pass in
-`src/farmbench/engine/machinery-system.ts#createMachinerySystem` that removes or
-unbinds a leased machine once the expiry ordinal passes, and emits a notice naming the
-next enabling tool. Keep the `LEASED_MACHINE` auction guard.
+**Fix:** Either stamp tractor-derived `fuelTankL` on the bound implement at configure time, or document in `lat.md/machinery-labor.md` that fuel is tractor-mediated and the implement refuels via its power unit.
 
-**Regression.** Positive: lease at day 1, confirm 12 scheduled payments and removal
-at expiry. Negative: attempt `list_machine_auction` on a leased picker before expiry
-and confirm `LEASED_MACHINE`.
+**Positive regression:** A fuelled tractor pulls the implement and the order progresses; a dry tractor pauses with `FUEL_RESERVE_INSUFFICIENT`.
 
----
+**Negative regression:** An implement with no tank can still be bound and worked when its tractor has usable litres above 5 L.
 
-## SP-04 — High — Winter lay-up does not block hitching
+#### COMMON-08 — Night lay-up needs a covered shed and an explicit request in `standard` [Medium]
 
-`laidUp` is written by `lay_up_machine` (`tools/registry/machinery-logistics.ts:768-775`)
-and the Night pass (`engine/machinery-system.ts:1030-1040`) and read only by
-observation (`engine/observe-alerts.ts:931`). It is not checked by
-`activateOperationWorkOrder`, `machineCapabilityVerdict`,
-`capacityResourcesForState` (`engine/scheduler/capacity.ts:87-93`), or the scheduler's
-active-order loop. A laid-up picker can still be activated and work.
+Evidence class: source-verified. `applyMachineLayUp` (`machinery-system.ts:1541-1620`) skips a machine when `coveredShedForNightLayUp` returns null (lines 1520-1539) and, under `standard`, when `layUpRequested !== true` (line 1551). The 8,500¢ charge (`MACHINE_LAY_UP_COST_CENTS`, line 1455) only posts when those prerequisites hold, so a lay-up can silently not happen.
 
-**Fix.** Add a `laidUp && layUpYearIndex === state.clock.yearIndex` refusal in
-`src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`
-(after the grounded check at 118-128) and in
-`src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`,
-returning a dedicated `MACHINE_LAID_UP` code with `enablingTool` for the un-lay action;
-exclude laid-up machines in `capacityResourcesForState`.
+**Fix:** Make `lay_up_machine` return a specific `NO_COVERED_SHED`/`NOT_REQUESTED` code and publish the shed prerequisite in `buildObservation`/`get_machinery_status`.
 
-**Regression.** Positive: lay up the picker, attempt activation, confirm
-`MACHINE_LAID_UP` and an unchanged order. Negative: un-lay (new tool) / next year,
-confirm activation succeeds.
+**Positive regression:** With a serviceable `machine_shed` and a requested lay-up, Night posts 8,500¢ and sets `laidUp`.
 
----
+**Negative regression:** With no shed, Night makes no posting and the unit remains bindable; agent sees an enabling code.
 
-## SP-05 — High — Scheduled maintenance debit is not the stated 2% + 12,000¢
+#### STONE-01 — Stone affects harvest dockage and damage, not `potatoBlightQuality` itself [Medium]
 
-`machineMaintenanceCostCents` (`engine/machinery.ts:166-172`) is 2% of purchase basis
-plus 12,000¢, and `schedule_maintenance` reports that figure
-(`tools/registry/machinery.ts:672`). But Night `runScheduledMaintenance`
-(`engine/machinery-system.ts:1149-1164`) charges
-`max(parts + fixedFee, machineMaintenanceCostCents)` where
-`parts = repairQuoteCents(fullConditionValue, 100 − condition)` — a full condition
-restoration billed at ~1% of full value per lost point. For a 1,500,000¢ picker at
-condition 50 this debits ~762,000¢ instead of 42,000¢, a 18× hidden cash drain.
+Evidence class: source-verified. `potatoBlightQuality(pressure)` (`crop-quality.ts:93-96`) is a blight-only curve. Stone is priced by `stoneBruiseDockagePct` at settlement (`crop-completion.ts:1735-1744`) and by `stoneDamageProbability` (line 2447), and folds into the forecast via `potatoFieldCureForecast` (`crop-quality.ts:210-228`). The prompt's direct link to `potatoBlightQuality` is therefore indirect.
 
-**Fix.** In `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance`, charge
-exactly `machineMaintenanceCostCents(machine)`; if condition restoration is intended
-to be a rebuild, cap the condition gain to a published service increment (e.g. to
-condition 70) and price that increment explicitly, and make the schedule tool report
-the same number.
+**Fix:** Document the indirect path in `lat.md/crops.md`, or add a stone term to `potatoBlightQuality` and update every caller/forecast together.
 
-**Regression.** Positive: schedule service at condition 90, confirm a 42,000¢ debit
-and a truthful preview. Negative: schedule at condition 50 with only 100,000¢ cash,
-confirm the run succeeds (or fails with a specific `MAINTENANCE_DEFERRED`) rather than
-silently charging 762,000¢.
+**Positive regression:** Two fields with identical blight but different stone load settle at different dockage.
 
----
+**Negative regression:** A cleared field (stone 0) and a stony field with identical blight have identical `potatoBlightQuality` output.
 
-## SP-06 — Medium — 500 km service trigger has no live caller
+#### STONE-02 — Below-ceiling refusal is skipped when `stoneLoad` is undefined [Medium]
 
-`MACHINE_SERVICE_DISTANCE_KM = 500` and `machineServiceOverdue`
-(`engine/machinery.ts:338, 406-408`) are only referenced inside `machinery.ts`. The
-odometer is `realism_v1`-only (`engine/machinery-system.ts#applyMachineOdometer`), and
-`machineHoursUntilService` counts hours only. The advertised "100 hours **or** 500 km"
-service rule is therefore half-implemented for the picker.
+Evidence class: source-verified. `createOperationWorkOrder` guards `stone_pick` only when `field.stoneLoad !== undefined` (`registry-work-orders.ts:351`). `applyFieldOperationCompletion` then computes `Math.max(0, min(3, load ?? 0) - 1)` (`crop-operations.ts:1521`) and still tramples a young stand, so a field with no stone seam can take a consequence-free pass.
 
-**Fix.** Either wire a distance tracker into `applyMachineWear` for all rulesets and
-make `runScheduledMaintenance` check `machineServiceOverdue`, or remove the
-`MACHINE_SERVICE_DISTANCE_KM` claim from the service surface and document that
-implements are hour-only.
+**Fix:** Refuse `stone_pick` when `field.stoneLoad === undefined` or `<= stoneCeilingByCrop(...)`, with a `BELOW_STONE_CEILING` code and enabling tool.
 
-**Regression.** Positive: accumulate 500 km on a picker with hours below 100 and
-confirm a due-service notice. Negative: confirm no service is due at 499 km / 99 h.
+**Positive regression:** Pick a field with load 3 and potato ceiling 2 → allowed; load 2 or undefined → refused.
 
----
+**Negative regression:** A mature stand on an above-ceiling field loses exactly one stone class and no yield potential.
 
-## SP-07 — Medium — Fuel reserve enforced mid-tick, not before the order starts
+#### COMMON-02 — Three prompt-cited machinery-system symbols are module-private, not exported [Low]
 
-`FUEL_TANK_RESERVE_L = 5` and `fuelBurnAgainstReserve` (`engine/machinery.ts:819,
-912-932`) cap burn at `tank − 5` during the machinery tick (`machinery-system.ts:243,
-254`); the order pauses only *after* progress. Activation has no fuel gate, and the
-picker publishes neither `fuel_l_per_hour` nor `fuel_capacity_l`, so an unfuelled
-picker never enters the regime and bypasses the reserve entirely, while a refuelled
-one uses fallback 12 L/h and a 100 L tank (`machinery-system.ts:83-90`,
-`machinery-logistics.ts#catalogFuelCapacity`).
+Evidence class: source-verified. `applyMachineLayUp` (`machinery-system.ts:1541`), `runScheduledMaintenance` (line 1724) and `applyCalibrationConsequences` (line 931) are private `function` declarations; only `createMachinerySystem` is exported (line 217). They are live internally (call sites 511, 516, 521) but cannot be imported by the cited path.
 
-**Fix.** In `src/farmbench/engine/machinery-system.ts#workOrderFuelBurnL` and
-`src/farmbench/tools/registry-work-order-activation.ts`, add a `FUEL_RESERVE_INSUFFICIENT`
-pre-flight using projected burn for the order's `areaRateAcH`/acres vs
-`lowFuelReserveObservation(machine).usableL`, with `enablingTool: 'refuel'`. Publish a
-picker burn rate and capacity in `catalog/data/equipment.json` or document the
-tractor-tank assumption explicitly.
+**Fix:** Export the three functions from `src/farmbench/engine/machinery-system.ts` (or correct the citation to `createMachinerySystem` as the live caller).
 
-**Regression.** Positive: 100 L tank, 20 L projected burn → order starts. Negative:
-6 L tank (1 L usable) → `FUEL_RESERVE_INSUFFICIENT`, order stays proposed, no cash
-posted.
+**Positive regression:** Import `applyMachineLayUp` from the cited path in a unit fixture and call it with a clock; expect a state change.
 
----
+**Negative regression:** A Night tick through `createMachinerySystem` still performs lay-up/service/calibration with no duplicate charge.
 
-## SP-08 — Medium — Cold-start alert dead from fraction/percent mismatch
+#### COMMON-03 — `configureToolEntries` is a barrel alias, not a second registration [Low]
 
-`coldStartFailureRisk` returns a fraction 0.25 (`engine/machinery.ts:998-1004`),
-stored into `coldStartRiskPct` by `machinery-system.ts:233,251,1097`, but
-`engine/observe-alerts.ts:922` tests `>= 25` (percent). The alert never fires, and
-`get_machinery_status` reports `0.25` under a `*Pct` field.
+Evidence class: source-verified. `src/farmbench/tools/registry/machinery.ts:128` re-exports `configureMachineToolEntry` as `configureToolEntries`; `TOOL_REGISTRY` asserts unique names (registry.ts:633-640). No shadow tool exists.
 
-**Fix.** Store `coldStartRiskPct = risk * 100` at all three write sites in
-`src/farmbench/engine/machinery-system.ts`, or change `observe-alerts.ts:922` to
-compare `>= 0.25` and rename the readouts consistently.
+**Fix:** Document the alias at `lat.md/tool-catalog.md` or rename the canonical export; do not add a second tool entry.
 
-**Regression.** Positive: summer diesel on a freezing night yields a
-`machine:cold_start` alert naming `refuel`. Negative: winter diesel yields no alert.
+**Positive regression:** `findTool('configure_machine')` resolves exactly one entry with `action: 'configure'`.
 
----
+**Negative regression:** A second registration with the same name would throw `duplicate tool name in registry`.
 
-## SP-09 — Medium — Grounded machine with an active order keeps working
+#### COMMON-04 — Auction fees are applied by `auctionSettlement`, not by `auctionRealisedGrossCents` [Low]
 
-Activation and auto-dispatch check `machineGrounded` (`registry-work-order-activation.ts:118-128`,
-`machine-capability.ts:81-92`), but the scheduler's active-order loop checks only
-`machine.condition <= 0 || outOfService` (`engine/scheduler/index.ts:567-586`), and
-`createMachinerySystem` likewise (159-167). A picker that drops below condition 40
-mid-order continues accruing hours and completing passes.
+Evidence class: source-verified. `auctionRealisedGrossCents` (`machinery.ts:1560-1616`) returns gross = book × condition × hours × age × ±10% noise. The 3% commission and 15,000¢ transport are applied by `auctionSettlement` (lines 1711-1729), called by `sell_machine` (`registry/machinery.ts:1531-1534`) and the auction tool. `lat.md/machinery-labor.md` documents this separation explicitly.
 
-**Fix.** In `src/farmbench/engine/scheduler/index.ts` active-order loop, add
-`machineGrounded(machine)` to the pause condition with reason `'machine grounded — service required'`; add the same check in
-`src/farmbench/engine/machinery-system.ts#createMachinerySystem` before wear/fuel draw.
+**Fix:** Keep the split but correct the prompt/docs to cite `auctionSettlement` for fees; add a regression asserting net = gross − 3% − 15,000¢.
 
-**Regression.** Positive: force condition 39 on an active picker order, confirm the
-order pauses with the specific reason and an alert naming `repair_machine`. Negative:
-condition 40 continues normally.
+**Positive regression:** Auction quote with known book/condition; expect gross from the helper and net from settlement.
 
----
+**Negative regression:** Zero realised gross; expect net clamped to 0 and no negative cash posting.
 
-## SP-10 — Medium — No stone ceiling decision support or below-ceiling refusal
+#### COMMON-05 — Repair downtime is not simply '2 or 4 days' [Low]
 
-`buildObservation` exposes `stoneLoad` only (`engine/observe.ts:527`); there is no
-bruise-risk projection, no before/after estimate, and no crop tolerance ceiling.
-`STONE_SENSITIVE_CROPS` is a binary set (`engine/soil-grading.ts:173-176`). A
-`stone_pick` pass on a field with `stoneLoad === 0` is a no-op **except** that a young
-crop stand still takes −3% yield potential (`engine/crop-operations.ts:1188-1203`), so
-the prompt's "consequence-free below ceiling" is false.
+Evidence class: source-verified. `repairDowntimeDays` (`machinery.ts:824-852`) = (2 if gain ≤20 else 4) + parts delay (0 stocked / 2 baseline / 5 peak, `repairPartsDelayDays` lines 810-816) − 1 express − 1 yard, floored at 1. The prompt's '2 or 4 days' omits the delay and discounts.
 
-**Fix.** Add a catalog-backed `stoneCeilingByCrop` and a `stoneBruiseRiskPct(load, crop)`
-helper in `src/farmbench/engine/soil-grading.ts`, publish both in
-`FieldObservation` (`src/farmbench/engine/observe.ts`), and refuse a stone_pick order
-below the ceiling in `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`
-with code `BELOW_STONE_CEILING`.
+**Fix:** Update the prompt citation and add a table-driven regression over `conditionGain`, `partsInStock`, `peakSeason`, `express`, `vendor`.
 
-**Regression.** Positive: stony potato field shows before/after stone and bruise risk
-and the order proceeds. Negative: field at/below ceiling produces
-`BELOW_STONE_CEILING` with no trample penalty.
+**Positive regression:** Gain 10, stocked, baseline, dealer, non-express → 2 days; gain 30, ordered, peak → 4+5=9 days.
 
----
+**Negative regression:** Gain 0 → `RangeError`; vendor other than yard/dealer → `RangeError`.
 
-## SP-11 — Low — `buy_machine` / `lease_machine` fallback schema omits `options`
+#### COMMON-09 — Invariants are checked at effect/tick boundaries, not by every tool handler [Low]
 
-Both handlers read `options`/`optionIds`/`option_ids`
-(`tools/registry/machinery.ts:136-166, 344, 713`), but the generated fallback key
-sets in `tools/input-schema-fallbacks.json` for `buy_machine` and `lease_machine` do
-not include them. `exportToolSchemas` therefore advertises a schema narrower than the
-handler surface for factory options.
+Evidence class: source-verified. `assertStateInvariants` is called by `applyEffects` (`effects.ts:115`) and `runTick` (`tick.ts:103`); the dispatcher does not call it after each `tool.invoke` (`runner/dispatcher.ts:1420-1465`). Handlers returning a state without posting effects are validated at the next phase boundary rather than synchronously.
 
-**Fix.** Regenerate `src/farmbench/tools/input-schema-fallbacks.json` so `buy_machine`
-and `lease_machine` include `options`, `optionIds`, `option_ids` (and
-`src/farmbench/tools/registry.ts#VALIDATION_ARG_KEYS` picks them up).
+**Fix:** Call `assertStateInvariants` on the post-invoke state in `invokeToolCore` when `result.stateChanged`, classifying any throw as a harness fault.
 
-**Regression.** Positive: provider-facing schema lists the option keys and an option
-purchase posts the option price. Negative: an unknown option id returns
-`VALIDATION_ERROR` with no state change.
+**Positive regression:** A handler that would write negative cash is rejected in the same call.
 
----
+**Negative regression:** Normal successful handlers remain byte-identical across a phase boundary.
 
-## SP-12 — Low — `potatoBlightQuality` is not a stone/bruise path
-
-The prompt §3 stage 10 links `potatoBlightQuality` to stone/bruise settlement, but
-`engine/crop-quality.ts#potatoBlightQuality` accepts late-blight pressure only
-(agronomy call at `agronomy.ts:1003`). Stone/bruise reaches settlement through
-`stoneBruiseDockagePct` and `stoneQualityFactor` instead. This is documentation/spec
-drift, not a broken loop.
-
-**Fix.** Update the audit prompt wording (and any design doc that implies otherwise)
-to name `stoneBruiseDockagePct`/`stoneQualityFactor`; no source change required.
-
-**Regression.** Positive: a stony potato lot takes stone dockage at harvest. Negative:
-a blight-pressure spike changes `potatoBlightQuality` but not stone dockage.

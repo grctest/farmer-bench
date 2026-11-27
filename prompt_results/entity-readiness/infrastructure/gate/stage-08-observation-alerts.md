@@ -1,29 +1,22 @@
 # Stage 08 — Observation and alerts — gate
 
-Gate classification: **Partially functional (raw status live; overdue/enabling tool missing)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Partial (source-verified).**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: `get_infrastructure_status` returns raw assets, phase `*` | `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries:267-282` |
-| source-verified: observation view has no infrastructure-asset array | `src/farmbench/engine/observe-views.ts#projectInfrastructureView:1440-1538` |
-| source-verified: `INFRASTRUCTURE_FAILED` maps to `repair_infrastructure_asset` | `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE:2026` |
-| source-verified: `INFRASTRUCTURE_INSPECTION_DUE` has no enabling-tool mapping | `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE:1989-2080, #noticeEnablingTool:2083` |
-| source-verified: notices are projected with optional enablingTool | `src/farmbench/engine/observe-views.ts:2867-2880` |
-| source-verified: `buildObservation` includes the infrastructureView | `src/farmbench/engine/observe.ts:2209,2438` |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Status tool discloses condition, due, overdue, failed, enabling tool | source-verified | infrastructure.ts:335-387 |
+| Observation view omits infrastructure assets | source-verified | observe-views.ts:1505-1604 |
+| Notices are included in observation | source-verified | observe.ts:2450, project at observe-views.ts:2965 |
+| `INFRASTRUCTURE_FAILED` mapped to repair tool | source-verified | observe-alerts.ts:2247 |
+| Due notice has no enabling-tool mapping | source-verified | observe-alerts.ts:2208-2307 (no `INFRASTRUCTURE_INSPECTION_DUE`) |
+| Kind-specific notices have no mapping | source-verified | observe-alerts.ts:2208-2307 |
 
-## Full implementation trace
+## Trace
 
-Public tool/action: `get_infrastructure_status` and `buildObservation` (read-only).
-Schema/registration: status tool is registered once, phase `*`, domain `operations`, read-only by name convention (tools/registry.ts:574).
-Reachable/executed: the handler returns `state.extendedSystems?.infrastructure?.assets ?? []` unchanged (infrastructure.ts:276-281); dispatcher read tools are callable in non-interactive phases (dispatcher.ts:989-1056).
-Effective/observable: the payload discloses `conditionPct`, `dueDay`, `failed`, `failedYearIndex`, `failedDay`, `repairCostCents` and `fieldId`, so an agent can derive overdue days itself, but no computed `overdueDays`, `daysUntilDue`, service status or `enablingTool` is published (finding F-06). The failed notice carries a repair hint via `noticeEnablingTool`; the due notice does not, and `projectInfrastructureView` contains no asset list even though it is named infrastructure (source-verified).
-Recovery: `repair_infrastructure_asset` is the published next enabling tool for failure notices; `inspect_infrastructure_asset` is not published for due notices.
-Evidence class: source-verified; no runtime probe.
+- `get_infrastructure_status` (phase `*`) returns each asset plus `overdueDays`, `daysUntilDue`, `enablingTool` (repair / inspect / null), `serviceFactor`, `serviceAvailable`, and, when `fieldId` is set, `blockingCode`/`failedAssetIds`/`failedKinds`/`scope` (:341-384). 
+- `buildObservation` builds `infrastructure: infrastructureView` (observe.ts:2319,2585), but `projectInfrastructureView` contains machines, structures, power, binDustRisk and winterisation only (observe-views.ts:1505-1604); no infrastructure-asset array. An agent relying on `buildObservation` alone will not see this gate asset's condition/due (F-04).
+- Night notices appear in `state.notices` and observation (:2450). `noticeEnablingTool` (observe-alerts.ts:2310-2316) resolves via `NOTICE_TOOL_BY_CODE`; only `INFRASTRUCTURE_FAILED` is mapped (:2247). The `INFRASTRUCTURE_INSPECTION_DUE` notice and the `INFRASTRUCTURE_FAILED_{KIND}` notice both lack entries, so the agent is told an inspection is due or a named kind failed without a discoverable next tool (F-04), despite the notice payload carrying `enablingTool` (infrastructure-assets.ts:1475,1492).
 
-## Entity-specific conclusion (gate, due day 140)
-
-NO live consumer of the gate condition for access or security. `theftDeterrenceFactor` reads security controls, patrol recency and serviced cameras only; the gate asset is never read. Live effects are the generic work-order block and generic pasture gate.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+No runtime probe.

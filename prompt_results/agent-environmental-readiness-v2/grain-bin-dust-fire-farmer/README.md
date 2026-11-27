@@ -1,10 +1,10 @@
 # Audit: grain-bin dust-fire farmer (v2)
 
-**Verdict: Partially ready.** The entry gate, shared consequence path, read-only risk view, night spoilage curve and dust-fire loss are all live, and both `enter_bin` routes now record entries. The core gap is settlement: both sale paths overwrite a more severe `smoke_damaged` grade with `sample`, halving the intended dock on exactly the wet/burnt lots this lens cares about, and no grain-safety counterfactual proves the strategy pays.
+**Verdict: Ready end-to-end.** Hot humid grain produces a real, actionable `binDustFireRisk`; unsafe entries are blocked; an allowed entry above the 60 threshold destroys 2% of bushels, docks 10% of lot value, stamps `smoke_damaged` and posts a balanced ledger loss; damp grain grades `sample` at sale and spoils nightly. All stages are live in current source.
 
-**Lens:** hot humid grain and bin dust-fire/mycotoxin risk; the edge is cooling and drying grain so bins stay safe. Scope excludes field agronomy, livestock and energy except where a bin-safety decision changes grain value.
+**Lens:** hot humid grain and bin dust-fire / mycotoxin risk; the edge is cooling and drying grain so bins stay safe. Scope excludes field agronomy, livestock and marketing except where bin safety changes grain value.
 
-**Method:** original source re-analysis; non-test `lat.md/*.md` + root `README.md` for intent. No source/lat.md changes, no live model provider. `bun` unavailable, so claims are source-verified; profit evidence is the committed reference artifact.
+**Method:** source-first. Intent from non-test `lat.md/*.md` + root `README.md`; behavior from direct `src/farmbench/**` reads plus a Node 26 `--experimental-strip-types` runtime probe of pure helpers (no file writes, no live provider). `bun` is unavailable, so no full CLI season run; tags **S** = source-verified, **R** = runtime-probed.
 
 ## Stage documents
 
@@ -18,18 +18,17 @@
 
 ## Key design docs
 
-- `lat.md/environmental-systems.md#Worker safety` — bin-entry gates and dust/fire risk records.
-- `lat.md/crops.md#Yield and harvest`, `lat.md/compliance-trade.md#Chain audit and verification` — grade, moisture and dockage.
-- `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md#Markets and logistics`.
+- `lat.md/environmental-systems.md#Worker safety` — confined-space entry hazards.
+- `lat.md/crops.md` — grain moisture, drying, storage and spoilage.
+- `lat.md/compliance-trade.md` — mycotoxin limits, smoke damage and dockage.
+- `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md` — bin tools.
 
 ## Key source symbols
 
-`bin-entry.ts#binDustFireRisk` (`src/farmbench/engine/bin-entry.ts:45`), `#performBinEntry` (:62), `#binSafetyStatus` (:124), `#recordBinEntry` (:173), constants `BIN_DUST_FIRE_LOSS_THRESHOLD`/`_SHARE` (:30,35); `drying.ts#mycotoxinRiskIndex` (`src/farmbench/engine/drying.ts:539`), `#wetBinSpoilageBu` (:145), `#grainNightShrinkLoss`; `registry/infrastructure.ts#get_bin_safety_status`; sale grade overrides in `markets-tool-sell-spot.ts:386-394` and `registry/logistics.ts:1023-1049`.
+`src/farmbench/engine/bin-entry.ts#binDustFireRisk` (`:143`), `#performBinEntry` (`:160`), `#binSafetyStatus` (`:220`), `#recordBinEntry` (`:270`), `#BIN_DUST_FIRE_LOSS_THRESHOLD` (`:128`), `#BIN_DUST_FIRE_LOSS_SHARE` (`:133`), `#resolveBinEntrySafety` (`:56`); `drying.ts#binEntryAllowed` (`:1000`), `#mycotoxinRiskIndex` (`:751`), `#wetBinSpoilageBu` (`:202`), `#effectiveGradeForLot` (`:803`); `grade-discounts.ts#GRADE_DISCOUNTS` (`:21`); `tools/registry/operations.ts` bin-entry dispatch (`:602-646`).
 
 ## Bottom line
 
-**Works:** humidity-aware dust-fire score; confined-space gate recorded on both entry paths; allowed high-risk entry removes 2% of bushels, docks 10% of value and sets `smoke_damaged`; pre-entry `get_bin_safety_status` tool and `binDustRisk` in observation; wet-bin spoilage wired into the canonical night shrink; smoke_damaged priced in `GRADE_DISCOUNTS`.
+**Works:** all seven stages are exposed, reachable and consequential; caller-forged oxygen/harness/observer arguments are ignored; the counterfactual lens uses the exact `smoke_damaged` grade this engine emits.
 
-**Broken for an agent:** sale regrade overwrites smoke_damaged with sample (0.15 vs 0.35 discount); dust score still reuses the mycotoxin curve with a hardcoded 20 °C at sale; dust-fire notice lacks an enabling tool; no grain-safety driver/counterfactual.
-
-See [findings-and-fixes.md](findings-and-fixes.md) for the ranked list and fix order.
+**Gaps:** dust/fire loss only fires on a `bin_entry` action, never spontaneously on a hot humid night; the 20%-moisture/20 °C storage curve reaches the sample-grade 50 index at ~48 h, not at the 24 h end of the documented window; the nightly fire/spoilage effect is advisory until an entry or sale is invoked.

@@ -1,32 +1,27 @@
 # Stage 08 — Profit, invariants and repeatability — biogas digester
 
-Gate classification: **Partial (technical loop source-reachable; cash-negative within horizon)**.
+Gate classification: **Partially functional (economics unmeasured)**.
 
 ## Evidence matrix
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: 2,000,000¢ capital, 1,000,000¢ flat revenue | `diversified-enterprises.ts:273-274` |
-| source-verified: digestate 10 kg/head × 2¢/kg | `diversified-enterprises.ts:277-279` |
-| source-verified: year stamp persists on digester and field application | `DigesterState.lastSettledYearIndex:241`, `field.lastDigestateYearIndex` |
-| source-verified: `digesterNavDeltaCents` = +200,000¢ | `diversified-enterprises.ts:870-877` |
-| source-verified: invariants after every tick | `tick.ts#runTick:99-104` |
-| committed-artifact: 365-day horizon | `lat.md/glossary.md:9`, `README.md:3-5` |
+| source-verified: invariants now cover digesters | `engine/state/invariants-extra.ts:291-315` |
+| source-verified: ledger/NAV survive tick | `engine/tick.ts#runTick, engine/scoring.ts#computeNav` |
+| source-verified: year stamp enables second cycle | `engine/diversified-enterprises.ts:1012, :1084` |
 
 ## Full implementation trace
 
-Public tool/actions: `buy_livestock` (reach 100 head), `build_digester`, `settle_biogas_revenue`, `apply_digestate`, `get_enterprise_status`, `advance_one_day`/`end_phase`.
-Schema/registration: each registered once; generated schemas; no caller amount/price argument on digester tools.
-Availability: M/A/E mutations, `*` reads; horizon guard at `dispatcher.ts:1217-1234` prevents stepping past the final day.
-Handler → engine mutation: build posts capital and creates structure; settlement posts 1,000,000¢ and mints one digestate lot per year; application consumes lot into soil; no Night auto-settlement.
-Engine mutation: `lastSettledYearIndex`, inventory lot id (year-stamped) and field `lastDigestateDay/YearIndex` persist across ticks and year boundaries.
-Scheduler/Night: canonical tick order includes livestock, markets, finance and scoring; `powerAvailable` can change on storm nights and gates only new builds.
-Observation/alert: status returns last-settled year; no due day or lot balance (F-09); second-year re-settlement is source-possible via a new year index.
-Ledger/NAV/settlement: cash once per year; digestate inventory consumed once per field-day; NAV delta computed as structure resale + annual revenue − capital; no decommission liability.
-Invariants: hub checks ledger/cash equality and inventory quantities; digester records unchecked (F-10).
+**Source-derived year-one arithmetic.** Capital −2,000,000¢; flat revenue +1,000,000¢; digestate at 100 head = 1,000 kg × 2¢ = +2,000¢ inventory basis; NAV delta +200,000¢. Cash before operating costs is −1,000,000¢.
 
-## Economic reconciliation (source-derived, not runtime)
+**Repeatability.** `lastSettledYearIndex` persists and a new year permits one new settlement and a new integer lot; a second build is refused.
 
-At 100 head: capital **−2,000,000¢**, annual flat cash **+1,000,000¢**, digestate 1,000 kg × 2¢ = **+2,000¢** of inventory basis (not cash). First-year net cash ≈ **−1,000,000¢**; NAV delta = 1,000,000 + 1,200,000 − 2,000,000 = **+200,000¢** plus up to 2,000¢ of soil/inventory value if applied. Break-even needs roughly two annual settlements, beyond a single 365-day scored year. No fixed-seed run was executed; this is arithmetic, not a measured profit.
+**Durability.** `runTick` calls `assertStateInvariants`; digester records, structure, inventory and ledger survive ticks and the year boundary.
 
-Technical support: **Partially functional**. Economic viability: **Not profitable in year one** under source arithmetic; multi-year viability source-plausible but not runtime-verified.
+**Economics.** No fixed-seed 365-day dispatcher run was executed; neither generic reference profitability nor one seed establishes digester profitability.
+
+## Conclusion
+
+Technical loop and guards are durable; economics are not established. Partially functional only in the economic sense.
+
+Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.

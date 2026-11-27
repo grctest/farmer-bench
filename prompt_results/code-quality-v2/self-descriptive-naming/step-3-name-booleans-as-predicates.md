@@ -1,61 +1,22 @@
 # Step 3 — Name booleans as predicates
 
-Per the prompt, `enabled`-style flags should read as sentences (`is*`/`has*`/`can*`/`should*`) or be extracted as a well-named predicate helper.
+Prompt §3.3 asks that flags read as sentences (`is*`/`has*`/`can*`) or be extracted into a named predicate helper.
 
-## N-02 — `DomainCapability.enabled` / `.present` (High, open)
+## Proposed (text only; not applied)
 
-```ts
-// active-domains.ts:40-46
-export interface DomainCapability {
-  readonly domain: string;
-  readonly enabled: boolean;
-  readonly present: boolean;
-  readonly note: string;
-}
-// active-domains.ts:52
-const has = (domain: string): boolean => activeDomains(state).includes(domain);
-// active-domains.ts:112
-if (capability.enabled && !capability.present) { ... }
-```
+| File / line | Current | Proposed | Evidence |
+|---|---|---|---|
+| `runner/dispatcher.ts:619` `envelope` | `ok: boolean` | `isSuccess: boolean` | The parameter selects the `{ ok: true, ...fields }` vs `{ ok: false, ...fields, data: … }` arm at :647-649. `isSuccess` makes call sites read as a predicate; the emitted field name `ok` is part of the wire contract and must **not** change. |
+| `engine/coop-system.ts:562` `coopOpportunityRelevance` | `active: boolean` | `isDomainActive: boolean` | Function returns 25 when true and `BASELINE_OPPORTUNITY_RELEVANCE` otherwise; the flag means "is the co-op/contract/diversified domain active", not generic activity. |
+| `engine/coop-system.ts:568` `diversifiedObservationBlock` | return field `active: boolean` | leave unchanged | It is an agent-visible observation field; renaming it would change the observation schema and likely prompts/goldens. |
 
-`enabled` means "domain is active"; `present` means "state evidence exists to prove it". The conditions at `active-domains.ts:112` and `observe-alerts.ts:856-857` do not read as predicates, and an external probe literally measures `c.enabled === c.present`, confirming the two are easy to confuse.
+## Already good — do not rename
 
-Proposed text-only rename: `enabled` → `isActive`, `present` → `hasStateEvidence`, local `has` → `isDomainActive` across the interface, the seven literals (`active-domains.ts:54-106`), the invariant at `:112`, and the read at `observe-alerts.ts:856-857`. Update `tests/unit/engine/crop-animal-expansion.test.ts:644`. **Blocked** by untouchable `agent-*` probe outputs; keep deprecated readonly aliases until authorized — see [findings-and-fixes.md](findings-and-fixes.md).
+- `runner/dispatcher.ts#isSuccessfulEnvelope` (:353) and `#isFailedEnvelope` (:360): predicate-named type guards.
+- `runner/dispatcher.ts:629` `phaseClosing: roundsLeft > 0 && roundsLeft <= 1`: derived boolean predicate with a meaningful name.
+- `engine/run-config.ts#isCanonicalStandardConfig`, `#isForbiddenImport` (`scripts/check-architecture.ts:93`), `#isEventActive` (`engine/events.ts`): predicate-named.
+- `active-domains.ts:43`, `clock.ts:15` (`interactive`), `contractor-capacity.ts:278` (`locked`): field names that are already adjectival predicates; changing them would affect state/observation shapes.
 
-## N-03 — `AutomationRuleState.enabled` (Medium, open)
+## Rationale
 
-```ts
-// advanced-systems-state.ts:366-377
-export interface AutomationRuleState { ... readonly enabled: boolean; ... }
-// automation.ts:143
-if (!rule.enabled) continue;
-// invariants-advanced-systems.ts:188
-if (typeof rule.enabled !== 'boolean') { ... }
-```
-
-Proposed: state field → `isEnabled` at those three sites plus the writer at `tools/registry/operations.ts:359` (`enabled: true`). Keep the agent-facing `input['enabled']` at `operations.ts:307` unchanged and map at that boundary; keep the persisted `automation.rules[].enabled` key via an explicit mapping unless a migration is authorized.
-
-## N-04 — `preflightModels(..., enabled)` (Medium, open)
-
-```ts
-// season/orchestration.ts:491-499
-async function preflightModels(
-  attempts, resolveAdapter, enabled: boolean, timeoutMs, signal,
-): Promise<Record<string, SeasonModelPreflight>> {
-  if (!enabled) return {};
-```
-
-The doc above it explains the flag gates credential/listing/tool-capability preflight. Proposed: parameter → `shouldPreflight` at declaration and its single call site (`orchestration.ts:236`), yielding `if (!shouldPreflight) return {};`.
-
-## N-09 — Optional seams with subject-less `enabled` (Low, open)
-
-- `observe.ts:894-897` `marketReport.enabled` is emitted as constant `true` at `observe.ts:1308-1312` whenever the `marketRhythm` seam exists; presence is the real signal. Proposed: `isActive` plus a comment stating presence is the signal.
-- `state/types.ts:303-304` `transactionFriction.enabled`, `autoResume.enabled` and `:410` `pausedOrderCarryover.enabled` are presence markers. Only `pausedOrderCarryover.enabled` has real readers (`scheduler/index.ts:905,1298`, both `=== false` / `!== false`). Proposed: `isEnabled` for `pausedOrderCarryover`; for the other two either rename within the same persisted-shape migration or document them as presence-only.
-
-`Observation` is provider-facing, so serialized key changes require a deliberate version decision.
-
-## N-12 / N-13 — Local flags (Low, new)
-
-- `tools/livestock/registry-livestock-bees-actions.ts:412` `const force = input['force'] === true;` gates a branch → `shouldForce` (keep the agent arg `force` unchanged).
-- `runner/personas.ts:523` `const strict = ...` → `isStrict` where it reads as a condition.
-- `let changed = false;` appears 14 times under `src/farmbench/` (e.g. `engine/machinery-system.ts:493,1078`, `engine/storage-logistics.ts:289`, `runner/replay-cursor.ts:342`). A pattern-level, low-priority rename to `hasChanges` (or a `didStateChange` accumulator) would make `if (changed)` read as a predicate; batch only with a full-call-site sweep.
+The two proposed names are internal parameters only. Renaming them cannot change `ToolEnvelope`'s `ok` field, tool result codes, state shape, canonical hashing or golden fixtures. A full rename would update every call site of `envelope(...)` and `coopOpportunityRelevance(...)` in the same pass (see [step-5-complete-the-rename.md](step-5-complete-the-rename.md)).

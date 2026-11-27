@@ -1,20 +1,23 @@
 # Stage 4 — Repair
 
-**Question:** can the agent order repairs that restore capacity at a cost (`repairTileBlowout`)?
+Question: can the agent order repairs that restore capacity at a cost?
 
-## What works
+## Design intent
 
-- A direct `repair_tile` tool is registered (`src/farmbench/tools/registry/infrastructure.ts:624-688`): it requires a blowout, derives `tileBlowoutRepairCostCents` from engine state, checks cash, posts a balanced `structures`/`cash` ledger entry, recomputes `finance.cashCents`, and calls `repairTileBlowout` which clears the blowout and restores `tileCondition >= 0.9` (`tile-drainage.ts:461-469`). This closes the prior audit's "no agent-controlled repair" finding.
-- The auto-repair path still exists: blowouts queue a `construct` work order with `effectData.kind: 'repair_tile'` (`agronomy-field-weather.ts:141-154`), settled through `applyTileRepairCompletion` (`lat.md/tool-domains.md#Work-order tools`). Both routes are functional.
-- `get_drainage_risk` advertises `enablingTool: 'repair_tile'` (`registry/infrastructure.ts:616`).
+`lat.md/land-water.md#Drainage` says `repairTileBlowout` restores capacity; `lat.md/tool-domains.md#Work-order tools` says proposals must be bound before becoming chargeable work.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- The direct tool and the auto work order are **two competing repair routes** with no shared idempotency. The nightly check suppresses a new auto order while a pending one exists (`agronomy-field-weather.ts:90-97`), but a direct `repair_tile` does not cancel the pending order; the order can later settle against an already-repaired field (the engine helper simply clears the blowout again and re-posts cost), creating a possible double charge.
-- The repair cost is quoted only after calling the mutating tool; `get_drainage_risk` returns capacity and probability but no `repairCostCents`, so the agent cannot plan.
+- Public tool `repair_tile` (`tools/registry/infrastructure.ts:883-945`, order 60.02, phase `M/A/E`) requires `tileBlowout === true` (`NO_BLOWOUT` otherwise), computes engine-derived `tileBlowoutRepairCostCents`, rejects insufficient cash, posts `structures`/`cash`, calls `repairTileBlowout`, and reports `restoredDrainageMmPerDay` from `effectiveDrainageCoefficientMmPerDay` (`:938-939`). Fallback schema supports `fieldId`, `field_id`, `repairCostCents`, `machine_id`, `operator` (handler ignores caller cost).
+- Work-order path: `src/farmbench/engine/crop-interventions.ts#applyTileRepairCompletion` (`:156-184`) calls `repairTileBlowout` and posts the same engine-derived cost when the queued `repair_tile` order completes.
+- `repairTileBlowout` clears `tileBlowout` and `outletBlocked` and floors tile condition at 0.9 (`tile-drainage.ts:574-582`), so capacity genuinely returns.
+
+## What is broken / missing for an AI agent
+
+- **Medium:** the two repair paths are not mutually exclusive. The public tool does not cancel the auto-queued `repair_tile` work order from `agronomy-field-weather.ts:182-195`; if that order later completes, `applyTileRepairCompletion` calls `repairTileBlowout` again and posts a **second** 8%-of-install cost. There is no `lastRepairEventId`/idempotency check in `applyTileRepairCompletion`.
+- The public tool reports `repairCostCents` but not the opportunity cost of keeping the queued work order active; an agent cannot know to cancel it (`cancel_work_order` exists but no hint is emitted).
 
 ## How to fix
 
-Have `repair_tile` cancel any pending `repair_tile` work order for the field, and add `repairCostCents: tileBlowoutRepairCostCents(drainage)` plus before/after `effectiveDrainageMmPerDay` to the `get_drainage_risk` result.
-
-**Docs:** `lat.md/tool-domains.md#Work-order tools`, `lat.md/land-water.md#Drainage`.
+- Make `repair_tile` cancel any open `repair_tile` work order for the field in the same mutation, or add an idempotency stamp checked by `applyTileRepairCompletion`.
+- Return `cancelledWorkOrderIds` in the tool result data.

@@ -1,37 +1,46 @@
-# Stage 5 — Mortality
+# Stage 5: Mortality — body-condition-reserve-farmer
 
-## Stage verdict: Partially functional
+## Stage verdict
 
-Shortage mortality is computed from live sufficiency and applied on Night with head and value removal; the nominal feed valuation and sale eligibility are live, but no condition-linked revenue follows.
+Partially functional (source-verified).
 
 ## Scope
 
-Trace shortage mortality from Night sufficiency through head loss, movement records, cash/asset value and sale eligibility; verify timely top-ups avert it.
+Shortage mortality from Night sufficiency through head loss, movement records, cash/asset value and sale eligibility; timely top-ups averting it.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `manage_livestock`, `get_herd_status`, sale tools | source-verified |
-| Provider schema/fallback/aliases | herd/head/quantity aliases | source-verified |
-| Dispatcher validation | herd prerequisite, phase gating | source-verified |
-| Handler | top-ups raise reserves before Night | source-verified |
-| Engine | `dailyMortality` (livestock-reserves.ts:194) now has a live caller in `src/farmbench/engine/livestock-tick-helpers.ts:417`; `settleMortality` (live tick helpers) removes head/value and appends death movement | source-verified |
-| Night caller | `advanceHerdForTick` (livestock-tick.ts:492) and `updateLivestock` (livestock.ts:168) run the pass; death movement is unconditional when head falls | source-verified |
-| Persisted state/invariants | `herd.head`, value, `movements` under `assertLivestock` | source-verified |
-| Observation | condition/feed alerts precede the charge; `get_herd_status` shows head | source-verified |
-| Ledger/NAV/scoring | head loss reaches `livestockNavValueCents`; sale gates use live herd state | source-verified |
+| Mortality helper | `dailyMortality` derives a per-head loss from sufficiency/tiers | source-verified |
+| Night caller | `settleMortality` and `advanceHerdForTick` apply head loss on Night ticks | source-verified |
+| Movement records | `appendHerdMovement` stamps dated losses | source-verified |
+| Value | `livestockNavValueCents` rescales herd value by surviving head/health/condition | source-verified |
+| Sale eligibility | Livestock sale gates use persisted herd state | source-verified |
+| Recovery | Top-ups change sufficiency on the next tick and avert later mortality | source-verified |
+| Ledger / NAV | Head loss changes NAV once through the herd bucket | source-verified |
+| Invariants | `assertLivestock` bounds head/health | source-verified |
 
 ## Positive path
 
-A top-up before the Night pass raises sufficiency, lowers the shortage mortality term and keeps head/value intact.
+A timed feed/water top-up before a freeze keeps sufficiency above the mortality threshold and avoids head loss.
 
-## Negative/guard path
+## Negative / guard path
 
-An empty reserve produces a shortage mortality term, head loss, a death movement and reduced herd NAV; no runtime measurement is claimed.
+An unattended herd loses head at Night with a movement record and lower NAV. No new defect found here.
 
-## Findings
+## Exact source citations
 
-- No new Critical/High defect independently confirmed at this stage. The v4 lead about a dead `dailyMortality` helper is closed in current source (caller at livestock-tick-helpers.ts:417).
+- src/farmbench/engine/livestock-reserves.ts#dailyMortality#conditionDrift
+- src/farmbench/engine/livestock-tick-helpers.ts#settleMortality#herdSufficiency
+- src/farmbench/engine/livestock-tick.ts#advanceHerdForTick
+- src/farmbench/engine/livestock.ts#updateLivestock
+- src/farmbench/engine/zone-observability.ts#livestockNavValueCents
 
-Source label: source-verified throughout. No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+None open at this stage.

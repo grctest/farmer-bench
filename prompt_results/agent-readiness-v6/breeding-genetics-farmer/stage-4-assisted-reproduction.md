@@ -1,40 +1,23 @@
-# Stage 4 — Assisted reproduction
+# Stage 4 — Assisted reproduction (breeding and genetics farmer)
 
-## Stage verdict
+**Stage verdict: Partially functional.** Sync protocols, timed AI and embryo transfer are live with protocol IDs, breedable/open-herd prerequisites, costs, seeded success, donor-genotype stamping and a Night caller. Protocol alerts omit an enabling tool. No runtime probe; source-verified.
 
-Partially functional. Sync protocols, timed AI and embryo transfer are registered with breedable/open-herd prerequisites, seeded success, fees and a live Night caller; embryo transfer records no donor genotype/genetic link (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `schedule_sync_protocol`, `transfer_embryo` and `manage_livestock action=breed method=ai`: protocol IDs, breedable/open-herd prerequisites, costs, donor/recipient compatibility, seeded success, pending AI resolution and duplicate protocol/transfer records.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `schedule_sync_protocol` | protocol id, herd, AI day | `advancedReproductionToolEntries` `src/farmbench/tools/registry/advanced-reproduction.ts` | `scheduleSyncProtocol` `src/farmbench/engine/advanced-reproduction.ts:150`; `breedable` gate | `advanceReproductionNight` :214 resolves pending AI | `advancedReproductionAlerts` :431 | source-verified |
+| `transfer_embryo` | donor/recipient ids | same registry | `transferEmbryo` :314; `donorGeneticsStamp` :288 | ledger fee posted; pregnancy carries donor stamp | BG-07 closed | source-verified |
+| `manage_livestock action=breed method=ai` | action alias | husbandry layer | conception probability from `livestock-ration.ts#conceptionProbability:467` | Night pending resolution | — | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `schedule_sync_protocol`/`transfer_embryo`/`get_advanced_reproduction_status` in `src/farmbench/tools/registry/advanced-reproduction.ts#advancedReproductionToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `protocolId`, `donorHerdId`, `recipientHerdId`, `semenSku` keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`; livestock-only availability. | source-verified |
-| Handler | `advancedReproductionToolEntries` invokes. | source-verified |
-| Engine mutation | `src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol`, `#transferEmbryo` (:271-324), `#advanceReproductionNight`; `src/farmbench/engine/livestock-ration.ts#conceptionProbability`; `breedable` includes feedlot at :99-105. | source-verified |
-| Scheduler / Night caller | `advanceReproductionNight` resolves pending AI/protocols on Night. | source-verified |
-| Persisted state / invariants | Protocol/transfer records with unique ids; `assertStateInvariants`. | source-verified |
-| Observation | `get_advanced_reproduction_status`, pending-AI notices. | source-verified |
-| Ledger / NAV / scoring | Protocol/transfer/AI fees via `postLedgerEntry`. | source-verified |
+`transferEmbryo` verifies distinct donor/recipient herds, species compatibility (`breedable`) and cash, derives the donor's ledger genetics through `resolveCalvingGenetics`, stamps `donorGenetics`/`embryoDonorGenetics` onto the pregnancy, and posts a state-derived fee. Duplicate protocol/transfer ids are refused through canonical ids. `advanceReproductionNight` resolves pending timed AI on the due day with seeded outcomes. `conceptionProbability` consumes semen/heat/tank inputs from state rather than caller labels.
 
-## Positive path
+BG-16: `advancedReproductionAlerts` emits `repro:<protocol.id>` events with `message` and `severity` but no `enablingTool`, so an overdue timed-AI notice does not name the tool that resolves it.
 
-The agent books a sync protocol, resolves timed AI with a favorable heat factor, and transfers an embryo from a compatible donor to an open recipient; fees post and records persist once.
+## Findings raised in this stage
 
-## Negative / guard path
-
-A non-breedable or same-herd donor/recipient is rejected; duplicate protocol/transfer ids are rejected. The recipient pregnancy carries no donor genotype (BG-07).
-
-## Citations
-
-`src/farmbench/tools/registry/advanced-reproduction.ts#advancedReproductionToolEntries`; `src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol`, `#transferEmbryo` (:271-324), `#advanceReproductionNight`, `breedable` (:99).
-
-## Stage findings
-
-- **BG-07 — Medium — still-open:** no donor genotype/genetic accounting in embryo transfer; see findings-and-fixes.md.
-- Earlier feedlot exclusion (BG-11) is closed in current source (source-verified).
+- **BG-16 (Low):** no `enablingTool` on timed-AI alerts.

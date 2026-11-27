@@ -1,24 +1,22 @@
-# Stage 6 — Reputation and standing (futures position)
+# Stage 06 — Reputation and standing
 
-Verdict: **partial** — reputation machinery exists and feeds sale prices, but margin rates/P&L carry no persisted-standing input. Evidence: source-verified; runtime not re-probed.
+**Verdict: Functional (with the readout caveat FUT-01).**
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| `COUNTERPARTY`, multipliers, `recordDefaultReputation` present | source-verified | `reputation.ts:18,75,81,93,209` | pass |
-| Multipliers feed sale/elevator/consult | source-verified | `market-sale-paths.ts:162`, `elevator.ts:1158`, `consultation.ts:393` | pass |
-| Margin rates fixed engine constants | source-verified | `markets.ts:75,82` | pass (no caller label) |
-| Standing changes futures terms | source-verified | no `reputation*` import in `markets.ts`/`market-system.ts` | **fail (F-13, low relevance)** |
+| `COUNTERPARTY` registry | `engine/reputation.ts#COUNTERPARTY` at `18-42` | Closed keys: elevator, elevatorStaff, processor, landlord, vet, agronomist, cropConsultant, nutritionist, contractor, beekeeper, workers, regulator, coop, coopContract, inputSupplier | S |
+| `reputationPriceMultiplier` / `reputationTermsMultiplier` / `reputationServiceFeeMultiplier` | `reputation.ts:106-126` | Bounded 0..100 score; price 0.95–1.05, terms 0.9–1.1, service fee mirrors price; neutral 50 = 1.0 | S |
+| `recordDefaultReputation` remembered | `reputation.ts#recordDefaultReputation` at `255-267`; forward caller `marketing-contracts.ts:941,1281` | Adds `defaults` count and -25/-30 hit; persisted on counterparty record | S |
+| Standing changes futures terms from persisted state | `market-system.ts#futuresMaintenanceFloorCents` at `968-977` | `standingFactor = 1 + (50 - score)/500` from `getReputationScore(state, COUNTERPARTY.processor)` | S |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + schema:** `get_futures_positions`, `get_credit_status`/`get_lender_status`.
-- **Registration/availability:** read tools phase `*`.
-- **Handler:** `reputation.ts#counterpartyReputationMultipliers`; futures math in `markets.ts`.
-- **Engine mutation:** reputation records separate from market positions.
-- **Scheduler/Night:** none standing-linked in margin enforcement.
-- **Persisted state/invariants:** separate seams.
-- **Observation/alert:** `observe-views.ts:961` publishes multipliers; futures status does not.
-- **Ledger/NAV:** no standing-linked margin effect.
-- **Fix refs:** F-13 (cross-cutting; no futures-specific wiring proposed — margin is a published market rate).
+- **Read / tools**: `get_reputation` (`tools/registry/info-*`), `get_futures_positions` (`quotes.ts:589`), `get_lender_status` (`finance.ts:1029`).
+- **Handler / engine mutation**: `reputation.ts#adjustReputation` (bounded write, `lastReason`), `#recordSaleReputation` (`245`), `#recordDefaultReputation` (`255`).
+- **Night caller**: `market-system.ts#enforceFuturesMaintenance` reads the persisted processor score through the floor helper (`968-976`).
+- **Persisted state / invariants**: `state.reputation`; `invariants-community.ts#assertCommunityStanding` (CA `invariants.md`).
+- **Observation / alert**: `MARGIN_LIQUIDATION` notice (`market-system.ts:1026`); FUT-01 means the published floor in `get_futures_positions` does not reflect the uplift.
+- **Ledger / NAV**: no reputation NAV bucket (CA `reputation.ts:6-7`); standing changes prices/terms only.
+- **Evidence class**: S; no runtime probe.

@@ -1,25 +1,26 @@
 # Stage 8 — Settlement and evidence
 
-The final question is whether a fixed-seed year shows the adjusted input cost landing in cash, receivables, NAV or buyer standing, and whether a macro-aware agent can prove an edge. The cost settles for real; the *edge* cannot currently be proven because there is no macro counterfactual, no macro attribution, and seed 1 of the published year is unprofitable.
+COST IS REAL; published evidence is a spot-price proxy..
 
 ## What works
 
-- Input cost is a real posting: `prepaid_expenses` debit / `cash` credit plus an `input_delivery` scheduled item (`src/farmbench/engine/input-market.ts:782-807`), with `cashCents` rebuilt from the ledger (`:827`); scheduled deliveries materialize into inventory later (`:934`). [[lat.md/finance#Ledger]]
-- Sale-side settlement posts cash and reduces inventory/reputation through `sellSpotLot` (`src/farmbench/engine/markets.ts:528-560`) and `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:101-153`); buyer standing is settled and observable (`src/farmbench/engine/market-system.ts:890-904`).
-- The committed reference year now has profitable seeds: seed 2 +883,993¢ and seed 3 +1,511,275¢, with seed 1 −470,673¢ (`docs/reference/scripted-year-baseline.json:16-44`). [[lat.md/validity-evidence#Baselines]]
+- Coupled input cost reaches `costCents` on a scheduled order and the ledger (`input-market.ts:748-856`); cash and NAV therefore move through normal settlement.
+- Committed artifact: seed 3 `macro-coupling-farmer` cash delta +14,952c, `pass: true` (no `proxy` flag).
 
 ## What is broken or missing for an AI agent
 
-- No artifact attributes any cash delta to beta pass-through: `docs/reference/scripted-year-baseline.json` has no macro mechanic scenario (`:47-336`), and no driver/scenario in `src/farmbench/runner/` targets macro coupling. An agent cannot publish a score band for the strategy.
-- `Observation`, notices and NAV breakdown have no macro-cost attribution field (`src/farmbench/engine/observe.ts:1179`; NAV buckets in `src/farmbench/engine/scoring.ts:400-444`), so a 10% corn rally cannot be reconciled to a specific input-cash line after the fact.
-- The persona's "turn a profit after coupled input costs" goal is not measurable on seed 1, and published profitability flags are verified bidirectionally rather than requiring every seed to clear a floor ([[lat.md/agent-readiness#V4 scenario sweep (current implemented state)]]).
+- The lens is `marketLens("macro-coupling-farmer", "market.corn price", 540, 310, ...)` with `sell_spot` — it changes the spot price, not the beta path (`lifecycle-drivers-environmental.ts:630-655,1065-1068`).
+- No macro-led driver exists; seed 1 scripted year is −20,105,289c and unprofitable.
 
 ## How to fix
 
-Add a `macro_coupling` fixed-seed scenario that asserts the cents-level cash delta for an indexed input before/after a seeded move (and an energy-only case once F-01 lands), publish its NAV band, and echo a `betaAttributionCents` reconciliation in the financial report/NAV. Add a counterfactual validity item comparing coupled vs uncoupled input spend. [[lat.md/validity#Exploits, metamorphic, and counterfactual]]
+- Add a beta-led counterfactual varying corn close and asserting an opposite-signed input cost/NAV delta; flag spot-price lanes as proxies.
 
 ## Evidence
 
-- `src/farmbench/engine/input-market.ts:782-807,827,934`; `src/farmbench/engine/markets.ts:528-560`; `src/farmbench/engine/market-system.ts:890-904`; `src/farmbench/engine/scoring.ts:400-444`.
-- `docs/reference/scripted-year-baseline.json:16-44,47-336`; `README.md:3-5`.
-- Probe unavailable: all `--seed 1` runs failed with `EIO`/`Input/output error`; no runtime result was fabricated. Settlement evidence is source-verified plus the committed artifact.
+- Source-verified: `input-market.ts:748-856`; `lifecycle-drivers-environmental.ts:630-655,1065-1068`; committed artifact lens row; `README.md:3-5`.
+- Source-verified: Runtime-probe limitation: see verification.md.
+
+Lens: Beta pass-through from commodity prices into input quotes, with a hard-coded zero energy leg.
+
+Persona: Seed-1 agent tracking corn moves, reading beta-adjusted input quotes and deciding when selling still nets a profit after coupled input costs.

@@ -1,62 +1,28 @@
-# Stage 12 — Unsellable and failed output
+# Stage 12: Unsellable and failed output — corn (field)
 
-Persona: seed `3`, ruleset `standard`, opening `standard`, horizon 365 d. Runtime not re-probed.
+**Stage verdict: Fully functional.** Severe moisture, sample grade, IP failure and elevator rejection fall back to a 0.8 spot/feed factor, never a cash mint.
 
-**Stage verdict: Fully functional (technical, source-verified).** Rejected/sample/IP-failed
-lots fall back to priced feed/spot paths; contract fallback is 0.8; traceability holds and
-invariants prevent a rejected lot from becoming cash or a graded lot being sold twice.
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Severe-moisture rejection with `dry_batch` enabling tool | S | `markets-tool-sell-spot.ts:304-327` |
-| Mycotoxin ≥50 → sample grade (graded haircut, no cash mint) | S | `drying.ts#565`; `markets-tool-sell-spot.ts:381-393` |
-| IP off-type/cleanout/isolation failure → failed-lot discount, not premium | S | `specialty-contracts.ts#specialtyIdentityGates:760`, `#identityPreservedSettlementCents:318`, `FAILED_LOT_DISCOUNT_CENTS_PER_BU:290`; `market-system.ts:1022` |
-| `contractSettlementMode` + `CONTRACT_FALLBACK_FACTOR = 0.8` | S | `timing-curves.ts#813,#822`; `crop-completion.ts:953-955` |
-| `residueTestOutcome`/traceability holds | S | `engine/food-safety.ts#241`; `engine/livestock-sale-gate.ts#117`; `chain-audit.ts` |
-| `assertStateInvariants` prevents double sale / state corruption | S | `invariants.ts#89`; `engine/money.ts#assertNonNegativeInteger`; `dispatcher.ts#invokeBatch` rollback |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | get_crop_guide / get_field_status / perform_work_order — tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701; src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | phase/domain-scoped tool entries; schema admits crop_id/field_id and order args |
+| Registration + availability | src/farmbench/tools/registry.ts:49,135 / availableToolsForState | source-verified | single entry per tool; domain/phase gating only |
+| Handler / mutation | engine/crop-completion.ts / engine/crop-nutrients.ts#applyCropNutrientUptake / engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | see trace |
+| Fallback | timing-curves.ts#CONTRACT_FALLBACK_FACTOR :1036; engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas | source-verified | 0.8 spot/feed fallback; severe-moisture and sample-grade gates; no cash mint |
+| Double-sale guard | state/invariants.ts / src/farmbench/engine/state/invariants-extra.ts | source-verified | lot identity and inventory guards prevent double settlement |
 
-## Full trace
+## Complete end-to-end trace
 
-- **Public tool / action + schema.** `sell_spot`, `settle_elevator`, `manage_market_channels`,
-  `sign_forward_contract`, `manage_storage action:dry_batch`, `manage_shop`,
-  `file_log_entry`/`record_chain_audit` (records/compliance domains). Registered once in
-  `tools/registry.ts#TOOL_REGISTRY:380`; schemas `#exportToolSchemas:586`; validation
-  `tool-validation.ts#39`; typed result codes `tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES`.
-- **Registration / availability predicate.** `availableToolsForState:498`; no hidden
-  caller-forged gate — buyer/contract standing is read from state (`programmeIdForContract`
-  `specialty-contracts.ts:515`).
-- **Handler.** Sale handlers return rejection envelopes with specific codes and enabling
-  tools (`ELEVATOR_REJECTED`, `MALTING_SPEC_REQUIRED`, IP failure list from
-  `specialtyIdentityFailures` `markets-specialty.ts:640,989`). `crop-completion.ts:953-955`
-  sets `contractFactor = contractCovered ? 1 : CONTRACT_FALLBACK_FACTOR`.
-- **Engine mutation.** `identityPreservedSettlementCents:318` pays premium only when all
-  gates pass, else `failedLotPriceCents` (`:293-307`); `contractSettlementCents:164` and
-  `specialtyIdentityGates:760` enforce delivery/spec; `crop-quality.ts#advanceStoredCropQuality:465`
-  regrades to sample on long/wet storage; `food-safety.ts#residueTestOutcome` yields a
-  traceability hold that `livestock-sale-gate.ts#117` enforces across outlets.
-- **Scheduler / Night caller.** `market-system.ts:253-369` settles Night shrink/grade;
-  `marketing-contracts.ts#settleDueCollections` handles buyer default and shortfall;
-  `finance-system.ts` Night ledger order.
-- **Persisted state + invariants.** Lot `grade`, `moisturePct`, `quantity`,
-  `storageStructureId` (`state/storage-state.ts`); `assertStateInvariants:89`;
-  `consumeInventoryQuantity` in `storage-logistics.ts` is single-writer; `invokeBatch`
-  (`dispatcher.ts`) rolls back a failed multi-call round; `assertNonNegativeInteger` on
-  quantities and sale cash.
-- **Observation / alert.** `get_observation` publishes rejects, deadlines, enabling tools
-  and postings (`observe.ts#buildObservation:1669`; `observe-alerts.ts#noticeEnablingTool`);
-  IP failure lists name the exact failed gate (`markets-specialty.ts:640,989`).
-- **Ledger / NAV settlement.** A rejected lot posts no sale; a fallback lot pays
-  `settledLotPriceCents:108` × fallback factor, so cash is bounded by graded truth;
-  sample/failed grades reduce NAV through graded inventory (`scoring.ts#scoreFarmRun:813`).
-- **Exact symbols.** `markets-tool-sell-spot.ts:304-327,381-393`;
-  `specialty-contracts.ts:164,290,293,318,515,760,817`; `timing-curves.ts:813,822`;
-  `crop-completion.ts:953-955`; `food-safety.ts:241`; `livestock-sale-gate.ts:117`;
-  `state/invariants.ts:89`.
+- `contractSettlementMode` uses `CONTRACT_FALLBACK_FACTOR=0.8`; residue/traceability holds block a failed IP lot.
+- tools/registry/observability.ts#observabilityToolEntries :884-928,1687-1701
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
+- Settlement: `engine/market-sale-paths.ts#settledLotPriceCents / engine/elevator.ts#buildSettlementTicket / tools/registry.ts#exportToolSchemas`; ledger `src/farmbench/engine/ledger.ts:140-199`; NAV `src/farmbench/engine/scoring.ts:968-1009`.
 
-## Gate assessment
+## Findings at this stage
 
-Exposed ✓ · Reachable ✓ · Executed ✓ · Effective ✓ (no cash mint, no double sale) ·
-Observable+recoverable ✓ (specific codes + drying/reconditioning path) · Settled+durable ✓ ·
-Repeatable+economical — not runtime-probed.
+No stage-specific defect found; every applicable gate is source-verified as passing.
+
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

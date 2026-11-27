@@ -1,34 +1,46 @@
-# Stage 5 — Task assignment, supervision, and span of control
+# Stage 5: Task assignment, supervision and span of control
 
-Verdict: **Partially functional**. Owner is the non-replaceable root, foreman span is strictly smaller, and `SPAN_EXCEEDED` is a real rejection. However, `hire_worker` accepts a caller-supplied `workerId: 'W-owner'`, creating a second owner identity that fails the hierarchy invariant at the next validated tick.
+## Auditor stance
+
+Persona: seed `farmbench-audit-049-owner` (analysis only, not executed), ruleset `standard`, opening scenario = owner-only farm with `W-owner` as the sole worker and zero cash wage bill, horizon 365 days / M-A-E-N. The owner is a daily working resource, not a household simulation.
+
+**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Trace element | Current reality (source-verified) | Exact source symbol | Class |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Public tool/action + schema | `assign_report` `{action, workerId, managerId}`; `verify_task` `{action, outcome, reviewerId, taskId}`; `delegate_work_order` `{action, managerId, workerId, workOrderId}`; `assign_task` schema includes `workerId`, `hours`, `instructionText`. | `tools/registry/delegation.ts:25-294`; `tools/input-schema-fallbacks.json` | source-verified |
-| Registration / availability | All write-side delegation tools gated on `state.labour?.workers.some(employed)`; `get_org_chart`/`get_task_queue` always available; `get_delegation_status` duplicated between two groups but filtered once at assembly. | `tools/registry/delegation.ts:33-34`, `:63-64`, `:250-252`; `tools/registry.ts:187-189`, `:432-441` | source-verified |
-| Handler | `assignReport` checks `canSupervise`, forbids owner as report, enforces `spanFor`; `verifyTask` records manager review; `delegateWorkOrder` requires an employed qualified hand. | `engine/delegation.ts:160-188`, `:190-234`, `:442-511` | source-verified |
-| Engine mutation | Standing manager written to worker seam via `upsertWorkerSeam`; task status/reviewState persisted; work order `operatorId` set to delegated hand. | `engine/delegation.ts:181`, `:221-233`, `:488-510` | source-verified |
-| Scheduler/Night caller | `advanceDelegationNight` closes overdue critical tasks; owner may always review (`reviewerId === ORG_OWNER_ID` bypasses manager restriction); auto-verify requires `managerId !== ORG_OWNER_ID`. | `engine/delegation.ts:237-283`; `engine/labor-system.ts:582-614`, `:676-695` | source-verified |
-| Persisted state + invariants | `OWNER_SPAN_OF_CONTROL = 10`, `FOREMAN_SPAN_OF_CONTROL = 5`; `assertOrgHierarchy` rejects self-manager, unknown manager, non-supervisor, over-span and cycles. | `engine/delegation.ts:29-35`, `:129-158`; `engine/state/invariants-extra.ts:483-484` | source-verified |
-| Observation / alert | `orgChart`, `delegationView`, `get_task_queue` share one view; `SPAN_EXCEEDED`, `MANAGER_NOT_FOREMAN`, `FOREMAN_NOT_AUTHORISED`, `APPROVAL_REQUIRED` are specific codes. | `engine/delegation.ts:114-127`; `tools/registry/delegation.ts:275-291` | source-verified |
-| Ledger / NAV settlement | Delegated job cost bounded by `withinSpendAuthority`; no owner supervision wage. | `engine/delegation.ts:478-481`; `engine/workforce.ts` | source-verified |
+| Span constants | OWNER_SPAN_OF_CONTROL = 10 (delegation.ts:33); FOREMAN_SPAN_OF_CONTROL = 5 (:36) | source-verified | strictly smaller foreman span |
+| Span enforcement | spanFor/directReports/assign_report (delegation.ts:80-100,190-203) | source-verified | SPAN_EXCEEDED before seam upsert |
+| Supervision unassignable | orgChart owner node (:96-104); assign_report reserves owner id | source-verified | owner cannot be placed under a foreman |
+| Review/delegation | verifyTask (:221-330); delegateWorkOrder (:590-656) | source-verified | owner review unconditional; foreman needs policy grant; manager id never reassigns owner |
 
-## Critical defect (FO-01)
 
-`hire_worker` (`tools/registry/labor.ts:94-430`) takes `workerId` from caller input at `:325` with no reserved-id check. Its duplicate guard at `:338-342` compares only against `existing = state.labour?.workers` (hired workers). On the opening farm `state.labour === undefined`, so `hire_worker({workerId: 'W-owner'})` inserts a hired `WorkerState` whose id equals `ORG_OWNER_ID` (`engine/delegation.ts:29`). Consequences, all source-derived:
+## Complete trace (all gates, source-verified)
 
-1. `orgChart` (`engine/delegation.ts:91-112`) emits both the synthetic owner node and a `role: operator` node with `workerId === 'W-owner'`.
-2. `managerFor('W-owner')` returns `ORG_OWNER_ID` (`:63-70`), so the fake worker node has `managerId === workerId`; `assertOrgHierarchy` throws `worker W-owner manages itself` (`:134-136`) at the next validated tick (`engine/facade.ts:305-311`), a harness-level invariant failure.
-3. `capacityResourcesForState` counts the fake hand as payroll crew (`engine/scheduler/capacity.ts:84-102`), and `settleWorkerPay` pays it a wage (`engine/labor-system.ts:865-885`) — a cash wage attributed to the owner.
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-Guardrails that work: `promote_worker` rejects `workerId === ORG_OWNER_ID` (`tools/registry/labor.ts:450`), `fire_worker` rejects the owner id (`:700`), `assignReport` rejects owner as a report (`engine/delegation.ts:170`). None of these prevent the initial collision because they only see hired-worker lookup or come after insertion.
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
 
-## Gate assessment
 
-- **Exposed / Reachable / Executed / Effective / Observable / Settled** — pass for normal crews.
-- **Settled / durable** — **fail** in the collision path: persisted state violates the org invariant at the next tick.
-- **Repeatable / economical** — not probed; guard-path failure is source-derived, not runtime-probed.
+## Stage-specific trace
 
-Finding: **FO-01** (Critical). Secondary: headcount cap `>= 10` is hard-coded at `tools/registry/labor.ts:104` rather than derived from `OWNER_SPAN_OF_CONTROL` (Low, folded into FO-01's fix).
+`canSupervise` treats the owner as always valid; `managerFor` heals any invalid recorded manager back to the owner. A full span returns `SPAN_EXCEEDED` without mutating the seam.
+
+## Stage findings and fixes
+
+
+
+## Positive / negative regression scenarios
+
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

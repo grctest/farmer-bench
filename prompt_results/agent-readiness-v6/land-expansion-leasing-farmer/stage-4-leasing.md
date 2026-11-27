@@ -1,40 +1,19 @@
 # Stage 4 — Leasing
 
-Stage verdict: Fully supported by source — fixed/flex/crop-share/grazing structures, notices, renewals, night rent, and missed-notice recovery reach live handlers and Night callers.
+Verdict: **Partially functional** (mechanics live; two public names expose the same renegotiation seam).
 
-## Scope
+## Evidence matrix
 
-`create_lease`, `lease_pasture`, `get_lease_status`, `settle_crop_share`, `give_lease_notice`, `terminate_lease`, `request_rent_renegotiation`; flex triggers, 50/50 share, notice/renewal recurrence, Night rent, recovery.
-
-## Evidence chain
-
-| Gate | Evidence | Label |
+| Gate | Status | Evidence |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`create_lease`, `lease_pasture`, `get_lease_status`, `settle_crop_share`, `give_lease_notice`, `terminate_lease`); `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries` (`request_rent_renegotiation`) | source-verified |
-| Provider schema / fallback / aliases | lease structure/rent aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; closed schemas via `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | `create_lease` calls `createLeaseAgreement`; grazing handler uses `grazingLeaseCents`; crop-share settlement uses `settleDueCropShare` | source-verified |
-| Engine mutation | `src/farmbench/engine/lease-engine.ts#createLeaseAgreement`, `#settleDueCropShare`; `src/farmbench/engine/parcel-transfers.ts#flexLeaseRentWithTriggerCents`, `#cropShareFiftyFiftyCents`, `#grazingLeaseCents`; `src/farmbench/engine/leases.ts#leaseNoticeRequiredDay`, `#missedNoticeRecurrenceDay`, `#leaseRenews` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight` via `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified |
-| Persisted state / invariants | lease keys in `programsState`/`land.leases`; unique ids; `assertStateInvariants` | source-verified |
-| Observation | `get_lease_status`, `get_upcoming_obligations`, `noticeEnablingTool` | source-verified |
-| Ledger / NAV / scoring | `leaseRentNight` posts rent; `contractedLeaseRentCents` liability in scoring; no land-enterprise double count in `assembleNav` total | source-verified |
+| Exposed | Partial | `create_lease`, `lease_pasture`, `get_lease_status`, `settle_crop_share`, `give_lease_notice`, `terminate_lease` (`leases.ts`); `request_rent_renegotiation` (`land-auctions.ts`); `negotiate_lease` (`community.ts`) — two names for renegotiation (source-verified) |
+| Reachable | Pass | Catalog parcel, structure-specific rent bands, binding authority for renegotiation (source-verified) |
+| Executed | Pass | `createLeaseAgreement` (`lease-engine.ts`) and `settleDueCropShare` (`:1022`) live; `leaseRentNight` Night caller (source-verified) |
+| Effective | Pass | `flexLeaseRentWithTriggerCents`, `cropShareFiftyFiftyCents`, `grazingLeaseCents` (`parcel-transfers.ts`) and `renegotiateLeaseRent` clamp caller values (source-verified) |
+| Observable/recoverable | Pass | `leaseNoticeRequiredDay`, `missedNoticeRecurrenceDay`, `leaseRenews` wired into `leases.ts` and `lease-engine.ts` (source-verified) |
+| Settled/durable | Pass | `assertLeaseState`/`assertLand` live; one settlement per due date (source-verified) |
+| Repeatable/economical | Pass | Notice/renewal recurrence and missed-notice handling have live callers (source-verified) |
 
-## Positive path
+## Trace
 
-`createLeaseAgreement` validates structure and rent; flex rent uses `flexLeaseRentWithTriggerCents`, crop share uses `cropShareFiftyFiftyCents`, grazing uses `grazingLeaseCents`; `leaseRentNight` posts scheduled rent; renewal/notice helpers drive recurrence.
-
-## Negative / guard path
-
-Missed notice yields a dated recurrence/rejection with enabling tool `give_lease_notice`; `terminate_lease` requires notice conditions; `settleLeaseAuction` is not exposed as a public tool.
-
-## Source citations
-
-- `src/farmbench/engine/lease-engine.ts#createLeaseAgreement`, `#settleDueCropShare`, `#leaseRentDueToday`
-- `src/farmbench/engine/leases.ts#leaseNoticeRequiredDay`, `#missedNoticeRecurrenceDay`, `#leaseRenews`
-- `src/farmbench/tools/registry/leases.ts#leasesToolEntries`
-- `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`
-
-## Findings
-
-No stage-specific finding.
+`lease_pasture` clamps caller per-acre/AUM rates to published bands via `clampLeaseRentPerAcreCents`/`clampGrazingRatePerAumCents` and uses `grazingLeaseCents`. `settle_crop_share` ignores caller `priceCents`, `bushels`, `revenueCents`, `landlordSharePct` etc. and derives revenue from a delivered graded `bu` lot with `cropShareLotPriceCents`. `request_rent_renegotiation` and `negotiate_lease` both append a `RentRenegotiationState` to `state.landAuctions.renegotiations` with different id prefixes; both share `decide_rent_renegotiation` and the Night expiry sweep. Finding **F11-01 (Low)** is recorded in [findings-and-fixes.md](findings-and-fixes.md). No runtime probe was run.

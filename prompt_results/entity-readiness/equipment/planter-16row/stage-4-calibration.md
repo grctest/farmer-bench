@@ -1,30 +1,53 @@
-# Stage 4 — Settings and calibration (365-day / 1 h)
+# Stage 4 — Settings and calibration
 
-**Stage verdict: Partially functional.** The 365-day stamp, 1 h worker-hour charge and overdue flag are live, but the planter's population error and uneven-emergence penalty are consumed **only as notice text** — no stand or settlement uses them. A no-kind calibration call grants unlimited free +1 condition.
+**Scope:** the single `planter_16row` machine (`Planter (16-row)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim / gate | Evidence (exact symbol, file:line) | Class | Result |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Exposed — `calibrate_equipment` | `calibrateToolEntry` `tools/registry/machinery.ts:841`; schema keys `kind`, `machineId`, `workerId` (`input-schema-fallbacks.json`) | source-verified | PASS |
-| `CALIBRATION_KINDS` includes planter | `engine/calibration.ts:35-40` | source-verified | PASS |
-| Interval 365 days, 1 h | `CALIBRATION_INTERVAL_DAYS` `engine/calibration.ts:56-63`; `CALIBRATION_WORKER_HOURS` `:46-53` | source-verified | PASS |
-| Stamp + next due + worker pay | `tools/registry/machinery-logistics.ts:143-176` | source-verified | PASS |
-| Overdue detectable | `calibrationOverdue` `engine/calibration.ts:202-230` | source-verified | PASS |
-| `planterSeedErrorPct` / `unevenEmergencePenaltyPct` reach stands/settlement | Only `engine/machinery-system.ts:691-701` (notice message); absent from `applyPlantCompletion` `engine/crop-completion.ts:438-678` and `applyFieldOperationCompletion` `engine/crop-operations.ts:1000-1317` | source-verified | FAIL (F1) |
-| `PLANTER_UNCALIBRATED` enabling tool | Notice emitted `engine/machinery-system.ts:692-701`; no mapping in `NOTICE_TOOL_BY_CODE` `engine/observe-alerts.ts:1495-1547` | source-verified | FAIL (F11) |
-| No-kind calibration free condition | `tools/registry/machinery-logistics.ts:64-74` (+1 condition, no cost, no cooldown) | source-verified | FAIL (F3) |
-| 1 h posts once per interval | Worker hours via `updateWorkerDay` `:128-142`; owner path unpriced `:104-106` | source-verified | PARTIAL |
+| planter_16row catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool / action + exact schema:** `calibrate_equipment` action `calibrate`, generated schema with `kind` (planter|sprayer|combine|tyres), `machineId`, `workerId`/`operator`.
-- **Registration / availability predicate:** `calibrateToolEntry` in `machineryToolEntries` `tools/registry/machinery.ts:841`; filtered by `availableToolsForState` `tools/registry.ts:498-517`.
-- **Handler:** `tools/registry/machinery-logistics.ts:143-176`; no-kind branch `:64-74`.
-- **Engine mutation:** `machine.calibrationDays[kind] = dayOrdinal(...)` `:145-148`; `updateWorkerDay` hours `:128-142`; no-kind branch calls `withRecomputedResale(candidate, condition+1)` `:67`.
-- **Scheduler / Night caller:** `applyCalibrationConsequences` (private) `engine/machinery-system.ts:620-716`, invoked each tick at `:297`; uses `calibrationOverdue` `:643-644`; planter branch `:690-702`.
-- **Persisted state + invariants:** `calibrationDays` on `MachineState`; bounded seams in `engine/state/invariants-foundation.ts`; `runTick` `engine/tick.ts:88-113`.
-- **Observation / alert:** `get_machinery_status` exposes `calibrationDays` `:288`; the `PLANTER_UNCALIBRATED` notice has no `noticeEnablingTool` mapping (`engine/observe-alerts.ts:1550-1556`).
-- **Ledger / NAV settlement:** hired-worker pay accrues `:133,169`; owner hours unrecorded in cash `:103-106`; planter overdue posts **no** cash/NAV debit (contrast sprayer waste post `engine/machinery-system.ts:659-677`).
-- **Exact source symbols:** `engine/calibration.ts#CALIBRATION_KINDS:35`, `#CALIBRATION_INTERVAL_DAYS:56`, `#calibrationOverdue:202`, `#planterSeedErrorPct:233`, `#unevenEmergencePenaltyPct:103`; `engine/machinery-system.ts#applyCalibrationConsequences:620`; `tools/registry/machinery-logistics.ts` calibrate entry `:143-176`.
-- **Evidence class:** source-verified; prior-audit calibration IDs are historical only; no runtime probe.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
+
+## Stage notes
+
+- `CALIBRATION_KINDS` includes `planter`; interval 365 days and 1 worker-hour (`src/farmbench/engine/calibration.ts:45-58,67,85`); `calibrate_equipment` requires a kind and stamps the ordinal (`src/farmbench/tools/registry/machinery-logistics.ts:107-302`).
+- Overdue state is real and consumed twice: `PLANTER_UNCALIBRATED` notice in `applyCalibrationConsequences` (`src/farmbench/engine/machinery-system.ts:1023-1035`) and a 12% population error plus squared uneven-emergence penalty in the persisted stand (`src/farmbench/engine/crop-completion.ts:834-855`, `src/farmbench/engine/calibration.ts:333-335,203-208`).
+- A machine with no `calibrationDays.planter` stamp is treated as never calibrated and therefore overdue from day 0 (`src/farmbench/engine/calibration.ts:302-330`); only the dealer `calibration_kit` (`src/farmbench/tools/registry/machinery.ts:326-342`) or an explicit `calibrate_equipment` call clears the debt. Freshly bought and uncalibrated is not the same as freshly calibrated (finding P-01).
+- Laid-up or freezing-day calibration is refused without writing hours or stamps (`src/farmbench/tools/registry/machinery-logistics.ts:162-201`).
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

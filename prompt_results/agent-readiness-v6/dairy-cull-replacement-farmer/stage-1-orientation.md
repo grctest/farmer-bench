@@ -1,39 +1,28 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (partially functional)
 
-## Stage verdict
+Herd status, genetics, observation and processor queue expose age, production, condition and cull class; slot capacity is visible in the processing tool group.
 
-Partially functional. `get_herd_status`, `get_genetics`, `get_observation` and `get_processor_queue` expose age, production, condition, SCC, cull class/value, stall occupancy, replacement due and slot calendars; runtime confirmation was not performed (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `get_herd_status` (`tools/registry/foundation.ts:112`), `get_genetics`, `get_observation` (`tools/registry/observe.ts:301`), `get_processor_queue` |
+| Reachable | Pass | source-verified | read-only entries, livestock domain where gated |
+| Executed | Pass | source-verified | `SalesCullObservation` (`engine/observe.ts`), `cullQuoteForHerd` (`tools/livestock/registry-livestock.ts:2028`) |
+| Effective | Pass | source-verified | cull class/value projected from `cullClassForHerd` (`livestock-cohorts.ts:1383`) |
+| Observable | Partial | source-verified | no dedicated replacement-due alert tied to a live decision (see stage 6) |
+| Settled/durable | Pass | source-verified | head/value persisted on herd |
+| Repeatable | Pass | source-verified | pure reads |
 
-Verify `get_herd_status`, `get_genetics`, `get_observation` and `get_processor_queue`: age, production, condition, SCC, cull class/value, empty stalls, replacement due and slot capacity.
+## Trace
 
-## Evidence chain
+`get_herd_status` publishes herd head, care ages, production and condition; `cullQuoteForHerd` publishes `cullClass`, `monthsLate`, `reason` and `priceCentsPerHead` from state. `get_processor_queue` exposes delivery slots. `SalesCullObservation` projects empty-stall/cull signals into observation.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `get_herd_status` (`foundation.ts#foundationToolEntries`), `get_genetics` (`advanced-systems.ts#geneticsTool`:1665-1676), `get_observation` (`observe.ts:259`), `get_processor_queue` (`markets.ts:1272-1282`), all phase `*` read-only. | source-verified |
-| Provider schema / fallback / aliases | `get_herd_status` admits `herdId`/`detail`/`cursor`/`limit`; `get_processor_queue` generated fallback exposes `dailyCapacityHead`/`horizonDays` only as advisory inputs. | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs`; read-only views do not mutate state. | source-verified |
-| Handler | `foundation.ts#herdStatus` publishes head, `avgWeightKg`, `weightEstimated`, condition, SCC, lactation, `standstill`, `housing.occupancyHead/capacityHead`, `rebreedingPressure`; `manageProcessorQueue` (:72-107) reports slots/usage. | source-verified |
-| Engine mutation | None for reads. | source-verified |
-| Scheduler / Night caller | Slot usage persists on `extendedSystems.processorDeliveryUsage`; fertility/turnover fields written Nightly by `livestock-tick.ts`. | source-verified |
-| Persisted state / invariants | `HerdState`, `SalesCullObservation` via `src/farmbench/engine/observe.ts#SalesCullObservation`; `assertStateInvariants`. | source-verified |
-| Observation | `buildObservation` plus `observe-views.ts`; `get_processor_queue` returns `accepted`/`queued`/`usedToday`/`remainingToday`. | source-verified |
-| Ledger / NAV / scoring | Read-only; cull receipts and herd value settle through `scoreFarmRun`. | source-verified |
+| Cull quote is state-derived | source-verified | `registry-livestock.ts#cullQuoteForHerd` :2028-2066 |
+| Cull class helper live | source-verified | `livestock-cohorts.ts#cullClassForHerd` :1383 |
 
-## Positive path
-
-An agent sees a low-value, late-lactation, high-SCC herd, an open housing slot, a replacement due signal and today's remaining processor slots before committing a cull.
-
-## Negative / guard path
-
-Unknown herd yields empty status; a queue beyond capacity returns `queued` slots with `overflow` rather than silently accepting head.
-
-## Citations
-
-`src/farmbench/tools/registry/foundation.ts:250-509`; `src/farmbench/tools/registry/advanced-systems.ts:1665-1676`; `src/farmbench/tools/registry/markets.ts:1272-1282`; `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageProcessorQueue` (:72-107).
-
-## Stage findings
-
-- **DC-03 — Medium (stage 5):** `get_processor_queue` accepts caller `dailyCapacityHead` and reports a projection, not the capacity used by delivery handlers.
+Finding: DC-02. No runtime probe.

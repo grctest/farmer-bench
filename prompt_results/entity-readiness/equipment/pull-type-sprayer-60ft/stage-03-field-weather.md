@@ -1,44 +1,52 @@
 # Stage 3 — Best and worst field and weather conditions
 
-**Stage verdict:** Partially functional. Trafficability/work-window gates, seeded weather, drift geometry and observation are live and consequential (drift changes cash, standing and efficacy). But wind/rain/inversion/pollinator cuts are advisory/priced-only in standard runs, not hard refusals, and the untrafficable-field override (`trafficOverride`) is caller-controlled.
+**Scope:** the single `sprayer_pull_60ft` machine (`Pull-type sprayer (60 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-**Evidence class:** source-verified; no runtime probe.
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| # | Material claim | Class | Source symbol (file:line) | Gate | Result |
-|---|---|---|---|---|---|
-| 3.1 | Daily seeded weather (wind, humidity, precip, temperature) generated | source-verified | `engine/weather.ts#dailyWeather`, `#relativeHumidityForDay` (`lat.md/weather.md:11`) | Exposed | Pass |
-| 3.2 | Field trafficability gate and reason exposed | source-verified | `soil.ts#isTrafficable`, `#soilTrafficabilityReason` (`lat.md/crops.md:11`, `weather.md:41`) | Reachable | Pass |
-| 3.3 | Spray work order refuses when work window blocked (smoke/lightning/trafficability) | source-verified | `registry-work-orders.ts:214-235` (`workWindowGate`); `work-windows.ts#assessWorkWindow` | Executed | Pass |
-| 3.4 | `trafficOverride` caller-controlled; prices mud wear/fuel instead of blocking | source-verified | `scheduler/work-orders.ts#WorkOrderEffectData.trafficOverride` (`lat.md/scheduler.md:11`); `machinery.ts#weatherWearMultiplier:95-118`, `#terrainFuelUplift:121-140` | Effective | Pass with economic gate |
-| 3.5 | Mud ×2.5, frozen ×1.6, forced ×1.5 wear multipliers live | source-verified | `machinery.ts:79,81,89`, `#weatherWearMultiplier:95-118` | Effective | Pass |
-| 3.6 | Observation discloses wind, humidity, leaf wetness, rain, work-window spray status | source-verified | `observe.ts:1395-1414` (windMs, relativeHumidityPct, workWindow.spray), `:540-555` (rainMmLast24h/48h, leafWetnessHours) | Observable | Pass |
-| 3.7 | Drift deposition and setback change efficacy and complaints | source-verified | `crop-operations.ts:587-635` (driftFactor → efficacyFactor), `:749-788` (drift complaints); `weather.ts#driftDepositionFactor`, `#driftSetbackDistanceM` | Effective | Pass |
-| 3.8 | High wind / rain / inversion / bloom cuts recorded as violations, not blocks | source-verified | `work-order-label-checks.ts:86-197` (warnings/violations), `:232-235` (advisory taxonomy); `registry-work-orders.ts:1108-1127` (only PHI/REI/plant-back/buffer block) | Reachable | **Fail** — SPS-60-09 |
-| 3.9 | Inversion, rainfast and wind are evaluated from real weather/label | source-verified | `work-order-label-checks.ts:115-126,314-323`; `application-constraints.ts#CROP_PROTECTION_LABELS:515-588` | Executed | Pass |
-| 3.10 | Trafficability blocked-field rejection is non-destructive with enabling tool | source-verified | `registry-work-orders.ts:224-234` (`enablingTool` from gate) | Observable+recoverable | Pass |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| sprayer_pull_60ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full end-to-end trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-**Public tool/action + exact schema.** `spray_field` (stage 2) with optional `bufferM`, `stopRule {windKphMax, rainRisk}` ticket fields and `trafficOverride` effect (`registry/field-work.ts:125`); read tools `manage_work_windows` (`work-windows.ts#workWindowToolEntries`) and `observe` expose the window/weather view. Generated schemas admit the aliases (`input-schema-fallbacks.ts`).
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-**Registration / availability predicate.** Registered once in `TOOL_REGISTRY`; work-window read tools are `*` phase; no opening-state gating beyond phase (`registry.ts:498-516`).
+## Stage notes
 
-**Handler.** `spray_field.invoke` → `createSprayWorkOrder` → `createOperationWorkOrder` calls `workWindowGate(state,'spray', field.trafficable || trafficOverride)` (`registry-work-orders.ts:214-235`). `applySprayLabelChecks` derives wind mph, temperature, "hoursSinceRain", inversion and bloom from `dailyWeather` and records each label violation as a warning + compliance record (`work-order-label-checks.ts:115-197`). Only `checkStandardSprayBlocks` blocks, and only for `PHI`/`REI`/`PLANT_BACK`/`BUFFER` (`work-order-label-checks.ts:232-235`, `registry-work-orders.ts:1108-1127`).
+- `machineCapabilityVerdict` blocks a grounded, laid-up, undelivered or service-overdue unit and a summer-diesel freeze start (`src/farmbench/engine/scheduler/machine-capability.ts:111-266`); non-trafficable fields pause work (`src/farmbench/engine/scheduler/index.ts:824-845`).
+- Weather wear ×2.5 mud / ×1.6 frozen / ×1.5 forced and terrain fuel uplift are applied at work (`src/farmbench/engine/machinery.ts:152-197`, `src/farmbench/engine/machinery-system.ts:309-352`).
+- Field status publishes moisture, temperature, trafficability and trafficabilityReason (`src/farmbench/tools/registry/observability.ts:517-564`); label drift notices are emitted by `applySprayWorkOrderCore` (`src/farmbench/engine/crop-operations.ts:531-958`).
 
-**Engine mutation.** Completion computes drift deposition from wind/buffer geometry and folds it into `sprayCoverageEfficacy`, applies drift complaints and stop-rule breach debits (`crop-operations.ts:587-635,749-832`). Weather-driven wear/fuel multipliers are applied in the machinery Night pass (`machinery-system.ts:168-202`).
+## Linked findings
 
-**Scheduler/Night caller.** `createMachinerySystem.run` calls `workWeatherContext` and `weatherWearMultiplier`/`terrainFuelUplift` (`machinery-system.ts:174-202`); Night work-window cache via `advanceWorkWindowNight` (`lat.md/weather.md:41`).
-
-**Persisted state + invariants.** `trafficOverride` on `WorkOrderEffectData`; `field.sprayDamage`, `field.sprayApplications`, `field.sprayRateByProduct`, violations and notices persisted; invariants guard spray effect bounds (`invariants-foundation.ts:769-771`; `SPRAYER_BOUNDS` in `foundation-seams.ts`).
-
-**Observation/alert.** `Observation.weather` carries wind, RH, workWindow.spray/harvest/outdoor status; per-field observation carries rain last 24/48 h and leaf wetness; `workWindowAlerts` feeds notices (`observe-alerts.ts:904` enabling `get_spray_stop_status`).
-
-**Ledger/NAV settlement.** Drift complaints lower neighbour standing and price penalties (`community.ts#applySprayDriftComplaints` via `crop-operations.ts:749-788`); stop-rule breach posts `crop_protection` debit / `cash` credit (`:807-831`); forced work raises mud wear/fuel costs.
-
-**Exact source symbols.** `tools/registry-work-orders.ts#createOperationWorkOrder:214`, `#createSprayWorkOrder:893`; `tools/work-order-label-checks.ts#applySprayLabelChecks:86`, `#checkZoneSprayBlocks:288`, `#checkStandardSprayBlocks:425`; `engine/machinery.ts#weatherWearMultiplier:95`, `#terrainFuelUplift:121`; `engine/crop-operations.ts:587-635,749-832`; `engine/observe.ts:1395-1414`; `engine/weather.ts#driftDepositionFactor`.
-
-## Findings raised here
-- **SPS-60-09 (Medium)** — wind/rain/inversion/pollinator cuts are advisory-only in standard runs.
-- SPS-60-01 (Critical) — weather-driven wear is applied to the bound machine, not the attached sprayer (carried to stage 6).
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

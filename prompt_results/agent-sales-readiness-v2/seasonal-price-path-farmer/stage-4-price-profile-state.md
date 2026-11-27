@@ -1,22 +1,54 @@
-# Stage 4 — Price profile state
+# Stage 4: Price profile state
 
-The price-profile state must carry catalog-provenance base prices and volatility rather than silent hard-coded constants, or the "calibrated path" is unproven.
+## Claim under audit
 
-## What works
+Does `createMarketState` carry base price and volatility from catalog provenance, or from hard-coded constants?
 
-- `[src/farmbench/engine/markets.ts#createMarketState]` (`markets.ts:280-320`) accepts `basePricesCents` and a `provenance` map, validates each base as a positive safe integer, fills missing profiles from `DEFAULT_PRICE_PROFILES`, and attaches `priceProvenance` per crop (`:309-313`).
-- `[src/farmbench/engine/scenario.ts#buildStartingState]` (`scenario.ts:376-403`) derives both from `catalog.crops.crops` (`base_price.amount_cents`, `provenance.economics`) and passes them at `:494`, so a normal run's base prices have a `catalog:<crop>#provenance.economics` source id. `[[lat.md/catalog-domains#Products, markets, and finance]]`
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| `createMarketState` | source-verified | `markets.ts:376-416` merges `DEFAULT_PRICE_PROFILES` with supplied base prices and provenance; `basePricesCents` snapshots initial `pricesCents`. |
+| Default run wiring | source-verified | `scenario.ts#buildStartingState:437-450,557` derives base prices and provenance from the crop catalog. |
+| Fallback provenance | source-verified | `MARKET_BASE_PRICE_FALLBACK_PROVENANCE.sourceId='code-literal:markets.ts#BASE_PRICES_CENTS'` (`markets.ts:358-366`). |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- The suspect seam is only half-closed: `src/farmbench/catalog/markets.ts#loadMarketCatalog` (`catalog/markets.ts:13-58`) loads channels only; `MarketCatalogSchema` has no `pricing` section. Volatility, reversion, pulse days and premium/discount sizes remain unregistered literals (`markets.ts:272-276`, `:180-260`), and `MARKET_BASE_PRICE_FALLBACK_PROVENANCE` (`:262-270`) is the silent fallback for no-argument `createMarketState()` calls (`market-system.ts:149` is one such call). `[[lat.md/catalog-domains#Registers and realism data]]`
-- v1 claimed the constants were absent from *both* registers; current source does attach provenance to catalog-driven base prices, but the model parameters that shape the path are still unprovenanced.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Provenance | no caller base-price argument in sale tools | registry fallback | catalog values passed at state construction | n/a | `priceProvenance` persists | `get_market_prices` returns provenance | no direct NAV effect | `scenario.ts#buildStartingState`, `markets.ts#createMarketState` | source-verified |
 
-- Add `pricing` to `MarketCatalogSchema`/`markets.json`, run `assertProvisionalCoverage`/`assertSourceRegister` over every constant, and thread it through `[src/farmbench/engine/systems.ts#catalogSystemOptions]` into `createMarketState`; remove or make explicit the no-argument fallbacks.
+## Verdict
 
-## Evidence
+**Partially functional.** Catalog provenance is wired into default runs source-verified, but volatility/seasonality remain unregistered literals (S1-01/S1-02). No runtime probe.
 
-- `markets.ts:167-276,280-320`; `scenario.ts:376-403,494`; `catalog/markets.ts:13-58`; `market-system.ts:149`.
-- Probe unrun (EIO). Provenance is verified by caller chain, not runtime.
+## Findings raised by this stage
+
+### S1-01 — Medium — Volatility, mean reversion and pulse constants are unregistered code literals
+
+`COMMON_DAILY_VOLATILITY=0.006`, `CROP_DAILY_VOLATILITY=0.012`, `DAILY_MEAN_REVERSION=0.12`, `PRE_HARVEST_PREMIUM=0.04`, `HARVEST_DISCOUNT=0.1` are module-private literals in `markets.ts:368-372` and are absent from both the catalog and the provenance registers (repository search found no other reference). The calibrated seasonal path therefore has no catalog-backed source of truth, only a code-literal fallback.
+
+**Fix:** Move the five constants into the markets catalog with `sourceRegister` entries and thread them through `createMarketState` profiles; add a calibration band for the realized close spread.
+
+**Positive regression:** A catalog override of harvest discount changes the quoted close on day 225 with a provenance citation.
+
+**Negative regression:** Changing the catalog value leaves the close unchanged; test must fail after fix.
+
+### S1-02 — Low — Stale suspicion: base prices are hard-coded in the default run
+
+The prompt suspects `BASE_PRICES_CENTS` drives the live path. Source shows `buildStartingState` derives `marketBasePrices` and `marketBasePriceProvenance` from `catalog.crops.crops` and passes them to `createMarketState` (`scenario.ts:437-450,557`); `BASE_PRICES_CENTS` is only the no-catalog fallback (`markets.ts:189-200,358-366`). Tool-fallback paths that call `createMarketState()` with no args still use code literals.
+
+**Fix:** Keep the fallback but document `scenario.ts#buildStartingState` as the default-run authority; add a test asserting provenance sourceId is not `code-literal` in a catalog run.
+
+**Positive regression:** Default run quote provenance names the crop catalog.
+
+**Negative regression:** Default run is provenance `code-literal:markets.ts#BASE_PRICES_CENTS`; test must fail.
+
+## Regression scenarios
+
+Positive: default-run quote provenance cites the catalog. Negative: a no-catalog fallback reports `code-literal`, as designed.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

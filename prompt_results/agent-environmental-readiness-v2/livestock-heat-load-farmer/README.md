@@ -1,37 +1,29 @@
-# Audit index — livestock-heat-load farmer
+# Audit: The livestock-heat-load farmer
 
-**Verdict: Partially ready.** The heat physics (bands → intake → gains/milk → thermal health/mortality), shelter relief, and heat-sensitive conception are all wired into the live Night tick and reachable with real seeded weather; what is missing is a proactive heat alert with an enabling tool and any fixed-seed counterfactual proving that cooling pays.
+## Verdict
 
-**Lens:** rising daily tMax / heat load; shade, cooling and shelter mitigation only (cold-winter rationing, newborn protection, breeding programmes and marketing are out of scope except where heat changes them).
+**Partially ready.** Heat bands, intake factors, shelter relief and fertility factors are all real and wired into the nightly herd tick and breeding tools. The prompt's suspected dead path (`tMaxC` never reaching conception) is **false** — it is passed on all three live paths. Remaining gaps are read-surface divergence (regime-blind `get_herd_status`), heat affecting gain/milk only through discipline multipliers while the tick's own `heatIntakeFactor` call only scales thermal health, and no live "cooling" asset beyond shelter/airflow seams.
+
+- **Lens:** rising tMax and heat load cutting intake, gains, milk and fertility, mitigated by shade/cooling/shelter.
+- **Method:** source-first. Root `README.md`, non-test `lat.md/` docs, then every cited symbol. **Runtime-probed: none** (`bun` unavailable); claims **source-verified**.
+- **Scope:** heat mitigation only; cold-winter, newborn, breeding programmes and marketing excluded.
 
 ## Stage documents
 
-- [Stage 1 — Orientation](stage-1-orientation.md)
-- [Stage 2 — Thermal band detection](stage-2-thermal-band-detection.md)
-- [Stage 3 — Intake and ration response](stage-3-intake-and-ration-response.md)
-- [Stage 4 — Shelter mitigation](stage-4-shelter-mitigation.md)
-- [Stage 5 — Fertility](stage-5-fertility.md)
-- [Stage 6 — Hazards](stage-6-hazards.md)
-- [Stage 7 — Profit](stage-7-profit.md)
-- [Findings and fixes](findings-and-fixes.md)
+| Stage | Doc | Verdict |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Works (divergent reads) |
+| 2. Thermal band detection | [stage-2-thermal-band-detection.md](stage-2-thermal-band-detection.md) | Works |
+| 3. Intake and ration response | [stage-3-intake-and-ration-response.md](stage-3-intake-and-ration-response.md) | Works (dual path) |
+| 4. Shelter mitigation | [stage-4-shelter-mitigation.md](stage-4-shelter-mitigation.md) | Partial |
+| 5. Fertility | [stage-5-fertility.md](stage-5-fertility.md) | Works |
+| 6. Hazards | [stage-6-hazards.md](stage-6-hazards.md) | Partial |
+| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Unproven |
 
-## Key docs and symbols
+## Primary evidence
 
-- Design: `lat.md/livestock-systems.md` (Nutrition and growth, Welfare), `lat.md/nutrient-herd-detail.md` (Body condition and hazards), `lat.md/weather.md` (Daily weather, Climate regimes), `lat.md/environmental-systems.md` (Worker safety, Environmental readiness integration), `lat.md/tool-domains.md` + `lat.md/tool-catalog.md` (shelter tool group, schema fallbacks), `lat.md/tools.md` (Observations), `lat.md/scoring.md` (NAV).
-- Source: `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor`/`#thermalBandsForDay`/`#shelterThermalRelief`/`#mitigateThermalLoad`/`#heatFertilityFactor`/`#conceptionProbability`, `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd`, `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`, `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES`.
+- Design: `lat.md/livestock-systems#Nutrition and growth` and `#Welfare and husbandry`, `lat.md/nutrient-herd-detail#Body condition and hazards`, `lat.md/weather#Daily weather`, `lat.md/environmental-systems#Worker safety`, `lat.md/tool-domains`, `lat.md/tool-catalog`.
+- Engine: `src/farmbench/engine/livestock-ration.ts#thermalBandsForDay` (:905), `#heatIntakeFactor` (:795-845), `#shelterThermalRelief` (:963), `#mitigateThermalLoad` (:861), `#heatFertilityFactor` (:768), `#conceptionProbability` (:467); `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` (:182); `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` (:156); `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight` (:214).
+- Tools: `manage_livestock` shelter/microclimate actions (`src/farmbench/tools/livestock/livestock.ts:85-90`), `get_herd_status` (`src/farmbench/tools/registry/foundation.ts:112`).
 
-## What works
-
-- `buildObservation` publishes `weather.tMaxC`, per-herd `thi`, `heatDanger`, `windChillC`, `coldDanger` and `nutrition.conditionScore`; `get_weather_forecast` and `get_climate` add forward and regime context (`observe.ts:1179`, `observe-views.ts:1001-1002,1347-1365`).
-- Heat bands are live and reachable: fixed-seed probe (seeds 1–3, 365 days) found 27/8/32 days with tMax ≥32 °C and 7/4/3 days ≥35 °C (max 41 °C). `thermalBandsForDay` → `mitigateThermalLoad` → health/mortality settle in `livestock-tick.ts:172-204,940-961,1010-1015`.
-- `heatIntakeFactor` is applied to gain and milk multipliers for tMax ≥32 °C (`livestock-husbandry.ts:387-407`), including shear relief for sheep.
-- `manage_livestock action=shelter` is a real priced mutation (`registry-livestock-followups.ts:783-850`) and `shelterThermalRelief` is applied through `mitigateThermalLoad`, with a Night `THERMAL_SHELTERED` notice.
-- Heat fertility is now wired on **all** conception paths: AI and natural service (`registry-livestock-husbandry.ts:377-390,470-497`) and Night timed AI (`advanced-reproduction.ts:210-220`).
-- Four-phase 1460-tick clock and dual-basis scoring are intact (`lat.md/simulation#Phase clock`, `lat.md/scoring#NAV and outcomes`).
-
-## What is broken / missing
-
-1. No heat-specific alert with an enabling tool: `observe-alerts.ts` has only a crop flowering-heat alert; the per-herd heat state is observation-only, and the husbandry heat notice is Night-only and capped at 3 (`livestock-husbandry.ts:417`, `livestock-tick.ts:564-575`).
-2. `manage_livestock` does not advertise its `shelter` action in the tool description, so an agent must guess the action string even though the schema exposes `shelterKind`.
-3. No heat-load NAV counterfactual or driver: `ENVIRONMENTAL_LENSES` covers only structure/soil/compaction/standing/honey grade; `heat_dome_response` merely doubles `shockFrequencyMultiplier`. Published profitability holds only for seeds 2–3 (seed 1 is −470,673 cents).
-4. Mortality/head losses never re-price `herd.valueCents`, so avoided heat deaths do not reach NAV through the livestock bucket.
+Full ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

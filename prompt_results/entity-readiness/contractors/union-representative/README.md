@@ -1,109 +1,59 @@
-# Union representative (`union_rep`) — FarmBench individual-entity audit
+# Union representative (union_rep paid specialist) — individual-entity audit
 
-## Scope and persona
+## Verdict
 
-This audit covers **one** provider: the `union_rep` paid specialist in
-`src/farmbench/engine/consultation.ts#SPECIALISTS`. Out of scope except where a
-union-rep consultation directly depends on them: the other specialists, the full
-labour system, worker home lives, and farm operations.
+- Overall: **Partially functional**
+- Technical support: **Partial technical support: fee, lag, accuracy/bias, Night reply, payroll gate and refund are live; the direct letter tool's exported schema omits the handler's brief/requestKey arguments, same-day duplicate booking is not deduplicated, and the routed letter invokes the engine directly rather than the registered tool.**
+- Economic viability: **Not established. The 5,000c fee buys a bounded advisory confidence that can block pay_payroll; no wage or working-condition variable is changed, and no fixed-seed season was made to prove value.**
+
+This is a **source-only** audit of one narrow entity. No dispatcher probe,
+`bun test`, full check chain, or live model provider was run. Runtime success is
+not claimed anywhere in this folder. Findings are labeled **source-verified**
+where read from current source and **source-derived** where arithmetic or
+control-flow follows from source without execution.
+
+## Persona / fixed parameters
 
 | Parameter | Value |
 |---|---|
-| Seed | `1` (fixed, recorded; used only for source-level date/RNG reasoning) |
-| Ruleset | `standard` (default; legacy whole-field/herd behavior) |
-| Opening scenario | `CANONICAL_OPENING_ID` — canonical standard opening |
-| Horizon | 365 days / 4 phases per day / 1460 ticks |
-| Evidence origin | Source-first (`src/`), then design docs for intent |
-| Runtime | **Not re-probed.** No dispatcher probe, `bun test`, full check chain, or live provider was run. No runtime success is claimed. |
+| Seed | `1` (fixed; used only for source-level stream/date reasoning) |
+| Ruleset | `standard` |
+| Opening scenario | canonical standard opening (`CANONICAL_OPENING_ID`) |
+| Horizon | 365 days / 4 phases per day / 1,460 ticks |
+| Runtime re-probe | **Not authorized — not performed** |
 
-## Verdicts
+## Entity scope
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** The primary booking path, the
-  5,000¢ fee posting, the single-night reply, the observation feed, and the
-  invariant/seam checks are wired in current source. The advertised separate
-  `consult_union_rep` letter tool is **not a registered tool**, and the
-  `labour` advice has **no production consumer**.
-- **Economic: Not verifiable (no demonstrated value).** The 5,000¢ debit is
-  source-verified to reduce cash and NAV, but no source path routes the
-  union-rep advice into a wage, working-condition, cost or compliance outcome,
-  so no positive economic value can be established from source; runtime was not
-  re-probed.
+Only the union_rep specialist: identity, fee/lag/accuracy/bias, consult_union_rep and manage_consultation paths, labour advice and its payroll gate, fee settlement and standing. Other specialists, full labour management and farm operations are out of scope except where a union-rep engagement depends on them.
 
-Finding counts: **0 Critical, 3 High, 5 Medium, 2 Low.** See
-[`findings-and-fixes.md`](findings-and-fixes.md) for IDs, exact fixes and
-regression scenarios. Verification method and limits are in
-[`verification.md`](verification.md).
+## Stage index
 
-## Evidence-class legend
+| # | Stage document | Bottom line | Findings |
+|---|---|---|---|
+| 1 | [Identity, service ID and discovery](stage-01-identity-discovery.md) | Identity live; direct tool schema incomplete | H-1 |
+| 2 | [What it does vs what it only records](stage-02-does-versus-records.md) | Advisory confidence gates pay_payroll only | M-1 |
+| 3 | [Best time to engage](stage-03-best-time.md) | 1-day lag and alerts visible before booking | — |
+| 4 | [Worst time and lag consequences](stage-04-worst-time-lag.md) | Horizon guard and 90-day staleness live | L-1 |
+| 5 | [Booking, lead time and capacity](stage-05-booking-capacity.md) | Two entry paths; same-day double-book possible | H-2, M-2, H-1 |
+| 6 | [Pricing and reputation](stage-06-pricing-reputation.md) | Fee fixed; 150/200-style refund path live | — |
+| 7 | [Service quality and gates](stage-07-service-quality-gates.md) | Low roll can block payroll; no wage change | M-1 |
+| 8 | [Cancellation, penalties and failure modes](stage-08-cancellation-failures.md) | Balanced refund; rejection codes specific | H-2, M-2 |
+| 9 | [Interaction with fields, herds, machines and staff](stage-09-interactions.md) | No work-order or crop/livestock mutation | — |
+| 10 | [Settlement, ledger and NAV](stage-10-settlement-ledger-nav.md) | Single posting; cash recomputed from ledger | H-2 |
+| 11 | [Standing and reputation](stage-11-standing-reputation.md) | Standing-neutral by construction | — |
+| 12 | [Profit and repeatability](stage-12-profit-repeatability.md) | Value unproven; second booking reachable | M-1 |
+| 13 | [Invariants, guard paths and 365-day durability](stage-13-invariants-365d.md) | Invariant hub covers seam; no run executed | L-1 |
 
-| Class | Meaning |
-|---|---|
-| `source-verified` | Read directly from current `src/` during this audit. |
-| `committed-artifact` | Dated design doc / root README / CHANGELOG statement of intent or dated evidence; not proof of today's runtime. |
-| `historical` | Prior-audit text used only to preserve finding IDs/probes; not used to establish current status. |
-| `runtime-probed` | A fixed-seed dispatcher probe. **None in this audit** (not authorized). |
+## Findings index
 
-## Stage documents
+| ID | Severity | Stages | Finding |
+|---|---|---|---|
+| H-1 | High | 1, 5 | `consult_union_rep` is registered but its exported schema omits every handler argument |
+| H-2 | High | 5, 8, 10 | Same-day duplicate requests and two entry paths can double-charge 5,000c for one grievance |
+| M-1 | Medium | 2, 7, 12 | Advice gates payroll payment only; no wage or working-condition term changes |
+| M-2 | Medium | 5, 8 | Routed union_notice invokes the engine directly, not the registered `consult_union_rep` tool |
+| L-1 | Low | 4, 13 | Legacy union-rep replies without expiry stamps stay fresh forever |
 
-One document per §3 stage of the prompt. Each carries an evidence matrix and
-the complete trace (public tool/action + exact schema, registration/availability
-predicate, handler, engine mutation, scheduler/Night caller, persisted state +
-invariants, observation/alert, ledger/NAV settlement, exact source symbols with
-`file:line`, evidence class).
-
-1. [Identity, service ID and discovery](stage-01-identity-discovery.md)
-2. [What it actually does versus what it only records](stage-02-does-versus-records.md)
-3. [Best time to engage](stage-03-best-time.md)
-4. [Worst time to engage and lag consequences](stage-04-worst-time-lag.md)
-5. [Booking, lead time and capacity](stage-05-booking-capacity.md)
-6. [Pricing and reputation](stage-06-pricing-reputation.md)
-7. [Service quality and gates](stage-07-service-quality-gates.md)
-8. [Cancellation, penalties and failure modes](stage-08-cancellation-failures.md)
-9. [Interaction with fields, herds, machines and staff](stage-09-interactions.md)
-10. [Settlement, ledger and NAV](stage-10-settlement-ledger-nav.md)
-11. [Standing and reputation](stage-11-standing-reputation.md)
-12. [Profit and repeatability](stage-12-profit-repeatability.md)
-13. [Invariants, guard paths and 365-day durability](stage-13-invariants-365d.md)
-
-## What the source-first scan established
-
-- `union_rep` in `SPECIALISTS` matches the advertised identity exactly:
-  `costCents: 5000`, `lagDays: 1` (shortest of the six), `accuracy: 0.8`,
-  `bias: 0.06`, `conflict: false`, qualified topic `labour` via
-  `SPECIALIST_TOPICS.union_rep` (`src/farmbench/engine/consultation.ts:57-64`,
-  `:99-108`). `source-verified`.
-- Exactly one provider tool is registered: `manage_consultation`
-  (`src/farmbench/tools/registry/consultation.ts:17-90`, spread once at
-  `src/farmbench/tools/registry.ts:130`). Duplicate names throw at registry
-  construction (`registry.ts:432-441`). `source-verified`.
-- The provider schema for `manage_consultation` admits `action`,
-  `specialistId`/`specialist_id`, `topic`/`subject`, `brief`/`question`
-  (`src/farmbench/tools/input-schema-fallbacks.json`, keys `tools.manage_consultation`).
-  `source-verified`.
-- `requestConsultation` validates specialist/topic/scope/brief/caps/cash, posts
-  a balanced `professional_fees` debit / `cash` credit, and re-derives
-  `finance.cashCents` from the ledger
-  (`src/farmbench/engine/consultation.ts:183-275`). `source-verified`.
-- `advanceConsultationNight` resolves due replies on the isolated
-  `consult.reliability` stream using `accuracy`/`bias`/brief quality, and is
-  called from the Night finance composer
-  (`consultation.ts:282-345`; `src/farmbench/engine/finance-system.ts:139`).
-  `source-verified`.
-- `consultationAlerts` is projected into observation through
-  `buildObservation → buildObservationTail`
-  (`src/farmbench/engine/observe.ts:1674-1675`;
-  `src/farmbench/engine/observe-views.ts:49,2147`). `source-verified`.
-- `assertConsultationState` is called by the single invariant hub
-  (`src/farmbench/engine/state/invariants.ts:133`; validator at
-  `src/farmbench/engine/state/invariants-extra.ts:1006-1044`). `source-verified`.
-- No `consult_union_rep` tool exists in `src/`. The string appears only as a
-  letter `requiredAction` and an internal dispatch branch
-  (`src/farmbench/engine/letters.ts:39-46`;
-  `src/farmbench/tools/registry/letters.ts:44-53`). `source-verified`.
-- No `labour`/`union_rep` advice consumer exists. The only consultation-advice
-  gate is filtered to `topic === 'crop' && specialistId === 'agronomist'`
-  (`src/farmbench/tools/registry/field-work-resistance.ts:127-153`).
-  `source-verified`.
-- No standing/reputation writer is reachable from any consultation path; the
-  engagement is standing-neutral. `source-verified`.
+See [findings-and-fixes.md](findings-and-fixes.md) for evidence, exact fixes and
+positive/negative regression scenarios, and [verification.md](verification.md)
+for method, sources read, evidence labels and non-probes.

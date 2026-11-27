@@ -1,39 +1,48 @@
 # Stage 1 — Orientation
 
-Stage verdict: Fully supported by source — insurance status, obligations, cash-flow projection, climate/forecasts, work windows, events, and profit levers are registered with named enabling tools; runtime visibility was not probed.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
 `get_insurance_status`, `get_upcoming_obligations`, `project_cash_flow`, `get_climate`, `get_weather_forecast`, `manage_work_windows`, `get_events`, `get_profit_levers`.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_insurance_status`, `get_weather_forecast`); `src/farmbench/tools/registry/finance.ts#financeToolEntries` (`get_upcoming_obligations`, `project_cash_flow`); `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries` (`get_climate`); `src/farmbench/tools/registry/work-windows.ts#workWindowToolEntries`; `src/farmbench/tools/registry/events.ts#eventsToolEntries`; `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries` | source-verified |
-| Provider schema / fallback / aliases | `action`/`view` aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; closed schemas via `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | read-only; payable wall from `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` | source-verified |
-| Engine mutation | none | source-verified |
-| Scheduler / Night caller | payable wall feeds `Observation.cashFlow` each round with a high-severity finance alert | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| Observation | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` names deadline enabling tools | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/financial-report.ts#buildCashFlowReport`; `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified |
+| Exposed | `get_insurance_status`, `get_upcoming_obligations`, `project_cash_flow`, `get_climate`, `get_weather_forecast`, `manage_work_windows`, `get_events`, `get_profit_levers`. | source-verified |
+| Reachable | `get_insurance_status` (observe.ts:1133), `get_upcoming_obligations` (finance.ts:805), `project_cash_flow` (finance.ts:859), `get_events` (events.ts:42). | source-verified |
+| Executed | Registered once each; obligations use `upcomingObligationItems`, deadlines are named and enabling-tool checked. | source-verified |
+| Effective | Views derive from policy, payable and event state; no caller-supplied deadline. | source-verified |
+| Observable/recoverable | Named deadlines and notices carry enabling tools validated by `validateRegisteredToolReference`. | source-verified |
+| Settled/durable | No ledger write from reads. | source-verified |
+| Repeatable/economical | Read policy status, a 14-day payable wall and an extreme-weather forecast before buying coverage. / A stale enabling tool reference is rejected at registry install by `enabling-tool-integrity.ts`. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `get_insurance_status`, `get_upcoming_obligations`, `project_cash_flow`, `get_climate`, `get_weather_forecast`, `manage_work_windows`, `get_events`, `get_profit_levers`.
+- **Registration and availability predicate:** `get_insurance_status` (observe.ts:1133), `get_upcoming_obligations` (finance.ts:805), `project_cash_flow` (finance.ts:859), `get_events` (events.ts:42).
+- **Handler:** Registered once each; obligations use `upcomingObligationItems`, deadlines are named and enabling-tool checked.
+- **Engine mutation:** Views derive from policy, payable and event state; no caller-supplied deadline.
+- **Scheduler / Night caller:** No mutation; insurers/obligations settle at Night through wired systems.
+- **Persisted state and invariants:** Policies, notices and obligations persist; `assertInsuranceState` bounds records.
+- **Observation / alert:** Named deadlines and notices carry enabling tools validated by `validateRegisteredToolReference`.
+- **Ledger / NAV / settlement:** No ledger write from reads.
+
+Exact source symbols: src/farmbench/tools/registry/observe.ts; src/farmbench/tools/registry/finance.ts#financeToolEntries; src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool; src/farmbench/engine/state/invariants-insurance.ts.
 
 ## Positive path
 
-The agent sees policy status, deadlines, the payable wall, event stages, forecast confidence, and enabling tools before committing to coverage or prevention spending.
+Read policy status, a 14-day payable wall and an extreme-weather forecast before buying coverage.
 
 ## Negative / guard path
 
-Read-only tools bypass mutation locks; absent optional seams return neutral values; no claim is made about prompt-truncation visibility.
+A stale enabling tool reference is rejected at registry install by `enabling-tool-integrity.ts`.
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/tools/registry/observe.ts#observeToolEntries`
-- `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`
-- `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-No stage-specific finding.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

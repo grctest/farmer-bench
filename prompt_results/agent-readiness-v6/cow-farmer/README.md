@@ -1,43 +1,41 @@
-# Cow farmer (dairy / beef cattle only) — agentic readiness audit (v6)
+# Cow farmer (dairy / beef cattle only) — audit index
 
-## Overall verdict
+**Persona:** AI agent running dairy and/or beef cow-calf/feedlot production only, buying cattle and feed, breeding/calving, feeding/colostrums, milking/cooling if dairy, growing calves if beef, running health programmes and husbandry, handling manure, and selling milk, calves, culls or graded carcasses. No crop-for-sale, poultry or apiary enterprise.
+**Verdict:** Partially functional. The calibrated dairy, breeding, ration, manure and sale seams have live callers and single-writer gates; economic viability for a cattle-only persona is not verified and runtime behavior was not re-probed.
 
-**Partially functional.** Cattle acquisition, breeding, feeding, milk and sale tools are exposed and wired to real state, but source-verified cold-chain, acquisition and disposal-value defects prevent a trustworthy cattle-only season. No runtime success is claimed.
+## Evidence posture
 
-- **Technical support:** Partial. The dairy/beef lifecycle reaches persisted state, but the paid cooler service cannot reach the capacity the ambient-heat model requires, purchases do not seed a lactation class, and partial disposals retain book value.
-- **Economic viability:** Not demonstrated. Committed whole-farm artifacts show a seed-1 loss; no cattle-pure profitable reference exists, and the cold-chain defect materially depresses milk settlement.
-
-## Scope
-
-`prompts/02-cow-farmer.md` §3 stages 1–8 for dairy and/or beef cattle only; purchased feed/forage, pasture, housing and manure are in scope only where a cattle action depends on them.
-
-## Method and evidence labels
-
-Read the prompt in full, all non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md`, then current `src/`. Prior `agent-readiness*/` folders were consulted only after current-source analysis, as leads. Labels: **source-verified**, **committed-artifact**, **historical**; nothing is labelled runtime-probed. No tests, CLI commands, scripts, runtime probes or live providers were run.
-
-## Severity counts
-
-| Critical | High | Medium | Low |
-|---:|---:|---:|---:|
-| 0 | 4 | 1 | 0 |
+- Source-verified by direct reads of non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, and current `src/` files. No `bun test`, full check chain, live model provider or dispatcher probe was run (no explicit operator authorization).
+- Recorded persona parameters (no evidence derived from them): `--seed 1`, ruleset `standard`, `--livestock-detail herd`, default opening scenario, horizon 365 days. A 305-day lactation plus a ~60-day dry period and a ~283-day gestation both fit within one horizon (source-verified arithmetic), so the strategy is not horizon-blocked.
+- Runtime: **not re-probed**. `lat.md/navigation.md` was unreadable (filesystem I/O error); see `verification.md`.
 
 ## Stage documents
 
-| Stage | Verdict | Document |
+1. [Orientation](stage-1-orientation.md) — herd, health, reproduction, forage, profit levers, observation.
+2. [Acquisition](stage-2-acquisition.md) — `buy_livestock`, inputs, forage, pasture, housing.
+3. [Reproduction](stage-3-reproduction.md) — breeding windows, gestation, colostrum, sync/embryo, cull advice.
+4. [Feeding and health](stage-4-feeding-and-health.md) — TMR, reserves, health programmes, herd work, biosecurity.
+5. [Milk and growth](stage-5-milk-and-growth.md) — parlor/robot gate, Wood curve, SCC/components, tank cooling, beef growth.
+6. [Manure and compliance](stage-6-manure-and-compliance.md) — MMP status, application, storage, winter/setback gates, Night fees.
+7. [Sale](stage-7-sale.md) — milk lots, processed products, live sale/auction/processor, shared gate parity.
+8. [Profit](stage-8-profit.md) — 305-day lactation / calf-to-finish payback, invariants, terminal state.
+
+## Cross-cutting
+
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
+
+## Overall verdict detail
+
+| Dimension | Result |
+|---|---|
+| Technical support | Partially functional — calibrated dairy and breeding values are consumed live, manure paths are distinct with an authoritative gate; discovery and several advisory seams remain. |
+| Economic viability | Not proven for a cattle-only persona; published reference is unprofitable on seed 1 (committed artifact). |
+
+## Top findings
+
+| ID | Severity | Finding |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Acquisition | Partially functional | [stage-2-acquisition.md](stage-2-acquisition.md) |
-| 3 Reproduction | Partially functional | [stage-3-reproduction.md](stage-3-reproduction.md) |
-| 4 Feeding and health | Partially functional | [stage-4-feeding-and-health.md](stage-4-feeding-and-health.md) |
-| 5 Milk and growth | Partially functional | [stage-5-milk-and-growth.md](stage-5-milk-and-growth.md) |
-| 6 Manure and compliance | Partially functional | [stage-6-manure-and-compliance.md](stage-6-manure-and-compliance.md) |
-| 7 Sale | Partially functional | [stage-7-sale.md](stage-7-sale.md) |
-| 8 Profit | Not verifiable | [stage-8-profit.md](stage-8-profit.md) |
-
-## Top open issues
-
-1. COW-01 — paid cooler service restores only 1.5 °C/tick of cooling; warm-tank dumps are unavoidable in hot ambient conditions.
-2. COW-02 — `buy_livestock` does not seed `lactationDay`, so an ordinary dairy purchase has no current lactation.
-3. COW-03 — partial processor delivery keeps full herd value.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| COW-01 | High | No persona-specific cattle-only margin; reference profitability is not cattle evidence. |
+| COW-02 | Medium | `/manage_dairy` status/cool_tank/service_cooler are actions, not standalone tools; the prompt's named tools do not exist as separate registrations. |
+| COW-03 | Medium | MMP and storage are separate registries with distinct states; an agent must reconcile three surfaces (`get_mmp_status`, `manage_manure`, `manage_storage`) to see one manure liability. |

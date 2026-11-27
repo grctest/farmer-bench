@@ -1,23 +1,11 @@
 # Stage 5 — Settlement path
 
-The agent expects cash or a receivable to post only at the delivered ticket, never at the offer, and expects buyer standing to move the realized price. **Partly ready:** the lot path posts engine-priced cash and ignores caller marks, but the no-lot calculator is still a caller-priced no-op and standing remains split across two stores.
+**Status: cash posts at `sellSpotLot`; enforcement controls whether that call is reached.**
 
-## What works
+In the unenforced/default branch, `sell_spot` settles directly at the offer: it resolves a lot, computes `effectivePrice` from the engine quote (`tools/registry/markets-tool-sell-spot.ts:206-215,522-575`) and calls `sellSpotLot` (`:613-635`), which posts cash and consumes inventory (`engine/markets.ts:857-927`). No delivery, work order or ticket is required. Friction is deducted at `:643-675`.
 
-- `sellSpotLot` posts balanced cash/receivable entries and decrements inventory (`src/farmbench/tools/registry/logistics.ts:1169-1182`; `src/farmbench/engine/markets.ts#sellSpotLot`). Caller `priceCentsPerBu`, `basisCentsPerBu` and `premiumCentsPerBu` are ignored with `ignoredArgs` (`logistics.ts:885-887,1307-1311`). [[lat.md/finance#Ledger]]
-- `settle_elevator` folds `counterpartyStanding` and reputation into `buyerScore` (`logistics.ts:889-901`) and reports `buyerStanding` and `buyerReputationScore` (`:1287-1291`); `get_market_standing` exposes the standing store (`src/farmbench/tools/registry/market-channels.ts:222-242`).
-- `applyDeliveryWindowMisses` runs nightly (`src/farmbench/engine/market-system.ts:250,639-706`) and the deferred miss fund is charged into the next elevator sale's price (`:625-632`; `logistics.ts:902,1096,1254-1261`).
+In the enforced branch, cash can still be posted by `sell_spot` when the lot is already at the elevator (`:282-285,357-360`), or the tool refuses and asks for `haul_load`/`scheduleHaul` (`:286-331`). `settle_elevator` is the ticket cash writer for hauled grain (`logistics.ts:1764-1799,1838-1908`).
 
-## What is broken or missing for an AI agent
+**Finding (high, source-verified):** because of the stage-2 flag disagreement, the default run's `sell_spot` takes the direct-settlement path even though `deliveryEnforcementEnabled(state)` would be true. The "cash only at the delivered ticket" property therefore does not hold by default; it holds only when the caller sets `enforceDelivery:true` or the state carries `elevator`/delivery-config flags. Fix: apply the shared enforcement gate before the `sellSpotLot` call so an enforced run cannot reach direct settlement with an undelivered lot.
 
-- **F-04:** the no-lot branch of `settle_elevator` (`logistics.ts:811-821`) returns `{settlementCents, calculator:true}` with no ledger posting, preserving a caller-priced, notice-only seam.
-- **F-05:** `counterpartySalePriceCents` (`market-system.ts:890-904`) still prices from `state.reputation`/`getReputationScore`, not `counterpartyStanding`; an enforced sale that misses a window sees no price change on the `sell_spot` quote path, and no deferred receivable is created for a spot sale, so `deferredSaleClawbackCents`/`terminalNavAssessment` in `src/farmbench/engine/scoring.ts` never apply.
-
-## How to fix
-
-1. Relabel the no-lot calculator `PREVIEW_ONLY` and test that cash/ledger are untouched.
-2. Make `counterpartySalePriceCents` consume `counterpartyStanding` (or have miss detection call `adjustReputation`), and always emit `buyerStanding` in enforced `sell_spot` results. [[lat.md/community-welfare#Counterparty reputation]]
-
-## Evidence
-
-Source-verified: `logistics.ts:811-821,885-887,889-901,1169-1182,1287-1291,1307-1311`; `market-system.ts:250,625-632,890-904`; `market-channels.ts:222-242`. Fixed-seed probe unavailable (F-08). [[lat.md/marketing-channels#Direct channels]]
+Live-caller chain: `sell_spot` (`:613-635`) → `sellSpotLot` (`markets.ts:794`) → ledger (`:905-910`); enforced alternative via `settle_elevator` (`logistics.ts:1764`). Source-verified, not runtime-probed.

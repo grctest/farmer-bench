@@ -4,21 +4,20 @@ Question: does the agent see grid state, fuel and automation rules?
 
 ## Design intent
 
-`lat.md/land-water.md#Farm utilities` says `report_grid_outage` and `get_power_status` expose the power seam; `lat.md/tools.md#Observations` says compact views expose farm truth.
+`lat.md/land-water.md#Farm utilities` names `report_grid_outage` and `get_power_status` as the power seam; `lat.md/tool-catalog.md#Info, compliance, and systems` places operations tools in the operations domain.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/tools/registry/operations.ts:728-746` registers `get_power_status` (`phase '*'`) returning `power: state.extendedSystems?.power ?? null` (gridUp, generatorKw, generatorFuelL, autoTransfer, outageDaysRemaining, `cause`, export meter) and `available: powerAvailable(state)`.
-- `src/farmbench/tools/registry/machinery.ts` `get_machinery_status` exposes machinery condition/fuel; `src/farmbench/tools/registry/operations.ts:667-699` `get_automation_status` exposes asset/profiles and `loadWithinBackup`.
-- `src/farmbench/engine/observe.ts#buildObservation` publishes `infrastructure.power` (`gridUp`, `cause`, `outageDaysRemaining`, `generatorFuelL`, `:957-962`, assembled `:1324`) and `src/farmbench/engine/observe-alerts.ts:911-920` publishes a high-severity `power:outage` alert naming `get_power_status`, plus `lowGeneratorReserveAlert` (`:459-479`) naming `refuel_generator`.
-- Fallback schemas: `input-schema-fallbacks.json` gives `get_power_status → ['action']`, `get_automation_status` common keys, and `report_grid_outage → ['action','days']`.
+- `src/farmbench/tools/registry/operations.ts#get_power_status` (order 80, phase `*`, `:993-1044`) returns `power` (including `gridUp`, `generatorKw`, `generatorFuelL`, `outageDaysRemaining`, `cause`), `available: powerAvailable(state)`, `installedSwitchConditionPct`, `lowReserveAlert`, `loadWithinBackup`, `totalLoadKw`, `labour`, service/condition alerts and a dual-purpose advisory `standaloneSurplus` (`:1023-1043`).
+- `src/farmbench/tools/registry/operations.ts:950-961` publishes automation total load kW, backup capacity kW and labour within the same status block.
+- `src/farmbench/engine/observe.ts#buildObservation` publishes `infrastructure.power` with `gridUp`, `cause`, `outageDaysRemaining`, `generatorFuelL` (`:1964-1969`) and `externalities.environmentalQuality.powerContinuityCents` (`:1986-1993`).
+- Generator purchase/transfer is exposed through `buy_automation` (`operations.ts:848`) and refuelling through `refuel_generator` (`infrastructure.ts:642`), both with closed schemas in `input-schema-fallbacks.json`.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- `get_automation_status` (`operations.ts:669-699`) does **not** return `state.automation.rules` — the agent can see installed assets and load but not the standing rule ids/triggers it is supposed to keep safe.
-- The compact observation's `power` block omits `generatorKw`, `autoTransfer`, `loadWithinBackup` and `exportMeterKwh`, so a text-only agent must call `get_power_status` to know whether the generator can carry the load.
+- `get_power_status` reports `lowReserveNights` and a `standaloneSurplus` computed from a **caller-supplied** `generatedKwh`; that number is explicitly advisory (`operations.ts:1035-1041`) and cannot be used to predict settlement without `settle_power_export`.
+- `powerAvailable` is a boolean; the rule-level check also depends on `automationLoadWithinBackup` (`automation.ts:545`), which is published as `loadWithinBackup` only in the *other* operations entry (`:952`), not repeated in the `get_power_status` data block shown at `:1023-1043`. An agent reading only that block cannot see why a rule would still skip on a fueled generator.
 
 ## How to fix
 
-- Include `rules` (`id`, `kind`, `enabled`, `triggerPct`, `fieldId`) in `get_automation_status` data.
-- Add `generatorKw`, `autoTransfer`, `loadKw`, `loadWithinBackup`, `exportMeterKwh` to `infrastructure.power` in `buildObservation`.
+- Add `loadWithinBackup` and `automationLoadKw` to the `get_power_status` data block and label `standaloneSurplus` as advisory in the response.

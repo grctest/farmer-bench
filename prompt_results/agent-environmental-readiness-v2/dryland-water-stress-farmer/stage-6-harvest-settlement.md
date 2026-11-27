@@ -1,26 +1,27 @@
 # Stage 6 — Harvest settlement
 
-**Functional.** The water-stress multiplier is accumulated in stand quality and converted into harvested bushels, graded lots, cash and NAV at settlement.
+**Verdict: Functional.** The water-stress yield factor flows through nightly crop quality into biological yield, harvested bushels, lot value, cash and NAV; it is not a notice-only multiplier.
 
 ## Design intent
 
-`lat.md/crops.md#Yield and harvest` describes stress factors flowing into `yieldPotential`/`harvestedYield` and graded inventory; `lat.md/scoring.md#NAV and outcomes` defines the terminal mark.
+`lat.md/crops.md#Yield and harvest` states biological yield derives from `yieldPotentialPerAcre × cumulativeQuality` at settlement, and `harvestedYield` applies harvest efficiency/delay; the persona needs realized bushels to reward moisture-aware decisions.
 
-## What works
+## Traced caller chain
 
-- `waterQuality` from `etWaterQualityFactor` is sampled each tick into the quality accumulator and averaged into daily quality (`phenology.ts#addQualitySample:512-560`, `#meanDailyQuality:563-582`), then folded by crop-specific sensitivities into `dailyQualityProduct:410-449` and `seasonQualityIndex:609-643`.
-- Nightly growth uses `growthSufficiency = min(waterQuality, nutrientQuality, thermalQuality, pestQuality, physicalQuality, managementQuality)` (`phenology.ts:389-404,595-607`), so a low water channel also slows biological accumulation.
-- Harvest derives yield from `yieldPotentialPerAcre × cumulativeQuality` (`crop-completion.ts:815-816`) and applies handling/shatter factors to produce `harvestedYieldPerAcre` (`:864-868`), then mints a graded inventory lot and settles nutrients.
-- The scripted driver dries/hauls and calls `sell_spot` on the graded lot, so bushels become cash; `scoreFarmRun` (`scoring.ts#scoreFarmRun:718`) marks inventory, cash and receivables into dual-basis NAV. `docs/reference/scripted-year-baseline.json` records one harvested crop lot per reference seed.
+`etWaterQualityFactor` → `advanceFieldCrop({waterQuality})` (`agronomy.ts:1502-1507`) → `phenology.ts#advanceCropStandTick:633-669` (daily + cumulative quality) → `crop-completion.ts#...:1339-1345` (`biologicalYield = potential × cumulativeQuality`; `harvestedYieldPerAcre = biological × quantityFactor`) → `harvestToInventory:2203-2253` → sale → `scoring.ts#scoreFarmRun`.
 
-## What is broken / missing for an AI agent
+## What works (source-verified)
 
-- No harvest result exposes how much yield was lost specifically to water stress (the water channel is buried in the season quality index), so the agent cannot attribute a profit shortfall to drought timing vs heat/pests.
-- `etDeficitFactor` is a per-field snapshot on the stand, not a season-integrated drought-loss total; the agent cannot reconcile a season's ET deficits against the final bushels.
-- Profit attribution is further obscured by the seed-1 calibration gap (stage 7).
+- `dailyQualityProduct` uses a positive power weighting (`value ** sensitivity`) with weights summing to 1 (`phenology.ts:673-711`, `CROP_STRESS_WEIGHTS:725-747`), so a low water quality cannot be averaged away.
+- `seasonQualityIndex` (`:876-909`) carries the season's daily water stress into the value stored on the lot (`crop-completion.ts:2245-2249`).
+- `etDeficitFactor` telemetry is observable (Stage 1) and the same value is used in settlement, so agent perception and cash agree.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- `[runtime-probed]` Because no drought event fires on seed `"1"`, the realized deficit comes only from baseline ET0/soil moisture; the counterfactual that would prove "stage-weighted drought cut bushels" is missing.
+- `waterStressFactor` remains an unused advisory helper (`yield.ts:89-94`); an agent that reads docs without the explicit caveat could mistake it for the live multiplier.
+- Biological yield at harvest uses `yieldPotentialPerAcre × cumulativeQuality`, not the incremental nightly accumulator (`lat.md/crops.md#Yield and harvest`), so an agent cannot reconstruct realized bushels from observed daily quality without the catalog potential.
 
 ## How to fix
 
-Add a season-integrated water-loss accumulator to `DailyQualityRecord`/stand telemetry (e.g. `droughtLossPct`) and echo it in harvest result data + observation, so the agent can see that a flowering-stage deficit reduced bushels. Keep the canonical `yieldPotential × cumulativeQuality` settlement unchanged.
-
-Citations: [[lat.md/crops#Yield and harvest]], [[lat.md/scoring#NAV and outcomes]], [[lat.md/events-markets#Markets and prices]].
+Add an observability field `realizedWaterStressYieldFactor` derived from the same Ky path and a harvest report breakdown (Stage 4 fix). Keep `waterStressFactor` clearly advisory in docs and tool descriptions. Add the flowering-vs-vegetative drought counterfactual at settlement.

@@ -1,43 +1,22 @@
-# Stage 2 — Installation (farm-security farmer)
+# Stage 2: Installation — farm-security farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Functional.** Site and control validation, cash cost, record cap, unique ids and persistence are all live; power is required only at deterrence calculation, not at install.
+## Verdict
+Technical support: **Partially functional** — site/cash/cap/id guards are live; power is checked only at deterrence/status, not at install.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Real site validation | `isValidSecuritySite` guard `farm-security.ts:196-198` (`UNKNOWN_SITE`) | source-verified | pass |
+| Cash cost + ledger | `paySecurity` `:215-220`; `INSUFFICIENT_FUNDS` `:203-205` | source-verified | pass |
+| Control cap 12 / unique ids | `MAX_SECURITY_CONTROLS:57`, check `:199-202`, `uniqueNoticeId` `:206` | source-verified | pass |
+| Condition persists | `conditionPct:100` `:213`; 365-day persistence in profile `:28,35,42,49`; expiry check `theftDeterrenceFactor:435-441` | source-verified | pass |
+| Power at install | no `powerAvailable` call in `installSecurityControl` `:188-243`; deterrence skips unpowered `:443`, status marks `powered:false` `:414` | source-verified | partial (F2) |
+| Rejected install non-destructive | returns original state on all guards | source-verified | pass |
 
-`install_security_control` with `siteId`/`site_id` and `controlId`/`control_id` for lighting, alarm, lock and GPS tracker; real site validation, cash cost, caps, unique IDs, condition, persistence, and power timing.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | `install_security_control`, operations domain, M/A/E in `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries:23` | source-verified |
-| Provider schema / aliases | `siteId`/`site_id`, `controlId`/`control_id` via `stringArgAny`; unknown control → `UNKNOWN_PRODUCT` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Handler | `registry/farm-security.ts:29-45` delegates to `src/farmbench/engine/farm-security.ts#installSecurityControl` | source-verified |
-| Engine mutation | `isValidSecuritySite` check; `MAX_SECURITY_CONTROLS`; cash guard; `uniqueNoticeId('SEC-...')`; `conditionPct:100`; balanced `repairs`/`cash` posting; cash recomputed from ledger | source-verified |
-| Scheduler / Night caller | Deterrence read at `src/farmbench/engine/finance/transfers-night.ts#theftNight` | source-verified |
-| Persisted state / invariants | `SecurityControlRecord` array; `assertSecurityState` validates unique ids and bounds | source-verified |
-| Observation | Controls returned by `get_security_status` | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` posts cost; equipment-like capital is not given a dedicated NAV bucket | source-verified |
-
-## Positive path
-
-Installing a lock at an owned field or structure validates the site, checks cash above 45,000 c, appends a uniquely identified control with 100% condition, and debits `repairs`/credits `cash`. `siteId:'yard'` is always valid.
-
-## Negative / guard path
-
-Unknown site → `UNKNOWN_SITE`; unknown control → `UNKNOWN_PRODUCT`; cap → `RECORD_CAP_EXCEEDED`; cash shortfall → `INSUFFICIENT_FUNDS`; all leave state unchanged. Powered controls install during an outage but are skipped at deterrence time.
-
-## Citations
-
-`src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries`, `src/farmbench/engine/farm-security.ts#installSecurityControl`, `src/farmbench/engine/farm-security.ts#isValidSecuritySite`, `src/farmbench/engine/farm-security.ts#SECURITY_CONTROLS`, `src/farmbench/core/ids.ts#uniqueNoticeId`, `src/farmbench/engine/state/invariants-extra.ts#assertSecurityState`, `src/farmbench/engine/ledger.ts#postLedgerEntry`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-- FS-79-5 — Low — `conditionPct` is stamped 100 and has no nightly decay or service path for controls, so only `persistenceDays` bounds coverage; add a wear/service seam if condition is meant to matter.
+## Complete trace
+- **Tool**: `install_security_control` (operations, M/A/E), `controlId` validated by `isSecurityControlId` registry `:32-34`.
+- **Engine mutation**: appends control record; no work order required (direct cash posting).
+- **Night**: no install-time Night pass; persistence consumed in `theftDeterrenceFactor`.
+- **Observation**: `securityStatusView` exposes `powered` and `daysRemaining`.

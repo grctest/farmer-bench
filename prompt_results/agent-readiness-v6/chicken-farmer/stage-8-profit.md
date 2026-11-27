@@ -1,31 +1,40 @@
-# Stage 8 — Profit (chicken)
+# Stage 8 — Profit
 
-**Stage verdict:** Not verifiable.
+**Question:** Can a fixed-seed 365-day layer or broiler cycle be reconciled through feed, bedding, health, predation, labor and sale revenue to cash/receivables/inventory/NAV, and repeated without harness faults?
 
-**Scope:** Reconcile a fixed-seed 365-day layer/broiler cycle through feed, bedding, health, predation, labor and sale revenue to cash, receivables, inventory and NAV; repeat a cycle and verify invariants and terminal state.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Full tool surface present. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified | Exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Round/horizon gates source-verified only. |
-| Handler | `src/farmbench/runner/dispatcher.ts#invokeToolCore` | source-verified | Transactional invocation. |
-| Engine mutation | `src/farmbench/engine/tick.ts#runTick` | source-verified | Canonical 1460-tick year (design contract). |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#createLaborSystem` | source-verified | Night domain passes run. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Recomputed at commit/persisted read. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Terminal NAV view. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | NAV buckets include livestock/inventory. |
+| Ledger postings are balanced and cash is recomputed from ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry` line 141, `#assertLedgerBalanced` line 223 | source-verified | Pass |
+| NAV includes herd, inventory, cash and receivables buckets | `src/farmbench/engine/scoring.ts#computeNav` line 757, `#scoreFarmRun` line 968 | source-verified | Pass |
+| Invariants run at commit boundaries | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` line 104; poultry/predation in `invariants-livestock.ts` lines 181,250 | source-verified | Pass |
+| Tick system set is fixed across 365 days | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` lines 26–43; `assertSameSystemSet` line 113 | source-verified | Pass |
+| Published reference is a committed artifact, not persona evidence | root `README.md` line 3–5; `docs/reference/scripted-year-baseline.json` | committed-artifact | Pass |
+| Persona-specific seed-1 margin | No dispatcher probe run; no persona margin published | not re-probed | Open |
 
-## Positive path
+## Trace
 
-A correct agent can in principle complete a 365-day season through the public surface: buy/register birds, feed, collect, process and sell, with postings reconciled by `assertStateInvariants` and `scoreFarmRun`.
+- **Inputs:** chick/pullet purchase cost, feed/bedding (catalog prices with delivery), health/treatment fees, predation control costs, owner labor hours.
+- **Engine settlement:** egg sales via `sellLivestockProduct`; spent hens/meat chickens via minted lots; receivables from processor delivery; taxes/insurance in Night finance.
+- **Persistence:** `state.ledger`, `state.finance.cashCents`, `state.inventory`, `state.livestock`, `state.scheduled`.
+- **Invariants:** state invariants plus `assertPoultryState`, `assertPredationState`; no runtime execution of these checks was observed in this audit.
+- **Scoring:** `scoreFarmRun` recomputes NAV from the persisted components; the published reference flags are checked bidirectionally by `scripts/check-reference-year.ts` (committed-artifact evidence only).
+- **Repeatability:** a second hatchery/place/grow-out cycle is supported by `MAX_POULTRY_BATCHES = 12` and the 21+63-day cycle fit; terminal-state reachability was not probed.
 
-## Negative / guard path
+## What works
 
-Source-only analysis cannot prove a season completes or that a persona margin is positive. The committed whole-farm baseline reports a seed-1 loss, and no poultry-pure driver exists. Multiple source-verified value-creation defects (CHK-01/02/03/04/05) mean any measured margin would be unreliable until fixed.
+All accounting seams exist with single-writer helpers: postings are balanced, cash is recomputed from the ledger, and the fixed tick system set means adding a poultry enterprise never diverges the simulation. Poultry assets and liabilities are included in scoring, so a layer or broiler enterprise is not invisible to NAV.
 
-## Findings
+## What is broken or missing
 
-- CHK-09 (High): no persona-pure profitability evidence — committed-artifact plus source integrity defects; see [findings-and-fixes.md](findings-and-fixes.md).
+**Economic viability is unverified for this persona.** The published reference year uses a mixed crop-and-layer script and is unprofitable on seed 1 (committed artifact); this does not establish a layer/broiler-only margin. The audit did not run a fixed-seed dispatcher, so no positive cash/NAV reconciliation is claimed. The 500-egg incubator cap and the 300-head broiler minimum shape the entry cost but no published budget band exists.
+
+## Fix
+
+Add a fixed-seed persona driver for a layer-only and a broiler-only season with an asserted positive NAV delta, or publish a catalog-derived margin band in `get_profit_levers` labelled as an estimate. Do not infer persona profitability from the mixed scripted reference.
+
+## Regression scenarios
+
+- **Positive:** a 365-day layer-only run reaches terminal day 365 with balanced ledger, one egg-sale posting per collection cycle and NAV including herd value.
+- **Negative:** a run with zero feed purchases shows rising hunger/mortality alerts and a lower terminal NAV, with no phantom cash from egg sales.

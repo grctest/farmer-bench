@@ -1,38 +1,30 @@
-# Stage 07 — Failure modes and recovery
+# Stage 7 — Failure modes and recovery (`pollinator_friendly`)
 
-Entity: **`pollinator_friendly` certification**. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: C-02, C-09.
+**Evidence frame:** seed `farmbench`, ruleset `standard`, 365-day horizon. Source-only; no runtime probe.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | Fraud is fined through `settleCertificationFraudFines` and logged as a violation | `engine/certifications.ts#settleCertificationFraudFines#auditCertificationsNight` | source-verified | PASS |
-| 2 | Duplicate enrolment and duplicate fees are blocked by state checks | `tools/registry/certification.ts#apply_certification` | source-verified | PASS |
-| 3 | Single registry entry, provider-visible, no placeholder/shadow | `tools/registry.ts#TOOL_REGISTRY#providerVisibleTools#TOOL_BY_NAME` | source-verified | PASS |
-| 4 | Fees and fines post once through `postLedgerEntry` | `engine/certifications.ts#settleCertificationFraudFines; engine/ledger.ts#postLedgerEntry` | source-verified | PASS |
-| 5 | Gate failures recorded for this stage: 1- and 2-year certifications are also unreachable inside one run; `reinstate_certification` response hard-codes certified status | `findings-and-fixes.md#C-02,C-09` | source-verified | FAIL — C-02, C-09 |
+| Failure | Refusal / consequence | Source symbol | Non-destructive? |
+|---|---|---|---|
+| Ineligible practice | `FIELD_PRACTICE_INELIGIBLE` | `certification.ts#apply_certification:143-150` | Yes, unchanged state |
+| Unreachable transition | `CONFIRM_REQUIRED` (or fee with `confirm:true`) | `certification.ts:122-142` | Yes unless confirmed |
+| Duplicate enrolment | `ALREADY_ENROLLED` | `certification.ts:85-99` | Yes |
+| Insufficient cash | `INSUFFICIENT_FUNDS` | `certification.ts:151-157` | Yes |
+| Missing/uncorroborated record | `VALIDATION_ERROR` | `log_certification_record:264-293` | Yes |
+| Unknown application id | `UNKNOWN_CERTIFICATION` | `log_certification_record:327-333` | Yes |
+| Missed record at sale | premium zero + `CERTIFICATION_PREMIUM_WITHHELD` | `certifications.ts:1006-1029` | Yes; no cash minted |
+| Caught audit | suspension + fraud violation + fine (cash/payable) | `certifications.ts:659-676`, `510-574` | Consequential, balanced |
+| Caller-forged premium | no caller argument for premium/status | `certificationPremiumPct:223-266` | No forgery path found |
+| Duplicate premium payment | per-sale price adjustment inside the sale handler; no separate premium posting | `markets.ts:609-644`, `markets-tool-sell-spot.ts:336-346` | No second posting found |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Complete trace
 
-1. TOOL_REGISTRY: `tools/registry.ts#TOOL_REGISTRY` (line 401) merges `certificationToolEntries` once; `apply_certification` (order 75), `log_certification_record` (76), `get_certifications` (77); `TOOL_BY_NAME` throws on a duplicate name.
-2. Schema: generated closed `inputSchema` from `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`; `exportToolSchemas` publishes provider-visible entries; dispatcher uses the broader `tools/registry.ts#validationSchemaFor` through `runner/tool-validation.ts#validateToolArgs` (see finding C-05).
-3. Availability: `tools/registry.ts#availableToolsForState` filters phase `M/A/E` or `*` and domain prerequisites; these entries declare no `available` predicate, so cash/acres are checked in the handler, not by availability.
-4. Handler: `tools/registry/certification.ts#apply_certification` / `#log_certification_record` / `#get_certifications`; `runner/dispatcher.ts#invokeToolCore` validates and `normalizeToolArgKeys` mirrors snake_case ids before invocation.
-5. Engine mutation: `engine/certifications.ts#createCertificationApplication`, `#recordCertificationPractice`, `#resolveCertificationSale`, `#suspendCertification`, plus `engine/ledger.ts#postLedgerEntry` for fees and fines.
-6. Scheduler/Night: `engine/finance/lending-night.ts#settlementSweepsNight` calls `#auditCertificationsNight` (marker `certificationNightAuditKey`) from `engine/finance-system.ts#advanceFinanceSystem`; sales call `#resolveCertificationSale` synchronously.
-7. Observation: `engine/observe-views.ts#buildObservationTail` credentials slice; `engine/observe-alerts.ts#programAlerts` reinstatement/expiry/transition deadlines; `tools/registry/certification.ts#get_certifications`.
-8. Ledger/NAV: application fee posts `marketing` debit / `cash` credit; fraud fine posts `fines` debit and `cash`/`accounts_payable` credit; `engine/scoring.ts#computeNav` adds `application.feeCents` when `certificationStatusFromState` is certified and subtracts it when suspended.
-9. Invariants: `engine/state/invariants.ts#assertStateInvariants` calls `engine/state/invariants-extra.ts#assertCertifications` (unique ids, dated records, bounded arrays) on every tick and snapshot read.
+- **Exposed / reachable:** all refusals are returned from live handlers before any mutation; the order in `apply_certification` is definition → duplicate → acres → unreachable → practice → cash → posting (`certification.ts:75-190`). An agent can satisfy each gate from state-derived reads (`get_certifications`, `get_advice`) without hidden values.
+- **Executed:** every early return passes the original `state` through unchanged. The only mutation is the single balanced fee posting plus the application append (`158-190`).
+- **Effective:** a lapsed record at sale does not silently pay: `paidPct` is zero when records are incomplete (`certifications.ts:980-1006`) even if the seeded audit misses. A caught audit adds a 365-day suspension (`suspendCertification:774-797`) and a fine whose unpaid portion becomes `accounts_payable` (`510-574`).
+- **Recovery:** `reinstateCertification` lifts a same-season suspension and recomputes derived status (`certifications.ts:819-860`); the next enabling tool for an incomplete claim is `log_certification_record` (`certification.ts:418-427`). A rejected enrolment can be retried after the missing acreage/practice/cash condition is met.
+- **Unreachable-path caveat:** the most important failure for this entity — "enrol, keep records, claim premium in one season" — has no recovery at all: `CONFIRM_REQUIRED` cannot be overridden into eligibility because `certifiedAt` remains ~730 days out even with `confirm:true` (`PF-01`).
 
-## Entity-specific notes
+## Verdict
 
-Stage 07 focuses on failure modes and recovery for `pollinator_friendly` — Pollinator Friendly, 6% premium, 1,000c/acre, 1 record, 15% audit, 2-year transition.
-
-## Stage findings
-
-- **C-02** (High) — 1- and 2-year certifications are also unreachable inside one run
-- **C-09** (Low) — `reinstate_certification` response hard-codes certified status
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Partially functional.** Individual guard paths are specific, non-destructive and recoverable. The dominant in-horizon failure (multi-year transition) is not recoverable by any tool argument.

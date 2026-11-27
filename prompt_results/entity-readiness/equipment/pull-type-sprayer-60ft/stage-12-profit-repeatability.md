@@ -1,44 +1,50 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Stage verdict:** Not verifiable for economics (source-only audit; no fixed-seed 365-day dispatcher run was authorized or executed). Technical support is partially functional: invariants, tick persistence, ledger balance and single-posting guards are source-verified, but the sprayer's condition/calibration persistence through a second year is undermined by stages 6/4 binding gaps, and the economic claim of profitability cannot be established from a reference artifact that is not entity-specific.
+**Scope:** the single `sprayer_pull_60ft` machine (`Pull-type sprayer (60 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-**Evidence class:** source-verified for engine guards; committed-artifact for the published reference baseline; historical for prior audit claims; **no runtime-probed evidence**.
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| # | Material claim | Class | Source symbol (file:line) | Gate | Result |
-|---|---|---|---|---|---|
-| 12.1 | `assertStateInvariants` runs every tick and on persisted reads | source-verified | `tick.ts#runTick`, `state/invariants.ts#assertStateInvariants`; `lat.md/invariants.md:5,11` | Settled | Pass |
-| 12.2 | 365-day / 1460-tick horizon enforced; no-op and drivers share system order | source-verified | `core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`; `tick.ts#CANONICAL_SYSTEM_ORDER`; `lat.md/simulation.md:15-17` | Repeatable | Pass |
-| 12.3 | `postLedgerEntry` rejects unbalanced postings; ledger cash == finance.cashCents | source-verified | `ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `invariants.ts:11` | Settled | Pass |
-| 12.4 | `scoreFarmRun` dual-basis NAV with machinery + receivables | source-verified | `scoring.ts#scoreFarmRun:461-488,538-601,658` | Settled | Pass |
-| 12.5 | `runTick` persists phase commits with hash-chained snapshots | source-verified | `facade.ts#snapshot`, `persistence/snapshot-storage.ts#writeSnapshotImpl`; `lat.md/persistence.md:11` | Settled | Pass |
-| 12.6 | Condition, calibrationDays, spray residue persist across year boundary | source-verified (fields) / not runtime-probed (behavior) | `land-state.ts#MachineState`, `foundation-seams.ts#SPRAYER_BOUNDS`; `sprayer-hygiene.ts:48-52` | Settled | Pass structurally; behavior not re-probed |
-| 12.7 | Second-year repeatability of sprayer condition/calibration | source-verified adverse | `machinery-system.ts:159-166,637-644` (wrong-machine binding) | Repeatable | **Fail** — SPS-60-01/04 |
-| 12.8 | Over-application cost included in reconciliation | source-verified | `machinery-system.ts:660-677` (cash waste) | Settled | Partial (cash only) — SPS-60-04 |
-| 12.9 | Published reference 365-day NAV/profit is seed-specific and entity-agnostic | committed-artifact | `docs/reference/scripted-year-baseline.json`; `README.md:3-5`; `CHANGELOG.md:5,7` | n/a | Pass as artifact; cannot prove sprayer profitability |
-| 12.10 | Fixed-seed 365-day run reaches terminal state without harness fault | not probed | dispatcher probes not authorized; `bun test`/check chain not run | Repeatable | **Not verifiable** |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| sprayer_pull_60ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full end-to-end trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-**Public tool/action + exact schema.** No standalone profit tool; reconciliation is reporting (`get_balance_sheet`, `get_cash_flow_statement`, `get_farm_plan_variance`, `scoreFarmRun` via run close). Read tools registered once with generated schemas.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-**Registration / availability predicate.** Reporting tools in `TOOL_REGISTRY`, phase-filtered; no opening-state gate.
+## Stage notes
 
-**Handler.** Reporting handlers derive from persisted ledger/state (`financial-report.ts#buildFinancialReport`, `#buildBalanceSheetReport`, `#buildCashFlowReport`), not caller labels.
+- Tick, ledger, NAV and invariants are live; no fixed-seed entity run was authorized, so over-application cost and crop-protection margin are **not verifiable** from source alone.
 
-**Engine mutation.** `runTick` advances clock, runs systems in canonical order, then `assertStateInvariants`; each condition/calibration/resale write routes through `withRecomputedResale` or `applyEffects`; year boundary is absolute-day arithmetic (`core/calendar.ts#absoluteRunDay`).
+## Linked findings
 
-**Scheduler/Night caller.** Night machinery pass applies maintenance, lay-up, cold exposure and delivery notices (`machinery-system.ts:301-314`); calendar year rollover is day-365 → day-1 with `yearIndex + 1` (`core/calendar.ts`).
-
-**Persisted state + invariants.** Full `FarmState` hashed and snapshot-committed; `assertStateInvariants` at tick and snapshot read; machine ID uniqueness, safe-integer sweeps, operation/effect coupling enforced (`invariants.ts:11,462,795,896`).
-
-**Observation/alert.** `buildObservation` reports cash runway, obligations, opportunities, alerts and NAV basis; `get_farm_plan_variance` compares plan to real ledger.
-
-**Ledger/NAV settlement.** All sprayer costs (purchase/lease, calibration waste, maintenance, repair, lay-up, chemical) post to the ledger; `scoreFarmRun` computes holding and forced-liquidation bases; forced-liquidation machinery haircut 0.75 (`scoring.ts:658`). Receivables counted once (`scoring.ts:488,557`).
-
-**Exact source symbols.** `engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`; `engine/state/invariants.ts#assertStateInvariants:11`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun:461,658`; `core/calendar.ts#DAYS_PER_CROP_YEAR`; `engine/facade.ts#snapshot`; `docs/reference/scripted-year-baseline.json` (committed-artifact).
-
-## Findings raised here
-- SPS-60-01, SPS-60-04, SPS-60-05 (carried).
-- Economic verdict is explicitly **Not verifiable**; no seed is claimed profitable for this entity.
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

@@ -1,52 +1,25 @@
-# Step 6 — Validation
+# Step 6 — Validation (evidence attachment)
 
-Spec §3.6 lists `bun run floating-promises`, `bun run check`, `bun test`,
-determinism tests, and `lat check`.
+All commands below were actually run (runtime-probed); no repository file was changed to make a gate pass.
 
-**Command-based validation was intentionally skipped per operator instruction.**
-This audit is analysis-only and resource-restricted: no `bun`, test, benchmark,
-CLI probe, or `lat check` command was executed. The `lat_check` tool was also
-not invoked. No validation output can therefore be attached as evidence; any
-PASS/FAIL claim in this folder is explicitly a **static-reading conclusion**,
-not a command result.
+```
+$ bun run floating-promises   EXIT=0   No floating promises found
+$ bun run types               EXIT=0
+$ bun run lint                EXIT=0   (478 warnings, 3 infos)
+$ bun run check               EXIT=1   (file-size baseline drift, before cycles)
+$ bun run cycles              EXIT=1   (71-module engine SCC)
+$ bun run golden              EXIT=0
+$ bun run reference:check     EXIT=0
+$ ./node_modules/.bin/lat check
+                              EXIT=0   All checks passed in 33.0s
+$ bun test tests/unit/providers/session-day-loop.test.ts tests/unit/season/concurrency.test.ts
+  8 pass, 0 fail (5.35s)
+$ bun test tests/unit/persistence/persisted-json-boundaries.test.ts tests/unit/runner/invoke-batch-rollback.test.ts tests/unit/tools/boundary.test.ts
+  31 pass, 0 fail (19.20s)
+```
 
-## 6.1 What was done instead
+The full `bun test` attempt was terminated at 600 s with 10 captured failures (missing `plan-prompt/**` fixtures and an `anti-mint` 5 s timeout) — no full-suite green result is claimed.
 
-- Read the design docs named in spec §1 and the source files named in §4:
-  `providers/session.ts#runProviderDay`, `providers/types.ts#ProviderError/
-  classifyProviderError`, `persistence/run-store.ts#openRunStore`,
-  `persistence/archive.ts#writeRunArchiveManifest`,
-  `season/orchestration.ts#orchestrateSeason`,
-  `scripts/check-floating-promises.ts`, and `biome.json`.
-- Traced promise flows with `Read`/`Grep`/`Glob` only: `await`/`return` sites,
-  `catch` blocks, provider calls, abort/timeout listeners, fs writes, and
-  manifest hashing.
-- Used `lat_search` (returned no results — no API key configured) and direct
-  `lat.md` reads; the fast `lat_locate`/`lat_refs` tools are available but no
-  graph-dependent conclusion relies on them.
-- Cross-checked the earlier `code-quality/async-correctness/` report as a light
-  reference only; every claim in this folder was re-verified against current
-  source.
+## Blocker
 
-## 6.2 Static conclusions (not command results)
-
-| Check | Static reading result | Evidence |
-|---|---|---|
-| Floating promises | None found in current source | step-1; gate at `scripts/check-floating-promises.ts:86-114` |
-| Promises awaited/returned | All traced seams awaited or returned | step-2; `session.ts:655-677,844,959,976`; `orchestration.ts:395-397` |
-| Typed provider failures | `ProviderError` preserved end to end | `providers/types.ts:137`; `openrouter.ts:164-167`; `session.ts:702,775-789` |
-| Harness faults typed at tool boundary | Yes, except `invokeBatch` throw path | `dispatcher.ts:1390-1407`; gap A-03 |
-| Commit/archive ordering | Preserved and awaited | `attempt.ts:686-722`; `archive.ts:137-223` |
-| Wall clock out of hashes | State hash clean; manifest seal still leaks | `manifests.ts:27-70,98-104`; gap A-01 |
-| Gate coverage | `forEach(async …)` covered; other APIs not | `scripts/check-floating-promises.ts:26-36,102-114`; gap A-05 |
-
-## 6.3 Validation required before any future implementation
-
-After a separate operator-authorized implementation of the proposals in
-[findings-and-fixes.md](findings-and-fixes.md), run in a healthy environment:
-`bun run floating-promises`, `bun run types`, `bun run lint`, `bun run check`,
-`bun test` (including the focused provider/season/determinism subsets), a fixed-
-seed offline probe, and `lat check`. Treat these as **future obligations**, not
-as results of this audit. Because A-01 changes hash inputs, manifest/progress
-readers and any committed golden or reference artifacts must be reviewed in the
-same change.
+A green `bun run check` could not be produced without modifying forbidden files; the floating-promise, type, lint and targeted test gates are green and are used as the async-correctness evidence.

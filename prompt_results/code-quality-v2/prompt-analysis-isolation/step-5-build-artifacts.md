@@ -1,51 +1,22 @@
-# Step 5 — Check build artifacts (static inspection only)
+# Step 5 — Build artifacts
 
-No generator, doc build, or benchmark was executed per operator instruction; all
-statements below come from reading files and static tool searches.
+**Source-verified**: `src/farmbench/api-manifest.json` was grepped for `prompts/`, `readiness`, `scenario`, `environmental-prompts`, `sales-prompts`, `testing_prompts`. The only matches are export names `scenarioFamily` and `scenarioSeedSet` (lines 866-867), which come from the scenario-library domain surface (`src/farmbench/public/ops-runner.ts`), not from audit folders. No generated manifest path embeds an audit folder.
 
-## Generated API / tool surfaces
+`docs/` was grepped for the same patterns: no matches.
 
-- **`src/farmbench/api-manifest.json`** — the Grep for the full audit-folder
-  alternation over `src/**` returned "No files found"; because the manifest is
-  under `src/`, it contains **zero** prompt-folder or audit-output-folder
-  references. The `scenario` hits in `src/farmbench/runner/scenario-library.ts`
-  are benchmark concepts (C-01), not audit references. No regeneration needed.
-- **`docs/reference/tools.json`** and `docs/reference/tools/*.json` — the Grep
-  over `docs/**` returned "No files found" for audit-folder patterns. These files
-  appear in `scripts/file-size-baseline.json:2-12` as legitimate baselined
-  oversized artifacts; none of those baseline entries names an audit folder.
-- **`src/farmbench/tools/input-schema-fallbacks.json`** — under `src/`, covered by
-  the same zero-result search.
+## Gate-coverage finding (runtime-probed)
 
-## Operational config surfaces
+`bun run check` failed at the `file-size` step with:
 
-- **`scripts/file-size-baseline.json`** — read in full: 23 entries, lines 2-24,
-  all under `docs/reference/**` (`:2-12`) or `src/**` (`:13-24`). The two
-  `agent-extra-readiness/.../probe-seed1.json|raw.txt` entries that the prior
-  audit flagged at lines 2-3 are **gone** — that part of prior F-01 is fixed.
-  However, the coupling was relocated into `scripts/check-file-length.ts:22-31`
-  (this audit's F-01, HIGH).
-- **`release-manifest.json`** — scoped Grep returned "No files found"; clean.
-- **`package.json`** — scoped Grep returned "No files found"; clean. Relevant
-  generator gates are declared at `package.json:16` (`file-size`),
-  `:29` (`docs` → typedoc), `:30` (`docs:tools`),
-  `:47-48` (`api:manifest` / `api:check`). None embeds an audit path.
-- **`biome.json`, `tsconfig.json`** — scoped Greps returned "No files found";
-  clean.
-- **`.gitignore:18`** (`/agent-readiness`) — the only audit folder name in a
-  root config; classified C-12 (out of explicit scope, LOW) and repurposed as the
-  proposed single exclusion registry in step 3 §3.1.
+```
+prompt_results/agent-extra-readiness/information/subscription-timeliness-farmer/evidence/probe-seed1.json has 1558 lines; maximum is 1500 (new oversized file)
+prompt_results/agent-extra-readiness/information/subscription-timeliness-farmer/evidence/probe-seed1.raw.txt has 1560 lines; maximum is 1500 (new oversized file)
+src/farmbench/engine/observe-alerts.ts grew to 2375 lines; baseline is 2374
+src/farmbench/engine/observe-views.ts grew to 3466+1 lines; baseline is 3466
+```
 
-## Docs tooling
+The first two lines are a direct consequence of `AUDIT_OUTPUT_PREFIXES` omitting the `prompt_results/` root: the gate walks all tracked files via `git ls-files`, and those audit artifacts are not excluded. This is evidence for the step-3 fix. The two `observe-*.ts` one-line increases are outside this audit's scope (parallel work in the shared tree).
 
-`scripts/docs_tools.ts` (referenced by `package.json:30`) and
-`scripts/generate-api-manifest.ts` (`package.json:47-48`) were not run, but the
-files they generate (`docs/reference/**`, `src/farmbench/api-manifest.json`) were
-statically searched and are clean. No generated file contains a prompt-folder or
-audit-output path, so no generator change is proposed.
+## Conclusion
 
-## Out-of-scope generated/instruction files
-
-`lat.md/.cache/**`, generated `lat-md` instruction files, `node_modules/`, and
-the prompt/audit output folders themselves were not inspected or modified, per
-the prompt's scope guardrails and the operator's analysis-only rule.
+Generated artifacts are clean of audit paths. The artifact *gate* is not: it is coupled to audit folder names and currently misclassifies audit output as source.

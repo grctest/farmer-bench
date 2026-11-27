@@ -1,39 +1,29 @@
-# Stage 3 — Timed AI
+# Stage 3 — Timed AI (partially functional)
 
-## Stage verdict
+Night resolution is live, seeded on the `breeding.conception` stream, weather-derived and one-time; its interval is wrong for year-end protocols and it ignores genetics sire selection.
 
-Partially functional. Night resolution runs on the stored AI date with seeded `breeding.conception` draws, weather and efficacy, and sets `breeding.status='bred'` exactly once. The published genetics sync helpers are advisory with no live caller (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | no separate tool — Night system `advanceReproductionNight` `engine/advanced-reproduction.ts:214` |
+| Reachable | Pass | source-verified | live caller `src/farmbench/engine/labor-system.ts:6,690` |
+| Executed | Pass | source-verified | `advanceReproductionNight` loops incomplete protocols where `now >= aiYearIndex*365+aiDay` |
+| Effective | Pass | source-verified | `chance = conceptionProbability({semenSku:'standard',heatDetection:'synchronized',tMaxC:aiWx.tMaxC}).probability`; `succeeded = draw < chance*efficacy`; sets `breeding:{status:'bred',daysBred:0,species}` only if still open |
+| Observable | Pass | source-verified | protocol marked `completed:true,succeeded` on the seam |
+| Settled | Pass | source-verified | no Night cash posting for AI itself (fee was booked at scheduling) |
+| Repeatable | Pass | source-verified | draw at index 0 with `rngPhaseCoordinate(aiYearIndex,'night','sync_ai',herdId)` |
 
-Trace Night resolution on the recorded 7/10/14-day AI date, conception probability, weather, efficacy, seeded outcome and breeding-state mutation; do not assume next-night resolution.
+## Trace
 
-## Evidence chain
+Weather is read via `weatherForRunDay({seed, climate?, yearIndex: protocol.aiYearIndex, day: protocol.aiDay})`, so a hotter AI day lowers `chance` even with the best protocol. `uniform(seed,'breeding.conception',protocol.aiDay,phase,0)` isolates the draw. A natural service in the meantime is not overwritten (`stillOpen` check).
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | No direct tool; booked at `schedule_sync_protocol` (`src/farmbench/tools/registry/advanced-reproduction.ts:16-45`) and resolved at Night. | source-verified |
-| Provider schema / fallback / aliases | `protocolId`/`herdId` fallbacks described in stage 2; no extra AI arguments are accepted. | source-verified |
-| Dispatcher validation | `validateToolArgs` at booking only; Night pass is internal. | source-verified |
-| Handler | `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight` (:197-269) skips `completed` protocols and any `now < aiDay`. | source-verified |
-| Engine mutation | `#advanceReproductionNight` uses `weatherForRunDay` at the AI date, `src/farmbench/engine/livestock-ration.ts#conceptionProbability` (:415-444, `heatDetection='synchronized'`), `uniform` on `breeding.conception` with `rngPhaseCoordinate(aiYearIndex,'night','sync_ai',herd.id)`, and marks `completed:true, succeeded`; on success with an open herd sets `breeding={status:'bred',daysBred:0,species}`. | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` :553 calls it in both owner-only (:603) and hired-crew (:993) paths. | source-verified |
-| Persisted state / invariants | `SyncProtocolRecord` mutation; `assertStateInvariants` via `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts:455-478`. | source-verified |
-| Observation | `get_advanced_reproduction_status` and `advancedReproductionAlerts` show pending/completed protocols. | source-verified |
-| Ledger / NAV / scoring | No second posting at AI; fee already settled at booking; future head gain flows through `livestockNavValueCents`. | source-verified |
+| Live Night caller | source-verified | `labor-system.ts:690` |
+| Conception stream isolation | source-verified | `advanced-reproduction.ts#advanceReproductionNight` :~245 |
+| Genetics helpers not on live path | source-verified | `advanced-reproduction.ts` imports `conceptionProbability` from `livestock-ration.ts`, not `syncProtocolConception` |
 
-## Positive path
-
-A protocol with `aiDay=11` stays pending on days 1-10; on Night 11 the seeded draw below `chance × efficacy` sets `succeeded`, completes the record once and opens a pregnancy in the same gestation path as `breed`.
-
-## Negative / guard path
-
-A draw above the threshold completes the protocol with `succeeded:false` and leaves breeding unchanged; a herd already `bred` is not overwritten (`stillOpen` guard); a rescheduled Night cannot re-complete a record (`completed` check).
-
-## Citations
-
-`src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight` (:197-269); `src/farmbench/engine/livestock-ration.ts#conceptionProbability` (:415-444); `src/farmbench/core/rng.ts#RNG_STREAMS` (:45) and `#uniform` (:97-105); `src/farmbench/engine/labor-system.ts:542-565,993`.
-
-## Stage findings
-
-- **AR-04 — Medium:** `src/farmbench/engine/livestock-genetics.ts#syncProtocolSireSelection` (:577) and `#syncProtocolConception` (:595) are called only from each other; no registry or Night path consumes them, so the advertised sire-selection/conception genetics seam is advisory.
+Findings: AR-02, AR-03. No runtime probe.

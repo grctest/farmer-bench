@@ -1,48 +1,39 @@
-# Stage 7: Profit — contract-derivatives-marketer-farmer
+# Stage 7: Profit
 
-## Stage verdict
+Determine whether a 365-day year rewards locked prices and punishes shortfalls, defaults, rolls, cancellations and adverse hedges through real postings.
 
-Not verifiable (technical gaps open; economics unmeasured — source-verified wiring only)
+**Stage verdict: Not verifiable** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-Whether a 365-day year rewards locked prices and punishes shortfalls, defaults, rolls, cancellations and adverse hedges through real postings; repeat a contract/option cycle and verify terminal ledger, receivables, margin, both NAV bases and invariants.
+`computeNav`/`scoreFarmRun`/`bankruptcyReason` live in scoring.ts; no persona probe.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | Full markets/options/finance read and mutation surface (single registered entries) | source-verified |
-| Provider schema / fallback / aliases | Schemas/fallbacks cover published args; dry_run only where supported | source-verified |
-| Dispatcher validation | Dispatcher idempotency, phase locks, bankruptcy gate and typed rejections apply across cycles | source-verified |
-| Handler | Handlers at stages 1-6 reach real contract/option/receivable state with the noted gaps | source-verified |
-| Engine mutation | Cash, receivables, margin and inventory post through balanced ledger entries; `computeNav` consumes persisted truth | source-verified |
-| Scheduler / Night caller | Night market/margin/collection sweeps are live; contract settlement is live | source-verified |
-| Persisted state / invariants | Unique contract/position/collection ids and safe-integer units hold under `assertStateInvariants` | source-verified |
-| Observation / alert | `buildObservation` publishes positions, standing, receivables and deadlines with enabling tools | source-verified |
-| Ledger / NAV / scoring | `scoreFarmRun` returns dual-basis NAV; `deferredSaleClawbackCents` prices unsettled receivables | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Executed | runner/dispatcher.ts#invokeTool:832 | source-verified | Not re-probed |
+| Effective | marketing-contracts.ts settlement paths | source-verified | Pass source-side |
+| Settled/durable | invariants.ts#assertStateInvariants | source-verified | Pass source-side |
+| Repeatable/economical | none | runtime-probed | Not verifiable |
 
-## Positive path
+## Complete trace
 
-A second contract/option cycle reaches terminal state with a balanced ledger, cleared receivables, released margin and a reconciled dual-basis NAV in the score breakdown.
+- **Public tool/action and schema:** Terminal scoring engine-level, invoked by runner lifecycle drivers.
+- **Registration and availability predicate:** Terminal scoring follows the final season tick.
+- **Handler / dispatcher validation & normalization:** No tool handler in this stage.
+- **Engine mutation:** Contract, receivable, margin and option P&L persisted to ledger.
+- **Scheduler / Night caller:** Night market/rhythm systems settle before scoring.
+- **Persisted state and invariants:** Invariants validated at close.
+- **Observation / alert / recovery:** Both NAV bases reported; no persona-specific claim.
+- **Ledger / NAV settlement:** No persona profitability measurement; V35-01 would distort any such measurement.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-The physical-hedge and market-quote gaps mean some advertised margin protections are not enforced; no runtime run establishes that this persona is profitable or that defaults/shortfalls are punished as intended.
+- V35-01 — see [findings-and-fixes.md](findings-and-fixes.md).
+- V35-02 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact source citations
+## Limits
 
-- src/farmbench/engine/scoring.ts#scoreFarmRun#computeNav#deferredSaleClawbackCents
-- src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/state/invariants.ts#assertStateInvariants
-- docs/reference/scripted-year-baseline.json
-
-## Evidence labels
-
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
-
-## Stage-specific findings
-
-
-- **M-35-1 (Medium)** — Hedge constraint absent.
-- **M-35-2 (Medium)** — Caller price fallback.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

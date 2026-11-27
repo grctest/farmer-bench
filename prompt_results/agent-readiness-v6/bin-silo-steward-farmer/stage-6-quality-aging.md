@@ -1,39 +1,46 @@
-# Stage 6 — Quality aging
+# Stage 6: Quality aging — bin/silo steward farmer
 
 ## Stage verdict
 
-Partially functional. Grade aging, elevator moisture disposition and storage-loss arithmetic have live callers feeding settled value; one-writer-per-path was not disproven, and no runtime proof exists (source-verified; runtime not re-probed).
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-Trace `advanceStoredCropQuality`, grain aging, mixing dockage and elevator moisture disposition into settled grade/value; verify storage-age thresholds, root-weight conversions and one writer per quality path.
+`advanceStoredCropQuality`, grain aging, mixing dockage and elevator moisture disposition into settled grade/value; storage-age thresholds, root-weight conversions and one writer per quality path.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | Sale tools in `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; logistics in `#logisticsToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | Lot ids/quantity keys; caller-price rejected by engine. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | Market/logistics sale invokes. | source-verified |
-| Engine mutation | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (live caller `agronomy.ts:1268`), `#grainGradeAfterAging` (live caller `market-system.ts`), `src/farmbench/engine/elevator.ts#settlementGradeAfterStorage`, `#elevatorMoistureDisposition`, `#inspectionDefectReveal`. | source-verified |
-| Scheduler / Night caller | Night aging in `createAgronomySystem`; settlement at sale. | source-verified |
-| Persisted state / invariants | `lot.grade`, `lot.qualityAge`, integer quantity; `assertStateInvariants`. | source-verified |
-| Observation | `get_storage_status` grade/aging view. | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `postLedgerEntry`; `scoreFarmRun`. | source-verified |
+| Registry entry + phase | Quality reads on `get_storage_status` / elevator tools | source-verified |
+| Provider schema / fallback | Lot ids and grade keys registered | source-verified |
+| Dispatcher validation | Lot must exist with positive quantity | source-verified |
+| Handler | `crop-quality.ts#advanceStoredCropQuality` called by `market-system.ts` Night pass | source-verified |
+| Engine mutation | `markets.ts#grainGradeAfterAging` and `elevator.ts#settlementGradeAfterStorage` regrade at settlement; `storage-logistics.ts#binMixingSpreadPct` supplies dockage | source-verified |
+| Scheduler / Night caller | `market-system.ts` calls aging once per Night pass | source-verified |
+| Persisted state / invariants | Grade stored on lot; `assertStateInvariants` bounds quantities | source-verified |
+| Observation / alert | `get_storage_status` reports grade and aging | source-verified |
+| Ledger / NAV / scoring | Grade sets lot value through `settledLotPriceCents` at every outlet | source-verified |
 
 ## Positive path
 
-A stored lot ages a day in Night, `advanceStoredCropQuality` updates grade once, and `settledLotPriceCents` values the aged grade at sale.
+Stored grain ages along one writer path, and elevator settlement applies the same storage-aware grade as direct sale.
 
 ## Negative / guard path
 
-Root lots convert via `rootQuantityCwt` before valuation; an invalid grade or duplicated grade write would be caught by invariants, though no duplication was observed in current source.
+An unstored lot with no moisture keeps the legacy skip; root-weight lots use `rootQuantityCwt` for consistent units.
 
-## Citations
+## Exact source citations
 
-`src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (:1268 caller in agronomy), `#grainGradeAfterAging`; `src/farmbench/engine/elevator.ts#settlementGradeAfterStorage`, `#elevatorMoistureDisposition`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`.
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`
+- `src/farmbench/engine/markets.ts#grainGradeAfterAging`
+- `src/farmbench/engine/elevator.ts#settlementGradeAfterStorage`, `#elevatorMoistureDisposition`
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
 
-## Stage findings
+## Evidence labels
 
-No stage-specific defect confirmed (source-verified).
+**source-verified**; no runtime probe.
+
+## Stage-specific findings
+
+No source-verified defect at this stage; grade has one Night writer and shared settlement reads.

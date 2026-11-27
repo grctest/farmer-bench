@@ -1,27 +1,21 @@
 # Stage 2 — Canonical hash
 
-Trace `canonicalHash` and confirm a single deterministic serialization feeds the state hash.
+**Design claim.** `lat.md/provenance-integrity.md#Canonical hashing`: `canonicalHash` is the single canonical serialization source; `canonicalHashCached` delegates to it with no identity cache; `canonicalStringifyCached` holds the separate subtree cache.
 
-## Intent
+**Source-verified implementation.** `src/farmbench/core/canonical.ts`:
+- `canonicalStringify` (`:11-13`) → `encode(value, new Set<object>())`;
+- `encode` (`:63-163`) rejects non-finite/unsafe-integer numbers, `-0` is normalized to `0` (`:76-86`), circular references (`:94-96`), symbol keys (`:134-137`), accessor properties (`:147-155`), reserved `$farmbenchType` tag (`:140-144`), non-plain prototypes (`:129-132`); Map entries/Set values sorted (`:106-128`);
+- key order is by UTF-16 code units via `compareCodeUnits` (`:165-181`), never `localeCompare`;
+- `canonicalHash` (`:37-45`) prefixes `farmbench-canonical-json-v${CANONICAL_VERSION}\0` (`CANONICAL_VERSION = 1`, `:8`) and SHA-256s the bytes with `@noble/hashes`;
+- `canonicalHashCached` (`:53-55`) simply returns `canonicalHash(value)` — no cache, so in-place mutations are visible;
+- `canonicalStringifyCached` (`:16-27`) uses a `WeakMap` identity cache and is used only where callers keep objects immutable.
 
-`lat.md/provenance-integrity.md#Canonical hashing` says canonical JSON + SHA-256 gives stable identity independent of key order or locale. `lat.md/design-decisions.md#Determinism first` says wall-clock time is excluded from state and hashing. `lat.md/core-primitives.md#Random draws and canonical hashing` names `CANONICAL_VERSION`, `sha256HexUtf8`, and `canonicalStringifyCached`. `lat.md/design-decisions.md#Hash order` requires UTF-16 code-unit ordering, never `localeCompare`.
+**Live callers.** `engine/facade.ts#stateHash:398`, `persistence/run-manifest.ts:61,102`, `season/manifests.ts:103,110`, `persistence/archive.ts:149,256,519`, `runner/results.ts` (via manifests), `validity/*`, `catalog/loader.ts:159,338`, etc. No divergent hashing implementation was found in the cited paths.
 
-## What works
+**What works.** A single deterministic serializer/hash feeds state, manifests, archives and provenance; key insertion order and locale cannot change a digest.
 
-- `src/farmbench/core/canonical.ts#canonicalHash:37-45` wraps `canonicalStringify(value)` with an explicit version domain `farmbench-canonical-json-v${CANONICAL_VERSION}\0` before SHA-256 — so cross-format reuse is blocked.
-- The encoder (`canonical.ts#encode:64-164`) sorts object keys with `compareCodeUnits` (line 180), sorts Map entries and Set values, rejects non-finite/unsafe-integer numbers, symbol keys, accessors, cyclic references and non-plain prototypes. It normalises `-0` to `0`. This is a genuinely deterministic serializer.
-- `canonicalHashCached` (`canonical.ts:48-56`) uses the same bytes through a `WeakMap` subtree cache; docs claim byte-identical output.
-- **Probe (seed 1):** `canonicalHash(opening) === canonicalHashCached(opening) === 42f76096…`; rebuilding the state object with reversed top-level key insertion order produced the same hash (`keyOrderIndependent: true`).
+**What is broken/missing.** `canonicalStringifyCached` exposes a cache whose correctness depends on caller immutability (`core/canonical.ts:19-27`); if a caller mutates a cached object, bytes can go stale. The docs warn about this, but no guard enforces it.
 
-## What is broken or missing
+**Fix.** Restrict `canonicalStringifyCached` to internal hot paths with frozen objects, or key the cache by a structural version counter.
 
-- **Two hash wrappers over one serializer.** State snapshots are hashed with `sha256HexUtf8(canonicalStringifyCached(state))` in `src/farmbench/persistence/run-store.ts:854-855,911-913` and `src/farmbench/persistence/snapshot-storage.ts:73-74,249`, while manifests/facade use `canonicalHash` with the `farmbench-canonical-json-v1\0` prefix. Both are deterministic, but a reader comparing `replay` frame `stateHash` values to `manifest.json#stateHash` will see different digests for the same state. `lat.md/provenance-integrity.md#Snapshot integrity` describes one chain; the code has two hash domains with no documented equivalence.
-- **The cached path is unsafe under in-place mutation.** `canonicalHashCached` keys its `WeakMap` by object identity (`canonical.ts:16,99-100,159`), so mutating a cached object makes `canonicalHashCached` disagree with `canonicalHash`. `createSession` mutates state in place (`src/farmbench/runner/dispatcher.ts:366-377`, adding `extendedSystems.marketRhythm`), which violates `lat.md/design-decisions.md#Immutable state`. **Probe (seed 1, probe D):** after `stateHash(run.state)` cached the opening state, `createSession(run)` changed the state, and a fresh `canonicalHash(run.state)` returned `fb1aed98…` while `stateHash` kept returning `7952f8be…` (`cachedStale: true`). This is the concrete mechanism behind finding F2; see [03-facade-hash.md](03-facade-hash.md).
-
-## Fix
-
-1. Choose one hash domain for state identity: make run-store/snapshot-storage call `canonicalHash` (or have `sha256HexUtf8` take the versioned prefix), and document that replay frames and manifests share one digest.
-2. Remove the cache's correctness dependency on immutability — either invalidate on write (structural sharing with frozen objects) or drop `canonicalHashCached` for state hashing and keep it only for provably immutable prompt/catalog payloads.
-3. Make `createSession` build a new state object instead of mutating `run.state.extendedSystems`, restoring the documented immutable-state contract.
-
-See findings F2 in [findings-and-fixes.md](findings-and-fixes.md).
+**Evidence class:** source-verified. No runtime probe run.

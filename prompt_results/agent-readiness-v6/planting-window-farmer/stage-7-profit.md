@@ -1,43 +1,39 @@
-# Stage 7 — Profit
+# Stage 7: Profit
 
-**Stage verdict:** Not verifiable · **Technical:** Not verifiable · **Economic:** Not verifiable (source-only; no persona season run).
+Determine whether a 365-day year rewards on-time planting and punishes late planting through yield, replant cost and coverage rather than caller labels.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Not verifiable** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`computeNav`, `scoreFarmRun`, `bankruptcyReason` live in scoring.ts; no persona run was executed.
 
-Whether a 365-day year rewards on-time planting and punishes late planting through yield, replant cost and coverage rather than caller labels; equivalent season path; terminal invariants and scoring.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `N/A — economics is cross-stage` | no dedicated tool | source-verified |
-| Provider schema / fallback / aliases | `N/A` | no dedicated schema | source-verified |
-| Dispatcher validation | `N/A` | no dedicated validation | source-verified |
-| Handler | `plant_field / insurance tools` | costs and indemnities post via handlers | source-verified |
-| Engine mutation | `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor / #FINAL_PLANTING_VOID_FACTOR` | timing economics source-derived | source-verified |
-| Scheduler / Night caller | `N/A — no full-season timing driver` | no persona probe | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | invariants checked on ticks | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | NAV and deadlines shown | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#computeNav / #scoreFarmRun` | NAV includes cash and stands | source-verified |
+| Exposed | scoring.ts#computeNav/#scoreFarmRun | source-verified | Pass |
+| Executed | runner/dispatcher.ts#invokeTool:832 | source-verified | Not re-probed |
+| Effective | crop-completion.ts:758-775 | source-verified | Partial — V28-01 |
+| Settled/durable | invariants.ts#assertStateInvariants | source-verified | Pass source-side |
+| Repeatable/economical | none | runtime-probed | Not verifiable |
 
-## Positive path
+## Complete trace
 
-Timing curves have live completion callers, so a probed season could in principle show an on-time advantage in lot value and NAV.
+- **Public tool/action and schema:** Scoring is engine-level, invoked by runner lifecycle drivers.
+- **Registration and availability predicate:** Terminal scoring follows the last season tick.
+- **Handler / dispatcher validation & normalization:** No tool handler in this stage.
+- **Engine mutation:** NAV and score consume persisted yield, coverage and ledger.
+- **Scheduler / Night caller:** Night close validates invariants before terminal scoring.
+- **Persisted state and invariants:** State invariants asserted; both NAV bases computed by the engine.
+- **Observation / alert / recovery:** Score and NAV reported by runner results.
+- **Ledger / NAV settlement:** Reference doc reports seeds 1–3 unprofitable (committed-artifact); not attributable to this persona.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-No fixed-seed timing season was run; V28-01 would let the agent erase the late-planting penalty, so economics cannot be inferred from source alone.
+- V28-01 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

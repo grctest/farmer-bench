@@ -1,50 +1,26 @@
-# Stage 7 — Profit — verification-ready farmer
+# Stage 7: profit
 
-## Stage verdict
+**Verdict:** Not verifiable.
 
-Not verifiable.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Missing-record rework | verify_field | `priceMissingRecord` | Debits labor, credits cash, adds bounded owner hours | After check | ledger balanced | finding reasons | cash posting | scheduler-verification.ts:23 | source-verified |
+| Clean-audit credit | get_verification_status | `cleanAuditCreditCents` gate | Paid only when all evidence gates clean | n/a | `verification` seam | prerequisites named | 5,000-cent cap in NAV | verification.ts:825, scoring.ts:339 | source-verified |
+| Inspection and certification effects | compile_audit_packet, certification tools | `compileInspectionPacket` caller in labor.ts | `suspendCertification` called by labour-management.ts | Night finance/audit | certification seam | notices | premium gate | labour-management.ts:392, certifications.ts:775 | source-verified |
+| Second cycle and year boundary | end_day | clock tools | `assertStateInvariants` + extra invariants | fixed system order | retention caps | n/a | scoreFarmRun | invariants.ts:104, invariants-extra.ts:1750 | source-verified |
 
-Trace missing-record rework, verification extras, compliance fines, certification inspection effects and blocked sales into cash and dual-basis NAV; test `compile_audit_packet`, clean-audit signals, a second cycle and year-boundary retention.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `compile_audit_packet` `registry/labor.ts:1288`; sale tools | Exposed | source-verified |
-| Provider schema / fallback / aliases | packet args admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs` | Enforced | source-verified |
-| Handler | `compileInspectionPacket` `labour-management.ts:366` called at `labor.ts:1297` | Real handler | source-verified |
-| Engine mutation | priced findings, clean-audit credit `verification.ts:532` | Mutates cash | source-verified |
-| Scheduler / Night caller | inspection Night pass | Runs | source-verified |
-| Persisted state / invariants | verification seam, `assertStateInvariants` | Guarded | source-verified |
-| Observation | audit readiness via `get_records_status` | Observable | source-verified |
-| Ledger / NAV / scoring | `cleanAuditCreditCents`/`stewardshipSignals` in `scoring.ts:758-765` | Settled | committed-artifact |
-
-## Positive path
-
-`recordVerificationOutcome` posts a clean-audit credit (`verification.ts:532`), and `scoreFarmRun` includes `cleanAuditCreditCents` and `stewardshipSignals` (`scoring.ts:765`), so a clean inspection changes NAV once.
-
-## Negative / guard path
-
-`compileInspectionPacket` is called with `(state, definitions, state.clock)` and no tickets/chain rows (`labor.ts:1297`), so the packet remains certification-only. No audit-active versus idle fixed-seed A/B was executed; the reference year is negative on seed 1.
-
-## Exact citations
-
-- `src/farmbench/engine/verification.ts#cleanAuditCreditCents` (`:590`)
-- `src/farmbench/engine/scoring.ts#stewardshipSignals` (`:758`)
-- `src/farmbench/engine/labour-management.ts#compileInspectionPacket` (`:366`)
-- `src/farmbench/tools/registry/labor.ts` (`:1297`)
-- `docs/reference/scripted-year-baseline.json`
-
-## Evidence labels
-
-committed-artifact; source-verified; no runtime probe.
+A second audit cycle is mechanically reachable: the log is bounded but not one-shot, verification outcomes accumulate, and the clean-audit credit is recomputed from current state each scoring pass. Effects that reach cash are the missing-record re-filing charge and the capped clean-audit credit; `compileInspectionPacket` and certification suspension have live callers. No clean-versus-dirty persona A/B is published, so profitability is not verifiable from source.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| V-04 | High | No audit-active versus idle persona counterfactual; seed 1 reference negative. |
-| V-08 | Low | `compile_audit_packet` remains certification-only. |
+- No finding ID: persona profitability unproven.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

@@ -1,44 +1,22 @@
-# Stage 4 — Condition and mortality (feed-hazard auditor)
+# Stage 4: Condition and mortality — feed-hazard auditor farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are **historical/committed-artifact** leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain, or live provider was run — runtime behavior is **not re-probed**. Design context: 365-day horizon, four phases; no run seed/ruleset/opening scenario is claimed as evidence.
 
-**Partially functional.** Reserve quality, condition drift and hazard mortality terms are applied in the tick, but the quality input remains a price proxy and the hazard/mortality effects are not surfaced as an observable pre-loss warning.
+## Verdict
+Technical support: **Partially functional** — reserve quality, condition drift and mortality helpers are live, and hazard penalties feed them; observability exists before irreversible loss through alerts.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Reserve quality report live | `reserveQualityReport` `engine/livestock-reserves.ts:295`, called from `livestock-ration.ts:1337`, `observe-alerts.ts:2117`, `registry-livestock-depth.ts:205` | source-verified | pass |
+| Condition drift live | `conditionDrift` `livestock-reserves.ts:136`, called `livestock.ts:294` | source-verified | pass |
+| Daily mortality live | `dailyMortality` `livestock-reserves.ts` imported by `livestock.ts:30`, used with `conditionDrift`; rate constants `calibrated-livestock.ts:112` | source-verified | pass |
+| Hazard mortality term | `hazardMortality=(1-factor)*0.02` `livestock-tick.ts:1103` → tick sufficiency `:1142+` | source-verified | pass |
+| Observable before head loss | `reserveQualityReport` in `observe-alerts.ts:2117`; `get_welfare_report`/`get_herd_status` | source-verified | pass |
+| Persistence across ticks | herd state fields persisted each tick via `advanceHerdForTick` | source-verified | pass |
 
-Reserve quality, condition drift and daily mortality after hazard exposure; persistence across ticks and observability before irreversible head loss.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | Read-only observation tools in `foundation.ts`, `observability.ts`; no dedicated mortality tool | source-verified |
-| Provider schema / aliases | `get_herd_status` exposes reserve/care state; no hazard-specific argument | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Handler | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` calls `src/farmbench/engine/livestock-reserves.ts#reserveQualityReport` | source-verified |
-| Engine mutation | `src/farmbench/engine/livestock-reserves.ts#conditionDrift`, `#dailyMortality`, `#allocateSequentialShares`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` computes `hazardHealthPenalty`/`hazardMortality` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/livestock.ts#createLivestockSystem` nightly tick | source-verified |
-| Persisted state / invariants | `feedReserveKg`, `feedReserveValueCents`, `healthPct`, condition score on `LivestockHerd`; invariants check non-negative head | source-verified |
-| Observation | `get_herd_status` publishes care ages/neglect; no hazard-condition alert in `observe-alerts.ts` | source-verified |
-| Ledger / NAV / scoring | Head loss moves NAV through `src/farmbench/engine/zone-observability.ts#livestockNavValueCents` into `environmentalQualityBreakdown` | source-verified |
-
-## Positive path
-
-`reserveQualityReport` derives a quality score from value per kg; `conditionDrift` moves condition as reserves cover need; `dailyMortality` settles integer head loss from the tick's rate (which now includes the hazard mortality term). With ample safe feed the quality factor is neutral and no drift or hazard mortality is applied.
-
-## Negative / guard path
-
-Reserve quality has no moisture/toxin input, so an assayed-safe lot and a suspect lot of equal price score identically until the night lot-state branch fires. `dailyMortality` floors fractional expected deaths per tick, so a low exposure may produce zero immediate head loss.
-
-## Citations
-
-`src/farmbench/engine/livestock-reserves.ts#reserveQualityReport`, `src/farmbench/engine/livestock-reserves.ts#conditionDrift`, `src/farmbench/engine/livestock-reserves.ts#dailyMortality`, `src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares`, `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake`, `src/farmbench/engine/zone-observability.ts#livestockNavValueCents`, `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-- FH-77-5 — Medium — `reserveQualityReport` is a value/price proxy with no assay input; persist a lot hazard flag override.
-- FH-77-3 — High — no pre-loss hazard/condition alert names the screening or replacement action.
+## Complete trace
+- **Public tools**: `get_herd_status`, `get_welfare_report`, `get_observation`, `manage_livestock action=inspect`.
+- **Engine**: tick sufficiency consumes hazard penalty and mortality uplift; condition/mortality from reserves helpers.
+- **Invariants**: health/head clamps in tick; `assertStateInvariants` in `engine/state/invariants.ts`.
+- **Ledger/NAV**: mortality reduces head → herd valuation in `scoreFarmRun`.

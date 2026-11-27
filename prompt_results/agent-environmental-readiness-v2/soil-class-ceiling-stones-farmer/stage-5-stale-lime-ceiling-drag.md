@@ -1,21 +1,11 @@
 # Stage 5 — Stale lime ceiling drag
 
-**Question:** does old lime stop lifting pH and yield response? **Verdict: broken — the staleness state is observed, but its yield factor has no caller and the window is unreachable in a scored year.**
+**Verdict: DEFINED BUT NOT REACHABLE IN A 365-DAY SEASON BY DEFAULT.**
 
-## Design intent
-`lat.md/enterprise-economics.md#Varieties and soil grading` says `LIME_STALE_SEASONS` ages lime and `lat.md/crops.md#Soil` lists `applyLime`/pH quality. `lat.md/precision-agronomy.md#Soil testing`/`#Variable rate` cover re-testing and lime recommendations. The CHANGELOG claims environmental quality is priced into NAV.
+- `src/farmbench/engine/soil-grading.ts#limeStaleStatus` (`:347-409`) returns `stale/ceilingDragRetained` only after a window and without a re-test; `#limeStalenessYieldFactor` (`:412-414`) then applies a 0.97 yield drag.
+- The default window is `LIME_STALE_DAYS_WITHIN_HORIZON = 1.5 × 365 = 547.5 days` (`:305-314`), **longer than the 365-day benchmark**. The literal three-season rule (`LIME_STALE_SEASONS = 3`, `:301`; `LIME_STALE_DAYS = 1095`, `:303`) cannot mature in one season and is flagged `PAYBACK_BEYOND_HORIZON` (`:362-368`).
+- The only production caller, `src/farmbench/engine/crop-completion.ts:1756-1772`, passes status/dates but **no `staleAfterDays`**, so the 547.5-day default applies. A freshly limed field in a one-year run is always `lime_within_validity_window`; stale-lime drag is effectively unreachable.
+- `apply_lime` is a real tool (`src/farmbench/tools/registry/field-work.ts:330`) and `soil.ts#applyLime:672-689` mutates pH, but the "old lime stops lifting pH" edge cannot be observed or priced in the audited horizon.
+- **Fix:** set the audited default to a within-season window (e.g. 0.5-0.75 seasons) or make the harvest caller pass an explicit `staleAfterDays`, and expose `limeStaleStatus().reason` in `get_field_status`.
 
-## What works
-- `limeStaleStatus` implements the rule: stale after 3 seasons (or `LIME_STALE_DAYS = 3×365`) without a re-test (`src/farmbench/engine/soil-grading.ts:190-267`).
-- It is surfaced: `get_field_status` returns `limeStatus` and `limeStale` (`src/farmbench/tools/registry/observability.ts:966-968`; `src/farmbench/engine/observe-alerts.ts:1301-1313`; `FieldObservation.limeStale` at `src/farmbench/engine/observe.ts:179`).
-- Fresh lime physically raises pH (`applyLime`, `src/farmbench/engine/soil.ts:623-635`) and pH gates yield via `phQualityFactor` in the live quality fold (`src/farmbench/engine/agronomy.ts:1201-1203`; `soil.ts:638-645`).
-
-## What is broken for an AI agent
-- **Dead yield factors:** `limeStalenessYieldFactor` and the combined `soilGradingQualityFactor` have no production callers (`soil-grading.ts:270-297`). Nothing reduces yield because lime has gone stale; only the observation flag changes.
-- **Unreachable window:** no opening scenario sets an old `appliedYearIndex`/`appliedDay` for lime. With `yearIndex = 0` in a 365-day run, `seasonsSinceApplication = 0` and `daysSinceApplication < 1095`, so `stale` is always false.
-- The stale rule is not priced in `environmentalQualityBreakdown` (`src/farmbench/engine/scoring.ts:270-368`).
-
-## How to fix
-1. Call `soilGradingQualityFactor({ soilClass, compaction, stoneLoad, lime: limeStaleStatus(...) })` at settlement (or multiply `phQualityFactor` by `limeStalenessYieldFactor`) so stale lime actually drags yield.
-2. Add an opening with lime applied ≥3 seasons earlier and no re-test (or a reachable `staleAfterDays` override); expose `reason` through `get_field_status` with `enablingTool: 'soil_test'`.
-3. Add a seeded counterfactual proving stale vs re-tested lime yield/NAV differ.
+Design intent: `lat.md/precision-agronomy.md#Variable rate` (lime prescriptions); `lat.md/crops.md#Soil`.

@@ -1,28 +1,28 @@
-# Pure tenant farmer — agent readiness v6
+# Pure tenant farmer (lease-only, zero owned acres) — agent readiness v6
 
 One overall verdict: **Partially functional**.
 
-Lease acquisition, field materialization, rent Night settlement, notice/renewal, and acreage compliance are wired. However, the public `settle_crop_share` tool accepts caller-supplied bushels, price, share, and costs, and the Night pass credits cash from those values with no backing sale — a caller-forged settlement money-mint defect. No runtime success is claimed.
+Lease acquisition, plantable field materialization, fixed-installment Night settlement, notice/renewal, acreage compliance and tenant NAV are wired in current source. Three current boundary defects remain: scheduled share settlements are invisible on the payable wall, flex rent is computed from whole-farm cumulative crop sales rather than the leased acreage, and the exported `settle_crop_share` schema still advertises caller economics that the handler now ignores. No runtime success is claimed.
 
 ## Technical support
 
-**Partially functional.** `src/farmbench/tools/registry/leases.ts#leasesToolEntries` and `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries` register the lease tools once. No built-in zero-owned-acre opening exists, but `sell_land` can release owned parcels and leased fields materialize plantable fields. Fixed-rent installments settle in `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`; crop-share/flex use `settle_crop_share` → `settleDueCropShare`.
+**Partially functional.** All seven stage tool paths resolve in `TOOL_REGISTRY` with one registration each; the public handlers reach the lease engine and the Night callers exist. A zero-owned-acre state is constructible by selling owned parcels via `sell_land`; leased parcels materialize plantable fields with generated IDs. Fixed rent settles in `leaseRentNight`; crop-share/flex settle in `settleDueCropShare` from `lending-night.ts`.
 
 ## Economic result
 
-**Not verifiable, and exploitable in source.** `settleDueCropShare` posts `cash debit / crop_sales credit` of `bushels × caller price` for crop-share agreements without verifying a delivered lot, so an agent can mint cash. Flex rent can be suppressed by understating caller revenue. No fixed-seed run was executed; no persona profitability is claimed.
+**Not verifiable, with attribution defects.** The old caller-forged money-mint is remediated (crop-share now requires a real graded `bu` lot and engine price; flex rent is floored at `annualRentCents`), but flex revenue still comes from cumulative whole-farm `crop_sales`. No fixed-seed run was executed; reference baseline is unprofitable on seeds 1-3 (committed-artifact). Tenant profitability is not established.
 
 ## Scope
 
-Lease-only tenure: fixed, flex, crop-share, and grazing. Land purchase, permanent improvements, and multi-decade forestry are out of scope; crop depth only as the revenue side. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon.
+Lease-only tenure: fixed, flex, crop-share and grazing. Land purchase, permanent improvements and multi-decade forestry out of scope; crop production only as the revenue side of the lease equation.
 
-## Method and evidence labels
+## Audit frame and evidence labels
 
-Source-first registry → schema → dispatcher → handler → engine → Night → observation → ledger/NAV → invariants tracing. Labels: **source-verified**, **committed-artifact**, **historical** (leads only). Nothing is **runtime-probed**.
+seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Labels used: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
 ## Severity counts
 
-Critical 1, High 1, Medium 0, Low 0.
+Critical 0, High 0, Medium 2, Low 1.
 
 ## Stage documents
 
@@ -31,14 +31,15 @@ Critical 1, High 1, Medium 0, Low 0.
 | 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
 | 2 Lease acquisition | [stage-2-lease-acquisition.md](stage-2-lease-acquisition.md) | Fully functional |
 | 3 Farming leased acres | [stage-3-farming-leased-acres.md](stage-3-farming-leased-acres.md) | Fully functional |
-| 4 Rent and settlement | [stage-4-rent-and-settlement.md](stage-4-rent-and-settlement.md) | Not functional |
+| 4 Rent and settlement | [stage-4-rent-and-settlement.md](stage-4-rent-and-settlement.md) | Partially functional |
 | 5 Renewal and exit | [stage-5-renewal-and-exit.md](stage-5-renewal-and-exit.md) | Fully functional |
 | 6 Compliance and acreage | [stage-6-compliance-and-acreage.md](stage-6-compliance-and-acreage.md) | Fully functional |
 | 7 Profit and repeatability | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) | Not functional |
 
 ## Top open issues
 
-- **F20-01 (Critical):** `settle_crop_share` crop-share branch lets the caller set bushels/price; Night mints cash without a backing sale.
-- **F20-02 (High):** flex branch lets the caller set revenue/trigger, suppressing landlord rent.
+- **F20-01 (Medium):** `settle_crop_share` schedules items of kind `crop_share_settlement`, but `upcomingObligationItems` only admits `contractor_booking`, `lease_payment` and `coop_capital_call`; the pending flex/crop-share rent is absent from `get_upcoming_obligations` payable wall.
+- **F20-02 (Medium):** Flex settlement revenue is `Math.max(0, accountBalanceCents(state.ledger, "crop_sales"))`, i.e. cumulative whole-farm crop-sales revenue across all leases and years, not revenue attributable to the leased acreage or the current year; landlord rent can be inflated by unrelated sales.
+- **F20-03 (Low):** The exported `settle_crop_share` inputSchema still admits `bushels`, `quantity`, `price`, `priceCentsPerUnit`, `landlordSharePct`, `inputCostCents`, `revenueCents`, `triggerCents` and `flexSharePct`; the handler collects them into `ignoredArgs`. A provider can express caller economics that are silently discarded, which is materially misleading after the caller-trust remediation.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

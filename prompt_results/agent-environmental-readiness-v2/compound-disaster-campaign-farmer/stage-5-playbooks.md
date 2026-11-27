@@ -1,27 +1,20 @@
-# Stage 5 — Playbooks (compound-disaster-campaign farmer)
+# Stage 5 — Playbooks
 
-**Stage question:** are incident playbooks reachable and do they produce real response actions (scouting, claims, replanning)?
+**Question:** are incident playbooks reachable and do they produce real response actions?
 
-Verdict: **Partially functional.** Playbooks are reachable, settle real cash, and mitigate loss via containment; but most campaign-stage actions are cost-only labels, and only flood/power actions have physical asset effects.
+## Source-verified caller chain
 
-## What works
+`open_incident` / `get_incident_status` / `respond_to_incident` (`src/farmbench/tools/registry/emergency-response.ts:18-103`) → `src/farmbench/engine/emergency-response.ts`:
 
-- `INCIDENT_PLAYBOOKS` (`src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS:29-144`) now includes `hail`, `wind` and `replant_squeeze` (`:94-143`) in addition to flood/fire/outage/escape/spill. Each has loss/day, deadline and priced actions.
-- `openIncident` (`:265-315`) writes a real `IncidentState` with remaining actions, deadline and `enablingTool: 'respond_to_incident'`. `respondToIncident` (`:318-409`) charges cost to `repairs`/`cash`, records the action, updates containment status, and returns remaining actions. `advanceIncidentsNight` (`:412-467`) posts unmitigated loss scaled by `1 - containment*0.75` — a real cash consequence.
-- Events auto-open incidents for applicable hazards (`src/farmbench/engine/events.ts:487-503`, notice `INCIDENT_<kind>_OPENED`), and `incidentAlerts` (`emergency-response.ts:470-496`) pushes an alert with `enablingTool`.
-- Tools are registered via `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries` (assembled at `registry.ts:159`).
-- Flood `move_machinery`/`sandbag` and outage `check_cold_chain` make real asset-state changes through `applyPlaybookAssetEffect` (`emergency-response.ts:171-206`).
+- `INCIDENT_PLAYBOOKS` (:29-144) publishes eight kinds (barn_fire, flood, animal_escape, chemical_spill, power_outage, hail, wind, replant_squeeze) with action ids, costs, deadlines and `lossPerDayCents`.
+- `openIncident` (:265-315) writes a bounded incident record plus a notice and returns `remainingActions`, `deadlineDay`, `lossPerDayCents`, `enablingTool`.
+- `respondToIncident` (:317-409) validates the action, charges it through a balanced ledger entry, marks containment, and applies `applyPlaybookAssetEffect` (:170-206) for flood `move_machinery`→`floodSafe`, flood `sandbag`→`floodProtected`, outage `check_cold_chain`→`coldStore`. Escalated actions cost 1.5×.
+- `advanceIncidentsNight` (:411-467) posts one unmitigated loss per overdue open incident, reduced by containment fraction, and is called from `src/farmbench/engine/labor-system.ts:689`.
+- `incidentAlerts` (:469-496) and `get_incident_status` expose remaining actions and deadlines; the observation mirrors them at `observe-views.ts:1396-1416`.
 
-## What is broken / missing
+## Gaps / broken
 
-1. **Scout/claim/replant actions are ledger-only (High).** `applyPlaybookAssetEffect` (`:171-206`) has branches only for flood/power. The hail/wind `scout_stand`, `file_claim`, `secure_structures` and the `replant_squeeze` `get_replant_advice`/`order_seed`/`replant_field` actions do not scout a field, file an insurance claim via `reportCropLossNotice`, or replant a stand; they only debit cash and increment containment (`:345-408`).
-2. **No enabling tool for `get_replant_advice` at the squeeze (Medium-High).** The dedicated read tool exists (`src/farmbench/tools/registry/observability.ts:1261-1290`, using `replantTriggered`/`replantEconomics` from `timing-curves.ts`) and `observe-alerts.ts:815-825` emits `enablingTool: 'get_replant_advice'`, but the playbook action does not invoke it.
-3. **Escalated actions cost 1.5× with no extra effect (Medium).** `respondToIncident:334-335` charges more when late but applies the same containment fraction, so the agent pays a penalty without a distinct mechanism.
+- **Only flood and power_outage auto-open incidents** (`src/farmbench/engine/events.ts:552-581`): the handoff `if` accepts `event.eventId === 'flood'` or outage kinds only. Hail, wind and replant_squeeze stages create events but no incident, so the agent must manually call `open_incident` to get a playbook for those stages — a non-obvious extra step the tools do not advertise.
+- `applyPlaybookAssetEffect` has no branch for hail/wind/replant-squeeze actions, so `scout_stand`, `file_claim`, `prepare_replant`, `get_replant_advice`, `order_seed` and `replant_field` record a charge and an action row only.
 
-## How to fix
-
-- Extend `applyPlaybookAssetEffect` (or add a dispatch in `respondToIncident`) so `file_claim` calls the insurance claim seam, `scout_stand` produces a scouting observation, and `replant_field` creates a real replant work order/stand update.
-- Wire the squeeze's `get_replant_advice` action to the observability helper.
-- Make escalation affect containment/loss, not just price.
-
-Cross-refs: [[lat.md/runner-scripts#Emergency response playbooks]], [[lat.md/tool-catalog#Info, compliance, and systems]], [[lat.md/crops#Planting timing and weather losses]].
+**Verdict:** playbooks are real for flood/outage; partial for the campaign's hail/wind/replant stages. **Runtime-probed: none.**

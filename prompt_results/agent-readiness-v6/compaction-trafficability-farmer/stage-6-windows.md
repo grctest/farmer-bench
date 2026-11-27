@@ -1,47 +1,41 @@
-# Stage 6: Windows — compaction-trafficability-farmer
+# Stage 6: Windows
 
-## Stage verdict
+## Verdict
 
-Partially functional (source-verified)
+**Partially functional.** Work windows run every Night for owner-only farms and gate spray/harvest/outdoor through assessWorkWindow; caching is default-enabled with next-day recovery.
 
-## Scope
+## Public surface and trace
 
-`manage_work_windows action=read|enable` (`M/A/E`) and `get_field_microclimate` (`*`): `workWindowForDay`, `advanceWorkWindowNight`, `assessWorkWindow` into smoke/lightning/trafficability statuses for spray, harvest and outdoor work; default-enabled caching and next-day recovery; owner-only Night caller.
+- **Public tool / action:** manage_work_windows action=read|enable (M/A/E); get_field_microclimate (*)
+- **Exact schema / aliases:** enable/disable action; window statuses for smoke/lightning/trafficability.
+- **Registration & availability predicate:** workWindowToolEntries (tools/registry/work-windows.ts).
+- **Handler:** workWindowGate (work-windows.ts:183) via info-advice.ts:108.
+- **Engine mutation:** workWindowForDay (:50), advanceWorkWindowNight (:104), assessWorkWindow (:122).
+- **Scheduler / Night caller:** advanceWorkWindowNight (labor-system.ts:697) owner path.
+- **Persisted state & invariants:** work-window state; alerts via workWindowAlerts (:221).
+- **Observation / alert:** assessWorkWindow in field view (observe-views.ts:1435, :1911).
+- **Ledger / NAV settlement:** No direct cash; lost windows affect output.
 
-## Evidence chain
+## Gate matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `manage_work_windows` in `workWindowToolEntries` (`observe`, `M/A/E`) | source-verified |
-| Provider schema / fallback / aliases | Closed keys `action`/`verb`, `fieldId`/`field_id` | source-verified |
-| Dispatcher validation | Unknown action returns `VALIDATION_ERROR` | source-verified |
-| Handler | `enable` calls `enableWorkWindows(state)`; `read` calls `assessWorkWindow(state, field?.trafficable ?? true)` and `workWindowAlerts` | source-verified |
-| Engine mutation | `enableWorkWindows` caches one day from `workWindowForDay(seed, year, day)`; `advanceWorkWindowNight` caches the upcoming day | source-verified |
-| Scheduler / Night caller | `advanceWorkWindowNight` is called by `runNightDomainPasses` in `labor-system.ts` (owner-only Night pass) | source-verified |
-| Persisted state / invariants | `extendedSystems.workWindow.today` persists; `workWindowGate` is read by work-order owners | source-verified |
-| Observation / alert | `workWindowAlerts` publishes smoke/lightning with `manage_work_windows` as enabling tool | source-verified |
-| Ledger / NAV / scoring | Closed windows can pause work, indirectly changing cost/yield; no direct settlement line | source-verified |
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | One work-window entry (source-verified). |
+| Reachable | Owner farm (source-verified). |
+| Executed | Night caller live (source-verified). |
+| Effective | Statuses gate operations (source-verified). |
+| Observable | Alerts/field view (source-verified). |
+| Settled | No cash (source-verified). |
+| Repeatable | Next-day recovery by design (source-verified). |
 
-## Positive path
+## Evidence matrix
 
-An agent enables windows, reads spray/harvest/outdoor statuses for a field and recovers the next day after a lightning/smoke closure through the Night refresh.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| Night caller owner path | source-verified | labor-system.ts:697 |
+| assessWorkWindow used by observation and gate | source-verified | observe-views.ts:1435; work-windows.ts:193 |
+| Alerts wired into observation | source-verified | observe-views.ts:2893 |
 
-## Negative / guard path
+## Notes
 
-**M-59-3:** `manage_work_windows action=enable` calls `enableWorkWindows(state)` without the run seed, so the first cached day is derived from `'farmbench'` while subsequent Night refreshes use the real seed; a seeded run's day-1 flags can diverge from its own truth. `assessWorkWindow` receives the static `field.trafficable` flag, so its outdoor verdict shares H-59-1.
-
-## Exact source citations
-
-- src/farmbench/tools/registry/work-windows.ts#workWindowToolEntries#manage_work_windows
-- src/farmbench/engine/work-windows.ts#enableWorkWindows#workWindowForDay#advanceWorkWindowNight#assessWorkWindow#workWindowGate#workWindowAlerts
-- src/farmbench/engine/labor-system.ts#runNightDomainPasses
-- src/farmbench/engine/weather.ts
-- src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder
-
-## Evidence labels
-
-**source-verified** for all traced rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **M-59-3 (Medium)** — enable path drops the run seed.
+No additional stage-specific notes.

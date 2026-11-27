@@ -1,29 +1,22 @@
-# Self-descriptive naming — analysis-only audit (v2)
+# Self-descriptive naming — analysis-only audit
 
-Read-only, source-verified audit of identifier naming in the FarmBench TypeScript repo. **No repository file was changed.** Every proposed rename is described as text in [findings-and-fixes.md](findings-and-fixes.md) for a later, explicitly authorized implementation pass.
+Read-only naming refactor audit of current source (2026-11-27). No identifier was renamed; every proposed rename is text-only in [findings-and-fixes.md](findings-and-fixes.md).
 
-## Scope and method
+Role adopted: senior TypeScript engineer doing a behavior-preserving, module-at-a-time rename with complete call-site, barrel, test-import and `lat.md` link updates. Grounding docs read first: `lat.md/glossary.md`, `lat.md/core-primitives.md`, `lat.md/error-model.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `README.md`, `CONTRIBUTING.md`, plus the rest of the non-test `lat.md/` corpus.
 
-- Followed `code-quality-prompts/04-self-descriptive-naming.md` exactly, with the operator overrides: output root is `code-quality-v2/self-descriptive-naming/`, analysis only, and prior audits used as a light cross-check only.
-- Read the focused design docs first: `lat.md/glossary.md`, `lat.md/core-primitives.md`, `lat.md/error-model.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, plus `README.md`, `CONTRIBUTING.md`, `lat.md/lat.md`, `lat.md/design-decisions.md`, and `lat.md/code-quality-improvements.md`.
-- Verified every symbol by opening current source (with retry loops where the mount produced `EIO`) and tracing call sites, `lat.md` wiki links, and exported names. Line numbers in this audit are from the **current** tree and intentionally differ from the earlier audit where files have since changed.
+## Index
 
-## Documents
-
-| Document | Contents |
+| Document | Prompt §3 step |
 |---|---|
-| [step-1-flag-vague-names.md](step-1-flag-vague-names.md) | Vague single-letter, generic, and abbreviation candidates by module. |
-| [step-2-name-by-role-and-unit.md](step-2-name-by-role-and-unit.md) | Role/unit-bearing renames aligned to the glossary. |
-| [step-3-name-booleans-as-predicates.md](step-3-name-booleans-as-predicates.md) | `enabled`-style flags → `is*`/`has*`/`can*`/`should*` predicates. |
-| [step-4-name-functions-by-effect.md](step-4-name-functions-by-effect.md) | Functions named by product/effect, plus verification of the section-4 anchors. |
-| [step-5-complete-the-rename.md](step-5-complete-the-rename.md) | Call sites, barrels, `api-manifest.json`, wiki links, `@lat:` backlinks, persisted keys. |
-| [step-6-validation.md](step-6-validation.md) | Validation plan and behavior-invariance checklist. |
-| [validation-evidence.md](validation-evidence.md) | Actual command output and baseline hashes (raw evidence). |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with concrete before/after fixes, split into in-scope findings and out-of-scope blockers. |
+| [step-1-flag-vague-names.md](step-1-flag-vague-names.md) | Flag vague names |
+| [step-2-name-by-role-and-unit.md](step-2-name-by-role-and-unit.md) | Name by role and unit |
+| [step-3-name-booleans-as-predicates.md](step-3-name-booleans-as-predicates.md) | Name booleans as predicates |
+| [step-4-name-functions-by-effect.md](step-4-name-functions-by-effect.md) | Name functions by effect |
+| [step-5-complete-the-rename.md](step-5-complete-the-rename.md) | Complete the rename across call sites, barrels, links |
+| [step-6-validation.md](step-6-validation.md) | `bun run types/lint/check`, `lat check`, golden/reference evidence |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked renames with file/symbol detail |
+| [verification.md](verification.md) | Command ledger and blockers |
 
-## Outcome summary
+## Verdict
 
-- Earlier findings **verified fixed** in current source: the NAV soil `n`/`p`/`k` ratios, `result()` → `buildExploitResult` / `carriesRisk`, and all four single-letter locals `t`/`v`/`z`/`p`. They are retained only as reference style (Info).
-- Earlier findings **still open** with fresh evidence: `ImageryValues` bare indices, `DomainCapability.enabled`/`present`, `AutomationRuleState.enabled`, `preflightModels(..., enabled)`, Wood `b`/`c`, `handleParasiteActions`, and the `enabled`-only optional seams.
-- **New gaps** found in this pass: dispatcher `envelope()` constructor and `ToolEnvelope` locals named `result`; regression-slope `n`/`num`/`den` in `livestock-depth.ts`; `done`/`found`/`changed`/`force`/`temp` locals whose declared name hides their role or type.
-- **Validity of results:** the mount produced intermittent `EIO` / `Input/output error` / `CouldntReadCurrentDirectory` faults; `bun run check`, `types`, `lint`, `reference:check`, `api:check`, `bun test`, and all `lat_*` tool calls were blocked. See [validation-evidence.md](validation-evidence.md). These are environment blockers, not code failures, and no check was "fixed" by changing repo state.
+**Low–medium readability gains, no behavior change required.** The prompt's named effect/predicate functions (`scoreFarmRun`, `assertStateInvariants`, `buildObservation`, `navSnapshot`, `isSuccessfulEnvelope`, `isFailedEnvelope`) are already well named and must not be renamed. Real candidates are local flags and shorthand (`envelope.ok`, `coopOpportunityRelevance(active)`, `catalogFingerprint.info`, 39 `result`/`data`/`value` locals in `dispatcher.ts`), all internal to their modules.

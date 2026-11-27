@@ -1,23 +1,10 @@
-# Stage 7 — NAV comparability
+# 7 — NAV comparability
 
-Equal NAV cannot reveal standard-flag hash drift: scoring returns money and outcome only, and the run result omits any ruleset/spatial fingerprint, so two non-comparable standard runs look identical on the scoreboard.
+Earlier "different standard hashes with identical NAV" is confirmed for the non-default `cellM` case: NAV cannot detect the hash drift.
 
-## What scoring actually returns
+- `[PROBE]` `scoreFarmRun(state,state).terminal.total = 35181000` on all three seed-1 opening runs (implicit, explicit default, explicit `cellM:1`), while hashes were `09ca647b…`, `09ca647b…`, `b43dbf82…`. `allNavEqual: true` with `implicitEqCell1:false`.
+- `[SOURCE]` `src/farmbench/engine/scoring.ts#scoreFarmRun:968-1014` derives NAV from `computeNav`/`forcedLiquidationBreakdown` over finance, land, inventory, machinery, livestock, etc.; `runConfig` is not a priced asset, so a provenance-only stamp cannot change NAV.
+- `[SOURCE]` `lat.md/design-decisions.md#Comparability contracts:19-25` requires identical systems/order for comparable runs; a hash fork with identical physics means two "standard" runs can no longer share a leaderboard hash even though the score is unchanged.
+- `[SOURCE]` `src/farmbench/engine/facade.ts#stateHash:397-398` hashes the full state including `runConfig`; there is no "physics-only" digest published alongside it that an agent could use to distinguish cosmetic from behavioral drift.
 
-- `scoreFarmRun` (`src/farmbench/engine/scoring.ts:596-631`) computes opening/terminal NAV, `profitCents`, `profitable`, `outcome`, and dual bases, then returns `FarmScoreBreakdown` (`:558-569`). There is no `stateHash`, `rulesetId`, `spatial` or `profileIds` field. `SCORING_POLICY_HASH` (`:546-556`) versions the *policy*, not the run's declared config, so it cannot distinguish the two arms.
-- `navSnapshot`/`snapshot` (`src/farmbench/engine/facade.ts:299-324`) do carry `stateHash` alongside `navCents`, so the engine layer *can* observe the drift; the loss happens when results are published.
-- `runDispatcherNoopYears` returns only `seed`, `steps`, `finalHash`, `navCents` and optional provenance (`src/farmbench/runner/dispatcher-scripted.ts:25-32,103-114`), so even the CLI evidence does not say "standard, cellM 10, zones off".
-
-## `--seed 1` probe results
-
-- `scoreFarmRun(implicit.opening, implicit.terminal)` → `{nav: 21175513, profit: -5410487, outcome: 'completed'}`.
-- `scoreFarmRun(explicit.opening, explicit.terminal)` → **identical** `{nav: 21175513, profit: -5410487, outcome: 'completed'}`.
-- Terminal snapshots: implicit `718082a3…`, explicit `1d73c3fa…` — `navEqual: true`, `hashEqual: false`.
-
-This is exactly the "different standard hashes with identical NAV" seam first noted in `lat.md/testing-readiness.md#Stress horizons and comparability` and confirmed earlier for publication gates. `lat.md/scoring.md#NAV and outcomes` says scores carry both bases so snapshots cannot disagree; base parity does not imply run-identity parity.
-
-## What works / what is broken
-
-- Works: NAV, bases, profit and outcome are deterministic and equal in both arms; bankruptcy/outcome selection is unaffected by flags.
-- Broken: a leaderboard or validity gate that keys on NAV/outcome cannot detect the hash drift, so equal-NAV runs with different state identity can be ranked as comparable. The agent's own "hash neutrality is the whole edge" strategy is unobservable through score output.
-- Fix: add `stateHash`, `rulesetId` and a canonical spatial fingerprint to `FarmScoreBreakdown` (populated from `snapshot(run)` and `run.state.runConfig`), and make rankability reject runs whose NAV matches but whose standard-flag fingerprint differs (`src/farmbench/runner/rankability.ts#isRankable`). Update `lat.md/scoring.md#NAV and outcomes` to state that equal NAV is necessary but not sufficient for comparability.
+**Works:** NAV itself is stable and comparable. **Broken for an agent:** equal NAV is not evidence of hash neutrality, and no tool reports the divergent hash before a run is committed. **Fix:** publish both `stateHash` and a `physicsHash` that excludes `runConfig`, and make `validityReleaseReport` fail when two standard runs share NAV but differ in `stateHash` with identical physics.

@@ -1,28 +1,25 @@
-# Stage 07 — Storm, flood and weather damage — ditch
+# Stage 07 — Storm, flood and weather damage
 
-Gate classification: **Not functional for this asset kind**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Not functional for this asset kind (INF-01/INF-02, plus published-set drift).**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: storm cap 40, flood cap 15 | `src/farmbench/engine/infrastructure-assets.ts:58-61, #applyStructureWeatherDamage:676-686, #applyFloodAssetExposure:995-1001` |
-| source-verified: both mutators target only structures and machines | `src/farmbench/engine/infrastructure-assets.ts:689-713,1003-1061` |
-| source-verified: live event callers pass no infrastructure asset ids | `src/farmbench/engine/events.ts#createEventSystem:609-616,624-644` |
-| source-verified: exported `STRUCTURE_DAMAGE_EVENT_IDS` has no live caller | `src/farmbench/engine/infrastructure-assets.ts:49-55` |
-| source-verified: live damage set is `STORM_DAMAGE_EVENT_IDS` incl. storm/wind | `src/farmbench/engine/events.ts#STORM_DAMAGE_EVENT_IDS:73-77` |
-| source-verified: fire path writes structure condition directly | `src/farmbench/engine/events.ts:460-518` |
+| Claim | Source symbol | Current source behavior | Class |
+|---|---|---|---|
+| `applyStructureWeatherDamage` caps storm at `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40`, flood at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` | `infrastructure-assets.ts:101,104,751-866,1142-1290` | Caps present and asset damage supported **only when `input.assetIds` is supplied** | S |
+| Damaged ditch feeds same condition/service gates | `infrastructure-assets.ts:810-831` sets `conditionPct`/`stormDamagePct`, then `applyInfrastructureServiceDerates` at `836` | Works when caller passes `assetIds` | S |
+| Live caller applies storm damage to assets | `engine/events.ts:609-623` passes `{eventId, severity, clock, seed}` with **no `assetIds` or `fieldId`** | At `infrastructure-assets.ts:811-818`, `assetIds === undefined && fieldId === undefined` → returns every asset unchanged → live storm never damages the ditch | S |
+| Flood exposure | `events.ts:624-644` calls `applyFloodAssetExposure` when an active flood has an open incident; flood events open incidents at `events.ts:552-570` | Flood damage to exposed assets is live | S |
+| Flood protection for the ditch | `tools/registry/infrastructure.ts#protect_flood_assets:745-756` builds `knownIds` only from structures and machines | A ditch id returns `UNKNOWN_ASSET`; `protectAssetsFromFlood` (`infrastructure-assets.ts:1070-1135`) can stamp it but is unreachable for it | S |
+| `STRUCTURE_DAMAGE_EVENT_IDS` | `infrastructure-assets.ts:92-98` (`fire,hail,derecho,blizzard,winter_storm`) | Exported constant has **no live caller**; live set is private `STORM_DAMAGE_EVENT_IDS` at `events.ts:74-77` (`storm,derecho,hail,blizzard,winter_storm,wind`) | S |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: `protect_flood_assets` (operations) offers mitigation, but it validates ids only against `state.structures` and `state.machinery.machines` (tools/registry/infrastructure.ts:639-650), so `ditch` cannot be protected.
-Registration/availability: event effects run inside `createEventSystem` on triggered events and flood nights (events.ts:582-645).
-Executed/effective: storm damage calls `applyStructureWeatherDamage` and `applyMachineStormDamage` (events.ts:611-622); flood calls `applyFloodAssetExposure` (:638-643). None of these writes `extendedSystems.infrastructure.assets`, so this asset's condition is unaffected by weather. The published caps are enforced on structures/machines only. A damaged asset therefore cannot feed the same condition and service gates — it is a parallel omission, not a parallel book (finding F-02).
-Observation/ledger: `STRUCTURE_STORM_DAMAGE`/`FLOOD_ASSET_DAMAGE` notices describe structures/machines, not this asset.
-Evidence class: source-verified; no runtime probe.
-
-## Entity-specific conclusion (ditch, due day 90)
-
-NO live consumer of the ditch condition for drainage service. Tile drainage reads `state.fields[*].drainage.waterwayCondition` inside `effectiveDrainageCoefficientMmPerDay` (src/farmbench/engine/tile-drainage.ts), which is a separate field seam with no link to `extendedSystems.infrastructure.assets`. The only live consequences of a failed ditch are the generic work-order block (`infrastructureBlocksField`) and the generic pasture gate (`housing.ts#canAssignPasture`). `ditch_mowing` is an advisory chore (task-assignments.ts#TASK_KIND_SPECS) with no condition read.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+- **Tool / handler**: `protect_flood_assets` (`infrastructure.ts:727-813`) — restricted ids; `get_structure_status` (structure-only).
+- **Engine mutation**: storm path unreachable for assets from the live caller; flood path reachable.
+- **Scheduler / Night caller**: `events.ts#createEventSystem` triggered-event loop.
+- **Persisted state / invariants**: `lastStormDamageEventId`, `lastFloodDamageEventId`, `floodProtected` stamps.
+- **Observation / alert**: `STRUCTURE_STORM_DAMAGE` notice (`infrastructure-assets.ts:847-860`) never lists the ditch on the live path; `FLOOD_ASSET_DAMAGE` notice (`1272-1286`) does.
+- **Fix INF-01**: pass `assetIds` (all infrastructure asset ids matching the event's affected fields, or all assets when no field scoping) at `events.ts:611-616`.
+- **Fix INF-02**: include `state.extendedSystems?.infrastructure?.assets.map(a=>a.id)` in `knownIds` at `infrastructure.ts:745-748`.
+- **Evidence class**: S; no runtime probe.

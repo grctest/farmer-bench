@@ -1,33 +1,43 @@
-# Stage 2 — Plan and fees (manure / nutrient plan)
+# Stage 2: Plan and fees
 
-**Stage verdict:** Not functional.
+## Verdict
 
-**Scope:** `file_report` with `mmp`/`mmp_initial`/`mmp_annual_update`, `record_construction_review`; fee caps, anniversary timing, construction review, soil-test/P-index cadence, retention, simulation-only status; `get_nmp_status` synthetic N-plan vs the mandatory MMP path.
+**Partially functional.** Filing handler and fee collection exist and are simulation-only; the status seam advertises unconfigured cadence while the Night sweep enforces it elsewhere. Caller-controlled fallback penalties are accepted.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/compliance.ts#complianceToolEntries` (`file_report`, `get_nmp_status`, `record_construction_review`) | source-verified | M/A/E filings. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` (`report_type`, `reportType`) | source-verified | Aliases exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to handler. |
-| Handler | `src/farmbench/tools/registry/compliance.ts` | source-verified | Fee-collecting filings vs status reads. |
-| Engine mutation | `src/farmbench/engine/manure-management.ts#manureManagementAnnualFeeCents`, `#MMP_INITIAL_FILING_FEE_CENTS`, `#MMP_ANNUAL_FEE_CAP_CENTS`, `#mmpAnniversaryMonthDue`, `#mmpSoilSamplesRequired`, `#syntheticNmpThresholdEnforcementStatus` | source-verified | Fee/cadence helpers; cadence reported unconfigured. |
-| Scheduler / Night caller | `src/farmbench/engine/compliance.ts#sweepMmpDeadlines`, `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` | source-verified | Deadline sweep wired. |
-| Persisted state / invariants | `src/farmbench/engine/state/manure-invariants.ts` | source-verified | Sub-threshold filings invalid. |
-| Observation | `src/farmbench/engine/observe-alerts.ts` | source-verified | No MMP fee-due alert naming `file_report`. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Filing fees post only if MMP required. |
+- **Public tool / action:** file_report report_type=mmp|mmp_initial|mmp_annual_update; record_construction_review; get_nmp_status (read, distinct path)
+- **Exact schema / aliases:** file_report domain compliance, action file_report, phase M/A/E, report_type/reportType aliases; mmp aliases mmp/manure_management_plan; annual update only via mmp_annual_update.
+- **Registration & availability predicate:** complianceToolEntries order 34 (tools/registry/compliance.ts:446); finance filings handler for construction review (tools/registry/finance-filings.ts:53).
+- **Handler:** fileManureManagementPlan (tools/registry/compliance.ts:59) selected at :470-477; generic fallback penalty path at :537-541.
+- **Engine mutation:** Persists plan initialFiledAt/anniversaryDayOfCropYear/filings (compliance.ts:190-231); initial fee = MMP_INITIAL_FILING_FEE_CENTS 25,000 plus construction permit quote (:128).
+- **Scheduler / Night caller:** sweepMmpDeadlines (compliance.ts:557) via settlementSweepsNight (finance/lending-night.ts:124).
+- **Persisted state & invariants:** extendedSystems.compliance.manureManagementPlan; programsState.applications for review keys.
+- **Observation / alert:** get_mmp_status quotes initialFilingFeeQuoteCents/annualFeeDueCents; explicit strings externalSubmission not_performed, feeCollection implemented_provisional_simulation_only.
+- **Ledger / NAV settlement:** postLedgerEntry (ledger.ts:141) for fees/penalties; cash reset from ledger.
 
-## Positive path
+## Gate matrix
 
-The fee helpers (`manureManagementAnnualFeeCents`, cap/floor constants) and anniversary/soil-sample cadence helpers exist and a simulation-only status is published; `record_construction_review` is exposed.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Aliases present; split naming (mmp_annual_update not aliased from mmp+mode) (source-verified). |
+| Reachable | Compliance domain always available; cash gate on fees (source-verified). |
+| Executed | Handler routes to fileManureManagementPlan; no live probe (source-verified). |
+| Effective | Fees posted to ledger; cadence enforcement actually in Night sweep, not status (source-verified). |
+| Observable | annualUpdateEnforcement/constructionPermitEnforcement report unconfigured while sweep is live (source-verified). |
+| Settled | Fees/penalties post once via ledger with marker keys (source-verified). |
+| Repeatable | Annual due years repeat; no full-season probe (source-derived). |
 
-## Negative / guard path
+## Evidence matrix
 
-MF-01 makes the mandatory MMP path unreachable in playable state. Independently, `manureManagementStatus` still reports `annualUpdateEnforcement: 'unconfigured'` (manure-management.ts:152) and `constructionPermitEnforcement: 'unconfigured'` (:165), and the per-year cadence helpers remain local with no live due-flag computation; `get_nmp_status` reports a synthetic threshold-enforcement status rather than enforcing the MMP.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| Initial filing fee $250; annual $15/AU clamped $15-$500 | source-verified | manure-management.ts:14-20, :219-232 |
+| Construction review fee $250 at >=1000 AU; AA threshold 1000 | source-verified | manure-management.ts:65-78; compliance.ts:503 |
+| 4-year P-Index/soil-test cadence, 1 sample/10 acres, 5-year retention | source-verified | manure-management.ts:73-76, :23 |
+| Cadence helpers have no production caller | source-verified | src scan: only declarations in manure-management.ts |
+| Generic filing penalty accepts caller daysLate/dailyPenaltyCents/capCents | source-verified | tools/registry/compliance.ts:537-541 |
 
-## Findings
+## Notes
 
-- MF-01 (Critical): mandatory MMP path unreachable — [findings-and-fixes.md](findings-and-fixes.md).
-- MF-03 (Medium): cadence enforcement `unconfigured` — [findings-and-fixes.md](findings-and-fixes.md).
-- MF-06 (Low): no MMP fee-due/filing alert in observation — [findings-and-fixes.md](findings-and-fixes.md).
+MMP path is explicitly simulation_recorded_unverified / not_performed externally; get_nmp_status is a separate voluntary synthetic-N plan with enforcement disabled.

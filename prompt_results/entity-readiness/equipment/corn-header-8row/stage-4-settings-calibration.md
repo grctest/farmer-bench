@@ -1,44 +1,39 @@
 # Stage 4 — Settings and calibration
 
-This stage asks whether published combine windows are persisted and read, whether a too-fast speed or out-of-window concave/fan becomes measured bushels lost, whether a non-combine mount is rejected, and whether settings are observable and single-sourced. Evidence is `source-verified`; runtime **not re-probed**.
+**Entity:** `corn_header_8row` · **Verdict: Partial**
 
-## Seven gates
+## Persona basis
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `harvest_field` admits concave/fan/speed/rotor/sieve; `configure_machine` admits headerId. |
-| Reachable | Pass | Both tools available in `M/A/E` without hidden state. |
-| Executed | Partial | Loose tool bounds (0–30 mm, 400–1500 rpm, 2–12 kph) accept settings outside the published windows. |
-| Effective | Partial | `combineLossFromSettings` debits integer bushels; `COMBINE_SETTING_WINDOWS` is a frozen constant and `machine.combineSettings` has no writer. |
-| Observable + recoverable | Partial | Loss notice and lot report fields exist; status tool does not expose combine settings or the persisted window. |
-| Settled + durable | Pass | Loss debited once on the lot (`combineLossApplied` stamp prevents the tick path double-charging). |
-| Repeatable + economical | Not verifiable | No fixed-seed probe. |
-
-## Evidence matrix
-
-| Claim | Public tool / exact schema | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state + invariants | Observation / alert | Ledger / NAV | Source symbols (file:line) | Class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Published window | n/a (`COMBINE_SETTING_WINDOWS`) | not a tool | `combineRotorLossPct` reads constant | loss math only | — | no state field for window | not observable | — | `machinery.ts#COMBINE_SETTING_WINDOWS:1033`, `#combineRotorLossPct:1054-1080` | source-verified |
-| Tool bounds vs window | `harvest_field` concave/fan/speed | field-work entry | bounds 0–30 / 400–1500 / 2–12 | `effectData` settings stamped | — | `order.effectData.*` | `COMBINE_SETUP_OUT_OF_BOUNDS` only outside loose bounds | — | `registry-work-order-harvest.ts:160-219`; `harvest.ts#combineSettingsInBounds:242-258` (no caller) | source-verified |
-| Settings → bushels lost | same | same | `combineLossFromSettings(effectData, price)` | `quantity × (1 - rotorLossPct/100)`, value dock | `applyCombineLoss` tick pass (skipped when `combineLossApplied`) | lot `rotorLossPct`, `crackedGrainPct`, `combineLossApplied` | `COMBINE_SETTINGS_LOSS` notice | lot value haircut | `crop-completion.ts:995-999,1152-1196`; `machinery-system.ts:736-819` | source-verified |
-| Persisted settings | `configure_machine` | machinery entry | no writer for `machine.combineSettings` | — | read-only in tick | `land-state.ts:59`, `invariants-foundation.ts:324-346` | — | — | `machinery-configure.ts:50-160`; `machinery-system.ts:753-776` | source-verified |
-| Non-combine mount | `configure_machine headerId` | same | no mount predicate | header stamp allowed | — | `machine.headerId` | no specific code | — | `machinery.ts#checkMachineConfigure:463-524` | source-verified |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-1. **Public tool / schema.** `harvest_field` accepts `cylinderConcaveMm`/`concaveClearanceMm`, `fanRpm`/`fanSpeedRpm`, `groundSpeedKph`, `rotorSpeedRpm`, `sieveOpeningMm` via alias reads (`registry-work-order-harvest.ts:160-178`); `configure_machine` accepts header/crop/attachment (`machinery-configure.ts:59-64`).
-2. **Registration / availability.** One entry each (`registry.ts:380-441`); `M/A/E` phases; no gated placeholder.
-3. **Dispatcher.** `validateToolArgs` enforces the closed schema; aliases normalized (`dispatcher.ts:1154-1180`, `registry-types.ts:206,276`); caller settings are preserved, not rewritten.
-4. **Handler.** Tool bounds are checked at `:181-219`; `createOperationWorkOrder` stamps effectData at `:220-231`; `checkMachineConfigure` is called with power/capability only (`machinery-configure.ts:143-153`).
-5. **Engine mutation.** `combineLossFromSettings` computes rotor loss/cracked grain (`harvest.ts:189-239`); `applyCombineLoss` is a second path gated by `combineLossApplied` (`machinery-system.ts:791-808`); `combineSettingsInBounds` has no caller.
-6. **Scheduler / Night.** `applyCombineLoss` runs every tick but only on a completed harvest order whose machine has `calibrationDays`/`combineSettings` (`:736-757`).
-7. **Persisted state + invariants.** `combineSettings` has a type and invariant but no writer; `effectData` settings are bounded by `invariants-foundation.ts:786-787`; `assertStateInvariants` validates.
-8. **Observation / alert.** `COMBINE_SETTINGS_LOSS` notice (`:809-819`) and harvest report loss fields (`crop-completion.ts:1191-1196`); no settings readout in `get_machinery_status`.
-9. **Ledger / NAV.** Loss is an inventory value/quantity haircut, not a direct cash post; NAV follows lot value.
-10. **Evidence class.** Source-verified; no runtime probe.
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
+| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
+| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Finding links
+## Evidence matrix
 
-F-04 (non-combine mount), F-06 (settings windows not persisted, no writer, dual paths, settings not observable). See `findings-and-fixes.md`.
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Published windows persisted | `machinery.ts:1353-1359` constant | source-verified | Reachable | FAIL |
+| One settings debit | `crop-completion.ts:1873`; `machinery-system.ts:1231-1248` | source-verified | Settled | PASS |
+| Settings observable | `tools/registry/machinery.ts:762` | source-verified | Observable | PASS |
 
-**Stage verdict: Partially functional.**
+## Gate summary
+Exposed PASS · Reachable PARTIAL (CH-01) · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL.
+
+## Findings
+
+- **CH-01 (Medium)** — Combine setting windows are a frozen constant and the live gate is looser. Exact fix and regression scenarios: `findings-and-fixes.md`.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

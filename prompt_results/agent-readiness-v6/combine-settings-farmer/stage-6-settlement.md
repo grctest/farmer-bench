@@ -1,46 +1,39 @@
-# Stage 6 — Settlement
+# Stage 6: Settlement
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Trace loss-adjusted yield, test weight/grade, cracked-grain report, lot quantity/value, fuel/wear/repair ledger and NAV; compare outlets for cracked-grain reach.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`harvestToInventory` (harvest.ts:547 → crop-completion.ts:2203), `computeNav` (scoring.ts).
 
-Loss-adjusted yield, test weight/grade, cracked-grain report, lot quantity/value, fuel/wear/repair ledger and NAV; compare every sale outlet so cracked grain and header/rock consequences reach cash, not only observations.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `N/A — loss is applied through harvest/sale tools, not a settlement-only tool` | no dedicated registry entry | source-verified |
-| Provider schema / fallback / aliases | `N/A` | no dedicated schema | source-verified |
-| Dispatcher validation | `N/A` | no dedicated validation | source-verified |
-| Handler | `harvest_field / sale handlers` | lot and sale post through handlers | source-verified |
-| Engine mutation | `src/farmbench/engine/harvest.ts#combineLossFromSettings / #harvestToInventory; src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | loss/grade/quantity effects | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | Night loss and wear pass | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/storage-state.ts#InventoryLotState` | crackedGrainPct/grade/value persisted | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | combine loss notices and lot state surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#computeNav / src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | grade-adjusted value into cash and NAV | source-verified |
+| Executed | crop-completion.ts:2203-2225; machinery-system.ts:1230-1248 | source-verified | Pass |
+| Effective | dockageCentsPerUnit → lot value | source-verified | Pass |
+| No double charge | combineLossApplied flag | source-verified | Pass |
+| Settled/durable | ledger + invariants | source-verified | Pass source-side |
+| Observable | get_inventory lot grade | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-The cracked/downgraded grade is persisted on the lot and settledLotPriceCents consumes it on sale, so tuning consequences can reach cash.
+- **Public tool/action and schema:** Terminal NAV from `computeNav`/`scoreFarmRun`.
+- **Registration and availability predicate:** Scoring engine-level, invoked at terminal lifecycle.
+- **Handler / dispatcher validation & normalization:** No tool handler in this stage.
+- **Engine mutation:** Lot quantity/value persisted with loss flag.
+- **Scheduler / Night caller:** Fleet pass skips flagged lots.
+- **Persisted state and invariants:** Ledger balanced; invariant checks pass source-side.
+- **Observation / alert / recovery:** Lot readouts show grade and cracked dockage.
+- **Ledger / NAV settlement:** No persona profitability claim.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-V32-01 means the same loss is applied twice; V32-02 means a priced mismatch never reaches a lot.
+- V32-02 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`
-- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
-- `src/farmbench/engine/scoring.ts#computeNav`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V32-01 | High | double-counted loss. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

@@ -1,33 +1,17 @@
-# Stage 5 — Interaction with the enterprise — `lime`
+# Stage 05 — Interaction with the enterprise — lime
 
-Lime reaches yield/grade through `phQualityFactor` on persisted soil pH; dependent reads consume field state, not caller claims.
+**Verdict: Pass (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
-|---|---|---|---|
-| `phQualityFactor` consumed by agronomy | source-verified | PASS | src/farmbench/engine/agronomy.ts:1403 |
-| `phQualityFactor` consumed by nutrient demand | source-verified | PASS | src/farmbench/engine/nutrient-demand.ts#phQualityFactor:675 |
-| Harvest settlement carries lime status/staleness | source-verified | PASS | src/farmbench/engine/crop-completion.ts:1478-1488, 2027-2029 |
-| Quality factor folds into cumulative quality | source-verified | PASS | src/farmbench/engine/agronomy.ts:1164 |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Effect reaches yield/quality | source-verified | agronomy.ts:1510; nutrient-demand.ts:760; yield.ts |
+| Dependent reads consume persisted truth | source-verified | soil fields are read by `nutrientSufficiency`/`phQualityFactor` from `field.soil` |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** No separate enterprise tool; effect reaches `get_field_status`.
-- **Registration/availability.** As prior stages.
-- **Handler.** Completion persists pH and lime record; no caller label trusted.
-- **Engine mutation.** `phQualityFactor` in agronomy and nutrient-demand; staleness at harvest.
-- **Scheduler/Night caller.** `runTick:80`, `systems.ts:144`.
-- **Persisted state/invariants.** `field.soil.ph`, `field.lime`; invariants.
-- **Observation/alert.** `get_field_status` pH/lime readouts.
-- **Ledger/NAV.** Graded lots priced from persisted quality.
-- **Exact source symbols.** `agronomy.ts:1403`; `nutrient-demand.ts:675`; `crop-completion.ts:1481`.
-- **Evidence class.** Source-verified.
+- `phQualityFactor(field.soil.ph)` is consumed in `agronomy.ts:1510` and `nutrient-demand.ts:760`, so the lime-driven pH change reaches crop quality and demand through the persisted soil field.
+- No caller label can substitute for the persisted soil value at these call sites.
 
-## Gate notes
-
-Exposed n/a. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled/durable PASS. Repeatable PASS.
-
-## Stage verdict
-
-**Partially functional** — effect chain source-complete; no runtime delta.
+No runtime probe.

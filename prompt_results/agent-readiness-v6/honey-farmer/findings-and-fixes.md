@@ -1,16 +1,56 @@
-# Findings and fixes — honey farmer (v6)
+# Findings and fixes — honey farmer
 
-Source-only audit; findings re-derived from current `src/`. No runtime result is claimed. Regression scenarios are proposed, not executed. A concurrent A1–A16 remediation stream was active; mapped actions are pending unless visible in the current tree.
+Severity: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/document/helper drift).
 
-## Severity-ranked table
+## HNY-01 — High — apiary-only economics unverified
 
-| ID | Sev | Stage | Grounded finding (source-verified) | Exact current source | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | A-map |
-|---|---|---|---|---|---|---|---|---|
-| HNY-01 | Critical | 1/2 | `establish` derives a colony id from `state.apiary.length + 1`; after any colony is removed, a new colony reuses an existing id and the next persisted read throws duplicate colony ids. | `src/farmbench/tools/livestock/registry-livestock-bees.ts:115`; `src/farmbench/engine/state/invariants-foundation.ts:456` | Derive ids from a canonical monotonic sequence (as other entities do) or track a high-water mark; add a post-loss establish regression. | Lose B-006, establish again: new id B-007, next tick valid. | Establish after full liquidation: ids remain unique. | A13 |
-| HNY-02 | Critical | 3 | `plan_move` writes a hive-move notice id from colony/year/day only; two same-day moves for one colony collide and the next tick throws duplicate notice ids. | `src/farmbench/tools/livestock/registry-apiary-upkeep.ts:262`; `src/farmbench/core/ids.ts#uniqueNoticeId` | Wrap the id in `uniqueNoticeId(...)` or add the move count/sequence. | Two moves same day: two distinct notice ids, next tick valid. | One move: stable code and enabling hint preserved. | A11 |
-| HNY-03 | High | 6 | `sell_product` enforces `apiarySaleBlocked`, but `trade_with_neighbour action:sell` consumes any matching lot by product id and posts cash with no withdrawal/food-safety gate. | `src/farmbench/tools/livestock/registry-livestock-sales.ts:575`; `src/farmbench/engine/food-safety.ts#apiarySaleBlocked` (280); `src/farmbench/tools/registry/community.ts:229-265` | Route all product-selling outlets through the shared food-safety gate (or restrict `trade_with_neighbour` to non-controlled products). | Honey in withdrawal: both outlets reject with `HONEY_WITHDRAWAL_ACTIVE`. | Clean honey: both outlets sell once. | A3 |
-| HNY-04 | High | 6 | No apiary-pure profitable reference exists; committed whole-farm artifacts report a seed-1 loss and id/safety defects distort any apiary margin. | `README.md`; `docs/reference/scripted-year-baseline.json` (committed-artifact) | Add a sanctioned apiary-only driver/reference band with feed/treatment/extraction costs disclosed; keep flags tied to recomputed profit. | Apiary-only driver reaches terminal state with a disclosed margin. | Duplicate-id crash or withdrawal sale escapes fail the reference check. | — |
+**Finding (source-verified).** No fixed-seed apiary-only margin is published; the published reference is a mixed crop-and-layer artifact. No dispatcher probe was run.
 
-## Concurrent plan caveat
+**Fix.** Add a seed-1 apiary-only driver with two harvest/sale cycles and a positive NAV assertion.
 
-A-map IDs are optional; re-check live source before closing any finding.
+**Regression scenarios.** Positive: two cycles end with balanced ledger and positive NAV. Negative: withdrawal-held honey produces zero cash at every channel.
+
+## HNY-02 — Medium — advisory extraction easily confused with lot-minting harvest
+
+**Finding (source-verified).** `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesExtraction` accepts `quantityKg`, books labour and reduces colony honey but mints no inventory lot; only `harvestApiaryHoney` (`registry-apiary-harvest.ts:62`) mints `honey_extracted`. Neither the extraction result nor `manage_bees status` states this distinction.
+
+**Fix.** Add `mintsLot: false` and `enablingTool: 'manage_bees action=harvest'` to extraction results, and `harvestPhase: 'evening'` to `get_apiary_quality`.
+
+**Regression scenarios.** Positive: extraction reduces colony honey with no inventory change. Negative: morning harvest returns `PHASE_LOCKED` with the evening hint.
+
+## HNY-03 — Medium — grade/standing are state-derived but lack public status aliases
+
+**Finding (source-verified).** `manageBeesGrade`/`manageBeesStanding` (`registry-livestock-bees-actions.ts`) derive from lot/buyer state; caller overrides are ignored but not consistently echoed, and there is no dedicated `get_honey_grade`/`get_buyer_standing` tool in the apiary surface.
+
+**Fix.** Add `gradeSource: 'state'`, `ignoredArgs` and `standingAdjustedQuoteCents` to grade/standing results and surface them in `get_apiary_quality`.
+
+**Regression scenarios.** Positive: caller grade is ignored and result shows state grade. Negative: a suspended buyer is blocked before a quote (`BUYER_SUSPENDED`).
+
+## HNY-04 — Medium — apiary capacity and colony ceiling not projected
+
+**Finding (source-verified).** `APIARY_CHORE_PHASE_CAP = 8` (`lat.md/tool-plumbing.md:31`) and catalog `max_colonies` for `establish` are enforced but not published in `get_apiary_quality`; an agent can hit either ceiling without warning.
+
+**Fix.** Publish `coloniesUsed`, `maxColonies`, `choreCount` and `choreCapacityBound` in apiary quality/status.
+
+**Regression scenarios.** Positive: status shows remaining colony slots. Negative: a ninth chore returns `CHORE_CAP_REACHED` with next-phase guidance.
+
+## HNY-05 — Low — pollination settlement kind hidden
+
+**Finding (source-verified).** No-delivery pollination contracts settle a booking fee with `settlementKind` (`lat.md/remediation-state.md`), but `inspect_contracts` does not display it.
+
+**Fix.** Add `settlementKind`, `reservedColonyIds` and `expectedHoneyOpportunityCost` to contract rows.
+
+**Regression scenarios.** Positive: a contract with no hives shows `booking fee` settlement. Negative: a delivered contract shows revenue settlement.
+
+## Verified working (no finding)
+
+- Exactly one `manage_bees` registration (`tools/livestock/apiary.ts:41`); `beesToolEntries` only adds the treatment guard.
+- `deriveSplitReady`, `deriveWinterRisk`, `effectiveHives`, `requiredHivesPerAcre`, `resolveHoneyOversupply`, `pollinationFactor` have live observation/settlement callers (`engine/bees.ts`, `observability.ts:670`, `crop-completion.ts:2129`).
+- Calibrated Varroa/winter/bloom economics from `calibrated-livestock.ts`.
+- Evening harvest mints an integer-lb lot with withdrawal/capacity/contract checks (`registry-apiary-harvest.ts:62,256`).
+- Every consulted sale outlet calls `apiarySaleBlocked`/`honeyTradeBlocked` (`markets.ts:727`, `market-channels.ts:731`, `community.ts:336`, `registry-livestock-sales.ts:419`).
+- Unique colony/lot/contract ids and `assertApiaryContracts` invariant.
+
+## Evidence limits
+
+All findings source-verified; runtime not re-probed. No `bun test`, full check chain or live model run. Persona profitability not established.

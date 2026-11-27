@@ -1,20 +1,16 @@
-# Stage 5 — Proximity (nuisance-complaint farmer)
+# Stage 5 — Proximity
 
-## Design intent
+**Verdict: Works, with one partially caller-controlled source.**
 
-`lat.md/community-welfare.md#Community standing` and `lat.md/precision-agronomy.md` intend complaints to be spatially and causally plausible: the exposed/sensitive neighbour should be the complainer, not an arbitrary first row.
+**Design intent.** `lat.md/environmental-systems.md` and the prompt expect complaints to be spatially and causally plausible.
 
-## Exposed / reachable / functional — fully ready
+**Source-verified trace (S).**
+- `community.ts#nearestSensitiveNeighbour` (`:612`) selects the nearest sensitive neighbour from persisted neighbour state; used for drift/runoff in `#applyCommunityComplaintEvents:1110-1113`, in `tools/work-order-planning.ts:454,491` and `tools/work-order-label-checks.ts:145,387` for label drift checks.
+- `wildlife.ts#wildlifeAlerts` (`:710`) produces causal wildlife/trespass signals; consumed in `observe-views.ts:2872`.
+- `community.ts#causalComplaintSignals` and `#complaintTargetForKind` (referenced at `:1140-1152`) map nuisances to targets and magnitudes; odour/noise/trespass target the first neighbour while drift/runoff target the nearest sensitive one.
 
-- `nearestSensitiveNeighbour` (`src/farmbench/engine/community.ts#nearestSensitiveNeighbour:331-347`) sorts beekeeper/water_body/sensitiveCrop/town neighbours by distance then id. It is live in event targeting (`:815-818`), causal/wildlife targeting (`complaintTargetForKind:390-413`, `applyWildlifeNightComplaints:710-713`), `get_drift_risk` fallback, spray label checks (`tools/work-order-label-checks.ts:128`), and `respond_to_complaint` neighbour selection (`tools/registry/community.ts:682-685`).
-- `complaintTargetForKind` (`:390-413`) is kind-specific: noise → nearest town, trespass → nearest farm/town, others → `nearestSensitiveNeighbour`; the old `neighbours[0]` shortcuts are gone.
-- `driftComplaintRisk` (`community.ts:290-328`) is continuous over wind speed, direction, distance and sensitivity, and is live via `get_drift_risk` (`tools/registry/community.ts:745-765`).
-- `wildlifeAlerts` (`src/farmbench/engine/wildlife.ts`, imported at `observe-views.ts:197`) is aggregated into the observation tail (`observe-views.ts:1761`), and `wildlifeCropDamageComplaint` feeds nightly crop_damage complaints through `applyWildlifeNightComplaints` (`community.ts:687-733`). Security alarms produce trespass complaints (`applySecurityNightComplaints:735-779`), with an investigation restoring standing.
+**Runtime probe (R).** Not run (needs neighbour fixtures); selection logic source-verified.
 
-## Broken / missing for an AI agent
+**What works / gaps.** Spatial targeting is real for drift/runoff and wildlife alerts are live. Gap: neighbour coordinates come from catalog data (`src/farmbench/catalog/data/community/neighbours.json`), so the agent cannot change where neighbours live — correct for anti-forgery, but odour/noise/trespass are assigned to the first neighbour rather than the nearest affected one.
 
-- None blocking. Spatial plausibility is enforced on both the complaint-generation and observation sides.
-
-## How to fix
-
-None required; optionally publish the exact neighbour id and computed distance in complaint alert data so the agent can verify the engine's target without a separate `get_community` call.
+**Fix.** Use `nearestSensitiveNeighbour` for all nuisance kinds, not just drift/runoff (`community.ts#applyCommunityComplaintEvents:1110-1113`), so noise/odour complaints are spatially plausible (Low).

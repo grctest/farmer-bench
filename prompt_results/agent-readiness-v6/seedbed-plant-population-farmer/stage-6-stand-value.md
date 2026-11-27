@@ -1,46 +1,41 @@
-# Stage 6: Stand value — seedbed-plant-population-farmer
+# Stage 6: Stand value
 
-## Stage verdict
+## Verdict
 
-Partially functional (source-verified)
+**Partially functional.** growingCropValueCents is the NAV authority for stands; queued/proposed orders are not valued as completed stands.
 
-## Scope
+## Public surface and trace
 
-`growingCropValueCents` and `computeNav` against persisted population, seed quality, establishment and stress; `get_field_status` and NAV must disclose thin-stand value and must not value a queued or proposed order as a completed stand.
+- **Public tool / action:** get_field_status; computeNav reads
+- **Exact schema / aliases:** Read-only.
+- **Registration & availability predicate:** observe/scoring.
+- **Handler:** growingCropValueCents (crop-valuation.ts:42).
+- **Engine mutation:** None.
+- **Scheduler / Night caller:** N/A.
+- **Persisted state & invariants:** stand state.
+- **Observation / alert:** NAV and field status.
+- **Ledger / NAV settlement:** scoring.ts:1120 adds growing stand value.
 
-## Evidence chain
+## Gate matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `get_field_status` (`*`); scoring invoked at settlement/snapshot, not as a tool | source-verified |
-| Provider schema / fallback / aliases | Read-only field id keys; no caller-supplied valuation keys | source-verified |
-| Dispatcher validation | Read path; no mutation | source-verified |
-| Handler | Field status publishes `cropStand` with population/quality; no standalone NAV tool in this lens | source-verified |
-| Engine mutation | `growingCropValueCents(stand, acres)` derives value from persisted stand fields | source-verified |
-| Scheduler / Night caller | `computeNav` runs at commit boundaries and end-of-season scoring | source-verified |
-| Persisted state / invariants | Stand valuation inputs persist across ticks; `assertStateInvariants` guards state | source-verified |
-| Observation / alert | Thin stands show low emerged population and `replantRecommended`; no explicit "thin-stand NAV" line | source-verified |
-| Ledger / NAV / scoring | `computeNav` adds growing value only for `field.cropStand`; proposed/queued work orders create no stand and no value | source-verified |
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Read only (source-verified). |
+| Reachable | Persisted stand (source-verified). |
+| Executed | N/A. |
+| Effective | Thin stand valued lower (source-verified). |
+| Observable | NAV (source-verified). |
+| Settled | NAV once per compute (source-verified). |
+| Repeatable | No probe. |
 
-## Positive path
+## Evidence matrix
 
-A dense, well-emerged stand carries a larger growing-crop NAV than a thin stand with the same crop and acres.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| growingCropValueCents used by scoring | source-verified | scoring.ts:1120 |
+| Zone valuation uses same helper | source-verified | zone-observability.ts:173 |
+| Value computed from persisted stand not order | source-verified | crop-valuation.ts:42 |
 
-## Negative / guard path
+## Notes
 
-A queued or proposed planting creates no `cropStand` and is not valued; a failed stand values near zero. Source-only audit cannot demonstrate the NAV delta numerically.
-
-## Exact source citations
-
-- src/farmbench/engine/crop-valuation.ts#growingCropValueCents
-- src/farmbench/engine/scoring.ts#computeNav#scoreFarmRun
-- src/farmbench/tools/registry/observability.ts#get_field_status
-- src/farmbench/engine/state/invariants.ts#assertStateInvariants
-
-## Evidence labels
-
-**source-verified** for all traced rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- No new finding unique to this stage.
+No additional stage-specific notes.

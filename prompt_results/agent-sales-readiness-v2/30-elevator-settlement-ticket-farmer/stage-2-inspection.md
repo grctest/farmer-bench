@@ -1,26 +1,11 @@
 # Stage 2 — Inspection
 
-The v1 finding that inspection never changes the grade is fixed in current source: `inspectionDefectReveal` runs before grade resolution and a revealed defect steps `effectiveGrade` down the grade ladder, with dockage posted to cash. The remaining defect is that the entire reveal is opt-in — the agent must pass `inspect:true`, otherwise defects are priced as absent.
+**Status: works; a seeded defect changes grade and cash.**
 
-## What works
+`inspectionDefectReveal` (`src/farmbench/engine/elevator.ts:743-801`) draws with `uniform(seed,'events',day,'inspection_defect:'+lotId,0)` at `:785-791`. The defect rate rises with moisture above 15%, wet holding past 48 hours and cracked grain (`:775-784`), capped at 0.5; the dockage is 2% of load value (`INSPECTION_DEFECT_DOCKAGE_SHARE` at `:727`, applied at `:793-799`). A clean dry lot is near zero.
 
-- `inspectionDefectReveal` (`engine/elevator.ts:627`) returns a seeded `revealed` flag and `dockageCents`; it is called at `tools/registry/logistics.ts:1033-1045` with lot id, paid bushels, raw price, moisture, wet hours, cracked pct, seed and day.
-- The reveal runs before grade resolution (`logistics.ts:1029-1030` comment) and, when `revealed === true`, steps `effectiveGrade` one rung down `BIN_GRADE_LADDER` (`:1050-1060`).
-- `inspectionDockage = reveal?.dockageCents ?? 0` (`:1140`) is folded into `extraDockageCents` (`:1159-1160`) and posted as a cash credit/marketing debit (`:1181-1204`).
-- A `NOTICE-INSPECTION-*` entry with code `INSPECTION_DEFECT` is emitted (`:1264-1278`). [[lat.md/compliance-trade#Compliance and trade integrity#Compliance and trade integrity]]
+Its live caller is `settle_elevator`: `logistics.ts:1601-1610` passes the real lot id, paid bushels, engine price, moisture, wet-holding hours, cracked share, seed and day. When `reveal.revealed === true`, `effectiveGrade` is moved one step down `BIN_GRADE_LADDER` (`:1613-1623`) — the downgrade is consumed by `settledLotPriceCents` at `:1627-1660`, so the price actually paid falls. The dockage enters `extraDockageCents` (`:1754-1755`) and is deducted from `sale.revenueCents` through a `cash` credit / `marketing` debit ledger post (`:1776-1799`). An `INSPECTION_DEFECT` notice is emitted at `:1892-1906`.
 
-## What is broken or missing for an AI agent
+The `inspect` argument is caller-supplied but explicitly ignored: `forceMajeure`-style booleans are not consulted, and `inspect` appears only in `ignoredArgs` (`:1955`). A read-only quote tool `quote_elevator_inspection` (`logistics.ts:2076-2144`) exposes the expected dockage before settlement.
 
-- The reveal is gated by `input['inspect'] === true` (`:1034`). A default `settle_elevator(lotId)` never inspects, so hidden defects cannot reach the ticket unless the agent knows the flag; the fallback schema does list `inspect`, but no observation hints at it. (F-03)
-- Wet-hour and cracked amplifiers require `lot.wetHoldingHours` and `lot.harvestReport.crackedGrainPct`; both are now preserved by haul (`crop-haul.ts:76-91`), so the previously unreachable amplifiers are reachable — but only for lots that actually followed the haul path. (F-05)
-- No `get_inspection_quote` read tool previews the reveal rate or prospective dockage before the mutating call. [[lat.md/tool-domains#Tool domains#Registry groups]]
-
-## How to fix
-
-1. Make inspection the default for `settle_elevator(lotId)` (with an explicit `inspect:false` opt-out) or return `INSPECTION_REQUIRED` when a lot has a defect signal and `inspect` was omitted.
-2. Add a `get_inspection_quote(lotId)` read tool that runs the same seeded reveal without mutating state.
-3. Add `inspectionRecommended` to `saleableLots` when moisture/wet-hours/cracked pct cross a threshold.
-
-## Evidence
-
-`elevator.ts:627`; `logistics.ts:1029-1060,1140-1160,1181-1204,1264-1278`; `crop-haul.ts:76-91`; `tools/input-schema-fallbacks.json`. Probe unavailable (EIO).
+**No finding.** Both the grade downgrade and the dockage are real cash effects. Live-caller chain: `settle_elevator` (`:1601`) → `inspectionDefectReveal` (`elevator.ts:743`) → `settledLotPriceCents` (`:1627`) and ledger dockage (`:1781`). Source-verified, not runtime-probed.

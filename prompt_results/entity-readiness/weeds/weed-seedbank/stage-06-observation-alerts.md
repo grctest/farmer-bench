@@ -1,34 +1,29 @@
-# Stage 6 — Observation and alerts — `weed-seedbank`
+# Stage 06 — Observation and alerts
 
-The agent can see the raw bank through `get_field_status`, a binned stage band plus next enabling tool through `buildObservation`, and a noisy weeds reading plus advice through `scout_field`. There is no dedicated weed alert kind in `observe-alerts.ts`, so an agent that does not read fields or scout gets no pressure disclosure.
+**Gate bottom line:** PASS.
+
+Read the whole loop as: seedbank is bounded soil state with a live nightly writer, an advisory projection and a priced control ladder.
+
+## Trace
+
+- **Exposed** — `scout_field` (`field-work.ts:356`) and `get_field_status` (`observability.ts:435`) are single registrations.
+- **Reachable** — Scouting produces a noisy observation and appends a scouting record used by the spray gate (`field-work-resistance.ts:118-172`).
+- **Executed** — `scout_field` computes seedbank stage, `weedLadderCostOrdering` and `scoutingVisibleResistance` (`field-work.ts:423,583-590`).
+- **Effective** — Alerts carry `enablingTool` values (`scout_field`, `get_crop_guide`) and resistance blocks are machine-readable (`observability.ts:389-415`).
+- **Observable** — Hidden soil moisture is never revealed; `sensorIrrigationAdvice` noise applies only to irrigation advice.
+- **Settled** — Scouting itself charges no weed-tool cost (`field-work.ts:589-590`).
+- **Repeatable** — No dispatcher season was run.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `get_field_status` publishes raw `weedSeedbank` | source-verified | PASS | src/farmbench/tools/registry/observability.ts:669 |
-| Observation publishes stage band, pressure, rowCrop, injury risk, enabling tool | source-verified | PASS | src/farmbench/engine/observe-views.ts:1697-1728; src/farmbench/engine/observe.ts:721-730 |
-| `scout_field` publishes noisy weeds and actionable advice | source-verified | PASS | src/farmbench/tools/registry/field-work.ts:614, :624-640 |
-| No weed/carryover/resistance alert kind | source-verified | FINDING (Medium) | grep over src/farmbench/engine/observe-alerts.ts: zero matches |
-| Observation hides raw seedbank by design | source-verified | PARTIAL | src/farmbench/engine/observe-views.ts:1713 |
+| Scouting discloses ladder and thresholds | `field-work.ts:583-590` | source-verified | PASS |
+| Alerts carry enabling tools | `observability.ts:389-415` | source-verified | PASS |
 
-## Full trace
+## Findings raised in this stage
 
-- **Public tool/action + exact schema.** `get_field_status` (observability.ts:317), `scout_field` (field-work.ts:403-406). Both provider-visible; `scout_field` admits `zoneId`/`zone_id` for zone scoping.
-- **Registration and availability predicate.** `TOOL_REGISTRY` (registry.ts:401-450), `providerVisibleTools` (:541-543), `availableToolsForState` (:519-538). No weed-state prerequisite.
-- **Handler.** `getFieldStatus` readout; `scout_field` computes `pestPressureComponents`, `fieldPestQuality` with the live seedbank (field-work.ts:450-476), then emits noisy `weeds` and `advice`.
-- **Engine mutation.** Observation is read-only; scouting writes a dated `scoutingHistory` record used by the spray threshold gate.
-- **Scheduler/Night caller.** `buildObservation` (observe.ts:2170) runs in the reporting pass after tick systems, so it sees the same-day seedbank.
-- **Persisted state and invariants.** No mutation; `scoutingHistory` bounded by `SCOUTING_HISTORY_LIMIT` (precision-agronomy doc).
-- **Observation/alert.** Stage band `small`/`medium`/`large` maps to 0.25/0.6/0.9; `weedControl` omitted at `large` stage (observe-views.ts:1719-1726) so the agent is told to spray instead. No alert kind exists.
-- **Ledger/NAV settlement.** Scouting posts its own fee; seedbank disclosure itself posts nothing.
-- **Exact source symbols.** observability.ts:317, :669-670; field-work.ts#scout_field:403-643, :450-476, :605-641; observe.ts#buildObservation:2170, :721-730; observe-views.ts:1697-1728; observe-alerts.ts (no weed kind).
-- **Evidence class.** source-verified; runtime not re-probed.
+- **WFD-03 (Low)** — `projectWeedSeedbank` now has a live read caller but still never reaches settlement See [findings-and-fixes.md](findings-and-fixes.md).
+- **WFD-05 (Verdict-level)** — Economic viability is not verifiable without an authorized fixed-seed dispatcher probe See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Gate notes
-
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled n/a. Repeatable PASS.
-
-## Stage verdict
-
-**Partially functional** — disclosure exists on three surfaces but no alert proactively surfaces an actionable weed threshold.
+No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

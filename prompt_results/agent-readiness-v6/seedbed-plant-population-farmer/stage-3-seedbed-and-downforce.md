@@ -1,47 +1,41 @@
-# Stage 3: Seedbed and downforce — seedbed-plant-population-farmer
+# Stage 3: Seedbed and downforce
 
-## Stage verdict
+## Verdict
 
-Partially functional (source-verified)
+**Partially functional.** Depth/population/downforce/saturation feed one establishment factor; there is no separate seedbed-preparation tool and plate/meter mismatches are warnings beyond the factor.
 
-## Scope
+## Public surface and trace
 
-`plant_field` arguments `planterDepthIn`/`planterDepth`, `downForcePsi`/`down_force_psi`/`downForce`, `seedPlateId`, `meterSetting`, `tenderCleanoutVerified`, `implementWeightKg` and `tyrePressureKpa`; `plantingSeedbedFactor` consumes depth, population, downforce and saturation; plate/meter mismatches traced beyond warnings; no separate public seedbed-preparation tool.
+- **Public tool / action:** plant_field args planterDepthIn/planterDepth, downForcePsi/down_force_psi/downForce, seedPlateId, meterSetting, tenderCleanoutVerified, implementWeightKg, tyrePressureKpa
+- **Exact schema / aliases:** Alias sets via stringArgAny/numberArg; no dedicated seedbed tool name.
+- **Registration & availability predicate:** fieldWorkToolEntries.
+- **Handler:** planting work order effect fields -> plantingSeedbedFactor.
+- **Engine mutation:** plantingSeedbedFactor (crop-interventions.ts:50) multiplies depth, population, downforce and saturation; downForceEstablishmentFactor (:112).
+- **Scheduler / Night caller:** Completion at scheduler tick.
+- **Persisted state & invariants:** Stand establishment fields.
+- **Observation / alert:** Result warnings for plate/meter mismatch.
+- **Ledger / NAV settlement:** No separate seedbed cost.
 
-## Evidence chain
+## Gate matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `plant_field` (`*`); no standalone seedbed-preparation entry exists | source-verified |
-| Provider schema / fallback / aliases | Closed schema admits all named setup keys and snake_case variants | source-verified |
-| Dispatcher validation | Depth `(0,10]`, downforce >0, weight `0..20000` kg, tyre pressure `40..300` kPa validated in the handler | source-verified |
-| Handler | `createPlantingWorkOrder` stages setup values into `effectData`: `planterDepthIn`, `targetPopulationPerAcre`, `downForcePsi`, `seedPlateId`, `meterSetting`, `tenderCleanoutVerified`, `implementWeightKg`, `tyrePressureKpa`, `trafficLaneId` | source-verified |
-| Engine mutation | `plantingSeedbedFactor` multiplies `planterDepthFactor`, `populationYieldFactor` and `downForceEstablishmentFactor`; `plateMeterEstablishmentFactor` prices wrong plates/meters (0.7/0.9) and `tenderCleanoutVerified === false` prices 0.97 | source-verified |
-| Scheduler / Night caller | `applyCropWorkOrderCompletion` applies the factors once at stand creation | source-verified |
-| Persisted state / invariants | Factors feed `annualYieldPotentialPerAcre` and `createCropStand`; no separate seedbed state object | source-verified |
-| Observation / alert | Mismatches are warned at booking and priced at completion; no post-plant dig-check read tool reports realised setup | source-verified |
-| Ledger / NAV / scoring | No separate seedbed cost; effects change yield and therefore sale/NAV | source-verified |
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Arguments on plant_field only (source-verified). |
+| Reachable | Schema admits aliases (source-verified). |
+| Executed | Handler live (source-verified). |
+| Effective | Factor affects establishment (source-verified). |
+| Observable | Warnings only for plate/meter (source-verified). |
+| Settled | No separate cash (source-verified). |
+| Repeatable | No probe. |
 
-## Positive path
+## Evidence matrix
 
-Correct depth, population and downforce on a moist-but-not-saturated seedbed leave the seedbed factor at 1; a wrong plate is warned and docks emergence by 0.7 at settlement.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| plantingSeedbedFactor called at crop-completion.ts:925 | source-verified | crop-interventions.ts:50, :80 |
+| downForceEstablishmentFactor owner and re-export | source-verified | crop-interventions.ts:112; crop-completion.ts:441 |
+| No public seedbed-preparation tool | source-verified | src-wide tool name search |
 
-## Negative / guard path
+## Notes
 
-Out-of-band depth/downforce/weight/pressure is rejected. The wet-soil limb of `downForceEstablishmentFactor` (`saturation > 0.85`) is unreachable because the caller passes static texture saturation (M-57-1); a heavy downforce on a genuinely wet seedbed is not docked.
-
-## Exact source citations
-
-- src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder
-- src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion#plateMeterEstablishmentFactor
-- src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor#downForceEstablishmentFactor
-- src/farmbench/engine/timing-curves.ts#planterDepthFactor
-- src/farmbench/engine/soil.ts#SoilState#createSoil#waterFilledPoreSpace
-
-## Evidence labels
-
-**source-verified** for all traced rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **M-57-1 (Medium)** — static saturation makes the wet-downforce penalty unreachable.
+No additional stage-specific notes.

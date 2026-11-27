@@ -1,19 +1,13 @@
 # Stage 7 — Acceptance gate
 
-**Contract (`lat.md/validity.md:25`):** `calibrationAcceptanceGate` "turns band dispositions into a publish decision"; `lat.md/validity.md:7–11` and `lat.md/scoring.md#Rankability and validity gates` put that decision behind V1–V9 publication.
+**Verdict: FAIL downstream.** The aggregate gate and V8 evidence both accept the mis-scoped waiver.
 
-**Live caller chain:**
+**Doc intent.** Prompt: "trace the aggregate acceptance decision; is any improperly waived band rejected?" Doc: `calibrationAcceptanceGate` "turns band dispositions into a publish decision" and `calibrationEvidence` keeps physics truth (`withinBand`) separate from governance overlay (`waived`).
 
-1. `scripts/calibration-report.ts#buildCalibrationRelease` (1059) → `calibrationAcceptanceGate` (1095) → `calibration.ts#deviationReviewFor` (1321 → 1441).
-2. Same function → `calibrationEvidence` (1096) → `src/farmbench/validity/evidence.ts#parseCalibrationEvidence` (192) → `scripts/validity-gates.ts:237–246` → `src/farmbench/validity/gates.ts#evaluateValidityGates` (182) → `evaluateCalibration` (433–459).
-3. The V8 pass rule (`gates.ts:441–455`) is `!withinBand && waived !== true` → fail; `waived === true` → pass, with evidence text `(N waived by explicit accept review)`.
+**Source-verified.** `calibrationAcceptanceGate` (`src/farmbench/validity/calibration.ts:1333-1380`) blocks missing/unusable observations (`:1339-1353`) and documented deviations without an `accept` review (`:1354-1370`), but delegates the scope decision entirely to `deviationReviewFor` (`:1359`). `calibrationEvidence` (`:1529-1579`) sets `waived = review?.decision === 'accept'` (`:1548`). `evaluateCalibration` (`gates.ts:476-497`) passes metrics with `waived:true` even when `withinBand:false`. `buildCalibrationRelease` (`scripts/calibration-report.ts:1101-1105,1142-1150`) ANDs the acceptance gate into `ok`.
 
-**What works:** `calibrationAcceptanceGate` (`calibration.ts:1295–1342`) blocks missing observations and unit mismatches (1302–1307), requires a scoped accept for every `documented` deviation (1316–1324), returns a closed status set `pass|documented|blocked` (301–306), and propagates blockers into the report (`calibration-report.ts:1122`). The `--seed 1` report shows `acceptanceGate.ok: true, status: "documented", blockers: []` with four accepted deviations.
+**Runtime-probed.** `probe.wrongSourceVersion` gate status `'documented'` (i.e. accepted with a waiver); `probe.evidenceWaived` emitted `[{"id":"corn-gdd-to-maturity","withinBand":false,"waived":true,"decision":"accept"}]`. So V8 would pass on the bad review.
 
-**What is broken:**
+**Agent impact.** No layer of the acceptance path independently re-checks scope; fixing only `deviationReviewFor` is necessary and sufficient for both.
 
-- The gate inherits the Stage 4 hole: because `deviationReviewFor` ignores `sourceVersion`/`sourceId`, `calibrationAcceptanceGate` cannot fail closed on a wrong-edition waiver. `evidence/v8-gate-probe.json` shows `V8pass: true` for both the baseline and the wrong-sourceVersion case.
-- `calibrationEvidence` deliberately does not merge `withinBand` (physics truth) and `waived` (governance overlay) — `calibration.ts:1469–1475` — but `evaluateCalibration`'s evidence text (`gates.ts:450–455`) still claims "88 calibration metrics are inside their published bands" when only 84 are, with four waived. The report overstates physics compliance.
-- The report's aggregate `status` is `blocked` (497 catalog/source blockers) while `acceptanceGate.ok` is `true`. There is no requirement that a waiver be re-validated when the overall release is blocked for unrelated reasons; a later re-run with the coverage gaps closed would publish the same waiver set without re-checking scope.
-
-**Fix:** add the sourceVersion/sourceId checks in `deviationReviewFor`; change `evaluateCalibration`'s evidence string to separate "inside band" from "waived deviations" counts; make `buildCalibrationRelease` re-run `calibrationAcceptanceGate` with the final `asOf` immediately before `ok` is computed, and add a release assertion that no `waived` metric has a rejected scope.
+**Fix.** F-04-01 plus include review scope metadata in V8 metrics (F-04-02).

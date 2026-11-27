@@ -1,24 +1,19 @@
 # Stage 1 — Orientation
 
-Before marketing eggs the agent needs shell quality, housing tier and an egg quote. Current observation exposes a domain status tool and a low-shell alert, but no pre-sale shell/price projection in `buildObservation`.
+Check: Does `buildObservation` expose shell quality, housing tier and egg sale terms before marketing?
 
 ## What works
 
-- `buildObservation` (`observe.ts:1179`) folds `poultryAlerts` into the observation alerts list (`observe-views.ts:1779`); `poultry.ts:534-538` emits a shell<80 notice ("eggs grade below top price"). [[lat.md/tool-catalog#Observation and memory]]
-- `manage_poultry` status (`tools/registry/poultry.ts:128`) publishes each laying batch's `shellQualityPct` and `layMultiplier`; `get_herd_status` and `get_profit_levers` are available with an egg lever (`profit-opportunities.ts:158`).
-- `invokeHerdGuide` (`tools/registry/housing.ts:109-118`) publishes the full housing matrix rows, including the `eggPremiumMultiplier`, so the agent can see the advertised range premium (even though it is not paid — stage 4).
+`buildObservation` (`src/farmbench/engine/observe.ts:2280-2287`; sales slices at `observe-views.ts:601`) publishes livestock/cull and credentials views but no egg-shell/housing sale slice. The `poultry` tool reports `shellQualityPct` on batch rows (`src/farmbench/tools/registry/poultry.ts:248`) and `housing` rows are exposed through `getHousingGuide` (`tools/registry/foundation.ts:240-316`). [[lat.md/community-welfare#Housing and pasture]]
 
 ## What is broken or missing for an AI agent
 
-- No `saleableLots` field for egg shell quality or an egg-specific engine quote; the generic quote at `observe-views.ts:315-370` uses crop grade discounts and elevator reputation, not the shell multiplier.
-- The shell<80 alert (`poultry.ts:534-538`) carries no `enablingTool` pointing at `manage_poultry` or a housing change.
-- `get_market_prices` returns the catalog base/engine quote for `eggs` without the shell adjustment, so an agent comparing prices will misestimate the check by up to 50%.
+An agent cannot see `shellQualityPct`, `eggHousingPremium` or the payable `productQualityMultiplier` before calling `sell_product`. [[lat.md/livestock#Poultry lifecycle and hatchery]] describes shell drift but not a sale-facing readout.
 
 ## How to fix
 
-Add an `eggQuality` observation slice with shell %, housing kind, guide premium (if wired), `eggShellQualityMultiplier`, a payable per-dozen quote and an enabling tool for `manage_poultry`/`set_housing`.
+Add an egg sale slice with `shellQualityPct`, `housingKind`, `eggHousingPremium`, `productQualityMultiplier` and enabling tool `sell_product`.
 
 ## Evidence
 
-- `src/farmbench/engine/observe.ts:1179`, `observe-views.ts:1779,315-370`; `engine/poultry.ts:534-538`; `tools/registry/poultry.ts:128`; `tools/registry/housing.ts:109-118`.
-- Probe unavailable (F-07). [[lat.md/livestock#Poultry lifecycle and hatchery]]
+Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.

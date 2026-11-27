@@ -1,42 +1,41 @@
-# Stage 3 — Advice generation and error band
+# Stage 7: Advice generation and error band — extension bulletin
 
-## Stage verdict
+**Stage verdict: Partially functional.** A seeded noisy observation is shaped by the published accuracy/bias and floored at the 0.15 band multiplier.
 
-**Partially functional.** The source read draws seeded, bounded noise with the published accuracy/bias and respects the error-band floor; the source-free `advisorAdvice` report is deterministic text, not a noisy draw.
-
-## Persona question
-
-Is the recommendation a seeded, bounded, reproducible noisy observation shaped by accuracy 0.78 / bias 0.02, and is the published error band coarse enough that hidden truth cannot be recovered?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Trace element | Evidence (exact symbol, file:line) | Evidence class |
-|---|---|---|
-| Public tool / action + schema | `get_advice source=extension_bulletin topic=price` (default) `info-advice.ts:213-218,269-285` | source-verified |
-| Registration / availability predicate | single phase-`*` entry `info-advice.ts:201-212` | source-verified |
-| Handler | noise draw `:437-460`; `adviceObservation` `:455-460`; fidelity `:418-427` | source-verified |
-| Engine mutation | `AdviceRead.value/errorBand` persisted `:468-480,546` | source-verified |
-| Scheduler / Night caller | Night re-derives signal `market-advice.ts:307-368` (fidelity dropped — EB-02) | source-verified |
-| Persisted state + invariants | `AdviceRead` `info-state.ts:173-189`; band invariant `invariants-sensing-marketing-water.ts:594-607` | source-verified |
-| Observation / alert | `observation` returned in `data` `info-advice.ts:589`; `adviceSignalView` `market-advice.ts:396-424` | source-verified |
-| Ledger / NAV settlement | no fee for this source `info-advice.ts:481-484` | source-verified |
-| Exact source symbols | `adviceObservation`, `adviceQualityMultiplier`, `adviceBiasScore`, `adviceConflictDiscount`, `MIN_ADVICE_ERROR_BAND_MULTIPLIER`, `uniform`, `rngPhaseCoordinate` | source-verified |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| Fidelity chain | src/farmbench/tools/registry/info-advice.ts:430-454; src/farmbench/engine/info-network.ts:376-384,531-542 | source-verified | sensor × subscription × adviceQuality × adjustedRiskRate, floored at 0.15 |
+| Band floor | src/farmbench/engine/info-network.ts:276,335-344 | source-verified | MIN_ADVICE_ERROR_BAND_MULTIPLIER=0.15 |
 
-## Full trace
+## Complete end-to-end trace
 
-**Noise draw.** The handler draws `uniform(seed,'advice', state.clock.day, rngPhaseCoordinate(yearIndex, phase, 'advice', source.id), 0) * 2 - 1` (`info-advice.ts:438-454`), so the raw draw is in `[-1,1]` and keyed by seed/day/phase/source. It is multiplied by `fidelityMultiplier × stalenessMultiplier`, with `stalenessMultiplier = 1 + lagDays*0.15 = 1.45` for lag 3 (`:437`). `fidelityMultiplier = max(0.15, min(1, sensor × subscription × adviceQualityMultiplier × adjustedRiskRate))` (`:418-427`). With no sensors/subscriptions/flags, `adviceQualityMultiplier('extension_bulletin') = max(0.15, (0.78-0.02)×1) = 0.76` (`info-network.ts:376-384`), so `|noise| ≤ 1.102` — finite/bounded but able to exceed unity because the staleness factor is >1. This is a noted honesty caveat: "accuracy 0.78" is not a strict probability bound once lag inflates the draw.
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- `publishedForecast` tightens forecast intervals (`src/farmbench/tools/registry/info-advice.ts:153-178`).
+- Topic data (storm/frost/heat/basis/hta/options) is returned for the agent but has no downstream gate except price.
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-**Observation.** `adviceObservation(source, truth, noise, fidelity)` (`info-network.ts:315-354`) computes `value = truth×(1+bias) + noise×(1-accuracy)×|truth|`, rounded to 2 decimals (`:328-332`), and a coarse band `ceil((|bias|+(1-accuracy))×max(1,|value|)×1.5×fidelity ×4)/4` (`:335-344`). The band is derived only from published parameters, never the realized error, so `value ± errorBand` cannot recover hidden truth. `MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15` (`:276`) is applied as a fidelity floor both here (`:335-338`) and in the handler (`:419`). `AdviceObservation` deliberately excludes the hidden `truth` field (`:278-303`).
+## Findings at this stage
 
-**`advisorAdvice` is not the noisy source.** `advisorAdvice` (`advisories.ts:52-70`) returns deterministic canned lines from a cash band; it is used only for the no-source report (`info-advice.ts:303-322`). The noisy source-specific recommendation comes exclusively from `adviceObservation`. This is a doc-level drift (Low note) rather than a broken loop.
+### ADV-03 — Low: Accuracy/bias and the 0.15 band floor are respected but originate in a fixed table
 
-**Honesty caveat.** The source table labels accuracy/bias "provisional and unverified" (`info-network.ts:49-50`); the 0.78/0.02 figures are published parameters, not empirically calibrated probabilities. **source-verified**.
+Evidence: `adviceObservation` scales noise by `1 - accuracy` and floors the published band with `MIN_ADVICE_ERROR_BAND_MULTIPLIER` (`src/farmbench/engine/info-network.ts:276,315-354`); caller-supplied accuracy is ignored.
 
-## Positive and negative regression scenarios
+Fix: No code fix; add a regression that a forged `accuracy` argument cannot change the returned band.
 
-- **Positive:** Two identical fixed-seed reads of `extension_bulletin topic=price` on the same day/phase produce identical `value`/`errorBand`; changing the seed changes `value` within the published bound; `errorBand >= 0` and the floor is never below 0.15×fidelity.
-- **Negative:** Assert `observation` has no `truth`/realized-error field; a caller-supplied `accuracy`/`noise` must not alter `value` or `errorBand`; after the EB-02 fix, the Night-delivered signal's band must equal the immediate read's fidelity-scaled band rather than the fidelity-1 band.
+Regression (+): A caller passes `accuracy=1`; the published band still uses 0.78.
 
-## Stage findings
+Regression (-): A caller passes a negative owner-hours value; no negative charge is produced.
 
-EB-02 (High — captured fidelity dropped on delivery, see stage 4/6). Generation itself is source-verified and respects the band floor.
+
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

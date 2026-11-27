@@ -1,30 +1,38 @@
-# Stage 11 — Resale, auction and NAV
+# Stage 11 — Resale, auction and NAV (Potato planter (4-row))
 
-**Stage verdict:** **Partially functional**. Private sale, auction settlement, relist fee, depreciation/noise math and once-only NAV are source-verified and consume persisted condition/hours. The leased planter never returns and the `leased` sale guard never fires (PP4-05); machinery tool schemas hide the auction reserve argument (PP4-04).
+**Verdict:** Fully functional (source-verified)  
+**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-**Persona/evidence:** seed not selected (no probe authorized), ruleset `standard`, horizon 365 days. All facts below are **source-verified**; no runtime-probed claim.
+## Scope
+
+All disposal outlets consume persisted condition/hours and post once; fee helper split documented.
+
+
 
 ## Evidence matrix
 
-| Gate | Source symbol (file:line) | Evidence class | Result |
-|---|---|---|---|
-| Effective — `resaleValueAtCondition` from persisted condition/hours | `engine/machinery.ts:256-315,1151-1153`; `withRecomputedResale` `:286-298` | source-verified | PASS |
-| Effective — auction 3% + 15,000¢, 4%/yr with 0.4 floor, ±10%, 7,500¢ relist | `machinery.ts:1107-1123,1195-1248,1300-1319`; `machinery-auction.ts:381-405` | source-verified | PASS |
-| Reachable — private/auction/relist consume same condition truth | `tools/registry/machinery.ts:517-630`; `machinery-auction.ts:25-428` | source-verified | PARTIAL — lease guard dead (PP4-05) |
-| Settled — cash/inventory/asset post once | `machinery.ts:559-610`; `machinery-auction.ts:232-295` | source-verified | PASS |
-| Settled — NAV counts asset or proceeds, never both | `scoring.ts:461-462,549-571`; `equipment-acquisition.ts:47-68` | source-verified | PASS |
-| Economic — leased unit returns / cannot be sold | `machinery.ts:785-836`; `obligations-night.ts:335-383`; `machinery-auction.ts:44-50` | source-verified | **FAIL — PP4-05** |
-| Exposed — auction reserve in schema | `machinery-auction.ts:76-92`; generated schema missing `reservePriceCents` | source-verified | **FAIL — PP4-04** |
+| Gate | Evidence class | Exact source symbol | Observation | Verdict |
+|---|---|---|---|---|
+| Executed | source-verified | machinery.ts#resaleValueAtCondition (400-412), #realisticResaleValueCents (477-490) | Condition applied once on a stable full-condition basis; hours/age/haircut applied by the appraisal helper. | Pass |
+| Auction | source-verified | machinery.ts#auctionRealisedGrossCents (1560-1616), #auctionSettlement (1711-1729) | 3% commission + 15,000¢ transport, 4%/yr depreciation with 0.4 floor, ±10% noise, 7,500¢ relist. | Pass (with COMMON-04) |
+| Uniform gates | source-verified | registry/machinery.ts#sell_machine (1493-1632); tools/registry/machinery-auction.ts:186-269 | All outlets read persisted condition/hours; leased and bound machines refused; single balanced posting. | Pass |
+| NAV | source-verified | scoring.ts:549-550 (machinery bucket) | NAV sums `machine.resaleValueCents`; a sale removes the asset in the same transaction that credits cash, never both. | Pass |
 
-## Full trace
+## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
 
-- **Public tool / action + exact schema.** `sell_machine` (`tools/registry/machinery.ts:511-516`), `list_machine_auction`/`settle_machine_auction`/`relist_machine_auction` (`tools/registry/machinery-auction.ts:29-34,115-120,321-326`). `reservePriceCents` is read at `:76-92,364-380` but absent from generated schemas (PP4-04); `listing_id`→`listingId` alias is normalized (`registry-types.ts:206-269`).
-- **Registration / availability predicate.** `sell_machine` is in `machineryToolEntries` (`:634`), auction entries at `:634` spread; all phase M/A/E; guards: lien release (`machinery.ts:526-540`), `boundMachineIds` in-use (`:541-547`), auction `machine.leased === true` (`machinery-auction.ts:44-50` — dead for leased machines, PP4-05), duplicate listing, auction cap (`machinery-auction.ts:54-75`).
-- **Handler.** `sell_machine` computes `grossCents = machineSaleQuoteCents(machine)` and `auctionSettlement(gross)` → net proceeds, book value and gain/loss (`machinery.ts:548-558`), builds balanced entries (`:559-596`), posts once (`:597-606`), removes the asset via `sellMachine(..., { cashAlreadyPosted: true })` (`:607-610`). Auction `settle_machine_auction` derives `bookCents = fullConditionValueCents(machine)`, calls `auctionRealisedGrossCents` on the `machinery.auction` seeded stream, checks reserve, then posts net cash and removes the asset (`machinery-auction.ts:174-295`). Failed reserve → `not_sold` with `relistFeeCents` (`:199-221`); relist posts 7,500¢ (`:381-405`).
-- **Engine mutation.** `resaleValueAtCondition = fullBasis × clamp(condition)/100` (`machinery.ts:266-278`); `realisticResaleValueCents` applies hours/age depreciation and the 0.25 sale haircut (`:305-315`); `auctionRealisedGrossCents = book × condition/100 × 1/(1+hours/4000) × max(0.4, 1−0.04×ageYears) × (1±0.10)` (`:1195-1248`); `auctionSettlement` nets 3% commission + 15,000¢ transport (`:1300-1319`); `sellMachine` filters the machine out (`equipment-acquisition.ts:47-68`).
-- **Scheduler / Night caller.** No Night sale pass; sales are synchronous agent actions. `boundMachineIds` prevents sale of a machine bound to an active order; `lienSaleGuard` gates collateral (`machinery.ts:526-540`); Night lease pass only clears payments (`obligations-night.ts:335-383`).
-- **Persisted state + invariants.** Machine removed from `machinery.machines`, `machineAuctions` listing status `sold`/`not_sold`/`relisted` persisted; ledger balanced by `assertLedgerBalanced` and `assertStateInvariants` enforces cash=ledger (`invariants.ts:699-700`); `sellMachine` with `cashAlreadyPosted` prevents double cash mutation (`equipment-acquisition.ts:60-67`).
-- **Observation / alert.** `get_machinery_status` exposes `resaleValueCents`, `fullConditionValueCents`, `bookValueCents`, `saleQuoteCents`, `conditionAtResaleCents`, `estimatedAgeYears` (`tools/registry/machinery.ts:291-299`); auction listing data echoes `grossCents`, `noisePct`, `reserveMet`, `proceedsCents` (`machinery-auction.ts:297-313`).
-- **Ledger / NAV settlement.** Private and auction sales post `cash`, remove `equipment` book value, and book gain/loss to `other_income`/`equipment_disposal_loss` (`machinery.ts:559-596`; `machinery-auction.ts:232-269`); scoring's machinery bucket sums surviving `resaleValueCents` (`scoring.ts:461-462`) so a sold machine is not double-counted. A leased unit's zero basis keeps NAV unchanged but it is never removed (PP4-05).
+- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
+- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
+- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
+- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
+- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
+- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
+- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
+- **Entity identity:** `potato_planter_4row` ('Potato planter (4-row)'), planter / T2, 150 hp, 3 m, 3 ac/h, capabilities `plant`, crop scope `[potato]`; prices 2,600,000¢ / 1,365,000¢ / 58,500¢ and 28 days lead (source-verified from `catalog/data/equipment.json`).
 
-Linked findings: PP4-04, PP4-05.
+## Entity-specific analysis
+
+No additional entity-specific deviation from the shared machinery chain was found in current source.
+
+## Findings for this stage
+
+No stage-specific finding. All applicable gates are source-verified with no drift from the prompt claim.

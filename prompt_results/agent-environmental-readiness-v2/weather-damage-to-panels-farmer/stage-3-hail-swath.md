@@ -4,20 +4,20 @@ Question: does localized hail damage a field's panels and structures?
 
 ## Design intent
 
-`lat.md/weather.md#Field weather`: hail swaths are field-local and "hail and drift damage feed crop and spray outcomes"; the prior audit noted a 0.35 floor that neutralised swath geometry.
+`lat.md/weather.md#Field weather` describes a derived swath geometry: field locations hashed from ids, seeded band offsets, `hailSwathIntensity` 0–1 and `hailDamageForField` multiplying regional × swath × risk multiplier.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/engine/weather.ts#hailSwathIntensity` (`:1152-1194`) computes a seeded band footprint (perpendicular offset, swath width, core draw) and returns 0 outside the band. `#hailDamageForField` (`:1197-1206`) multiplies regional × swath × risk multiplier. Both are real, bounded helpers.
-- `src/farmbench/engine/agronomy.ts:934-972` calls them on the live crop path (seeded with `seed`, current day, field id, wind direction and optional microclimate location/risk multiplier), so the helpers are no longer dead code.
+- `src/farmbench/engine/weather.ts#hailSwathIntensity` (`:1273-1315`) returns 0 outside a seeded band (default 600 m width, ±3,000 m perpendicular and ±10,000 m along offsets) and 0–1 inside; `#hailDamageForField` (`:1318-1327`) multiplies regional intensity, swath intensity and an optional per-field risk multiplier, clamped 0..1.
+- The crop path really consumes it: `src/farmbench/engine/agronomy.ts#createAgronomySystem` checks `isEventActive(..., 'hail')` (`:950-954`), computes `swathIntensity01 = hailSwathIntensity({...})` (`:1202-1212`), `hailFieldIntensity = hailDamageForField({...})` (`:1217-1225`) and applies `hailDamageFactor` to crop quality (`:1232-1235`, `:1275`), with a kill threshold for young stands (`:1369-1376`).
+- `fieldWeatherProfileForField` can supply `hailRiskMultiplier`, so microclimate feeds the same helper (`:1222-1224`).
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- **Swath geometry is neutralised:** `agronomy.ts:954-963` computes `hailFieldIntensity = Math.max(hailDamageForField({...}), hailActive ? hailRegionalIntensity : 0)`. When hail is active the regional intensity (a positive constant from `HAIL_EVENT_INTENSITY`) wins, so every field takes the same hit regardless of `hailSwathIntensity`. Fields outside the band are not spared — the exact localization the prompt tests does not reach state.
-- **No panel/structure path:** grep shows `hailSwathIntensity`/`hailDamageForField` callers only in `weather.ts` and `agronomy.ts`. Panel/structure damage comes from the separate event-level `applyStructureWeatherDamage` path (`events.ts:531-539`), which uses event severity only — not the swath. A panel on a field outside the hail band is damaged identically to one inside it.
-- No tool exposes a per-field hail intensity/swath reading; `get_field_status` does not publish one.
+- **Structure damage is not swath-local.** `createEventSystem` calls `applyStructureWeatherDamage(base, {eventId, severity: eventSeverityMagnitude(event), clock, seed})` (`events.ts:609-623`) with no `fieldId`, `structureIds` or swath intensity. `applyStructureWeatherDamage` then targets all structures when no ids are supplied (`infrastructure-assets.ts:779-806`), so a hail swath that misses a field still damages that field's panels at the event-wide severity. This is the exact "localized hail vs panel value" gap the lens tests.
+- `hailDamageForField` has no caller in the structure/energy path (grep of `diversified-enterprises.ts` and `infrastructure-assets.ts` shows none), so panels cannot use the published per-field risk multiplier.
 
 ## How to fix
 
-- Remove the `Math.max(..., hailRegionalIntensity)` override in `agronomy.ts:954-963`; use `hailDamageForField` output directly (optionally retain a small regional floor only for fields confirmed inside the band).
-- Pass `hailSwathIntensity` into `applyStructureWeatherDamage` via an optional `fieldId`/`structureIds` multiplier so panel condition loss tracks the swath, and surface the per-field intensity in `get_field_status`/`buildObservation`.
+- Compute swath intensity per converted site's `fieldId` in `createEventSystem` and pass `structureIds` filtered to hit fields (plus `applyStructureConditionWrite`); keep machine damage separate.
+- Publish `hailDamagePct` per site in `get_enterprise_status` after settlement, mirroring the crop observation field.

@@ -1,19 +1,55 @@
-# Findings and fixes — flower value-added farmer (v6)
+# Findings and fixes — The flower value-added farmer (bouquets, wreaths, dried stems)
 
-Source-only audit; findings re-derived from current `src/`. No runtime result claimed; regression scenarios are proposed, not executed. Prior IDs are leads only, independently confirmed. Older postharvest defects are **closed** in current source (`postharvest.ts#lotQuantityKg:166`, `#pruneProcessedDays:235`) and not reopened. The generic `processed_*` value-added and food-safety seams are acknowledged as live; every finding concerns the missing flower product or the failed stem-to-finished-good test.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-## Severity-ranked table
+Findings are ranked Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), and Low (localized schema/document/helper drift). No fix below was applied during this audit.
 
-| ID | Sev | Stage | Grounded finding (source-verified) | Exact current source | Proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|
-| FV-01 | Critical | 2,4 | No flower raw-input id or alias; `rawInputProductId` accepts only milk, produce and meat ids. | `src/farmbench/engine/value-added-processing.ts#rawInputProductId:181-188`, `#PRODUCE_INPUT_IDS:155-165`, `#MEAT_INPUT_IDS:167-178` | Add a `stem` raw-input id and alias mapping to a new line input id; keep kg conversion in `rawLotQuantityKg:196`. | A stem lot is accepted as a raw input and consumed once. | An unknown `flower_stem_x` input returns `undefined` with a specific code. |
-| FV-02 | Critical | 3,4 | `PROCESSING_LINES` has only cheese/butter/canning/freezing/curing; no bouquet, wreath or dried-stem profile. | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES:38-140` | Add `bouquet`, `wreath`, `dried_stem` profiles with yield ratio, capacity, shelf life, grade, price, and product id/aliases. | Build a bouquet line and batch stems into positive-quantity `processed_bouquet` lots. | `kind=bouquet_x` returns `UNKNOWN_PRODUCT` before any capital posting. |
-| FV-03 | Critical | 5 | No packaging state; shelf life is fixed per line kind with no packaging effect. | `src/farmbench/engine/value-added-processing.ts#advanceProcessingNight:732`, `#PROCESSING_LINES:38-140`, `#SHELF_LIFE_SPOILAGE_SHARE:208` | Add a dated `packaging` field to finished lots and extend shelf life through `advanceProcessingNight`, with a packaging cost posting. | Packaged bouquets expire later than unpacked ones. | A second night never applies the haircut twice. |
-| FV-04 | Critical | 6 | No flower finished-good price; `finishedGoodPriceCentsPerKg` returns `undefined` without a known `processed_*` kind. | `src/farmbench/engine/value-added-processing.ts#finishedGoodPriceCentsPerKg:145-153` | Add flower finished-good prices keyed by the new line kinds, priced from persisted state and never from caller args. | `sell_direct` prices a bouquet lot from the register and posts cash once. | A caller-supplied price on a bouquet sale is ignored. |
-| FV-05 | High | 7 | No flower raw→finished lineage; provenance tools can only trace supported products, never a stem lot. | `src/farmbench/engine/chain-audit.ts#recordChainAudit:115`; `src/farmbench/engine/food-safety.ts#traceabilityComplete:310` | Carry raw stem lot ids through `processValueAddedBatch` into finished lots and enforce them in `traceabilityComplete`. | `get_lot_provenance` on a bouquet lot reaches its raw stem lot. | A lot with broken lineage is blocked at every outlet with a specific code. |
-| FV-06 | High | 8 | No flower finished-good NAV line or payback reference; committed whole-farm baseline is not a bouquet-line comparator. | `src/farmbench/engine/scoring.ts#computeDetailedNav:1484`, `#scoreFarmRun:968`; `README.md:3` (committed-artifact) | Add a sanctioned flower value-added driver with line capital, spoilage and packaging disclosed and bidirectional `profitable` flags. | A fixed-seed bouquet driver reaches terminal state with a disclosed margin. | Mislabeled food lots fail the flower value-added reference check. |
-| FV-07 | Medium | 1 | Status publishes food-style line profiles only; no flower line, price, or next-tool hint. | `src/farmbench/tools/registry/value-added-processing.ts:80`; `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries:16` | Add flower line profiles and a `redirect` hint to `get_value_added_status`. | Orientation shows bouquet/wreath/dried lines and prices before harvesting stems. | Unknown line id returns a code naming eligible flower lines. |
+## AUD-01 — High
 
-## Concurrent plan caveat
+Stale premise / prior-report drift (source-verified): the prompt text and the older `agent-readiness-v6` flower reports assert that FarmBench has no flower crop id, no stem/bunch unit, no florist channel and no cut-flower tool. Current source contradicts all four claims (see evidence above and the channel/market citations below). The prompt's warning against citing hypothetical symbols is honored: every flower symbol used in this audit exists in the current tree. Prior reports are consulted only as **historical** leads. Fix (proposal, not applied): regenerate the prompt premise and the prior audit folders from current source before they are used as status evidence. Positive regression: a source scan finds each cited flower symbol. Negative regression: a scan of an earlier commit finds none.
 
-No remediation claim is made; every row is grounded in the current tree at read time. Re-check live source before closing any finding.
+**Fix (exact symbol):** Update the prompt premise and supersede the dated flower audit folders in `prompt_results/agent-readiness-v6/` once current-source re-audits are published; keep `lat.md/flowers.md` as the current design map.
+
+**Positive regression:** A fresh source scan resolves every cited flower symbol and shows florist channels in `markets.json`.
+
+**Negative regression:** A scan against the pre-flower commit resolves none of them and the old verdict is the correct one there.
+
+## AUD-02 — Medium
+
+`floweringHeatGroup` (`src/farmbench/engine/crop-zones.ts:1338-1372`) has no branch for either flower id and returns `undefined`; `FLOWERING_HEAT_RULES` (`src/farmbench/engine/timing-curves.ts:595`) has no flower key. Flower heat pressure therefore reaches quality only through the generic sensitivity weights (`phenology.ts:745-746`) and `dailyQualityProduct`, not through the dedicated flowering-heat gate used by corn/soybean/sunflower.
+
+**Fix (exact symbol):** Add flower branches to `floweringHeatGroup` in `src/farmbench/engine/crop-zones.ts` and flower keys to `FLOWERING_HEAT_RULES` in `engine/timing-curves.ts`, then wire the result into `flowerHarvestGrade` inputs.
+
+**Positive regression:** A hot flowering window on `cut_flowers` reduces graded price versus a cool control at the same seed.
+
+**Negative regression:** A hot flowering window leaves grade and price unchanged, proving the gate is still dead.
+
+## AUD-03 — Medium
+
+`sell_direct` resolves `getBuyerStanding(state, channelId)` and feeds standing into `directSalePriceCents` and delivery-miss penalty (`tools/registry/market-channels.ts:725-735,933-946`), but it never calls `buyerStandingBlock` (`engine/buyer-standing.ts:129`), which is only used by the elevator/spot/processor paths. A blacklisted florist buyer therefore still receives bunches at a reputation-discounted price rather than being blocked.
+
+**Fix (exact symbol):** Call `buyerStandingBlock(state, channelId)` in the `sell_direct` handler in `src/farmbench/tools/registry/market-channels.ts` before capacity/price is applied, with `BUYER_SUSPENDED` and `appeal_contract_default` as the recovery path.
+
+**Positive regression:** A blacklisted florist buyer rejects a bunch sale with `BUYER_SUSPENDED`.
+
+**Negative regression:** A blacklisted florist buyer still settles cash at a discounted price.
+
+## VA-04 — Medium
+
+Finished flower goods are minted as `processed_bouquet`/`processed_wreath`/`processed_dried_flowers` lots in `kg` (`engine/value-added-processing.ts:141-190,750-785`). There is no packaging state field, packaging action, or packaging NAV bucket; shelf life is carried by `advanceProcessingNight` (`value-added-processing.ts:824-878`) and `SHELF_LIFE_SPOILAGE_SHARE` (`:283`). The persona’s packaging step has no live state effect; only line capital, labour, energy and shelf-life haircuts are posted.
+
+**Fix (exact symbol):** Add a `packagingState` field and a packaging cost/grade-preserving action in `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` and expose it through `tools/registry/value-added-processing.ts#valueAddedToolEntries`.
+
+**Positive regression:** A packaged bouquet batch retains grade for longer and posts a packaging charge.
+
+**Negative regression:** A packaged and unpackaged bouquet batch have identical shelf life and cash.
+
+## VA-05 — Medium
+
+Flower finished goods are kg-denominated `processed_*` lots (`engine/value-added-processing.ts:750-785`) while raw bunches are count-denominated; the conversion uses `flowerBunchesToPounds` and catalog net weight. Lineage is persisted as `processedFromLotId`, but `get_lot_provenance` (`tools/registry/quotes.ts:557`) is generic and has no flower-specific finished-good view.
+
+**Fix (exact symbol):** Add a flower finished-good lineage view in `src/farmbench/tools/registry/quotes.ts#get_lot_provenance` that resolves `processed_*` → raw `bunch` lot and vase-life snapshot.
+
+**Positive regression:** A spoiled bouquet lot traces back to its raw flower bunch lot in one read.
+
+**Negative regression:** A bouquet lot reports no raw stem lineage.

@@ -1,36 +1,19 @@
-# Stage 8 — Profit, invariants and repeatability — `lime`
+# Stage 08 — Profit, invariants and repeatability — lime
 
-Lime pH and record persist across ticks and years; invariants validate the lime seam; the three-season staleness rule cannot mature within the 365-day horizon (disclosed in source). No fixed-seed run or lime profitability counterfactual was executed.
+**Verdict: Not verifiable (source-only).**
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
-|---|---|---|---|
-| Ledger posts once per purchase/application | source-verified | PASS | src/farmbench/engine/ledger.ts#postLedgerEntry:141; input-market.ts:800; crop-operations.ts:442 |
-| pH/lime record survives tick/phase/year boundary | source-verified | PASS | src/farmbench/engine/tick.ts#runTick:80; systems.ts:144; soil-grading.ts:347 |
-| Lime seam invariants | source-verified | PASS | src/farmbench/engine/state/invariants-foundation.ts:72-76 |
-| NAV includes inventory/prepaid and soil | source-verified | PASS | src/farmbench/engine/scoring.ts#scoreFarmRun:930, :537-604 |
-| Three-season payback beyond 365-day horizon | source-verified | PARTIAL | src/farmbench/engine/soil-grading.ts:347-380 (`PAYBACK_BEYOND_HORIZON`) |
-| Fixed-seed 365-day terminal state | not re-probed | UNVERIFIED | no dispatcher probe |
-| Lime profitability | not verifiable | UNVERIFIED | no lime counterfactual in reference artifact |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Purchase/expense posted once via ledger | source-verified | input-market.ts:764+; crop-operations.ts settlement |
+| Invariants checked each tick | source-verified | state/invariants.ts:104,175 via tick.ts:103 |
+| Fixed-seed profitability for this input | not established | no runtime season executed |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `order_input`, `apply_lime`, harvest/read tools.
-- **Registration/availability.** As prior stages.
-- **Handler.** Single postings; pH mutation on completion.
-- **Engine mutation.** pH persists; tillage upgrade; year rollover in clock.
-- **Scheduler/Night caller.** `runTick:80`; `systems.ts:144`.
-- **Persisted state/invariants.** `field.lime`, soil pH; invariant checks on status/date.
-- **Observation/alert.** `limeStaleStatus` disclosure.
-- **Ledger/NAV.** `scoreFarmRun` buckets; quality at sale.
-- **Exact source symbols.** `ledger.ts:141`; `tick.ts:80`; `scoring.ts:930`; `invariants-foundation.ts:72-76`.
-- **Evidence class.** Source-verified wiring; runtime/economics unverified.
+- Purchase posts cash/expense once; application posts the consumed-lot expense to the `fertilizer` account and credits inventory; both survive the tick. `assertStateInvariants` validates inventory/soil bounds and fertilizer work-order product ids (state/invariants.ts:756).
+- Reference basis: stale or over-applied lime must not give an immediate sufficiency credit.
+- **Technical support:** Partial (guard-rail gaps F-L0/F-I2). **Economic viability:** Not verifiable — no fixed-seed run quantified the yield/quality gained against purchase cost.
 
-## Gate notes
-
-Exposed n/a. Reachable PASS. Executed PASS (source). Effective PASS. Observable PASS. Settled/durable PASS. Repeatable PASS (structural); economics UNVERIFIED.
-
-## Stage verdict
-
-**Partially functional** — durability source-passing; profitability and runtime not claimed.
+No runtime probe; no terminal-state claim.

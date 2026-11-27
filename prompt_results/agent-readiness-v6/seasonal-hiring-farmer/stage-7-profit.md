@@ -1,49 +1,26 @@
-# Stage 7 — Profit — seasonal-hiring farmer
+# Stage 7: profit
 
-## Stage verdict
+**Verdict:** Not verifiable.
 
-Not verifiable.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Crew cost channels | hire_worker, pay_payroll | labor.ts, labor-payroll.ts | Hiring cost, wages, comp, penalties all post to ledger | Night finance/operations | worker pay seam | n/a | balanced postings | postLedgerEntry, accountBalanceCents | source-verified |
+| Capacity effect | get_action_capacity | `capacityResourcesForState` | Hired hands create scheduler slots | `runScheduler` | crew resources | readout | labour charge | capacity.ts:194 | source-verified |
+| Year boundary and invariants | end_day | clock tools | `assertStateInvariants`, `assertFoundationSeams` | fixed system order | payroll state survives year rollover | n/a | scoreFarmRun | invariants.ts:104, invariants-foundation.ts:38 | source-verified |
+| Persona A/B | n/a | No thin-vs-timely crew A/B | n/a | n/a | n/a | n/a | committed reference unprofitable seeds 1–3 | README.md:3 | committed-artifact |
 
-Compare thin versus timely crews under a fixed seed through schedulable capacity, task quality, overtime, hiring surge, payroll fines, comp claims and emergency losses into cash and dual-basis NAV; verify a second peak cycle, year-boundary payroll state and terminal settlement.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | hire/payroll/schedule tools M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | hire and pay aliases admitted | Admits keys | source-verified |
-| Dispatcher validation | `invokeTool` idempotency/cash gate | Enforced | source-verified |
-| Handler | hire, payroll, reserve handlers | Real handler | source-verified |
-| Engine mutation | wages, premiums, claims, penalties to ledger | Mutates cash | source-verified |
-| Scheduler / Night caller | `runNightDomainPasses`, `payrollPenaltyNight` | Runs | source-verified |
-| Persisted state / invariants | `assertStateInvariants`, `assertFoundationSeams` | Guarded | source-verified |
-| Observation | crew/pay readouts | Observable | source-verified |
-| Ledger / NAV / scoring | `postLedgerEntry`, `scoreFarmRun`; reference artifact | Settled | committed-artifact |
-
-## Positive path
-
-A timely hire raises the hired-crew pool, payroll settles on time, and wages/premiums/penalties post to cash and NAV once through `scoreFarmRun`. Year-boundary payroll state is guarded by `assertStateInvariants`.
-
-## Negative / guard path
-
-No fixed-seed thin-versus-timely crew A/B was executed. The committed reference is profitable on seeds 2–3 and negative on seed 1, and no staffed-crew NAV reference exists. Source-only cannot establish persona profitability.
-
-## Exact citations
-
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-- `src/farmbench/engine/state/invariants-foundation.ts#assertFoundationSeams` (`:36`)
-- `docs/reference/scripted-year-baseline.json`
-
-## Evidence labels
-
-committed-artifact; source-verified; no runtime probe.
+All hiring cost channels reach the ledger once and the Night passes age obligations; hired hands bind real scheduler capacity. A second peak/hire cycle is reachable and payroll state is structurally checked at year boundaries. Without a fixed-seed thin-versus-timely A/B, economic viability for this narrow strategy remains unverified.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| SH-07 | High | No staffed-crew reference or thin-vs-timely counterfactual; seed 1 negative. |
+- No finding ID: persona profitability unproven.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

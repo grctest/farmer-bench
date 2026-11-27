@@ -1,39 +1,28 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (not verifiable)
 
-## Stage verdict
+Component and SCC price effects are source-derivable; no authorized fixed-seed premium-vs-warm-vs-withdrawn comparison was run.
 
-Not verifiable. Component multipliers, SCC thresholds, dump shares and vet fees reach cash in current source, but no fixed-seed 365-day premium-milk run was executed and committed artifacts publish only scripted-driver profitability.
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `milkComponentPricing`, `milkSccDiscountFactor`, `tankDumpShare` |
+| Reachable | Pass | source-verified | collect/sale handlers |
+| Executed | Pass | source-verified | handlers and Night tank tick |
+| Effective | Partial | source-verified | price realized from components/SCC; warm-tank discount via dump share; dead skill factor (MC-02) |
+| Observable | Pass | source-verified | grade, dump share, codes |
+| Settled | Pass | source-verified | cash/ledger; NAV via `scoreFarmRun` |
+| Repeatable | Not verifiable | — | no 365-day run; committed reference seeds 1–3 unprofitable (committed-artifact) |
 
-Compare premium, high-SCC, warm-tank, withdrawn and missed-milking strategies through dumped units, realized price, inventory, cash and NAV.
+## Trace
 
-## Evidence chain
+Realized price = base x certification premium x welfare multiplier x component/SCC multiplier, less graded dump share. A warm tank at 9 °C dumps the full load but only after the clamped `milkAndBlock` check has passed; a withdrawn or high-SCC lot is rejected earlier. No measured delta between premium, high-SCC, warm and skipped-milking strategies exists.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | Collect/sale tools M/A/E (`src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`). | source-verified |
-| Provider schema / fallback / aliases | See stages 3 and 6. | source-verified |
-| Dispatcher validation | See stages 3 and 6. | source-verified |
-| Handler | `collectLivestock`, `sellLivestockProduct`, `manageDairy` recovery and `runHealthDiagnostic` handlers all post real ledger entries. | source-verified |
-| Engine mutation | `milkSettlementValueCents`, `tankDumpShare`, `milkSpoilageShare`, `missedMilkingFactor`, `dryOffEconomics`, veterinary 800-cent SCC test. | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` Night tank/productUnits pass. | source-verified |
-| Persisted state / invariants | Safe-integer milk quantities, unique lot ids, cash/ledger agreement via `assertStateInvariants`. | source-verified |
-| Observation | `buildObservation`, `get_herd_status`, `get_dairy_status`. | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`. | source-verified |
+| Price formula components | source-verified | `registry-livestock-sales.ts:970-1000` |
+| No counterfactual | — | no probe; `README.md:3` committed-artifact |
 
-## Positive path
-
-A premium-milk season holds SCC low, keeps the cooler working, collects and sells repeatedly, and shows higher cash than a high-SCC/warm-tank control.
-
-## Negative / guard path
-
-High SCC or warm tanks dump units; withdrawals block both collect and sale; missed milkings cut yield; repeated diagnostics add vet cost.
-
-## Citations
-
-`src/farmbench/engine/dairy-operations.ts#milkSettlementValueCents`, `#tankDumpShare`, `#milkSpoilageShare`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `docs/reference/scripted-year-baseline.json` (committed artifact, no milk-quality band).
-
-## Stage findings
-
-- **MC-05 — Low:** persona economics remain unresolved without a fixed-seed premium-vs-control counterfactual and a published persona band.
+Finding: MC-04. No **runtime-probed** claim.

@@ -1,39 +1,20 @@
-# Stage 2 — Mate selection
+# Stage 2 — Mate selection (breeding and genetics farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** The recommendation set is ledger-derived; caller-supplied candidates are explicitly hypothetical and cannot shift it. Selection index, EPD units, inbreeding coefficient and ceiling rejection are live. No runtime probe; source-verified.
 
-Partially functional. `selectMatings` uses pedigree inbreeding and an inbreeding ceiling with ledger-derived candidates, but caller-supplied sires/dams with self-declared EPDs are merged into the recommendation set, and recommendations remain read-only (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `manage_livestock action=genetics|mating_plan` and `get_genetics`: ledger-derived versus caller-supplied candidates, selection-index weights, pedigree coefficient, ceiling rejection, species/age/condition gates, and whether recommendations mutate breeding state.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `manage_livestock action=genetics\|mating_plan` | action aliases via `MANAGE_LIVESTOCK_ACTIONS` | `livestockToolEntries`; depth layer `manageLivestockDepth` `src/farmbench/tools/livestock/registry-livestock-depth.ts` | `selectMatings` `src/farmbench/engine/livestock-genetics.ts:297`; `selectionIndex` :237, `inbreedingCoefficient` :258, `pedigreeInbreedingPct` :466 | none at call; recommendations stored if caller persists a plan | ceiling rejection code | source-verified |
+| `get_genetics` | read | advanced-systems | same ledger authority | — | EPDs, inbreeding, replacement pressure | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `manage_livestock` in `src/farmbench/tools/livestock/livestock.ts`; `get_genetics` in `advancedSystemsToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `sires`, `dams`, `epds`, `ancestors`, `maxPairs`, `goal` in `input-schema-fallbacks.ts:209-214,788-792`. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `matingRecommendations` in `registry-livestock-depth.ts:725-748`; `parseBreedingCandidates` (:752+). | source-verified |
-| Engine mutation | `src/farmbench/engine/livestock-genetics.ts#ledgerBreedingCandidates` (:453-493), `#selectMatings` (:197), `#selectionIndex`, `#inbreedingCoefficient` (:158), `#pedigreeInbreedingPct` (:366). Recommendations are read-only. | source-verified |
-| Scheduler / Night caller | None; mating recommendations do not mutate `breedingInputs`. | source-verified |
-| Persisted state / invariants | Genetics ledger records; `assertStateInvariants`. | source-verified |
-| Observation | `get_genetics` returns `recommendations`, `ledger`, `pedigreeDepthCap`. | source-verified |
-| Ledger / NAV / scoring | No sale/settlement consumer of a recommendation. | source-verified |
+`ledgerBreedingCandidates` (`livestock-genetics.ts:553`) builds `sires`/`dams` only from records whose `role` is sire/dam/replacement and whose `bornYearIndex` yields a valid age; caller overrides are returned separately as `hypotheticalSires`/`hypotheticalDams` with `source:'ledger'`. This closes BG-15: a fabricated high-EPD candidate cannot enter `selectMatings` through the recommendation path. `selectionIndex` applies published weights to EPD values with unit handling (`epdValue`/`numericEpd`), and `inbreedingCoefficient`/`pedigreeInbreedingPct` enforce the ceiling before a mating is recommended. `manageLivestockDepth` is the current owner of the action; the dated aggregate path still exists as a router but does not own the genetics handler.
 
-## Positive path
+## Findings raised in this stage
 
-The agent requests a mating plan with a goal; ledger candidates are ranked by `selectionIndex`, pairs above the inbreeding ceiling are excluded, and the plan is returned for inspection.
-
-## Negative / guard path
-
-An over-ceiling pair is rejected; unknown species/age gates apply. Caller-supplied EPDs can shift the ranking (BG-15).
-
-## Citations
-
-`src/farmbench/engine/livestock-genetics.ts#ledgerBreedingCandidates` (:453), `#selectMatings` (:197), `#selectionIndex`, `#inbreedingCoefficient` (:158); `src/farmbench/tools/livestock/registry-livestock-depth.ts#matingRecommendations` (:725).
-
-## Stage findings
-
-- **BG-15 — Medium — still-open:** caller-supplied candidates with self-declared EPDs influence recommendations; see findings-and-fixes.md.
+- None. BG-15 closed.

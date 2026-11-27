@@ -1,37 +1,33 @@
-# Stage 13 — Profit, invariants and repeatability (`sorghum`)
+# Stage 13: Profit, invariants and repeatability
 
-Gate result: **Not verifiable (source-only)** for economics; **Partially functional** for technical support. All cost/revenue seams are source-wired and invariants are enforced, but no fixed-seed 365-day sorghum NAV/cash result was produced and no hot-dry-site comparison to corn was run.
+**Crop**: Sorghum (millet) (`sorghum`). **Stage verdict**: Not verifiable. **Persona**: fixed seed `farmbench-crop-audit-sorghum`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Source symbol (`file:line`) | Class | Gates |
+| Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| 70,000 seeds/ac, 100 lb/ac N reference, P/K, lime, crop protection, 35 L/ha planting are catalog/tool inputs | `sorghum.json:33-43,103`; `seed.json:86-90`; `registry-work-orders.ts`, `registry/inputs.ts` | source-verified | Reachable |
-| All listed costs post through double-entry ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry:132`, `#assertLedgerBalanced`; `finance-system.ts#createFinanceSystem` | source-verified | Settled |
-| Graded 450¢/bu sale, receivables, inventory and NAV | `markets.ts#sellSpotLot`, `market-sale-paths.ts#settledLotPriceCents`, `scoring.ts#scoreFarmRun:813-874`, `#cropAssetValues` | source-verified | Settled |
-| Invariants re-run at commit, tick, scheduler and persisted reads | `invariants.ts:89`; callers `facade.ts:187,247,309`, `tick.ts:103`, `scheduler/index.ts:884`, `snapshot-storage.ts:344` | source-verified | Settled |
-| Rotation memory, pathogen pressure and residue state persist across year roll | `crop-quality.ts#refinedRotationQualityFactor`, `#rotationPathogenPressure`; `field-history.ts#mergeFieldZoneHistoriesToField`; `state/field-state.ts` | source-verified | Settled |
-| Guard paths fail safely (late planting, untrafficable field, broken combine, wet bin) | `registry-work-order-planting.ts:149-161`; `soil.ts#soilTrafficabilityReason:462`; `registry-work-order-activation.ts`, `machinery.ts#machineGrounded`; `drying.ts#binEntryAllowed:740` | source-verified | Recoverable |
-| Hot-dry-site sorghum vs corn thesis: source-derived difference exists (no Ky overlay vs Ky overlay; 38 vs 30 °C ceiling) but **not demonstrated** by a run | `agronomy.ts:114-139`, `yield.ts:190-221`, `phenology.ts:254-277`, `markets.ts:380-...` | source-verified | Effective (source only) |
-| Published reference profitability flags are seed-specific and not a sorghum crop result | `README.md:3`, `lat.md/agent-readiness.md:83`, CHANGELOG committed-artifact | committed-artifact | n/a |
+| Ledger, NAV and scoring survive tick/year | src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/tick.ts#runTick; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants | source-verified | confirmed |
+| Crop-specific unit arithmetic in catalog | catalog/data/crops/sorghum.json; src/farmbench/core/units.ts#BUSHEL_WEIGHT_POUNDS; catalog/data/grain-handling.json | source-verified | confirmed |
+| Second-season rotation memory | src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor; #rotationPathogenPressure | source-verified | confirmed |
+| Fixed-seed 365-day run to terminal state | not re-probed (no dispatcher run authorised) | not-probed | not established |
+| Catalog reference 110 bu/ac bu/ac at 450 cents/bu - a stale illustration, not realised revenue | catalog/data/crops/sorghum.json; src/farmbench/engine/scoring.ts#scoreFarmRun | committed-artifact | dated evidence only |
 
-## Full trace
+## Complete trace
 
-1. **Public tool/action + schema.** Input purchases (`buy_input`/`order_seed` via `registry/inputs.ts`), work orders (plant/spray/fertilize/harvest), `manage_storage`, `sell_spot`/`settle_elevator`, `get_observation`, `score` read. No caller-controlled price reaches settlement (`settledLotPriceCents`).
-2. **Registration/availability.** One registration per tool; work orders capacity-bound; market/storage tools domain/phase gated; no duplicate registrations found.
-3. **Handler.** Tool handlers derive prices/capacity/economics from catalog and live state (inputs quoting, sale paths, drying fees), with `ignoredArgs` for caller overrides.
-4. **Engine mutation.** `runTick` (`tick.ts:80-...`) advances all systems in hash order: scheduler, agronomy, market, finance (`systems.ts:166-207`); yields settle into lots, lots into graded inventory, sales into cash/receivables.
-5. **Scheduler/Night caller.** `createSchedulerSystem`, `createAgronomySystem`, `createMarketSystem`, `createFinanceSystem` all registered in `systems.ts`; night domain passes run on owner-only farms too (`labor-system.ts#runNightDomainPasses`).
-6. **Persisted state + invariants.** `FarmState` (fields/stands/soil, inventory lots, ledger, finance, workOrders, fieldHistory); invariants at every commit (`facade.ts`, `tick.ts`, `scheduler/index.ts`, `snapshot-storage.ts`).
-7. **Observation/alert.** `buildObservation` with alerts/deadlines/opportunities, `get_profit_levers`, `get_field_status`, `get_lot`, `get_market_report`, `get_upcoming_obligations`.
-8. **Ledger/NAV settlement.** `postLedgerEntry` double-entry; `scoreFarmRun` includes inventory, growing crops, cash, receivables, structures, liabilities (`scoring.ts:452-598,813-874`); NAV survives the year boundary via snapshots.
-9. **Exact symbols.** `facade.ts#createRun`, `#endPhase`, `#stateHash`, `tick.ts#runTick`, `systems.ts#createStandardSystems`, `ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`, `scoring.ts#scoreFarmRun`, `state/invariants.ts#assertStateInvariants`, `market-sale-paths.ts#settledLotPriceCents`, `crop-quality.ts#refinedRotationQualityFactor` — source-verified.
+- **Exposed**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+- **Reachable**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+- **Executed**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+- **Effective**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+- **Observable and recoverable**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+- **Settled and durable**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
+- **Repeatable and economical**: not established by a fixed-seed dispatcher probe; source-only evidence recorded below.
 
-## Gate assessment
+### Tool / action and availability
 
-- **Exposed/Reachable/Executed/Effective:** technical pass with the gaps recorded in stages 1–12.
-- **Observable/recoverable:** technical pass.
-- **Settled/durable:** pass — ledger balance, invariant re-check, snapshots and NAV persistence are source-wired.
-- **Repeatable/economical:** **not verifiable** — no dispatcher probe, no test, no provider run; a second-season rotation/replay and a fixed-seed profitability figure are not established here. Published reference results are committed artifacts for a scripted driver, not a sorghum persona result.
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Stage verdict: **Partially functional (technical) / Not verifiable (economic)** — the loop is source-complete, but neither profitability nor the hot-dry-site comparative thesis was demonstrated. Findings F-01, F-09, F-11.
+## Stage conclusion
+
+This stage is **Not verifiable** for `sorghum` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

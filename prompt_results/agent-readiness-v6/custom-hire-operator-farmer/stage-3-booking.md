@@ -1,48 +1,31 @@
 # Stage 3 — Booking
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+## Complete trace
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-
-## Scope
-
-sell services through quote_custom_job then accept_custom_job (M/A/E); compare post_custom_offer and record_ancillary_income (M/A/E) as distinct paths; hire_contractor (M/A/E) with startDay/bookOnly and cancel_contractor_booking for locked bookings.
-
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/market-channels.ts#accept_custom_job; src/farmbench/tools/registry/finance.ts#post_custom_offer / #record_ancillary_income; src/farmbench/tools/registry/machinery.ts#hire_contractor / #cancel_contractor_booking` | all entries present with M/A/E phases | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#hire_contractor / #record_ancillary_income` | startDay/bookOnly, rate/units/offFarmHours aliases admitted | source-verified |
-| Dispatcher validation | `src/farmbench/tools/registry.ts#withRequiredArgs` | no required alternatives on these entries; broad generated validation | source-verified |
-| Handler | `src/farmbench/tools/registry/machinery.ts#hire_contractor` | bookOnly creates contractor_booking item; immediate use creates a work order | source-verified |
-| Engine mutation | `src/farmbench/engine/contractor-capacity.ts#bookContractor / #contractorWeekQuote` | capacity quote and locked cost derived from state | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` | defined with Night charge/defer/field effect but has no caller | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/contractor-capacity.ts#cancellationPenaltyFromCostCents` | cancel_contractor_booking posts the forfeited penalty | source-verified |
-| Observation | `src/farmbench/engine/observe-views.ts#contractor_booking filter` | booking appears in obligations/observation | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS` | booking counted as payable wall entry | source-verified |
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `quoteCustomJob`, `acceptCustomJob`, `contractorWeekQuote`, `bookContractor`, `cancellationPenaltyFromCostCents`. | `src/farmbench/engine/custom-job-market.ts#acceptCustomJob` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Positive path
+## Evidence matrix
 
-accept_custom_job is idempotent per offer id and respects licence and owner-hour gates; post_custom_offer writes a custom_offer application that publishedCustomJobOffers parses; bookOnly bookings carry locked cost and cancellation penalty.
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `quote_custom_job`, `accept_custom_job`, `post_custom_offer`, `record_ancillary_income`, `hire_contractor action=bookOnly\|startDay`, `cancel_contractor_booking`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `acceptCustomJob` checks offer idempotency, licence, neighbour, owner hours and caps; `hire_contractor` books capacity with cancellation terms. | `settleDueContractorBookings` runs in `labor-system.ts`; future bookings charge/execute/defer/expire at Night. | `acceptedOfferIds`, `settled` records, `contractor_booking` scheduled items. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/custom-job-market.ts#acceptCustomJob`; `src/farmbench/engine/contractor-capacity.ts#bookContractor`; `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` | source-verified | Partially functional |
 
-## Negative / guard path
+## Gate assessment
 
-ALREADY_ACCEPTED, LICENCE_REQUIRED, CAPACITY_EXCEEDED, UNKNOWN_NEIGHBOUR and NO_OFFER are specific; a future booking never charges or executes because the Night helper is unwired (V26-01).
+Source-verified: booking and future-booking settlement are live. F26-01 corrupts the delivered service type after acceptance.
 
-## Exact citations
+## Findings touching this stage
 
-- `src/farmbench/engine/custom-job-market.ts#acceptCustomJob`
-- `src/farmbench/tools/registry/finance.ts#post_custom_offer`
-- `src/farmbench/tools/registry/machinery.ts#hire_contractor`
-- `src/farmbench/engine/contractor-capacity.ts#bookContractor`
-- `src/farmbench/engine/coop-system.ts#settleDueContractorBookings`
+- **F26-01 (High):** `customJobFieldEffect` maps `custom_harvest -> combine_harvest` and `custom_spraying -> spraying`, passes the service into `contractorBookingWorkOrder` (which derives `harvest`/`spray`/`till` correctly), then overwrites the order with `operation: "till"` unconditionally. Every accepted field-service job therefore executes tillage on the neighbour field.
 
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V26-01 | High | future bookings never settle at Night. |
-| V26-03 | Medium | accepted jobs create no field work order. |
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

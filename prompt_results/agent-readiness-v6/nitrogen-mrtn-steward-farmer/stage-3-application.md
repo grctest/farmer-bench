@@ -1,44 +1,37 @@
-# Stage 3 — Application
+# Stage 3: Application
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Trace soil_test, order_input, fertilise_field and apply_lime through inventory reservation, machine/operator activation, cash posting and nutrient-basis conversion.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`soil_test` and `fertilise_field`/`apply_lime` in field-work.ts (`field_work/*` and M/A/E), `order_input` in inputs.ts (inputs/M/A/E).
 
-soil_test (*) standard/precision-grid sampling with delayed results; order_input (M/A/E) catalog fertilizer; fertilise_field (M/A/E) product/rate/acres and staged N; apply_lime (M/A/E); nutrient-basis conversion, inventory reservation/consumption, machine/operator activation, cash posting and no caller pool overwrite.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/field-work.ts#soil_test / #fertilise_field / #apply_lime; src/farmbench/tools/registry/inputs.ts#order_input` | all registered with declared phases | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#fertilise_field / #soil_test / #apply_lime` | rateLbPerAc/productId/acres/samplingMode/nitrogenForm keys admitted | source-verified |
-| Dispatcher validation | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` | fertilise_field requires fieldId, productId and rate alternatives | source-verified |
-| Handler | `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder` | validates product and reserves inventory; warns on corn-on-corn underfeeding | source-verified |
-| Engine mutation | `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication / #isFertilizerProductId; src/farmbench/engine/soil.ts#applyNutrients / #applyLime` | lb/ac to kg/ha conversion and pool mutation | source-verified |
-| Scheduler / Night caller | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | bound orders consume reserved inventory | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | application completion persists uptake-ready pools | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | pending tests and orders surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | input cash/prepaid postings | source-verified |
+| Exposed | field-work.ts#fieldWorkToolEntries; inputs.ts#inputsToolEntries | source-verified | Pass |
+| Reachable | M/A/E phase, active domain | source-verified | Pass |
+| Executed | registry-work-orders.ts#authoritativeCreditedNRecommendation:1113 | source-verified | Pass |
+| Effective | fertilizer.ts#fertilizerNutrientApplication:32 → crop-operations.ts:259 | source-verified | Pass |
+| Observable | observe.ts#get_fertilizer_applications | source-verified | Pass |
+| Settled/durable | crop-operations.ts#applyFieldOperationCompletion | source-verified | Pass |
+| Repeatable | registry.ts#TOOL_REGISTRY | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-A catalog fertilizer product converts its lb/ac rate to kg/ha through fertilizerNutrientApplication, reserves real inventory, binds a machine/operator and posts cash once; lime moves pH via applyLime.
+- **Public tool/action and schema:** `soil_test` (`*`), `order_input` (M/A/E), `fertilise_field` (M/A/E), `apply_lime` (M/A/E)
+- **Registration and availability predicate:** One entry each; mutators require M/A/E phase and active domain.
+- **Handler / dispatcher validation & normalization:** Dispatcher validates then the fertilizer work-order builder consumes the credited recommendation.
+- **Engine mutation:** `fertilizerNutrientApplication` converts product lb/ac to nutrient units; soil pools updated via `applyNutrients`.
+- **Scheduler / Night caller:** Work-order completion posts applications and cash in the scheduler system set.
+- **Persisted state and invariants:** Inventory and application records persisted and validated.
+- **Observation / alert / recovery:** Application history read tool exposes product/rate/acres.
+- **Ledger / NAV settlement:** Input cost posts once at order completion.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-Invalid product id, missing inventory, bad acres or unmet required alternatives return specific rejections without mutating soil; caller-supplied nutrient-credit keys are not used to overwrite soil pools.
-
-## Exact citations
-
-- `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication`
-- `src/farmbench/engine/soil.ts#applyNutrients`
-- `src/farmbench/tools/registry/field-work.ts#soil_test`
-- `src/farmbench/engine/soil-test.ts#soilTestResultAvailable`
-
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

@@ -1,30 +1,29 @@
-# Verification — ration / FCR farmer (v6)
+# Verification — ration and FCR farmer
 
-## Documents read
+## What was run
 
-- `prompts/49-ration-fcr-farmer.md` (full).
-- Non-test `lat.md/*.md` for method and implementation map, including `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `navigation.md`, `livestock.md`, `livestock-systems.md`, `nutrient-herd-detail.md`, `crops.md`, `weather.md`, `finance.md`, `finance-night.md`, `scheduler.md`, `environmental-systems.md`. `lat.md/tests/**` and `lat.md/.cache/**` were not read as design docs.
-- `README.md`, `CHANGELOG.md`.
-- Current source modules read/traced: `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `tools/registry/foundation.ts`, `tools/registry/field-work.ts`, `tools/registry/inputs.ts`, `tools/registry/infrastructure.ts`, `tools/livestock/livestock.ts`, `tools/livestock/registry-livestock.ts`, `tools/livestock/registry-livestock-followups.ts`, `tools/livestock/registry-livestock-sales.ts`, `engine/livestock-ration.ts`, `engine/livestock-husbandry.ts`, `engine/livestock-tick.ts`, `engine/livestock-reserves.ts`, `engine/livestock-nutrition.ts`, `engine/livestock-depth.ts`, `engine/livestock-health.ts`, `engine/calibrated-livestock.ts`, `engine/livestock-growth.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`.
-- Prior `agent-readiness-v4/ration-fcr-farmer/` and `agent-readiness-v3/ration-fcr-farmer/` were consulted only after current-source analysis, as leads.
+No application execution: no `bun test`, no check chain, no CLI command, no dispatcher probe, no live provider. **Runtime behavior is not re-probed.** Findings are **source-verified**; reference statements are **committed-artifact**/**historical**.
 
-## Evidence classes used
+## Source-verified checks
 
-- **source-verified** for every finding and evidence-chain row: symbols were confirmed present in the current tree by direct read or export search before citation.
-- **committed-artifact** for `docs/reference/scripted-year-baseline.json`; read, not recomputed.
-- **historical** for prior-audit finding IDs reused only after independent confirmation.
-- No claim is labelled **runtime-probed**.
+| Check | Result | Citation |
+|---|---|---|
+| Registry uniqueness / visibility / schemas | Pass | `src/farmbench/tools/registry.ts:578,635,714,736,802` |
+| Dispatcher validation, alias normalization, idempotency | Pass | `dispatcher.ts:832,1416-1438`; `tool-validation.ts:39`; `registry-types.ts:325` |
+| Livestock-only gate on `mix_tmr`/`sell_product` | Pass | `registry.ts#availableToolsForState:701-732` |
+| Per-component lot debits and consumed receipt | Pass (RF-01 closed) | `tools/livestock/registry-livestock.ts:588-660,751` |
+| `evaluateRation` reaches gain/health | Pass | `livestock-husbandry.ts#herdDiscipline:290` |
+| Mineral balancing has production callers | Pass (RF-06 closed) | `livestock-nutrition.ts:129`; `registry-livestock-followups.ts:656` |
+| All-outlet sale gate | Pass | `livestock-sale-gate.ts#livestockSaleGate:274` |
+| FCR scoreboard consumers | Fail (RF-04) | `livestock-ration.ts:1309,1321` |
+| Ingredient hazard catalog coverage | Fail (RF-03) | `livestock-depth.ts:205-240` |
+| FCR counterfactual | Fail (RF-02) | `lifecycle-drivers-environmental.ts:812` |
 
-## Explicit non-execution
+## Symbol status
 
-No `bun test`, check chain, CLI command, script, runtime probe, file-diff probe or live model provider was run. No repository file outside `agent-readiness-v6/ration-fcr-farmer/` was modified.
+All section-4 named symbols for this prompt resolve in current source, including `SPECIES_RATIONS`, `TMR_COMPONENTS`, `evaluateRation`, `thermalBandsForDay`, `heatIntakeFactor`, `sizeWater`, `rationSwitchPenalty`, `assessBunkSpace`, `SPECIES_LIFECYCLE_BASELINES`, `feedForGainKg`, `SPECIES_GROWTH_CURVES`, `weightAtAgeKg`, `allocateSequentialShares`, `hungerTierForShare`, `thirstTierForShare`, `waterFreezeFraction`, `reserveQualityReport`, `reserveCoverageDays`, `conditionDrift`, `dailyMortality`, `NOMINAL_FEED_VALUE_CENTS_PER_KG`, `assessFeedHazard`, `feedHazardHealthFactor`, `feedHazardTrigger`, `mineralBalancingDose`, `supplementMinerals`, `assessCopperPoisoning`, `applyCopperPoisoning`, `COPPER_TOXICITY_WITHDRAWAL_DAYS`, `setForageBudget`, `forageCoverDays`, `applyForageWorkOrderCompletion`, `forageToolEntries`, `consumeInventoryQuantity`, `livestockSaleGate`, `buildObservation`, `herdDecisionProjection`, `noticeEnablingTool`, `namedDeadlines`, `postLedgerEntry`, `computeNav`, `assertStateInvariants`. No absent symbol recorded.
 
-## Source-snapshot caveat
+## Limitations
 
-A separate parallel session is editing source under a consolidated remediation plan (A1–A16). This audit reads the working tree as-is. Several v4 gaps are already closed here (day-1 starter reserves in `buyLivestock`, nutrition fields and biosecurity alerts in observation, schema arg keys); a finding mapped to an action may land after this snapshot. Re-verify live source before reporting any finding as open.
-
-## Unresolved checks
-
-- No fixed-seed dispatcher run was executed, so terminal state, invariants across a tick/year boundary and persona profitability remain unobserved here.
-- The declarative-vs-physical ration claim is source-derived; whether a provider actually declares multi-component rations in a season was not probed.
-- Lint, typecheck and `lat check` were not run per the source-only instruction.
+- Source-only analysis can establish advisory-only scoreboards; it cannot establish profitable feed conversion over a season.
+- Filesystem reads intermittently returned `Input/output error`; every cited line was re-read until clean. No claim rests on a failed read.

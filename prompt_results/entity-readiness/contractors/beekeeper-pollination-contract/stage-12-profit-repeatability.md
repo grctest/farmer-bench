@@ -1,29 +1,54 @@
-# Stage 12 — Profit and repeatability
+# Stage 12: Profit and repeatability
 
-**Stage verdict: Not functional as a buyer-side pollination service.** The fee is a cash inflow to the farm and rented colonies produce no crop yield gain, so the persona's "pay for pollination → gain yield" reconciliation cannot hold. A second year does generate fresh offers with a new `yearIndex`, but the one-per-year rule holds only because any prior contract bumps the year.
+Checks a second-year offer cycle and reconciles fee against pollination value.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_bees` (order 82, domain `apiary`, phase M/A/E) dispatch in `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool` routes actions `offers`, `accept_contract`, `inspect_contracts`, `cancel_contract` to `manageApiaryContracts`; no separate apiary-contract tool is registered. |
+| Exported schema | `manage_bees` has no hand-written inputSchema; registry fallback admits `action`, `offerId`, `hiveCount`, `fieldId`, `cropId` via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:678-834`). Handler validates `hiveCount` as a positive safe integer only in `accept_contract` (`registry-apiary-contracts.ts:384-390`). |
+| Registration / availability | Exactly one `manage_bees` registration repo-wide (`tools/livestock/apiary.ts:45`); `TOOL_BY_NAME` enforces uniqueness. No `available`/`prerequisite` predicate; apiary actions appear wherever the tool is phase-available. |
+| Handler | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`, with private `pollinationOffers` (`:67`), `pollinationOfferKey` (`:50`) and accept branch (`:316-470`). |
+| Engine mutation | `accept_contract` appends one `ApiaryPollinationContract` with bounded colony IDs and upserts `apiarySeams` field bindings; no ledger entry at signing. Night settlement in `src/farmbench/engine/bees.ts#createApiarySystem` flips status to `settled`, posts the fee and moves standing. |
+| Scheduler / Night caller | `createApiarySystem` is wired in `src/farmbench/engine/systems.ts#createStandardSystems` and runs in the `apiary` slot of `CANONICAL_SYSTEM_ORDER`. |
+| Persisted state / invariants | `state.apiaryContracts` and `state.apiarySeams`; `assertApiaryContracts` in `invariants-livestock.ts` validates settlement kind, fee arithmetic, unique colonies and year overlap; reached from `assertStateInvariants`. |
+| Observation / alert | `offers` action returns offer rows with startDay/endDay, fee, maxHives and settlementRisk; `inspect_contracts` returns persisted contracts; apiary observations publish bloom/colony state. |
+| Ledger / NAV settlement | Night posting `contractor_expense` debit / `cash` credit in `bees.ts:1591-1609`; full fee factor when colonies delivered, `POLLINATION_BOOKING_FEE_SHARE = 0.25` when none (`apiary-booking-fee.ts:2`). Cash recomputed from ledger (`bees.ts:1697-1703`). |
+| Exact source symbols | `registry-apiary-contracts.ts#pollinationOffers`; `bees.ts#createApiarySystem#rentedHivesForField` |
+
+## Stage-specific reality
+
+`pollinationOffers` moves `yearIndex` to current+1 when a current-year contract is accepted and stops at current+1 (`registry-apiary-contracts.ts:157-160`), so a second season has fresh offers and the one-contract-per-year rule holds. Fee is re-derived per year with a new seeded bid draw. Value (yield gain on a pollination-sensitive crop) is not quantified by a fixed-seed probe; the fee factor can be docked to zero by low coverage/forage (`bees.ts:1522-1529`), and a no-delivery contract still pays 25%.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Second year produces fresh offers with new `yearIndex` | source-verified | `clock.yearIndex` advances at year boundary; `pollinationOffers` keys to `state.clock.yearIndex` (`registry-apiary-contracts.ts:53,125-129`) | PASS |
-| One-contract-per-year holds across years | source-verified | Year bump on existing contract (`:126-128`); `yearIndex > currentYear+1` → no offers (`:129`) | PASS |
-| Fee reconciles against yield gain on pollinated crop | source-verified | Rented hives excluded from `effectiveHives` (`agronomy.ts:661`), no field credit; fee is revenue (`bees.ts:1430`) | **FAIL (BP-02, BP-03)** |
-| No seed/profitability evidence relied upon | method | No runtime probe; committed baseline not used as proof | PASS (per prompt) |
-| Repeatable 365-day path without harness faults | source-verified | Happy path (accept before bloom) is source-consistent; in-bloom/calendar accepts crash (BP-01) | PARTIAL |
+| Fresh next-year offers reachable | registry-apiary-contracts.ts:152-160 | source-verified | full |
+| Economic value of fee | source-derived: no fixed-seed counterfactual run | runtime-probed | not performed |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `offers`/`accept_contract`/`inspect_contracts`; schema stages 1 & 5.
-- **Registration/availability predicate.** Stage 1.
-- **Handler.** Year/fee logic `registry-apiary-contracts.ts:115-180`; one-per-year `:126-129`.
-- **Engine mutation.** Contract appended; at year boundary old-year contracts remain settled; new-year offers generated.
-- **Scheduler/Night caller.** Apiary system settlement per year (`bees.ts:1316`).
-- **Persisted state + invariants.** `assertApiaryContracts` across years; `acceptedYearIndex <= yearIndex` (`invariants-livestock.ts:435-437`).
-- **Observation/alert.** `inspect_contracts` for history; no profit/opportunity hint.
-- **Ledger/NAV settlement.** Fee revenue (BP-03); no yield gain (BP-02); scoring cash + apiary value (`scoring.ts:482-485,508`).
-- **Evidence class:** source-verified; **economic viability not verifiable without a runtime probe** and, on source reading, inverted.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **BP-02 (High)**, **BP-03 (High)**, **BP-01 (Critical)**, **BP-07 (Medium)** apply. No runtime prosperity claim is made.
+none recorded for this stage
+
+## Stage verdict
+
+Technical repeatability is supported; economic viability is not established.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

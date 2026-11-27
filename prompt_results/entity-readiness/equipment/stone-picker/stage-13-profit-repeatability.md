@@ -1,47 +1,38 @@
-# Stage 13 — Profit, invariants and repeatability
+# Stage 13 — Profit, invariants and repeatability (Stone picker)
 
-**Status: Not verifiable (source-only).** A source-only audit can identify the
-unmet mechanics and can show that the catalog rate is unused, but it cannot prove a
-365-day fixed-seed season result. No dispatcher probe, no `bun test`, no full check
-chain and no live provider were run in this audit.
+**Verdict:** Not verifiable (no runtime probe, no per-entity profit evidence)  
+**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+
+## Scope
+
+Technical support and economic viability are reported separately; neither the scripted reference nor one seed is used.
+
+For Stone picker the source chain supports a repeatable technical cycle (remove one stone-load class from a field whose crop tolerance is exceeded) but provides no entity-level profit evidence. No 365-day dispatcher run was executed under this audit; the published scripted reference is unprofitable on seeds 1-3 (`README.md`, `docs/reference/scripted-year-baseline.json`), so it cannot establish this machine's economic viability.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol | Result |
-|---|---|---|---|
-| Purchase / lease / diesel / attach / travel / service / parts / lay-up / resale all have live posting sites | source-verified | stages 2, 6-11 tracing (`applyEffects` `post` legs, `postWorkOrderCosts`, ledger) | pass at source level |
-| Bruise / stone-damage reduction is booked into settlement | source-verified | `crop-completion.ts:913-949, 1152-1184` and 1306-1330 (`stones.damage`) | pass |
-| Second season persists condition / hours / service / stone memory | source-verified | fields on `MachineState` and `FieldState` (`land-state.ts:75-78`, `field-state.ts:139`), no year-boundary reset for those fields; cold-exposure counter resets only its year index (`machinery-system.ts:1098-1101`) | pass for persisted fields; not runtime-probed |
-| Guard paths fail safely | source-verified | stage 12 matrix | pass with listed gaps |
-| Fixed-seed 365-day run reaches terminal state without harness faults | — | no run executed | **not verifiable** |
-| Stone-picker-specific economic viability | committed-artifact (whole-farm only) | `README.md:3-5` and `CHANGELOG.md` reference result: seed 3 profitable (+431,722¢), seeds 1-2 unprofitable; `scripts/check-reference-year.ts` verifies published flags bidirectionally | **not verifiable** for this machine; whole-farm reference is not a picker ROI |
+| Gate | Evidence class | Exact source symbol | Observation | Verdict |
+|---|---|---|---|---|
+| Technical support | source-verified | full stage chain above | Every named live caller in stages 1-12 resolves to current source; no runtime probe run. | Supported |
+| Economic viability | source-derived only | README.md; docs/reference/scripted-year-baseline.json (committed-artifact) | Published scripted reference is unprofitable on seeds 1-3; no per-entity 365-day profit evidence exists. | Not verifiable |
+| Repeatability | source-verified | tick.ts; scheduler work orders; invariants | State seams persist across phases; a second-cycle source path exists but was not probed. | Not re-probed |
+| Guard safety | source-verified | S12 matrix | Guard codes are specific and non-destructive in source; no runtime retry probe run. | Supported (source-only) |
 
-## Full trace
+## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
 
-- **Public tool/action + exact schema.** full season would require: `get_observation`,
-  `buy_machine`/`lease_machine`, `configure_machine`, `start_work_order(operation:
-  'stone_pick')`, `activate_work_order`, `refuel`, `schedule_maintenance`,
-  `repair_machine`, `lay_up_machine`, `sell_machine`/auction tools, `end_phase`,
-  `end_day`. Exact schemas are enumerated in stages 1-12.
-- **Registration/availability.** `TOOL_REGISTRY` single name set
-  (`registry.ts:380-441`), `availableToolsForState` phase/state filter
-  (`registry.ts:498-517`), dispatcher horizon guard at `dispatcher.ts:1195-1222`.
-- **Handler / engine mutation / scheduler+Night / settlement.** traced in stages 1-12;
-  canonical order `clock → climate → events → scheduler → agronomy → … → machinery →
-  … → finance → scoring → observation` (`tick.ts:26-43`), four phases/day, 365 days.
-- **Persisted state + invariants.** `assertStateInvariants` after every tick
-  (`tick.ts:102-104`); ledger cash equality (`invariants.ts:697-700`); unique ids
-  (`invariants.ts:789-845`); stone load integer 0..3 (`invariants-foundation.ts:57-61`).
-- **Observation/alert.** `buildObservation` per round; opportunity/deadline slices
-  (`lat.md/tools.md:21-24`); four-item opportunity cap never rotates to later domains
-  (`lat.md/agent-readiness.md:15` — historical context, not verified here).
-- **Ledger/NAV settlement.** all money legs post through `postLedgerEntry`/
-  `applyEffects`; NAV machinery bucket sums `resaleValueCents` (`scoring.ts:461-462`)
-  and stone/soil adjustment at `scoring.ts:287-348`.
-- **Exact source symbols.** `engine/facade.ts#createRun`, `#endPhase`, `#stateHash`;
-  `engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`; `engine/scoring.ts#scoreFarmRun`;
-  `engine/state/invariants.ts#assertStateInvariants`;
-  `runner/dispatcher.ts#createSession`, `#invokeTool`;
-  `season/orchestration.ts#orchestrateSeason`.
-- **Evidence class.** source-verified for code structure; committed-artifact for the
-  reference baseline; no runtime-probed evidence and no economic claim for this entity.
+- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
+- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
+- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
+- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
+- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
+- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
+- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
+- **Entity identity:** `stone_picker` ('Stone picker'), stone_picker / T1, 75 hp, 2.4 m, 3 ac/h, capabilities `stone_pick`, crop scope (no crop scope published); prices 1,500,000¢ / 787,500¢ / 33,750¢ and 0 days lead (source-verified from `catalog/data/equipment.json`).
+
+## Entity-specific analysis
+
+For Stone picker the source chain supports a repeatable technical cycle (remove one stone-load class from a field whose crop tolerance is exceeded) but provides no entity-level profit evidence. No 365-day dispatcher run was executed under this audit; the published scripted reference is unprofitable on seeds 1-3 (`README.md`, `docs/reference/scripted-year-baseline.json`), so it cannot establish this machine's economic viability.
+
+## Findings for this stage
+
+No stage-specific finding. All applicable gates are source-verified with no drift from the prompt claim.

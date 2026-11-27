@@ -1,27 +1,19 @@
-# Stage 8 — Failure modes and recovery (operating line)
+# Stage 8 — Failure modes and recovery (`operating line`)
 
-Verdict: **pass** — each enumerated failure has a specific non-destructive code and an enabling/retry path; no cash mint found. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional (source-verified).**
 
-## Evidence matrix
+| Failure | Code/source | Non-destructive | Recovery | Evidence |
+|---|---|---|---|---|
+| Insufficient cash | `INSUFFICIENT_FUNDS` (`finance-credit.ts:350-358`); `LOAN_LIMIT_EXCEEDED` (`finance.ts:274-287`) | Yes | `borrow_operating_line` | source-verified |
+| Ineligible collateral | `CREDIT_DENIED` with `borrowingBaseCents` (`finance-credit.ts:274-306`) | Yes | `pledge_collateral` / `file_lender_package` | source-verified |
+| Missed notice / deadline | Night penalty postings + notices (`finance/lending-night.ts`, `finance/finance-system.ts`) | Yes — priced, not rolled back | named enabling tools in notices | source-verified |
+| Covenant breach | `checkLenderCovenants` + `covenantRemedy` (`lender.ts:795+,401-420`) | Yes | `covenantRemedy` path | source-verified |
+| Caller-forged price/rate | ignored `rating`, `primePct`, `premiumRate` (`finance-credit.ts:180-195`) — but status filing flags accepted (OL-01) | Yes | `whatIf` only | source-verified |
+| Duplicate settlement | idempotent scheduled ids via `uniqueId`; `postLedgerEntry` refuses duplicate accounts per posting | Yes | retry with new id | source-verified |
+| Blocked sale | `SALE_REQUIRES_LIEN_RELEASE` (`lender.ts:661-691`) | Yes | `release_lien` | source-verified |
+| Fractional draw | raw `TypeError` → `HARNESS_ERROR` (OL-03) | State unchanged, but misclassified | typed validation needed | source-verified |
+| Late disbursement | scheduled beyond horizon (OL-04) | Yes but unrealisable in scored year | reorder earlier | source-verified |
 
-| Failure | Class | Source symbol | Result |
-|---|---|---|---|
-| Insufficient cash / over-limit draw | source-verified | `finance.ts:176-190`, `engine/finance.ts:235-246` | pass |
-| Ineligible collateral (unknown asset) | source-verified | `finance-credit.ts#pledge_collateral:667-682` (`UNKNOWN_COLLATERAL`) | pass |
-| Missed notice / deadline | source-verified | `insurance.ts:DEADLINE_PASSED`; `lender.ts:876-906` | pass |
-| Covenant breach | source-verified | `lender.ts#checkLenderCovenants:781` | pass |
-| Caller-forged price/rate | source-verified | `finance-credit.ts:160-175` (`ignoredArgs`) | pass |
-| Duplicate settlement | source-verified | `settledYear`, `CREDIT_DISBURSEMENT_KIND` removal, unique ids | pass |
-| Blocked sale (lien) | source-verified | `lender.ts#lienSaleGuard:650`, `SALE_REQUIRES_LIEN_RELEASE → release_lien` | pass |
+**Invariants:** ledger balance (`ledger.ts:141-168`), unique ids, bounded money. No runtime retry was executed.
 
-## Full trace
-
-- **Public tool/action + schema:** `borrow_operating_line`, `repay_operating_line`, `request_credit`, `pledge_collateral`, `release_lien`, `pay_off_lien`, sale tools.
-- **Registration/availability:** single registrations; validationInputSchema broad for generated tools (F-01 limits native callers, does not mint cash).
-- **Handler:** all rejections return `{ state }` unchanged or with only an explicit denial marker.
-- **Engine mutation:** guarded postings; `postLedgerEntry` throws on unbalanced input and handlers catch to `VALIDATION_ERROR`/`INVALID_AMOUNT`.
-- **Scheduler/Night:** no partial write across a thrown exception (each subsystem returns a new state).
-- **Persisted state/invariants:** id uniqueness via `uniqueId`/`uniqueNoticeId`; invariant hub rejects malformed loan/default state.
-- **Observation/alert:** each rejection code is in `CANONICAL_TOOL_ERROR_CODES` / `TOOL_RESULT_CODES`; enabling tools named.
-- **Ledger/NAV:** no negative or duplicate cash from rejection paths (source-derived).
-- **Fix refs:** none blocking; F-01 affects argument expressibility only.
+**Findings:** OL-01, OL-02, OL-03, OL-04. **Regressions:** positive — each domain rejection returns unchanged state and a named enabling tool; negative — a forged rate or duplicate id cannot mint cash.

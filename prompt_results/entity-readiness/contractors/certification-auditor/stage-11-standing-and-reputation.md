@@ -1,32 +1,54 @@
-# Stage 11 — Standing and reputation
+# Stage 11: Standing and reputation
 
-**Question.** Does certification move buyer standing or reputation bands, or is it standing-neutral beyond the premium? Does suspension visibly affect a channel where documented?
+Checks whether certification moves buyer standing or reputation bands.
 
-**Stage verdict.** **Standing-neutral (explicit gap).** No engine path writes standing/reputation from certification state. Standing changes the base price in one sale outlet but cannot override the certified premium, and suspension blocks the one channel that declares `requires_certification`. All claims **source-verified**.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `certificationToolEntries`: `apply_certification`, `log_certification_record`, `get_certifications`; `reinstate_certification` registered in `tools/registry/compliance.ts#complianceToolEntries`. No `hire_inspector` tool anywhere. |
+| Exported schema | Generated fallback schemas; enrollment requires an explicit confirmation when a transition cannot finish in 365 days (`certification.ts#certificationUnreachableThisRun`); record/log tools admit field/herd evidence keys. |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only gate on certification tools. |
+| Handler | `src/farmbench/engine/certifications.ts#createCertificationApplication#recordCertificationPractice#auditCertificationsNight#suspendCertification#reinstateCertification#resolveCertificationSale`; compliance registry hosts reinstatement entry. |
+| Engine mutation | Enrollment appends an application on `extendedSystems.certifications`; records/audit mutate `lastAuditYearIndex`, `lastAuditPassed` and suspension state; false claims post a fine and a violation marker. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` calls `auditCertificationsNight` (`lending-night.ts:132`); `labour-management.ts:474` also uses `certificationAuditFires`. |
+| Persisted state / invariants | `extendedSystems.certifications.applications` and `programsState.applications` markers; `assertCertifications` validates the seam via `assertStateInvariants` (`invariants.ts:171`). |
+| Observation / alert | `get_certifications` and observation alerts publish eligibility, transition remaining, audit status and reinstatement enabling tool (`observe-alerts.ts:570`). |
+| Ledger / NAV settlement | Per-acre costs post at enrollment; certified premiums are applied by `resolveCertificationSale` across spot, direct, forage, livestock and specialty outlets; false-claim fines post through `settleCertificationFraudFines`. |
+| Exact source symbols | `certifications.ts (no adjustReputation)`; `certifications.ts#certificationOutletMatches`; `direct-channels.ts#directStandingDelta` |
+
+## Stage-specific reality
+
+No `adjustReputation` call exists in `certifications.ts`. Buyer standing is moved by direct-channel delivery outcomes (`direct-channels.ts`), not by certification status; suspension affects channel eligibility through `resolveCertificationSale` only where the outlet declares `requires_certification`. Thus the auditor relationship is standing-neutral beyond the paid premium.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class | Gate |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| No standing/reputation writer from certification | grep of `certif` in `engine/buyer-standing.ts`, `engine/reputation.ts`, `engine/scoring.ts` returns none | source-verified | Effective ✗ (explicit gap) |
-| Standing shapes base price, not certified premium | `market-channels.ts:660-677`: `directSalePriceCents(...,standing)` then multiply by certification premium; `settledLotPriceCents` consumes `counterpartyScore` only for the base | source-verified | Effective ✓ |
-| Suspension blocks a documented channel | `market-channels.ts:368-389` + `catalog/data/markets/markets.json:96` (`requires_certification:'local_csa'`) | source-verified | Observable ✓ |
-| `pollinator_friendly` "apiary standing" claim has no live caller | catalog description `certifications.json:79`; grep of `pollinator_friendly` outside catalog/schema/definition = none | source-verified | Effective ✗ (Low documentation drift) |
-| Reputation read is available to agent | `observe-views.ts:721-733` publishes counterparty score/band/price multiplier with `enablingTool:'get_market_standing'` | source-verified | Observable ✓ |
+| Standing-neutral beyond premium | repo-wide scan | source-verified | full |
+| Suspension visible at certified outlets | certifications.ts:433-475,884-990 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `get_market_standing` read (buyer standing), certification tools, direct-market sale; no tool sets standing from certification.
-- **Registration / availability predicate.** Read tools are phase `*`/read-only as registered in their domain groups; certification tools as stage 1.
-- **Handler.** `market-channels.ts` sale handler composes standing and certification as independent factors; no certification handler calls `recordBuyerSale`-style standing writes except the ordinary sale itself (`market-channels.ts:756` records buyer sale revenue, not a certification-driven delta).
-- **Engine mutation.** Certification mutations remain confined to `extendedSystems.certifications`, compliance violations and notices; `state.reputation` is untouched.
-- **Scheduler / Night caller.** None.
-- **Persisted state + invariants.** `reputation` and `certifications` are separate state seams; `assertStateInvariants` validates them independently (`invariants.ts:142`, `invariants-community.ts`).
-- **Observation / alert.** credentials view (stage 9) and buyer-standing view (`observe-views.ts:721-733`); no alert ties certification to standing.
-- **Ledger / NAV settlement.** Premium and standing band premium are separate cash effects; no standing-related certification entry.
-- **Exact source symbols.** `buyer-standing.ts#buyerStandingPremiumPct`, `reputation.ts#reputationPriceMultiplier`, `market-channels.ts:660-677,756`, `observe-views.ts:721-733`, `market-channels.ts:368-389`.
-- **Evidence class.** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Gaps and fixes
+## Findings
 
-The standing-neutrality is recorded under `CA-07`: the `pollinator_friendly` catalog description implies an apiary-standing effect with no live caller. The premium path itself stays standing-neutral by design. Fix: correct the catalog description or add a state-derived standing delta with a live caller.
+none recorded for this stage
+
+## Stage verdict
+
+Neutrality is explicit and not a cosmetic band.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

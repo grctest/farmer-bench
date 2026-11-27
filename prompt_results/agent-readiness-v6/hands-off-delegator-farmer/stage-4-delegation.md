@@ -1,50 +1,26 @@
-# Stage 4 — Delegation — hands-off delegator
+# Stage 4: delegation
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| assign_task validation | assign_task | labor.ts registry | `planChore` checks employment, fatigue, qualification | scheduler capacity | worker/task seams | enabling hints | pay/fatigue charged | planChore, workerAvailable | source-verified |
+| delegate_work_order | delegate_work_order | delegation.ts registry | `delegateWorkOrder` status transitions; delegated-hand preference | `runScheduler` owns progress/fuel/wear | order seam | `WORK_ORDER_REASSIGNED` notice | real costs | delegation.ts:590, scheduler/index.ts | source-verified |
+| Foreman blocks and spend | delegate_work_order | `FOREMAN_BLOCKED_OPERATIONS`, `foremanCanAssign` | `withinSpendAuthority` -> `APPROVAL_REQUIRED` | scheduler activation checks qualification | n/a | code with reason | n/a | delegation.ts:441,446, workforce.ts:917 | source-verified |
+| Proposed-to-queued | delegate_work_order, activate_work_order | schedulerToolEntries | Queued order binds resources or stays visible | `runScheduler` | order status | activation hint | no charge for unrun proposal | registry-work-order-activation.ts | source-verified |
 
-`assign_task` and `delegate_work_order` must validate employment, fatigue/injury, qualification, manager authority, task allowlists and spend limits; verify proposed-to-queued work orders, delegated-hand preference, `APPROVAL_REQUIRED`, foreman blocks on spray/harvest, scheduler reassignment and real fuel/wear/pay settlement.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `delegate_work_order` `delegation.ts:261`; `assign_task` `labor.ts:770`; M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | `workerId`, `orderId`, `kind` aliases admitted | Admits keys | source-verified |
-| Dispatcher validation | `operatorQualifiedForOperation` `delegation.ts:267`; `externalLaborAllowed` `:251` | Enforced | source-verified |
-| Handler | `delegateWorkOrder` `delegation.ts:438` | Real handler | source-verified |
-| Engine mutation | status transitions, delegated-hand preference; spend authority `withinSpendAuthority` `:468` | Mutates | source-verified |
-| Scheduler / Night caller | `runScheduler` `scheduler/index.ts:343` owns progress/fuel/wear; `operatorQualifiedForOperation` `:218` | Runs | source-verified |
-| Persisted state / invariants | `assertDelegationState` `invariants-extra.ts:483` | Guarded | source-verified |
-| Observation | work-order alerts, `WORK_ORDER_REASSIGNED` notice | Observable | source-verified |
-| Ledger / NAV / scoring | `postWorkOrderCosts` `scheduler/index.ts:1155` | Settled | source-verified |
-
-## Positive path
-
-`delegateWorkOrder` queues a proposed order for dispatch with a delegated-hand preference; `foremanCanAssign` and `FOREMAN_BLOCKED_OPERATIONS = ['spray','harvest']` (`delegation.ts:294-303`) forbid foreman re-delegation of those operations; the scheduler honours the preference while the hand is free and qualified and emits a reassignment notice otherwise.
-
-## Negative / guard path
-
-`withinSpendAuthority` checks acreage-based authority and `setSpendLimit` (`workforce.ts:353`) bounds it; invalid worker/order ids and non-qualified hands return non-destructive rejections. No runtime probe verified delegated cost settlement end-to-end.
-
-## Exact citations
-
-- `src/farmbench/engine/delegation.ts#delegateWorkOrder` (`:438`)
-- `src/farmbench/engine/delegation.ts#foremanCanAssign` (`:294`)
-- `src/farmbench/engine/delegation.ts#FOREMAN_BLOCKED_OPERATIONS` (`:299`)
-- `src/farmbench/engine/workforce.ts#withinSpendAuthority` (`:376`)
-- `src/farmbench/engine/scheduler/index.ts#runScheduler` (`:343`)
-- `src/farmbench/engine/state/invariants-extra.ts#assertDelegationState` (`:483`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+`delegateWorkOrder`, `foremanCanAssign` and `FOREMAN_BLOCKED_OPERATIONS` all have live callers (delegation.ts/labor.ts/observe-views.ts). Spend authority is enforced by `withinSpendAuthority` (workforce.ts:917) with callers in the scheduler and delegation helper, so a foreman cannot exceed an acreage-based limit by label. Activation revalidates machine/operator capability; the scheduler, not the delegation helper, owns progress, fuel and wear.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| — | — | No delegation-specific open finding in this stage; prior v2/v3 wiring is present in current source. |
+- No additional stage-specific finding beyond the ranked list.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

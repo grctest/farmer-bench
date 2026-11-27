@@ -1,9 +1,13 @@
 # Stage 2 — Heat index
 
-**Design intent.** `HEAT_DANGER_THI = 80` and `heatStressIndex(tempC, rhPct)` (`livestock-depth.ts:243, 255`) should flag dangerous heat before losses land.
+**Question:** how is the heat danger band computed from tMax?
 
-**Exposed / reachable / functional (partly).** `heatStressIndex` is an NWS-style Fahrenheit-equivalent index from air temperature and relative humidity (`:255-260`), re-exported from `livestock.ts:672`, `public/engine-livestock.ts:11`, `public/engine.ts:557` and called at `observe-views.ts:1350` and `foundation.ts:376`. Probe of `dailyWeather('1', d)` for d=1..365 gives max THI 84 and **37 days with `stressIsDangerous(thi,'heat') === true`**, so the threshold is reachable with real humidity (not forced neutral). The agent sees `thi` and `heatDanger` in observation.
+**Source-verified (`src/farmbench/engine/livestock-depth.ts`):**
+- `:267-272` — `heatStressIndex(tempC, rhPct)` clamps RH to 0..100, converts to Fahrenheit, and computes the NWS-style `THI = tempF - 0.55×(1-RH/100)×(tempF - 58.34)`, rounded to an integer (Fahrenheit-equivalent units).
+- `:275-277` — `heatStressThresholdForHumidity(rh) = heatStressIndex(HEAT_STRESS_TEMP_C, rh)` where `HEAT_STRESS_TEMP_C = 32` (documented at `lat.md/environmental-systems.md:37`).
+- `:279-282` — `heatStressDanger(tMaxC, rh) = heatStressIndex(tMax,rh) >= heatStressThresholdForHumidity(rh)`, so the warning threshold moves with humidity and aligns with the tick's 32 °C health band at moderate humidity.
+- Live callers: `observe-views.ts:2105-2123` (observation) and `foundation.ts:395-408` (`get_herd_status`). The live loss path uses `heatIntakeFactor`/`thermalBandsForDay` (`livestock-tick.ts:197-249`, `livestock-husbandry.ts:209-239`) on the same 32 °C onset.
 
-**Broken / missing (the central gap).** `heatStressIndex` has **no live tick caller** — `thermalReserveForHerd` (`livestock-tick.ts:157-224`) imports only `coldStressIndex` and `stressIsDangerous` (`:49, 53`). The engine's actual heat damage comes from `thermalBandsForDay` (`livestock-ration.ts:791-817`, raw `tMaxC >= 35` mortality / `>= 32` health penalty) and `herdDiscipline`'s `heatIntakeFactor` (`livestock-husbandry.ts:391-407`, also `tMaxC >= 32`), both humidity-blind. Probe result: of 37 THI-danger days, only **3** coincide with `tMaxC >= 32`; **34 heat warnings predict no loss at all**, and no heat-loss day lacks a warning. The doc comment at `livestock-depth.ts:250-253` claims alignment with the `>=32` band at moderate humidity, but the shipped generator's humidity produces many high-THI days well below 32 °C. A warning-driven response therefore cannot earn anything on those 34 days.
+**Assessment:** Live, correctly calibrated and source-verified **not** a dead helper. The index is informational; the settlement authority remains the tick's thermal health/mortality band, which the docs explicitly align (`lat.md/nutrient-herd-detail.md:53`).
 
-**Fix.** Either drive the tick's heat health/mortality penalty from `heatStressIndex`/`stressIsDangerous` (replacing or scaling the raw `tMaxC` band), or lower `HEAT_DANGER_THI` to the value that actually coincides with `tMaxC >= 32` under the shipped humidity distribution; then add a counterfactual test proving a warned+shaded herd outscores an ignored one.
+**Fix (LOW):** publish `HEAT_DANGER_THI = 80` alongside the humidity-aligned threshold in the observation payload so an agent comparing a fixed 80 against a humidity-adjusted threshold understands which wins.

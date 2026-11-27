@@ -1,43 +1,20 @@
-# Stage 6 — Losses (farm-security farmer)
+# Stage 6: Losses — farm-security farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Functional.** Theft loss is generated on a seeded night, scaled by deterrence, capped by available cash, posted once to the ledger and observable without corrupting scheduled items or invariants.
+## Verdict
+Technical support: **Partially functional** — severity loss is scaled and posted once, but capped by available cash with no receivable.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Theft event timing | `theftNight` `transfers-night.ts:155-163` filters `eventId==='theft' && startTick===clock.ticks` | source-verified | pass |
+| Severity scaling | 25k/10k/2.5k × `theftDeterrenceFactor` `:166-174` | source-verified | pass |
+| Cash cap | `Math.min(next.finance.cashCents, rawLossCents)` `:175`; `if(loss<=0) continue` `:176` | source-verified | **gap (F3)** |
+| One ledger posting | `applyEffects` `losses` debit/cash credit `:177-190` | source-verified | pass |
+| Night ordering | `createFinanceSystem` `finance-system.ts:89,133` after rent/patronage/tax passes; registered `systems.ts:215` | source-verified | pass |
+| Observation | notices via `applyEffects`; `securityStatusView` factor | source-verified | pass |
 
-Theft event generation through `theftNight`; severity loss scaled by deterrence, cash cap, once-only ledger post, observation and invariant safety.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | No theft tool; Night-only system | source-verified |
-| Provider schema / aliases | n/a | source-verified |
-| Dispatcher validation | n/a | source-verified |
-| Handler | `src/farmbench/engine/events.ts#createEventSystem` rolls the seeded theft day and activates the theft event | source-verified |
-| Engine mutation | `src/farmbench/engine/finance/transfers-night.ts#theftNight:143-189` | source-verified |
-| Scheduler / Night caller | Composed by `src/farmbench/engine/finance-system.ts#createFinanceSystem` in fixed night order | source-verified |
-| Persisted state / invariants | Events, ledger, `finance.cashCents`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` rechecks ledger balance | source-verified |
-| Observation | Theft event and loss notice reach `buildObservation` | source-verified |
-| Ledger / NAV / scoring | Balanced `losses` debit / `cash` credit; no separate double posting from `events.ts` | source-verified |
-
-## Positive path
-
-On the seeded theft night, `lossBySeverity × theftDeterrenceFactor` is rounded, capped at cash and posted once with memo `Theft loss: ...`; a hardened farm with factor 0.25 realizes a quarter of the unhardened loss.
-
-## Negative / guard path
-
-No matching `eventId === 'theft'` with `startTick === clock.ticks` means no posting; zero cash means no posting; the same event is not double-posted because the Night pass runs once per tick.
-
-## Citations
-
-`src/farmbench/engine/finance/transfers-night.ts#theftNight`, `src/farmbench/engine/farm-security.ts#theftDeterrenceFactor`, `src/farmbench/engine/events.ts#createEventSystem`, `src/farmbench/engine/finance-system.ts#createFinanceSystem`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-No stage-specific structural defect was found in current source.
+## Complete trace
+- **Event source**: `state.events` theft events (`startTick` gate) — no reprocessing on later ticks.
+- **Invariants**: `assertStateInvariants` after tick.

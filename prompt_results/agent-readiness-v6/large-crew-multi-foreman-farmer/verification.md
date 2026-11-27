@@ -1,30 +1,34 @@
-# Verification — large-crew multi-foreman farmer (v6)
+# Verification — large-crew multi-foreman farmer
 
-## Documents read
+## Probes executed
 
-- `prompts/05-large-crew-multi-foreman-farmer.md` (full).
-- Non-test `lat.md/*.md`, notably `machinery-labor.md`, `scheduler.md`, `community-welfare.md`, `runner-internals.md`, `runner-scripts.md`, `compliance-trade.md`, `environmental-systems.md`, `crops.md`, `livestock.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md`.
-- `README.md`, `CHANGELOG.md`.
-- Current source traced: `engine/delegation.ts#orgChart`, `#OWNER_SPAN_OF_CONTROL`, `#FOREMAN_SPAN_OF_CONTROL`, `#FOREMAN_TASK_ALLOWLIST`, `#assertOrgHierarchy`, `#assignReport`, `#delegateWorkOrder`, `#advanceDelegationNight`, `#delegationView`; `tools/registry/delegation.ts`, `tools/registry/labor.ts`, `tools/registry/workforce.ts`, `tools/registry/compliance.ts`, `tools/registry/labor-payroll.ts`, `tools/registry/labor-performance.ts`, `engine/labour-management.ts`, `engine/crew-morale.ts`, `engine/worker-performance.ts`, `engine/task-assignments.ts`, `engine/workforce.ts`, `engine/labor.ts`, `engine/labour-compliance.ts`, `engine/finance/payroll-night.ts`, `engine/scheduler/capacity.ts`, `engine/scheduler/index.ts`, `engine/labor-system.ts`, `engine/state/invariants-extra.ts`, `engine/observe.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `runner/conduct.ts`, `core/ids.ts`.
-- Prior `agent-readiness-v5/large-crew-multi-foreman-farmer/` and `v4` consulted only after current-source analysis, as leads.
+None. No fixed-seed dispatcher probe, `bun test`, full check chain or live model provider was run (no explicit operator authorization). Runtime behavior is **not re-probed**.
 
-## Evidence classes used
+## Evidence classes
 
-- **source-verified** for findings and evidence-chain rows; symbols confirmed in the current tree.
-- **committed-artifact** for the published baseline.
-- **historical** for reused prior IDs only after independent confirmation.
-- Nothing labelled **runtime-probed**.
+| Label | Use in this pack |
+|---|---|
+| source-verified | Current `src/` symbols and readable non-test `lat.md/` docs |
+| committed-artifact | Published reference artifact only as dated context |
+| runtime-probed | Nothing |
+| historical | Prior audit claims used only as leads |
 
-## Explicit non-execution
+## Symbol checks (source-verified present)
 
-No `bun test`, check chain, CLI command, script, runtime probe or live provider was run. No repository file outside `agent-readiness-v6/large-crew-multi-foreman-farmer/` was modified.
+`orgChart` (`engine/delegation.ts:103`), `OWNER_SPAN_OF_CONTROL`/`FOREMAN_SPAN_OF_CONTROL` (`:33,36`), `FOREMAN_TASK_ALLOWLIST` (`:428`), `assertOrgHierarchy`, `assignReport`, `delegateWorkOrder` (`:590`), `advanceDelegationNight` (`:379`), `delegationView`, `delegationToolEntries` (`tools/registry/delegation.ts:25`), `laborToolEntries` (`tools/registry/labor.ts`), `hireMarketCandidate`/`hireMarketPoolSize`/`hireSurgeMultiplier` (`engine/labour-management.ts`), `resignationRisk` (`engine/crew-morale.ts`), `advanceWorkerPerformanceNight`/`setAutonomyPolicy`/`delegationQuality` (`engine/worker-performance.ts`), `gradeTaskWork`/`reliabilityScoreFor` (`engine/task-assignments.ts`), `deriveConductProfile` (`runner/conduct.ts`), `setWorkerSpecialty`/`attemptCertification`/`setSpendLimit`/`setStandingDuty`/`advanceStandingDuties`/`workerSkillFactor` (`engine/workforce.ts:931,957,825,296,635,1114`), `workforceToolEntries` (`tools/registry/workforce.ts:33`), `buyPPE` (`engine/labour-compliance.ts:441`), `settleWorkerPay` (`engine/labor.ts:169`), `payrollPenaltyCents`/`workersCompClaimCents` (`engine/labour-management.ts`), `payrollPenaltyNight` (`engine/finance/payroll-night.ts:19`), `createLaborSystem` (`engine/labor-system.ts:719`), `capacityResourcesForState`/`schedulableCrewSlots` (`engine/scheduler/capacity.ts:194,483`), `assertStandingDutiesState` (`engine/state/invariants-extra.ts`), `buildObservation` (`engine/observe.ts:2280`), `postLedgerEntry` (`engine/ledger.ts:141`), `scoreFarmRun` (`engine/scoring.ts:968`).
 
-## Source-snapshot caveat
+Live callers confirmed: `advanceDelegationNight` from `labor-system.ts:686,775,791`; `advanceStandingDuties` from `labor-system.ts` Night passes; `payrollPenaltyNight` from `finance-system.ts:123`; `delegationQuality` from `runner/conduct.ts:11,424`.
 
-Uncommitted `src/` changes indicate active concurrent remediation; findings reflect the working tree at read time. Re-check live source before treating them as open.
+No stale or absent cited symbol was found for this persona. `rest_until_fit` exists but is dispatcher-owned and owner-centred (recorded as finding CRE-02, not a stale symbol).
 
-## Unresolved checks
+## Filesystem limitation
 
-- No fixed-seed crew season was executed; delegation crash, payroll totals and terminal NAV remain unobserved here.
-- Prior findings now closed in current source (e.g. arbitrary certification, duplicate advanced-system registration) were not re-reported.
-- Lint, typecheck and `lat check` were not run per the source-only instruction.
+`lat.md/navigation.md` returned `Input/output error` and was not used. A stable research mirror of `src/farmbench` was used for reads; heavily cited originals matched workspace sizes. Citations use workspace paths.
+
+## Design-doc coverage
+
+Read every readable non-test Markdown file directly under `lat.md/`, focusing on `machinery-labor.md`, `scheduler.md`, `community-welfare.md`, `runner-internals.md`, `runner-scripts.md`, `compliance-trade.md`, `environmental-systems.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, plus root `README.md` and `CHANGELOG.md`. `plans/`, `deferred/`, tests and cache were excluded.
+
+## Non-modification
+
+No source, test, catalog, configuration, golden/reference or `lat.md/` file was modified. Deliverables exist only in `prompt_results/agent-readiness-v6/large-crew-multi-foreman-farmer/`.

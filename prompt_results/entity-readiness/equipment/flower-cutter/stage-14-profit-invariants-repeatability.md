@@ -1,41 +1,16 @@
-# Stage 14 — Profit, invariants and repeatability
+# Stage 14 — Profit, invariants and repeatability (`flower_cutter`)
 
-Verdict: **Not functional** and economic result **not verifiable**. There is no cutter-owned cost stack, no grade-protected bunch revenue and no second-season state to reconcile; a fixed-seed run cannot reach a cutter-specific terminal outcome.
+**Stage verdict: Not verifiable for economics; technical support partially functional.**
 
-## Seven gates
+| Gate | Evidence |
+|---|---|
+| Cost stack (source) | Purchase 850,000¢ / used 450,000¢ / lease 19,000¢×12, 7-day lead (`equipment.json:740-766`); crew 48,000¢/ac cut flowers or 32,000¢/ac ornamental sunflower (`scheduler/capacity.ts:87-115`); tractor diesel (cutter has no tank); 100 h service; repair/lay-up fees; resale less 3% + 15,000¢. |
+| Revenue stack (source) | Florist channels with 18% premium and 2,400 bunches/day; flower grade haircuts (`lat.md/flowers.md:39-47`); `growingCropValueCents` multiplies by remaining cuts. |
+| Invariants | `assertStateInvariants` on validated ticks and persisted reads; ledger balance; integer bunches. |
+| Year-2 continuity | Cut counters, grade, condition and hours are persisted fields with no year reset found — source-plausible, not probed. |
+| Guard paths | Stage 13 matrix (source-verified codes, no runtime retry). |
+| Economic evidence | `README.md:3-5` limits scripted-year artifact to reproducibility evidence; no cutter-specific driver, lens or published per-entity margin. |
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No cutter to own or hire |
-| Reachable | Fail | No acquisition, no work order |
-| Executed | Fail | No cut |
-| Effective | Fail | No grade/cold-chain consequence |
-| Observable and recoverable | Fail | No cut readouts |
-| Settled and durable | Fail | No cutter cash/NAV post |
-| Repeatable and economical | Fail | No first season, therefore no second season; seed-3 reference is whole-farm, not cutter-specific |
+**Evidence matrix:** full cost/revenue stack traced to catalog/state authorities — source-verified; second-season persistence — source-derived, not probed; fixed-seed profit — **not verifiable**; harness faults — none observed (no run executed).
 
-## Evidence matrix
-
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Year horizon is fixed | `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR` | 365 days / 1460 ticks | source-verified |
-| Tick path is live | `src/farmbench/engine/tick.ts#runTick:80` | Canonical system order then invariants | source-verified |
-| Scoring is live | `src/farmbench/engine/scoring.ts#scoreFarmRun:968`, `#computeNav:757` | Whole-farm NAV, no cutter bucket | source-verified |
-| Reference profit is whole-farm | root `README.md:3` | Seed 3 profitable, seeds 1–2 unprofitable; scripted driver, not an AI or cutter evaluation | committed-artifact |
-| Flower features absent | full `src/` search for `flower_cutter`, `cut_flowers`, `sunflower_flowers`, `florist` | Zero matches | source-verified |
-
-## Full trace
-
-1. **Public tool/action + schema.** No cutter tool chain exists.
-2. **Registration / availability.** Generic registry only.
-3. **Handler.** No cutter handler.
-4. **Engine mutation.** No cutter mutation.
-5. **Scheduler / Night caller.** No cutter work order.
-6. **Persisted state + invariants.** No cutter state to survive a year boundary.
-7. **Observation / alert.** No cutter readout.
-8. **Ledger / NAV settlement.** No cutter cash or NAV.
-9. **Exact symbols / evidence class.** Source rows **source-verified**; reference row **committed-artifact**. No **runtime-probed** 365-day cutter run exists.
-
-## Findings
-
-All 13 findings converge here: technical support is absent and economic viability cannot be measured. Report technical support and economics separately as required; do not infer cutter profitability from the scripted seed-3 reference. See `findings-and-fixes.md` and `verification.md`.
+**Finding (economic gap):** add a seed-1 cutter driver/lens that plants a flower stand, books crew, cuts in-window, holds bunches and settles florist sales, publishing a recomputed entity margin and year-2 cut-count/grade continuity. **Regressions:** positive — recomputed margin positive with persistent cut counters; negative — caller price/grade overrides cannot alter it.

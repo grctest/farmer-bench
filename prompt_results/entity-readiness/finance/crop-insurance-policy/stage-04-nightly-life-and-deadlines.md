@@ -1,25 +1,18 @@
-# Stage 4 — Nightly life and deadlines (crop insurance)
+# Stage 4 — Nightly life and deadlines (`crop insurance policy`)
 
-Verdict: **pass** — premium bills nightly on the due day, claims use 72-hour/7-day windows, and day-365 settlement is non-destructive with specific denial notices. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional (source-verified; CI-02).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Systems | `createFinanceSystem` calls `insuranceBillingNight` and `insuranceSettlementNight` (`finance-system.ts`; order per `lat.md/finance-night.md:18-23`). |
+| Engine | Billing only on `policy.premiumDueDay`, debits insurance and credits cash for the farmer-paid share (`finance/insurance-night.ts:60-118`); settlement only on day 365 (`:130-132`). |
+| Fraud gate | Zero planted acres → indemnity denied with `INSURANCE_FRAUD` notice (`:161-183`); insured acres > planted × 1.05 → 25%-of-premium fine **only if `cash >= fine`** (`:184-211`). CI-02. |
+| Deadlines | `RMA_INSURANCE_DEADLINES` 74/196/227 with `noticeOfLossDays = 3`, `adjusterHoldDays = 7` (`calibrated-finance.ts:215-225`); `CROP_CLAIM_NOTICE_DAYS = 3`, `CROP_ADJUSTER_HOLD_DAYS = 7` (`insurance-engine.ts:622-625`). |
+| State/invariants | `claimReportedDay`/`claimLossDay` coherence and `adjusterHoldUntilDay` bound (invariants-insurance.ts). |
+| Observation/alert | `holdActive`/`holdCleared` flags in status; notices for premium due and fraud. |
+| Ledger/NAV | Balanced premium/fine/indemnity postings. |
+| Symbols | `finance/insurance-night.ts#insuranceBillingNight/#insuranceSettlementNight`; `insurance-engine.ts#cropClaimReadiness`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `insuranceBillingNight` has live caller | source-verified | `finance-system.ts#createFinanceSystem:22`; `insurance-night.ts:60` | pass |
-| `insuranceSettlementNight` has live caller | source-verified | `finance-system.ts:23`; `insurance-night.ts:121` | pass |
-| 72-hour notice + 7-day adjuster hold | source-verified | `insurance-engine.ts:585,588`; `insurance.ts:169-...` | pass |
-| Dec-10 cutoff in `RMA_INSURANCE_DEADLINES` | source-verified | `insurance-engine.ts:22-27` | pass |
-| Missed deadline path = notice, not crash | source-verified | `insurance-night.ts:279-303` (`INSURANCE_CLAIM_BLOCKED`) | pass |
+**Evidence matrix:** premium billing and day-365 settlement — source-verified; missed notice path non-destructive — source-verified; fraud fine skipped at low cash — source-verified gap (CI-02). No receivable/accrual created for the skipped fine.
 
-## Full trace
-
-- **Public tool/action + schema:** `report_crop_loss`, `appeal_insurance_denial`, `claim_prevented_planting`, `file_acreage_report`.
-- **Registration/availability:** insurance tools phase M/A/E; acreage-report tool in finance registry.
-- **Handler:** `reportCropLossNotice`, `cropClaimReadiness`, `insuranceAppealDecision`, `coverageVoidForFilings`.
-- **Engine mutation:** claim markers on the policy, scheduled indemnity, notices.
-- **Scheduler/Night:** `insuranceBillingNight` (5th), `insuranceSettlementNight` (7th), `settlementSweepsNight` in finance Night composer.
-- **Persisted state/invariants:** `claimNoticeMet`, `adjusterHoldUntilDay`, `settledYear`.
-- **Observation/alert:** all named insurance deadlines published by `namedDeadlines` (`observe-alerts.ts:425-483`).
-- **Ledger/NAV:** premium/indemnity postings as traced.
-- **Fix refs:** none blocking.
+**Finding CI-02 (Medium):** post the fine as an accounts-payable obligation (or cap by cash with an explicit disclosed shortfall) rather than silently skipping it (`finance/insurance-night.ts:188-211`). **Regressions:** positive — an insolvent fraudster still accrues the published fine; negative — an honest policy with matched acres posts no fine.

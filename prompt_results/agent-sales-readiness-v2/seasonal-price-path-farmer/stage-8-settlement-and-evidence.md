@@ -1,25 +1,35 @@
-# Stage 8 — Settlement and evidence
+# Stage 8: Settlement and evidence
 
-A fixed-seed 365-day year must show pulse-timed proceeds actually landing in cash, receivables, NAV or buyer standing, with a counterfactual proving the timing edge.
+## Claim under audit
 
-## What works
+Does a fixed-seed 365-day year show the value landing in cash, receivables, NAV or buyer standing?
 
-- `sellSpotLot` (`markets.ts:567-681`) debits `cash` or `receivables`, credits `crop_sales`, charges drying to `storage`, consumes the exact lot and posts a balanced ledger entry; `recordSaleReputation` (`reputation.ts:154-161`) raises buyer standing; NAV reads cash/receivables through `buildObservation` (`observe.ts:1273`) and `scoreFarmRun`. `[[lat.md/finance#Ledger]]`, `[[lat.md/scoring#NAV and outcomes]]`
-- The committed baseline now proves real settlement: `docs/reference/scripted-year-baseline.json:47-74` shows `pulse_grain_sale` seed 1 with `sell_spot: OK`, `targetAccount:'cash'`, `targetValueFlowCents:50000`, `ledgerBalanced:true`; sale proceeds are also visible in other mechanic scenarios (e.g. grade/moisture `43,691c`).
-- Published reference profit flags are bidirectionally verified (`README.md:3-5`; `[[lat.md/validity-evidence#Baselines]]`): seed 1 −470,673c unprofitable, seeds 2/3 +883,993c/+1,511,275c profitable — v1's "all three seeds lose ~$50k" is no longer true.
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Ledger/standing | source-verified | `sell_spot` calls `sellSpotLot` then `recordBuyerSale(state,'elevator',revenueCents)` (`tools/registry/markets.ts:181-196`); Night limit fills call `sellSpotLot` at engine close and `recordBuyerSale` (`market-system.ts:1347-1376`). |
+| NAV | source-verified | `scoreFarmRun` reads ledger-derived cash/assets; no standalone seasonal-price NAV bucket. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- `pulse_grain_sale` calls only `end_phase` twice then `sell_spot` on a synthetic lot (`runner/scripted.ts:1013-1028`); it is **not** a pulse-vs-immediate counterfactual and never reads `get_market_prices`. The main driver sells the first harvested lot unconditionally (`scripted.ts:685-733`).
-- No `seasonal_price_path` driver/scenario or NAV band exists in `docs/reference/`; seed 1 remains unprofitable and only one crop lot settles per seed (`baseline.json:14-44`).
-- Limitations on realized price (Stage 6) mean even a perfect timing policy could be neutralized by lot book value.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Settlement | `sell_spot` / `place_limit_order` | registry single entries | ledger posting + standing mutation | Night limit executor | cash/standing/inventory survive tick | `LIMIT_ORDER_FILLED` notice | cash + buyer standing + NAV | `market-system.ts#settleLimitOrdersNight`, `buyer-standing.ts#recordBuyerSale` | source-verified |
 
-- Add a `seasonal_price_path` driver that observes the close, holds until a documented pulse, and sells; publish a seed-1 NAV band and a same-lot pulse-vs-immediate counterfactual (delta cash, friction and shrink included).
-- Echo the pricing source in the sale result so a regression that reverts to book-value pricing is detectable.
+## Verdict
 
-## Evidence
+**Technical support: functional** — settlement and standing chains are source-verified. **Economics: not verifiable** — a fixed-seed 365-day pulse-timing probe was not run; generic reference profitability does not establish this lens's profitability.
 
-- `markets.ts:567-681`; `reputation.ts:154-161`; `observe.ts:1273`; `scoring.ts#scoreFarmRun`; `runner/scripted.ts:685-733,1013-1037`; `docs/reference/scripted-year-baseline.json:14-74`.
-- Probe unrun (EIO on bun reading `cli/commands/verify-bundle.ts` and `catalog/loader.ts`); all evidence is source-verified or from the committed artifact.
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: a seeded year shows cash/standing changes after a pulsed close sale. Negative: no cash effect; test must fail after a probe is authorized.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

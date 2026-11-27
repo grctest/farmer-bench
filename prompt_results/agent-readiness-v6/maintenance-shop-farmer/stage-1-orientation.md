@@ -1,39 +1,23 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (maintenance-shop farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** Status, shop and observation reads are single provider-visible entries returning state-derived condition, hours, countdown, parts ETAs, bay hours and jobs. No runtime probe; source-verified.
 
-Partially functional. Machinery status, shop due/status actions and observation are registered and read persisted state, but due truth is boolean-only and alerts carry no enabling tool (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `get_machinery_status`, `manage_shop action=due|status` and `get_observation`: condition, engine hours, service countdown, parts ETAs/on-hand stock, bay hours, open jobs, grounded/out-of-service state and recovery tools.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `get_machinery_status` | read, machine ids | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` :690, order 43, phase `M/A/E` | read of `state.machinery.machines` condition/hours/due | Night wear/breakdown mutate the same state | grounded/out-of-service reported | source-verified |
+| `manage_shop action=due\|status` | `action`/`verb`, job/lot ids | `src/farmbench/tools/registry/shop.ts#shopToolEntries:22` | read of `maintenanceDue`, `onHandParts`, jobs | `advanceShopNight` (parts arrival, bay reset) | `shopAlerts` events; no `enablingTool` field | source-verified |
+| `get_observation` | read, paged | `src/farmbench/tools/registry/observe.ts#observeToolEntries:297` | `buildObservation` | — | deadlines and alerts | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `get_machinery_status`/`schedule_maintenance` in `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `manage_shop` in `src/farmbench/tools/registry/shop.ts#shopToolEntries` (:28, actions at :34-88). | source-verified |
-| Provider schema / fallback / aliases | `action=due|status`, `partId`, `quantity` in fallback keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `shopToolEntries` due/status invokes. | source-verified |
-| Engine mutation | Read-only; `src/farmbench/engine/shop.ts#maintenanceDue` (:204), `#shopFor`, `#onHandParts`. | source-verified |
-| Scheduler / Night caller | None for reads. | source-verified |
-| Persisted state / invariants | Machine condition/hours/jobs; `assertStateInvariants`. | source-verified |
-| Observation | `shopAlerts` at `shop.ts:371-395` (event messages, no enabling tool); `buildObservation`. | source-verified |
-| Ledger / NAV / scoring | `scoreFarmRun`. | source-verified |
+`TOOL_REGISTRY` (`registry.ts:578`) builds an immutable sorted catalog; `TOOL_BY_NAME` throws on duplicate names (:635-644), so no shadow entries exist. `availableToolsForState` (:714) does not gate any of these tools on a domain prerequisite, so a machinery-only opening state sees them. `invokeTool` (`dispatcher.ts:832`) normalizes keys through `normalizeToolArgKeys` (`registry-types.ts:325`) and validates the closed schema before `tool.invoke` at :1434.
 
-## Positive path
+`maintenanceDue` (`src/farmbench/engine/shop.ts:204`) iterates `state.machinery.machines`, computes `machineHoursUntilService(machine)`, and returns `{id, kind, label, overdue, hoursUntilService, dueInHours}`. This closes the dated claim that only a boolean `overdue` was exposed. `shopAlerts` (:373) emits `shop:due:*` and `shop:ready:*` events but still carries only `id/kind/message/severity`, so the *next tool* is not named in the alert itself.
 
-The agent reads machinery status and shop due/status to see condition, hours, parts on hand, bay capacity and open jobs.
+## Findings raised in this stage
 
-## Negative / guard path
-
-Unknown machine/action returns a validation error without mutation. The only defect is diagnostic depth (MSH-05).
-
-## Citations
-
-`src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/tools/registry/shop.ts#shopToolEntries` (:34-88); `src/farmbench/engine/shop.ts#maintenanceDue` (:204, :214), `#shopAlerts` (:371).
-
-## Stage findings
-
-- **MSH-05 — Medium — still-open:** boolean-only `overdue` and no enabling tool in shop alerts; see findings-and-fixes.md.
+- No new blocking finding; the enabling-tool omission in `shopAlerts` is folded into MSH-05's residual note rather than raised again.

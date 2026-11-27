@@ -1,49 +1,54 @@
-# Stage 8 — Cancellation, penalties and failure modes
+# Stage 8: Cancellation, penalties and failure modes
 
-**Stage verdict: Partially functional.** Rejection codes are specific and leave state untouched, an ISSUE produces an actionable rework path (replant order, ration correction, recalibration, drift notice, spoilage dock, record re-file), and a failed check cannot mint the credit. There is no dedicated cancel action for a verification (the tool completes synchronously), and repeated ISSUE checks re-apply the priced penalty across rounds. Runtime was not re-probed.
+Checks re-running/cancelling is non-destructive and ISSUE has an actionable rework path.
 
-## Gates
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | Single tool; no cancel action advertised (source-verified). |
-| Reachable | Pass | All rejection paths return unchanged `state` (source-verified). |
-| Executed | Pass | Handler validation and branch dispatch run (source-verified). |
-| Effective | Pass | ISSUE triggers specific priced/actionable responses (source-verified). |
-| Observable+recoverable | Pass | Codes/notice/data are specific and non-destructive (source-verified). |
-| Settled+durable | Partial | ISSUE costs post once per accepted call, not once per work (source-verified). |
-| Repeatable+economical | Partial | No stable per-work result to stop re-penalising (source-verified). |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `verify_field` (order 16, domain `scheduler`, phase M/A/E) in `tools/registry/scheduler.ts#schedulerToolEntries`; `verify_ecosystem_credits` (order 124, domain `ecosystem_markets`, phase '*') in `tools/registry/advanced-systems.ts`. |
+| Exported schema | `verify_field` has a hand-written closed schema with `checkKind`/`check_kind`/`check` enum over all eight kinds, work-order ids, zone, machine/operator and caller reading overrides; `verify_ecosystem_credits` requires `recordId` and admits fieldId/loggedActions/practice. |
+| Registration / availability | Both names registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only prerequisite. |
+| Handler | `src/farmbench/tools/registry/scheduler.ts#verify_field` invokes `src/farmbench/engine/verification.ts#evaluateVerificationCheck` and `recordVerificationOutcome`; ecosystem tool invokes `verifyEcosystemCreditsFromState`. |
+| Engine mutation | Records an outcome on `extendedSystems.verification.outcomes`, creates/completes a `*-V` work order, prices rework/follow-ups, and may pay the clean-audit credit with a ledger posting. |
+| Scheduler / Night caller | `priceMissingRecord` posts a `labor`/`cash` entry at check time; `advanceProcessingNight` and other night passes consume verification-adjacent seams; verification itself is synchronous in the tool handler. |
+| Persisted state / invariants | `extendedSystems.verification.outcomes`, `traceabilityCreditCents`, `creditSettlementYearIndex`; `assertVerificationState` validates and enforces credit-vs-gate agreement (`invariants-extra.ts:1812`), reached from `assertStateInvariants`. |
+| Observation / alert | `verificationFieldsFor` publishes checks/issues/missingRecords/reworkHours/auditReady; `get_records_status` exposes the credit; observations surface operations-log gaps. |
+| Ledger / NAV settlement | `recordVerificationOutcome` posts 5,000c `cash` debit / `other_income` credit when all gates are clean and `creditSettlementYearIndex` is unset (`verification.ts:740-772`); rework costs post through `priceMissingRecord` and follow-up handlers. |
+| Exact source symbols | `verification.ts#verificationOutcomeFor#recordVerificationOutcome`; `scheduler.ts#verify_field`; `scheduler-verification.ts#priceMissingRecord` |
+
+## Stage-specific reality
+
+There is no cancel tool for a verification outcome; re-running the same day returns the persisted result (`verification.ts:669-683`), and a later re-run records a new outcome rather than deleting history. Rejection codes include UNKNOWN_FIELD, UNKNOWN_ID, NO_OPERATOR, ZONE_NOT_FOUND and `MISSING_RECORD_REFILE`/`VERIFY_ISSUE` (`scheduler.ts:760-860,849-856`). Rework pay accrues to the named worker (`scheduler.ts:814-837`); missing records are priced by `priceMissingRecord` (`scheduler-verification.ts`). A failed check cannot pay the credit.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol (file:line) | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Unknown prior order rejected non-destructively | source-verified | `src/farmbench/tools/registry/scheduler.ts:529-532` (`UNKNOWN_WORK_ORDER`, `state` unchanged) | Pass |
-| Unknown zone rejected | source-verified | `scheduler.ts:534-549` (`ZONE_NOT_FOUND`) | Pass |
-| Invalid check kind rejected with valid list | source-verified | `scheduler.ts:562-570` (`VALIDATION_ERROR`) | Pass |
-| Bad machine / exhausted / missing operator rejected | source-verified | `scheduler.ts:576-607` (`UNKNOWN_ID`, `MACHINE_OUT_OF_SERVICE`, `NO_OPERATOR`, `OPERATOR_EXHAUSTED`) | Pass |
-| Missing field rejected | source-verified | `scheduler.ts:660-669` (`UNKNOWN_FIELD`) | Pass |
-| ISSUE gives actionable rework path | source-verified | `scheduler.ts:753-900`: replant (`774-795`), drift notice (`796-819`), ration (`820-847`), spoilage (`848-870`), recalibration (`871-899`), missing record (`src/farmbench/tools/registry/scheduler-verification.ts:22-74`) | Pass |
-| Failed path cannot mint clean-audit credit | source-verified | `src/farmbench/engine/verification.ts:601-617`, `622-624` | Pass |
-| Failed path leaves no charge with no result | source-verified | ISSUE responses always accompanied by notice + record (`scheduler.ts:901-921`) | Pass (source-only) |
-| No cancel/rollback action for a verification | source-verified | no cancel branch in `scheduler.ts:520-948`; verify order completed synchronously at `686-695` | Gap |
-| Repeated ISSUE check re-posts cost | source-verified | `dispatcher.ts:774-793`, `804-806`; `scheduler.ts:753-900` | Partial |
+| Non-destructive re-run and specific codes | verification.ts:669-683; scheduler.ts:760-860 | source-verified | full |
+| Failed check cannot mint credit | verification.ts:815-827 | source-verified | full |
 
-## Full operational trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `verify_field` (stage 1) with no cancellation action. `verify_ecosystem_credits` returns `REJECTED` with `reasons` for invalid evidence (`advanced-systems.ts:1512-1521`).
-- **Registration / availability predicate.** As stage 1.
-- **Handler.** `scheduler.ts:520-948`; validation returns early with unchanged state for every bad input; ISSUE and PASS both reach persistence.
-- **Engine mutation.** ISSUE branch (`753-900`) mutates ledger, inventory, neighbours or adds replant orders; all responses are bounded (`extraCostCents` 1500/5000, `spoilageDockedCents` 5% per lot, standing −5). Any mutation is accompanied by `downstreamCode` and a notice (`904-917`).
-- **Scheduler/Night caller.** Replant follow-up is a `proposed` plant order (`scheduler.ts:774-795`) that must be activated normally; no Night caller for the verification result itself.
-- **Persisted state + invariants.** Verification record always appended (`scheduler.ts:921`); work-order effect invariants (`invariants.ts:478-491`, `invariants-foundation.ts:803`). No rollback primitive for an ISSUE response once posted.
-- **Observation/alert.** Notice code and reasons (`scheduler.ts:906-916`); result `downstreamCode`, `extraCostCents`, `spoilageDockedCents`, `followUpOrderId`, `replantFeasible` (`922-947`).
-- **Ledger/NAV settlement.** Ration correction posts 1,500¢ (`scheduler.ts:823-839`), recalibration 5,000¢ (`874-898`), missing record up to 5,000¢ (`scheduler-verification.ts:30-46`); each resyncs cash via `accountBalanceCents` (`ledger.ts:194`). The credit is not paid on ISSUE (`verification.ts:622-624`).
-- **Exact source symbols.** `scheduler.ts#verify_field.invoke` validation blocks (529-669), `#downstream` (753-900), `#notice` (904-917); `scheduler-verification.ts#priceMissingRecord` (22); `verification.ts#cleanAuditCreditCents` (622); `dispatcher.ts#idempotencyKey` (775); `ledger.ts#postLedgerEntry` (132).
-- **Evidence class.** All **source-verified**. `lat.md/error-model.md:13-19` is **committed-artifact**. No **runtime-probed** evidence.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Findings raised
+## Findings
 
-- **FVI-07 (Medium)** — re-checking across rounds re-posts the penalty and re-pays the inspector.
-- **FVI-08 (Medium)** — no per-work result identity means an ISSUE is never superseded by a successful rework.
-- **FVI-04 (High)** — validation does not reject an incomplete prior order, so the "filed too early" failure mode is not enforced.
+none recorded for this stage
+
+## Stage verdict
+
+Recovery is rework-based and non-destructive.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

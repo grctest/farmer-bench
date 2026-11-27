@@ -1,24 +1,19 @@
 # Stage 5 — Mitigation
 
-**Verdict: Partially ready.** Cooling actions exist and mutate real state, but the agent can only reset temperature or restore a faulted cooler — it cannot invest in higher capacity, so sustained hot weather forces repeated emergency resets.
+**Question:** do cooling actions mutate tank state rather than only warn?
 
-## What works
+**Design intent:** `lat.md/tool-catalog.md#Field and animals` lists `manage_dairy` in animal care; `lat.md/livestock.md:71` describes the cooler as the active removal lever.
 
-- `manage_dairy` is registered in the livestock domain with phase M/A/E and a description that names `cool_tank`, `service_cooler` and `get_dairy_status` (`tools/registry/animal-care.ts:1275-1384`); its generated schema exposes `tankTempC`, `herdId`, `action`.
-- `cool_tank` charges `COOL_TANK_COST_CENTS = 900` to utilities and writes `herd.tankTempC = TANK_TEMP_TARGET_C (3 °C)` (`:1300-1329`); `service_cooler` charges `COOLER_SERVICE_COST_CENTS = 4,500` to repairs and restores a nominal, working cooler seam (`:1331-1365`).
-- The tick honours the seam: `coolerForHerd` supplies `capacityCPerTick`, and a non-working cooler removes nothing (`livestock-tick.ts:922-933`), so service has a genuine effect after a fault.
-- Probe: at 35 °C ambient a capacity of 5 °C/tick holds 3 °C indefinitely, proving capacity is the physical lever the model recognises.
+**Source-verified tool surface (`src/farmbench/tools/registry/animal-care.ts:1674-1890`):**
+- `bind_tank` (`:1714-1757`) sets `herd.tankMachineId` to a serviceable `bulk_tank` machine; returns `UNKNOWN_MACHINE` with `enablingTool: buy_machine` and `COOLER_UNAVAILABLE` with `enablingTool: repair_machine` — enabling tools are present.
+- `cool_tank` (`:1759-1788`) charges `COOL_TANK_COST_CENTS = 900` and sets `tankTempC = TANK_TEMP_TARGET_C (3)` — a real inventory-state mutation.
+- `service_cooler` (`:1790-1830`) charges `COOLER_SERVICE_COST_CENTS = 4,500` and writes `herd.cooler = {capacityCPerTick: servicedCoolerCapacityCPerTick(ambientC), working: true, lastService*}` — real, ambient-sized capacity mutation.
+- `get_dairy_status` (`:1832-1859`) is read-only and reports `holdsTarget`.
 
-## What is broken / missing for an agent
+**Coupling verified:** `coolerForHerdWithTank` (`dairy-operations.ts:299-314`) and `bulkTankCoolerCapacityCPerTick` (`:280-296`) scale the installed capacity by bound-machine condition and thermostat lapse, so buying/repairing the tank machine is not cosmetic. `servicedCoolerCapacityCPerTick` (`:193-201`) is bounded by `COOLER_MAX = 5`, which exceeds the worst passive gain of 4 — the lever can always hold target on hot days.
 
-- No tool can set `capacityCPerTick` above `COOLER_DEFAULT_CAPACITY_C_PER_TICK = 1.5`: the only write is `animal-care.ts:1353` restoring the default. At ambient ≥30 °C a healthy default cooler still saturates to full dump in 4–5 ticks, so the only available mitigation is repeated $9 emergency resets.
-- The `tankTempC` schema key is still interpreted as a caller thermometer override in `collect` (`registry-livestock.ts:727-730`), which can bypass a gate without mutating tank state.
-- No capacity/power tradeoff (kW, fuel, generator) is priced for the dairy cooler.
+**Broken / missing:**
+- MEDIUM — `cool_tank` resets temperature but does not clear `coolerFailure`; with the failure event active, `nextTankTempC` re-adds 3 °C/tick and disables removal, so the 900-cent action buys one tick, not recovery. `resolve_emergency` in `src/farmbench/tools/registry/labor.ts:1570,1733-1744` settles the cooler_failure emergency with real loss posting, but there is no `manage_dairy` action that repairs the cooler itself.
+- LOW — `service_cooler` is all-or-nothing at 4,500 cents; a cash-constrained agent gets `INSUFFICIENT_FUNDS` with no partial option.
 
-## How to fix
-
-- Add a priced `upgrade_cooler` action writing a bounded `capacityCPerTick` (and power draw) and expose it in `get_dairy_status`/alerts; remove the caller `tankTempC` override from mutating paths.
-
-## Citations
-
-`lat.md/tool-catalog#Field and animals`; `src/farmbench/engine/dairy-operations.ts:83-161`; `src/farmbench/tools/registry/animal-care.ts:1275-1380`; `src/farmbench/engine/livestock-tick.ts:920-935`; `src/farmbench/tools/livestock/registry-livestock.ts:727-744`.
+**Fix:** add `action=repair_cooler` in `manage_dairy` that clears the persisted failure seam through the same authority `coolerFailure` reads, and add `enablingTool: resolve_emergency` to the `tankDumpNotice` COOLER_FAILURE result.

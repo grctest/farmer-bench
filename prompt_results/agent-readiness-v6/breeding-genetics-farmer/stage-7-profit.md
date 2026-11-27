@@ -1,43 +1,23 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (breeding and genetics farmer)
 
-## Stage verdict
+**Stage verdict: Not verifiable.** Mating, gestation and transfer mechanics are source-verified as live. Genetic-gain economics within 365 days are not measured by scoring and were not runtime-probed.
 
-Not verifiable. Protocol/AI/transfer costs, cull proceeds and genetics-adjusted sale quotes post cash in current source, but scoring has no genetics/gain bucket and no fixed-seed run establishes genetic-gain settlement within 365 days.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Trace protocol/AI/transfer costs, gestation and calf crop, genetic value adjustments, cull proceeds, inventory/head changes, cash and NAV; test whether genetic gain can settle inside 365 days and separate one-year economics from multi-year potential.
+| Question | Evidence source | Evidence class | Result |
+|---|---|---|---|
+| Does genetics affect a sale price? | `geneticsBookValueAdjustment` consumers at `registry-livestock-depth.ts:148,300` | source-verified | Yes, auction/cull book value |
+| Does scoring read EPDs/inbreeding? | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | No |
+| Do protocol/AI/transfer costs post? | `advanced-reproduction.ts` ledger postings | source-verified | Yes |
+| Is there a genetics counterfactual? | `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1589`) | source-verified | No |
+| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically; not genetics-specific |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | Advanced reproduction / livestock sales / finance tool entries. | source-verified |
-| Provider schema / fallback / aliases | Fallback schemas for repro/sale args. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | Repro, husbandry and sale invokes. | source-verified |
-| Engine mutation | `advanced-reproduction.ts#advanceReproductionNight`; `livestock-genetics.ts#geneticsBookValueAdjustment`; `livestock-breeding.ts#defaultCullPriceCentsPerHead`. | source-verified |
-| Scheduler / Night caller | Night gestation/repro settlement passes. | source-verified |
-| Persisted state / invariants | Genetics records, herd heads, cash; `assertStateInvariants`. | source-verified |
-| Observation | `get_genetics`, `get_advanced_reproduction_status`. | source-verified |
-| Ledger / NAV / scoring | `postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun` — no genetics/gain bucket. | source-verified |
+Cash effects from protocol/AI/transfer fees and cull proceeds settle through `postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`). Genetic premium reaches realized cash through the auction/cull book value path, so the seam is not advisory-only; however `scoreFarmRun` has no genetics bucket, and a one-year horizon cannot express multi-year genetic gain as a dedicated asset. No careful-vs-control run was executed, so the persona margin cannot be asserted.
 
-## Positive path
+## Findings raised in this stage
 
-A completed AI/ET cycle produces a calf with parent-derived EPDs, a cull sale at a genetics-adjusted quote posts cash, and herd value rises.
-
-## Negative / guard path
-
-Failed protocols still cost fees; genetic gain does not enter NAV independently of sale cash, so the multi-year premise is not measured. No runtime comparison executed.
-
-## Evidence labels
-
-Committed artifacts report seed 1 unprofitable with flagged seeds verified bidirectionally; no genetics-specific band (committed-artifact / historical).
-
-## Citations
-
-`src/farmbench/engine/livestock-genetics.ts#geneticsBookValueAdjustment` (:525); `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`.
-
-## Stage findings
-
-- **BG-14 — High (design) — not verifiable:** no genetics NAV bucket and no runtime proof of within-horizon genetic gain.
+- **BG-14 (High, design):** no dedicated genetics NAV bucket and no counterfactual lane.

@@ -1,31 +1,19 @@
-# Stage 3 — Ground truth (precision agronomy)
+# Stage 3 — Ground truth
 
-**Stage verdict:** Partially functional.
+Verdict: **Fully supported by source** (runtime not re-probed).
 
-**Scope:** `scout_field`, `scout_field_visit`, `soil_test`; sampling conditions, turnaround, nitrate credit, composite/grid modes, management-zone creation, `buildManagementZones`, `variableRatePrescription`, `variable_rate_apply`; helpers are not public tools.
+## Evidence matrix
 
-## Evidence chain
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass | `soil_test` (`field-work.ts`), `scout_field`, `scout_field_visit` — one entry each (source-verified) |
+| Reachable | Pass | Composite/grid modes, lab turnaround 1–3 business days, cash/owner hours (source-verified) |
+| Executed | Pass | `createSoilTestRecord` produces a lab record; `addSoilTestBusinessDays` schedules `availableAt` (source-verified) |
+| Effective | Pass | `buildManagementZones`/`variableRatePrescription` persist zones and prescriptions; nitrate credit applied to soil (source-verified) |
+| Observable/recoverable | Pass | `resultAvailable`, `availableAt`, `warnings`, `invalidatedAnalytes` published (source-verified) |
+| Settled/durable | Pass | Records persist on `field.soilTests`; `soilTestResultAvailable` gates reads (source-verified) |
+| Repeatable/economical | Pass | Re-sampling replaces/ages records with specific codes (source-verified) |
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply` (17) | source-verified | Scouting/soil-test/VRA registered. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (520) | source-verified | Generated keys. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore` | source-verified | Phase gate. |
-| Handler | `src/farmbench/tools/registry/observability-variable-rate.ts:17` | source-verified | Persists audited plans. |
-| Engine mutation | `src/farmbench/engine/soil-test.ts#createSoilTestRecord` (343), `#soilTestResultAvailable` (430), `#addSoilTestBusinessDays` (316), `#interpolateSoilTestIdw` (512), `src/farmbench/engine/soil-variable-rate.ts#buildManagementZones` (74), `#variableRatePrescription` (216) | source-verified | Zones/prescriptions live. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Result latency advances at Night. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Plan records bounded. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | `soil_test` lever published. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Test/application costs post. |
+## Trace
 
-## Positive path
-
-Sampling creates a dated soil-test record; after the business-day latency, results build management zones and a prescription that `variable_rate_apply` persists; normal `fertilise_field` consumes them with catalog nutrient units.
-
-## Negative / guard path
-
-Zone-scoped `soil_test` validation under `realism_v1` is source-verified but not probed. `NO_MANAGEMENT_ZONES` rejection from the engine is dropped by the imagery tool (PRC-01), not by the soil-test path.
-
-## Findings
-
-- None stage-unique source-verified; see [findings-and-fixes.md](findings-and-fixes.md).
+`createSoilTestRecord` (`engine/soil-test.ts:343`) is engine-only; the public `soil_test` handler in `field-work.ts` calls it, books cash and owner hours, and writes `field.soilTests` plus optional `managementZones`/`prescriptions` from `field-work-advisory.ts#buildZonePlan`. `addSoilTestBusinessDays` (`:316`) skips weekends on the no-leap calendar; turnaround is 1–3 business days, so results arrive inside 365 days. `soilTestNitrateCredit` (`:463`) attenuates credit by age/growth and applies it through `applyNutrientFlux`. `scout_field` uses `scoutingSensorMultiplier` for observation noise only. No helper is presented as a public tool. No runtime probe was run.

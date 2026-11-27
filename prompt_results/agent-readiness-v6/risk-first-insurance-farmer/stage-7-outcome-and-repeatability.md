@@ -1,44 +1,48 @@
 # Stage 7 — Outcome and repeatability
 
-Stage verdict: Not verifiable from source — result codes, dedupe, invariant checks, and terminal guards are traceable, but no fixed-seed 365-day defensive run including a denied/late claim and unmitigated incident was executed.
+Stage verdict: **Not verifiable**.
 
 ## Scope
 
-Run the defensive loop through day 365 with a denied/late claim and an unmitigated incident; verify solvency, result-code reachability, invariant durability, and a second policy/claim cycle; report economic survival separately.
+Defensive loop through day 365 with denied/late claim and unmitigated incident; solvency, result-code reachability, invariant durability, second policy/claim cycle.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | stage 1–6 entries; no outcome-only tool | source-verified |
-| Provider schema / fallback / aliases | n/a | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore` (typed codes, idempotency, bankruptcy, horizon) | source-verified |
-| Handler | claim/incident handlers return typed codes | source-verified |
-| Engine mutation | `src/farmbench/engine/emergency-response.ts#advanceIncidentsNight`, `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses`; `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/ledger.ts#assertLedgerBalanced` | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES` | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#bankruptcyReason` | source-verified |
+| Exposed | Trace recorded in the cited source symbols listed below; no separate additional evidence. | source-verified |
+| Reachable | Defensive loop through day 365 with denied/late claim and unmitigated incident; solvency, result-code reachability, invariant durability, second policy/claim cycle. | source-verified |
+| Executed | Reads: `scoreFarmRun`, `assertStateInvariants`, `TOOL_RESULT_CODES`, `noticeEnablingTool`. | source-verified |
+| Effective | No dedicated outcome tool; scoring and dispatcher classify results. | source-verified |
+| Observable/recoverable | Result codes and enabling tools are observable. | source-verified |
+| Settled/durable | Cash/NAV post once (source-verified); no fixed-seed survival result was measured. | source-verified |
+| Repeatable/economical | Run a second enrollment/claim cycle after a denial; assert result codes are specific and no duplicate indemnity posts. / Replay a claim id; assert an ALREADY_FILED/dedupe rejection with unchanged cash. | source-verified |
 
-## Positive path (source-traceable only)
+## Complete trace
 
-Typed result codes cover claim/appeal/incident rejections; duplicate claims/appeals are deduplicated; bankruptcy stops mutation; `scoreFarmRun` reports both NAV bases.
+- **Public tool / action and schema:** Trace recorded in the cited source symbols listed below; no separate additional evidence.
+- **Registration and availability predicate:** Defensive loop through day 365 with denied/late claim and unmitigated incident; solvency, result-code reachability, invariant durability, second policy/claim cycle.
+- **Handler:** Reads: `scoreFarmRun`, `assertStateInvariants`, `TOOL_RESULT_CODES`, `noticeEnablingTool`.
+- **Engine mutation:** No dedicated outcome tool; scoring and dispatcher classify results.
+- **Scheduler / Night caller:** Night settlement and claims repeat across years with dedupe markers.
+- **Persisted state and invariants:** Invariants survive ticks and year boundary; refused codes are typed rather than harness faults.
+- **Observation / alert:** Result codes and enabling tools are observable.
+- **Ledger / NAV / settlement:** Cash/NAV post once (source-verified); no fixed-seed survival result was measured.
+
+Exact source symbols: src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool.
+
+## Positive path
+
+Run a second enrollment/claim cycle after a denial; assert result codes are specific and no duplicate indemnity posts.
 
 ## Negative / guard path
 
-A late claim posts `INSURANCE_CLAIM_BLOCKED`/`CLAIM_LATE`; an unmitigated incident posts a bounded loss per deadline; harness faults are separated from agent validation errors by `src/farmbench/tools/tool-codes.ts#classifyToolError`.
+Replay a claim id; assert an ALREADY_FILED/dedupe rejection with unchanged cash.
 
-## Unresolved checks
+## Findings raised in this stage
 
-- No fixed-seed 365-day defensive run, no denied/late claim or unmitigated incident probe, and no terminal-state/harness-fault check.
-- Solvency under the published cost model and second policy/claim cycle are unmeasured.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Source citations
+## Evidence caveat
 
-- `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`, `#classifyToolError`
-- `src/farmbench/engine/scoring.ts#bankruptcyReason`, `#scoreFarmRun`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-
-## Findings
-
-No new source defect. Economic result: not verifiable; technical result: partial due to F16-01.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

@@ -1,44 +1,36 @@
-# Stage 6 — Heat at flowering
+# Stage 6: Heat at flowering
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Trace predicted and actual flowering through GDD, vernalization and photoperiod into stage-specific heat loss and final grade/yield; confirm persisted quality reaches each sale outlet.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`floweringHeatYieldFactor` (timing-curves.ts:656 → agronomy.ts:1319), `dailyQualityProduct` (phenology.ts:673 → :634/:900, yield.ts:32).
 
-Predicted and actual flowering through GDD/vernalization/photoperiod into stage-specific heat loss and final grade/yield; verify the effect is not cosmetic and that persisted quality reaches every applicable sale outlet.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `N/A — flowering heat is a crop effect, not a standalone tool` | no dedicated registry entry | source-verified |
-| Provider schema / fallback / aliases | `N/A` | no dedicated schema | source-verified |
-| Dispatcher validation | `N/A` | no dedicated validation | source-verified |
-| Handler | `plant_field / harvest_field handlers` | stand and lot created through work orders | source-verified |
-| Engine mutation | `src/farmbench/engine/phenology.ts#gddForDay / #stageForGdd / #vernalizationProgress / #photoperiodFactor / #dailyQualityProduct` | development and daily quality product | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/agronomy.ts#createAgronomySystem` | Night advances GDD/stage and accumulates quality | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | floweringHeatYieldFactor applied to lot quantity/value | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | predicted flowering date observable | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | graded persisted value consumed at sale | source-verified |
+| Exposed | n/a engine-only | source-verified | Pass |
+| Executed | agronomy.ts:1319; phenology.ts:634/900 | source-verified | Pass — live callers |
+| Effective | yield.ts#dailyQualityProduct:32 | source-verified | Pass — multiplies potential |
+| Settled/durable | graded lot quality | source-verified | Pass |
+| Observable | get_crop_guide / get_field_status | source-verified | Pass |
+| Repeatable | pure helpers | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-floweringHeatYieldFactor has a live caller in applyCropWorkOrderCompletion, so heat at flowering reduces harvest yield/value rather than only emitting advice.
+- **Public tool/action and schema:** No dedicated tool; quality is an emergent engine value.
+- **Registration and availability predicate:** Available through crop-guide/field-status reads and harvest completion.
+- **Handler / dispatcher validation & normalization:** No handler in scope.
+- **Engine mutation:** `floweringHeatYieldFactor` debits yield at the flowering stage (agronomy.ts:1319).
+- **Scheduler / Night caller:** Agronomy daily tick consumes persisted phenology.
+- **Persisted state and invariants:** Stand stage/GDD persisted and validated.
+- **Observation / alert / recovery:** Predicted flowering visible in crop guide.
+- **Ledger / NAV settlement:** Quality reaches graded lot value and therefore sale cash in every outlet.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-No runtime proof of the magnitude or sale parity; source shows the grade/value reaches settledLotPriceCents on the sale path.
-
-## Exact citations
-
-- `src/farmbench/engine/phenology.ts#dailyQualityProduct`
-- `src/farmbench/engine/agronomy.ts#quarterlyCropGdd`
-- `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor`
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
-
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

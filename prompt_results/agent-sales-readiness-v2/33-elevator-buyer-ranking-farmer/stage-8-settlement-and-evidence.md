@@ -1,22 +1,13 @@
 # Stage 8 — Settlement and evidence
 
-The agent wants proof that a fixed-seed 365-day year lands ranked-buyer proceeds in cash, receivables, NAV or buyer standing. **Partly ready:** elevator settlement is real and engine-priced, but no committed artifact exercises the ranking path and the prose baseline disagrees with the JSON.
+**Status: value is real; ranking-specific evidence is missing.**
 
-## What works
+When the ranked buyer is used, `settle_elevator` prices from `destinationRealizedPriceCents` (`tools/registry/logistics.ts:1452-1457`), applies grade/dockage/queue lines, posts cash through `sellSpotLot` (`:1764-1799`), reconciles the ticket to cash (`:1838-1863`), and updates buyer standing via `recordBuyerSale` (`:1800`). The result reports `buyerId`, `rankedBuyerId`, `premiumCentsPerBu`, `basisCentsPerBu`, `realizedPriceCentsPerBu` and `rankedNetRevenueCents` (`:1915-1927`), so the realised buyer and price are observable.
 
-- `settle_elevator` ignores caller price/basis/premium (`ignoredArgs`, `src/farmbench/tools/registry/logistics.ts:1307-1311`), grades and docks the lot, posts a balanced cash entry and reconciles the ticket (`:1046-1249`). Cash, receivables and reputation are NAV/standing inputs (`src/farmbench/engine/scoring.ts`; `logistics.ts:1205-1209`). [[lat.md/finance#Ledger]]
-- The committed baseline records completed 365-day runs for seeds 1–3 with bidirectionally checked profitability (`docs/reference/scripted-year-baseline.json`). [[lat.md/validity-evidence#Baselines]]
+Committed reference evidence: `docs/reference/scripted-year-baseline.json:126-143` records `grade_moisture_settlement` seed 1 with `settle_elevator OK`, `ledgerBalanced:true` and `targetValueFlowCents:43691`, but it does not assert `buyerId == rankedBuyerId` or a net-revenue comparison.
 
-## What is broken or missing for an AI agent
+**Finding (medium, source-verified):** no fixed-seed reference proves that the top-ranked buyer received the grain or that cash matched its quoted net revenue. Fix: add a seed-1 reference case with two buyers (one near/idle, one distant/busy), call `get_elevator_matrix` then `haul_load`/`settle_elevator` with `dest:'best'`, and assert `buyerId === rankedBuyerId` plus `settlementCents === ticket.netCents`.
 
-- **F-06:** no `rank_haul` / `buyer_alternatives` driver is committed; the JSON `mechanicScenarios` list has no ranked-buyer row, and the scripted driver sells via `sell_spot` without ranking evidence (`src/farmbench/runner/scripted.ts:721-725`).
-- **F-07:** `README.md:3` and [[lat.md/validity-evidence#Baselines]] quote −478,835 / +945,707 / +1,469,650 while the JSON records −470,673 / +883,993 / +1,511,275.
+**Probe note:** no fixed-seed dispatcher probe was completed in this audit; no runtime cash figure is claimed.
 
-## How to fix
-
-1. Add a seed-1 ranked-buyer scenario that calls `get_elevator_matrix → schedule_delivery → haul_load → settle_elevator` and commit its cash/NAV/standing delta and per-buyer ticket lines. [[lat.md/validity#Publication gates]]
-2. Reconcile the prose baseline with the artifact and add a basis/premium counterfactual showing a buyer flip changes cash.
-
-## Evidence
-
-Source-verified: `logistics.ts:1046-1249,1307-1311`; `scoring.ts`; `scripted.ts:721-725`; `docs/reference/scripted-year-baseline.json`; `README.md:3`; [[lat.md/validity-evidence#Baselines]]. Fixed-seed probe unavailable (F-08). [[lat.md/agent-readiness#Sales and valuation prompts]]
+Live-caller chain: `settle_elevator` (`:1292`) → `rankHaulDestinations` (`:1444`) → `destinationRealizedPriceCents` (`elevator.ts:1148`) → ticket (`:1838`) → receipt (`:1870`). Source-verified, not runtime-probed.

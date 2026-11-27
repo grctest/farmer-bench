@@ -1,27 +1,18 @@
-# Stage 5 — Field conditions, wear and fuel (`skid_loader_blade`)
+# Stage 5 — Field conditions and wear (`skid_loader_blade`)
 
-**Stage verdict:** Partially functional. Mud/frost/forced-site wear and grounding are live for the attachment; the advertised 5 L/h / 70 L fuel debit does not exist for this entity (SLBLADE-001). Evidence `source-verified`; runtime `not re-probed`.
+**Stage verdict: Functional (source-verified; BLF-04 fuel attribution drift).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools/systems | Tick systems `machinery` and `scheduler` (no dedicated wear tool). |
+| Registration | `createMachinerySystem` / `createSchedulerSystem` in `createStandardSystems`; system set validated by `runTick`. |
+| Engine | `applyMachineWear` caps 5 points and recomputes resale (`machinery.ts:232-255`); `weatherWearMultiplier` mud ×2.5, frozen ×1.6, forced ×1.5 (`:131-175`); `terrainFuelUplift` 0.15/0.05/0.10 (`:178-197`); `fuelBurnAgainstReserve` keeps 5 L floor (`:1221-1241`). |
+| Scheduler/Night | Machinery pass pauses grounded machines and draws tank fuel (`machinery-system.ts:280-423`); scheduler posts completion fuel/wear (`scheduler/index.ts:2090-2113`). |
+| State/invariants | Condition, `mudWorkHours`, `weatherWearDeltaPct`, `fuelTankL` persisted; resale recomputed on every write. |
+| Observation | Status and `buildObservation` publish reserve/service/condition rows (`observe.ts:184-201`; `observe-views.ts:1522-1541`). |
+| Ledger/NAV | Fuel cash posted by scheduler; condition alters NAV once. |
+| Symbols | `machinery.ts#applyMachineWear/#weatherWearMultiplier/#machineGrounded/#machineFuelBurnL`; `machinery-system.ts:100-106`; `registry/machinery.ts:159-174`. |
 
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `applyMachineWear` mutates condition/hours/resale | `engine/machinery.ts#applyMachineWear:232-255`, `#withRecomputedResale:453-466` | source-verified | Effective | Pass |
-| Mud 2.5x / frost 1.6x / forced 1.5x multipliers | `engine/machinery.ts:132-148`, `#weatherWearMultiplier:152-175` | source-verified | Effective | Pass |
-| `machineGrounded` / `GROUNDED_CONDITION = 40` | `engine/machinery.ts:509`, `:578-580`; `machine-capability.ts:145-157` | source-verified | Executed | Pass |
-| Terrain fuel uplift and reserve logic exist | `engine/machinery.ts#terrainFuelUplift:178-197`, `#fuelBurnAgainstReserve:1221-1241` | source-verified | Effective | Pass as helpers |
-| 5 L/h from loader 70 L tank debited to this attachment | `catalog/data/equipment.json:466-491` (null/null); `tools/registry/machinery.ts:1231-1239` (irrigation-only tank); `engine/machinery-system.ts#workOrderFuelBurnL:654-693` (zero branch) | source-verified | Effective | Fail — SLBLADE-001 |
+**Evidence matrix:** mud/frost/forced factors apply to any bound machine including the blade — source-verified. 5 L/h from loader's tank — **premise stale**: `loaderFuelStamp` stamps each loader-family machine with its own 70 L tank; blade catalog `fuel_l_per_hour`/`fuel_capacity_l` are null (`equipment.json:474,489`), so burn uses `FALLBACK_BURN_L_PER_H['loader'] = 5` and is debited to the blade's own machine (BLF-04, Low). Grounded gate — source-verified (`machinery.ts:509,578-580`; `machinery-system.ts:284-293`).
 
-## Full trace
-
-- **Public tool / schema:** no direct wear tool; work orders (`start_work_order`, `activate_work_order`) and `get_machinery_status` expose the resulting condition/mud hours.
-- **Availability / execution:** `machineCapabilityVerdict` re-validates condition/service/fuel at activation and every tick (`scheduler/index.ts:883,1033`).
-- **Engine mutation:** `createMachinerySystem` (`engine/machinery-system.ts:320-401`) applies `applyMachineWear` to every operating machine, rolls `breakdownHazard`, draws tank fuel when `fuelTankL !== undefined`; `scheduler/index.ts#postWorkOrderCosts:1671-1752` posts wear at 100¢/hour and fuel only when `burnLitres > 0`.
-- **Scheduler/Night:** wear is deferred from completion ticks to the machinery Night pass; scheduler sees final progress hours.
-- **State / invariants / observation:** `condition`, `engineHours`, `mudWorkHours`, `weatherWearDeltaPct`, `fuelTankL`; alerts `machine:mud` and `machine:condition_service` in `engine/observe-alerts.ts:1056-1080`.
-- **Ledger / NAV:** `withRecomputedResale` keeps NAV consistent with condition; `fuel`/`repairs` debits and `cash`/`inventory` credits from `postWorkOrderCosts`.
-- **Repeatability:** wear accumulates monotonically until service/repair; cold-exposure loss is once per day/year (`machinery-system.ts:1601-1675`).
-
-## Finding references
-
-- SLBLADE-001 (High), SLBLADE-006 (Medium).
+**Finding BLF-04 (Low):** document shared-vs-own tank semantics or publish the effective fallback in status (`registry/machinery.ts:833-835`). **Regressions:** positive — blade shows the rate actually debited; negative — empty tank blocks work without wear/hours.

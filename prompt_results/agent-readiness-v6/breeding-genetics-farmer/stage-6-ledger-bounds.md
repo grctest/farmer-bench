@@ -1,39 +1,21 @@
-# Stage 6 — Ledger bounds
+# Stage 6 — Ledger bounds (breeding and genetics farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** The genetics ledger is capped at 400 records, paged with bounded limit, archives dead/sold/culled records first, and preserves stable animal/parent ids across birth. No runtime probe; source-verified.
 
-Partially functional. The genetics ledger is capped, paged, stable-id and writes offspring records at birth; no runtime replay of a large-herd ledger was executed (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `get_genetics cursor=... limit=...`: genetics record cap, archival order, stable animal/parent ids, offspring creation at birth, duplicate-record prevention and continued recording on large herds.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `get_genetics cursor=... limit=...` | cursor >=0, limit <=200 | `advancedSystemsToolEntries` | `getGeneticsStatus` `registry-livestock-depth.ts:700-751` | — | `ledgerCursor` | source-verified |
+| `appendGeneticsRecord` | engine helper | `livestock-cohorts.ts:878` | `GENETICS_LEDGER_CAP` 400 (:72); dead-first archival then oldest | calving calls `resolveCalvingGenetics` at :1228 | stable ids | source-verified |
+| `expressEpd` | engine helper | `livestock-cohorts.ts:906` | mid-parent EPD expression draw | birth | — | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `get_genetics` in `advancedSystemsToolEntries`; `manageLivestockDepth` paging. | source-verified |
-| Provider schema / fallback / aliases | `cursor`, `limit` (clamped 1..200). | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `getGeneticsStatus` in `registry-livestock-depth.ts:690-720`. | source-verified |
-| Engine mutation | `src/farmbench/engine/livestock-cohorts.ts#GENETICS_LEDGER_CAP`, `#appendGeneticsRecord` (:864), `#ensureIndividuals` (:224), `#writeHerdCalvingGenetics` (:1175). | source-verified |
-| Scheduler / Night caller | Calving writes via `livestock-detail-tick.ts:298` and husbandry parturition. | source-verified |
-| Persisted state / invariants | `state.genetics` records/cap; `assertStateInvariants`. | source-verified |
-| Observation | Paged `ledger` with `ledgerCursor`/`ledgerTotal`. | source-verified |
-| Ledger / NAV / scoring | `scoreFarmRun` has no genetics bucket (BG-14). | source-verified |
+`appendGeneticsRecord` normalizes birth dates, pushes a new record, then trims to `GENETICS_LEDGER_CAP` by removing dead/sold/culled records before shifting the oldest. `getGeneticsStatus` pages the ledger with a 200-row cap and reports `nextCursor`, so a large herd cannot dump the whole stream in one call. `PEDIGREE_DEPTH_CAP` truncates ancestor chains; `pedigreeInbreedingPct` works from the persisted records. Duplicate records are avoided by canonical ids and the role-based dedupe in `ledgerBreedingCandidates`.
 
-## Positive path
+## Findings raised in this stage
 
-The agent pages through a capped genetics ledger with stable ids; each birth appends one offspring record and the cap preserves the most recent records.
-
-## Negative / guard path
-
-Duplicate ids are skipped; `limit` is clamped. No duplication defect confirmed.
-
-## Citations
-
-`src/farmbench/engine/livestock-cohorts.ts#GENETICS_LEDGER_CAP`, `#appendGeneticsRecord` (:864), `#ensureIndividuals` (:224), `#writeHerdCalvingGenetics` (:1175); `src/farmbench/tools/livestock/registry-livestock-depth.ts:690-720`.
-
-## Stage findings
-
-No stage-specific defect confirmed (source-verified).
+- None.

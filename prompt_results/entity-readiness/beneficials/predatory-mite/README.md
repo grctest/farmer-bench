@@ -1,56 +1,40 @@
-# Audit pack: Predatory mite (`predatory_mite`)
+# `predatory_mite` — FarmBench individual-entity readiness audit
 
-Source-only individual-entity readiness audit from prompt `beneficial-04-predatory-mite.md`. All four packs share the engine trace; entity specifics are below.
+**Overall verdict: Partially functional**
 
-## Verdict
+- Technical support: Partially functional: the paid release, cap, seeded expiry, live suppression seam, observation view and invariant checks are source-wired. The advertised fixed price is per-acre, the persisted-lot path is unreachable from the public tool, provenance is not exposed, and `scout_field` omits release state.
+- Economics: Not verifiable at runtime. Source-derived charge on the 40-acre opening field is 2,000¢ PER ACRE -> 80,000¢ on the 40-acre opening field, not the advertised fixed figure; the quality effect is real in code (factor 0.750) but no paired fixed-seed run was executed to establish entity profitability.
 
-**Overall: Partially functional.** Technical support: **Partial but core-complete** — identity, price, cap, cash/ledger posting, the live suppression seam into harvested quality, expiry math and invariants are all source-present and reachable; the gaps are the inventory/target gates, observation, and second-season repeatability. Economic result: **not established by runtime** — source arithmetic shows a 0.1125 quality uplift at the no-spray floor against a 2,000-cent/acre cost, which is plausibly profitable at typical crop values, but no fixed-seed dispatcher season was probed and no single seed can establish entity profitability. The published scripted-year baseline is committed-artifact/historical evidence for the whole-farm driver only.
+## Persona / evidence record
 
-## Persona and evidence posture
+Fixed seed `seed-1` (auditor-chosen, recorded only; no dispatcher probe was run), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, catalog loaded via the real bundle), horizon = 365 days (yearIndex 0, days 1-365). Every material claim below is labelled by evidence class.
 
-**Audit posture.** Source-only, no runtime probe. Persona: AI agent running one 365-day `standard`-ruleset season, opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), fixed seed `3`, horizon 365 days, choosing a Predatory mite release instead of a chemical spray. No `bun test`, no full `check` chain, no dispatcher probe, no model provider. Runtime behavior is **not re-probed**; committed artifacts are dated evidence only.
+**source-verified** = direct read of current `src/` or `lat.md/`; **committed-artifact** = shipped catalog/design doc read as dated evidence; **runtime-probed** = NOT claimed anywhere in this pack (no dispatcher, `bun test`, provider, or full check chain was run); **historical** = prior audit/report only, used at most for finding-ID continuity.
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench`; `committed-artifact` = checked-in dated JSON/doc; `runtime-probed` = none in this audit; `historical` = prior reports/CHANGELOG (context only). Every material claim below carries one label.
+## Entity under audit
 
-**Gate legend.** Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+`predatory_mite` — Predatory mites, efficacy 0.25, costCentsPerAcre 2000, persistenceDays 28, targets `gray_leaf_spot` (beneficials.ts:49-56)
 
+Targets and crops: `gray_leaf_spot` (pests.ts:127-131, kind `disease`, cropIds `corn`,`corn_early`). Published price basis: 2,000¢ PER ACRE -> 80,000¢ on the 40-acre opening field. Computed suppression factor for this entity: 0.750.
 
-## Entity parameters (source-verified at `beneficials.ts#BENEFICIAL_PROFILES`)
+## Stage index
 
-| Field | Value |
-|---|---|
-| id | `predatory_mite` |
-| name | Predatory mites |
-| efficacy | 0.25 |
-| costCentsPerAcre | 2000 |
-| persistenceDays | 28 |
-| targetPestIds | gray_leaf_spot |
-| Relevant crops | corn |
-| Crop-relevant pest ids | corn_rootworm, gray_leaf_spot, waterhemp |
-| Settlement factor (Math.max floor 0.4) | 0.75 |
-| Quality at no-spray floor q=0.55 | 0.6625 (uplift 0.1125) |
+| # | Stage | Document |
+|---|---|---|
+| 1 | Identity and profile | [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) |
+| 2 | Release action and cost / Enrolment and eligibility | [stage-02-release-action-and-cost.md](stage-02-release-action-and-cost.md) |
+| 3 | Suppression math and the live seam / Record and practice duties | [stage-03-suppression-math-and-live-seam.md](stage-03-suppression-math-and-live-seam.md) |
+| 4 | Pest interaction / Sale or payment resolution | [stage-04-pest-interaction.md](stage-04-pest-interaction.md) |
+| 5 | Expiry and repeatability / Live path versus advisory | [stage-05-expiry-and-repeatability.md](stage-05-expiry-and-repeatability.md) |
+| 6 | Observation and alerts | [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) |
+| 7 | Failure modes and recovery | [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) |
+| 8 | Profit, invariants and repeatability | [stage-08-profit-invariants-and-repeatability.md](stage-08-profit-invariants-and-repeatability.md) |
 
-## Gate-by-gate index
+## Other deliverables
 
-| Stage document | Verdict |
-|---|---|
-| [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) | Fully functional (with Low provenance/schema findings F7 and F9) |
-| [stage-02-release-action-and-cost.md](stage-02-release-action-and-cost.md) | Partially functional |
-| [stage-03-suppression-math-and-live-seam.md](stage-03-suppression-math-and-live-seam.md) | Fully functional (live seam reaches settlement; only Low doc drift F8) |
-| [stage-04-pest-interaction.md](stage-04-pest-interaction.md) | Fully functional (treated vs control delta is derivable from source) |
-| [stage-05-expiry-and-repeatability.md](stage-05-expiry-and-repeatability.md) | Partially functional (expiry and floor correct; cap lockout across years) |
-| [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) | Partially functional (static catalogue only; active-release state hidden) |
-| [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) | Partially functional (most rejections specific; three broken/duplicated paths) |
-| [stage-08-profit-invariants-and-repeatability.md](stage-08-profit-invariants-and-repeatability.md) | Partially functional; entity economics not established by runtime |
-| [findings-and-fixes.md](findings-and-fixes.md) | 1 Critical, 3 High, 2 Medium, 3 Low |
-| [verification.md](verification.md) | symbol/name existence checks and constraints |
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, exact-symbol fixes, positive/negative regressions.
+- [verification.md](verification.md) — what was and was not verified, evidence labels, and limitations.
 
-## Top findings for this entity
+## Design-map documents consulted
 
-1. **F1 Critical** — expired releases permanently consume the six-release cap (`beneficials.ts#releaseBeneficials`).
-2. **F2 High** — no target-pest / crop gate on the primary release tool (`field-work.ts#release_beneficials`).
-3. **F3 High** — greenhouse `INCOMPATIBLE_BENEFICIAL` is unregistered and degrades to HARNESS_ERROR (`greenhouse.ts:155`, `tool-codes.ts#TOOL_RESULT_CODES`, `dispatcher.ts:1430`).
-4. **F4 High** — no persisted input lot is consumed (`beneficials.ts#releaseBeneficials`).
-5. **F5 Medium** — active releases, days remaining and settlement factor are hidden from observation (`observe.ts#buildObservation`, `field-work.ts#scout_field`).
-
-No source, test, catalog, config, `lat.md/` or `plan-prompt/` file was modified by this audit.
+`lat.md/precision-agronomy.md`, `lat.md/compliance-trade.md`, `lat.md/information-programs.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/entity-readiness-implementation.md`, `lat.md/navigation.md`, root `README.md`, `CHANGELOG.md`. These were read as implementation maps; status was re-derived from `src/` by direct read.

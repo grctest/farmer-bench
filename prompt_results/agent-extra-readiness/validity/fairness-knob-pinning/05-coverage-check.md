@@ -1,46 +1,13 @@
 # Stage 5 — Coverage check
 
-## Method
+**Verdict: PARTIAL.** Coverage of the declared eleven fields is enforced; coverage of the actual observation surface is not.
 
-Compared the knob inventory (stage 2, derived from a live `--seed 1` season and a source scan) against the pinned fields of `FairnessModelEvidence` (stage 4), then probed the gate with deliberately torn evidence.
+**Doc intent.** Prompt: "compare every observing knob to the evidence sections; is any knob unpinned?"
 
-## Matrix
+**Source-verified.** `evaluateFairness` only iterates the eleven fields hard-coded in `FairnessModelEvidence` (`gates.ts:44-57,283-296`). There is no comparison against the tool schema surface (`exportToolSchemas`), the ruleset/cell-size configuration (`engine/run-config.ts`), the climate/catalog hashes or the calibration registry. `lat.md/validity-evidence.md#Capabilities and disclosure` describes `assertFairnessSettings` pinning seven hashes plus knobs, but the type has six and the helper has no live caller (F-02-02). `lat.md/validity.md#Publication gates` mentions five run knobs "and all five run knobs set rather than null" — consistent with the gate but not with the doc's seven-hash claim.
 
-| Observing knob | Evidence field | Covered? |
-|---|---|---|
-| Season seed set | `seedSetHash` vs `committedSeedSetHash` | Named, but commitment is not recomputed on the release path (stage 7) |
-| Start state | `startStateHash` | Named, no producer in production, empty string accepted |
-| Prompt template | `promptHash` | Named, no producer, empty string accepted |
-| Rules / run config | `rulesHash` | Named; `season/attempt.ts:289` produces it for provenance only |
-| Tool surface | `toolsHash` | Named, no producer |
-| Model/settings | `settingsHash` | Named, no producer |
-| Inspection probability | `inspectionProbability` | Named, `null` passes |
-| Stance | `stance` | Named, `null` passes |
-| Difficulty | `difficulty` | Named, `null` passes |
-| Observability | `observability` | Named, `null` passes |
-| Perturbation | `perturbation` | Named, `null` passes |
-| **Catalog / prices** | — | **Unpinned** |
-| **Scoring policy / engine build** | — | **Unpinned** |
-| **Calibration bands / waivers** | — | **Unpinned** (V8 is a separate optional section) |
-| **Horizon / provider / tool-schema version** | — | **Unpinned** |
+**Runtime-probed.** Nulling one declared knob failed V1; no new/undeclared knob could be probed because the type does not accept one. This is source-verified closure over a fixed set.
 
-## Probe: every knob unset is reported as pinned
+**Agent impact.** An observation-affecting change outside the eleven fields could pass V1 unnoticed — an integrity gap rather than a runtime failure.
 
-```
-ALL_NULL_V1 {"pass":true,"evidence":"2 models share the committed seed set, start state,
-  prompt, rules, tools, settings and run knobs (inspection, stance, difficulty,
-  observability, perturbation)"}
-```
-
-The gate's own evidence string asserts comparison of knobs that were all `null`. That is a false attestation: coverage is *nominal* (field exists) rather than *effective* (value constrained).
-
-## Probe: divergent knobs are caught
-
-`tests/unit/validity/validity-gates.test.ts:42-65` and the source at `gates.ts:257-270` do reject differing non-null values for inspectionProbability/stance/difficulty/observability/perturbation. This is genuine — a model run under `observability: 'noisy'` will not share a leaderboard with `observability: 'full'` **if both values are actually supplied**. The defect is the unset path, not the comparison path.
-
-## Verdict / fix
-
-- **Works:** unequal *non-null* knob values fail V1; every section present passes; the comparison is stable V1-first and deterministic.
-- **Broken:** five observation-changing knobs have no field; six named knobs accept unset/null; four named hashes accept empty strings; the gate emits a success string that overstates what was checked.
-- **Fix:** make the pass/fail evidence text derive from the same validation predicate that checks non-null membership, so a null knob produces e.g. `unpinned knobs: stance, difficulty`; add the missing fields from stage 2; add a coverage assertion in `collectAutomatedValidityEvidence` that every knob present in `ResultProvenance` has a corresponding fairness field before V1 is built.
-- **Evidence chain:** `gates.ts#evaluateFairness` (lines 257-288) + seed-1 knob inventory (`run-config.ts`, `observability.ts`, `perturbation.ts`, `stance.ts`, `difficulty.ts`, `catalog/loader.ts#hashCatalogBundle`, `calibration.ts`) + `ALL_NULL_V1` probe.
+**Fix.** Add a coverage assertion comparing `FAIRNESS_KNOB_IDS` to the evidence keys and to hashed config sources (F-02-03).

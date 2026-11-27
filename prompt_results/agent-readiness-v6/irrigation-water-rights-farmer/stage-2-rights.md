@@ -1,45 +1,29 @@
 # Stage 2 — Rights
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+## Complete trace
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-
-## Scope
-
-buy_water_right (M/A/E) with fieldId, catalog sourceId, acres, years and capacity-regression acknowledgement; test_well (M/A/E) for condition/service; handler-computed price, annual cap, reliable-flow/drought math and cash/land posting.
-
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/water.ts#buy_water_right / #test_well — water, M/A/E` | one entry each | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#buy_water_right` | fieldId/sourceId/acres/years admitted; allowCapacityRegression absent | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation; no extra required alternatives | source-verified |
-| Handler | `src/farmbench/tools/registry/water.ts#buy_water_right` | handler computes catalog-derived cost, validates acres and cash | source-verified |
-| Engine mutation | `src/farmbench/engine/water-rights.ts#acquireWaterRight` | writes right id, well id, annual limit and capacity | source-verified |
-| Scheduler / Night caller | `N/A — purchase is synchronous` | no work order for a right purchase | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/water-rights.ts#acquireWaterRight equivalent: state.water assignment` | water rights and wells persisted | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | water observations and notices surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | land debit / cash credit for purchase | source-verified |
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `acquireWaterRight`, `waterSourceReliableFlowLpm`, `waterSourceDailyCapacityLpm`, `droughtSeverityForState`. | `src/farmbench/engine/water-rights.ts#acquireWaterRight` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Positive path
+## Evidence matrix
 
-A catalog source with adequate flow buys a bounded right; cost is computed from annual_limit_ml, max_flow_lpm, years and acres (no caller price); reliable/drought-adjusted capacity is persisted on the well.
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `buy_water_right` (M/A/E), `test_well`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Handler computes price from catalog `annual_limit_ml`, `max_flow_lpm` and acres; validates years cap and capacity regression acknowledgement; caller energy tariff ignored. | No Night caller needed for acquisition; rights persist for subsequent irrigation. | `state.water.rights/wells` with right/well ids, annual limits and tariff. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/water-rights.ts#acquireWaterRight`; `src/farmbench/tools/registry/water.ts#waterToolEntries`; `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | source-verified | Fully functional |
 
-## Negative / guard path
+## Gate assessment
 
-UNKNOWN_FIELD, UNKNOWN_SOURCE, VALIDATION_ERROR for bad acres, INSUFFICIENT_FUNDS, and a capacity-regression warning/refusal path keyed on allowCapacityRegression (V27-01).
+Source-verified: handler-computed price, annual cap, drought/reliable-flow math and unique ids are present. V27-01 is remediated; callers cannot forge the tariff.
 
-## Exact citations
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-- `src/farmbench/tools/registry/water.ts#buy_water_right`
-- `src/farmbench/engine/water-rights.ts#acquireWaterRight`
-- `src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V27-01 | Medium | capacity acknowledgement missing from schema. |
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

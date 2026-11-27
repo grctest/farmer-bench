@@ -1,35 +1,17 @@
 # Stage 5 — Tamper probe
 
-Harness: `.audit-harness.ts` calls `verifySealedRunResultRecord` (public export of `runner/results.ts`) against a sealed `--seed 1` record and against deliberately tampered variants.
+Alter a sealed-result field and verify; does `verifySealedRunResultRecord` detect the tampering?
 
-## Results (verbatim)
+**Runtime probe [R]:** built a validated score card, sealed it with `createSealedRunResultRecord`, then made three independent modifications and called `verifySealedRunResultRecord` on each:
 
-```
-POLICY_HASH=0931dc2ff00b29416a7070cbbfe73bc76e93b3726cd72e9886f23456d00f146d
-SEALED_SCHEMA_VERSION=2
-VERIFY_VALID=ACCEPTED
-VERIFY_TAMPER_SCORING_HASH=REJECTED: Invalid sealed run result: provenance fingerprint does not match
-VERIFY_TAMPER_SCORE_PROFIT=REJECTED: Invalid run result record: score profit is inconsistent
-VERIFY_TAMPER_MODEL_KEY=REJECTED: Invalid sealed run result: provenance does not belong to this run
-VERIFY_TAMPER_FINGERPRINT=REJECTED: Invalid sealed run result: provenance fingerprint does not match
-VERIFY_RECOMPUTED_FINGERPRINT_SCORING_TAMPER=ACCEPTED
-```
+| Modification | Observed |
+|---|---|
+| `provenance.scoringHash → 'tampered'` (fingerprint left unchanged) | throws `Invalid sealed run result: provenance fingerprint does not match` |
+| `score.profitCents → 999` | throws `Invalid run result record: score profit is inconsistent` |
+| `provider → 'other'` | throws `Invalid sealed run result: provenance does not belong to this run` |
 
-Second harness, via the validator used by persistence reads/writes:
+**What works [S].** `src/farmbench/runner/results.ts#verifySealedRunResultRecord:593-634` checks schema (`:596-600`), recomputes `resultProvenanceFingerprint(sealed.provenance)` (`:602-609`), rebuilds a v1 card through `validateRunResultRecord` (`:610-624`, which triggers the arithmetic checks at `:484-503`), and checks provider/model ownership (`:625-632`). `validateRunResultRecord:441-448` routes any `schemaVersion:2` value through the verifier, so the guard is on the live validation path.
 
-```
-VALIDATE_RECOMPUTED_HASH_TAMPER=ACCEPTED
-VERIFY_RECOMPUTED_HASH_TAMPER=ACCEPTED
-```
+**What is broken [S].** `asRunResultRecordView:434-438` is a plain cast that deliberately does not rebuild the object; any caller that uses it *without* first calling `verifySealedRunResultRecord` sees a v2 object typed as v1. The doc comment warns about this but there is no runtime guard. Also, tampering a field that is neither in provenance nor in the reconciled score (for example `modelSettingsJson` *with* a recomputed fingerprint) is not detectable by design — the hash covers what is in provenance only.
 
-## Interpretation
-
-Naive tampering is caught: changing `scoringHash`, `score.profitCents`, `modelKey` or `provenanceFingerprint` alone is rejected. The fingerprint check in `verifySealedRunResultRecord:580-587` is live.
-
-But the fingerprint is computed **only** from the embedded provenance. An attacker (or a stale artifact) that swaps `provenance.scoringHash` and recomputes `provenanceFingerprint` with the exported `resultProvenanceFingerprint` produces a fully self-consistent record that verification accepts. `verifySealedRunResultRecord:571-612` never imports or compares `SCORING_POLICY_HASH` from `engine/scoring.ts`, and `resultProvenanceFingerprint:564-568` hashes only the supplied object. The only identity check is provider/modelKey consistency (`:603-610`), not policy identity.
-
-This is exactly the "cosmetic hash" failure mode the audit is looking for: the hash travels with the result, but it is not verified against the rules. Severity: critical (F1).
-
-## Live-caller chain for the acceptance
-
-`writeRunResultRecord` (`results.ts:765`) and `loadRunResultRecords`→`readRunResultFile` (`results.ts:786,1375`) both call `validateRunResultRecord`; for a schemaVersion 2 value that function delegates to `verifySealedRunResultRecord` (`results.ts:420-425`). Hence the accepted tampered record passes through the same validator production persistence uses.
+**Fix.** Make `asRunResultRecordView` private or require a verified token; add a regression test that asserts each of the three tamper classes throws.

@@ -1,37 +1,45 @@
-# Stage 4 — Copper safety
+# Stage 4: Copper safety — colostrum-neonatal-farmer
 
-## Stage verdict: Partially functional
+## Stage verdict
 
-Sheep dosed from `mineral-mix` are poisoned on a dose curve with vet cost, deaths, disease introduction and a 28-day withdrawal; `sheep-mineral` is clean, but the risk assessment is not exposed as a read-only tool.
+Partially functional (source-verified).
 
 ## Scope
 
-Trace sheep dosing from `mineral-mix` versus `sheep-mineral`, toxicity outcomes, vet cost, deaths, disease introduction and withdrawal gates.
+Sheep dosing from `mineral-mix` versus `sheep-mineral`, toxicity outcomes, vet cost, deaths, disease introduction and withdrawal gates.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `manage_livestock action=minerals` livestock `*`; copper read helper used by `w3-read-tools.ts:528` but no public `assess_copper_risk` tool | source-verified |
-| Provider schema/fallback/aliases | `quantityKg`, `lotId`, `clearDeficiencies` admitted | source-verified |
-| Dispatcher validation | lot and quantity checks as stage 3 | source-verified |
-| Handler | `mineralsFollowup` calls `assessCopperPoisoning` then `applyCopperPoisoning`, posts vet cost, persists poisoning and returns outcome (registry-livestock-followups.ts:554-600) | source-verified |
-| Engine | `assessCopperPoisoning` (livestock-nutrition.ts:463-534) triggers only for `speciesId==='sheep' && productId==='mineral-mix'`; `COPPER_TOXICITY_WITHDRAWAL_DAYS=28` (74); `applyCopperPoisoning` (641) | source-verified |
-| Night caller | treated herd withdrawal and disease fed into `advanceHerdDisease`/`advanceHerdForTick` | source-verified |
-| Persisted state/invariants | `herd.treatments`, disease, withdrawal ticks under `assertLivestock` | source-verified |
-| Observation | `withdrawal:` alert in `domainObservationAlerts` (observe-alerts.ts:1231) | source-verified |
-| Ledger/NAV/scoring | vet fee posts `veterinary`/`cash`; head loss reaches NAV | source-verified |
+| Read-only risk | `assess_copper_risk` follow-up calls `assessCopperRisk` and returns `readOnly: true` with no mutation | source-verified |
+| Product gate | `mineralsFollowup` accepts `mineral-mix` and `sheep-mineral`; cattle mix on sheep triggers poisoning | source-verified |
+| Toxicity math | `assessCopperPoisoning`/`applyCopperPoisoning` derive deaths, health loss and cost | source-verified |
+| Withdrawal | `COPPER_TOXICITY_WITHDRAWAL_DAYS` feeds `recordTreatment`/`withdrawalTicksRemaining` | source-verified |
+| Sale gate | `matchingWithdrawalActive` and `livestockSaleGate` block affected products/outlets | source-verified |
+| Ledger / NAV | Vet/death costs post through the treatment path; head loss reaches NAV | source-verified |
+| Invariants | Treatment ids are unique and bounded | source-verified |
 
 ## Positive path
 
-Dosing sheep with `sheep-mineral` is clean; dosing from the cattle bag commits poisoning, a vet bill, a 28-day withdrawal and possible deaths/infection.
+An agent reads copper risk before dosing, chooses `sheep-mineral` for lambs and avoids the toxicity withdrawal.
 
-## Negative/guard path
+## Negative / guard path
 
-Non-sheep or non-`mineral-mix` products return the clean assessment; insufficient cash blocks the lot purchase.
+Dosing sheep from `mineral-mix` causes the published toxicity outcome and blocks affected sales. Prior CN-F (no read-only assessment) is **closed**.
 
-## Findings
+## Exact source citations
 
-- **CN-F (Low):** no read-only copper-risk tool; `assessCopperPoisoning` is reachable only through a committing dose. Fix: export a validation-only `assess_copper_risk` action from `src/farmbench/tools/livestock/registry-livestock-followups.ts#manageLivestockFollowups` that returns the assessment without mutating state. Constants remain provisional per `lat.md/livestock-systems.md#Nutrition and growth`.
+- src/farmbench/tools/livestock/registry-livestock-followups.ts#assess_copper_risk#copperRiskFollowup#mineralsFollowup
+- src/farmbench/engine/livestock-nutrition.ts#assessCopperPoisoning#applyCopperPoisoning#COPPER_TOXICITY_WITHDRAWAL_DAYS
+- src/farmbench/engine/livestock-health.ts#recordTreatment#withdrawalTicksRemaining
+- src/farmbench/engine/food-safety.ts#matchingWithdrawalActive
+- src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate
 
-Source label: source-verified throughout. No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows; prior CN-F lead **historical**. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+None open at this stage.

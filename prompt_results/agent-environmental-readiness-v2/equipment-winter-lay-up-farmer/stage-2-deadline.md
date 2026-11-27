@@ -1,24 +1,23 @@
 # Stage 2 — Deadline
 
-Question: is the freeze threshold known early enough to act, and is it signalled?
+Question: is the freeze threshold known early enough to act, and signalled?
 
 ## Design intent
 
-`lat.md/season-workflows.md` and `lat.md/weather.md#Daily weather`: end-of-season close-out vs freezing-season timing; the prior audit found a calendar-only predicate with no observation deadline.
+`lat.md/season-workflows.md` fixes a 365-day horizon; `lat.md/machinery-labor.md#Acquisition and auctions` ties lay-up to a seasonal notice.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/engine/machinery.ts#isFreezingSeason(day, temperatureC)` (`:920-925`) uses the live temperature (<2 °C) when available, so the actual protection trigger is weather-driven.
-- `src/farmbench/engine/machinery.ts#daysUntilFreezingSeason` (`:927-931`) returns a calendar countdown; the `lay_up_machine` result publishes it as `daysUntilFreeze` (`tools/registry/machinery-logistics.ts:805`).
-- `get_machinery_status` publishes `freezing` and `freezingBasis` (`temperature` vs `calendar`, `tools/registry/machinery.ts:276-278`), so the agent knows which basis is in use.
+- `src/farmbench/engine/machinery.ts#daysUntilFreezingSeason(day)` (`:1256-1259`) returns `330 - day` inside the season and 0 once `day <= 45 || day >= 330`; `isFreezingSeason(day, temperatureC)` (`:1248-1253`) overrides the calendar with a real temperature below 2 °C.
+- `lay_up_machine`'s dry-run preview publishes `daysUntilFreeze: daysUntilFreezingSeason(state.clock.day)` (`tools/registry/machinery-logistics.ts:1219-1225`), so an agent can stage the decision before the freeze.
+- The Night pass in `realism_v1` stores on the first freezing night (`machinery-system.ts:1542-1544`); in `standard` the tool may be called any M/A/E day (`machinery-logistics.ts:1119-1120`).
+- Notice `MACHINE_LAID_UP` is emitted both by the tool (`:1285-1287`) and by the Night helper (`machinery-system.ts:1621-1624`).
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- The countdown is the fixed `330 - day` calendar band while enforcement is temperature-based; a warm late-fall or an early cold snap makes `daysUntilFreeze` wrong.
-- No `buildObservation` deadline entry names lay-up, so the compact observation gives no timed prompt to store machines (unlike winterisation, which publishes `winterisation.deadlineDay` at `observe.ts:968-976`).
-- The ≥25% cold-start alert (`observe-alerts.ts:883-890`) says "keep it in the shed" but names `configure_machine`, not `lay_up_machine`.
+- `daysUntilFreeze` is only returned for `dry_run: true`; the committed action result omits it, so an agent that lays up immediately cannot record how early it acted.
+- The published `daysUntilFreezingSeason` is a calendar prior; a warm autumn can delay the real freeze while the agent is told 0 days remain, and `observe.ts` does not publish `daysUntilFreezingSeason` as a standing field.
 
 ## How to fix
 
-- Compute `daysUntilFreezingSeason` from the seeded forecast (first day whose mean temperature < 2 °C) and publish it in `buildObservation` as a `lay_up` deadline with `enablingTool: 'lay_up_machine'`.
-- Point the cold-start alert at `lay_up_machine`/`refuel`.
+- Return `daysUntilFreeze` and `isFreezingSeason` in the committed tool result, and publish both in `get_machinery_status`.

@@ -1,25 +1,22 @@
-# Stage 4 — Nightly life and deadlines (forward contract)
+# Stage 04 — Nightly life and deadlines
 
-Verdict: **pass** — delivery/payment deadlines are published and settlement runs at Night with non-destructive default/force-majeure paths. Evidence: source-verified; runtime not re-probed.
+**Verdict: Partial (settlement live; cross-year deadline blind spot FWD-03).**
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| Delivery/payment deadlines in observation | source-verified | `observe-alerts.ts:399-421` | pass |
-| `settleDueForwardContracts` runs from market system | source-verified | `market-system.ts:46` | pass |
-| `settleDueCollections` collects receivables once | source-verified | `marketing-contracts.ts:310` | pass |
-| Force-majeure relief reconciles to `settled` | source-verified | `marketing-contracts.ts:944-1008` | pass |
-| Buyer default books haircut + reputation | source-verified | `marketing-contracts.ts:941,1281` | pass |
+| Nightly/annual lifecycle: accrual, notice/payment days | `engine/marketing-contracts.ts#settleDueCollections`, `engine/financial-lifecycle.ts#advanceFinancialLifecycles`, `engine/market-system.ts#applyDeliveryWindowMisses` (`market-system.ts:721`) | Collections and delivery penalties run from the market/finance Night systems (CA `finance.md#Lifecycles`) | S/CA |
+| Specific deadline and enabling tool | `tools/registry/finance.ts#namedDeadlines` at `219-227` | `contract_delivery:<id>` with `get_contract_terms`; `contract_appeal:<notice>` with `appeal_contract_default` | S |
+| Non-destructive missed-deadline path | `engine/marketing-contracts.ts` default haircut + `recordDefaultReputation` (`marketing-contracts.ts:941,1281`) | Default posts haircut and reputation hit; appeal restores relationship after evidence (CA `marketing-channels.md`) | S/CA |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + schema:** `roll_forward_contract`, `cancel_forward_contract`, `claim_force_majeure`, `get_contract_terms`.
-- **Registration/availability:** advanced-systems tools phase `*`; no availability predicate.
-- **Handler:** `marketing-contracts.ts` settlement functions; `advanced-systems.ts` claim/roll handlers.
-- **Engine mutation:** status transitions, receivable removal, reputation record, notices.
-- **Scheduler/Night:** market system night pass each of 365 days.
-- **Persisted state/invariants:** contract status + delivery quantities validated.
-- **Observation/alert:** `namedDeadlines` publishes `contract_delivery`/`contract_payment` with due day; enabling tool on roll/cancel.
-- **Ledger/NAV:** default haircut is a permanent loss priced at published recovery rate.
-- **Fix refs:** F-14 (settlement read enabling tool).
+- **Scheduler / Night caller**: `engine/tick.ts#runTick` → market and finance system slots → `createMarketSystem` / `createFinanceSystem` (CA `finance-night.md`).
+- **Engine mutation**: contract status `pending_payment → settled|defaulted`, `receivableCents`, `settlementCents`; ledger post through `postLedgerEntry`.
+- **Persisted state / invariants**: `state.market.contracts`, `state.ledger`, `state.reputation`; invariant hub validates status transitions.
+- **Observation / alert**: `get_contract_terms`, `get_contract_settlement`, `CONTRACT_DEFAULT` notice, `get_upcoming_obligations` wall.
+- **Finding FWD-03**: `finance.ts:220` requires `contract.deliveryYearIndex === state.clock.yearIndex` before publishing the delivery deadline. A contract signed for next year's delivery day (allowed by `markets.ts:927-930` style date rollover for futures and by `signForwardContract` for cross-year delivery) never appears in the current-year wall. Fix: absolute ordinal comparison as in FUT-02.
+- **Positive regression**: sign a day-10 next-year delivery contract on day 350; assert the deadline appears by day 360 with `enablingTool:'get_contract_terms'`.
+- **Negative regression**: a delivery beyond the 60-day horizon stays absent; settled contracts remain excluded (`finance.ts:221`).
+- **Evidence class**: S/CA; no runtime probe.

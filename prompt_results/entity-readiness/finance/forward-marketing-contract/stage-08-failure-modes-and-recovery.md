@@ -1,27 +1,23 @@
-# Stage 8 — Failure modes and recovery (forward contract)
+# Stage 08 — Failure modes and recovery
 
-Verdict: **pass** — failures are specific and non-destructive, with the caveat that the advertised settlement recovery tool does not exist (F-14). Evidence: source-verified; runtime not re-probed.
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Failure | Class | Source symbol | Result |
+| Guard | Code / path | Behavior | Class |
 |---|---|---|---|
-| Insufficient cash / capped price | source-verified | `signForwardContract` band clamps; `INSUFFICIENT_FUNDS` in sale paths | pass |
-| Ineligible collateral | source-verified | `UNKNOWN_COLLATERAL`; `lienSaleGuard` | pass |
-| Missed delivery/payment deadline | source-verified | `applyDeliveryWindowMisses`, `BUYER_DEFAULT_HAIRCUT_PCT` | pass |
-| Covenant breach | source-verified | `lender.ts#checkLenderCovenants:781` | pass |
-| Caller-forged price/floor/basis | source-verified | `signForwardContract` clamps + `ignoredArgs` | pass |
-| Duplicate settlement | source-verified | status `settled`, `settledYear`, receivable removal | pass |
-| Blocked sale | source-verified | `SALE_REQUIRES_LIEN_RELEASE → release_lien` | pass |
+| Insufficient cash / no crop | `markets.ts:373-388,417-427` | `VALIDATION_ERROR` / slot reason, state unchanged | S |
+| Ineligible collateral / lien | `lender.ts#lienSaleGuard` call sites | `SALE_REQUIRES_LIEN_RELEASE`, no cash moved | S |
+| Missed notice | `finance.ts:228-235` appeal deadline + `appeal_contract_default` | 30-day appeal path with evidence | S/CА |
+| Covenant breach | `lender.ts#checkLenderCovenants`, `covenantsNight` | Breach marker and spread step-up, not an opaque failure | S/CA |
+| Caller-forged price | `markets.ts:435-445` | `price`/`priceCents` rejected; basis/floor clamped in engine | S |
+| Duplicate settlement | contract `status` transitions in `marketing-contracts.ts` | Settled/defaulted contracts filtered out of open-term reads (`quotes.ts:652-657`); settlement idempotent by status (CA) | S/CA |
+| Blocked sale | enumerated lien call sites | Specific code plus `release_lien` enabling tool | S |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + schema:** `sign_marketing_contract`, `roll_forward_contract`, `cancel_forward_contract`, `claim_force_majeure`, sale tools.
-- **Registration/availability:** single registrations; `appeal_contract_default` has required-arg alternatives.
-- **Handler:** rejection arms return unchanged state; no cash on failure.
-- **Engine mutation:** `postLedgerEntry` balance guard; status guards against second settlement.
-- **Scheduler/Night:** each settlement subsystem returns a whole new state.
-- **Persisted state/invariants:** contract status/delivery invariants; default markers.
-- **Observation/alert:** enabling tools mostly registered; F-14 is the exception.
-- **Ledger/NAV:** no mint on rejected/default paths; haircut is a real loss.
-- **Fix refs:** F-14.
+- **Registry / availability**: codes registered in `tools/tool-codes.ts#TOOL_RESULT_CODES`; domain rejections mapped to `rejected` via `DOMAIN_REJECTION_CODES` (CA `tool-domains.md#Result codes`).
+- **Handler / rollback**: early returns use unchanged state; no partial ledger write before a gate.
+- **Night settlement**: default posts haircut and reputation, appeal restores — non-minting.
+- **Observation / recovery**: every rejection names the correcting tool (`get_contract_terms`, `release_lien`, `appeal_contract_default`).
+- **Evidence class**: S/CA; no runtime probe.

@@ -1,41 +1,41 @@
-# Verification record — neighbour coffee
+# Verification — neighbour coffee
 
-## Persona / run record
+| Scope | Verdict | Basis |
+|---|---|---|
+| Overall | **Partially functional** | source-verified: profile, cost, lag, band and persistence all present |
+| Technical support | **Partially functional** | source-verified gates; runtime not re-probed |
+| Economic viability | **Not verifiable** | no fixed-seed A/B comparison of owner-hours against decision value |
 
-- Ruleset `standard`; opening scenario `scripted_farm_year` / `createRun`; horizon 365 days (1,460 ticks). Seed context 1–3 from `docs/reference/scripted-year-baseline.json` (**committed-artifact**: `driver=scripted_farm_year`, `ruleset=standard`, `days=365`, `years=1`, `scenarioSeed=1`). That driver does not call `get_advice`, so no advice runtime result is implied.
-- **No runtime probe of any kind was executed.** Dispatcher probe, `bun test`, full check chain and live providers were not run, per contract. `runtime-probed` evidence count: 0.
-
-## Gate coverage
+## Seven gates
 
 | Gate | Result | Evidence |
 |---|---|---|
-| Exposed (exactly one entry, phase/domain, provider-visible, schema parity) | Pass with NC-10 | `info-advice.ts:201-212`; `registry.ts:135,452-462,541-543,607-665`; `input-schema-fallbacks.ts:75-91,709-728` |
-| Reachable (availability, no hidden prerequisite) | Pass with NC-08 | `registry.ts:519-538`; `dispatcher.ts:486-499` |
-| Executed (validation, normalization, idempotency, real handler) | Pass with NC-01 | `dispatcher.ts:1191-1201,1407-1411`; `tool-validation.ts:39-71`; `registry-types.ts:311-339`; `info-advice.ts:213-592` |
-| Effective (mutation, decision bridge, sale gates) | Partial (NC-03) | `market-advice.ts:306-388`; `markets-tool-sell-spot.ts:107-133,579-601` |
-| Observable / recoverable | Partial (NC-01, NC-05, NC-07, NC-10) | `observe.ts:2281-2290`; `observe-alerts.ts:1579-1601`; `tool-codes.ts:748` |
-| Settled / durable | Pass | `info-advice.ts:481-484`; `tick.ts:99-104`; `invariants.ts:152,162,906`; `invariants-extra.ts:1126-1185` |
-| Repeatable / economical | Partial; economics not verifiable | `market-advice.ts:168-181`; `labor-system.ts:485-489`; `scoring.md` |
+| Exposed | Pass | one row in PUBLISHED_ADVICE_SOURCES; schema admits source/topic/signalRef |
+| Reachable | Pass | zero-cost read passes cash gate even at negative cash |
+| Executed | Pass | owner-hours charged, request deduped, signal delivered at Night |
+| Effective | Partial | price signal can move spot; non-price topics advisory-only |
+| Observable + recoverable | Pass | read/pending/signal published; six specific rejection codes |
+| Settled + durable | Pass | no cash entry for zero-fee reads; owner-hours persisted |
+| Repeatable + economical | Not verifiable | no fixed-seed owner-hour value comparison (ADV-04) |
 
-## Symbols / tools verified present (grep)
+## Symbols opened and callers searched
 
-`PUBLISHED_ADVICE_SOURCES` (`info-network.ts:53`), `adviceSource` (`:137`), `adviceObservation` (`:315`), `adviceQualityMultiplier` (`:376`), `adviceBiasScore` (`:357`), `adviceConflictDiscount` (`:365`), `MIN_ADVICE_ERROR_BAND_MULTIPLIER` (`:276`), `rumourItem` (`:208`), `seededBriefingRumours` (`:254`), `adjustedRiskRate` (`:531`), `infoAdviceToolEntries` (`info-advice.ts:201`), `get_advice` (single registry entry `registry.ts:135`), `AdviceRead`/`adviceReadId`/`recordAdviceRead`/`activeAdviceReads` (`info-state.ts:174,220,230,240`), `makePendingAdviceRequest`/`advanceAdviceNight`/`adviceSaleDecision`/`adviceSaleMemo`/`adviceSignalView`/`chargeAdviceHours`/`adviceOwnerHoursToday` (`market-advice.ts:276,307,371,391,396,142,135`), `advisedVisitCostCents`/`advisedLagDays`/`adviceSubscriptionMultiplier` (`info-subscriptions.ts:165,183,245`), `advisorAdvice` (`advisories.ts:52`), `TOOL_REGISTRY`/`availableToolsForState`/`providerVisibleTools`/`exportToolSchemas`/`toolViewFor` (`registry.ts:401,519,541,607,560`), `validateToolArgs` (`tool-validation.ts:39`), `normalizeToolArgKeys`/`TOOL_ARG_ALIASES`/`isToolAvailableInPhase` (`registry-types.ts:311,231,143`), `invokeTool` (`dispatcher.ts:805`), `isKnownToolCode`/`TOOL_RESULT_CODES`/`DOMAIN_REJECTION_CODES` (`tool-codes.ts:748,149,588`), `runTick` (`tick.ts:80`), `buildObservation` (`observe.ts:2293`), `postLedgerEntry`/`accountBalanceCents` (`ledger.ts:141,203`), `assertStateInvariants` (`invariants.ts`), `assertAdviceState` (`invariants-extra.ts:1126`), `scoreFarmRun` (`scoring.ts`), `ownerHoursForState` (`scheduler/capacity.ts:344`), `ownerStatusPayload` (`wellbeing-system.ts:433`), `resetAdviceVisitsForYear` (`market-advice.ts:169`).
+Opened: `info-network.ts:53-145,276-384`, `info-advice.ts` (all), `market-advice.ts` (all), `info-subscriptions.ts:183-280`, `info-state.ts`, `tick.ts`, `finance-system.ts:146`, `sell-spot`. Callers searched: `adviceRequestKey`, `chargeAdviceHours`, `advisedLagDays`, `adviceObservation`, `staleRead`.
 
-## Symbols / codes searched and found ABSENT (findings)
+## What was NOT verified
 
-- `INVALID_TOPIC`, `DUPLICATE_ADVICE_REQUEST` — absent from `src/farmbench/tools/tool-codes.ts` and all other source files except `info-advice.ts:274,346` (NC-01).
-- `adviceReadId`, `read_id` — absent from `get_advice` generated schema keys (`input-schema-fallbacks.ts:671`, `tools/input-schema-fallbacks.json` `tools.get_advice`) though the handler reads them (NC-10).
-- No second `get_advice` registration and no subscription covering `neighbour_coffee` were found (passes).
+- No `bun test`, no full check chain, no lint/typecheck run.
+- No fixed-seed public-dispatcher probe (not authorized); runtime is **not re-probed**. No tool-call success is claimed.
+- No live model provider or `farmbench run` invocation.
+- No source, test, catalog, config, `lat.md/`, or sibling output folder was modified.
 
 ## Evidence-class ledger
 
-| Class | Use in this pack |
+| Claim | Class |
 |---|---|
-| source-verified | All stage matrices; all 10 findings; all symbol/line citations above |
-| committed-artifact | Persona seeds/horizon only (`scripted-year-baseline.json`) |
-| runtime-probed | None |
-| historical | `entity-readiness/contractors/market-analyst/` consulted for document format only, not for status |
+| Published profiles, handler mutations, multiplier chains, settlement and observation wiring | **source-verified** |
+| 365-day/1,460-tick horizon and standard ruleset | **committed-artifact** (`docs/reference/scripted-year-baseline.json`); not proof of this entity |
+| Prior audit verdicts and finding IDs | **historical**; re-derived against current source |
+| Any fixed-seed dispatcher or sale result | **not present** — no **runtime-probed** evidence |
 
-## What was not verified
-
-No dispatcher invocation, no fixed-seed 365-day `get_advice` loop, no availability-at-runtime check, no actual owner-hour/fatigue delta, no second-season replay, no bundle/NAV recomputation. All such statements are explicitly source-verified structural claims or marked not verifiable.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

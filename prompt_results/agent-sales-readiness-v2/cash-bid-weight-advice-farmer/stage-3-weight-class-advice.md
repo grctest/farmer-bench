@@ -1,22 +1,42 @@
-# Stage 3 — Weight-class advice
+# Stage 3: Weight-class advice
 
-The advice helper must return a genuine per-class signal that can be bound to a real animal herd and acted on.
+## Claim under audit
 
-## What works
+Does `weightClassAdvice` return a genuine sell/wait signal per class?
 
-- `[src/farmbench/engine/market-rhythm.ts#weightClassAdvice]` (`market-rhythm.ts:154-167`) compares `weightKg` against `WEIGHT_CLASSES` kg bands for cattle/hog (`:34-38`) and returns `light→wait`, `target→sell`, `heavy→sell` with `targetKg`. The `manage_markets action=weight` route normalizes species aliases and echoes the assessment (`tools/registry/market-rhythm.ts:63-96`); `tests/unit/engine/market-rhythm.test.ts:86-90` covers a live signal.
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| `weightClassAdvice` | source-verified | `market-rhythm.ts:155-167` + `WEIGHT_CLASSES:35-38` — cattle 450/620/800kg, hog 90/120/145kg; `light→wait`, `target→sell`, `heavy→sell`. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- `WeightClassAssessment.advice` declares `'wait'|'sell'|'finish'` (`market-rhythm.ts:40-45`) but the **`finish` branch is dead** — no weight returns it. The agent cannot ask "should I finish this herd?". `[[lat.md/events-markets#Market report rhythm]]`
-- The tool takes a caller `weightKg` with no `herdId`, so advice is not bound to real livestock state; kg bands are constants with no marginal-gain economics (feed cost, price, slot capacity).
-- `send_to_processing` computes payout directly from `herd.avgWeightKg` and catalog prices (`tools/registry/markets.ts:1026-1048`) and never calls the advice helper; no livestock sale path consumes it.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Advice | `manage_markets action=weight` | species alias normalization (`registry/market-rhythm.ts:63-95`) | pure function of weight | none | no state write | cls/advice/targetKg | no cash | `market-rhythm.ts#weightClassAdvice` | source-verified |
 
-- Implement the `finish` branch with feed/gain economics, add `herdId` and derive weight from `state.livestock`, return `enablingTool:'send_to_processing'` and surface `weightClass`/`advice` in the processing-sale result; add a test covering all three advice values.
+## Verdict
 
-## Evidence
+**Partially functional (read path).** Genuine non-constant advice source-verified, but no sale consumes it (CB-01). No runtime probe.
 
-- `market-rhythm.ts:34-45,154-167`; `tools/registry/market-rhythm.ts:63-96`; `tests/unit/engine/market-rhythm.test.ts:86-90`; `tools/registry/markets.ts:1026-1048`.
-- Probe unrun (EIO); dead branch and missing caller verified by source.
+## Findings raised by this stage
+
+### CB-01 — High — Cash-bid and weight-class advice have no live sale consumer
+
+`cashBidCents` and `weightClassAdvice` are defined only in `market-rhythm.ts:137-167` and are called only by `tools/registry/market-rhythm.ts:55-96` (`manage_markets action=bid/weight`), which returns read-only data with unchanged state. Repository search found no other caller, so no accepted bid ever becomes cash, a receivable or a standing change. The signal layer is advisory-only by construction.
+
+**Fix:** Add an executable sale route that consumes a `signalRef` from `manage_markets action=bid` (or park a limit order at the quoted bid) and settle through `sellSpotLot`/`settleLimitOrdersNight`.
+
+**Positive regression:** A `bid` signal followed by a sell action produces cash and a standing credit at the engine close.
+
+**Negative regression:** A `bid` signal followed by any action leaves cash unchanged; test must fail after fix.
+
+## Regression scenarios
+
+Positive: a 400kg cattle returns `light/wait`; 820kg returns `heavy/sell`. Negative: all weights return the same advice; test must fail.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

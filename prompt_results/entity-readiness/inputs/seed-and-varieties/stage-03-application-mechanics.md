@@ -1,35 +1,33 @@
 # Stage 3 — Application mechanics — `seed-* / variety ids`
 
-`plant_field` completion sets population via `seedRateSeedsPerAcre`/`seedPopulationForCrop` and variety traits via `rankVarietiesCanonical`/`resolveVarietyTraits`. The prompt-cited `rankVarieties` is only an advisory read helper; live settlement uses `rankVarietiesCanonical`.
+Population and variety helpers are live, but the population does not reach the persisted `createCropStand`; only canola uses it for a crusting target.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| `seedRateSeedsPerAcre` sets effective seeds/acre at order creation | source-verified | PASS | src/farmbench/tools/registry-work-order-planting.ts:794; catalog/seed-populations.ts:193-206 |
-| `varietiesForCrop`/`rankVarietiesCanonical` drive planting variety choice | source-verified | PASS | src/farmbench/tools/registry-work-order-planting.ts:634, :1297 |
-| `seedPopulationForCrop` consumed at settlement | source-verified | PASS | src/farmbench/engine/crop-completion.ts:904 |
-| `resolveVarietyTraits` reads catalog + engine traits at settlement | source-verified | PASS | src/farmbench/engine/crop-completion.ts#resolveVarietyTraits:331-370, :737 |
-| `rankVarieties` is advisory-only (observe tool) | source-verified | FINDING (Low) | src/farmbench/tools/registry/observe.ts:1396; engine/varieties.ts:197 |
-| Seed inventory required at planting | source-verified | PASS | src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder:1233, #consumeSeedInventoryForPlantOrder:1291 |
+| seedRateSeedsPerAcre / seedPopulationForCrop | source-verified | PASS | seed-populations.ts:203-260 |
+| Live caller only for canola target | source-verified | FINDING | crop-completion.ts:943 |
+| createCropStand has no population argument | source-verified | FINDING | phenology.ts:352-390 |
+| rankVarietiesCanonical merges engine + catalog | source-verified | PASS | varieties.ts:278-326; registry-work-order-planting.ts:59,1297 |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `plant_field` requires field/crop/seed units; optional `varietyId`, `seedLotId`, `seedUnit`, `populationFactor`, machine/operator, zones.
-- **Registration/availability.** `field-work.ts:104`; phase M/A/E; seed domain availability.
-- **Handler.** `registry-work-order-planting.ts#createPlantWorkOrder` → inventory gate → `maybeActivateCropWorkOrder`.
-- **Engine mutation.** Completion at `crop-completion.ts:2361` creates `field.cropStand` with population/variety traits; inventory consumed once.
-- **Scheduler/Night caller.** `runTick:80`, `systems.ts:144`.
-- **Persisted state/invariants.** `field.cropStand`, inventory seed lots; `invariants.ts:704-712` validates populationFactor ∈ (0,1].
-- **Observation/alert.** `get_field_status`, variety/population read tools (`w3-read-tools.ts:97,380`).
-- **Ledger/NAV.** Seed inventory book value consumed; stand value at harvest.
-- **Exact source symbols.** `seed-populations.ts#seedRateSeedsPerAcre:193`, `#seedPopulationForCrop:214`; `varieties.ts#varietiesForCrop:189`, `#rankVarietiesCanonical:278`, `#rankVarieties:197`; `registry-work-order-planting.ts:634,794,1297`; `crop-completion.ts:331,737,904`.
-- **Evidence class.** Source-verified; runtime not probed.
+- **Tool/action + schema.** `order_input` (product/item, quantity/qty, supplier, variety, seed-lot options) and `plant_field` (field_id, crop/crop_id, seed_units); schemas closed with required alternatives in registry.ts:271-415.
+- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
+- **Handler.** inputs.ts:148-470 validates product against catalog, variety crop match, refuge, COD then calls placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
+- **Engine mutation.** placeInputOrder (input-market.ts:532) debits deposit/prepaid once; deliverDueInputOrders (976) mints inventory lot with `seedLot` identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
+- **Scheduler/Night caller.** inputDeliveryEtaTick (954) schedules morning delivery; market-system.ts:715 calls deliverDueInputOrders; runTick (tick.ts:19) drives phases.
+- **Persisted state/invariants.** `state.inventory` lots with productId `seed-<crop>` and optional `seedLot`; `inputMarketSeedConsumption.workOrderIds` dedupes consumption; assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), input seed shortage alerts (1421).
+- **Ledger/NAV.** Deposit/prepaid at order; inventory debit at delivery (postLedgerEntry); expense at planting; scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `ProductCatalogSchema`, `loadProductCatalog`, `CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled/durable PASS. Repeatable PASS. Finding: ranker citation drift.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled PASS. Repeatable PASS (structural).
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — population/variety settlement source-live; cited ranker is advisory.
+**Partially functional** — variety choice reaches ranking; population is a catalog claim, not stand state (F-02).

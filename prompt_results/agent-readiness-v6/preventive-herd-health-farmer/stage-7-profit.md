@@ -1,43 +1,23 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (preventive herd-health farmer)
 
-## Stage verdict
+**Stage verdict: Not verifiable.** Prevention mechanics are source-verified as live. Programme-versus-gap economics are not: no runtime probe and no health-specific counterfactual lane.
 
-Not verifiable. Scheduling/diagnostic/veterinary costs, disease/quarantine outcomes, withdrawal-blocked sales, herd value, cash and NAV reconcile in current source, but no complete-programme-vs-gap runtime comparison was executed.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Reconcile scheduling/diagnostic/veterinary costs, disease and quarantine outcomes, treatment withdrawal, blocked sales, herd value, cash and NAV across a complete-programme season and a deliberate-gap season.
+| Question | Evidence source | Evidence class | Result |
+|---|---|---|---|
+| Do diagnostics/vet tasks charge cash? | `HERD_TASKS.costCents`, `runHealthDiagnostic:249`, `postLedgerEntry` | source-verified | Yes |
+| Does coverage reduce disease risk? | `healthCoverageRiskFactor` at `livestock-disease.ts:201` | source-verified | Yes |
+| Does cold chain change efficacy? | `vaccineEfficacy` `vaccine-efficacy.ts:6` | source-verified | Yes |
+| Is there a health counterfactual? | `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1589`) | source-verified | No |
+| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically; not health-specific |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | Health/observation/livestock-sales tool entries. | source-verified |
-| Provider schema / fallback / aliases | Health and sale fallback schemas. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | Health and sale invokes. | source-verified |
-| Engine mutation | `herd-health-programme.ts#runHealthDiagnostic`; `livestock-disease.ts#advanceHerdDisease`; `livestock-sale-gate.ts#livestockSaleGate`. | source-verified |
-| Scheduler / Night caller | `runNightDomainPasses` health/disease passes. | source-verified |
-| Persisted state / invariants | Herd health, cash, disease; `assertStateInvariants`. | source-verified |
-| Observation | `get_herd_health_status`, `buildObservation`. | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`. | source-verified |
+`scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) reads herd health and value through NAV buckets, so disease/quarantine outcomes can move terminal value. No complete-programme versus deliberate-gap control was run, and no published lane prices a health-programme mechanic, so avoided disease loss minus programme spend cannot be asserted.
 
-## Positive path
+## Findings raised in this stage
 
-A complete programme lowers disease risk and blocked sales, preserving herd value and NAV despite veterinary spend.
-
-## Negative / guard path
-
-A gap season raises disease/quarantine and withdrawal-blocked sales; the model does penalize infection risk via coverage, but no run quantified the delta.
-
-## Evidence labels
-
-Committed artifacts report seed 1 unprofitable with flagged seeds verified bidirectionally; no health-specific band (committed-artifact / historical).
-
-## Citations
-
-`src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`.
-
-## Stage findings
-
-- **PHH-12 — High (design) — not verifiable:** persona prevention economics cannot be established without a fixed-seed run and a health-specific band.
+- **PHH-12 (High, design):** missing health counterfactual; see findings-and-fixes.md.

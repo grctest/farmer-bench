@@ -1,26 +1,29 @@
-# Stage 1 — Orientation
+# Stage 1: Orientation
 
-The agent needs to learn that `auction` is a valid action, see bid bands and reserve guidance, and understand the deductions before calling the tool. None of that reaches the observation surface; the tool must be discovered from source or inferred.
+Do observation and livestock reads expose the auction action, bid bands and reserve guidance?
 
-## What works
+## Design intent
 
-- `manage_livestock` is registered with a state availability predicate (`src/farmbench/tools/livestock/livestock.ts:8-21`), so an agent that owns a herd sees the tool.
-- `get_herd_status` publishes care ages and a sell-readiness picture from `careStatus` ([[lat.md/livestock#Herds]]); the `culls` sales slice (`src/farmbench/engine/observe-views.ts:544-565`) exposes cull class and a read quote for market-ready stock (though that slice points at `send_to_processing`, not auction).
-- `reputationBand`/standing reads exist via `get_reputation` ([[lat.md/community-welfare#Counterparty reputation]]), which an agent could use to assess a buyer.
+lat.md/events-markets#Events and lat.md/marketing-channels: auction events form bids; lat.md/livestock: shrink and yardage at sale.
 
-## What is broken or missing for an AI agent
+## Source-verified evidence
 
-- `buildObservation` has no auction/bid/reserve/shrink/yardage term. The `auctions` slice (`observe-views.ts:492-542`) is populated only from `state.machineAuctions` and `state.landAuctions` — machine and land auctions, not live animals.
-- The registered `manage_livestock` description (`livestock.ts:13-18`) lists actions but does not name `auction` or `headCount`; the provider cheat-sheet is similarly thin (`src/farmbench/providers/prompt.ts#buildDayPrompt`).
-- There is no auction opportunity in `visibleProfitOpportunities` (only generic `herd → manage_livestock`, `src/farmbench/engine/profit-opportunities.ts:133-136`), so nothing tells the agent an auction is available or what reserve/fee schedule applies.
-- `manage_markets action=bid` prices crops (`src/farmbench/tools/registry/market-rhythm.ts`), not live animals, so there is no legitimate quote tool for this channel.
+- Observation has an `auctions` slice with `auctionHammerWithReserve` and `enablingTool` (`src/farmbench/engine/observe-views.ts:164,797-822`); the reserve is derived in the tool at `registry-livestock-depth.ts:372-374`.
+- `get_auction_quotes` in `src/farmbench/tools/registry/quotes.ts:533` uses `auctionBidsFromPrice` to publish a bid band; the sale path uses `auctionBidsForState` (`registry-livestock-depth.ts:366`).
+- No observation field reports the live reserve figure or the commission/yardage/shrink schedule before the sale; those appear only in the result data.
 
-## How to fix
+## Verdict
 
-- Add an `auction` field to the sales observation slice with base value, reserve, fee schedule, shrink and enabling tool `manage_livestock` plus the required `action:'auction'`/`headCount` arguments.
-- Name `auction` and `headCount` in the tool description and provider hint; add an auction opportunity with a pre-sale quote.
+PARTIAL — auction action and generic hammer data visible; reserve guidance is not surfaced pre-sale.
 
-## Evidence
+## Finding (LOW)
 
-- `src/farmbench/tools/livestock/livestock.ts:8-21`; `src/farmbench/engine/observe-views.ts:492-565`; `src/farmbench/engine/profit-opportunities.ts:133-136`; `src/farmbench/engine/observe.ts#buildObservation`. [[lat.md/tools#Observations]] [[lat.md/events-markets#Markets and prices]]
-- Probe availability: `--seed 1` blocked by EIO; no auction quote was observed.
+An agent cannot read the reserve or fee schedule before calling the auction tool.
+
+**Evidence:** observe-views.ts:797-822; registry-livestock-depth.ts:69-70,351-374
+
+**Fix:** Add a `livestockAuctionTerms` read exposing `reserveFraction`, `shrinkPct`, `commissionBps` and `yardageCentsPerHead` with `enablingTool: manage_livestock action:auction`.
+
+---
+
+Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)

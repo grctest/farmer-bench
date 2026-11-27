@@ -1,39 +1,46 @@
-# Stage 3 — Collateral
+# Stage 3: Collateral — lender-covenant collateral farmer
 
 ## Stage verdict
 
-Partially functional. Eligibility, borrowing base, pledge/release and lien-sale guards have live callers and state-derived values; no runtime replay of duplicate pledge/release was executed (source-verified; runtime not re-probed).
+Partially functional (source-verified; runtime not re-probed).
 
 ## Scope
 
-Verify `pledge_collateral`, `release_lien`, `request_credit collateralId=...` and `borrow_operating_line`: asset-derived vs caller-stated value, pending pledges, headroom, duplicate pledges/releases, lien-sale guards on every outlet and release recovery.
+`pledge_collateral`, `release_lien`, `request_credit collateralId=...`, `borrow_operating_line`; asset-derived value, pending pledges, headroom, duplicate pledges/releases, lien guards on every outlet and release recovery.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `pledge_collateral`/`release_lien`/`request_credit` in `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; `borrow_operating_line` in `financeToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `collateralId`, `collateralValueCents`, `assetId` keys; caller value ignored by engine. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `financeCreditToolEntries` invokes. | source-verified |
-| Engine mutation | `src/farmbench/engine/lender.ts#eligibleCollateralFromState`, `#borrowingBaseFromState`, `#recordCollateralPledge`, `#recordLienRelease`, `#lienSaleGuard`; consumers in markets/machinery/logistics/market-channels tool entries. | source-verified |
-| Scheduler / Night caller | Lien state persisted across Night. | source-verified |
-| Persisted state / invariants | Pledge/lien markers on `state.lender`; unique ids; `assertStateInvariants`. | source-verified |
-| Observation | `get_lender_status` borrowing-base/headroom view; `LIEN_RELEASED` enabling tool at `observe-alerts.ts:1426`. | source-verified |
-| Ledger / NAV / scoring | Draw/line cash via `postLedgerEntry`; scoring lien-agnostic (LC-16). | source-verified |
+| Registry entry + phase | `finance-credit.ts#financeCreditToolEntries` pledge/release/request; `finance.ts` operating line | source-verified |
+| Provider schema / fallback | `collateralId`, `loanId`, `amountCents`, `product` keys registered | source-verified |
+| Dispatcher validation | `resolveCollateralValueCents` requires a real machine/structure/lot, else `UNKNOWN_COLLATERAL` (`finance-credit.ts:690-702`) | source-verified |
+| Handler | `recordCollateralPledge` (`:720`), `recordLienRelease` (`:791`), pending pledge settled at disbursement (`finance.ts:709`) | source-verified |
+| Engine mutation | Funds keyed by `collateralValueKey`; headroom from `pledgedCollateralHeadroomCents` and `pledgedCollateralValueCents` | source-verified |
+| Scheduler / Night caller | `settleDueCreditDisbursements` converts a pending pledge into a recorded pledge once | source-verified |
+| Persisted state / invariants | Pledge/release markers unique on applications; `lienSaleGuard` enforced across outlets | source-verified |
+| Observation / alert | `COLLATERAL_PLEDGED` notice with id from `applications.length` | source-verified |
+| Ledger / NAV / scoring | Pledged assets counted once in NAV; liened sale refusal is non-destructive | source-verified |
 
 ## Positive path
 
-The agent pledges eligible owned-land equity at the single advance rate, gains headroom, borrows the operating line, and releases the lien after repayment; sale outlets honor the lien guard.
+Pledging a real asset raises headroom; a disbursement settles the pending pledge once; liened assets cannot be sold through any guarded outlet until release.
 
 ## Negative / guard path
 
-A caller-stated collateral value is ignored; an ineligible asset or duplicate pledge/release returns a specific rejection; a liened asset cannot be sold on any outlet.
+Duplicate pledge or release is refused; an unknown collateral id returns `UNKNOWN_COLLATERAL` without mutating state.
 
-## Citations
+## Exact source citations
 
-`src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; `src/farmbench/engine/lender.ts#eligibleCollateralFromState`, `#borrowingBaseFromState`, `#recordCollateralPledge`, `#recordLienRelease`, `#lienSaleGuard`.
+- `src/farmbench/tools/registry/finance-credit.ts:690-735`, `:791`
+- `src/farmbench/engine/lender.ts#recordCollateralPledge`, `#recordLienRelease`, `#lienSaleGuard`, `#eligibleCollateralFromState`, `#borrowingBaseFromState`
+- `src/farmbench/engine/finance.ts#settleDueCreditDisbursements`
 
-## Stage findings
+## Evidence labels
 
-No new stage-specific defect confirmed (source-verified); scoring lien-agnosticism is LC-16 (stage 7).
+**source-verified**; no runtime probe.
+
+## Stage-specific findings
+
+- **M-43-1 (Medium):** `eligibleCollateralFromState` (`lender.ts:158-161`) hardcodes `livestockWithIdCents:0` and `insuredGrowingCropCents:0`, so the borrowing base (and therefore credit headroom) never counts two advertised collateral classes.
+- **M-43-2 (Medium):** the pledge notice id uses `NOTICE-PLEDGE-<year>-<day>-${applications.length}` (`finance-credit.ts:721`). Because `recordLienRelease` removes an application marker, a pledge→release→re-pledge on the same day reuses the id; notice dedupe by id can then hide the second event.

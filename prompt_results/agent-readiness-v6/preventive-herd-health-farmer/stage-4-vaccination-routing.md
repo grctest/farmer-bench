@@ -1,39 +1,22 @@
-# Stage 4 — Vaccination routing
+# Stage 4 — Vaccination routing (preventive herd-health farmer)
 
-## Stage verdict
+**Stage verdict: Partially functional.** Three public routes write pathogen/efficacy records or care/vet charges, and disease risk consumes a coverage-derived multiplier. Programme diagnostics do not stamp the care ledger, so neglect health penalties are not credited. No runtime probe; source-verified.
 
-Partially functional. Programme vaccination now rolls cold-chain efficacy, writes efficacy to the vaccination record and is deduplicated by interval/expiry; care-ledger stamping is absent and no runtime replay of duplicate doses was executed (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Compare `run_herd_diagnostic kind=vaccinate`, `husbandry_task task=vaccinate` and `manage_livestock action=call_vet`: pathogen/efficacy records, cold-chain roll, duplicate vaccination/charges, care-ledger writes and disease-risk consumers.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `run_herd_diagnostic kind=vaccinate` | kind, operator, `allowEarly` | `herdHealthToolEntries` | `vaccinateHerd` `src/farmbench/engine/livestock-disease.ts:237`: min interval, expiry `year+1`, efficacy from `vaccineEfficacy` | disease Night reads coverage | task result | source-verified |
+| `husbandry_task task=vaccinate` | task, herd, operator | `animalCareToolEntries` `src/farmbench/tools/registry/animal-care.ts:301` | `recordCareTask` `src/farmbench/engine/care.ts:368` | care-driven health penalty | care status | source-verified |
+| `manage_livestock action=call_vet` | action | husbandry layer | vet fee and care stamp | — | notices | source-verified |
+| `vaccineEfficacy` | engine helper | `src/farmbench/engine/vaccine-efficacy.ts:6` | `max(0, 1 - excursions*0.1)` | consumed by vaccinate route | fridge status | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `run_herd_diagnostic` (`herdHealthToolEntries`), `husbandry_task` (`animalCareToolEntries`), `manage_livestock` (`livestock.ts`). | source-verified |
-| Provider schema / fallback / aliases | `kind=vaccinate`, `pathogen`, `task`. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | Herd-health, animal-care and livestock invokes. | source-verified |
-| Engine mutation | `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` :191-214 (efficacy roll via `vaccineEfficacy`), `src/farmbench/engine/livestock-disease.ts#vaccinateHerd` (:210-238, interval/expiry dedup and stored efficacy); `src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy`. | source-verified |
-| Scheduler / Night caller | `advanceHerdDisease` consumes stored efficacy at `livestock-disease.ts:181`; `advanceHerdWorkNight` rolls fridge excursions. | source-verified |
-| Persisted state / invariants | `herd.vaccinations` (capped 5) with efficacy/expiry; `assertStateInvariants`. | source-verified |
-| Observation | `get_herd_health_status` coverage; disease/quarantine notices. | source-verified |
-| Ledger / NAV / scoring | Veterinary charge via `postLedgerEntry`. | source-verified |
+`vaccinateHerd` refuses a repeat dose inside `VACCINATION_MIN_INTERVAL_DAYS`, writes `pathogen`, `expiresDay/expiresYearIndex` and a bounded efficacy, and caps stored records. The programmatic route passes `vaccineEfficacy(state)` so cold-chain excursions reduce protection; the care route writes a care stamp which feeds `herdIsNeglected`/`careStatus`. However `runHealthDiagnostic` never calls `recordCareTask`, so a completed programme vaccination is not a care-ledger event: a herd can be fully vaccinated in the programme yet register as neglected in care terms (PHH-11). Duplicate charges are prevented by the due gate, not by the care stamp.
 
-## Positive path
+## Findings raised in this stage
 
-A effective cold-chain roll stamps a vaccination record with efficacy; `advanceHerdDisease` applies it to infection risk and a repeat dose inside the interval is ignored.
-
-## Negative / guard path
-
-An excursion-degraded fridge lowers efficacy and may make the dose ineffective; no care-ledger task is stamped by the programme path (PHH-11).
-
-## Citations
-
-`src/farmbench/engine/herd-health-programme.ts:191-214`; `src/farmbench/engine/livestock-disease.ts#vaccinateHerd` (:210-238), `#vaccinationCoverageFor` (:46-64); `src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy`; `src/farmbench/engine/care.ts#recordCareTask`.
-
-## Stage findings
-
-- **PHH-11 — Low — still-open:** programme vaccination never calls `recordCareTask`; see findings-and-fixes.md.
+- **PHH-11 (Low):** programme diagnostics/vaccination do not stamp `recordCareTask`.

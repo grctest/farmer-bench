@@ -1,9 +1,13 @@
 # Stage 6 — Observation
 
-**Design intent.** `lat.md/tools.md#Observations`: alerts must surface risks in time to act and name an enabling tool.
+**Question:** do risk bands, introductions and hygiene alerts surface before losses?
 
-**Exposed / reachable.** `predationAlerts` (`predation.ts:578-650`) emits low bedding, high pest, overdue hygiene and recent kill alerts; `observe-views.ts:1790-1804` infers `enablingTool` from `requires` (`manage_predation action=hygiene`). `observe-alerts.ts:968-979` adds a range-housing kill alert with `enablingTool: 'move_herd'`. `buildObservation` (`observe.ts:667`) includes `predationRiskBand` in herd views (`foundation.ts:464`) and the alert list. `manage_predation action=risk` supplies the detailed band on demand.
+**Source-verified findings:**
+- `src/farmbench/engine/observe-views.ts:2200-2211` computes `predationRiskBand` from `herd.predation.events.length`: `≥3 → high`, `≥1 → medium`, else `low`. This is a **count of past events**, not the forward seasonal `predationRisk` used by the Night roll.
+- `src/farmbench/engine/predation.ts:440-464` already provides the correct `predationRiskView` (`nightlyRiskPct`, `peakDay`, `daysToPeak`) and `predationRisk` (`:364`) is the shared authority — but `observe-views.ts` does not import/call either.
+- `src/farmbench/tools/registry/predation.ts:119-127` exposes `manage_predation action=risk` with the forward view; `src/farmbench/tools/registry/foundation.ts:492-496` separately computes an event-count band for `get_herd_status` — a second, divergent projection.
+- `predationAlerts` (`predation.ts:739+`) and `manage_predation action=status` surface hygiene and event follow-up after the fact.
 
-**Broken / missing.** The detailed seasonal band (`predatorId`, `peakDay`, `daysToPeak`, `nightlyRiskPct`, control efficacy) is **not** in `buildObservation`; only the event-count `predationRiskBand` is. No alert fires pre-loss when a band is approaching its peak or when no control is installed. `predation:risk` alerts fire after kills have already landed. `enablingTool` values for hygiene alerts are whole strings like `manage_predation action=hygiene` rather than a bare tool name, which some dispatchers may not resolve.
+**Assessment (HIGH):** The passive band is reactive, so an agent relying on `get_observation` learns of risk only after kills have accrued. The correct forward signal is reachable only by an explicit, non-obvious tool call. This is the central readiness defect for this lens.
 
-**Fix.** Add the `predationRiskView` fields to `herdDecisionProjection`, emit a pre-peak alert with `enablingTool: 'manage_predation'`, and normalise `requires` strings to the bare tool name plus an `action` hint.
+**Fix:** in `observe-views.ts`, replace the event-count band with `predationRiskView(state, seed)` mapping `nightlyRiskPct` to `high/medium/low`, and add `daysToPeak` plus active `fox_raid`/`wildlife` flags. Make `foundation.ts` reuse it.

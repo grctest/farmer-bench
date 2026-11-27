@@ -2,31 +2,19 @@
 
 ## Question
 
-Do `interpolateSoilTestIdw` and sampling conditions change the reported value?
+Do `interpolateSoilTestIdw` and sampling conditions actually change the reported value?
 
-## Intended contract (docs)
+## Intended contract
 
-`lat.md/precision-agronomy.md#Soil testing:17` says sampling is "assessed by `assessSoilTestSamplingConditions`" and `interpolateSoilTestIdw` "builds a raster"; `soil-test.ts#SOIL_TEST_ERROR_MODEL:84-104` declares mean-preserving lognormal nutrient error whose field SD increases for flagged samples.
+`lat.md/precision-agronomy.md#Soil testing:17-24`: sampling-condition uncertainty, composite noise and IDW interpolation deliver noisy — not instant — value.
 
-## What works
+## Evidence
 
-- Composite noise is real and seed-addressed: `measureComposite` adds normal pH error and `applyNutrientError` multiplies lognormal sampling/lab factors (`soil-test.ts:682-822`), with `uncertaintyMultiplier` scaling the sampling CV (`:807-813`). Direct engine probe `P2`: identical seed/day, clean vs flagged conditions → `uncertaintyMultiplier 1→2`, nitrate `14→13`, and `soilTestNitrateCredit` flips to `null` because nitrate is invalidated.
-- `assessSoilTestSamplingConditions` produces structured warnings for recent fertilizer/manure, waterlogging, and >50 mm rain (`:246-297`), and `assertSoilTestRecord` cross-checks warnings against stored conditions (`:621-639, 917-948`).
-- IDW is live and correctly gated: `get_soil_report` calls `interpolateSoilTestIdw` only when `resultAvailable && samplingMode==='precision_grid'` (`observe.ts:812-830`). `P2`: 16-grid composites → 25-point raster, `method:'inverse_distance_weighting'`, `power:2`, 5×5; `P1`: standard mode produced no `idwSurface`.
-- `interpolateSoilTestIdw` rejects invalid geometry/composites and honours `excludedAnalytes` (`soil-test.ts:504-567`), so invalidated analytes are omitted from the raster.
+- **Source-verified:** `src/farmbench/engine/soil-test.ts#assessSoilTestSamplingConditions:248-305` emits severe warnings for recent fertilizer/manure (<28d), waterlogging (>90% filled pore space) and >50 mm rain in 7 days; `createSoilTestRecord:368-374` turns any warning into `uncertaintyMultiplier:2` and `invalidatedAnalytes`; `measureComposite` (`:682+`) applies sampling/lab error with that multiplier. So the *engine mechanic* exists.
+- **Source-verified:** `src/farmbench/engine/soil-test.ts#interpolateSoilTestIdw:512-575` builds a 5×5 raster from composite locations; its only live caller is `src/farmbench/tools/registry/observe.ts:909` inside `get_soil_report` (read-only surface).
+- **Runtime-probed:** at seed 1 the flagged `samplingConditions` argument was ignored (`warnings:[]`, `uncertaintyMultiplier:1`); scouting variants produced the same stored conditions. The waterlogging gate at `:270-288` uses `waterFilledPoreSpace = waterContentFraction / saturationFraction`; `field-work-advisory.ts:247` supplies `waterMm/1000` (metres) against dimensionless `soil.saturation`, so probe value `0.14/0.4 = 0.35 < 0.9` — the warning cannot fire from production wiring.
+- **Source-verified:** `precisionGridPrescription` (`field-work.ts:772`, `field-work-advisory.ts`) builds P/K prescriptions from composite ppm, not from `idwSurface`; the raster is diagnostic-only and absent for `standard` mode.
 
-## What is broken or missing for an AI agent
+## Verdict
 
-- **The noise the agent can actually generate is fixed.** Because conditions are state-derived and scouting is disconnected (Stage 1), `P2` showed the same `uncertaintyMultiplier:1` and the same analytes with or without nutrient/moisture scouting. The warning/raster mechanics are only reachable by hand-supplying conditions to the engine or by completing a real fertilizer work order before sampling.
-- The 5×5 IDW surface is produced but never consumed by a decision: no tool reads `idwSurface` to set a prescription or N rate; `precisionGridPrescription` derives P/K zones from composite ppm (`field-work.ts:1317-1365`), not from the raster. The raster is diagnostic output only.
-- The IDW surface is `undefined` for standard sampling (no composite locations), so an agent that cannot afford precision-grid sampling sees no raster at all even though the docs present IDW as part of soil testing.
-
-## Fix
-
-1. Land the Stage 1 fix (scout-declared conditions) so `uncertaintyMultiplier` and the raster actually move with the agent's sampling choices.
-2. Have `precisionGridPrescription` consume the `idwSurface` (or expose a `get_soil_idw_prescription` tool) so the noisy raster can change a real per-zone rate rather than only appear in a report.
-3. Return a coarse `idwSurface` for standard mode using field-centre locations, labelled lower fidelity, so the diagnostic is available at the base price.
-
-## Evidence citations
-
-`src/farmbench/engine/soil-test.ts#SOIL_TEST_ERROR_MODEL:84-104`, `#assessSoilTestSamplingConditions:246-297`, `#interpolateSoilTestIdw:503-567`, `#measureComposite:681-795`, `#applyNutrientError:797-822`; `src/farmbench/tools/registry/observe.ts:812-830`; `src/farmbench/tools/registry/field-work.ts#precisionGridPrescription:1317-1365`; `P1`, `P2` fields `uncertaintyMultiplier`, `composite0`, `idwSurface.points`.
+**Partially broken.** Composite noise is seeded and real, but the condition multiplier is unreachable from the tool surface and the IDW raster never changes a decision. Findings F1–F2 and F7 in [findings-and-fixes.md](findings-and-fixes.md).

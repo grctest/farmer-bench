@@ -1,36 +1,29 @@
-# Stage 3 — Nutrition: good and bad
+# Stage 3 — Nutrition on a stem/bunch basis (sunflower_flowers)
 
-**Gate result:** Exposed ✓ (generic fertilizer tools) · Reachable ✗ · Executed ✗ · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional** (SF-01, SF-04, SF-09).
+**Stage verdict:** Fully functional (source)  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
 
-## Persona
+## Intent
 
-Seed `1`, `standard`, default opening, 365-day horizon. **source-verified** current code; **committed-artifact** intent from `lat.md/crops.md#Nutrients and fertilizer`, `lat.md/nutrient-herd-detail.md`. Runtime not re-probed.
+N/P/K on stem basis, no oilseed 2,200 lb/bu basis.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
-|---|---|---|---|
-| Fertilizer products convert to N/P/K applications | `engine/fertilizer.ts#fertilizerNutrientApplication`, `#isFertilizerProductId`; `lat.md/crops.md:41` | source-verified | Exposed ✓ |
-| Uptake follows a beta curve over thermal time | `engine/nutrient-demand.ts#cumulativeBetaUptake:532`; `engine/crop-nutrients.ts#applyCropNutrientUptake:187` | source-verified | Effective (generic) |
-| N fruit-set coupling is limited to `pumpkin`/`dry_bean` | `engine/crop-nutrients.ts#nitrogenFruitSetFactor:87` | source-verified | Effective ✗ (no flower branch) |
-| N stress reaches yield for known crops | `engine/yield.ts#nitrogenStressFactor:97`; `agronomy.ts` nutrientQuality channel | source-verified | Effective (generic) |
-| Fall/wet-ground N loss and mass balance are live | `engine/soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance` | source-verified | Effective (generic) |
-| Oilseed `sunflower` has a 50 lb/ac N reference that must not silently feed the flower crop | `catalog/data/crops/sunflower.json:nitrogen_reference_lb_ac`; `catalog/economics.ts#nitrogenCostCentsPerAcre:123` | source-verified | Effective ✗ (SF-09) |
-| Stem-cut nutrient removal is unimplemented | `crop-completion.ts#applyCropWorkOrderCompletion:2394` | source-verified | Settled ✗ (SF-04) |
-| No ornamental N/P/K recommendation or lime requirement is catalogued | `catalog/data/crops/` (15 files) | source-verified | Reachable ✗ (SF-01) |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| Uptake and debit | source-verified | crop-nutrients.ts#applyCropNutrientUptake:187 / #settleCropNutrientsAtHarvest:336; crop-completion.ts:1349-1356 | flower harvest completion | pounds only for soil/residue via flowerBunchesToPounds |
+| N recommendation | source-verified | nutrient-demand.ts sunflower_flowers baseline :113; N reference 95 in JSON | recommendation engine | not silently 50 lb/ac oilseed default |
 
-## Full trace
+## Complete trace
 
-- **Public tool / action + schema.** `fertilise_field`, `apply_lime`, `order_input` in `tools/registry/field-work.ts` / `tools/registry/inputs.ts`; schemas merged at `tools/input-schema-fallbacks.ts:881`, validated at `runner/tool-validation.ts:39`.
-- **Registration / availability predicate.** `registry.ts:578,714`; requires a catalog-valid stand, which a flower id cannot produce.
-- **Handler.** `crop-completion.ts:2394` handles `fertilize`; `crop-nutrients.ts:187` and `nutrient-demand.ts:532` compute uptake; `soil.ts#applyNutrients`/`#applyLime` mutate pools.
-- **Engine mutation.** Nutrients persist on `field.soil` and `stand.soilNutrientUptakeKgHa` (`phenology.ts:329-333`); no flower stand to mutate.
-- **Scheduler / Night caller.** `agronomy.ts:775`; `tick.ts:26-43`.
-- **Persisted state and invariants.** `state/invariants.ts:102` validates pools; no flower values.
-- **Observation / alert.** `buildObservation:2280` reports N/water stress for known crops; no flower split-feeding or removal readout.
-- **Ledger / NAV settlement.** Fertilizer posts at completion for known crops; no stem cut to debit.
-- **Exact symbols.** `fertilizer.ts`; `crop-nutrients.ts:87,187`; `nutrient-demand.ts:532`; `yield.ts:97`; `crop-completion.ts:2394`; `economics.ts:123`.
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Defects
+## Gaps and findings
 
-SF-04 (Critical): no stem-cut nutrient debit. SF-09 (High): the oilseed N reference must be explicitly blocked from substituting for an ornamental feed requirement.
+No oilseed test-weight or crush-contract path found for the flower id.

@@ -1,45 +1,37 @@
-# Stage 6 — Manure overlap
+# Stage 6: Manure overlap
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Where reachable, trace apply_manure species/profile units, incorporation/volatilization, setbacks and compliance and check double counting against the MRTN readout.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`apply_manure` registered in manure.ts with domain `field_work`, phase `*`; engine helpers in manure-application.ts.
 
-Where the opening makes it reachable: apply_manure (*) through species/profile units, calculateManureNutrients, incorporation/volatilization, setbacks/winter flags, soil pools and compliance records; compare any manure credit with the MRTN readout to prevent double counting.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/manure.ts#apply_manure — field_work, '*'` | one entry; phase '*' with no domain guard | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#apply_manure` | manureKg/herdId/applicationMethod/setback keys admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation | source-verified |
-| Handler | `src/farmbench/tools/registry/manure.ts#apply_manure` | requires an accumulated herd manure source | source-verified |
-| Engine mutation | `src/farmbench/engine/manure-application.ts#calculateManureNutrients / #manureIncorporationTiming / #manureVolatilizationLossFraction` | nutrient and loss math | source-verified |
-| Scheduler / Night caller | `N/A — direct mutation, no work order` | no scheduler dependency in this entry | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/manure-storage.ts` | manure inventory and compliance records persisted | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | manure compliance notices surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | application labour/cost not modeled by this tool | source-verified |
+| Exposed | manure.ts#manureToolEntries apply_manure | source-verified | Pass |
+| Reachable | requires reachable manure inventory/domain | source-verified | Pass |
+| Executed | manure-application.ts#calculateManureNutrients:456 → manure.ts:400 | source-verified | Pass |
+| Executed | #manureIncorporationTiming:701 → manure.ts:575 | source-verified | Pass |
+| Effective | #manureVolatilizationLossFraction:313 → :496 | source-verified | Pass |
+| Settled/durable | one nutrient ledger | source-verified | Pass |
+| Observable | get_manure_applications | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-When a real herd exists, apply_manure derives N/P/K from stored manure units and records setbacks/incorporation on the field for inspection.
+- **Public tool/action and schema:** `apply_manure` (`*`) is the single public mutation (manure.ts).
+- **Registration and availability predicate:** Reachable only with manure inventory in the recorded opening; noted as a reachability limit.
+- **Handler / dispatcher validation & normalization:** Tool computes nutrients, incorporation and volatility before mutating soil.
+- **Engine mutation:** One nutrient ledger; `manureLbNPerAcre` netted once in `authoritativeCreditedNRecommendation`.
+- **Scheduler / Night caller:** Compliance records persisted; no separate Night credit.
+- **Persisted state and invariants:** Manure invariants validated.
+- **Observation / alert / recovery:** `get_manure_applications` exposes records.
+- **Ledger / NAV settlement:** No duplicate manure/legume/test credit; MRTN nets manure once.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-Reachability is limited to openings with manure inventory; the tool description states application labour, machinery and cost are not modeled, and manure credits are not applied by MRTN guidance (V29-02).
-
-## Exact citations
-
-- `src/farmbench/tools/registry/manure.ts#apply_manure`
-- `src/farmbench/engine/manure-application.ts#calculateManureNutrients`
-- `src/farmbench/engine/manure-application.ts#manureVolatilizationLossFraction`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V29-02 | Medium | manure credit not reconciled with MRTN. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

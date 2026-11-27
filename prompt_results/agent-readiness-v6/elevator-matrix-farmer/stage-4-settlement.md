@@ -1,47 +1,40 @@
-# Stage 4 — Settlement
+# Stage 4: Settlement
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Trace grade discounts, shrink, drying credits, cracked/mixing/inspection dockage, mycotoxin, malting/IP value and one inventory/cash posting; compare outlet gate parity.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`settle_elevator` (logistics.ts M/A/E) and `sell_spot` (sell-spot.ts E); `settledLotPriceCents` (market-sale-paths.ts:205) shared across outlets.
 
-settle_elevator (M/A/E) for hauled lots and sell_spot (E) for spot; grade discounts, shrink, drying credits, cracked/mixing/inspection dockage, mycotoxin, malting/IP value and one inventory/cash posting; parity with settle_specialty_contract, sell_direct and crop redirection.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/logistics.ts#settle_elevator; src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot; src/farmbench/tools/registry/markets.ts#marketsToolEntries` | all sale entries registered once | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#settle_elevator / #sell_spot` | lotId/quantityBu/inspect/scheduleHaul keys admitted; caller price keys filtered | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated closed validation | source-verified |
-| Handler | `src/farmbench/tools/registry/logistics.ts#settle_elevator` | builds ticket, checks lien, consumes lot, posts cash | source-verified |
-| Engine mutation | `src/farmbench/engine/elevator.ts#buildSettlementTicket / #elevatorSettlementWithReputation; src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | one authoritative grade/counterparty price | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/market-system.ts#settleLimitOrdersNight` | second, unguarded Night sale path | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/storage-state.ts#InventoryLotState` | lot quantity decremented once | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | postings and notices surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | cash debit / crop_sales credit balanced | source-verified |
+| Exposed | logistics.ts; markets-tool-sell-spot.ts | source-verified | Pass |
+| Executed | logistics.ts#settledLotPriceCents:1627; buildSettlementTicket:1838 | source-verified | Pass |
+| Caller-price integrity | logistics.ts:1951-1955 ignoredArgs | source-verified | Pass |
+| Effective | gradeDiscountFromPriceCents→logistics.ts:1735 | source-verified | Pass |
+| Settled/durable | sellSpotLot inventory decrement | source-verified | Pass |
+| Dead seam | elevator.ts#elevatorSettlementWithReputation:1198 | source-verified | V30-01 |
 
-## Positive path
+## Complete trace
 
-settle_elevator reconciles preview ticket lines to one cash posting with paid bushels and remaining lot quantity; caller basis/discount marks are clamped or ignored.
+- **Public tool/action and schema:** `settle_elevator` (M/A/E), `sell_spot` (E); compare `settle_specialty_contract`, `sell_direct`, `sell_product` gates.
+- **Registration and availability predicate:** Require a hauled/staged lot at the elevator; lien release enforced by `lienSaleGuard` (logistics.ts:1370).
+- **Handler / dispatcher validation & normalization:** Caller `priceCentsPerBu`/basis/premium are ignored for lot sales (logistics.ts:1466-1473) and echoed in `ignoredArgs`.
+- **Engine mutation:** `buildSettlementTicket` produces one ticket; `sellSpotLot` decrements inventory and posts cash once.
+- **Scheduler / Night caller:** No duplicate settlement at Night.
+- **Persisted state and invariants:** Lot quantity and value reconciled to the ticket.
+- **Observation / alert / recovery:** `ignoredArgs` disclose caller marks; `ELEVATOR_REJECTED` gives enabling tools.
+- **Ledger / NAV settlement:** One cash posting per lot sale.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-The no-lot settle_elevator calculator is not a sale; Night limit-order fills bypass lien/identity (V30-01); sell_spot omits missed-window standing (V30-02).
+- V30-01 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/tools/registry/logistics.ts#settle_elevator`
-- `src/farmbench/engine/elevator.ts#buildSettlementTicket`
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
-- `src/farmbench/engine/lender.ts#lienSaleGuard`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V30-01 | High | Night sale bypass. |
-| V30-02 | Medium | sale-outlet standing parity gap. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

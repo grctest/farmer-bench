@@ -1,44 +1,54 @@
-# Stage 7 — Service quality and gates
+# Stage 7: Service quality and gates
 
-**Bottom line:** All seven covenants are evaluated by `covenantResults` and consumed by `checkLenderCovenants` at the day-306 check; the six package documents are each required by `lenderPackageStatus` for a *complete* status, and four numeric thresholds are computed from state. But covenant checking is opt-in via any single filed document, the `no_new_debt` consent marker has no writer, and working capital is a cash-only proxy. **Partially functional.**
+Checks all seven covenants and six documents are evaluated at the day-306 check.
 
-## Full trace
+## Complete trace
 
-| Trace element | Reality | Exact source symbols | Evidence class |
-|---|---|---|---|
-| Public tool / action + exact schema | `file_lender_package(documents)`; `borrow_operating_line(amountCents)`; `buy_machine`; `get_lender_status(whatIf…)` | `finance-credit.ts:437-479`; `finance.ts:153-184`; `tools/registry/machinery.ts:485`; `finance.ts:875-1006` | SV |
-| Registration / availability predicate | M/A/E; no certification/capacity predicate on package filing | `finance-credit.ts:437-441`; `registry.ts:498-517` | SV |
-| Handler | Six names filtered from `LENDER_PACKAGE_DOCUMENTS`; `borrow_operating_line` writes `new_debt_without_consent` unless `lender_consent:new_debt` is present; machine purchase calls `withCovenantCapex` | `finance-credit.ts:443-463`; `finance.ts:161-181`; `machinery.ts:485` | SV |
-| Engine mutation | `covenantInputsFromState` builds WC/debt/NAV/current-ratio/capex/flags; `covenantResults` evaluates all seven; `checkLenderCovenants` posts waiver and persists breach markers | `lender.ts:652-679,266-324,689-804` | SV |
-| Scheduler / Night caller | `covenantsNight` (after settlement sweeps) and `interestAccrualNight` (step-up) | `lending-night.ts:131-177,56-91` | SV |
-| Persisted state + invariants | Breach markers are year-scoped (`covenant_breach_open:<year>:<name>`); capex funds key is reset to 0 on day 1 each year; markers/notice ids persist through ticks | `lender.ts:699-706`; `lending-night.ts:137-147`; `invariants.ts:826-833` | SV |
-| Observation / alert | `get_lender_status` returns all seven `covenants` results with `observed`/`threshold`; waiver/default notices name `get_lender_status` | `finance.ts:900,981`; `observe-alerts.ts:1510-1534` | SV |
-| Ledger / NAV settlement | Breach produces 25,000¢ × count fee and a persistent spread step-up that raises nightly interest | `lender.ts:338-356,717-753`; `lending-night.ts:66-74` | SV |
-| Consent gap | `lender_consent:new_debt` is read at `finance.ts:167` and has no writer anywhere in `src/` | `finance.ts:167`; grep of all source | SV |
-| Working-capital proxy | `workingCapitalCents: state.finance.cashCents` (documented proxy), not cash + receivables − current liabilities | `lender.ts:658-661` | SV |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
+| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
+| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
+| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
+| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
+| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
+| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
+| Exact source symbols | `lender.ts#LENDER_COVENANTS#COVENANT_THRESHOLDS#covenantResults#covenantInputsFromState#checkLenderCovenants`; `finance/lending-night.ts#covenantsNight` |
+
+## Stage-specific reality
+
+`LENDER_COVENANTS` lists seven names (`lender.ts:66-77`); `covenantResults` evaluates each against `COVENANT_THRESHOLDS` 500,000c working capital, 0.6 D/NAV, 1.2 current ratio, 200,000c capex plus boolean new-debt/insurance/collateral-sale tests (`:80-86,330-400`); `covenantInputsFromState` derives inputs from state (`:752+`). `checkLenderCovenants` runs from day 306 onwards via `covenantsNight` (`lending-night.ts:163`). `LENDER_PACKAGE_DOCUMENTS` has six entries (`lender.ts:53-60`).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Seven covenants enumerated and evaluated | SV | `lender.ts:54-63,266-324` |
-| Six documents required for completeness | SV | `lender.ts:41-49,86-94` |
-| Four thresholds computed from state | Partial | `lender.ts:68-74,652-679` (WC is cash-only) |
-| Covenant check live at day 306 | SV | `lender.ts:689-697`; `lending-night.ts:148` |
-| `no_new_debt` avoidable with consent | **Fails** | No writer for `lender_consent:new_debt` (FL-08) |
-| `capex_cap` has a real writer | SV | `credit.ts:748-765`; `machinery.ts:485` |
-| Missing document changes terms | **Fails for live terms** | `lenderPackageStatus` affects only `get_lender_status` (FL-03) |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Seven covenants evaluated with five thresholds | lender.ts:66-86,330-400 | source-verified | full |
+| Night caller at/after day 306 | lending-night.ts:163 | source-verified | full |
 
-## 7 gates
+## Gate assessment
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass | — |
-| Reachable | Pass | — |
-| Executed | Pass | Night check runs |
-| Effective | Partial | Real breach consequences, but consent gap, WC proxy and read-only completeness (FL-03, FL-08, FL-12) |
-| Observable/recoverable | Partial | Full results shown; no consent tool to recover from `no_new_debt` |
-| Settled/durable | Pass | Markers/postings survive |
-| Repeatable/economical | Partial | Unavoidable breach makes repeat borrowing costly |
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Related findings: **FL-02**, **FL-03**, **FL-08**, **FL-10**, **FL-12**.
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Covenant evaluation is live; the projection document dependency is noted in M-2.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

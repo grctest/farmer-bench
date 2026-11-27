@@ -1,28 +1,53 @@
 # Stage 5 — Operation, capacity, buffers and refuel
 
-**Stage verdict: Partially functional.** Seed, operator hours and wear are charged, but the planter's defining 12.2 m / 9 ac/h capacity is not used: work-order rate comes from caller-supplied/default 6 m × 6 kph × 0.8 efficiency.
+**Scope:** the single `planter_16row` machine (`Planter (16-row)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim / gate | Evidence (exact symbol, file:line) | Class | Result |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| 12.2 m / 9 ac/h governs acres/day | `createOperationWorkOrder` uses `implementWidthM` default 6, `speedKmh` default 6, `baseEfficiency` 0.8 `tools/registry-work-orders.ts:316-320`; `planOperation` `engine/physics.ts:66-99`; `advanceWorkOrder` `engine/scheduler/work-orders.ts:847,863` | source-verified | FAIL (F2) |
-| Catalog rate consumed anywhere | `acres_per_hour` only in `catalog/economics.ts:148-163` (provisioning estimate); `working_width_m` only in transport width `registry-work-order-activation.ts:877-879` | source-verified | FAIL (F2) |
-| Seed debited on order | `consumeSeedInventoryForPlantOrder` `tools/registry-work-order-planting.ts:1049-1057` | source-verified | PASS (but see F8) |
-| Operator hours / productive hours | `machineWorkRateFactor` and slip `engine/scheduler/index.ts:593-620` | source-verified | PASS |
-| Seed buffer for 9 ac/h | No `seed buffer` gate found for planter; seed inventory gate is whole-order (`requireSeedInventoryForPlantOrder` `:1047`) | source-verified | FAIL (F2/F8) |
-| Travel/attach time charged | `checkMachineConfigure` `engine/machinery.ts:514-523`; `SWITCH_TRAVEL_KMH` | source-verified | PASS |
-| Diesel through tractor, no phantom implement fuel | `fuel_capacity_l: null` `equipment.json:137`; `machineFuelBurnL` via tractor `engine/machinery-system.ts:192-203`; `workOrderFuelBurnL` `engine/scheduler/index.ts:1566-1576` | source-verified | PASS |
+| planter_16row catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool / action + exact schema:** `plant_field` (`tools/registry/field-work.ts:90-113`), schema admits `seedUnits`, `implementWidthM`, `speedKmh`, `fieldId`, `crop` (`tools/input-schema-fallbacks.json`). `refuel` action `refuel` (`tools/registry/machinery-logistics.ts:182-199`) applies only to machines with `fuelTankL`.
-- **Registration / availability predicate:** `fieldWorkToolEntries` `tools/registry.ts:134`; `machineryToolEntries` `tools/registry.ts:169`; capacity gate `engine/scheduler/capacity.ts`.
-- **Handler:** `createPlantingWorkOrder` `tools/registry-work-order-planting.ts:385-1123`; `createOperationWorkOrder` `tools/registry-work-orders.ts:280-354`; rate plan `:316-326`.
-- **Engine mutation:** seed inventory consumed `:1049-1057`; work order stores `areaRateAcH` from plan `engine/scheduler/work-orders.ts:445`; `advanceWorkOrder` acres = hours × areaRateAcH `:847,863`.
-- **Scheduler / Night caller:** `runScheduler` `engine/scheduler/index.ts:1538-1546`; `postWorkOrderCosts` `:1579-1585`; `createMachinerySystem` fuel draw `engine/machinery-system.ts:192-258`.
-- **Persisted state + invariants:** `WorkOrderState.progressPct`, `areaRateAcH` `engine/scheduler/work-orders.ts:298-301`; `assertCoverageInvariants`; machine value bounds `engine/state/invariants.ts:896-904`.
-- **Observation / alert:** `get_action_capacity`, `get_work_order_status`, `pendingInputs` `engine/observe.ts#buildObservation`.
-- **Ledger / NAV settlement:** seed expense posted once `postPlantingSeedExpense` `tools/registry-work-order-planting.ts:1069-1081`; fuel `workOrderFuelBurnL` `engine/scheduler/index.ts:1566-1576` (tractor regime only).
-- **Exact source symbols:** `tools/registry-work-orders.ts#createOperationWorkOrder:316`; `engine/physics.ts#planOperation:33`; `engine/scheduler/work-orders.ts#advanceWorkOrder:832`; `tools/registry-work-order-planting.ts#createPlantingWorkOrder:385`; `engine/machinery.ts#machineFuelBurnL:971`.
-- **Evidence class:** source-verified; no runtime probe; no seed-specific capacity claim.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
+
+## Stage notes
+
+- The 9 ac/h catalog capacity governs `areaRateAcH` when a planter is bound (`src/farmbench/tools/registry-work-orders.ts:673-767`); caller width/speed are echoed in `ignoredArgs` when a catalog row exists (`:871-898`).
+- The 12.2 m width is applied by `machinePhysicsForOrder`/catalog floor only for compaction; it is not published by `get_machinery_status` (finding S1).
+- Fuel is charged to the power unit only: `machineFuelBurnL` is called when `isPowerUnit` and `fuelTankL !== undefined` (`src/farmbench/engine/machinery-system.ts:326-352`); no implement tank is minted at purchase (`src/farmbench/tools/registry/machinery.ts:1188-1283`).
+- Tank reserve is 5 L and a dry tank pauses the order before wear/hours accrue (`src/farmbench/engine/machinery.ts:1121,1221-1241`, `src/farmbench/engine/machinery-system.ts:353-415`).
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

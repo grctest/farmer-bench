@@ -1,20 +1,16 @@
 # Stage 7 — Profit
 
-**Question:** does a fixed-seed 365-day year reward cooling and drying and punish hot bins, or are scores cosmetic?
+**Verdict: Mechanically rewarded; no dedicated full-season proof.** The published counterfactual prices the exact `smoke_damaged` downgrade, but the committed reference year is loss-making on all seeds.
 
-## What works
+**Design intent.** The prompt asks whether a fixed-seed 365-day year rewards cooling/drying. `lat.md/validity.md` describes paired careful/neglect lenses.
 
-- Cooling/drying actions mutate real lot state and post costs (`drying.ts`), dust-fire entry loss and wet-bin shrink change quantity/value/grade, and sale prices are graded and reconciled (`lat.md/scoring.md#NAV and outcomes`). So the mechanics are not purely advisory at the state level.
-- `docs/reference/scripted-year-baseline.json` has profitable seeds 2/3 and unprofitable seed 1; the scripted driver dries and delivers lots before `sell_spot` (per the CHANGELOG and scripted source), so grade/moisture settlement is regression-covered.
+**Source-verified trace (S).**
+- Counterfactual: `runner/lifecycle-drivers-environmental.ts:972-978` registers a `lotLens` for `grain-bin-dust-fire-farmer` with seam `grain lot value`, careful `{valueCents:120_000, grade:'US No. 1'}`, neglect `{valueCents:30_000, grade:'smoke_damaged'}`, arms `['safe-bin','dust-fire']`. This is directly the grade `recordBinEntry` emits, so the lens is not a foreign proxy.
+- Economics: 10% value loss + 2% bushel loss per qualifying entry (`bin-entry.ts:314-318`), 0.35 smoke-damage discount (`grade-discounts.ts:43`), plus nightly spoilage (`wetBinSpoilageBu`).
+- Reference: `docs/reference/scripted-year-baseline.json` reports seed 1 −20,105,289 / seed 2 −26,548,381 / seed 3 −13,077,812 cents, all `profitable:false`.
 
-## What is broken / missing for an agent
+**Runtime probe (R).** No full CLI season (no `bun`); artifact values read from the committed file.
 
-- **No grain-safety driver, persona, scenario or counterfactual.** `bin_entry`, `prep_bin`, `aerate` and `get_bin_safety_status` are absent from `runner/lifecycle-drivers.ts`, `scenario-library.ts` and `runner/scripted.ts` (only drying appears in the scripted flow). `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:6-12`) has no bin/grain lens. No published evidence shows a bin-safe agent beating a hot-bin one (F-51-03).
-- Seed 1 is unprofitable; even correct cooling/drying can only shrink a structural loss, so the edge is not a winning strategy in the published benchmark.
-- Because the sale regrade undercuts smoke damage (stage 6), the realised cash difference between safe and hot bins is smaller than the engine intends.
+**What works / gaps.** The lens is well-aligned to the mechanic. Gaps: (1) the lens is a state-transform counterfactual, not a real 365-day "cool and dry" policy run; (2) the shipped reference driver never exercises bin-entry or aeration, so profitability of this edge is unproven; (3) all seeds lose money overall.
 
-## How to fix
-
-Add a `grain_safety` lifecycle driver/scenario with bin-safe vs hot-bin arms on seed 1, assert the safe arm's delivered bushels and revenue exceed the hot arm's, and publish a NAV band in the reference artifact. Fix stage 6 first so the measured delta reflects the intended dock.
-
-**Docs:** `lat.md/runner-scripts#Lifecycle drivers`, `lat.md/scoring.md#NAV and outcomes`, `lat.md/agent-readiness.md#Environmental-effect prompts`.
+**Fix.** Add a scripted/environmental driver that actually dries and aerates a wet lot and compares NAV against a hot-bin control; publish it alongside `docs/reference/scripted-year-baseline.json` as separate evidence (Low/Medium: `runner/lifecycle-drivers-environmental.ts`, `runner/scripted.ts`).

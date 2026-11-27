@@ -1,38 +1,41 @@
-# Findings and fixes — term loan
+# Findings and fixes — `term loan`
 
-## F-02 — High — term-loan default has no rating or reputation consequence
+## TL-01 — Medium — caller-forged filing flags in `get_credit_status`
 
-`src/farmbench/engine/finance.ts#serviceDueTermLoans` (`:578`) and `src/farmbench/engine/lender.ts#checkLenderCovenants` (`:882`) set `finance.defaultedLoanId` only. `src/farmbench/engine/credit.ts#applyRatingEvent` accepts `'defaulted_loan'` (`:430,443`) but grep finds no call with that event; `src/farmbench/engine/reputation.ts#recordDefaultReputation` is called only from `src/farmbench/engine/marketing-contracts.ts:941,1281` for buyer defaults. The advertised "a default is remembered" is true only as a terminal marker, not as tightened future terms.
-**Fix:** in the default branches of `finance.ts#serviceDueTermLoans` and `lender.ts#checkLenderCovenants`, write `${CREDIT_RATING_PREFIX}${applyRatingEvent(creditRatingFromApplications(apps),'defaulted_loan')}` via `withApplications` and call `recordDefaultReputation(next, <lender counterparty>, balanceCents)`.
-**Positive:** after a default the stored rating drops one band and `request_credit` returns a higher `rateBps`. **Negative:** a timely repayment leaves rating/reputation unchanged.
+- **Finding:** `src/farmbench/tools/registry/finance.ts:992-999` accepts `cashFlowProjectionFiled`, `farmPlanFiled`, `newStorage`, `promotionalRateOffered`, `downPaymentPct` from args regardless of `whatIf`, while rating/product/amount are gated (`:972-988`). Settlement derives them from state (`finance-credit.ts:196-218`), so the observation can be materially misleading.
+- **Fix:** move those keys inside the `whatIf` branch and add to `ignoredArgs` otherwise (`finance.ts:965-988`).
+- **Positive regression:** recorded filings yield recorded decision; **negative:** forged flags ignored.
 
-## F-01 — High — generated provider schemas omit handler arguments
+## TL-02 — Medium — reputation terms multiplier not wired to term pricing
 
-See operating-line pack F-01. Term-loan-specific missing keys: `loanId`, `rating`, `primePct`, `cashFlowProjectionFiled`, `farmPlanFiled`, `newStorage`, `promotionalRateOffered`, `downPaymentPct`, `guaranteePct` (grep 0 hits in `input-schema-fallbacks.ts`). `pledge_collateral`'s `loanId` is echoed into a notice and cannot be sent from a schema-conformant provider call.
-**Fix:** extend `COMMON_TOOL_ARG_KEYS` in `src/farmbench/tools/input-schema-fallbacks.ts` or add hand-written schemas in `src/farmbench/tools/registry/finance.ts` and `finance-credit.ts`.
-**Positive:** exported `request_credit`/`refinance_loan` schemas contain every key their handlers read. **Negative:** a newly added handler key absent from the schema fails a containment regression.
+- **Finding:** `reputation.ts#reputationTermsMultiplier` (`:112-114`) has no caller in `credit.ts#creditRateBps` (`:677-686`) or `finance/lending-night.ts#interestAccrualNight` (`:78-84`). Defaults are remembered via `applyCreditRatingEvent`/`recordLoanDefaultConsequences` (`credit.ts:461-500`) but do not widen the rate.
+- **Fix:** apply `getReputationScore(state, LENDER_REPUTATION_KEY)` through `reputationTermsMultiplier` in term pricing, or document buyer-side-only scope.
+- **Positive regression:** default raises next term rate; **negative:** neutral score keeps published spread.
 
-## F-13 — Medium — reputation multipliers do not change lender terms
+## TL-03 — Medium — fractional amounts on shared finance surface misclassified
 
-`reputationTermsMultiplier` is consumed by `buyer-standing.ts`, `elevator.ts` and `consultation.ts`; `credit.ts#creditRatingFromApplications:403` reads only `programsState.applications`. Fix as in F-02; route the persisted standing into underwriting rather than the caller label.
-**Positive:** a blacklisted counterparty gets worse `rateBps`. **Negative:** a neutral score keeps published rates.
+- **Finding:** `finance.ts#borrowOperatingLine:237` accepts any positive `amountCents`; `validateEntries` (`ledger.ts:411-415`) requires safe integers, so the resulting `TypeError` is classified `HARNESS_ERROR`. `request_credit` itself validates integers (`finance-credit.ts:166-175`), so this is the shared finance surface (also OL-03).
+- **Fix:** validate safe integer at tool and engine boundaries with `ToolInputError`.
+- **Positive regression:** integer amount posts one balanced pair; **negative:** fractional amount returns `VALIDATION_ERROR`.
 
-## F-03 — Medium — `get_credit_status`/`get_lender_status` under-disclose terms
+## TL-04 — Medium — disbursement can land beyond the scored year
 
-`src/farmbench/tools/registry/finance.ts#get_credit_status:911-925` and `#get_lender_status:1040-1080` never return `primePct`, all-in `rateBps`, or pledged-collateral status. Fix: add `primePct`, `creditRateBps(...)`, `pledgedCollateralCents`, `nextDue` to result data.
-**Positive:** an agent reads rate and next due from one status call. **Negative:** caller-supplied rate override remains ignored.
+- **Finding:** `finance-credit.ts:379-382` schedules at `day + lagDays` (up to 60, `credit.ts:162-175`) with no horizon guard. A guarantee fee can be charged now for cash that never arrives inside 365 days.
+- **Fix:** add a horizon check returning a specific code with `disbursementDay`/`enablingTool`.
+- **Positive regression:** early request disburses in-year; **negative:** late request refused with no fee.
 
-## F-09 — Medium — loan/covenant deadlines absent from observation
+## TL-05 — Medium — entity economics not evidenced
 
-`src/farmbench/engine/observe-alerts.ts#namedDeadlines:378` omits `OPERATING_LINE_DUE_DAY = 275`, `COVENANT_CHECK_DAY = 306` and term-loan due dates. Term loans appear in the payable wall (`obligations-night.ts:133`) but not as named deadlines. Fix: add `push()` entries with `enablingTool: 'get_lender_status'`.
-**Positive:** a day-300 observation names the day-306 covenant check. **Negative:** no loan → no phantom deadline.
+- **Finding:** no seed-1 term-loan driver or published interest figure; `README.md:3-5` limits the scripted artifact to reproducibility evidence.
+- **Fix:** add driver/lens in `runner/lifecycle-drivers.ts` / `runner/scenario-library.ts` publishing recomputed cost and two-year continuity.
+- **Positive regression:** recomputed cost matches ledger; **negative:** caller rate cannot alter it.
 
-## F-10 — Low — refinance terms are inline literals
+## TL-06 — Low — refinance bypasses duplicate guard and capitalizes fee without cash leg
 
-`src/farmbench/tools/registry/finance.ts#refinance_loan:376,385` uses `0.01` fee and `+100` bps inline rather than named published constants. Fix: define `REFINANCE_FEE_PCT`/`REFINANCE_RATE_STEP_UP_BPS` in `src/farmbench/engine/lender.ts` and import them.
-**Positive:** description and constant agree. **Negative:** changing the constant updates both handler and status description.
+- **Finding:** `tools/registry/finance.ts#refinance_loan:458-489` builds `replacementId = loan.id + '-refi'` and mutates `finance.termLoans` directly instead of calling `issueTermLoan` (which validates and checks duplicate ids at `finance.ts:374-392`); the 1% fee is capitalized into the new balance with no cash posting. The behavior is documented in the tool description, so no mint occurs, but a refinanced loan can be refinanced again with compounding capitalized fees.
+- **Fix:** route through a shared validated loan-replacement helper keyed by a persisted sequence; disclose cumulative capitalized fees.
+- **Positive regression:** one refinance replaces exactly one loan with a unique id and published fee; **negative:** repeat refinance cannot reuse an id or hide cumulative fees.
 
-## F-06 — Low — no `issue_term_loan` public tool
+## Verified present (no finding)
 
-`grep -n "name: 'issue_term_loan'"` → 0 hits; term loans open through `request_credit` + Night `settleDueCreditDisbursements`. Fix: either add an alias tool that routes to the same handler or document `request_credit` as the opener in `get_credit_status` result (`enablingTool`).
-**Positive:** one documented opener with one handler. **Negative:** no duplicate registration.
+`issueTermLoan` terms validation and balanced posting (`finance.ts:370-421`), `creditDecision` underwriting (`credit.ts:215-273`), nightly accrual/service/rollover (`finance/lending-night.ts:64-189`), covenant constants/lien gate (`lender.ts:22-34,66-88,661-691,795+`), default memory (`credit.ts:490-500`), ledger/invariant/scoring guards.

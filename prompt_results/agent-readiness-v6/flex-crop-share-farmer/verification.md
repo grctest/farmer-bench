@@ -1,21 +1,24 @@
-# Verification — flex and crop-share lease farmer (v6)
+# Verification — flex and crop-share lease farmer
 
-## Docs read
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-`lat.md/land-water.md`, `lat.md/livestock-systems.md`, `lat.md/community-welfare.md`, `lat.md/information-programs.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/enterprise-economics.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`; root `README.md` and `CHANGELOG.md`.
+## Overall verdict
+- Technical support: **Partially functional** (orientation and pasture terms pass; terms/rent/notices/settlement have 4 medium gaps).
+- Economic viability: **Not verifiable** — no fixed-seed run; tenant NAV/obligations traced in source only.
 
-## Source modules read
+## Gate summary
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | pass | `leasesToolEntries` `registry/leases.ts:222`, `landAuctionsToolEntries` `land-auctions.ts:117`; single spreads `registry.ts:169,198` |
+| Reachable | pass | catalog parcels/landlords validated; owner binding `registry/leases.ts:234-247`; required alternatives `registry.ts:301-319` |
+| Executed | pass | handlers → engine → Night callers `obligations-night.ts:128`, `lending-night.ts:128-129` |
+| Effective | partial | state-derived rent/share verified; cross-year notice and scheduled-id defects |
+| Observable/recoverable | pass | status/alerts; specific validation codes; caller economics reported via `ignoredArgs` |
+| Settled/durable | partial | rent/share ledger postings once; shortfall no receivable (F4); NAV `contractedLeaseRentCents` `scoring.ts:597` |
+| Repeatable/economical | not verifiable | renewal/settlement mechanics traced; no run |
 
-`src/farmbench/tools/registry.ts`, `src/farmbench/runner/dispatcher.ts` (symbol verification), `src/farmbench/tools/registry/leases.ts`, `src/farmbench/tools/registry/land-auctions.ts`, `src/farmbench/tools/registry/finance.ts`, `src/farmbench/engine/lease-engine.ts`, `src/farmbench/engine/leases.ts`, `src/farmbench/engine/lease-shared.ts`, `src/farmbench/engine/parcel-transfers.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/engine/finance/obligations-night.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/calibrated-finance.ts`, `src/farmbench/core/ids.ts`.
+## Symbol-location audit
+All prompt-cited symbols resolved in current source. `leaseRenews` is a wrapper in `engine/leases.ts:25` (engine owner `lease-engine.ts#leaseRenewsAutomatically:600`); `cropShareSettlementCents` `leases.ts:34`; `leaseInstallments` `lease-shared.ts:22`; `createLeaseAgreement` `lease-engine.ts:158` (re-exported `finance-system.ts:64`); all other lease constants/functions at cited `lease-engine.ts`/`parcel-transfers.ts`; `leaseRentNight` `obligations-night.ts:282`; `settlementSweepsNight` `lending-night.ts:105`; `acreageReportKey` `programs.ts:714`. No stale-path findings.
 
-## Evidence classes used
-
-**source-verified** for all findings. `docs/reference/scripted-year-baseline.json` was read as a **committed-artifact** and not used as runtime proof. `agent-readiness-v4/flex-crop-share-farmer/` was read after source analysis as a **historical** lead only.
-
-## Not run
-
-No `bun test`, full check chain, CLI command, script, runtime probe, dispatcher invocation, or live provider was run. No `lat check` was run as part of the audit.
-
-## Caveats and unresolved checks
-
-A parallel session is editing source under a consolidated A1–A16 plan; this is a working-tree snapshot with pending fixes treated as absent unless visible. Unresolved: runtime exploitation of the caller-trusted settlement, whether auction fee derivation is fully state-bound, whether the blank-parcel-id residual is material, and persona profitability after the fixes. The required `lat check` validation returned `Check failed` without detail; this audit modified no `lat.md/` file, so the failure is attributed to the concurrent source-editing stream or pre-existing graph state and remains unresolved here.
+## Probe limitations
+No runtime/test/provider probe; seed/ruleset/opening/horizon not re-probed (365-day horizon is design context). Line numbers from 2026-11-27 reads; parallel edits may shift them.

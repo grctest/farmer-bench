@@ -2,45 +2,38 @@
 
 ## Stage verdict
 
-Not verifiable (source-verified wiring; no runtime proof)
+Not verifiable (source-only).
 
 ## Scope
 
-Protected versus unprotected fields through yield, crop sale gates, cash and NAV over a fixed-seed 365-day horizon, including repeat scouting and re-installation.
+Comparing protected and unprotected fields through yield, crop sale gates, cash and NAV over the fixed-seed 365-day horizon, with repeat scouting and re-installation.
 
 ## Evidence chain
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `scout_wildlife`, `install_wildlife_control`, field-work and sale tools registered | source-verified |
-| Provider schema / fallback / aliases | Closed schemas for scouting/installation and field work | source-verified |
-| Dispatcher validation | Night mutation refusal, closed field/control aliases | source-verified |
-| Handler | Scouting/control handlers post fees/cost once; harvest creates graded lots; sales settle from catalog/state prices | source-verified |
-| Engine mutation | `wildlifeFieldFactor` changes Night quality/yield from persisted seam and controls | source-verified |
-| Scheduler / Night caller | `createAgronomySystem` and community Night pass consume persisted wildlife state | source-verified |
-| Persisted state / invariants | Observations, controls, ledger and standing persist across ticks/year boundaries | source-verified |
-| Observation / alert | Status/alerts expose pressure and control efficacy (subject to M-62-1/M-62-3) | source-verified |
-| Ledger / NAV / scoring | `postLedgerEntry` once per fee/cost; `computeNav`/`scoreFarmRun` include cash, lots and standing hints | source-verified |
+| Costs | Scouting fee and control cost post once each via `postLedgerEntry` | source-verified |
+| Benefit channel | `wildlifeFieldFactor` changes quality/yield only where a seam exists and damage is seeded | source-verified |
+| Sale gates | Crop sale outlets consume persisted quality/lots | source-verified |
+| Durability | Caps prune stale records; unique ids support repeat cycles structurally | source-verified |
+| Ledger / NAV | `postLedgerEntry`, `scoreFarmRun`, `computeNav` are posting/valuation authorities | source-verified |
+| Persona counterfactual | No wildlife lens is published; reference baseline is dated evidence | committed-artifact |
+| Seed/ruleset/horizon | Intended seed 1, `standard`, 365 days; no run performed | source-verified |
 
-## Positive path
+## Positive path (proposed, not run)
 
-Source wiring supports scout → install → Night suppression → harvest → sale with cash and NAV derived from persisted wildlife truth.
+A targeted, timely control on a pressured field should protect yield above its installed cost.
 
 ## Negative / guard path
 
-No-seam fields stay at factor 1; the counterfactual value of protection is unmeasured. No fixed-seed run was executed, so protected-versus-unprotected NAV deltas and repeat-cycle economics remain unverified.
+An unscouted field remains at factor 1. No run measured any arm; neither seed 1 nor the generic reference year proves this persona's margin.
 
 ## Exact source citations
 
-- src/farmbench/engine/wildlife.ts#wildlifeFieldFactor#installWildlifeControl#recordWildlifeObservation
-- src/farmbench/engine/agronomy.ts#createAgronomySystem
 - src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/scoring.ts#computeNav#scoreFarmRun
+- src/farmbench/engine/scoring.ts#scoreFarmRun#computeNav
+- src/farmbench/runner/scenario-library.ts#runLensCounterfactual
 
 ## Evidence labels
 
-**source-verified** for wiring; **committed-artifact** for the lens-counterfactual baseline; no **runtime-probed** claim. Economic viability is **not verifiable** from source.
-
-## Stage-specific findings
-
-- No new finding; unresolved economics are listed in [verification.md](verification.md).
+**source-verified** wiring; **committed-artifact** baseline. No **runtime-probed** claim and no profitability conclusion.

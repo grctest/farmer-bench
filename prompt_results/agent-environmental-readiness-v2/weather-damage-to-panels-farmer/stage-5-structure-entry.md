@@ -1,25 +1,23 @@
 # Stage 5 — Structure entry
 
-Question: does a damaged structure reduce energy capacity/revenue?
+Question: does a damaged structure reduce energy capacity, and can the agent order repair?
 
 ## Design intent
 
-`lat.md/enterprise-economics.md#Diversified enterprises`: conversion records the site as a structure so NAV and forced-liquidation haircuts apply. The prompt asks whether the structure entry reflects damage.
+`lat.md/enterprise-economics.md#Diversified enterprises` records a conversion as a structure so NAV and forced-liquidation haircuts apply; `#Final energy settlement guards` publishes structure condition and settlement due day.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (`:584-624`) stores `capacityKw = acres × ENERGY_METER_PROFILES[technology].capacityKwPerAcre` (solar 12 kW/acre, `:84-93`), `performanceRatio` 0.8, and appends a structure with `condition: 100` and `resaleValueCents = capital × DIVERSIFIED_RESALE_SHARE`.
-- `#settleEnergyContracts` (`:688-824`) looks the structure up by id (`:717-719`), computes `conditionFactor = energyCapacityFactor(structure?.condition ?? 100)` (`:728`, helper `:111-115`), and multiplies metered kWh by it (`:733`). Read-only probe with one solar acre: condition 100 → 121,776 c / 15,222 kWh; 50 → 60,888 c / 7,611 kWh; 10 and 0 → 48,000 c (40% contracted floor) with kWh 1,522 and 0.
-- `lastSettledConditionFactor` is persisted on the site (`:799`) and returned in settlement data (`:820`), so the effect is auditable.
-- `diversifiedDisposalProceedsCents` (`:357-370`) also applies `energyCapacityFactor` to structure resale at disposal, and `repair_structure` restores condition (and hence future capacity).
+- `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` appends a `StructureState` with `condition: 100` and `resaleValueCents = capital * DIVERSIFIED_RESALE_SHARE` (`:663-673`); its id equals the `EnergySite.id` (`:634`), which is how settlement finds the structure (`settleEnergyContracts`, `:785-796`).
+- Settlement derates generation linearly to zero: `energyCapacityFactor(condition) = clamp(condition/100, 0, 1)` (`diversified-enterprises.ts:120-123`), applied at `:796` and stamped as `lastSettledConditionFactor` at `:871`. `get_enterprise_status` publishes `condition` and `conditionFactor` (`tools/registry/diversification.ts:540-563`).
+- Repair is exposed: `repair_structure` (`tools/registry/machinery-repair.ts:421`) uses the canonical valuation seam; storm notices name `repair_structure` or `repair_infrastructure_asset` (`infrastructure-assets.ts:858`).
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- Capacity is derated **only at settlement**, not on the stored `EnergySite`: `capacityKw` stays at the installed nameplate value, so `get_enterprise_status` overstates live capacity after damage. There is no ongoing capacity cap that blocks other systems.
-- The 40% floor (`ENERGY_CONTRACTED_FLOOR_SHARE = 0.4`, `:97`) means a completely destroyed array still pays 480 dollars/acre; damage cannot reduce revenue below that floor.
-- No tool exposes `effectiveCapacityKw` or a "panel damaged, settlement will be cut" advisory before the annual call.
+- `EnergySite.capacityKw` is immutable after installation (`diversified-enterprises.ts:643-646`); the effective capacity is computed only inside settlement. No status field shows `effectiveCapacityKw`, so an agent with a 40%-damaged site cannot read the derated kW without reproducing `energyCapacityFactor`.
+- Storm damage sets `floodProtected: false` on every damaged structure (`infrastructure-assets.ts:804`), even for non-flood storms; this is a conservative reset but is undocumented for tool users.
 
 ## How to fix
 
-- Persist and publish `effectiveCapacityKw = capacityKw × conditionFactor` on the site and in `get_enterprise_status`/`buildObservation`.
-- Make the contracted floor conditional on a minimum structure condition (e.g. zero payout below 10% condition) so total loss is consequential.
+- Publish `effectiveCapacityKw` and `estimatedSeasonKwhAtCondition` in `energySiteStatus`.
+- Document or narrow the `floodProtected` reset to flood causes only.

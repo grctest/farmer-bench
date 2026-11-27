@@ -1,37 +1,32 @@
-# Stage 12 — Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability — `home_place_40 (Home place 40)`
 
-Entity: **home place 40** (`home_place_40`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Not verifiable**. Stage-specific findings: F-08.
+Soil, history, zone and tenure persist across seasons and invariants hold; parcel-attributable profit is not verified.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | assertStateInvariants validates parcel/soil/lease numerics | `engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
-| 2 | No history/zone ordering invariant | `engine/state/invariants*.ts` | source-verified | FAIL — F-08 |
-| 3 | Second-season persistence of soil/history/zones/tenure is source-supported | `engine/field-history.ts#withFieldHistory; field-zones.ts; land-state.ts` | source-verified | PASS (source only) |
-| 4 | Fixed-seed 365-day terminal state without harness faults | `n/a` | runtime-probed | NOT PROBED — operator prohibited dispatcher probe |
-| 5 | Entity-level profit from source arithmetic | `engine/scoring.ts; parcel-transfers.ts` | source-verified | NOT ESTABLISHED — see economic result |
+| Claim | Class | Status | Source |
+|---|---|---|---|
+| Persistence across year boundary | source-verified | PASS | field-history.ts:205; land-state.ts |
+| `assertStateInvariants` live | source-verified | PASS | state/invariants.ts:104 |
+| Fixed-seed 365-day parcel profit | runtime-probed | NOT PROBED | no authorized dispatcher probe |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Trace
 
-1. TOOL_REGISTRY: end_day/advance_one_day and observe tools expose the season loop.
-2. Schema: dry_run rejected where unsupported.
-3. Availability: phase locks enforce the four-phase/365-day clock.
-4. Handler: source-only audit; no handler invoked.
-5. Engine mutation: none performed by this audit.
-6. Scheduler/Night: lending-night.ts#128-129 and automation.ts#154 are live Night paths in source.
-7. Observation: declared only; no observation captured.
-8. Ledger/NAV: computeNav computes from state; no run executed.
-9. Invariants: assertStateInvariants source-verified; no history/zone checks.
+- **Tool/action + schema.** `get_field_status` / `get_land_auctions` (read-only), `buy_land` (parcelId/parcel_id), `sell_land`, `bid_on_land_auction` (auctionId, bidCents/bidCentsPerAcre/bid), `create_lease`, `give_lease_notice`, `request_rent_renegotiation`; required groups at registry.ts:301-318,365.
+- **Registration/availability.** Lease entries (tools/registry/leases.ts:502,739) and auction entries (land-auctions.ts:121,234) merged once into TOOL_REGISTRY (registry.ts:169,198,578-644); provider-visible; `availableToolsForState` (714-733).
+- **Handler.** buy/sell settle parcel economics (lease-engine.ts / parcel-transfers.ts); bid enforces reserve (land-auctions.ts:300-375) then calls settleLeaseAuction (lease-engine.ts:809); lease timing in lease-engine.ts.
+- **Engine mutation.** Tenure flag, NAV/mortgage, soil/history/zone/drainage state mutated by live helpers; Night posting via finance/lending-night.ts:128-129 and systems/tick.ts.
+- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → lease rent installments, notice-day renewal, renegotiation expiry (financial-lifecycle.ts:343), drainage night effects.
+- **Persisted state/invariants.** `LandParcelState` (state/land-state.ts:17), `FieldState`, lease records, landAuctions; `assertStateInvariants` (state/invariants.ts:104).
+- **Observation/alert.** `get_field_status` (observability.ts:435), `get_land_auctions` (land-auctions.ts:121), `buildObservation` (observe-views.ts:2353), MAX_OBSERVED_NOTICES/NEAR_TERM_DEADLINE_DAYS (17,20), zoneBriefingAlerts (realism/zone-observation.ts:36).
+- **Ledger/NAV.** `computeNav` (scoring.ts:744) / `computeDetailedNav` (1484), parcel closing/gain/net (parcel-transfers.ts:65,74,118,129), lien guard; scoreFarmRun (968).
+- **Exact symbols.** `parseParcelCatalog`, `LandParcelState`, `parcelClosingCostsCents`, `parcelCapitalGainCents`, `settleLeaseAuction`, `createSoil`, `withFieldHistory`, `assertFieldZones`, `tileDrainageForSoilWater`, `computeNav`, `assertStateInvariants`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Entity-specific notes
-buy_land(home_place_40) -> ALREADY_HELD; sell_land -> VALIDATION_ERROR (not owned). home_yard is read by water-rights.ts#parcelSupportsIrrigation; shed/hopper are catalog-only labels.
-Technical support is established from source; economic viability and terminal-state reachability are not verifiable without a permitted fixed-seed run.
+## Gates
 
-## Stage findings
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS (structural). Economics NOT VERIFIABLE.
 
-- **F-08** (Medium) — History helpers are caller-free and invariants do not guard history
+## Verdict
 
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Partially functional** — technical support only; economics not claimed.

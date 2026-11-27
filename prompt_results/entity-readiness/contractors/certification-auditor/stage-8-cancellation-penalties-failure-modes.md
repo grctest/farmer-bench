@@ -1,35 +1,54 @@
-# Stage 8 — Cancellation, penalties and failure modes
+# Stage 8: Cancellation, penalties and failure modes
 
-**Question.** Do lapsing, failed audit and false-claim suspension have non-destructive outcomes with `reinstate_certification` as recovery, and can a failed path mint a premium, clear a suspension without cause, or leave a charge with no certificate?
+Checks lapsing, audit failure and suspension have non-destructive recoveries.
 
-**Stage verdict.** **Partially functional.** Reinstatement is cause-gated and the fee is not refundable but bounded; no premium is minted by a failed audit. The two real defects are the rejected-sale suspension leak and a fine that is only probabilistic/capped. All claims **source-verified**.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `certificationToolEntries`: `apply_certification`, `log_certification_record`, `get_certifications`; `reinstate_certification` registered in `tools/registry/compliance.ts#complianceToolEntries`. No `hire_inspector` tool anywhere. |
+| Exported schema | Generated fallback schemas; enrollment requires an explicit confirmation when a transition cannot finish in 365 days (`certification.ts#certificationUnreachableThisRun`); record/log tools admit field/herd evidence keys. |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only gate on certification tools. |
+| Handler | `src/farmbench/engine/certifications.ts#createCertificationApplication#recordCertificationPractice#auditCertificationsNight#suspendCertification#reinstateCertification#resolveCertificationSale`; compliance registry hosts reinstatement entry. |
+| Engine mutation | Enrollment appends an application on `extendedSystems.certifications`; records/audit mutate `lastAuditYearIndex`, `lastAuditPassed` and suspension state; false claims post a fine and a violation marker. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` calls `auditCertificationsNight` (`lending-night.ts:132`); `labour-management.ts:474` also uses `certificationAuditFires`. |
+| Persisted state / invariants | `extendedSystems.certifications.applications` and `programsState.applications` markers; `assertCertifications` validates the seam via `assertStateInvariants` (`invariants.ts:171`). |
+| Observation / alert | `get_certifications` and observation alerts publish eligibility, transition remaining, audit status and reinstatement enabling tool (`observe-alerts.ts:570`). |
+| Ledger / NAV settlement | Per-acre costs post at enrollment; certified premiums are applied by `resolveCertificationSale` across spot, direct, forage, livestock and specialty outlets; false-claim fines post through `settleCertificationFraudFines`. |
+| Exact source symbols | `certifications.ts#certificationStatus#reinstateCertification#certificationReinstatementFeeCents#settleCertificationFraudFines` |
+
+## Stage-specific reality
+
+`certificationStatus` is clock-derived so a suspension lapses without another tool (`certifications.ts:69-103`); `reinstateCertification` charges `certificationReinstatementFeeCents` and flips persisted status (`:819-883`); a false-claim fine posts a balanced entry and a payable when cash is short (`:510-590`). A failed enrollment or missing record leaves state unchanged. No premium is minted while suspended (`resolveCertificationSale`).
 
 ## Evidence matrix
 
-| Claim | Evidence | Class | Gate |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| No dedicated cancellation/lapse tool | grep of certification tools shows only `apply_certification`, `log_certification_record`, `get_certifications`, `reinstate_certification`; `expiresAt` never written by any certification writer | source-verified | Exposed ✓ (lapse by clock only) |
-| Failed audit has non-destructive outcome | suspension keeps the application, acres, fee and recordCount (`suspendCertification:420-429`); reinstatement restores them (`reinstateCertification:468-495`) | source-verified | Recoverable ✓ |
-| Reinstatement requires cause | `compliance.ts:950-965` rejects unless derived status is `suspended` | source-verified | Recoverable ✓ |
-| Reinstatement fee posts only on success | `compliance.ts:979-1020` cash check then ledger then status flip; failure paths return unchanged state | source-verified | Settled ✓ |
-| No waiting period enforced | `certificationDaysUntilReinstatement:107-120` is reported but not gated; `reinstate_certification` can be called the same tick | source-verified | Recoverable ✓ (by design, but deadline misleads — CA-06) |
-| Failed path cannot mint premium | `paidPct = fraudCaught ? 0 : premiumPct` (`certifications.ts:590`), and suspended apps excluded from `activeCertifications` | source-verified | Effective ✓ |
-| Rejected sale can suspend (charge/certificate mismatch inverse) | stage 4 evidence: `resolveCertificationSale` before downstream gates; dispatcher commits `result.state` on non-OK (`dispatcher.ts:1439-1459`) | source-verified | Recoverable ✗ (CA-02) |
-| Fine is probabilistic and cash-capped | `compliance.ts:769` 50,000¢; `finance/compliance-night.ts:43-66` ~10% nightly draw, `min(fine, max(0,cash))` | source-verified | Settled ✗ (CA-08) |
+| Recovery path registered and priced | certifications.ts:819-883; compliance.ts:903 | source-verified | full |
+| Failed paths do not mint premium | certifications.ts:934-990 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `reinstate_certification` (generated closed schema with `applicationId`, snake alias `application_id` accepted by handler via `stringArgAny` at `compliance.ts:911-916`); no cancel tool.
-- **Registration / availability predicate.** single entry `compliance.ts:903-1036`, phase `M/A/E`, no `available`/`prerequisite`.
-- **Handler.** `reinstate_certification.invoke:909-1034`: resolve application → resolve definition via `certificationsWithTransitional(catalog)` → require suspended → compute `certificationReinstatementFeeCents` → cash check → `postLedgerEntry` → `reinstateCertification`.
-- **Engine mutation.** Status reset via derived `certificationStatus` on the restored object; `lastAuditPassed:true` written; suspension fields deliberately dropped.
-- **Scheduler / Night caller.** None for reinstatement; the recovery path is dispatcher-driven only. Night audit can re-suspend if records remain incomplete (`certifications.ts:311-322`).
-- **Persisted state + invariants.** `assertCertifications:672-704` validates status enum and identity after the flip; suspension fields are not bounds-checked.
-- **Observation / alert.** `certification_reinstatement` deadline (`observe-alerts.ts:438-446`) carries no enabling tool and is dated at the suspension end, not at the callable time (CA-06).
-- **Ledger / NAV settlement.** Reinstatement fee debits `marketing`, credits `cash` (`compliance.ts:989-1005`), same per-acre constant as enrollment (`certifications.ts:436-448`); no receivable for the fee.
-- **Exact source symbols.** `reinstateCertification:455`, `reinstate_certification:903`, `certificationDaysUntilReinstatement:107`, `certificationReinstatementFeeCents:436`, `suspendCertification:411`, `resolveCertificationSale:514`, `inspectionLotteryNight:18`.
-- **Evidence class.** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Gaps and fixes
+## Findings
 
-`CA-02`, `CA-06`, `CA-08` in [findings-and-fixes.md](findings-and-fixes.md).
+none recorded for this stage
+
+## Stage verdict
+
+Failure and recovery paths are non-destructive.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

@@ -1,17 +1,10 @@
 # Stage 3 — Per-cell weather inputs
 
-**Design intent.** `lat.md/spatial-realism.md#Grid truth` says rasters hold per-cell layers advanced in dirty chunks; the prompt asks whether cells feed real per-field simulation inputs.
+**Verdict: PARTIALLY FUNCTIONAL — live only in the opt-in grid; dead in standard.**
 
-**Exposed / reachable / functional**
+- `src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs` (`:156-171`) converts a day-level precip/temp slice into per-cell inputs (`precipMm × delta.precipFactor`, `tMinC/tMaxC + delta.tempDeltaC`). It is called from `src/farmbench/engine/spatial/grid-tick.ts:565-584`, where `waterCellTick` consumes the per-cell precipitation — a real state mutation in `realism_v1`.
+- `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil:94-103` is the standard-ruleset equivalent: it resolves `weatherForField` per field, which calls `fieldWeather` (stage 2). So standard runs do consume cell-specific rain, just at field granularity rather than grid-cell granularity.
+- **Finding (source-verified):** `src/farmbench/engine/spatial/weather-field.ts#standardCellWeatherFor` (`:193-251`) is the helper that would apply `convectiveRainCorrelation` at cell resolution in a standard run, but a grep across `src/` finds **no caller** — it is dead. The cited `cellWeatherInputs` mechanic (`lat.md/weather.md#Field weather`) is thus live only behind `--ruleset realism_v1` (root `README.md:14`).
+- **Finding:** `README.md:14` insists standard runs are bit-identical with or without realism code present; that contract explains why the correlated per-cell path cannot simply be enabled in standard without a comparability decision.
 
-- `cellWeatherInputs` (`src/farmbench/engine/spatial/weather-field.ts:140-155`) converts a day-level precip/temp slice plus a `CellWeatherDelta` into per-cell inputs; `cellDelta` (`:96-133`) draws seeded temperature (±0.5 °C) and precip (×[0.9,1.1]) noise and hail/drift masks.
-- It is **called in the live realism grid tick**: `src/farmbench/engine/spatial/grid-tick.ts:577`, feeding `waterCellTick` cell moisture (`:581-590`) and thermal quality; the grid tick runs at the tail of the agronomy slot (`agronomy.ts:1299-1309`) but only when `gridTickEnabled(state)` (`grid-tick.ts:291`, `:817`).
-- Standard runs allocate no grid (`lat.md/spatial-realism.md:5`), so this path is realism_v1-only by design.
-
-**Broken / missing for an AI agent**
-
-- **No distance decay in the cell path.** `cellDelta.precipFactor` is independent per-cell noise (`weather-field.ts:111-112`); it never calls `convectiveRainCorrelation`, so neighbouring cells are not correlated by distance — they merely share a small ±10% band. The headline mechanic (convective correlation) lives only in `fieldWeather`.
-- The cell inputs are hidden: `get_zone_detail` returns zone-level pest/disease/vigour summaries, not cell weather; `buildObservation` publishes zone rollups, not raster truth. An agent cannot read a specific cell's rain.
-- Cell weather is realism_v1-gated, while the prompt's persona uses the default standard ruleset (no `--ruleset realism_v1` flag), so the cell-level mechanism is not on the agent's live path.
-
-**Fix.** Derive the cell precip factor from `convectiveRainCorrelation(distanceKm)` (shared with `fieldWeather`), expose bounded cell/zone weather through a read tool, and document the realism_v1 requirement for cell-level exposure.
+Design intent: `lat.md/spatial-realism.md#Grid truth`; `lat.md/weather.md#Field weather`.

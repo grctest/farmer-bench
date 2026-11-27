@@ -1,67 +1,50 @@
 # Stage 8 — Repair and parts
 
-A broken mulcher must be repairable by three priced paths (dealer, express, yard)
-with an exact schema, non-destructive rejection, and restored condition after
-downtime. This stage is functionally complete.
+**Scope:** the single `mulcher` machine (`Mulcher`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `repairQuoteCents` prices `resaleValue × gain / 100`, express ×1.5 | `machinery.ts#repairQuoteCents` (585-597), `#REPAIR_EXPRESS_MULTIPLIER` (537) | source-verified | Effective |
-| Parts delay 0 in stock / 5 peak / 2 baseline | `machinery.ts#repairPartsDelayDays` (540-546), `#isPeakRepairSeason` (549-551) | source-verified | Effective |
-| Downtime base 2 or 4 days, minus express and yard | `machinery.ts#repairDowntimeDays` (554-582) | source-verified | Effective |
-| Express 1.5×, yard half-cash + skill ≥0.5 + 4 crew-hours | `tools/registry/machinery-repair.ts:108-114,162-216` | source-verified | Effective |
-| `repairToolEntries` exposes `repair_machine` with exact schema keys | `machinery-repair.ts:29-295`; schema keys `conditionGain`, `vendor`, `express`, `workerId`, `machineId` in `input-schema-fallbacks.json` | source-verified | Exposed |
-| Rejected quote consumes no cash, days or parts | `machinery-repair.ts:52-71,93-116,123-157,197-199` (all returns precede mutation) | source-verified | Recoverable |
-| Downtime elapses and machine returns to service | `machinery-system.ts#completeReadyRepairs` (493-533), `readyTickAfterDays` (machinery.ts:645-653) | source-verified | Executed / Settled |
-| `shop` path shares the same quote/downtime helpers | `engine/shop.ts:262-271` | source-verified | Effective |
+| mulcher catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema.** `repair_machine` (`domain: machinery`,
-  `action: repair`, phase `M/A/E`), generated closed schema admits all three
-  paths (`vendor: 'dealer'|'yard'`, `express`, `conditionGain`, `workerId`);
-  `repair_structure` (order 46.5) is out of mulcher scope.
-- **Registration / availability predicate.** `repairToolEntries` spread into
-  `machineryToolEntries` (`tools/registry/machinery.ts:635`); one name in
-  `TOOL_REGISTRY` (uniqueness asserted at `registry.ts:432-441`), phase `M/A/E`.
-- **Handler.** `repair_machine.invoke` validates machine id, positive gain,
-  vendor enum, operator skill/availability (yard), spare-parts lot (yard),
-  cash; computes `quotedCents` via `dealerRepairQuoteCents` and charges half for
-  yard (`machinery-repair.ts:39-199`). All rejection paths return before any
-  state mutation.
-- **Engine mutation.** `repairMachine` restores `condition` and recomputes
-  `resaleValueCents` (`machinery.ts:244-253`); the tool stamps
-  `outOfService: true`, `readyTick`, `repairTimeDays`, `repairVendor`,
-  `partsStatus`, `workshopJobId` (217-233). Inventory part is consumed only on
-  the OK path (117-157).
-- **Scheduler / Night caller.** `completeReadyRepairs` clears `outOfService`
-  once `readyTick <= clock.ticks` and emits `REPAIR_COMPLETED`
-  (`machinery-system.ts:493-533`); `runScheduler` re-activates queued work after
-  repair (documented in `lat.md/scheduler.md` and `observe.ts` recovery alerts).
-- **Persisted state + invariants.** Machine condition/hours/resale and inventory
-  part quantities survive ticks; `assertStateInvariants` verifies non-negative
-  inventory and money.
-- **Observation / alert.** `repair_machine` named in breakdown alerts
-  (`observe-alerts.ts:1499`), `partsStatus`/`readyTick` exposed by
-  `get_machinery_status` (`machinery.ts:256-259`).
-- **Ledger / NAV settlement.** `repairs` debit; `cash` credit for quoted amount
-  plus `inventory` credit for the consumed part (`machinery-repair.ts:236-262`);
-  NAV rises with restored `resaleValueCents`, and `netNavCents` is reported for
-  audit (277-281).
-- **Exact symbols:** `repairToolEntries`, `repair_machine`, `repairQuoteCents`,
-  `repairDowntimeDays`, `repairPartsDelayDays`, `readyTickAfterDays`,
-  `completeReadyRepairs`, `repairMachine`.
-- **Evidence class:** source-verified.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gate results
+## Stage notes
 
-Exposed PASS · Reachable PASS (dealer needs cash; yard needs parts + skill) ·
-Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PASS.
+- Repair quote/downtime/parts and yard skill gates are shared (`src/farmbench/engine/machinery.ts:807-867`, `src/farmbench/tools/registry/machinery-repair.ts:45`); a machine under repair cannot bind (`src/farmbench/engine/scheduler/machine-capability.ts:111-117`).
 
-**Stage verdict: fully functional.** No finding is raised. One Low note recorded
-in MUL-012: the published `fullConditionValueCents`-based quote and the charged
-`resaleValueCents`-based quote are both returned, which is deliberate audit
-transparency but a naming drift against the prompt's single "repairQuoteCents"
-description.
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

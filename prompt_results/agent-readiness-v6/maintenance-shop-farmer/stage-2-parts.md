@@ -1,39 +1,20 @@
-# Stage 2 — Parts
+# Stage 2 — Parts (maintenance-shop farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** Part IDs are catalog-authoritative, quantities are floored to integers, cost and lead days come from `SHOP_PARTS`, and line caps/cash gates return specific rejection codes. No runtime probe; source-verified.
 
-Partially functional. Part orders validate catalog ids, integer quantities, cost and lead time with arrival gating; no runtime replay of arrival-year boundaries was executed (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `manage_shop action=order partId=... quantity=...`: catalog part ids, integer quantity, lead days, cost, line caps, arrival-year boundaries, on-hand gating and duplicate order settlement.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `manage_shop action=order partId=... quantity=...` | `partId`/`part_id`, `quantity`; aliases via fallback keys | `shopToolEntries` :22 | `orderParts(state, partId, quantity, clock)` `src/farmbench/engine/shop.ts:124` | `addInfoDays` computes `arrivesDay`/`arrivesYearIndex`; Night materializes arrivals and debits cash | `UNKNOWN_PRODUCT`, `VALIDATION_ERROR`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `NOT_FOUND` | source-verified |
+| `onHandParts` | engine read | called by shop status handler | `src/farmbench/engine/shop.ts:182` | — | on-hand gating for repair jobs | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `manage_shop action=order` in `src/farmbench/tools/registry/shop.ts#shopToolEntries` (:45). | source-verified |
-| Provider schema / fallback / aliases | `partId`, `quantity`, `vendor` keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `shopToolEntries` order invoke. | source-verified |
-| Engine mutation | `src/farmbench/engine/shop.ts#orderParts`, `#onHandParts`; catalog part authority; lead-day arithmetic. | source-verified |
-| Scheduler / Night caller | Arrival materializes through Night part-pass. | source-verified |
-| Persisted state / invariants | On-hand/ETA part lines; balanced ledger; `assertStateInvariants`. | source-verified |
-| Observation | Shop status shows ETAs/on-hand stock. | source-verified |
-| Ledger / NAV / scoring | Part cost via `postLedgerEntry`; `scoreFarmRun`. | source-verified |
+`orderParts` checks `Object.hasOwn(SHOP_PARTS, partId)` part authority, rejects non-finite or sub-1 quantities with `Math.floor(quantity) < 1`, caps distinct lines with `MAX_PARTS_LINES`, computes `costCents = profile.costCents * Math.floor(quantity)`, and checks cash before writing. Reorders of an existing part accumulate quantity while preserving the first `arrivesDay`/`arrivesYearIndex`. Arrival arithmetic uses `addInfoDays`, so a lead day that crosses the year boundary is handled by the shared day helper. Rejection paths return the original `state`, so a failed order leaves no partial debit or ledger row. `onHandParts` is the single stock authority consumed by repair-job gating.
 
-## Positive path
+## Findings raised in this stage
 
-An agent orders an integer quantity of a catalog part; cash is charged, the ETA is stamped, and the part arrives on the due day for job binding.
-
-## Negative / guard path
-
-Unknown part id or non-integer quantity is rejected; over-cap orders refuse; no duplicate settlement was confirmed.
-
-## Citations
-
-`src/farmbench/tools/registry/shop.ts#shopToolEntries` (:45); `src/farmbench/engine/shop.ts#orderParts`, `#onHandParts`; `src/farmbench/engine/ledger.ts#postLedgerEntry`.
-
-## Stage findings
-
-No stage-specific defect confirmed (source-verified).
+- None. Parts are a complete technical loop; economics remain unproven at stage 7.

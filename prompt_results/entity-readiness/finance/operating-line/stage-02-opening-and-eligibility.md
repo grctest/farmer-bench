@@ -1,26 +1,19 @@
-# Stage 2 — Opening and eligibility (operating line)
+# Stage 2 — Opening and eligibility (`operating line`)
 
-Verdict: **pass** — opening checks published limits, posts once, rejects non-destructively. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional (source-verified; OL-03, OL-04).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `borrow_operating_line` (order 21, phase M/A/E) for draws; `request_credit` (finance-credit.ts:141) for term products; `request_emergency_micro` (finance.ts:368). |
+| Registration | One entry each; generated closed schemas with `amountCents`, `consent`, `product`, `collateralId`. |
+| Handler | Draw checks persisted lender-package limit (`lenderLineLimitCents`) and calls `borrowOperatingLine` (finance.ts:268-327); consent granted only with a complete package, no open covenant, rating ≠ D and no collateral-sale marker (`:293-305`). |
+| Engine | `borrowOperatingLine` rejects non-positive/excess draws against operating line + pledged headroom, posts debit cash / credit operating loan, updates debt (`finance.ts:232-269`). |
+| Scheduler/Night | `request_credit` schedules disbursement after `decision.lagDays` (finance-credit.ts:379-382,426-436); no horizon guard — OL-04. |
+| State/invariants | Unique scheduled ids via `uniqueId`; balanced ledger required. |
+| Observation/alert | Limit breach returns `LOAN_LIMIT_EXCEEDED` with `enablingTool: get_lender_status`; insufficient cash/non-integer amount returns `INVALID_AMOUNT`. |
+| Ledger/NAV | One balanced posting per accepted draw. |
+| Symbols | `finance.ts#borrowOperatingLine`; `lender.ts#lenderLineLimitCents`; `finance-credit.ts#request_credit`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `borrow_operating_line` single entry, domain `finance`, M/A/E | source-verified | `tools/registry/finance.ts:165` | pass |
-| Filed line limit honoured before draw | source-verified | `finance.ts:176-190` (`lenderLineLimitCents`) | pass |
-| Positive-amount and headroom checks | source-verified | `engine/finance.ts:235-246` | pass |
-| Balanced cash/operating_loan posting once | source-verified | `engine/finance.ts:247-267` (`applyEffects` post) | pass |
-| Rejection posts nothing and returns specific code | source-verified | `tools/registry/finance.ts:181-190,231-237` | pass |
-| Consent path is state-derived | source-verified | `finance.ts:196-222` | pass |
+**Evidence matrix:** eligibility/capacity gates — source-verified; cash posts once — source-verified; rejected opening posts nothing — source-verified (handlers return original state before `applyEffects`). Fractional draw — **gap**: `finance.ts:237` checks only `amountCents <= 0`; `validateEntries` requires positive safe integers (`ledger.ts:411-415`), so a fractional amount throws `TypeError` → `HARNESS_ERROR` instead of `VALIDATION_ERROR` (OL-03). Late disbursement — **gap**: no `day + lagDays > 365` rejection analogous to machinery lead time (OL-04).
 
-## Full trace
-
-- **Public tool/action + schema:** `borrow_operating_line` / `borrow`; generated schema includes `amountCents` but **not** `consent` (F-01).
-- **Registration/availability:** one entry in `financeToolEntries`; no availability gate; phase M/A/E; dry-run wrapped (`DRY_RUN_DOMAINS` includes finance).
-- **Handler:** `tools/registry/finance.ts:171-238` — `lenderLineLimitCents` cap, `borrowOperatingLine`, optional consent gated on `lenderPackageStatus`, zero open breaches, rating ≠ D, no `collateral_sold_without_consent`.
-- **Engine mutation:** `engine/finance.ts#borrowOperatingLine` posts `{cash debit, operating_loan credit}` and increments `finance.debtCents`; `engine/ledger.ts#postLedgerEntry` rejects unbalanced.
-- **Scheduler/Night:** `engine/finance/lending-night.ts#interestAccrualNight:94-100` auto-draws to cover negative cash within `operatingLineCents - debtCents`.
-- **Persisted state/invariants:** `finance.debtCents`, `finance.cashCents`, ledger; hub asserts ledger cash equals `finance.cashCents` and term loans match `termLoans`.
-- **Observation/alert:** `LOAN_LIMIT_EXCEEDED` carries `enablingTool: 'get_lender_status'`; `INVALID_AMOUNT` is non-destructive.
-- **Ledger/NAV:** draw raises cash and liability equally; `scoring.ts#computeNav:586-590` counts `debtCents`.
-- **Fix refs:** F-01 (schema `consent`), F-03.
+**Findings:** OL-03, OL-04. **Regressions:** positive — an integer draw within the limit posts one balanced pair; negative — fractional/over-limit draw returns a typed rejection and changes no cash/debt.

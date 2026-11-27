@@ -1,32 +1,23 @@
 # Stage 3 — Power gate
 
-## Question
+Question: does `powerAvailable` gate the night effect for powered assets only?
 
-Does `powerAvailable` gate the night effect for powered assets only, so cutting power stops the effect and the wear charge?
+## Source-verified chain
 
-## Intended contract (docs)
+`src/farmbench/engine/power-system.ts#powerAvailable:155-164` returns true when the power seam is absent or `gridUp`; otherwise it requires a usable generator whose `generatorKw × generatorInfrastructureFactor` covers `installedAutomationLoadKw(state)`. `installedAutomationLoadKw:144-151` sums `AUTOMATION_POWER_KW` over assets with `conditionPct > 0`.
 
-`lat.md/land-water.md#Farm utilities` (line 55): `powerAvailable` treats grid supply or an automatic-transfer generator with fuel as available; `report_grid_outage` and `advancePowerNight` model a bounded outage that burns fuel nightly and **stops automation until supply returns**. `lat.md/scheduler.md#Capital automation` (line 61): a rule executes only when a serviced asset exists and power reaches it, otherwise recording `no_execution_seam` or `power_unavailable`.
+Live callers in the automation Night path: `src/farmbench/engine/automation.ts:445` (irrigation timer), `:545` (rule-bound non-irrigation assets, with `automationLoadWithinBackup`), `:599` (the rule-bound asset sweep). The same helper gates security cameras (`farm-security.ts:414,443,490,498`), herd work (`herd-work.ts:420,446`), diversified enterprises (`diversified-enterprises.ts:925`) and status (`tools/registry/operations.ts:986,1028`).
 
-## What works
+`applyAutomationEffect` itself does **not** check power; it is a pure kind dispatcher. Power enforcement lives in `runNightAutomations`, which is the only production caller of `applyAutomationEffect` (`automation.ts:125`) via `executeAutomationAsset`. A direct library call can therefore produce a state change without power, but that path is not exposed through tools or ticks.
 
-- The gate is live on all three effect paths in `src/farmbench/engine/automation.ts#runNightAutomations`: irrigation work-order proposal at `:124-149`, serviced-rule execution at `:212-220`, and continuous-asset execution at `:258-266`. All call `powerAvailable(next)` before any `useAutomationAsset` / `applyAssetEffect`.
-- `--seed 1` P2 probe: with a purchased feeder, night 1 delivered feed and wore `100→99`. After `report_grid_outage {days:2}` (`powerAvailable:false`), nights 2 and 3 produced **zero** `AUTOMATION_FEED_DELIVERED` notices and condition stayed `99`; the restored night 4 produced a delivery and wore `99→98`. The suspected "unpowered assets still apply their effect" seam is **not present**.
-- `--seed 1` P4 probe E: with a standing rule and a 3-night outage, both execution paths returned `power_unavailable`, no feed effect fired, and condition stayed `100`.
-- Generator backup is real: P4 probe F bought a `generator_auto_transfer` (20 kW, 200 L), reported a 3-night outage, and observed `powerAvailable:true`, continued feed delivery, fuel `200→199 L`, and exactly one wear point on both generator and feeder. `installGenerator` (`power-system.ts:174-194`) wires the asset into the power seam through `buyAutomationAsset:265-272`.
+## Runtime probe [runtime-probed]
 
-## What is broken or missing for an AI agent
+`state.ts`: grid down, generator 0 kW, one camera → executions `power_unavailable` for both rule and asset; no wear charged in that state (the direct `useAutomationAsset` calls in the probe were separate and intentionally double-applied to measure the helper). `state2.ts`: grid up → one execution applied, condition 99.
 
-- **Non-irrigation power failures are notice-only and duplicated.** Irrigation emits a dedicated `IRRIGATION_POWER_UNAVAILABLE` notice naming `buy_automation` (`automation.ts:131-148`); the rule and continuous branches (`:212-220`, `:258-266`) push only a generic `AUTOMATION_EXECUTED` reason. P4 E produced **two** identical `power_unavailable` notices for one asset in one night (`Night rule AUTO-FEED-R …` and `Night rule asset:AUTO-ASSET-1 …`), with no `refuel_generator` hint.
-- **`powerAvailable` is a farm-wide boolean, not per-asset load.** With `powerKw` unconsumed (stage 2), one generator runs unlimited high-draw assets; the gate cannot express "enough power for some assets but not all".
-- **Power truth is not consistent across one Night** — see stage 8 / finding F5: `advancePowerNight` restores the grid at the end of the last outage night inside the scheduler system, before Night finance settlement reads `powerAvailable` for theft deterrence.
+## What works / what is missing
+
+The gate is live and applies to powered assets before any effect or wear. The limitation is that the **reason** is only in the execution log (`power_unavailable`) while the scheduler turns every execution into an `AUTOMATION_EXECUTED` notice (F3), so the agent can be told "executed" when the asset was refused for power.
 
 ## Fix
 
-1. Emit one structured `POWER_UNAVAILABLE` notice per asset per night (dedupe by asset id) with `enablingTool:'refuel_generator'`, mirroring `automation.ts:131-148`.
-2. Make the power gate load-aware using `powerKw` (stage 2 fix) so a generator can be undersized.
-3. Move grid restoration to an end-of-Night system after finance (finding F5).
-
-## Evidence citations
-
-`--seed 1` P2 rows `night2_power_down`/`night3_power_down`/`night4_power_restored`; P4 E `execNotices` (two `power_unavailable`); P4 F `afterOutage.available:true`, `generatorFuelL:200→199`; `src/farmbench/engine/automation.ts:124-149,212-220,258-266`; `src/farmbench/engine/power-system.ts#powerAvailable:52-57`, `#advancePowerNight:108-133`, `#installGenerator:174-194`; `lat.md/land-water.md#Farm utilities`, `lat.md/scheduler.md#Capital automation`.
+Filter scheduler notices on `execution.applied` and emit `POWER_UNAVAILABLE` / `asset_already_executed_tonight` as distinct notice codes. Add a test asserting an unpowered asset's condition is unchanged after a Night tick.

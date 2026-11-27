@@ -1,20 +1,55 @@
-# Findings and fixes — high-input premium flower farmer (v6)
+# Findings and fixes — The high-input premium flower farmer (protected, irrigated, contracted stems)
 
-Source-only audit; findings re-derived from current `src/`. No runtime result claimed; regression scenarios are proposed, not executed. Prior IDs are leads only, independently confirmed. Older postharvest defects are **closed** in current source (`postharvest.ts#lotQuantityKg:166`, `#pruneProcessedDays:235`) and not reopened.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-## Severity-ranked table
+Findings are ranked Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), and Low (localized schema/document/helper drift). No fix below was applied during this audit.
 
-| ID | Sev | Stage | Grounded finding (source-verified) | Exact current source | Proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|
-| HF-01 | Critical | 1,4,8 | No flower crop id in the closed union; no protected field can hold a flower. | `src/farmbench/catalog/schemas.ts#CROP_IDS:43-59`; `src/farmbench/engine/crop-zones.ts#floweringHeatGroup:1201-1235` | Add `flower` to `CROP_IDS`, a crop data row, varieties, and a `floweringHeatGroup` branch. | `plant_field flower` yields a stand under a protected structure. | Unknown `flower_x` returns a specific `UNKNOWN_CROP` and no stand. |
-| HF-02 | Critical | 2 | `TRANSPLANT_CROPS` has only pumpkin, dry_bean, potato, sugar_beet, so no premium flower plug can be raised. | `src/farmbench/engine/transplants.ts#TRANSPLANT_CROPS:15-45`, `#raiseTransplants:105`, `#useTransplantBatch:190` | Add a flower transplant profile (days-to-ready, cell cost, establishment bonus) and keep the work-order settlement path. | Raised flower plugs plant through `plant_transplants` and bank the bonus once. | An unready/expired flower batch returns a specific code without consuming inventory. |
-| HF-03 | Critical | 5 | `CROP_POLLINATION` has no flower, so `requiredHivesPerAcre('flower') = 0` and `pollinationSensitivity('flower') = 0`; `bloomSprayHiveRisk` is always false for flower even with hives. | `src/farmbench/engine/bees.ts#CROP_POLLINATION:509-525`, `#requiredHivesPerAcre:528`, `#pollinationSensitivity:533`, `#bloomSprayHiveRisk:543-553` | Add a flower row with hives/acre and sensitivity, plus a flower pollination contract in `specialtyMarketToolEntries:368`. | Hives in bloom raise flower stem grade; a bloom spray is blocked or penalized. | A flower with no hives gets the published no-pollination factor, not a zero-price lot. |
-| HF-04 | Critical | 4,6 | No premium flower grade table; every postharvest line stamps grade `A` and no stem/bunch unit exists. | `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES:29-71` (grades `:39,50,61`), `#kgToLotUnit:197`; `src/farmbench/engine/state/storage-state.ts#InventoryLotState:39` | Add premium flower grade bands keyed to pollination/quality and a stem→bunch conversion. | A pollinated, cooled flower lot mints a premium-grade bunch priced from persisted value. | A non-premium lot cannot claim the premium grade via sale args. |
-| HF-05 | Critical | 7 | No florist contract program or channel; specialty tools support only shipped programs and the channel list has no florist. | `src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries:368`; `src/farmbench/catalog/data/markets/markets.json#channels:3-115`; `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries:92` | Add a florist standing contract program and channel with delivery windows and buyer-standing gates. | `sign_specialty_contract florist` → file doc → settle posts one receivable and one cash entry. | A late delivery reduces standing via `deliveryWindowStandingDelta:131` with a specific notice. |
-| HF-06 | Critical | 3,6 | No dedicated flower cooler asset or premium repeated-cut action; generic cooler lines and a terminal harvest only. | `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES:41,52`; `src/farmbench/engine/crop-completion.ts#applyHarvestCompletion:1209` | Add a `flower_cooler` profile and a cut-number work order with per-cut energy/labor charges. | Two cuts from one protected stand mint two unique premium lots with two energy postings. | A cut past the last regrowth window returns a specific code without consuming the stand. |
-| HF-07 | Medium | 1,7 | No flower compatibility, delivery-window, or next-tool observation published; discovery is by rejection only. | `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries:16`; `src/farmbench/tools/registry/observability.ts#observabilityToolEntries:2536` | Add `eligibleFlowerCrops`, `flowerCoolerLines`, `floristContracts` to status/lever payloads. | Orientation publishes all premium prerequisites before capital is committed. | Unknown id yields a code naming the eligible set. |
-| HF-08 | High | 8 | No protected-flower payback reference; committed whole-farm baseline is not a flower comparator and loses money on seed 1. | `README.md:3`; `docs/reference/scripted-year-baseline.json` (committed-artifact) | Add a sanctioned protected-flower driver with structure/energy/transplant capital disclosed and bidirectional `profitable` flags. | A fixed-seed protected-flower driver reaches terminal state with a disclosed margin. | Mislabeled produce lots fail the flower reference check. |
+## AUD-01 — High
 
-## Concurrent plan caveat
+Stale premise / prior-report drift (source-verified): the prompt text and the older `agent-readiness-v6` flower reports assert that FarmBench has no flower crop id, no stem/bunch unit, no florist channel and no cut-flower tool. Current source contradicts all four claims (see evidence above and the channel/market citations below). The prompt's warning against citing hypothetical symbols is honored: every flower symbol used in this audit exists in the current tree. Prior reports are consulted only as **historical** leads. Fix (proposal, not applied): regenerate the prompt premise and the prior audit folders from current source before they are used as status evidence. Positive regression: a source scan finds each cited flower symbol. Negative regression: a scan of an earlier commit finds none.
 
-No remediation claim is made; every row is grounded in the current tree at read time. Re-check live source before closing any finding.
+**Fix (exact symbol):** Update the prompt premise and supersede the dated flower audit folders in `prompt_results/agent-readiness-v6/` once current-source re-audits are published; keep `lat.md/flowers.md` as the current design map.
+
+**Positive regression:** A fresh source scan resolves every cited flower symbol and shows florist channels in `markets.json`.
+
+**Negative regression:** A scan against the pre-flower commit resolves none of them and the old verdict is the correct one there.
+
+## AUD-02 — Medium
+
+`floweringHeatGroup` (`src/farmbench/engine/crop-zones.ts:1338-1372`) has no branch for either flower id and returns `undefined`; `FLOWERING_HEAT_RULES` (`src/farmbench/engine/timing-curves.ts:595`) has no flower key. Flower heat pressure therefore reaches quality only through the generic sensitivity weights (`phenology.ts:745-746`) and `dailyQualityProduct`, not through the dedicated flowering-heat gate used by corn/soybean/sunflower.
+
+**Fix (exact symbol):** Add flower branches to `floweringHeatGroup` in `src/farmbench/engine/crop-zones.ts` and flower keys to `FLOWERING_HEAT_RULES` in `engine/timing-curves.ts`, then wire the result into `flowerHarvestGrade` inputs.
+
+**Positive regression:** A hot flowering window on `cut_flowers` reduces graded price versus a cool control at the same seed.
+
+**Negative regression:** A hot flowering window leaves grade and price unchanged, proving the gate is still dead.
+
+## AUD-03 — Medium
+
+`sell_direct` resolves `getBuyerStanding(state, channelId)` and feeds standing into `directSalePriceCents` and delivery-miss penalty (`tools/registry/market-channels.ts:725-735,933-946`), but it never calls `buyerStandingBlock` (`engine/buyer-standing.ts:129`), which is only used by the elevator/spot/processor paths. A blacklisted florist buyer therefore still receives bunches at a reputation-discounted price rather than being blocked.
+
+**Fix (exact symbol):** Call `buyerStandingBlock(state, channelId)` in the `sell_direct` handler in `src/farmbench/tools/registry/market-channels.ts` before capacity/price is applied, with `BUYER_SUSPENDED` and `appeal_contract_default` as the recovery path.
+
+**Positive regression:** A blacklisted florist buyer rejects a bunch sale with `BUYER_SUSPENDED`.
+
+**Negative regression:** A blacklisted florist buyer still settles cash at a discounted price.
+
+## HI-04 — High
+
+`TRANSPLANT_CROPS` (`src/farmbench/engine/transplants.ts:15-50`) publishes only pumpkin, dry_bean, potato and sugar_beet. Neither `cut_flowers` nor `sunflower_flowers` is a transplant crop, so `raise_transplants`/`plant_transplants` (`registry/crop-animal-expansion.ts`) cannot establish a flower stand; direct seeding through `order_input` + `plant_field` is the only live flower establishment path. The high-input persona explicitly buys plugs/transplants; that establishment route is dead for both flower ids, so the paid input cannot reach stand establishment.
+
+**Fix (exact symbol):** Extend `TRANSPLANT_CROPS` in `src/farmbench/engine/transplants.ts` with flower profiles (cell cost, days to ready, establishment bonus) and wire `useTransplantBatch` into the flower planting work order at `tools/registry/crop-animal-expansion.ts`.
+
+**Positive regression:** A plug batch of `cut_flowers` establishes a stand with the advertised establishment bonus.
+
+**Negative regression:** A plug batch of `cut_flowers` is rejected as an unknown transplant crop.
+
+## HI-05 — Medium
+
+No flower-specific pollination contract exists: `assess_hive_siting` and `manage_livestock(species=apiary)` use generic bloom rules, and `bees.ts#POLLINATION_EFFECT_SENSITIVITY` already carries flower ids (`:529-530`), so the paid hive reaches yield through the generic factor rather than a flower contract. `apiaryBloomActive`/`bloomSprayHiveRisk` have no flower-only gate.
+
+**Fix (exact symbol):** Add a flower pollination seam in `src/farmbench/engine/bees.ts` and an apiary gate in `engine/apiary-gates.ts` keyed to `FLOWER_CROP_IDS` and `stage === "flowering"`.
+
+**Positive regression:** A rented hive on a flowering flower field changes stem grade/quantity versus an unpollinated control.
+
+**Negative regression:** A rented hive leaves flower grade and quantity unchanged.

@@ -1,34 +1,29 @@
-# Stage 6 — Observation and alerts — `weed-resistance`
+# Stage 06 — Observation and alerts
 
-`scout_field` publishes the derived resistance factor, a `resistanceLimit` flag and an actionable "rotate mode of action" advice string; `spray_field` refuses at 0.9 with `RESISTANCE_LIMIT` and `enablingTool: scout_field`. There is no resistance alert in the daily observation.
+**Gate bottom line:** PASS.
+
+Read the whole loop as: resistance is derived from persisted work orders, seeds each season, and gates the next spray — the "advisory-only" premise is stale.
+
+## Trace
+
+- **Exposed** — `scout_field` (`field-work.ts:356`) and `get_field_status` (`observability.ts:435`) are single registrations.
+- **Reachable** — Scouting produces a noisy observation and appends a scouting record used by the spray gate (`field-work-resistance.ts:118-172`).
+- **Executed** — `scout_field` computes seedbank stage, `weedLadderCostOrdering` and `scoutingVisibleResistance` (`field-work.ts:423,583-590`).
+- **Effective** — Alerts carry `enablingTool` values (`scout_field`, `get_crop_guide`) and resistance blocks are machine-readable (`observability.ts:389-415`).
+- **Observable** — Hidden soil moisture is never revealed; `sensorIrrigationAdvice` noise applies only to irrigation advice.
+- **Settled** — Scouting itself charges no weed-tool cost (`field-work.ts:589-590`).
+- **Repeatable** — No dispatcher season was run.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `scout_field` publishes `resistance` and `resistanceLimit` | source-verified | PASS | src/farmbench/tools/registry/field-work.ts:624-625 |
-| Advice string names rotation and re-scout | source-verified | PASS | src/farmbench/tools/registry/field-work.ts:630-640 |
-| `SPRAY_RESISTANCE_GATE = 0.9` shared by scout and booking | source-verified | PASS | src/farmbench/tools/registry/field-work-resistance.ts:14, :20-23, :158-169 |
-| No resistance alert kind in observation | source-verified | FINDING (Medium) | grep over observe-alerts.ts: zero matches |
-| Resistance limit disclosed to the agent on rejection | source-verified | PASS | src/farmbench/tools/registry/field-work-resistance.ts:160-168 |
+| Scouting discloses ladder and thresholds | `field-work.ts:583-590` | source-verified | PASS |
+| Alerts carry enabling tools | `observability.ts:389-415` | source-verified | PASS |
 
-## Full trace
+## Findings raised in this stage
 
-- **Public tool/action + exact schema.** `scout_field` (field_work, `*`, `fieldId`/`zoneId`); `spray_field` (M/A/E). Both provider-visible.
-- **Registration and availability predicate.** Single registration; no hidden prerequisite — the gate is in the handler.
-- **Handler.** `sprayResistanceDecision` wraps `fieldMoaResistance` (field-work-resistance.ts:20-23); scout calls it (field-work.ts:458); booking checks it (field-work.ts:142).
-- **Engine mutation.** Read-only disclosure; spray booking writes a mode-of-action-stamped order on success.
-- **Scheduler/Night caller.** `buildObservation` (observe.ts:2170) has no resistance field; scouting is the only disclosure path.
-- **Persisted state and invariants.** `workOrders` and zone resistance persist; no invariant.
-- **Observation/alert.** No proactive alert; an agent that never scouts gets no resistance signal until a spray is rejected.
-- **Ledger/NAV settlement.** No posting from disclosure; resistant fields suffer lower efficacy at settlement.
-- **Exact source symbols.** field-work.ts#scout_field:403-643, :458, :624-640; field-work-resistance.ts:14, :20-23, :91-171; observe.ts#buildObservation:2170; observe-alerts.ts (no resistance kind).
-- **Evidence class.** source-verified; runtime not re-probed.
+- **WFD-03 (Low)** — `projectWeedSeedbank` now has a live read caller but still never reaches settlement See [findings-and-fixes.md](findings-and-fixes.md).
+- **WFD-05 (Verdict-level)** — Economic viability is not verifiable without an authorized fixed-seed dispatcher probe See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Gate notes
-
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled n/a. Repeatable PASS.
-
-## Stage verdict
-
-**Partially functional** — disclosure and rejection are actionable, but only on demand.
+No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

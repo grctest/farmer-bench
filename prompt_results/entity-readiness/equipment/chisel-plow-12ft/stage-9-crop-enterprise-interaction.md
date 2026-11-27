@@ -1,32 +1,52 @@
 # Stage 9 — Interaction with the crop enterprise it serves
 
-**Verdict: Partially functional.** The till-to-field loop is real: residue, compaction, weed seedbank, lime incorporation and failed-stand removal are written; no-till refuses the order and replanting over a cleared failed stand is permitted. But the magnitude ignores the plow's condition and there is no depth/pass setting, so a condition-60 plow changes soil exactly like a condition-90 plow.
+**Scope:** the single `chisel_plow_12ft` machine (`Chisel plow (12 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Material claim | Source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `till` order reaches `applyFieldOperationCompletion` | `scheduler/index.ts` completion wiring; `crop-operations.ts#applyFieldOperationCompletion:1000-1044` | source-verified | Executed | Pass |
-| Residue incorporation changes persisted field state | `crop-operations.ts:1162-1168` (`residueKgHa × policy.residueRetention`), `:1125` (failed stand ×0.6) | source-verified | Effective | Pass |
-| Compaction relief/smear changes persisted field state | `crop-operations.ts:1095-1105,1128,1168` | source-verified | Effective | Pass |
-| Clearing a failed stand removes it and permits replant | `crop-operations.ts:1121-1143`; `registry-work-order-planting.ts:463-464` (`failedStand`), `crop-completion.ts:451-455` | source-verified | Effective | Pass |
-| No-till field refuses `till` (not silent accept) | `registry-work-orders.ts:203-213`; `tillage-policy.ts:74-103`; `invariants-extra.ts:1443` | source-verified | Executed | Pass |
-| Residue/compaction reach field history and scoring | `field-history.ts#rotationPenaltyForFieldZone`, `scoring.ts#environmentalQualityBreakdown` (soil compaction bucket) | source-verified | Settled | Pass |
-| Condition-60 plow changes soil more slowly than condition-90 | `crop-operations.ts:1091-1181` (no condition input); `scheduler/index.ts:598-602` (power unit only) | source-verified | Effective | **Fail (CP12-003)** |
-| Depth / pass count changes incorporation | none found (`crop-operations.ts:1091-1181`) | source-verified | Effective | **Fail (CP12-004)** |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| chisel_plow_12ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + schema.** `start_work_order({operation:'till', fieldId, trafficOverride?, zones?})`, `activate_work_order({machineId, operatorId, attachmentId?})`, `set_tillage_system` (declares field policy), `plant_field`/`start_work_order` for replant. Schemas from `input-schema-fallbacks.json` keys `start_work_order`, `activate_work_order`.
-- **Registration/availability predicate.** No-till refusal occurs at creation (`createOperationWorkOrder`), not only at completion; the invariant hub re-asserts `assertTillageSystem` on every validated state (`invariants-extra.ts:1443`), so a forged order cannot bypass it.
-- **Dispatcher path.** Standard; no caller label can override field tillage policy — `tillageSystemForbids` reads `field.tillageSystem` from state.
-- **Handler.** `applyFieldOperationCompletion` (`crop-operations.ts:1000`): non-tillage operations return unchanged (`:1035-1044`); till branch derives `machinePhysicsForOrder` + `compactionUplift`, computes wet smear when `soil.saturation > 0.85`, applies `tillagePolicyFor(field)` retention/compaction factors, incorporates pending lime, clears a `failed` stand when present, and stamps `lastTillageYearIndex/Day`.
-- **Engine mutation.** Fields array replaced at `fields[fieldIndex]`; `residueKgHa`, `compaction`, `weedSeedbank`, `phosphorusStratification`, `soil`, `lime`, `cropStand` (on failed stand), `plowRequiredNext` (`:1144-1161`) updated in one write.
-- **Scheduler/Night caller.** `runScheduler` progresses the order and calls completion on `done`; agronomy Night pass (`createAgronomySystem`) settles per-tick residue/compaction effects described in `tillage-policy.ts#tillagePolicySettlement:144-168`; residue and compaction also settle without a pass in `standard`.
-- **Persisted state + invariants.** Field state in `state/field-state.ts`; `assertStateInvariants` checks field bounds; `assertTillageSystem` forbids no-till till; scored soil quality via `scoring.ts#environmentalQualityBreakdown`.
-- **Observation/alert.** `get_field_status`/`buildObservation` expose residue, compaction, stand status, trafficability (`observe-views.ts:1282-1324`); `get_replant_advice` enabling tool appears on stand-failure alerts (`observe-alerts.ts:841-864`).
-- **Ledger/NAV settlement.** No direct cash at completion; fuel/wear posted earlier by `postWorkOrderCosts`; soil/stand changes affect crop yield and the soil-quality NAV bucket on settlement. No caller-supplied price touches the soil effect.
-- **Evidence class:** source-verified; runtime not re-probed.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gaps carried forward
-CP12-003, CP12-004. See `findings-and-fixes.md`.
+## Stage notes
+
+- `till` completion moves residue, compaction and seedbed state and removes a failed stand (`src/farmbench/engine/crop-operations.ts:1336-1515`); a `deep_till` effect only changes subsoil compaction when validated depth/spacing are present (`:1390-1427`).
+- A no-till field is refused at order creation with `TILLAGE_SYSTEM_CONFLICT` (`src/farmbench/tools/registry-work-orders.ts:364-374`, `src/farmbench/engine/tillage-policy.ts:74-103`).
+- Machine condition enters soil response via `machinePhysicsForOrder` (`src/farmbench/engine/crop-operations.ts:1339-1381`), so a worn plow relieves less and smears more.
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

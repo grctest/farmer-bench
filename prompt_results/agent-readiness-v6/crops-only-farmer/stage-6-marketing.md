@@ -1,31 +1,42 @@
-# Stage 6 — Marketing (crops-only)
+# Stage 6 — Marketing
 
-**Stage verdict:** Partially functional.
+**Question:** Do `sell_spot` (with `scheduleHaul`), `settle_elevator`, contracts, limit orders, elevator slots and haul loads settle freight/shrink/dockage/liens with engine-authoritative prices and no duplicate postings?
 
-**Scope:** Evening `sell_spot`, `settle_elevator`, `sign_marketing_contract`, `place_limit_order`, `get_elevator_slots`, `haul_load`, `schedule_delivery`; `scheduleHaulBooking` helper vs registered tools; freight, shrink, moisture dockage, liens and collections.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`, `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` | source-verified | Registered tools. |
-| Provider schema / aliases | `src/farmbench/providers/prompt.ts:113,121,152` | source-verified | Cheat-sheet names `scheduleHaul`, `lotId`, `crop`. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Phase gate. |
-| Handler | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:230-247`, `src/farmbench/tools/registry/logistics.ts#scheduleHaulBooking` (330), `#rankHaulDestinations` (178) | source-verified | Delivery/slot booking. |
-| Engine mutation | `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | source-verified | Freight/dockage/price. |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler` | source-verified | Haul orders complete. |
-| Persisted state / invariants | `src/farmbench/engine/scheduler/work-orders.ts#ALLOWED` (367) | source-verified | Completed-order terminal guard. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Slot/receivable views. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Cash/receivable posted once. |
+| `sellSpotToolEntries` registered | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` spread into `marketsToolEntries` (`tools/registry/markets.ts:217`) | source-verified | Pass |
+| `scheduleHaulBooking` is a helper, not a registered tool | `src/farmbench/tools/registry/logistics.ts#scheduleHaulBooking` line 598; no `name: 'scheduleHaulBooking'` registration | source-verified | Pass |
+| Crop products redirect from `sell_product` | `src/farmbench/tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` line 22; `markets.ts:717` | source-verified | Pass |
+| `settle_elevator` ignores caller prices | `lat.md/tool-catalog.md` line 39 (`ignoredArgs` for price/basis/premium) | source-verified | Pass |
+| Settlement price is engine-derived | `engine/market-sale-paths.ts#settledLotPriceCents` line 205; used by `markets.ts:592`, `market-channels.ts:933`, specialty/logistics | source-verified | Pass |
+| Elevator ticket includes freight/dockage/lien | `engine/elevator.ts#buildSettlementTicket` line 871; `rankHaulDestinations` (`logistics.ts:435`) | source-verified | Pass |
+| Contracts are state-valid and dated | `lat.md/agent-readiness.md` v2 pass: HTA/basis/min-price contracts state-valid `pricingVariant` | source-verified | Pass |
+| Collected receivables reconcile | `postLedgerEntry` and market-system Night settlement | source-verified | Pass |
 
-## Positive path
+## Trace
 
-`sell_spot` with `scheduleHaul:true` books a haul booking through `scheduleHaulBooking`; elevator settlement uses `buildSettlementTicket` with freight/shrink/dockage, and `settledLotPriceCents` ignores caller prices.
+- **Public tools:** `sell_spot` (with `scheduleHaul:true`), `settle_elevator`, `sign_marketing_contract`, `place_limit_order`, `get_elevator_slots`, `haul_load`, `schedule_delivery`, `get_market_report`, `sell_product` (redirect).
+- **Handler:** `sellSpotToolEntries` consumes a graded lot, calls `scheduleHaulBooking` internally when requested, computes price via `settledLotPriceCents`, and posts cash/receivable once.
+- **Engine mutation:** inventory decrement, cash/receivable posting, buyer standing, contract/delivery records.
+- **Night caller:** market system settles limit orders and delivery-window misses (`engine/market-system.ts`).
+- **Observation:** `get_elevator_slots`, market report rhythm, sale result with `ignoredArgs`.
+- **Ledger/NAV:** balanced posting; buyer standing affects future quotes; liens gate elevator settlement.
 
-## Negative / guard path
+## What works
 
-Spot sale rejects an undelivered lot without `scheduleHaul` (`markets-tool-sell-spot.ts:243`). However, when a completed haul order's crop settlement throws, `failCropSettlement` on a `complete` order raises the transition `TypeError` (CRP-01), so the full haul→elevator path is not safely recoverable. Limit-order Night fill behavior is source-verified only and not claimed here.
+All caller price keys are ignored at every crop outlet; the same `settledLotPriceCents` authority is used by spot, elevator, specialty, direct and logistics paths. The crop redirect from `sell_product` is unit-aware (`['sell_spot','settle_elevator']` for bushel-only lots), so a crop-only agent is guided to the right tool instead of a `NOT_FOUND` dead end.
 
-## Findings
+## What is broken or missing
 
-- CRP-01 (Critical): completed-order settlement crash — [findings-and-fixes.md](findings-and-fixes.md).
+`scheduleHaulBooking` is not a tool; an agent that tries to call it directly gets no registration. The single documented path is `sell_spot` with `scheduleHaul:true`, and this prerequisite is not visible in the tool name or its schema description. Collection timing for receivables is not published in the sale result.
+
+## Fix
+
+Add `scheduleHaul` and `deliverySlot` to the `sell_spot` schema description with an explicit note that `scheduleHaulBooking` is internal, and add `receivableDueDay` to every sale result.
+
+## Regression scenarios
+
+- **Positive:** `sell_spot` with `scheduleHaul:true` books a load, settles at the engine quote and posts one cash entry.
+- **Negative:** a caller supplies `priceCentsPerBu: 9999`; the key is echoed in `ignoredArgs` and cash matches the engine quote.

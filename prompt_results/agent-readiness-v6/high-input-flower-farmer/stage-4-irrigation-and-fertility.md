@@ -1,31 +1,29 @@
-# Stage 4 — Irrigation and fertility (high-input premium flower farmer)
+# Stage 4: Irrigation and fertility — The high-input premium flower farmer (protected, irrigated, contracted stems)
 
-**Stage verdict:** Partially functional. Seed 1 (header only, **not executed**), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-**Scope:** `schedule_irrigation`, `schedule_fertigation`, and normal work-order completion; water/fert charges, `applyCropWorkOrderCompletion`, label and REI gates, weather windows, and paid inputs changing live quality/yield factors rather than only a log.
+**Stage verdict:** Partially functional.
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
+| Reachable | Partial | catalog identity present but some persona prerequisite missing |
+| Executed | Pass (source) | handler mutation traced to persisted state |
+| Effective | Partial | generic path reaches state but persona-specific lever absent |
+| Observable/recoverable | Partial | generic observation only |
+| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
+| Repeatable/economical | Not verifiable | no runtime probe |
 
 ## Evidence matrix
 
-| Link | Current source (file#symbol:line) | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry-work-orders.ts#createIrrigateWorkOrder:1757`, `#createFertilizerWorkOrder:903`; `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries:63` (`schedule_fertigation`) | source-verified | Registered once. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas:802`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:226` | source-verified | Rate/product aliases admitted. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool:832` | source-verified | Product/label validation. |
-| Handler | `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder:2066` | source-verified | Binds/queues with state-derived capacity. |
-| Engine mutation | `src/farmbench/engine/agronomy.ts#createAgronomySystem:775`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion:2394`; `src/farmbench/engine/phenology.ts#dailyQualityProduct:604` | source-verified | Water/N stress reaches live quality. |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler:599` | source-verified | Work orders actually run. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants:102` (field chemical state, water date) | source-verified | Bounded carryover/REI. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts:1717` | source-verified | Weather windows/alerts visible. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry:141` | source-verified | Water/fertilizer charges post cash. |
+| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| No-spray / no-fert inputs | scout_field + hand weeding; deliberately skip spray_field/fert orders | field-work entries; generated schemas admit crop/field args | fieldPestQuality and dailyQualityProduct derive from stand state; no input → stress in sensitivitiesForCrop | Night quality integration | cumulativeQuality / qualityHistory | field status alerts remain actionable | input spend saved; no input charge | engine/agronomy.ts:fieldPestQuality; engine/phenology.ts:dailyQualityProduct,745-746 | source-verified |
+| Plant a flower stand | plant_field with crop=cut_flowers|sunflower_flowers, fieldId, seedUnits | REQUIRED_TOOL_ARGS plant_field registry.ts:266; field-work entry | registry-work-order-planting creates plant work order; seed inventory consumed at :354-378; applyCropWorkOrderCompletion creates stand with flowerCutting at crop-completion.ts:1004,1040 | scheduler/index.ts:2228 completes order with try/catch → failCropSettlement | stand.flowerCutting persisted; invariants.ts:894-927 | work-order status/alerts | seed cost and establishment posting in completion | tools/registry-work-order-planting.ts; engine/crop-completion.ts:994-1050; engine/phenology.ts:createCropStand | source-verified |
+| Bloom stage & quality | scout_field, manage_greenhouse, release_beneficials; get_field_status | field-work / greenhouse entries registered | advanceCropStandTick holds flower stands at flowering (phenology.ts:616-625); dailyQualityProduct; harvestQualityOverlay flower branch crop-quality.ts:760-791 | Night tick advances GDD/quality | stage=flowering, cumulativeQuality, flowerCutting | floweringHotDays / predictedFloweringDay alerts (observe-alerts.ts:1041) | quality changes lot value at cut | engine/phenology.ts:131,443,616; engine/crop-quality.ts:760; engine/flower-quality.ts:53-116 | source-verified |
 
-## Positive path
+## Complete trace
 
-Irrigation and fertility inputs are live for catalog crops: `createIrrigateWorkOrder:1757`/`createFertilizerWorkOrder:903` bind or queue via `maybeActivateCropWorkOrder:2066`, `runScheduler:599` activates them, `applyCropWorkOrderCompletion:2394` settles them, and `createAgronomySystem:775`/`dailyQualityProduct:604` change live quality/yield — not just a log. Label/REI and water-date invariants are enforced (`assertStateInvariants:102`).
-
-## Negative / guard path
-
-No flower stand exists to receive these inputs (Stages 1–2), so paid irrigation/fertigation cannot change a flower's grade or stem set. `floweringHeatGroup:1201` has no flower branch, so no flower-specific heat×water interaction is modeled. The generic mechanics are real but the persona cannot reach them.
-
-## Findings
-
-- **HF-01:** no flower crop to irrigate/fertigate; **HF-04:** no premium flower grade band consuming the quality change — see [findings-and-fixes.md](findings-and-fixes.md).
+The first cut is a genuine repeat-cut settlement, not a grain harvest: booking and completion share `flowerStandHarvestReady`, the lot is bunch-denominated with null grain moisture/test weight, the harvest log records `bushels: 0`, and the stand is reset (not terminated) unless this is the final cut. Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.

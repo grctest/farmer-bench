@@ -1,37 +1,29 @@
-# Stage 4 — Downstream reads
+# Stage 4 — Downstream reads (partially functional)
 
-## Stage verdict: Not functional
+Procedure records now feed the welfare index and an observation multiplier; the prior audit's "no live consumer" claim is stale. The multiplier is not consumed by any sale outlet.
 
-Procedure records and the published `husbandryProcedureScore` are not consumed by welfare, health, sale gates or observation; only the invariant reads the record array.
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `get_welfare_report`, `get_observation` |
+| Reachable | Pass | source-verified | read-only tools available in all phases |
+| Executed | Pass | source-verified | `herdWelfare` `src/farmbench/engine/livestock-welfare.ts:190` |
+| Effective | Partial | source-verified | welfare index includes `procedurePoints`; sale gate `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` has **no** procedure term |
+| Observable | Pass | source-verified | `observe.ts:482` publishes `procedureSaleMultiplier` |
+| Settled | Pass | source-verified | welfare and premium read persisted `herd.procedures` |
+| Repeatable | Pass | source-verified | pure derivation over records |
 
-Verify procedure records and scores actually feed welfare, health, sale gates or observations; distinguish live consumers from published helpers.
+## Trace
 
-## Evidence chain
+`husbandryProcedureScore(records, day)` = clamp(`0.5 + clean*0.05 - complications*0.12`, 0..1) over records with `day - record.day <= 365` (`routine-husbandry.ts:174`). `herdWelfare` adds `round((score-0.5)*6)` points to the 0..100 welfare index. `procedureSaleMultiplier(records,day) = 0.97 + score*0.06` (`livestock-welfare.ts:226`) is imported only by `observe.ts:48` and emitted at :482. Repo-wide search found no other consumer, including none in `livestock-sale-gate.ts`, `livestock-processing.ts` or the sale handler.
 
-| Gate | Finding | Evidence |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `get_welfare_report`, `get_herd_status`, `sell_product`, `send_to_processing` | source-verified |
-| Provider schema/fallback/aliases | standard product/head aliases | source-verified |
-| Dispatcher validation | sale gate in `livestockSaleGate` | source-verified |
-| Handler | procedure handler writes `herd.procedures` and applies a direct `healthPct` welfare delta (routine-husbandry.ts:266-282) | source-verified |
-| Engine | `husbandryProcedureScore` (routine-husbandry.ts:138-147) has no caller outside its definition; repository search finds no `procedures` read in welfare/observation/sale/health | source-verified |
-| Welfare | `welfareIndex`/`welfarePremiumMultiplier` (livestock-welfare.ts) read care/health/density, not procedures | source-verified |
-| Observation | `observe-views.ts`/`observe-alerts.ts` contain no `procedures` reference | source-verified |
-| Persisted state/invariants | `invariants-extra.ts:401` validates the record array only | source-verified |
-| Ledger/NAV/scoring | no scoring path reads procedure records | source-verified |
+| Procedure score feeds welfare | source-verified | `livestock-welfare.ts:15,190,226` |
+| Buyer multiplier published but dead | source-verified | `observe.ts:48,482`; absent from sale paths |
+| Vet treatment shared with withdrawal | source-verified | `routine-husbandry.ts:255` → `recordTreatment` |
 
-## Positive path
-
-At execution time a clean procedure nudges `healthPct` upward, which indirectly reaches welfare; this is the only live downstream effect.
-
-## Negative/guard path
-
-A perfect 20-record procedure history produces the same welfare score, sale eligibility and observation as an empty history at equal health/care state.
-
-## Findings
-
-- **RP-01 (High):** fold `src/farmbench/engine/routine-husbandry.ts#husbandryProcedureScore` into `src/farmbench/engine/livestock-welfare.ts#welfareIndex` and the sale multiplier in `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, and publish the score in `src/farmbench/engine/observe.ts#buildObservation`. This is the persona's defining capability and is currently dead.
-
-Source label: source-verified throughout. No runtime probe was run.
+Finding: RP-01. No runtime probe.

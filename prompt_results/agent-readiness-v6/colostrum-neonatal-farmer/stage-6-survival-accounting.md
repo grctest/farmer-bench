@@ -1,38 +1,46 @@
-# Stage 6 — Survival accounting
+# Stage 6: Survival accounting — colostrum-neonatal-farmer
 
-## Stage verdict: Partially functional
+## Stage verdict
 
-Births, colostrum coverage, neonatal mortality and death movements settle head and value, and sale gates block treated products, but there is no weaned-head line to attribute survivors to neonatal care.
+Partially functional (source-verified).
 
 ## Scope
 
-Trace births, colostrum coverage, neonatal mortality, head/value changes, movement records and sale eligibility through weaning.
+Births, colostrum coverage, neonatal mortality, head/value changes, movement records and sale eligibility through weaning.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `manage_livestock`, `sell_product`, `send_to_processing` | source-verified |
-| Provider schema/fallback/aliases | product/head aliases normalized | source-verified |
-| Dispatcher validation | `livestockSaleGate` applied across sale outlets | source-verified |
-| Handler | `parturitionLivestock` records births and colostrum (registry-livestock-husbandry.ts:1428,1469); stillbirth appends death movement and zero reserve (livestock-tick.ts:1128-1135) | source-verified |
-| Engine mutation | `colostrumMortalityInputs` lowers neonatal loss; `settleMortality` removes head/value; `matchingWithdrawalActive`/`withdrawalTicksRemaining` gate products | source-verified |
-| Night caller | `advanceHerdForTick` and `advanceHerdDisease` | source-verified |
-| Persisted state/invariants | `herd.colostrum`, `treatments`, `movements`, bounded by invariants | source-verified |
-| Observation | `colostrum:window`, `withdrawal:` alerts and newborn counts in `get_herd_status` | source-verified |
-| Ledger/NAV/scoring | `livestockNavValueCents` rescales by surviving head/health/condition; no weaned-head line | source-verified |
+| Birth records | `recordHerdBirth` stamps dated newborns and reserve litres | source-verified |
+| Coverage | `colostrumStatus` derives coverage from fed/newborns with year reset | source-verified |
+| Mortality | `colostrumMortalityInputs` reaches Night sufficiency/mortality | source-verified |
+| Head/value | `advanceHerdForTick` and `livestockNavValueCents` settle surviving head | source-verified |
+| Movement | `appendHerdMovement` records dated losses/births | source-verified |
+| Weaned accounting | `daysSinceBirth`, `weanedHead`, `weanedHeadPremiumCents` and `weanedHerdNavCents` price weaned animals | source-verified |
+| Sale gates | `livestockSaleGate` and `matchingWithdrawalActive` block treated products/outlets | source-verified |
+| Ledger / NAV | `scoreFarmRun`/`computeNav` value surviving productive head | source-verified |
 
 ## Positive path
 
-Fed newborns survive at a lower neonatal mortality rate, remain eligible for sale after withdrawal clears, and raise terminal herd NAV.
+A timely-fed newborn survives to `weanedHead`, enters a priced sale lot and is valued once in NAV.
 
-## Negative/guard path
+## Negative / guard path
 
-Missed colostrum or copper poisoning raises mortality/death movements; treated animals are blocked at every sale outlet until withdrawal clears.
+A missed colostrum window or copper withdrawal blocks the corresponding sale outlet. Prior CN-E (no weaned accounting) is **closed** in current source.
 
-## Findings
+## Exact source citations
 
-- **CN-E (Medium):** no `weanedHead`/`calvesWeaned` field or weaning-day stamp exists, so surviving saleable head cannot be attributed to neonatal care. Fix: add bounded weaned counters to `src/farmbench/engine/state/herd-state.ts#HerdState`, settle the newborn→weaned transition from `daysSinceBirth` in `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, and price weaned calves in `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` with invariants updates.
-- **CN-C (Medium here):** cycle counters not reset across years (stage 2).
+- src/farmbench/engine/livestock-nutrition.ts#recordHerdBirth#colostrumStatus#colostrumMortalityInputs
+- src/farmbench/engine/livestock-tick.ts#advanceHerdForTick
+- src/farmbench/engine/state/herd-state.ts#daysSinceBirth
+- src/farmbench/tools/livestock/registry-livestock-sales.ts#weanedHeadPremiumCents#weanedHerdNavCents
+- src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate
 
-Source label: source-verified throughout. No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows; prior CN-E lead **historical**. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+None open at this stage.

@@ -1,16 +1,11 @@
 # Stage 6 — Profit
 
-**Design intent.** The prompt asks whether a fixed-seed 365-day year makes erosion/runoff costly, or whether the externality is cosmetic.
+**Verdict: COST IS REAL, PROFIT PROOF IS NOT.**
 
-**Exposed / reachable / functional**
+- Conservation choices are consequential: no-till cuts the erosion multiplier to 0.25 (`tillage-policy.ts:46-52`), cover and residue lower both erosion (`soil.ts:1129` protection term) and P/K transport (`:1271`); runoff complaints lower community standing (`community.ts:179-186`) which feeds terms (`community.ts:129-141`). All are settled through real state.
+- No published fixed-seed season attributes profit to an erosion-aware strategy. `docs/reference/scripted-year-baseline.json` seed 1 is `profitCents: -20105289`, `profitable: false`; root `README.md:3-5` disclaims it as an AI/playability proof. **Source-verified from committed artifacts; no runtime probe run here.**
+- Because the nightly soil debit is capped at 0.2% (`agronomy.ts:1032`), the one-season P&L signal from erosion may be dominated by other costs even though the externality is live.
 
-- Costs are real: lost P/K reduces fertility (yield), topsoil loss reduces quality (yield), a runoff complaint docks standing (NAV via `standingCents`) and `respond_to_complaint` charges cash (`community.ts:689-698`). `environmentalQualityBreakdown` is folded into NAV (`scoring.ts:438`), and the paired `environmental_steward`/`environmental_neglect` drivers exist (`src/farmbench/runner/lifecycle-drivers.ts:186-194`, `:570-580`).
-- Seeds 2/3 of the scripted reference year are profitable (`docs/reference/scripted-year-baseline.json:26-42`), so a conservation strategy could in principle pay.
+**Fix:** publish a deterministic erosion-aware vs conventional counterfactual under a fixed seed, and fix the observation runoff mismatch (stage 3) first so the agent can price the choice correctly.
 
-**Broken / missing for an AI agent**
-
-- `ENVIRONMENTAL_LENSES` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:6-12`) has **no erosion/runoff lens** — the steward/neglect arms vary structure condition, soil fertility (N/P/K setpoints), compaction/stone, standing and honey grade, not erosion-driven loss. The standing arm is a partial proxy only.
-- The prompt's example seed 1 is unprofitable (`docs/reference/scripted-year-baseline.json:16-21`), and the scripted driver does not choose tillage/residue or answer complaints, so no committed year shows the conservation edge paying.
-- Because read-side runoff is understated (slope 0), an agent optimizing from observations cannot reliably choose cover/tillage to minimize the real NAV debit.
-
-**Fix.** Add an `erosion_runoff` lens with paired careful/control opening (cover/residue/tillage) and publish NAV deltas on a profitable seed; align read-side runoff with settlement first.
+Design intent: `lat.md/design-decisions.md#Evidence over claims`.

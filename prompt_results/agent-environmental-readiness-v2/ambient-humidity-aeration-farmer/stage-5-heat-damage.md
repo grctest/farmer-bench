@@ -1,21 +1,16 @@
-# Stage 5 — Heat damage (ambient-humidity aeration farmer)
+# Stage 5 — Heat damage
 
-## Design intent
+**Verdict: Works.** Over-drying above the engine-owned ceiling produces a real value haircut and a `heat_damaged` grade that sale paths price.
 
-`lat.md/crops.md#Yield and harvest` and `lat.md/marketing-channels.md#Elevator and freight` treat grade as a settlement input; the persona avoids high dryer temperatures to prevent stress-crack dockage.
+**Design intent.** `lat.md/crops.md` expects heat damage to dock grade at settlement; the prompt asks whether the dock is real.
 
-## Exposed / reachable / functional — wired and working
+**Source-verified trace (S).**
+- `drying.ts#MAX_DRYING_AIR_TEMP_C = 35` (`:1030`); `#effectiveDryingAirTempC` (`:1038-1046`) reads only persisted dryer state (clamped 0–120) so a caller cannot name a comfortable temperature; `#heatDamageShare` (`:1053-1067`) returns 0 at or below 35 °C or zero exposure, else `(temp−35)/40 × wetness × hours × 0.05`, clamped `[0,1]`.
+- `dryingHeatDamageApplies` (`:1082`) and the idempotency stamp (`DryingHeatDamageStamp`, `:1069-1074`) stop a re-dry from compounding the discount.
+- `tools/registry/storage.ts:923-935` applies the realized share: `valueCents = round(value×(1−share))`, `grade:'heat_damaged'`, `heatDamageApplied` provenance. `grade-discounts.ts#GRADE_DISCOUNTS:51` prices `heat_damaged` at 0.30; sale paths alias this table (`market-sale-paths.ts:128-129`, `elevator.ts#gradePriceMultiplier:302`).
 
-- `heatDamageShare` (`src/farmbench/engine/drying.ts#heatDamageShare:741-753`) returns 0 at `dryingTempC <= 60` or zero exposure, otherwise scales `(T-60)/40 × wetness × hours × 0.05` into [0,1].
-- It has live callers: `dryingHeatShare` (`tools/registry/infrastructure.ts#dryingHeatShare:59-69`) calls it and is invoked by the `dry_batch` branch at `tools/registry/storage.ts:453-458`. When `heatShare > 0`, the handler reduces `valueCents` by `(1 - heatShare)`, stamps `grade: 'heat_damaged'` and stores `heatDamageShare` on the lot (`storage.ts:459-469`); the same share is echoed in result data (`:528`). The capacity-limited branch regrades by moisture but does not apply heat damage to the overflow portion (`:592-598`).
-- `dryingTempC` and `exposureHours` are expressible in the generated schema (`input-schema-fallbacks.json tools.manage_storage`; `input-schema-fallbacks.ts:97-98,548,577`), so a schema-conformant agent can choose to over-dry and suffer the consequence.
+**Runtime probe (R).** `heatDamageShare({dryingTempC:40,moisturePct:20,exposureHours:24}) = 0.15`; at exactly 35 °C → `0`.
 
-## Broken / missing for an AI agent
+**What works / gaps.** Real, bounded, engine-owned dockage with provenance. Gap: heat damage only applies when `persistedDryer` state exists; a farm drying without a persisted dryer also has no temperature source, so the heat seam is unreachable there (consistent with the no-dryer gap in stage 4).
 
-- `GRADE_DISCOUNTS` (`src/farmbench/engine/market-sale-paths.ts:22-37`) has **no `heat_damaged` key**, so `gradeDiscountRate` falls to `DEFAULT_GRADE_DISCOUNT = 0.05` (`:39-45`). The sale price is floored at the grade-adjusted market price (`settledLotPriceCents:154-184`), so the heat-damaged lot gets a flat 5% haircut in addition to the direct `valueCents` cut — but the 5% is a generic "slightly suspect" default, not a published heat-damage band, and the two deductions can double-count or under-count depending on the market price.
-- `storageValueCents` (`drying.ts#storageValueCents:807-855`), the helper expressly designed to price shrink + heat damage + storage cost into a net value, has **no caller** in `src/`. The live path uses the simpler lot-value repricing instead, so the intended damage accounting is not the one that settles (Medium; see findings).
-- No heat-damage alert or `enablingTool` hint tells the agent that `dryingTempC > 60` is dangerous before it acts.
-
-## How to fix
-
-Add an explicit `heat_damaged` discount band to `GRADE_DISCOUNTS` calibrated against `heatDamageShare` (or route the share through `storageValueCents` at settlement and stop stamping a grade that lacks a published rate); apply the same share in the capacity-limited branch; add a seed-locked hot-vs-cool counterfactual asserting lower revenue/NAV for the hot-dried lot.
+**Fix.** Pair the stage-4 `NO_DRYER` fix with a default effective air temperature so heat damage remains defined for all drying paths (Low: `drying.ts#effectiveDryingAirTempC`, `tools/registry/storage.ts#dryBatch`).

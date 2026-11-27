@@ -1,24 +1,9 @@
 # Stage 1 — Orientation (beekeeper coordination)
 
-**Status: working, with a named-tool gap.** Spray restrictions, hive adjacency and standing are visible; one prompt-named tool is not registered.
+**Intent.** See spray windows, pollinator restrictions, hive adjacency and standing before a bloom spray (`lat.md/compliance-trade.md#Application label checks`, `lat.md/community-welfare.md#Community standing`).
 
-## Design intent
+**Source-verified.** `get_apiary_quality` (`tools/registry/foundation.ts#apiaryQuality:563`, registered at `registry/foundation.ts:136,849`) reports colony health/population, placement and `winterRisk`; `get_bee_treatment_guard` is registered (`tools/livestock/bees.ts:23`). `get_bee_spray_status` is registered (`tools/registry/...` per input fallbacks) and `notifyPollinators` status is available through `manage_sprayer action:status` (`tools/registry/sprayer-hygiene.ts:28`). Standing is published via neighbour/community observations; `nearestSensitiveNeighbour` (`community.ts:612`) is used by the siting assessment in `bees.ts:979-987`. Work-window spray status (`SMOKE_RESTRICTED`/`LIGHTNING_WINDOW`) is in `observe.ts:1917-1921`.
 
-`lat.md/compliance-trade.md#Application label checks` defines pollinator/buffer/drift constraints; `lat.md/community-welfare.md#Community standing` defines standing; prompt §3.1 asks whether the agent can see spray windows, restrictions, adjacency and standing.
+**Finding (Medium).** `apiaryQuality` does not publish `sitingHazardFactor`, `driftExposureFactor` or beekeeper standing detail; those live only in `ApiaryObservation` (`observe.ts:948`). An agent using only `get_apiary_quality` cannot see whether its hives are on a sprayer route. **Fix:** add siting/drift fields to the quality row.
 
-## What works
-
-- `get_community` and `get_drift_risk` are registered (`src/farmbench/tools/registry/community.ts:120,739`); `Observation` includes neighbour standing (`observe-views.ts:938`) and a work-window view with spray/harvest/outdoor statuses (`observe.ts:904-931`).
-- `Observation.apiary` exposes `placement`, `sitingHazardFactor`, `driftExposureFactor`, `withdrawalActive`, `buyerStanding` and contract `deliveryBasis` (`observe-views.ts:1458-1516`), so hive adjacency to sprayer routes is visible.
-- `get_apiary_quality` (`tools/registry/foundation.ts:122,733`) reports placement and colony health; `get_extreme_outlook`/`get_climate` expose weather context.
-- `apiaryAlerts` emits siting alerts naming `manage_bees action:reposition` (`src/farmbench/engine/bees.ts:655-662`).
-- Schema fallbacks expose `coloniesForaging`, `driftOverride`, `sprayNowOverride`, `driftSetbackM`, `driftDepositionFactor` (`input-schema-fallbacks.ts:63-70`, merged at `:331,471-477`).
-
-## What is broken / missing
-
-- `get_bee_treatment_guard` (prompt-cited, lifecycle duty at `engine/lifecycle-chains.ts:209`) is **not registered**.
-- There is no dedicated "spray hazard near my hives" alert with an enabling tool; the agent must combine `get_drift_risk`, placement and work-window reads.
-
-## How to fix
-
-Register the treatment-guard alias and add a `beekeeper:spray-risk` alert driven by an active spray order plus adjacent hive seam, naming `manage_sprayer action=notify` and `manage_bees action=reposition`.
+**Verdict:** enough read surface to orient, with a split-perception caveat; no blocker.

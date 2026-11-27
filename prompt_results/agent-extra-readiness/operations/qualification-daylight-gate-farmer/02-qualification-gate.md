@@ -1,31 +1,35 @@
 # Stage 2 — Qualification gate
 
-## Question
+Question: does `operatorQualifiedForOperation` gate binding by skill and authority for the operation?
 
-Does `operatorQualifiedForOperation` gate binding by skill and authority for the operation?
+## Live caller chain [source-verified]
 
-## Intended contract (docs)
+`src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation:270-394` is the authority. Its production callers are:
 
-`lat.md/scheduler.md#Scheduling loop` (line 35) states the scheduler "enforces qualification, truck-slot, and fatigue rules" and names `operatorQualifiedForOperation` as the certification gate. `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters` (line 59) publishes closed specialties with skill floors (machine operator 0.6, spray hand 0.6) and bounded spending authority. `lat.md/environmental-systems.md#Worker safety` (line 29) says `evaluateWorkSafety` gates dangerous work.
+- **Booking/activation:** `src/farmbench/tools/registry-work-order-activation.ts:456` (refuses activation for an unqualified operator); `src/farmbench/tools/registry/delegation.ts:297` (delegate-work candidate filter); `src/farmbench/tools/registry/animal-care.ts:1869`, `src/farmbench/tools/livestock/registry-livestock.ts:995` (milking hand).
+- **Every scheduler dispatch/resume:** `scheduler/index.ts:1106,1119,1160,1170` (queued dispatch), `:1428` (weather pause resume), `:1510,1520` (breakdown resume), `:1820` (night operator recovery).
+- **Observation:** `src/farmbench/engine/observe-views.ts:1332,2585,2600`.
 
-## What works
+The gates are: owner injury/retirement/death and fatigue ≥90 (`:277-288`), CDL/distance rule for `haul`/`transport_machine` (`:289-301`, `:378-391`); hired hand employed, foreman blocklist, fatigue and 1.5× shift cap (`:307-322`), field-work skill floor (`:328`), closed specialty map `SPECIALTY_FOR_OPERATION` (`:234-254`) with min-skill floor (`:355-360`), spend authority (`:361-370`), dual spray certifications (`:372-376`).
 
-- **Spray certification is enforced end-to-end.** `operatorQualifiedForOperation` returns `false` for a no-cert hand on `spray` (probe `out-02` `spray.qualifiedDirect: false`) and the public `activate_work_order` returns `NOT_CERTIFIED` (`required: 'sprayer_applicator'`). The booking path also runs `evaluateWorkSafety` for pesticide handling (`tools/registry-work-order-activation.ts:216-252`).
-- **Haul skill is enforced.** The skill-0.3 hand is `false` for `haul` and `activate_work_order` returns `INSUFFICIENT_SKILL` with `skill: 0.3` (probe `out-02`).
-- **Authority is enforced on the manager.** `delegateWorkOrder` calls `withinSpendAuthority(state, managerId, order.acres)` and returns `APPROVAL_REQUIRED` when it fails (`engine/delegation.ts:465-467`).
+## Runtime probe [runtime-probed]
 
-## What is broken or missing for an AI agent
+`bun /tmp/opencode/fb020-probes/state2.ts` built the canonical opening state from the shipped catalog and injected one hired hand:
 
-- **Skill and specialty floors do not gate 20 of 22 operations.** `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation:181-222` returns `true` for any employed worker on `till`, `plant`, `harvest`, `fertilize`, etc.; skill is checked only for `haul`/`transport_machine`. Probe `out-02`: a skill-0.3, no-certificate `W-1` qualified for 20 operations and `start_work_order till` + `activate_work_order` bound the order `OK`/`active` to `W-1`. `WORKER_SPECIALTIES` floors (`workforce.ts:27-32`) are consumed only by `setWorkerSpecialty` (line 388) and `workerSkillFactor` (line 534, settlement pricing) — never by binding.
-- **Authority is not part of this gate.** `operatorQualifiedForOperation` never reads `spendLimitCents`; `withinSpendAuthority` is called only in `delegateWorkOrder`, on the *manager*, so a direct `activate_work_order` binding is not authority-checked at all.
-- **The owner bypasses certification entirely.** `operatorQualifiedForOperation:189-194` returns `!isOwnerUnavailable(...)` for `W-owner` before any cert/skill check. Probe `out-05`: `operatorQualifiedForOperation(W-owner, spray/haul/till)` all `true`, and auto-dispatch bound the owner to a spray order. The activation path shares this exemption (`registry-work-order-activation.ts:194` "owner exempt from certs"), so it is consistent with code but contradicts `lat.md/environmental-systems.md#Worker safety` as read by an agent.
+| Candidate | Result |
+|---|---|
+| rested, skill 0.9, `machine_operator` seam, `till` | `true` |
+| same but `fatigue: 90` | `false` |
+| same but `fatigue: 95` | `false` |
+| rested, no spray certs, `spray` | `false` |
+| rested, `sprayer_applicator` + `wps_handler`, `spray` | `true` |
+
+An earlier variant without the `machine_operator` seam returned `false` even at skill 0.9, confirming the specialty map is authoritative rather than advisory. This is consistent with `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters` and `lat.md/scheduler.md#Scheduling loop`.
+
+## Verdict
+
+**Works.** Qualification is a live, enforced binding gate at booking, dispatch, resume and delegation — not advisory. The remaining defect is observability (F1 in `findings-and-fixes.md`): the *reason* for a rejection is not published. Note that the owner is deliberately exempt from hired-hand certifications (`scheduler/index.ts:277-302`), which matches the docs but means "qualified by certification" and "qualified by role" are different rules for owner vs hired hand.
 
 ## Fix
 
-1. In `operatorQualifiedForOperation`, after the employed check, resolve the operation's required specialty (e.g. `machine_operator` for till/plant/harvest, `spray_hand` for spray) and require `worker.skill >= WORKER_SPECIALTIES[id].minSkill` plus the assigned specialty where the design intends it.
-2. Either add an authority check to `operatorQualifiedForOperation` or document that authority is a *manager* gate and expose `withinSpendAuthority` in the work-order/crew observation so the agent can distinguish them.
-3. For the owner, replace the blanket `true` with an explicit `OWNER_CERT_EXEMPT` reason returned to observation, or require the same certs for the owner in both the scheduler gate and the activation gate; update `lat.md/environmental-systems.md#Worker safety` to state the chosen policy.
-
-## Evidence citations
-
-`src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation:181-222`; `src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES:27-32,#setWorkerSpecialty:388,#workerSkillFactor:534-545`; `src/farmbench/engine/delegation.ts#delegateWorkOrder:438-498`; `src/farmbench/tools/registry-work-order-activation.ts:193-265`; `--seed 1` probes `out-02-qualification.json`, `out-05-queue.json`.
+No gate logic change required. Add reason codes (F1) and a regression test that asserts an unqualified candidate cannot be bound through **each** of the five live caller paths, not only the scheduler loop.

@@ -1,42 +1,23 @@
-# Fuel-logistics farmer — agent readiness v6
+# Fuel-logistics farmer — agent-readiness audit (v6)
 
-## Overall verdict
+Overall verdict: **Partially functional**. Technical support: **partially functional** — `refuel`, bulk tiers, yard capacity with incoming orders, scheduled delivery, burn/weight uplift and shock pricing are live; but work-order burn uses a different price formula than purchase, rationing does not apply to `refuel`, and the yard order sets cash outside the ledger authority. Economic viability: **Not verifiable** without a fixed-seed season.
 
-**Partially functional.** Bulk tiers, refuel, delivery, reserve draw, dry-order pause and supply shocks are live and state-driven. Purchase price and work-order burn price are computed by two different formulas, and there is no consolidated fuel/shock observation view. Economic viability is **Not verifiable** in a source-only audit.
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-- **Technical support:** Partially functional. All fuel tools and Night consumers are wired; quote parity between purchase and burn is broken and recovery/observation are thin.
-- **Economic viability:** Not verifiable. No fixed-seed tier/delivery-versus-stockout comparison was run; fuel buys are NAV-neutral cash↔inventory.
+Scope: fuel supply, price and burn only. Machine repair, work scheduling and non-fuel inputs are out of scope except where a fuel decision changes them.
 
-## Scope
-
-Fuel supply: bulk tier buys, yard reserve, next-morning delivery, machine burn, weight uplift and shock cover. Out of scope: machine repair, work scheduling, non-fuel inputs, marketing, home life and succession.
-
-## Method and evidence
-
-Source-only trace of prompt 82 through non-test `lat.md/` docs (`machinery-labor.md`, `scheduler.md`, `events-markets.md`, `environmental-systems.md`, `land-water.md`, `finance.md`, `finance-night.md`, `enterprise-economics.md`, `scoring.md`, `tool-catalog.md`, `tool-plumbing.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`), root `README.md`/`CHANGELOG.md`, then current `src/`. Prior v4 material was read only after current-source analysis as a lead. No tests, check chain, CLI, scripts, probes or providers were run. Evidence labels: **source-verified** plus **historical** lead only.
-
-## Severity counts
-
-Critical 0 · High 1 · Medium 2 · Low 2.
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
+## Stages
+| # | Stage | File | Technical verdict |
 |---|---|---|---|
-| 1 | Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Bulk tiers and purchase | Functional | [stage-2-bulk-tiers-and-purchase.md](stage-2-bulk-tiers-and-purchase.md) |
-| 3 | Yard and machine reserves | Functional | [stage-3-yard-and-machine-reserves.md](stage-3-yard-and-machine-reserves.md) |
-| 4 | Delivery | Functional | [stage-4-delivery.md](stage-4-delivery.md) |
-| 5 | Burn accounting | Partially functional | [stage-5-burn-accounting.md](stage-5-burn-accounting.md) |
-| 6 | Shock cover | Functional | [stage-6-shock-cover.md](stage-6-shock-cover.md) |
-| 7 | Profit and repeatability | Not verifiable | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
+| 1 | Orientation | stage-1-orientation.md | Fully functional |
+| 2 | Bulk tiers and purchase | stage-2-bulk-tiers-and-purchase.md | Partially functional |
+| 3 | Yard and machine reserves | stage-3-yard-and-machine-reserves.md | Partially functional |
+| 4 | Delivery | stage-4-delivery.md | Partially functional |
+| 5 | Burn accounting | stage-5-burn-accounting.md | Partially functional |
+| 6 | Shock cover | stage-6-shock-cover.md | Partially functional |
+| 7 | Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
 
-## Top open issues
+Supporting: findings-and-fixes.md, verification.md.
 
-- F-82-1 (High): scheduler burn price uses `DIESEL_PRICE_CENTS_PER_L + fee` with a shock multiplier, while `refuel` uses `dieselQuoteCentsPerL` (catalog base + shock + macro coupling); the two paths can disagree.
-- F-82-2 (Medium): no consolidated fuel observation view for yard litres, incoming deliveries and forecast burn; the agent must join several tools.
-- F-82-3 (Medium): dry-tank order pauses do not publish an alert naming `refuel` and `activate_work_order`.
-- F-82-4 (Low): `refuel` has no `deliveryDay` argument; delivery is always next morning.
-- F-82-5 (Low): no enforceable yard reserve floor exists; only the 5 L machine reserve is enforced.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Current symbol owners
+`engine/fuel-pricing.ts`: `FUEL_BULK_DISCOUNT_TIERS:4`, `fuelBulkDiscountRate:15`, `fuelDeliveryCostCents:31` (NOT `machinery.ts`). `engine/machinery.ts`: `refuelTank:495`, `machineWeightFuelUpliftPct:1048`, `YARD_TANK_CAPACITY_L:1115`, `FUEL_TANK_RESERVE_L:1121`, `fuelBurnAgainstReserve:1221`, `lowFuelReserveObservation:1198`, `machineFuelBurnL:1280`, `dieselQuoteCentsPerL:1152`. `tools/registry/machinery-logistics.ts#refuelToolEntry:484`. `engine/machinery-system.ts#createMachinerySystem:217`, `#deliverDueFuel:844`. `engine/scheduler/index.ts#postWorkOrderCosts:1691`. `engine/supply-shocks.ts#supplyShockPriceMultiplier`, `#rationedSupplyQuantity:180`.

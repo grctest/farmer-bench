@@ -1,31 +1,23 @@
 # Stage 03 — Night failure and notices — generator
 
-Gate classification: **Partially functional (Night caller and notices live; due notice lacks enabling tool)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Pass (source-verified).**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: night risk `min(0.9, ((100-condition)/100)*0.2 + overdueDays*0.002)` | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight:1218-1221` |
-| source-verified: seeded `infrastructure-night:<year>:<id>` draw | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight:1222-1228` |
-| source-verified: failure stamps plus -15 condition on a failed draw | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight:1229-1237` |
-| source-verified: emits `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight:1267-1283` |
-| source-verified: live Night caller with run seed | `src/farmbench/engine/automation.ts#runNightAutomations:318-329` |
-| source-verified: <=100 bounded inventory and invariant gate each tick | `src/farmbench/engine/infrastructure-assets.ts#assertInfrastructureState:1100-1160; tick.ts#runTick:99-104` |
-| source-verified: `INFRASTRUCTURE_FAILED` maps to `repair_infrastructure_asset`, due notice has no mapping | `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE:1989-2080` |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Night risk formula is exact | source-verified | infrastructure-assets.ts:1408-1411 |
+| Seeded night stream | source-verified | infrastructure-assets.ts:1412-1418 |
+| Condition loss `max(0, condition-15)` at Night | source-verified | infrastructure-assets.ts:1425 |
+| INFRASTRUCTURE_FAILED / INSPECTION_DUE notices | source-verified | infrastructure-assets.ts:1457-1495 |
+| Kind-specific notice with enabling tool | source-verified | infrastructure-assets.ts:1479-1493; infrastructure-service.ts:238-242 |
+| Live Night caller | source-verified | automation.ts:374-385; scheduler/index.ts:1858 |
 
-## Full implementation trace
+## Trace
 
-Public tool/action: none (Night system). The enabling surface is `get_infrastructure_status` (phase `*`) and the notice code→tool map.
-Registration/availability: `advanceInfrastructureNight` is not a tool; it is a pure Night mutation called unconditionally at the head of `runNightAutomations` (automation.ts:326-329), which the scheduler invokes on the night phase (scheduler/index.ts:1847).
-Executed: when `seed` is non-empty, for each non-failed asset not inspected this year and past its due day it rolls a seeded draw; failure writes `failed`, `failedYearIndex`, `failedDay` and `conditionPct = max(0, condition-15)` (infrastructure-assets.ts:1209-1238). The `seed === undefined` path emits notices but performs no failure mutation, so a seedless caller would be notice-only (source-verified); the live Night caller always supplies one (default `'farmbench'`).
-Persisted state/invariants: notices carry unique ids via `uniqueNoticeId` (:1270-1276); asset stamps satisfy the invariant contract.
-Observation/alert: notices are projected into `NoticeObservation` with `enablingTool` from `noticeEnablingTool` (observe-views.ts:2867-2880); the failed code resolves, the due code does not (finding F-06).
-Ledger/NAV: no posting at Night for infrastructure failure and no NAV bucket (finding F-03).
-Evidence class: source-verified; no runtime probe.
+- **Scheduler/Night caller:** `runNightAutomations(state, clock, seed='farmbench')` calls `advanceInfrastructureNight(state, clock, seed)` first (automation.ts:382-385); the scheduler invokes `runNightAutomations` at scheduler/index.ts:1858.
+- **Engine mutation:** `advanceInfrastructureNight` (infrastructure-assets.ts:1394-1496) skips assets already failed or inspected this year, applies risk `min(0.9, ((100-condition)/100)*0.2 + overdueDays*0.002)` with `uniform(seed,'machinery',clock.day,'infrastructure-night:<year>:<id>',0)`, and on failure sets `failed/failedYearIndex/failedDay` plus `conditionPct = max(0, conditionPct-15)` (:1419-1427). A failed draw is never silent: notices are emitted for every flagged (failed or overdue-uninspected) asset.
+- **Notices:** each failure notice carries `failedAssetIds:[id]` and `enablingTool:'repair_infrastructure_asset'` (:1472-1477); a second kind-specific notice uses `infrastructureFailureCode(kind)` = `INFRASTRUCTURE_FAILED_{KIND}` with the same fields (:1479-1493). The due notice carries no enabling tool (F-04).
+- **Persisted state / invariants:** asset stamps survive the tick; `assertInfrastructureState` requires failure date completeness (:1344-1351).
 
-## Entity-specific conclusion (generator, due day 100)
-
-NO live consumer of this infrastructure asset. `power-system.ts#generatorUsable` reads `extendedSystems.power` plus the `generator_auto_transfer` AUTOMATION asset (power-system.ts:83-99); `powerAvailable` (:125) reads the same power seam; `refuel_generator` (tools/registry/infrastructure.ts:536) mutates `extendedSystems.power.generatorFuelL`, not the infrastructure `generator` asset. `lowGeneratorReserveAlert` (power-system.ts:523) has NO live caller. The only live consequence of a failed infrastructure generator is the generic work-order/pasture block.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+Not runtime-probed. The seeded draw paths are source-verified but no dispatcher/Night run was executed.

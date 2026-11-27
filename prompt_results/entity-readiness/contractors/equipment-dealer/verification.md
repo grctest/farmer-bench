@@ -1,74 +1,120 @@
-# Verification record — equipment dealer
+# Verification — Equipment dealer audit
 
-## Scope and method
+## Method and persona
 
-- Single standalone audit of the prompt `plan-prompt/contractors-22-equipment-dealer.md`.
-- Worked only inside `/workspace/farmer-bench`; wrote only to `entity-readiness/contractors/equipment-dealer/`. No sibling folder was touched.
-- Read the prompt in full, then all non-test Markdown directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`) plus root `README.md` and `CHANGELOG.md`. `lat.md/negotiation.md`, `lat.md/equipment.md` and `lat.md/sales-and-auctions.md` are absent; their topics were traced in source and in `lat.md/machinery-labor.md` / `lat.md/events-markets.md`.
-- Current implementation map used as instructed: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`. `plans/` and `deferred/` were not used for status.
-- Source-first: all findings were derived from current `src/` and catalog data before any prior audit was considered; no prior `agent-readiness*/`, `code-quality*/`, sales or environmental report was read.
+Source-only audit. Findings were formed from current `src/` reads before any
+prior audit was consulted; prior reports were not used to establish status.
+A fixed seed (`1`), `standard` ruleset, canonical opening and 365-day / 1,460-tick
+horizon are recorded for every claim. No dispatcher probe, `bun test`, full check
+chain, or live model provider was executed; **no runtime success is claimed**.
+Committed reference artifacts are dated evidence, not proof of today's source.
 
-## Parameters recorded for evidence
-
-| Parameter | Value |
+| Parameter | Recorded value |
 |---|---|
-| Seed | `equipment-dealer-audit-2026` (fixed, recorded) |
-| Ruleset | `standard` (`src/farmbench/engine/run-config.ts`) |
-| Opening scenario | `standard` / canonical `buildStartingState` (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) |
-| Horizon | 365 days, 4 phases/day, 1460 ticks (`src/farmbench/engine/clock.ts`, `src/farmbench/engine/tick.ts#runTick`) |
-| Runtime evidence | **None** — no dispatcher probe, no native provider call, no fixed-seed 365-day run |
+| Seed | `1` (source-level reasoning only) |
+| Ruleset | `standard` |
+| Opening scenario | canonical standard opening (`CANONICAL_OPENING_ID`) |
+| Horizon | 365 days / 4 phases per day / 1,460 ticks |
+| Runtime re-probe | **Not authorized — not performed** |
 
-These parameters frame the source-derived arithmetic only; no runtime success is attributed to them.
+## Documents read (contract §1)
 
-## What was verified (source-verified)
+Read (direct reads, non-test Markdown at `lat.md/` root, plus `README.md` and
+`CHANGELOG.md`): `agent-readiness.md`, `remediation-state.md`,
+`code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`,
+`navigation.md`, `providers.md`, `finance.md`, `finance-night.md`,
+`information-programs.md`, `season-workflows.md`, `scheduler.md`, `scoring.md`,
+`invariants.md`, `state-seams.md`, `entity-readiness-implementation.md`,
+`provenance-integrity.md`, `compliance-trade.md`, `marketing-channels.md`,
+`events-markets.md`, `enterprise-economics.md`, `validity-evidence.md`.
+`plans/` and `deferred/` were not used to establish current status;
+`lat.md/tests/**` and `lat.md/.cache/**` were excluded. `lat search` returned no
+results in this environment, so `lat locate`/direct reads were used instead.
 
-1. **Registry plumbing:** `TOOL_REGISTRY` assembly (`src/farmbench/tools/registry.ts:113-193`), duplicate-name throw (`:431-441`), `providerVisibleTools` (`:520-522`), `exportToolSchemas` (`:586-644`), `availableToolsForState` (`:498-517`), phase predicate (`src/farmbench/tools/registry-types.ts:118-126`), dispatcher validation/normalization (`src/farmbench/runner/dispatcher.ts:1169, 1385-1389`; `src/farmbench/runner/tool-validation.ts:39-71`; `src/farmbench/tools/registry-types.ts:206-293`).
-2. **Advice source identity:** `src/farmbench/engine/info-network.ts:100-108` matches accuracy 0.65 / bias 0.20 / 0¢ / 0-day / 0.25 h / seller conflict; single handler `src/farmbench/tools/registry/info-advice.ts:44-276`.
-3. **Lead time and delivery:** catalog `src/farmbench/catalog/data/equipment.json` per-machine `lead_time_days`; `equipmentLeadTimeDays` (`machinery.ts:348-365`), `dayOrdinal`/`machineDelivered` (`machinery.ts:367-398`), Night notice (`machinery-system.ts:843-860`), activation/capacity gates (`registry-work-order-activation.ts:131-138`, `scheduler/capacity.ts:66, 92`).
-4. **Pricing and fees:** catalog purchase/used prices, `factoryOptionsAdjustments` (`machinery.ts:728-737`), `dealerRepairQuoteCents` (`machinery.ts:605-615`), `AUCTION_COMMISSION_RATE` / `AUCTION_RELIST_COST_CENTS` / `auctionSettlement` (`machinery.ts:1107-1115, 1300-1319`), loan constants (`tools/registry/machinery.ts:79-80`) and `issueTermLoan` (`finance.ts:368-418`).
-5. **Settlement and scoring:** `postLedgerEntry` (`ledger.ts:132-190`), `applyEffects` cash recompute (`effects.ts:104-139`), NAV machinery/term-loan buckets (`scoring.ts:461-464, 501-505`), accrued interest (`scoring.ts:1065-1073`), invariants (`state/invariants.ts:696-710, 795-799, 896-905`).
-6. **Observation:** `get_machinery_status` fields (`tools/registry/machinery.ts:239-300`), marketing advice slice (`observe-views.ts:925-939`), `get_info_network` advice sources (`tools/registry/info-economy.ts:119-126`).
-7. **Absences (searched, not inferred):** no `engine/quote.ts`, no `equipmentDealerQuote`, no `engine/info-network.ts#get_advice` function, no `dealer` in `COUNTERPARTY`, no dealer negotiation profile, no calibration-kit symbol, no cancel/return machine tool.
+## Shared source authorities inspected
 
-## What was NOT verified
-
-- No dispatcher or native tool call was executed; no `get_advice`, `buy_machine`, `repair_machine`, or auction path was observed at runtime. Runtime behavior is **not re-probed**.
-- No `bun test`, no `bun run check` / full check chain, no `reference:year`, no live provider.
-- No fixed-seed 365-day dealer run; terminal-state durability and entity profitability are source-reasoned only (economic verdict **Not verifiable**).
-- `lat check` was not run: no `lat.md/` content was changed, and the audit prompt forbids modifying design docs. The post-task `lat.md/` update in `AGENTS.md` is conditional on implemented functionality changes, which this read-only audit did not make.
-
-## Evidence labels used
-
-| Label | Used for |
+| Concern | Source-verified authority |
 |---|---|
-| `source-verified` | Every stage-matrix row and every finding in this folder. |
-| `committed-artifact` | The published scripted-year baseline referenced in stage 12, explicitly dated and not treated as proof of current dealer behavior. |
-| `runtime-probed` | Not used; no runtime probe was authorized. |
-| `historical` | Not used; prior audits were not consulted for status. |
+| Tool registry / duplicate guard | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME` (throws on duplicate at module load), `#findTool`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas` |
+| Dispatcher guards | `src/farmbench/runner/dispatcher.ts#invokeTool`, `#invokeToolCore`, `src/farmbench/runner/tool-validation.ts#validateToolArgs` (uses `validationInputSchema ?? inputSchema`) |
+| Ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry` (balanced posting, `POST-` sequence), `#accountBalanceCents`, `#assertLedgerBalanced` |
+| Scoring / NAV | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#forcedLiquidationNav`, `SCORING_POLICY_HASH` |
+| Tick | `src/farmbench/engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`, `assertStateInvariants` on validated ticks |
+| Invariant hub | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (delegates per-domain checks) |
+| Observation | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts#buildObservationContext/#buildObservationTail`, `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
+| Season horizon | `src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS` = 365; 4 phases/day, 1,460 ticks |
 
-## Gate summary
+## Entity-specific source files and symbols inspected
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical |
-|---|---|---|---|---|---|---|---|
-| 1 | Partial | Pass | Pass* | Pass | Pass | Pass | Pass |
-| 2 | Pass | Pass | Pass* | Partial | Pass | Pass | Pass |
-| 3 | Pass | Pass | Partial | Partial | Fail | Pass | Pass |
-| 4 | Partial | Pass | Pass* | Pass | Pass | Pass | Pass |
-| 5 | Pass | Pass | Pass* | Pass | Fail | Pass | Partial |
-| 6 | Pass | Pass | Pass* | Partial | Partial | Pass | Partial |
-| 7 | Partial | Partial | Pass* | Pass | Pass | Pass | Pass |
-| 8 | Partial | Pass | Pass* | Partial | Partial | Pass | Fail |
-| 9 | Pass | Pass | Pass* | Pass | Caveat | Pass | Pass |
-| 10 | Pass | Pass | Pass* | Pass | Pass | Pass | Pass† |
-| 11 | Pass | Pass | Pass* | N/A | Pass | Pass | Pass |
-| 12 | Pass | Pass | Pass* | Pass | Partial | Pass | Partial |
-| 13 | Pass | Pass | Pass* | Pass | Partial | Pass | Fail |
+- `info-network.ts#PUBLISHED_ADVICE_SOURCES#adviceSource`
+- `tools/registry/info-advice.ts#infoAdviceToolEntries`
+- `reputation.ts#COUNTERPARTY`
+- `equipment-advice.ts#dealerEquipmentRecommendation`
+- `info-advice.ts#get_advice`
+- `tools/registry/machinery.ts#buy_machine#recommendationId`
+- `engine/quote.ts` (absent)`
+- `machinery.ts#equipmentLeadTimeDays#FALLBACK_LEAD_TIME_DAYS`
+- `tools/registry/machinery.ts:1322-1324`
+- `machinery.ts#equipmentLeadTimeDays#USED_MACHINE_CONDITION; catalog/data/equipment.json`
+- `tools/registry/machinery.ts:1003-1019`
+- `machinery.ts#equipmentLeadTimeDays#USED_MACHINE_CONDITION`
+- `tools/registry/machinery.ts:926,1140-1148`
+- `equipment-acquisition.ts#buyMachine`
+- `machinery.ts#dealerRepairQuoteCents#AUCTION_RELIST_COST_CENTS`
+- `credit.ts#CREDIT_PRODUCT_TERM_DAYS#creditRatePct#creditRateBps`
+- `tools/registry/machinery.ts#dealerFinancingTerms`
+- `negotiation.ts#counterpartyKind`
+- `info-advice.ts:443-470`
+- `machinery.ts#resolveFactoryOptions#checkMachineConfigure`
+- `foundation-seams.ts#COMBINE_BOUNDS#SPRAYER_BOUNDS`
+- `tools/registry/machinery.ts#buy_machine#machine-auction`
+- `machinery.ts#AUCTION_RELIST_COST_CENTS#withRecomputedResale`
+- `tool-codes.ts`
+- `tools/registry/machinery.ts#buy_machine`
+- `scheduler/capacity.ts#capacityResourcesForState`
+- `scheduler/machine-capability.ts#machineCapabilityVerdict`
+- `info-network.ts#adviceSource`
+- `tools/registry/machinery.ts#buy_machine#dealerFinancingTerms`
+- `ledger.ts#postLedgerEntry#accountBalanceCents`
+- `scoring.ts#scoreFarmRun#computeNav`
+- `machinery.ts#dealerRepairQuoteCents`
+- `info-advice.ts#get_advice#adviceReadId`
+- `machinery.ts#buy_machine`
+- `credit.ts#creditRateBps`
+- `docs/reference/scripted-year-baseline.json`
+- `invariants.ts#assertStateInvariants`
+- `tick.ts#runTick`
+- `credit.ts#creditDisbursementRateKey`
+- `machinery-system.ts#createMachinerySystem`
 
-`*` source-verified only, not runtime-probed. `†` single cycle; ED-01 affects a second financed cycle after a sale.
+All citations were re-derived from current source; line numbers quoted in findings refer to the files as read for this audit.
 
-## Compliance with hard constraints
+## Evidence labels used in this folder
 
-- No source, test, catalog, configuration or `lat.md/` file was modified.
-- No file outside `entity-readiness/contractors/equipment-dealer/` was written.
-- No network/web access was used.
-- No implementation or fix was applied; all fixes are proposals in `findings-and-fixes.md`.
+- **source-verified** — read directly from the cited current source file/symbol.
+- **source-derived** — arithmetic or control-flow consequence of source, not executed.
+- **committed-artifact** — dated file (e.g. reference baseline); not runtime proof.
+- **historical** — prior audit/report, preserved only as a pointer, never as status.
+- **runtime-probed** — none. No probe was run or claimed.
+
+## Checks performed
+
+- Exact symbol locations re-derived from current `src/` (line numbers and owners noted in findings).
+- Single-registration / duplicate-name guard checked via `TOOL_BY_NAME` construction.
+- Dispatcher validation path checked: `validateToolArgs` uses `validationInputSchema ?? inputSchema`.
+- Ledger balance, cash recomputation, invariant hub and tick ordering checked at shared seams.
+- Success and rejection branches traced to a persisted state write or to an explicit no-op.
+- Callers searched for every named helper; helpers without a live caller are recorded as findings or caveats.
+
+## Checks explicitly not performed
+
+- No fixed-seed public-dispatcher probe (operator authorization not given).
+- No `bun test`, `bun run check`, catalog/architecture/API gates, or reference replay.
+- No live provider, no season run, no harvest-window feasibility simulation beyond source arithmetic.
+- No modification of source, tests, configuration, `lat.md/`, golden/reference artifacts or other audit folders.
+
+## Contradictions with the prompt's a-priori claims
+
+- The prompt's 800 bps / 365-day loan and 7/14/21/28/35/42-day tier ladder are stale: source uses prime+rating spread over 1,095 days and catalog fallbacks 14/28 days with 0/7/14/21/35 day rows.
+- The declared seller conflict is visible in `PUBLISHED_ADVICE_SOURCES` and changes recommendations, but only as a hard new/used branch (M-3).
+- No runtime advantage of buying dealer advice is claimed; the reference year is dated evidence, not proof of today's source.

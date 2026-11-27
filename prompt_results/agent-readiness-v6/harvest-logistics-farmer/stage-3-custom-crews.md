@@ -1,50 +1,40 @@
-# Stage 3: Custom crews — harvest-logistics-farmer
+# Stage 3: Custom crews
 
-## Stage verdict
+Trace the fixed-price non-overlapping crew record and compare hire_contractor with startDay/bookOnly for real regional bookings; verify cash, overlap, horizon and executable field work.
 
-Partially functional (fixed-cost booking real; future booking settlement dead — source-verified)
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-`manage_harvest action=crew` fixed-price non-overlapping record versus `hire_contractor` with `startDay`/`bookOnly`; cash, overlap, horizon, capacity, cancellation and executable work.
+`manage_harvest action=crew` (harvest-logistics.ts:53-89) and `bookCustomCrew` (:117); `hire_contractor`/`cancel_contractor_booking` in machinery.ts:2006/3056.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `manage_harvest` (field_work, M/A/E) and `hire_contractor` / `cancel_contractor_booking` (machinery, M/A/E) — distinct single entries | source-verified |
-| Provider schema / fallback / aliases | `crewId`, `startDay`, `days`; `hire_contractor` reads startDay/endDay/bookOnly/cancellationPct and validates the published 25% term | source-verified |
-| Dispatcher validation | Phase/domain and `externalLaborAllowed` gating in `availableToolsForState`/`invokeToolCore`; `startDay` must be a safe integer 1..365 and `endDay` >= startDay | source-verified |
-| Handler | `registry/harvest-logistics.ts` case 'crew' → `bookCustomCrew`; `registry/machinery.ts#hire_contractor` immediate path → `applyCropWorkOrderCompletion`/`applyFieldOperationCompletion` and a ledger posting | source-verified |
-| Engine mutation | `bookCustomCrew` posts an immediate `contractor_expense`/`cash` entry; `hire_contractor` bookOnly writes a `contractor_booking` scheduled item with `lockedCostCents`; immediate hire runs synthetic harvest/till work | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` exists but has no caller; `settlementSweepsNight` omits it; `upcomingObligationItems` lists `contractor_booking` on the payable wall | source-verified |
-| Persisted state / invariants | `extendedSystems.harvestLogistics.crews` bounded to `MAX_CUSTOM_CREWS=8`; `state.scheduled` booking items have unique ids; invariants cover both | source-verified |
-| Observation / alert | Bookings appear in `Observation.contractor.bookings` and as near-term payable/deadline items (`observe-views.ts` filters `kind === 'contractor_booking'`) | source-verified |
-| Ledger / NAV / scoring | Immediate charge posts once; future booking is counted as an obligation in `outstandingObligationsCents`/`computeNav` but never settles to cash | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Exposed | harvest-logistics.ts crew branch; machinery.ts hire_contractor | source-verified | Pass |
+| Executed | bookCustomCrew:161-203 posts contractor_expense | source-verified | Pass — cash posted |
+| Executed | bookContractor→custom-job-market.ts:158; settleDueContractorBookings→labor-system.ts:702 | source-verified | Pass |
+| Effective | bookCustomCrew creates no work order | source-verified | Fail — V33-02 |
+| Observable | SLOT_FULL on overlap (:141-148) | source-verified | Pass |
+| Settled/durable | immediate vs deferred distinguished | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-`manage_harvest {action:'crew', crewId:'C1', startDay:120, days:3}` posts 135000c, stores a bounded window record; a non-overlapping second window and `hire_contractor {startDay:200, bookOnly:true}` write scheduled items that appear on the payable wall and in the contractor observation.
+- **Public tool/action and schema:** `manage_harvest action=crew` (M/A/E), `hire_contractor` (M/A/E), `cancel_contractor_booking` (M/A/E)
+- **Registration and availability predicate:** `hire_contractor` requires service and field; `manage_harvest crew` requires crewId and window.
+- **Handler / dispatcher validation & normalization:** `bookCustomCrew` rejects past/out-of-horizon days and overlaps; posts costCents immediately (harvest-logistics.ts:161-173).
+- **Engine mutation:** Crew record stored; no `WorkOrder` created.
+- **Scheduler / Night caller:** Contractor scheduled items settle through `settleDueContractorBookings` (labor-system.ts:702).
+- **Persisted state and invariants:** Unique bounded crew IDs and windows validated.
+- **Observation / alert / recovery:** `SLOT_FULL` and `INSUFFICIENT_FUNDS` specific codes.
+- **Ledger / NAV settlement:** Immediate crew charge vs deferred contractor booking separated.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-Overlapping window returns `SLOT_FULL`; insufficient cash returns `INSUFFICIENT_FUNDS`; `hire_contractor` against a fully booked week returns `CONTRACTOR_UNAVAILABLE` with `nextAvailableWeek`; a caller-supplied `cancellationPct != 25` is rejected with the published value.
+- V33-02 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact source citations
+## Limits
 
-- src/farmbench/engine/harvest-logistics.ts#bookCustomCrew
-- src/farmbench/engine/contractor-capacity.ts#bookContractor
-- src/farmbench/tools/registry/machinery.ts#hire_contractor
-- src/farmbench/tools/registry/machinery.ts#cancel_contractor_booking
-- src/farmbench/engine/coop-system.ts#settleDueContractorBookings
-- src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight
-
-## Evidence labels
-
-**source-verified** for all registry, handler, mutation, Night, observation and scoring rows; **historical** for any prior `agent-readiness*/` lead; **committed-artifact** for the published reference baseline. No row is **runtime-probed**: no dispatcher run, test, script, provider or seed probe was executed.
-
-## Stage-specific findings
-
-
-- **H-33-1 (High)** — Future contractor scheduled items have no Night settlement caller.
-- **M-33-4 (Medium)** — `manage_harvest` crew posts cost but creates no executable field work and bypasses contractor capacity.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

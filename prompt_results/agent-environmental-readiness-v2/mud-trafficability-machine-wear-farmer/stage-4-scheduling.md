@@ -1,21 +1,25 @@
 # Stage 4 — Scheduling
 
-**Question:** does `runScheduler` refuse or reschedule blocked work rather than only warn?
+Question: does the scheduler refuse or reschedule blocked work, not just warn?
 
-## What works
+## Design intent
 
-- `trafficOverrideFor` (`src/farmbench/engine/scheduler/index.ts:336-339`) reads `order.trafficOverride` or `order.effectData.trafficOverride`; unfit work is skipped at four dispatch/resume points (`:525,678,991,1048`) unless the override is set. This is a real refusal, not a notice.
-- Work orders persist the override: `createWorkOrder` copies it into `WorkOrderState` (`src/farmbench/engine/scheduler/work-orders.ts:448-450`), and planting/harvest order creation accepts the `trafficOverride` argument (`registry-work-order-planting.ts:195,734,997`; `registry-work-order-harvest.ts:37,210,302`). A forced order is therefore schedulable end to end.
-- The schema surface expresses the argument: `trafficOverride` is in the shared `COMMON_TOOL_ARG_KEYS` merged into every fallback schema (`src/farmbench/tools/input-schema-fallbacks.ts:149,346-476`) and is typed as a boolean (`:502`).
-- `autoResumeDecision` is now called by the live scheduler and scheduler tools (`scheduler/index.ts:1003,1084`; `tools/registry/scheduler.ts:299,979,1119`), so paused/overdue orders have a re-validation state machine instead of vanishing.
+`lat.md/scheduler.md` and `lat.md/tool-domains.md#Work-order tools` describe activate/pause/resume lifecycle; `lat.md/weather.md#Work windows` says work-order owners use `workWindowGate`.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- On the unfit-dispatch branch the scheduler holds/skips the order without a fit-specific resume reason aimed at trafficability. `resumeWhen`/`TRAFFICABILITY` is not set there, so an agent reading `get_work_order_resume` gets no guarantee that the order will restart when the field thaws/dries; overdue orders can still auto-cancel (`scheduler/index.ts:1051-1087`).
-- There is no scheduled "wait until fit" action — see stage 3. The agent must poll manually and recreate work.
+- `src/farmbench/engine/scheduler/index.ts#runScheduler` (`:599-2250`) checks each active order's field: if `field === undefined || (!field.trafficable && !trafficOverrideFor(order)) || infrastructureBlocksField(...)`, it calls `pauseWorkOrder(order, 'weather', reason, ...)` (`:824-840`), adds the order id to `paused`, and emits `WORK_ORDER_PAUSED` with `enablingTool: 'advance_one_day'` (`:844-849`). This is a real status mutation, not a warning.
+- `resumeWeatherPausedOrders` (`:1328+`) rebinds stale paused orders to free machines and reactivates them when conditions clear; further trafficability checks occur at `:1072` and `:1432/:1490`.
+- `src/farmbench/engine/machinery-system.ts` pauses active orders whose field recently froze (`soilTrafficabilityReason(...) === 'frozen'`, `:256-265`) with a `frozen_ground` notice (`:494-498`).
+- `src/farmbench/engine/coop-system.ts:789,1019-1026` applies the same block to contractor bookings.
+
+## What is broken / missing for an AI agent
+
+- The gate reads `field.trafficable` (a persisted boolean written by agronomy, `agronomy.ts:1058`) rather than calling `isTrafficable(field.soil)` at activation. A state created by a tool sequence without an intervening agronomy tick retains `trafficable: true` (`scenario.ts:501` sets it true at opening), so blocked work can progress.
+- `pauseWorkOrder(..., 'weather', ...)` conflates saturated soil, frozen soil, flood and infrastructure failure into one `paused_weather` status; the reason string is the only discriminant, so an agent choosing `install_tile` vs `advance_one_day` must parse free text.
+- The `WORK_ORDER_PAUSED` notice names `advance_one_day` but not `manage_work_windows`, even though `assessWorkWindow` advertises `install_tile` for a trafficability block.
 
 ## How to fix
 
-On each `!field.trafficable && !trafficOverrideFor(order)` branch in `runScheduler`, attach `setResumeConditions(order, { reason: 'trafficability', fieldId })` plus an alert naming the enabling tool, and extend `autoResumeDecision` to re-check `isTrafficable(field.soil)` on the night pass so fit-gated orders resume automatically when conditions clear.
-
-**Docs:** `lat.md/scheduler.md#Work orders`, `#Carry-over and resume`, `#Scheduling loop`; `lat.md/tool-domains.md#Schema fallbacks`.
+- Re-evaluate `soilTrafficabilityReason(field.soil)` (plus flood and drainage reopen) inside `runScheduler` before dispatch, using `field.trafficable` only as a cache.
+- Add a canonical `pauseReasonCode` field and set `enablingTool` from `workWindowGate` (`:183-201`).

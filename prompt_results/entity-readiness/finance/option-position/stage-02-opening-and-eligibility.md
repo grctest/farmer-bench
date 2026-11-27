@@ -1,26 +1,27 @@
-# Stage 2 — Opening and eligibility (option position)
+# Stage 2 — Opening and eligibility (`option position`)
 
-Verdict: **partial** — `open_option` validates contract/side/quantity/strike and posts premium/margin once, but a schema-conformant provider cannot send `side` or `positionId`. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional (source-verified; OP-01, OP-03).**
+
+| Gate | Evidence |
+|---|---|
+| Tool | `open_option` (domain `options`, phase `*`, action `open`) — `tools/registry/advanced-systems.ts:676-856`. |
+| Schema | `schemaWithExtraArgs('open_option','options',{floorPriceCentsPerUnit:{type:'number'}})` plus generated keys (`contractId`, `side`, `quantity`, `strikeCentsPerUnit`, `expiresYearIndex`, `expiresDay`, `volatilityPct`, `underlyingPriceCents` — `:682-684`, `input-schema-fallbacks.json`). |
+| Handler | Resolves catalog contract, side, quantity, strike; uses engine market close (`marketPrice`, `:704-708`); accepts caller expiry and floor (`:709-744`); premium via `optionPremiumTotalCents` with processor standing (`:753-761`); cash sufficiency check (`:765-771`); balanced premium/margin postings (`:772-829`). |
+| Engine | `openOptionPosition` validates dates/quantity, computes position premium **without** standing factor (`options.ts:201-258`), `optionMarginCents` (`:186-198`). |
+| Scheduler/Night | Expiry handled by Night financial lifecycle. |
+| State/invariants | Position appended with issuer id (`positionId` caller-controlled but no duplicate check found in `open_option` — OP-01 note); advanced-systems invariants validate bounds. |
+| Observation/alert | Result reports `underlyingPriceCents`, `priceSource: 'engine_close'`, `premiumCents`, `marginCents`, `daysRemaining`, `ignoredArgs`. |
+| Ledger/NAV | Long pays premium (marketing debit / cash credit); short receives premium and posts margin (`:772-829`). |
+| Symbols | `advanced-systems.ts#open_option:676-856`; `options.ts#openOptionPosition/#optionPremiumTotalCents`. |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| Contract from catalog, `UNKNOWN_CONTRACT` otherwise | source-verified | `advanced-systems.ts:677-684` | pass |
-| Side validated long/short | source-verified | `advanced-systems.ts:685-688` | pass |
-| Strike bounds and positive quantity | source-verified | `options.ts#validateStrike:494`, `#requirePositiveQuantity:510` | pass |
-| Cash check before posting | source-verified | `advanced-systems.ts:753-759` | pass |
-| Premium/margin posted once, unique position id default | source-verified | `advanced-systems.ts:691-693,760-831` | pass |
-| `side`/`positionId` in exported schema | source-verified | absent | **fail (F-01)** |
+| Claim | Evidence class | Result |
+|---|---|---|
+| Cash debited once, unique id, rejected opening posts nothing | source-verified | Handler checks cash before posting and returns unchanged state on validation failure. |
+| Underlying price engine-derived | source-verified | `marketPrice(market, contract.underlying_crop_id)` at `:704-708`; caller price ignored. |
+| Caller-forged premium | source-verified refutation | No caller premium key is consumed; `optionPremiumTotalCents` uses engine close and standing. |
+| Caller-forged expiry/floor | source-verified gap | `expiresYearIndex`, `expiresDay`, `floorPriceCentsPerUnit` are read from args (`:709-744`) — OP-01. |
+| Fractional quantity | source-verified gap | `requirePositiveQuantity` only checks `Number.isFinite` and `> 0` (`options.ts:542-546`) — OP-03. |
 
-## Full trace
-
-- **Public tool/action + schema:** `open_option` / `open`; phase `*`; generated schema missing side/positionId/volatilityPct/floorPriceCentsPerUnit.
-- **Registration/availability:** one entry, order 120; no availability predicate.
-- **Handler:** `advanced-systems.ts#open_option:675-844` — engine `marketPrice`, `openOptionPosition`, premium/margin ledger postings, `ignoredArgs` for price overrides.
-- **Engine mutation:** `state.options.positions` append; `marketing`/`cash`/`margin` postings.
-- **Scheduler/Night:** nightly `optionNightMark` (`market-system.ts:1448`) and expiry settlement (`financial-lifecycle.ts:77-142`).
-- **Persisted state/invariants:** position id default uses count+1; `invariants-advanced-systems.ts` validates seam.
-- **Observation/alert:** `INSUFFICIENT_FUNDS`, `VALIDATION_ERROR` specific and non-destructive.
-- **Ledger/NAV:** premium debits marketing/credits cash (long) or reverse with margin (short).
-- **Fix refs:** F-01.
+**Findings:** OP-01, OP-02 (stage 3), OP-03. **Regressions:** positive — a long position opens at the engine close with catalog-floor premium; negative — a call with a caller `underlyingPriceCents` cannot change the premium and a fractional quantity returns a typed validation error.

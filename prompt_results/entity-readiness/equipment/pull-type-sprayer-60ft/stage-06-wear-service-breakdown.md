@@ -1,43 +1,51 @@
 # Stage 6 — Wear, service and breakdown
 
-**Stage verdict:** Partially functional. All named helpers are live with the advertised constants (wear `min(5, hours × wearFactor × 0.1 × weather)`, cold factor 2 vs mild 0.5, service at 100 h, breakdown hazard formula capped 0.25 with combined probability capped 0.6, work-rate bands). But these mutations target `order.machineId`; when the sprayer is the attached implement they hit the tractor/other machine, so the sprayer's own condition, resale, breakdown and reduced acre capacity never change from spraying.
+**Scope:** the single `sprayer_pull_60ft` machine (`Pull-type sprayer (60 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-**Evidence class:** source-verified; no runtime probe.
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| # | Material claim | Class | Source symbol (file:line) | Gate | Result |
-|---|---|---|---|---|---|
-| 6.1 | `applyMachineWear` = min(5, hours×wearFactor×0.1×weather), caps condition ≥0 | source-verified | `machinery.ts#applyMachineWear:175-198` | Effective | Pass formula |
-| 6.2 | Cold-season wearFactor 2, mild 0.5 | source-verified | `machinery-system.ts:218` (`wearFactor = freezing ? COLD_WEAR_MULTIPLIER : 0.5`); `machinery.ts#COLD_WEAR_MULTIPLIER:83` | Effective | Pass |
-| 6.3 | Service due at 100 h; `machineHoursUntilService` live | source-verified | `machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS:151`, `#machineHoursUntilService:156`; `get_machinery_status:245-246` | Observable | Pass |
-| 6.4 | `runScheduledMaintenance` at 2% of value + 12,000¢, posts once, defer notice on cash shortfall | source-verified | `machinery.ts:152-153,166-172`; `machinery-system.ts#runScheduledMaintenance:1139-1229`; tool `schedule_maintenance:639-675` | Settled | Pass |
-| 6.5 | `breakdownHazard = min(.25, .01 + .15·((100-cond)/100)·min(1,hours/10))`; combined prob capped 0.6 | source-verified | `machinery.ts#breakdownHazard:201-211`; `machinery-system.ts:204-217` | Effective | Pass (prompt's "capped at 0.6" is the combined probability) |
-| 6.6 | `machineWorkRateFactor`: 1 ≥70, 0.8–0.9 at 40–69, grounded <40 | source-verified | `machinery.ts#machineWorkRateFactor:214-221`, `#GROUNDED_CONDITION:332`, `#machineGrounded:401`; `scheduler/index.ts:598-602` | Effective | Pass formula; wrong subject — SPS-60-01 |
-| 6.7 | Wear/breakdown applied to bound machine only | source-verified | `machinery-system.ts:159-166,218-259` | Effective | **Fail** — SPS-60-01 |
-| 6.8 | Breakdown pauses active/reserved order with specific recovery alert | source-verified | `machinery-system.ts:262-275` (`pauseWorkOrder(...,'machine breakdown')`); `lat.md/tools.md:24` (alert names `repair_machine` + `activate_work_order`) | Observable+recoverable | Pass |
-| 6.9 | Weather wear multiplier reaches wear through `MachineWeatherContext` | source-verified | `machinery-system.ts:174-180,249`; `machinery.ts#weatherWearMultiplier:95-118` | Effective | Pass (wrong subject) |
-| 6.10 | Resale recomputed on every condition write | source-verified | `machinery.ts#withRecomputedResale:286-298` | Settled | Pass |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| sprayer_pull_60ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full end-to-end trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-**Public tool/action + exact schema.** `schedule_maintenance` (`registry/machinery.ts:639-675`), `get_machinery_status` (`:184-259`), `repair_machine` (stage 7). The wear/breakdown path itself has no public action — it is a Night/system consequence of running an order.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-**Registration / availability predicate.** `schedule_maintenance` phase `E`, registered once via `machineryToolEntries`; no special availability predicate.
+## Stage notes
 
-**Handler.** No handler for wear; `schedule_maintenance.invoke` sets `maintenanceScheduled: true` idempotently (`MAINTENANCE_ALREADY_SCHEDULED` guard at :658-663).
+- Same live wear/hazard/work-rate/service stack as other implements: `applyMachineWear` (`src/farmbench/engine/machinery.ts:232-255`), `breakdownHazard` (`:266-276`), `machineWorkRateFactor` (`:286-293`), 100 h/500 km service (`:208,515`).
+- Night service charges 2% of value plus 12,000¢ (`src/farmbench/engine/machinery-system.ts:1724-1839`); grounded units pause their active orders (`:436-447`).
 
-**Engine mutation.** `createMachinerySystem.run` finds the active order per machine by `order.machineId`, computes weather context, freezing, cold risk, `wearFactor`, `breakdownHazard`, rolls `rollBreakdown`, applies `applyMachineWear`, debits fuel, and pauses orders on breakdown/dry tank (`machinery-system.ts:150-290`). `withRecomputedResale` keeps resale in lockstep (`machinery.ts:286-298`).
+## Linked findings
 
-**Scheduler/Night caller.** Machinery system runs in canonical order (`tick.ts#CANONICAL_SYSTEM_ORDER`); Night branch runs `runScheduledMaintenance`, `applyMachineLayUp`, `applyMachineColdExposure` (`machinery-system.ts:301-309`).
-
-**Persisted state + invariants.** `condition`, `engineHours`, `mudWorkHours`, `weatherWearDeltaPct`, `outOfService`, `readyTick`, `lastServiceEngineHours`, `fullConditionValueCents`, `resaleValueCents`, `coldExposureCount` on `MachineState`; invariants check non-negative safe integers and unique IDs (`invariants.ts:795,896-902`).
-
-**Observation/alert.** `get_machinery_status` discloses condition, hours until service, grounded, repair state; breakdown pause alert names recovery tools (`lat.md/tools.md:24`).
-
-**Ledger/NAV settlement.** Scheduled maintenance posts `repairs` debit / `cash` credit and condition gain (`machinery-system.ts:1151-1229`); breakdown repair posts via stage 7; resale feeds `scoreFarmRun.machinery` (`scoring.ts:461`).
-
-**Exact source symbols.** `engine/machinery.ts#applyMachineWear:175`, `#breakdownHazard:201`, `#machineWorkRateFactor:214`, `#machineHoursUntilService:156`, `#withRecomputedResale:286`; `engine/machinery-system.ts:150-290,1139-1229`; `engine/scheduler/index.ts:598`; `tools/registry/machinery.ts#schedule_maintenance:639`.
-
-## Findings raised here
-- **SPS-60-01 (Critical)** — wear/breakdown/work-rate applied to the wrong machine; the sprayer's advertised life-cycle does not mutate.
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

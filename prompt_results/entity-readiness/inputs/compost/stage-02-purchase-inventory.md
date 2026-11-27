@@ -1,33 +1,35 @@
 # Stage 2 — Purchase and inventory — `compost`
 
-Compost purchase is folded into application: `applySoilAmendment` debits cash once via ledger and stores a field record. There is no `order_input` path, no inventory lot, no integer unit quantity and no lead time.
+Application charges cash directly and posts one ledger entry; it does **not** create or consume an inventory lot, and no lead time is enforced. 
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Cash checked and debited once via ledger | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:118-120, 132-144 |
-| Cost = round(field.acres × 4200), min 1 | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:114-117 |
-| No inventory lot or lead time | source-verified | FINDING (Medium) | src/farmbench/engine/soil-amendments.ts:99-160 (no inventory mutation) |
-| Rejection posts nothing (`RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `UNKNOWN_FIELD`) | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:107-120 |
+| One cash debit per application via `postLedgerEntry` | source-verified | PASS | soil-amendments.ts:206-218 |
+| `cashCents` recomputed from ledger balance | source-verified | PASS | soil-amendments.ts:227-230 |
+| Insufficient cash rejected without mutation | source-verified | PASS | soil-amendments.ts:186-188 |
+| Idempotent repeat on same clock stamp posts nothing | source-verified | PASS | soil-amendments.ts:160-169 |
+| Integer inventory units added / lead time enforced | source-verified | FAIL (N/A path) | no `applySoilAmendment` inventory read |
+| Catalog `compost` order creates inventory lot with no consumer | source-verified | FINDING | input-market.ts:976-1066; soil-amendments.ts:142-240 |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `apply_soil_amendment` with `fieldId`/`amendmentId`; no quantity argument — acres and profile cost determine charge.
-- **Registration/availability.** Single field_work entry, phase M/A/E.
-- **Handler.** `tools/registry/soil-amendments.ts:27-43` → engine `applySoilAmendment:99`.
-- **Engine mutation.** Ledger debit `fertilizer`/credit `cash`; `finance.cashCents = accountBalanceCents(ledger, 'cash')`; appends `AmendmentRecord`.
-- **Scheduler/Night caller.** No scheduled delivery; effect read on night agronomy.
-- **Persisted state/invariants.** `field.amendments`, ledger, cash; cap 6 records.
-- **Observation/alert.** `get_amendment_status`.
-- **Ledger/NAV.** Single posting; no prepaid/inventory bucket.
-- **Exact source symbols.** `soil-amendments.ts#applySoilAmendment:99`, `#postLedgerEntry:132`; `ledger.ts#postLedgerEntry:141`.
-- **Evidence class.** Source-verified; runtime not re-probed.
+- **Tool/action + schema.** `apply_soil_amendment` fields `fieldId/field_id`, `amendmentId/amendment_id`; no quantity/unit/price argument.
+- **Registration/availability.** M/A/E field-work tool (registry/soil-amendments.ts:21-25), state filter via `availableToolsForState` (registry.ts:714-733).
+- **Handler.** registry/soil-amendments.ts:27-43.
+- **Engine mutation.** Ledger debit `fertilizer`, credit `cash`; `field.amendments` appended; no `state.inventory` change.
+- **Scheduling/Night.** `inputDeliveryEtaTick`/`deliverDueInputOrders` (input-market.ts:954,976) serve `order_input`, not the amendment path.
+- **Persisted state/invariants.** `assertStateInvariants` (state/invariants.ts:104) checks cash/ledger coherence at phase boundaries; no lot id bound to the amendment.
+- **Observation/alert.** `get_amendment_status` shows records and factors; no inventory balance for compost.
+- **Ledger/NAV.** Single posting; rejected/idempotent calls return original state unchanged.
+- **Exact symbols.** `applySoilAmendment`, `postLedgerEntry`, `accountBalanceCents`, `placeInputOrder`, `deliverDueInputOrders`.
+- **Evidence class.** source-verified; runtime not probed.
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled/durable PASS. Repeatable PASS. Finding: no inventory/lead-time loop.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS (cash/state). Observable PARTIAL. Settled PASS. Repeatable PASS.
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — charge/rejection source-complete; purchase stage collapsed into application.
+**Partially functional** — priced state change is real and at-most-once; the prompt's inventory/lead-time mechanic is absent (finding F-02).

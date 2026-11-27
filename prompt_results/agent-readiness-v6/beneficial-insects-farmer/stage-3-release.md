@@ -2,45 +2,46 @@
 
 ## Stage verdict
 
-Partially functional (source-verified)
+Partially functional (source-verified).
 
 ## Scope
 
-`release_beneficials` and `manage_greenhouse action=beneficials`: schema aliases, phase locks, cash posting, bounded dated records, duplicate IDs and the under-cover prerequisite.
+`release_beneficials` and `manage_greenhouse action=beneficials`: aliases, phase locks, cash posting, bounded dated records, unique ids, inventory lots and the under-cover prerequisite.
 
 ## Evidence chain
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `release_beneficials` (`field_work`, `M/A/E`, order 24.6); `manage_greenhouse` (`field_work`, `M/A/E`, order 110.1) | source-verified |
-| Provider schema / fallback / aliases | Closed keys `fieldId`/`field_id`, `beneficialId`/`beneficial_id`; greenhouse adds `beneficial` alias | source-verified |
-| Dispatcher validation | `isBeneficialId` rejects unknown id for field releases; night mutation refusal | source-verified |
-| Handler | `releaseBeneficials` then `releaseGreenhouseBeneficials` under cover; field result reports cost and first-target suppression | source-verified |
-| Engine mutation | Cash posted to `crop_protection`/`cash`; `field.beneficials` appends a dated `BEN-year-day-n` record with `untilDay = min(365, day + persistence)`; greenhouse counter increments | source-verified |
-| Scheduler / Night caller | Releases are synchronous; Night agronomy reads persisted records | source-verified |
-| Persisted state / invariants | Cap 6 per field, record ids built from `releases.length + 1`; `assertStateInvariants` checks cash/ledger | source-verified |
-| Observation / alert | `manage_greenhouse status` exposes the counter; field release records are not surfaced in reads | source-verified |
-| Ledger / NAV / scoring | Cost posts once; NAV reflects cash and later quality changes | source-verified |
+| Registry entries | `release_beneficials` (field_work, `M/A/E`, order 24.6); `manage_greenhouse` (field_work, `M/A/E`, order 110.1) | source-verified |
+| Aliases | `beneficialId`/`beneficial_id`; greenhouse adds `beneficial`; `lotId`/`lot_id` | source-verified |
+| Invalid-id handling | `isBeneficialId` rejects unknown ids; greenhouse no longer silently defaults an invalid id | source-verified |
+| Prerequisites | Greenhouse requires an active `cropStand` and an enabled climate; else `NO_ACTIVE_CROP`/`NOT_FOUND` | source-verified |
+| Engine mutation | `releaseBeneficials` posts `crop_protection`/cash, consumes a matching lot once, appends a dated record with `untilDay = min(365, day+persistence)` | source-verified |
+| Cap / ids | Cap counts active records only; id from `uniqueBeneficialReleaseId(taken)` | source-verified |
+| Crop gate | `beneficialTargetsCrop` rejects incompatible releases before charge in both handlers | source-verified |
+| Dispatcher | `invokeToolCore` enforces phase locks; `normalizeToolArgKeys` mirrors snake ids | source-verified |
+| Invariants | `assertCropAnimalCareState` caps only active releases and requires globally unique release ids | source-verified |
+| Observation | Release result reports the same crop-relevant suppression used by settlement | source-verified |
 
 ## Positive path
 
-A valid, affordable beneficial id posts cash and appends a persistence-windowed release whose suppression is available to Night quality.
+A valid, affordable, crop-compatible organism posts one cash entry, optionally consumes one persisted lot, and creates a bounded release with a reported suppression factor.
 
 ## Negative / guard path
 
-`UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `INSUFFICIENT_FUNDS`, `RECORD_CAP_EXCEEDED` are specific and non-destructive. **M-61-3:** expired records are never pruned, so the cap counts historical releases and a repeat cycle can be blocked permanently.
+`UNKNOWN_PRODUCT`, `INCOMPATIBLE_BENEFICIAL`, `INSUFFICIENT_INVENTORY`, `INSUFFICIENT_FUNDS`, `RECORD_CAP_EXCEEDED` are specific and non-destructive. Prior M-61-3 (expired records permanently exhausting the cap) is **closed**.
 
 ## Exact source citations
 
 - src/farmbench/tools/registry/field-work.ts#release_beneficials
 - src/farmbench/tools/registry/greenhouse.ts#manage_greenhouse
-- src/farmbench/engine/beneficials.ts#releaseBeneficials#MAX_BENEFICIAL_RELEASES_PER_FIELD#beneficialFieldFactor
-- src/farmbench/engine/greenhouse-climate.ts#releaseGreenhouseBeneficials#greenhouseFor
+- src/farmbench/engine/beneficials.ts#releaseBeneficials#isActiveBeneficialRelease#uniqueBeneficialReleaseId#MAX_BENEFICIAL_RELEASES_PER_FIELD
+- src/farmbench/engine/greenhouse-climate.ts#releaseGreenhouseBeneficials
 
 ## Evidence labels
 
-**source-verified** for all traced rows. No **runtime-probed** claim.
+**source-verified** for all rows. No **runtime-probed** claim.
 
 ## Stage-specific findings
 
-- **M-61-3 (Medium)** — expired releases are never pruned before the cap check.
+None open at this stage.

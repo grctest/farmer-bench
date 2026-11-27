@@ -1,38 +1,31 @@
-# Stage 5 — Pathogen risk
+# Stage 5 — Pathogen risk (partially functional)
 
-## Stage verdict: Partially functional
+Disposal method choice and compounding both feed real disease pressure, and deadstock is refused by the authoritative sale gate; only the predation path stamps the method into the shared disease multiplier.
 
-Predation death movements feed disposal clocks, method choice persists a disposal method and `predationIntroductionMultiplier` feeds disease introduction; dead-stock sale is refused by the general sale gate, but compounding outbreak risk is realism-gated.
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `chooseDisposalMethod`, `predationIntroductionMultiplier` (`predation.ts:519,718`); `DISPOSAL_COMPOUND_PATHOGEN` (`livestock-husbandry.ts:1413`) |
+| Reachable | Pass | source-verified | method stored on the predation seam; compounding disease written directly on `herd.disease` |
+| Executed | Pass | source-verified | `advancePredationNight` `predation.ts:595` has a live Night caller `src/farmbench/engine/labor-system.ts:696`; `advanceHerdDisease` consumes the multiplier per `lat.md/livestock-systems.md#Predation and barn hygiene` |
+| Effective | Pass | source-verified | `DISPOSAL_METHODS` disease factors 0.75/0.85/1; compounding outbreak `enteric` at up to 25%/night |
+| Observable | Partial | source-verified | disease state is published; method-specific risk is not projected as an explicit readout |
+| Settled | Pass | source-verified | disease/quarantine state persisted on herd |
+| Repeatable | Pass | source-verified | seeded on `disposal.avian` and `predation` streams |
 
-Trace disposal method and hygiene factors into disease introduction, plus dead-stock sale rejection and recovery.
+## Trace
 
-## Evidence chain
+`predationIntroductionMultiplier(herd)` returns `DISPOSAL_METHODS[method].diseaseFactor` (default 1) and feeds the existing disease-introduction path in `livestock-disease.ts#advanceHerdDisease` (design doc). `advancePredationNight` caps events at 24 and records kills as `death` movements so the disposal clock sees them. Compounding writes `enteric` disease only when the herd is currently clean, so it cannot overwrite an existing outbreak.
 
-| Gate | Finding | Evidence |
+Deadstock sale rejection: `livestockSaleGate` returns `DEADSTOCK_NOT_SALEABLE` with `enablingTool:'manage_livestock action:depopulate'` when any in-scope individual has `status==='dead' || healthStatus==='dead'`. The gate returns before any cash/inventory change.
+
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `manage_predation` predation `*`, `manage_livestock`/sale tools | source-verified |
-| Provider schema/fallback/aliases | `method`, `herdId`/`herd_id`, product aliases | source-verified |
-| Dispatcher validation | predation registration prerequisite in `setDrainage`-style availability predicate | source-verified |
-| Handler | `chooseDisposalMethod` stores `disposalMethod` (predation.ts:378-404); hygiene path `checkBarnHygiene` stamps bedding/clean care tasks (406-441) | source-verified |
-| Engine | `advancePredationNight` posts kill events with death movements (predation.ts:448); `predationIntroductionMultiplier` (562) called by `advanceHerdForTick` (livestock-tick.ts:694); `advanceHerdDisease` (livestock-disease.ts:133) consumes the multiplier | source-verified |
-| Night caller | `advancePredationNight`, disposal compounding outbreak (realism only) | source-verified |
-| Persisted state/invariants | `herd.predation`, `herd.disease`, movements under `assertPredationState` | source-verified |
-| Observation | `predationAlerts`, disposal notices | source-verified |
-| Ledger/NAV/scoring | disease/death reduce head and NAV; vet costs post | source-verified |
+| Method affects disease multiplier | source-verified | `predation.ts#predationIntroductionMultiplier` :718, `DISPOSAL_METHODS` :130 |
+| Compounding outbreak on isolated stream | source-verified | `livestock-husbandry.ts#advanceDisposalCompounding` :~1550 |
+| Deadstock cannot be sold | source-verified | `livestock-sale-gate.ts#livestockSaleGate` `DEADSTOCK_NOT_SALEABLE` |
 
-## Positive path
-
-A prompt, hygienic disposal lowers disease-introduction multiplier and avoids the `enteric` outbreak draw; death movements make the carcass visible to the clock.
-
-## Negative/guard path
-
-Neglected carcasses in `realism_v1` seed `enteric` disease; dead animals cannot be sold through livestock sale gates, and compounding remains inert in standard.
-
-## Findings
-
-- **DS-D (Medium here):** compounding pathogen risk is realism-gated; fix at `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` as recorded at stage 4.
-- **DS-B (Medium here):** inspection-related standing hits are unpublished (stage 6).
-
-Source label: source-verified throughout. No runtime probe was run.
+No finding at this stage. No runtime probe.

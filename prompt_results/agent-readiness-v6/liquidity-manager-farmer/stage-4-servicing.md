@@ -1,46 +1,35 @@
-# Stage 4: Servicing — liquidity-manager-farmer
+# Stage 4: Servicing
 
-## Stage verdict
+Trace repay, refinance, interest accrual, term-loan service, emergency-micro charges, automatic draws and overdraft distress to one principal/interest/cash reconciliation.
 
-Partially functional (interest/service live; repayment lacks cash gate — source-verified)
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-`repay_operating_line`, `refinance_loan`, Night interest accrual, term service, micro period charges, automatic line draws and overdraft distress.
+`repay_operating_line` (finance.ts:341), `refinance_loan` (finance.ts), Night helpers `accrueInterest`, `accrueTermLoanInterest`, `accrueEmergencyMicroInterest`, `serviceDueTermLoans`, `applyOverdraftDistress` (lending-night.ts).
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `repay_operating_line` and `refinance_loan` (finance, M/A/E) — registered mutations; `borrow_operating_line` reused by Night | source-verified |
-| Provider schema / fallback / aliases | Handlers read `amountCents`, `loanId`/`loan_id`; ids mirrored by `normalizeToolArgKeys` | source-verified |
-| Dispatcher validation | Dispatcher phase/external-labor/bankruptcy gates and typed validation before handler | source-verified |
-| Handler | `finance.ts#repayOperatingLine#refinanceLoan`; `lending-night.ts#interestAccrualNight` → `accrueInterest`, `accrueTermLoanInterest`, `accrueEmergencyMicroInterest`, `serviceDueTermLoans`, `borrowOperatingLine` | source-verified |
-| Engine mutation | Ledger postings debit/credit cash and the debt accounts; `finance.cashCents` and `debtCents` updated once per operation | source-verified |
-| Scheduler / Night caller | `interestAccrualNight` is called by `createFinanceSystem`; `applyOverdraftDistress` posts a distress fee and rating event | source-verified |
-| Persisted state / invariants | Term-loan ids, `microInterestChargedThroughDay`, `negativeCashDays` and ledger balance are invariant-checked | source-verified |
-| Observation / alert | `get_lender_status`, `get_credit_status` and observation deadlines expose due loans and overdraft warnings | source-verified |
-| Ledger / NAV / scoring | Each accrual/service posts once; debt and cash reconcile in `computeNav`; `bankruptcyReason` uses default/payment-failure/insolvency signals | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Executed | lending-night.ts:86-88/165 | source-verified | Pass — live Night callers |
+| Effective | finance.ts#syncDebt:273 → finance-credit.ts:918 | source-verified | Pass |
+| Effective | pay_off_lien→finance-credit.ts:863-897 | source-verified | Pass |
+| Settled/durable | ledger posting once | source-verified | Pass |
+| Observable | termLoans/defaultedLoanId readout | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-A term loan accrues interest nightly, services on its due day via a balanced posting, an emergency micro draws once with a flat 10-day charge, and a negative cash balance draws the operating line automatically within available credit.
+- **Public tool/action and schema:** `repay_operating_line` (M/A/E), `refinance_loan` (M/A/E), `pay_off_lien` (M/A/E)
+- **Registration and availability predicate:** Require outstanding debt and cash.
+- **Handler / dispatcher validation & normalization:** Repayment/refinance mutate debt and cash through engine helpers.
+- **Engine mutation:** `accrueInterest`, `accrueTermLoanInterest`, `accrueEmergencyMicroInterest`, `serviceDueTermLoans` and `applyOverdraftDistress` all have live Night callers (lending-night.ts:86-88/165).
+- **Scheduler / Night caller:** `createFinanceSystem` Night order runs interest before sweeps (finance-system.ts:142-143).
+- **Persisted state and invariants:** `syncDebt` reconciles debt once (finance-credit.ts:918).
+- **Observation / alert / recovery:** Insufficient-cash deferral/failure returns specific codes.
+- **Ledger / NAV settlement:** Principal/interest/cash/debt reconcile once.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-A repayment larger than cash currently drives cash negative (finding M-34-4); refinancing a defaulted loan returns `VALIDATION_ERROR`; maturity crossing a year boundary uses `creditYearAndDay`.
-
-## Exact source citations
-
-- src/farmbench/engine/finance.ts#repayOperatingLine#refinanceLoan#serviceDueTermLoans#accrueEmergencyMicroInterest
-- src/farmbench/engine/finance/lending-night.ts#interestAccrualNight
-- src/farmbench/engine/credit.ts#applyOverdraftDistress
-
-## Evidence labels
-
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
-
-## Stage-specific findings
-
-
-- **M-34-4 (Medium)** — Repayment is not cash-gated.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

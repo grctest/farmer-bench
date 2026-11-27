@@ -1,16 +1,12 @@
 # Stage 1 — Orientation
 
-**Design intent.** `lat.md/crops.md#Soil`, `lat.md/land-water.md#Drainage` and `lat.md/tool-domains.md#Schema fallbacks` require the agent to see each field's cover, slope/drainage and erosion/runoff exposure.
+**Verdict: EXPOSED, REACHABLE, FUNCTIONAL.**
 
-**Exposed / reachable / functional**
+- `get_field_status` (`src/farmbench/tools/registry/observability.ts:435-`) returns per-field rows built from `buildObservation`'s field view (`src/farmbench/engine/observe-views.ts:1630-1900`). Erosion/runoff-relevant fields are present: `tillageSystem` (`:1647-1649`), `residueKgHa` (`:1662-1664`), `compaction` (`:1650-1652`), `soilClass` (`:1691`), `soilLostKgHa` (`:1794-1797`), `runoffPKgHa`/`runoffKKgHa` (`:1798-1809`), `waterwayConditionPct` (`:1822-1824`), plus raw `erosionLossKgHa` and `soilLostKgHa` in the observability tool rows (`observability.ts:600-601`).
+- Slope is **derived, not stored**: `src/farmbench/engine/agronomy-field-weather.ts:120-124` maps soil class letters to 6% (C), 3% (B), 1% (otherwise). An agent can infer it from `soilClass`.
+- Drainage/waterway exposure is visible via `tileInstalled`, `tileConditionPct`, `effectiveDrainageMmPerDay`, `waterwayConditionPct` (`observe-views.ts:1811-1824`).
+- Community standing is readable through community tools/observation; the runoff complaint seam is described in `lat.md/community-welfare.md#Community standing`.
 
-- `get_field_status` (`src/farmbench/tools/registry/observability.ts:184`) returns `soilClass`, `tillageSystem`, `residueKgHa`, `compaction`, `erosionLossKgHa`, `soilLostKgHa`, `drainage` (incl. `waterwayConditionPct`, `effectiveDrainageMmPerDay`) and soil P/K (`observability.ts:253-320`). `buildObservation` adds `waterFilledPoreSpace`, `soilLostKgHa`, `runoffPKgHa`, `runoffKKgHa`, `tileInstalled` (`src/farmbench/engine/observe-views.ts:1139-1209`).
-- `get_erosion_status`, `get_drainage_risk`, `get_nutrient_status` (`observability.ts:1128`, `:1057`, `:1171`) are registered read-only tools; generated schema entries expose `fieldId`/`field_id` (`input-schema-fallbacks.json`).
-- Slope is derived from soil class in the live tick (`agronomy-field-weather.ts:79-83`: A=1%, B=3%, C=6%), so the exposure is real even though `soilClass` is the agent-visible proxy.
+**Caveat (source-verified):** the runoff row `runoffPKgHa/runoffKKgHa` is computed with `slopePct: 0` and a crude `coverPct` (`observe-views.ts:1802-1804`), so it understates what settlement actually charges on sloping fields. See [stage 3](stage-3-rain-driven-erosion-and-nutrient-runoff.md).
 
-**Broken / missing for an AI agent**
-
-- The agent cannot see the numeric slope that settlement uses; `soilClass` is published but the 1/3/6% mapping is only in engine code.
-- Read-side runoff/sediment use `slopePct: 0` (`observability.ts:1142`, `:1162`, `:1189-1195`), so the published `runoffPKgHa/runoffKKgHa` and `get_drainage_risk.sedimentLossKgHa` **under-report** the real debit for sloping fields.
-
-**Fix.** Publish `slopePct` in `get_field_status` and pass the soil-class slope into every read-side runoff/sediment helper so perception matches settlement.
+Design intent: `lat.md/crops.md#Soil`; `lat.md/land-water.md#Drainage`.

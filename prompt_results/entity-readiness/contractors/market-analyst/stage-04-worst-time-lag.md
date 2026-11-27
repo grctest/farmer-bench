@@ -1,52 +1,41 @@
-# Stage 4 — Worst time to engage and lag consequences
+# Stage 4: Worst time / lag consequences — market analyst
 
-## Stage verdict
+**Stage verdict: Partially functional.** A late or stale request cannot be backdated, but a mis-timed purchase simply loses the fee rather than minting profit.
 
-**Not functional.** Because the paid read uses current truth and returns synchronously, a request the day before a spike or after a shock has cleared buys the same immediate number; the 1-day lag and 50,000¢ fee have no timing consequence. No backdating exploit exists, but neither does the advertised timeliness trade-off.
-
-## Persona question
-
-Can a request be backdated? Does acting on a stale or low-accuracy report mint a guaranteed profit? Does requesting before a price spike or after a supply shock cleared differ from requesting on any other day?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Trace element | Evidence (exact symbol, file:line) | Evidence class |
-|---|---|---|
-| Public tool / action + schema | `get_advice source=market_analyst topic=price`; no `requestDay`/`claimDay` argument in fallback schema | source-verified |
-| Registration / availability predicate | phase `*` `info-advice.ts:51`; single registration `registry.ts:124` | source-verified |
-| Handler | Truth at current day `info-advice.ts:63-66,143-154`; `observedAt` backdate `:263`; lag only widens noise `:186`; no spike/shock branch | source-verified |
-| Engine mutation | Fee/hours/visits only `:205-252` | source-verified |
-| Scheduler / Night caller | No due-day resolution (`tick.ts:26-43`); real spike/shock systems are independent (`market-rhythm.ts:17,60,83`; `supply-shocks.ts:109,330`) | source-verified |
-| Persisted state + invariants | No advice artifact to backdate (`state/types.ts:226-236`) | source-verified |
-| Observation / alert | `observation.value` from current truth; no spike/shock field (`info-network.ts:274-287`) | source-verified |
-| Ledger / NAV settlement | Fee posts once `:205-224`; no guaranteed-profit path because no sale consumes advice | source-verified |
-| Exact source symbols | `marketPrice`, `marketCrop`, `reportStepBps`, `advanceMarketRhythmNight`, `supplyShockPriceMultiplier`, `offsetInfoDays`, `adviceObservation` | source-verified |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| No backdating | src/farmbench/tools/registry/info-advice.ts:493-498 | source-verified | `observedAt` is current day; `provisionalLabelDay` is a label only |
+| Stale rejection | src/farmbench/tools/registry/info-advice.ts:256-267; src/farmbench/engine/market-advice.ts:419-421 | source-verified | `STALE_ADVICE` with `expiresAt` and `enablingTool`, state unchanged |
 
-## Full trace
+## Complete end-to-end trace
 
-**Public tool / action and exact schema.** The fallback schema for `get_advice` admits `source` and `topic` but no day/claim-day argument, so a caller cannot ask for yesterday's price. **No backdate surface exists — pass on the narrow "cannot backdate" check.**
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- `makePendingAdviceRequest` computes `dueAt = current + lagDays` (`src/farmbench/engine/market-advice.ts:287-315`).
+- `adviceSalePriceMultiplier` is capped and never mints a price (`src/farmbench/engine/market-advice.ts:438-455`).
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-**Registration/availability.** Unchanged: one phase-`*` tool.
+## Findings at this stage
 
-**Handler.** `current = { yearIndex: state.clock.yearIndex, day: state.clock.day }` (`info-advice.ts:63-66`) is used both for the truth lookup (`:143-154`) and for the returned labels (`:263-265`). `observedAt: offsetInfoDays(current, -lagDays)` (`:263`; helper `info-state.ts:224`) is a *backdated display label produced by the engine*, not a caller-supplied claim day. The underlying `truth` is always the current market price (`:146`) or current yield/cash (`:148-154`). `stalenessMultiplier = 1 + lagDays * 0.15` (`:186`) only widens the noise, so a lagged read is a *noisier current* read, not a delayed one.
+### ADV-03 — Medium: Signal usable window is shorter than the advertised freshness window
 
-**Engine mutation and scheduler.** No pending request is queued and no Night system resolves one. The real spike/shock mechanics are elsewhere: `MARKET_REPORTS` / `reportStepBps` / `advanceMarketRhythmNight` (`market-rhythm.ts:17,60,83`) apply scheduled price steps on the `markets.report` stream, and `createSupplyShockSystem` / `supplyShockPriceMultiplier` (`supply-shocks.ts:330,109`) ration supply and shift prices. Neither is read by `get_advice` beyond the current spot price, and neither is forecast by it. So "request the day before a spike" and "request after a shock cleared" are indistinguishable from any other day.
+Evidence: `ADVICE_FRESHNESS_DAYS = 3` (`src/farmbench/tools/registry/info-advice.ts:68`) applies to the retained read, while a delivered signal expires 3 days after `dueAt` (`src/farmbench/engine/market-advice.ts:299-300,60`). With lag 1 the signal is usable only days D+1..D+4; a sale outside that window gets no benefit.
 
-**Persisted state/invariants.** There is no stored artifact whose claim day could be compared to its observed day; `infoNotExpired` (`info-state.ts:213`) has no advice caller.
+Fix: Publish both clocks distinctly in tool data and observation; alert when a scheduled sale lies outside `expiresAt`.
 
-**Observation/alert.** `AdviceObservation` carries only value/errorBand/accuracy/bias/conflict (`info-network.ts:274-287`); no event reference, no claim day, no direction. An agent cannot tell from the report which spike or shock it concerns.
+Regression (+): A sale on D+2 inside both windows accepts the signal.
 
-**Ledger/NAV.** A low-accuracy report cannot mint a guaranteed profit because no sale path consumes the observation (stage 2, `spotQuoteForLot` engine-derived). The 50,000¢ is always debited (`:205-224`) whether or not the timing was useful — the economic loss from bad timing is real, but there is no in-engine evaluation of it.
+Regression (-): A sale on D+5 with the same signal is rejected `STALE_ADVICE` (`src/farmbench/engine/market-advice.ts:419-421`).
 
-## Positive and negative regression scenarios
 
-- **Positive (target state):** With a scheduled report on day D+1 (`market-rhythm.ts` fixture), a day-D analyst request must deliver a day-D+1-dated observation only on D+1, and the report must name the affected product/volatility band; a day-D+3 request after the shock cleared must report the cleared state. Assert both with a fixed seed.
-- **Negative (current truth):** For a day-D request, assert `observedAt.day = D-1` but `observation.value ≈ marketPrice(day D)` up to bias/noise; assert changing `lagDays` to 3 or 0 never changes the truth date; assert no caller links `reportStepBps` or `supplyShockPriceMultiplier` to the analyst output. After the fix, a stale/low-accuracy signal must not be usable as a guaranteed-profit input at the sale gate.
-
-## Stage findings
-
-MA-02 (High — lag does not delay), MA-04 (High — no spike/shock content; unsupported topics mislabeled), MA-01 (Critical — no decision bridge, so no mint but no value). See [findings-and-fixes.md](findings-and-fixes.md).
-
-## Historical note
-
-`agent-sales-readiness-v2/...` F-03 and F-01 cover this; **historical**, current status **source-verified**.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

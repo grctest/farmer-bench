@@ -1,35 +1,21 @@
-# Stage 8 — NAV and asset treatment
+# Stage 08 — NAV and asset treatment
 
-**Gate result:** Exposed ✓ (generic NAV) · Reachable ✗ · Executed ✗ · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional** (FBE-09).
-
-## Persona
-
-Seed `1`, `standard`, default opening, 365-day horizon; year-boundary reconciliation read from source. **source-verified** current code; **committed-artifact** reference NAVs from `README.md:3` (whole-farm). Runtime not re-probed.
+**Verdict: Partial — generic NAV live; no flower cooler/grading asset bucket.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| `computeNav` / `computeDetailedNav` assemble asset buckets | `scoring.ts#computeNav:757-763`, `#computeDetailedNav:1484` | source-verified | Settled ✓ (generic) |
-| `navAssetTotalCents`/`navLiabilityTotalCents` sum buckets | `scoring.ts:1022,1048` | source-verified | Settled ✓ (generic) |
-| `terminalNavAssessment`/`terminalNavCents` value the end of run | `scoring.ts#terminalNavAssessment:1292`; `state/nav.ts#terminalNavCents:65` | source-verified | Settled ✓ (generic) |
-| `scoreFarmRun` scores the run from NAV and flags | `scoring.ts#scoreFarmRun:968` | source-verified | Settled ✓ (generic) |
-| No flower cooler/grading asset kind | `infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS:133-146`; `value-added-processing.ts:38` | source-verified | **Exposed ✗** (FBE-09) |
-| No flower lot/receivable to value | `harvest.ts:538`; `state/invariants.ts:102` | source-verified | Settled ✗ |
-| Whole-farm reference NAV is not a flower result | `README.md:3` | committed-artifact | Economic **Not verifiable** |
+| `computeNav` / `computeDetailedNav` / `terminalNavAssessment` count cooler and grading line | `engine/scoring.ts#computeDetailedNav:540-740`, `#computeNav`, `#scoreFarmRun`; `engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents:35-48` | Structures and infrastructure assets are priced once by published basis/condition; `INFRASTRUCTURE_ASSET_KINDS` (`infrastructure-assets.ts:134-147`) contains **no flower cooler or grading line** | S |
+| Growing repeat-cut flower cycles valued once | `engine/crop-valuation.ts:57-64` multiplies by remaining cuts from `stand.flowerCutting`; `FORCED_LIQUIDATION_HAIRCUTS` sole haircut authority (CA `scoring.md`) | Live and state-derived | S/CA |
+| Receivables counted correctly | `scoring.ts:585,617`, `#deferredSaleClawbackCents` (CA) | Deferred receivables discounted; no double count of asset and proceeds | S/CA |
 
-## Full trace
+## Complete trace
 
-- **Public tool / action + schema.** `get_farm_status`/`get_observation` score readouts in `tools/registry/observe.ts`; no flower-specific tool.
-- **Registration / availability predicate.** `registry.ts:714`; NAV helpers are pure state reads, reachable for known assets only.
-- **Handler.** `scoring.ts:757/1484/1022/1048/1292` assemble/haircut buckets; `state/nav.ts:65` terminal value. No flower asset.
-- **Engine mutation.** None in NAV helpers; assets are created through infrastructure/processing tools that have no flower kind.
-- **Scheduler / Night caller.** `tick.ts:26-43` scoring slot; `runTick:80-106`.
-- **Persisted state and invariants.** `FarmState.infrastructure`, `inventory`, `finance`, `receivables`; `assertStateInvariants:102`. No flower state.
-- **Observation / alert.** `buildObservation:2280` publishes score readouts; no flower asset/margin.
-- **Ledger / NAV settlement.** Generic NAV reconciliation verified; no flower asset or receivable counted (or double counted).
-- **Exact symbols.** `scoring.ts:757,968,1022,1048,1292,1484`; `state/nav.ts:65`; `infrastructure-assets.ts:133`; `value-added-processing.ts:38`; `README.md:3`.
-
-## Defects
-
-FBE-09 (Medium): no flower asset or receivable exists to count in NAV at the year boundary; the generic double-count guards cannot be exercised for a flower enterprise.
+- **Handler / engine mutation**: none in scoring (read-only aggregation).
+- **Night / settlement caller**: `season/attempt.ts#terminalSettlementPosting` on forced-liquidation basis only (CA `scoring.md`).
+- **Persisted state / invariants**: `NavBreakdownSchema` optional audit buckets (`runner/results.ts:97`); `assertNavBreakdownReconciles`.
+- **Observation / alert**: `get_nav_breakdown` (observability domain).
+- **Ledger / NAV**: cash and inventory included once; enterprise margin is not a NAV bucket (by design).
+- **Finding FBE-05 (Medium)**: if the flower cooler/grading line is an owned asset, add a kind to `INFRASTRUCTURE_ASSET_KINDS`, a registration cost basis in `infrastructure-service.ts#infrastructureRegistrationCostCents` and a service derate in `INFRASTRUCTURE_SERVICE_DERATES`; otherwise record explicitly that the enterprise rents capacity and has no asset bucket.
+- **Evidence class**: S/CA; no runtime probe.

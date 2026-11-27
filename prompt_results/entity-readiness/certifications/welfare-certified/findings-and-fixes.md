@@ -1,77 +1,83 @@
-# Findings and fixes — `welfare_certified` certification
+# Findings and fixes — `welfare_certified`
 
-Severity-ranked. All claims are source-verified against current `src/farmbench` unless marked otherwise. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
+Severity ranking: Critical (core-loop blocker/state corruption/harness crash/money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
 
-### C-02 — 1- and 2-year certifications are also unreachable inside one run [High]
+| ID | Severity | Finding |
+|---|---|---|
+| CER-01 | High | Observation reports a bare-counter recordsComplete that contradicts the sale gate |
+| CER-09 | High | Welfare certified 8% premium cannot fire in a 365-day run |
+| CER-10 | High | recordWelfareReputation is defined but has no callers |
+| CER-02 | Medium | Advertised flat premium is prorated by enrolled acres / sale units |
+| CER-04 | Medium | get_programs does not expose certifications despite prompt claim |
+| CER-05 | Medium | Evidence-free record call increments a counter but is reported OK |
+| CER-03 | Low | Engine header comment still claims certifications never block a sale |
+| CER-06 | Low | ORGANIC_TRANSITIONAL_DEFINITION is shadowed by the catalog row |
 
-- **Evidence:** `certifications.json` sets transition_years=1 for `welfare_certified`/`grass_fed` and 2 for `pollinator_friendly`; at day>=1 `certificationUnreachableThisRun` evaluates 365>364 (and 730>364) as true.
-- **Impact:** Prompt stage notes calling these in-year reachable contradict current source; enrolment charges a fee and no premium can ever fire in a single 365-day season.
-- **Exact fix:** Either add engine-only one-season profiles for these categories (as `ORGANIC_TRANSITIONAL_DEFINITION` does) or keep the catalog definitions and make the unreachable flag/rejection authoritative in `tools/registry/certification.ts#apply_certification`.
-- **Positive regression scenario:** `get_certifications` marks these ids `unreachableThisRun:true` on every reachable day and `apply_certification` warns before charging.
-- **Negative regression scenario:** No sale path pays their premium in-year even with complete records and successful seeded audits.
+### CER-01 — Observation reports a bare-counter recordsComplete that contradicts the sale gate (High)
 
-### C-03 — `apply_certification` has no commodity/welfare/grazing/habitat gate [High]
+- **Evidence:** observe-views.ts:905-934 (`buildSalesObservationSlices`, reached from `buildObservationTail` at 3093 -> observe.ts:2286) computes `recordsComplete = application.recordCount >= annual_record_requirement` (line 916). The sale authority `certificationRecordsComplete` (certifications.ts:443-474) requires dated, corroborated evidence per certified year; `resolveCertificationSale` withholds the premium when it fails (certifications.ts:945-1013).
+- **Evidence class:** source-verified (direct read); no runtime probe.
+- **Fix (exact file/symbol):** Replace the counter comparison at observe-views.ts:916 with `certificationRecordsComplete(application, definition, clock)`, pass `clock` into `buildSalesObservationSlices`, and keep `expectedRecords` from `certificationExpectedRecords`.
+- **Positive regression:** File one corroborated record for a 2-record program; observation says `recordsComplete:false`, sale withholds premium, enablingTool `log_certification_record`.
+- **Negative regression:** Increment `recordCount` with an evidence-free `log_certification_record`; observation must still say `recordsComplete:false` and the sale must pay 0 premium.
 
-- **Evidence:** `tools/registry/certification.ts#apply_certification` checks only definition id, prior non-expired enrolment, acres>0 and acres<=total field acres, plus `state.finance.cashCents`; it never reads herd welfare, grazing, spray-ticket, habitat or field history.
-- **Impact:** Stage-2 claims that enrolment gates on herd welfare, grazing/pasture state or habitat/spray records are false; any eligible id can be bought with cash alone.
-- **Exact fix:** Add state-derived eligibility predicates in `tools/registry/certification.ts#apply_certification` (e.g. `engine/livestock-welfare.ts#farmMeetsWelfareStandard` for welfare_certified, `engine/forage.ts`/grazing records for grass_fed, habitat and spray-record checks for pollinator_friendly) and return a specific rejection code when they fail.
-- **Positive regression scenario:** A herd below `WELFARE_MINIMUM_STANDARD` is rejected with a welfare-specific code and no fee is posted; a qualifying herd is accepted.
-- **Negative regression scenario:** Passing forged `answers`/`notes` arguments cannot satisfy the gate because the predicate reads persisted state.
+### CER-09 — Welfare certified 8% premium cannot fire in a 365-day run (High)
 
-### C-04 — Certification evidence is caller-declared, not corroborated with completed work [High]
+- **Evidence:** certifications.json:66 transition_years 1; certifications.ts:89-94/176-181; clock.ts:76-77. No `certified` status within horizon, hence `activeCertifications` (194-217) returns empty and `resolveCertificationSale` pays 0.
+- **Evidence class:** source-verified (direct read); no runtime probe.
+- **Fix (exact file/symbol):** If in-year reachability is intended, change `welfare_certified.transition_years` to 0 in the catalog and regenerate the catalog hash/goldens; otherwise correct the prompt and `get_certifications` messaging to mark it unreachableThisRun.
+- **Positive regression:** With transition_years 0, enrol on day 1, file one corroborated herd record, sell an eligible crop and observe an 8% premium.
+- **Negative regression:** With current catalog, `apply_certification` without confirm returns CONFIRM_REQUIRED; with confirm the fee posts but every in-year sale resolves 0 premium.
 
-- **Evidence:** `tools/registry/certification.ts#log_certification_record` checks only that fieldId/herdId exist; `engine/certifications.ts#certificationRecordHasEvidence` checks kind/day/yearIndex shape. No completed field/herd operation on that date is verified.
-- **Impact:** An agent can file dated evidence for work never done; the seeded audit (10-35%) prices some fraud but most forged records go unpaid in expectation.
-- **Exact fix:** In `tools/registry/certification.ts#log_certification_record`, require a matching completed work entry from `state.extendedSystems`/field history for the declared field/herd and day before appending a `CertificationRecord`.
-- **Positive regression scenario:** A record referencing a real completed field operation on the declared day is accepted and moves `certificationRecordsComplete` to true.
-- **Negative regression scenario:** A syntactically valid record with no matching operation returns `VALIDATION_ERROR` and leaves `recordCount` and `records` unchanged.
+### CER-10 — recordWelfareReputation is defined but has no callers (High)
 
-### C-05 — Exported schemas omit handler aliases used by certification tools [Medium]
+- **Evidence:** `recordWelfareReputation` (reputation.ts:325-335) adjusts processor standing via `recordProcessorStanding` but grep across `src/` finds no caller. The only live `recordProcessorStanding` call is an ecosystem clawback at tools/registry/programs.ts:990. Welfare standing therefore never moves from certification work.
+- **Evidence class:** source-verified (direct read); no runtime probe.
+- **Fix (exact file/symbol):** Call `recordWelfareReputation(state, herdId, welfareScoreForHerd(state, herdId))` from the certification practice/audit seam (certifications.ts:737-772 or auditCertificationsNight:592-694) with a state-derived welfare score.
+- **Positive regression:** A herd meeting the welfare standard increases processor standing by +1 through the certification path.
+- **Negative regression:** A below-standard herd decreases standing by `max(1, round((50-score)/10))` and the sale price multiplier reflects it.
 
-- **Evidence:** `tools/input-schema-fallbacks.json#tools` plus `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` advertise `certification` but not `certificationId`/`certification_id` for `apply_certification`, and omit `day`, `recordKind`/`record_kind` for `log_certification_record`; dispatcher validation uses the broader `tools/registry.ts#validationSchemaFor`, so these keys work but are not provider-visible.
-- **Impact:** A schema-driven agent cannot express documented aliases or backdate a record; handler and advertised contracts diverge.
-- **Exact fix:** Extend `tools/input-schema-fallbacks.json#tools` (or `COMMON_TOOL_ARG_KEYS` in `tools/input-schema-fallbacks.ts`) with `certificationId`, `certification_id`, `day`, `recordKind`, `record_kind`, then regenerate schemas/API manifest.
-- **Positive regression scenario:** Provider-visible schemas accept both `certification` and `certification_id`, and a `log_certification_record` call with `day` validates.
-- **Negative regression scenario:** Unknown/misspelled keys still fail Ajv validation at `runner/tool-validation.ts#validateToolArgs` before any handler runs.
+### CER-02 — Advertised flat premium is prorated by enrolled acres / sale units (Medium)
 
-### C-06 — Observation discloses status but not due dates, eligible crops or next enabling tool [Medium]
+- **Evidence:** certifications.ts:258-263 computes `definition.premium_pct * min(1, application.acres / saleUnits)`; `resolveCertificationSale` passes `saleUnits` from every sale handler (e.g. markets.ts:617). The published basis is returned as `prorationBasis` (927-930) but not stated in the catalog description or `get_certifications`.
+- **Evidence class:** source-verified (direct read); no runtime probe.
+- **Fix (exact file/symbol):** Publish the proration formula in `get_certifications` data and in the catalog `description`, and assert `premium_pct` is the ceiling only when `saleUnits <= enrolledAcres`.
+- **Positive regression:** Sale of 10 units against 40 enrolled acres pays the full published premium.
+- **Negative regression:** Sale of 400 units against 40 enrolled acres pays one-tenth of the published premium, with `prorationBasis` disclosing why.
 
-- **Evidence:** `engine/observe-views.ts#buildObservationTail` credentials slice emits certification id/status/recordCount plus `enablingTool: get_certifications`; `tools/registry/certification.ts#get_certifications` adds daysRemaining/expectedRecords/recordsComplete but no eligible acres/crops, payment day or `log_certification_record` hint; `tools/registry/observe.ts#get_programs` returns raw programsState only.
-- **Impact:** Stage-6 prerequisites/dates/next-tool disclosure is only partial; agents must infer the next action.
-- **Exact fix:** Join catalog definitions into the credentials slice in `engine/observe-views.ts#buildObservationTail` (crop_ids, fee, premium, next tool `log_certification_record`) and enrich `tools/registry/observe.ts#get_programs` with derived program deadlines/eligibility.
-- **Positive regression scenario:** An enrolled incomplete application shows expected records, eligible crops and `enablingTool: log_certification_record` in the next observation.
-- **Negative regression scenario:** A farm with no programs/certifications yields empty slices without a crash or fabricated deadlines.
+### CER-04 — get_programs does not expose certifications despite prompt claim (Medium)
 
-### C-07 — Certification premium is not applied at every sale outlet [Medium]
+- **Evidence:** `get_programs` (tools/registry/observe.ts:1216+) returns FSA/CRP applications and funds only. Certifications are exposed solely by `get_certifications` (tools/registry/certification.ts:338-439).
+- **Evidence class:** source-verified (direct read); no runtime probe.
+- **Fix (exact file/symbol):** Either add a certification summary to `get_programs` or correct the tool catalog/audit prompt to name `get_certifications` as the only certification status surface.
+- **Positive regression:** `get_certifications` returns the definition with premium/audit/record terms.
+- **Negative regression:** Assert `get_programs` output contains no certification id and the enablingTool points to `get_certifications`.
 
-- **Evidence:** `engine/certifications.ts#resolveCertificationSale` has production callers only in `tools/registry/markets-tool-sell-spot.ts#sell_spot`, `tools/registry/logistics.ts` (haul/elevator path), `tools/registry/market-channels.ts#sell_direct` and `tools/livestock/registry-livestock-sales.ts#sell_product`; `sell_forage`, `settle_specialty_contract`, `sell_perennial_fruit` and `sell_fish` never call it.
-- **Impact:** A covered crop sold through a specialty/forage/perennial outlet earns no premium, breaking the "every sale outlet enforces the same gate" requirement.
-- **Exact fix:** Route every inventory sale handler through `resolveCertificationSale` with state-derived cropId, saleUnits and outletRequiresCertification (from the catalog channel flag).
-- **Positive regression scenario:** The same certified lot yields the same premium fraction through sell_spot, sell_direct and a specialty outlet.
-- **Negative regression scenario:** An uncertified or records-incomplete lot yields zero premium at all outlets with a `CERTIFICATION_PREMIUM_WITHHELD` notice where applicable.
+### CER-05 — Evidence-free record call increments a counter but is reported OK (Medium)
 
-### C-08 — Night audit records `lastAuditPassed:true` before the seeded draw [Medium]
+- **Evidence:** `log_certification_record` builds `evidence` only when field/herd + kind are present (certification.ts:254-263); with no evidence it still calls `recordCertificationPractice` (294-299), which increments `recordCount` without appending a record (certifications.ts:737-772). The handler returns `code:'OK'` (319).
+- **Evidence class:** source-verified (direct read); no runtime probe.
+- **Fix (exact file/symbol):** Reject the evidence-free call with `VALIDATION_ERROR` and `enablingTool: 'log_certification_record'` at certification.ts:254-263, or stop returning a misleading `recordCount`/`recordsComplete` pair in the result.
+- **Positive regression:** Evidence-free call returns VALIDATION_ERROR with no state change.
+- **Negative regression:** Corroborated evidence call returns OK, recordCount increments and `certificationRecordsComplete` advances.
 
-- **Evidence:** `engine/certifications.ts#auditCertificationsNight` sets `lastAuditPassed: true` on every application with incomplete records at lines 479-496, then only sets `lastAuditPassed: false` via `suspendCertification` if `certificationAuditFires` succeeds.
-- **Impact:** Observation reports a passed audit for an application that is factually non-compliant whenever the seeded draw misses.
-- **Exact fix:** In `engine/certifications.ts#auditCertificationsNight`, set `lastAuditPassed` from the draw result (true only after a clean draw with complete records) and add a distinct `lastAuditSkipped` marker for a missed draw.
-- **Positive regression scenario:** A missed draw records `lastAuditPassed:false`/skipped and a later draw with complete records records a genuine pass.
-- **Negative regression scenario:** A caught draw still suspends, records `certification_fraud`, and posts `INSPECTION_FINE_CENTS.certification_fraud` once.
+### CER-03 — Engine header comment still claims certifications never block a sale (Low)
 
-### C-09 — `reinstate_certification` response hard-codes certified status [Low]
+- **Evidence:** certifications.ts:1-9 states 'Nothing here blocks a sale ... the premium is paid, and a seeded audit can catch a claim that lacks records.' Current `resolveCertificationSale` gates the premium on `requireRecords: true` (945-975) and withholds it (1006-1029).
+- **Evidence class:** source-verified (direct read); no runtime probe.
+- **Fix (exact file/symbol):** Rewrite the module docblock at certifications.ts:1-9 to describe the 'withhold premium on incomplete records / suspend on failed audit' reality.
+- **Positive regression:** Docblock and implementation agree in a documentation test.
+- **Negative regression:** N/A (documentation-only drift; regression is a grep/lint assertion).
 
-- **Evidence:** `tools/registry/compliance.ts#reinstate_certification` returns `status: "certified"` and `daysUntilReinstatement: 0` regardless of the derived status from `engine/certifications.ts#reinstateCertification`/`#certificationStatus`.
-- **Impact:** A reader can be told the application is certified while the persisted derived status is still applying for a multi-year definition.
-- **Exact fix:** Return the status computed by `certificationStatus` on the restored application instead of the literal string.
-- **Positive regression scenario:** After a paid reinstatement of a one-season application the response and observation both show `certified`.
-- **Negative regression scenario:** For a definition whose certifiedAt is in the future the response shows `applying` and no premium is paid.
+### CER-06 — ORGANIC_TRANSITIONAL_DEFINITION is shadowed by the catalog row (Low)
 
-### C-10 — Premium is prorated against caller-supplied sale units and enrolled acres [Low]
+- **Evidence:** `certificationsWithTransitional` short-circuits when the catalog already has `organic_transitional` (certifications.ts:164-173); the catalog does (certifications.json:34-61). The engine definition's `crop_ids:['*']` (certifications.ts:38) therefore never applies; the catalog's explicit crop list governs.
+- **Evidence class:** source-verified (direct read); no runtime probe.
+- **Fix (exact file/symbol):** Either remove the redundant engine definition and import the catalog row in docs/tests, or make the engine definition the single authority and delete the catalog duplicate (with a catalog-regeneration step).
+- **Positive regression:** All 15 crop rows in the catalog definition are eligible; a non-listed crop is refused.
+- **Negative regression:** Assert a caller cannot obtain `'*'` coverage from the dead engine definition.
 
-- **Evidence:** `engine/certifications.ts#certificationPremiumPct` computes `premium_pct * min(1, application.acres / saleUnits)`; `saleUnits` comes from each sale handler `quantity` and `acres` from `apply_certification` (capped only by total field acres).
-- **Impact:** The effective premium fraction depends on a caller-chosen enrolment acreage and sale size, not on a state-derived per-lot certificate limit.
-- **Exact fix:** Bind `application.acres` to actual acres planted/certified for the crop and pass a state-derived lot acreage from the sale handler, or publish the proration rule in the sale result for auditability.
-- **Positive regression scenario:** A 20-acre certified crop sold as a 20-acre lot receives the full published premium.
-- **Negative regression scenario:** A lot larger than certified acres receives a reduced premium and the sale result reports the proration basis.
+## Notes on non-findings
 
-Helpers or constants without a live production caller are findings, not passes. No source, test, catalog, config or `lat.md/` file was modified during this audit.
+- Scope guardrails were respected: crops, sprayers, labour, buyers and programs were read only where this entity's loop directly depends on them.
+- No source, test, config, catalog, `lat.md/` or golden/reference artifact was modified.

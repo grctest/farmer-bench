@@ -1,28 +1,25 @@
 # Stage 6 — Report wiring
 
-`buildSeasonLeaderboard` (`src/farmbench/season/reports.ts:109`) and `writeSeasonReport` (`:292`) are the report-side decision points: if drift, rerun or replacement rules matter, they must be consulted here.
+Intent: do `buildSeasonLeaderboard` / `writeSeasonReport` consult drift, rerun or replacement rules?
 
-## Live caller chain
+## Source trace (source-verified)
 
-- `buildSeasonLeaderboard` callers: `src/farmbench/season/reports.ts:169,171` (from `buildSeasonReport`), `src/farmbench/cli/commands/leaderboard.ts:36`, and `tests/unit/season/orchestration-report.test.ts:87`.
-- `writeSeasonReport` callers: `src/farmbench/season/cli.ts:255` (the `season` command's report output) and `tests/unit/season/orchestration-report.test.ts:100`.
-- Imports at the top of `reports.ts`: `isRankable`, `buildLeaderboard`, `collectArchiveEvidence`, exploit/dominance evidence — **no** errata, retention or bundles import.
+- `src/farmbench/season/reports.ts#buildSeasonLeaderboard:109-130` — filters by `isRankable(manifest)` (`runner/rankability.ts`), builds a `Leaderboard` with `basis:'forced'`. No provenance comparison, no `detectAdapterDrift`, no `requiresRerunForRuleChange`.
+- `#buildSeasonReport:133-208` — tallies `failureClass`/`outcome`, tokens, costs, `navAudits`; leaderboard is null when nothing rankable. No policy helper calls.
+- `#writeSeasonReport:292-299` — only `assertPublicArtifactDisclosesNoSeed(report)` then atomic write.
+- `#checkSeasonAttemptArchives:223-252` and `#collectSeasonEvidence:268-289` verify archive checksums, exploits and dominance — none of the three policy helpers.
 
-The ranking predicate is `isRankable(manifest)` from `src/farmbench/runner/rankability.ts:30`, which only checks `excludedFromRanking`, `failureClass` and `outcome`. No drift, rerun or replacement rule participates.
+## Evidence matrix
 
-## `--seed 1` probe result
+| Claim | Class | Evidence |
+|---|---|---|
+| Ranking ignores drift | source-verified | `reports.ts` imports only `isRankable`, `results.ts`, `evidence.ts`, `exploits.ts` (`:1-26`); zero `bundles.ts`/`errata.ts`/`retention.ts` imports. |
+| Replacement status not surfaced | source-verified | `SeasonReport` shape (`:47-63`) has no replacements/errata/drift field. |
 
-`probe-report.ts` loaded the **actual** `--seed 1` season manifest and derived three cases:
+## Verdict
+Ranking is based solely on rankability flags already stored on manifests. A stale entry whose `rulesHash` changed still ranks; a replaced `provider_failure` row is excluded by its existing flag, not by the retention policy.
 
-| Case | Result |
-|---|---|
-| real attempt | `outcome:'interrupted'`, `failureClass:'round_budget'`, `excludedFromRanking:true` |
-| rankable completed clone | `isRankable: true`; leaderboard entry `scripted-1 rank 1 runCount 1` |
-| rankable + `rules-v2` drifted twin (different `contentHash`/`archiveDigest`) | leaderboard `runCount: 2` — **one entry, no drift split** |
-| rankable + `provider_failure` bad replacement | `runCount: 2` in the audit view; report `failures: { completed:1, provider_failure:1 }` |
+## Fix
+Extend `SeasonReport` with `policyChecks: {drift, rerun, retention}` computed via the three helpers over manifests and committed provenance; refuse to write when any check fails.
 
-The real manifest's key list contains no `rulesHash`, `scoringHash`, `catalogHash`, `replacementOfRunId` or `replacedByRunId` (`carriesProvenanceHash:false`, `carriesReplacementLink:false`). `buildSeasonReport` returned `hasDriftField:false`, `hasRerunField:false`, `hasReplacementField:false`; its keys are `allAttemptsLeaderboard, failures, generatedAt, leaderboard, modelCosts, navAudits, noActionPolicy, schemaVersion, seasonId, totals`.
-
-`writeSeasonReport` only calls `assertPublicArtifactDisclosesNoSeed` and writes bytes — it has no policy gate either.
-
-Verdict: **Broken.** Reports can rank drifted attempts together and can only tally a bad replacement as a failure count; they cannot refuse it. Fix: add provenance and replacement fields to `AttemptManifest` (`season/orchestration.ts`), then in `buildSeasonLeaderboard` compute `detectAdapterDrift` against the committed provenance and split or refuse entries when `requiresNewEntry`/`requiresRerunForRuleChange` is true, and call `assertReplacementOnlyForHarnessError` before admitting a replacement. See F3, F5.
+**Regression scenarios.** Positive: all manifests share committed rules/scoring hashes → report writes with policyChecks all clear. Negative: alter one `scoringHash` → report includes a drift failure and write is blocked.

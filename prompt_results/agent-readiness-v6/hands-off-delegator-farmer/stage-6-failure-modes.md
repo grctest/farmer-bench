@@ -1,50 +1,25 @@
-# Stage 6 — Failure modes — hands-off delegator
+# Stage 6: failure modes
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Critical unreviewed failure | Night end_day | `advanceDelegationNight` fails critical unreviewed work | `runNightDomainPasses` calls once | Night domain pass | task status failed | notice | withheld pay | delegation.ts:379, labor-system.ts:678 | source-verified |
+| Owner unavailable recovery | assign_task, delegate_work_order, rest_until_fit, hire_worker | Registered; dispatcher blocks owner capabilities | `isOwnerUnavailable`, `ownerRecoveryGuidance` | No resolver Night pass (D-02) | worker/task seams | alternatives in response | urgency premium | wellbeing-system.ts:418,494 | source-verified |
+| Notices and non-destructive retry | get_notices | `noticeEnablingTool` maps codes to tools | No state mutation on blocked path | n/a | n/a | enabling tools named | n/a | observe-alerts.ts:2310 | source-verified |
 
-Trace `advanceDelegationNight`, critical unreviewed failure, withheld pay, notices and performance scoring; exercise owner-unavailable recovery through `assign_task`, `delegate_work_order`, `rest_until_fit` and urgent hiring.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `rest_until_fit`, urgent hire tools M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | urgency/reason keys admitted | Admits keys | source-verified |
-| Dispatcher validation | `OWNER_CAPABILITY_BLOCKED` guard `dispatcher.ts:1041-1074` | Enforced | source-verified |
-| Handler | `advanceDelegationNight` `delegation.ts:232`; `failedReviewWithholdingCents` `labor.ts:170` | Real handler | source-verified |
-| Engine mutation | withheld pay, notices, performance recompute | Mutates | source-verified |
-| Scheduler / Night caller | `labor-system.ts:549`, `:605`, `:616` — single Night advance | Runs | source-verified |
-| Persisted state / invariants | `assertDelegationState` | Guarded | source-verified |
-| Observation | `ownerRecoveryGuidance` `wellbeing-system.ts:494` now wired in observe and dispatcher | Observable | source-verified |
-| Ledger / NAV / scoring | `postWorkOrderCosts`, withheld wages | Settled | source-verified |
-
-## Positive path
-
-`advanceDelegationNight` fails critical unreviewed work closed once per Night; failed-review withholding is applied at payroll (`labor-system.ts:799`), and `ownerRecoveryGuidance` names enabling alternatives when the owner is unavailable. `OWNER_CAPABILITY_TOOLS` blocks disallowed tools with alternatives (`owner-exposure.ts:137-166`).
-
-## Negative / guard path
-
-No double Night advance is observed in source (`delegationAdvanced` guard at `labor-system.ts:549`). No runtime probe verified blocked-capability recovery or urgency premium settlement end-to-end.
-
-## Exact citations
-
-- `src/farmbench/engine/delegation.ts#advanceDelegationNight` (`:232`)
-- `src/farmbench/engine/labor-system.ts` (`:549`, `:799`)
-- `src/farmbench/engine/labor.ts#failedReviewWithholdingCents` (`:170`)
-- `src/farmbench/engine/wellbeing-system.ts#ownerRecoveryGuidance` (`:494`)
-- `src/farmbench/engine/owner-exposure.ts#OWNER_CAPABILITY_TOOLS` (`:137`)
-- `src/farmbench/runner/dispatcher.ts` (`:1041`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+`advanceDelegationNight` has exactly one Night caller in `labor-system.ts`, so critical unreviewed work fails closed once per Night. Owner-unavailable alternatives are observable and the urgency premium is published, but the emergency resolver itself is not Night-driven (D-02). Guard paths reject without mutation and name enabling tools through `noticeEnablingTool`.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| — | — | No failure-mode open finding in this stage; prior v4 owner-capability item is visibly fixed. |
+- D-02: no automatic Night cover resolution.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

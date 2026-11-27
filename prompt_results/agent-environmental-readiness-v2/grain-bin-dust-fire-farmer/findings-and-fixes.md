@@ -1,69 +1,32 @@
 # Findings and fixes — grain-bin dust-fire farmer
 
-Severity-ranked from an original source re-analysis of the current tree. No runtime probes (`bun` unavailable); no live model provider used. Profit evidence is the committed `docs/reference/scripted-year-baseline.json`.
+Severity-ranked, source-first. The prior audit folder's claims were not trusted; every mechanic below was re-read from current source.
 
-## Summary table
+## Medium — no spontaneous Night dust-fire event
 
-| ID | Severity | Finding | Stage |
-|---|---|---|---|
-| F-51-01 | High | Sale regrade overwrites more severe `smoke_damaged` grade with `sample` (0.15 vs 0.35 dock) in both sale paths. | 6 |
-| F-51-02 | Medium-High | Dust score still reuses the mycotoxin curve; sale/observation hardcode 20 °C, understating hot-bin risk. | 2, 5 |
-| F-51-03 | Medium-High | No grain-safety driver/scenario/counterfactual; no fixed-seed payoff proof. | 7 |
-| F-51-04 | Medium | `BIN_DUST_FIRE_LOSS` notice has no enabling tool; no proactive grain-safety alert in daily observation. | 1, 4, 6 |
-| F-51-05 | Medium | Dust-fire loss magnitude uncalibrated/unreconciled (10% value + 35% grade + 2% bushels). | 4 |
-| F-51-06 | Low | Two entry implementations score humidity differently — drift hazard. | 3 |
+`engine/bin-entry.ts#recordBinEntry:308-357` applies the 10% value / 2% bushel / `smoke_damaged` consequence only when a `bin_entry` is performed. Hot humid grain alone raises scores and sale-grade risk but never burns at Night. An agent that simply avoids entering a hot bin is never charged for the hazard.
+**Fix:** add a Night dust-fire draw for lots with `binDustFireRisk > 60` using a dedicated seeded stream and a bounded loss share (mirror `engine/forage.ts#advanceForageNight:480-539`), wired from `engine/labor-system.ts#advanceAllLaborNight`.
 
----
+## Medium — mycotoxin onset doc/calibration mismatch
 
-## F-51-01 — High — sale regrade undercuts smoke damage
+`drying.ts:681-686` documents that 20% moisture at 20 °C reaches the ≥50 sample-grade threshold within a 24–48 h window; runtime probe gives `mycotoxinRiskIndex(20,20,24)=28.8`, crossing 50 only near 42 h. Short hot spells spoil bushels without docking grade.
+**Fix:** correct the comment, or retune `MYCOTOXIN_RISK_COEFFICIENT` (`drying.ts:687`) with matching reference/golden review.
 
-- **Evidence:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts:391-394` and `src/farmbench/tools/registry/logistics.ts:1046-1049` both set `effectiveGrade = suspect ? 'sample' : (lot.grade ?? 'US No. 1')`. `src/farmbench/engine/market-sale-paths.ts:34,36` prices `smoke_damaged` at 0.35 and `sample` at 0.15.
-- **Why it blocks:** a lot that is both smoke-damaged and mycotoxin-suspect — exactly the hot/wet/burnt case — gets a smaller dock, so realised cash does not reflect the dust-fire consequence.
-- **Fix:** compute the most severe grade from `GRADE_DISCOUNTS` in both paths and pass it to `settledLotPriceCents`; add a seed-1 test asserting the 35% dock for a lot satisfying both predicates.
+## Low — status view and settled entry can use different temperatures
 
-## F-51-02 — Medium-High — risk model shared and temperature-blind at sale
+`binSafetyStatus` (`bin-entry.ts:220-266`) takes grain temperature/RH from caller arguments, while `performBinEntry:182-189` prefers persisted `lot.grainTemperatureC`/`lot.grainHumidityPct`. The displayed risk can differ from the settled risk.
+**Fix:** share one persisted-lot air resolver between the two functions.
 
-- **Evidence:** `src/farmbench/engine/bin-entry.ts:45-59` builds `binDustFireRisk` from `mycotoxinRiskIndex` times a humidity scalar; `markets-tool-sell-spot.ts:386-389` and `observe-views.ts:340-344` hardcode 20 °C. `bin-entry.ts:51-55` defaults missing moisture/wet hours silently.
-- **Why it blocks:** the agent cannot independently assess dust-fire vs mold risk, and a genuinely hot bin reads safe at sale — the decision point.
-- **Fix:** persist lot grain temperature/humidity, use them at sale and in observation, split the curves, and expose `riskUnavailable` when probes are missing.
+## Low — caller-controlled crusting flag
 
-## F-51-03 — Medium-High — no grain-safety counterfactual
+`resolveBinEntrySafety:91` reads `crustedGrain` from the caller. Oxygen/harness/observer are correctly state-derived with `ignoredArgs`, but crusting is a self-declaration.
+**Fix:** derive crusting from persisted wet-holding/storage state, or require a work-order confirmation.
 
-- **Evidence:** no `grain_safety`/`bin_entry` driver in `src/farmbench/runner/lifecycle-drivers.ts`, `scenario-library.ts` or `scripted.ts`; `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:6-12`) has no bin lens; reference seed 1 `profitCents = -470673`.
-- **Why it blocks:** no evidence the strategy is profitable or that a bin-safe agent beats a naive one.
-- **Fix:** add a `grain_safety` lifecycle driver with safe/hot arms and publish a delivered-bushels and NAV band.
+## Low — smoke damage grade can be overwritten
 
-## F-51-04 — Medium — notice has no enabling tool / no proactive alert
+`recordBinEntry:338` sets `grade:'smoke_damaged'` with no provenance flag; later drying/regrading paths can replace the grade while the ledger loss remains.
+**Fix:** stamp `smokeDamaged:true` on lot `storageQuality` and make grade recomputation preserve it.
 
-- **Evidence:** `BIN_DUST_FIRE_LOSS` is absent from `NOTICE_TOOL_BY_CODE` (`src/farmbench/engine/observe-alerts.ts:1408-1435`); no `grainSafetyAlerts()` source exists in the alert assembly; `get_safety_status` filters to a fixed notice set (`tools/registry/observe.ts` keeps `SAFETY_INCIDENT` etc.).
-- **Why it blocks:** an agent seeing the loss notice cannot discover the tool that would prevent a repeat.
-- **Fix:** map `BIN_DUST_FIRE_LOSS` to `get_bin_safety_status` and add a `grainSafetyAlerts()` source with `enablingTool`.
+## Non-findings (verified working)
 
-## F-51-05 — Medium — uncalibrated, unreconciled loss magnitude
-
-- **Evidence:** `src/farmbench/engine/bin-entry.ts:217-243` applies a 10% value cut, 2% bushel removal and `smoke_damaged` grade; `market-sale-paths.ts:34` adds a further 35% sale haircut. No incident is emitted and no reconciliation object records realised value.
-- **Why it blocks:** dust fire is consequential but unauditable; the agent cannot predict or verify the cash impact.
-- **Fix:** choose one authoritative dock, scale loss with risk above the threshold, emit a bounded dust-fire incident and a settlement reconciliation line.
-
-## F-51-06 — Low — two entry implementations
-
-- **Evidence:** `src/farmbench/tools/registry/operations.ts:457-529` calls the bin-entry helpers directly (RH defaults to 50), while `src/farmbench/tools/registry/storage.ts:382-388` delegates to `performBinEntry` (air/lot humidity).
-- **Why it blocks:** the same entry can score differently by tool choice; future changes can drift.
-- **Fix:** route `operations.ts` through `performBinEntry` as the single handler.
-
-## Resolved since the prior audit
-
-- Both entry paths now enforce the gate and record entries with risk/loss: `manage_storage enter_bin` delegates to `performBinEntry` (`storage.ts:382-388`; `bin-entry.ts:62-121`), and the dedicated `bin_entry` tool records on both outcomes (`operations.ts:457-529`). Old F-01 closed.
-- Pre-entry risk is observable: `binDustRisk` in `buildObservation` (`observe-views.ts:1103-1118`) and the `get_bin_safety_status` tool (`bin-entry.ts#binSafetyStatus:124-170`). Old F-02 closed at the observation/tool level (see F-51-04).
-- Dust score now uses humidity and lot/air temperature on the entry path (`bin-entry.ts:45-59,86-93`). Old F-03 partially closed (see F-51-02).
-- Smoke_damaged is priced (`market-sale-paths.ts:34`) and `GRADE_MULTIPLIERS` derives from the discount table (`:209-217`). Old F-07 grade-table part closed.
-- `wetBinSpoilageBu` is called by `grainNightShrinkLoss` (`drying.ts:255-299`), which is the single canonical night shrink used by `market-system.ts:320-325`. Old F-05 closed.
-- Dust fire now removes bushels and sets `smoke_damaged` (`bin-entry.ts:218-242`). Old F-07 quantity part closed.
-
-## Recommended fix order
-
-1. F-51-01 — fix the sale regrade; this changes realised cash today.
-2. F-51-02 — persist/use real bin temperature and humidity at sale and in observation.
-3. F-51-04, F-51-05 — make the loss discoverable, bounded and reconciled.
-4. F-51-03 — publish a bin-safe vs hot-bin counterfactual.
-5. F-51-06 — unify the two entry handlers.
+Risk score (`bin-entry.ts#binDustFireRisk`, R-verified), hard entry gate with forged-argument rejection (`drying.ts#binEntryAllowed`, `bin-entry.ts#resolveBinEntrySafety`, R-verified), recorded denials (`#performBinEntry`), real loss/settlement (`#recordBinEntry`), wet-bin spoilage and sample grading (`drying.ts#wetBinSpoilageBu`, `#effectiveGradeForLot` with live sale callers), and single discount authority (`grade-discounts.ts#GRADE_DISCOUNTS`) are all live. The published counterfactual uses the exact `smoke_damaged` grade this engine emits.

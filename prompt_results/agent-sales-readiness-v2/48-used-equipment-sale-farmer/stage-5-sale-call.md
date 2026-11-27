@@ -1,25 +1,13 @@
 # Stage 5 — Sale call
 
-`sell_machine` is exposed once, reachable through the dispatcher, engine-priced, and caller-price-safe. The previously dead `sellMachine` engine helper is now on the live path.
+**Question.** Are `sell_machine` and `sellMachine` exposed/settled through the dispatcher with engine quote authoritative? **Verdict: WORKS, with a naming clarification.**
 
-## What works
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- Registered once at `src/farmbench/tools/registry/machinery.ts:511-514`, merged via `machineryToolEntries` (`:180,634`) into `TOOL_REGISTRY` (`registry.ts:166`); domain `machinery` is dry-run eligible (`registry.ts:370-376,396`).
-- The tool takes only `machineId`; `input-schema-fallbacks.json#tools.sell_machine` exposes `machineId`/`machine_id` but **no price key**, so a caller-supplied price is not expressible. The handler itself never reads a price argument (`:517-551`).
-- Quote chain: `machineSaleQuoteCents(machine)` → `auctionSettlement(grossCents)` → `proceeds = netCents` (`:548-552`). Every quote term is engine-derived.
-- `sellMachine(posted, machineId, proceeds, {cashAlreadyPosted:true})` (`:608-610`) removes the asset without a second cash mutation; `buyMachine` is likewise live at `:481-483`. [[lat.md/machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
-## What is broken or missing for an AI agent
+- `[SV]` The dispatcher tool is `sell_machine` (`registry/machinery.ts:1493-1620`, registered at `registry.ts:181` via `machineryToolEntries` `:1627`). There is **no tool named `sellMachine`** — that is an engine helper (`src/farmbench/engine/equipment-acquisition.ts:83-104`) called by the tool at `registry/machinery.ts:1601-1603` with `cashAlreadyPosted:true` to avoid double cash.
+- `[SV]` Quote is engine-derived: `machineSaleQuoteCents(machine, state.clock)` at `:1543`, then `auctionSettlement(grossCents)` at `:1544` nets 3% commission and flat transport; no caller price argument is read.
+- `[SV]` Fallback schema for `sell_machine` admits only identity keys (`machineId`/`machine_id`), not price (`src/farmbench/tools/input-schema-fallbacks.json`, `sell_machine`).
 
-- **The `@intentional-unwired` header on `equipment-acquisition.ts:1` is stale** — the helpers are now consumed by tools, so doc/reality drift remains (the helpers still accept a caller `proceedsCents` when `cashAlreadyPosted` is not set, a dangerous pattern if a future caller uses the bare helper).
-- `leaseMachineCostCents` (`equipment-acquisition.ts:66-71`) and `contractorHireCents` (`:74-79`) still have no production caller; they are published helpers with only test callers.
-- Result data omits `ignoredArgs`/`priceSource` because there is no price argument to ignore; an agent switching from `sell_product` (which hard-rejects prices) may expect the same feedback.
-
-## How to fix
-
-- Update `equipment-acquisition.ts:1` to state that the helpers are tool-consumed, and require `cashAlreadyPosted` or an engine-derived price in `sellMachine` so a bare call cannot mint cash.
-- Wire or delete `leaseMachineCostCents`/`contractorHireCents` and update [[lat.md/machinery-labor#Machinery, labor, and stores#Acquisition and auctions]].
-
-## Evidence
-
-Source-verified: `tools/registry/machinery.ts:511-551,608-610,180,634`; `registry.ts:166,370-376,396`; `input-schema-fallbacks.json#tools.sell_machine`; `equipment-acquisition.ts:1,42-79`. Runtime probe unavailable (F-08).
+**Finding (LOW).** Prompt/docs naming a `sellMachine` dispatcher route is stale; fix by documenting the helper/tool distinction.

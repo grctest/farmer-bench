@@ -1,36 +1,29 @@
-# Audit index — stock-water-freezing farmer
+# Audit: The stock-water-freezing farmer
 
-**Verdict: Partially ready.** Freeze physics, heater purchases (herd troughs and paddocks), rotation gating and reserve reporting are all wired to real state and reachable; the remaining gaps are reactive-only freeze warnings, an unpriced `iceBreakingHoursPerDay`/head-loss channel, and no heater-vs-control profit evidence.
+## Verdict
 
-**Lens:** stock water freezing; trough heaters, reserve planning and rotation only (crop irrigation, ration formulation and marketing out of scope).
+**Partially ready.** Freeze fractions, drinkable shares, thirst/reserve settlement, trough heaters and frozen-paddock rotation refusal are real engine mechanics with priced public tools. The readiness gaps are in the agent-facing layer: freeze alerts only appear after the agent has already checked a herd, stock-water reads use raw (regime-blind) weather, rotation tools default `tMinC` to 10 °C (effectively disabling the frozen-water refusal), and the cited `thermalReserveForHerd` is a private function.
+
+- **Lens:** hard freezes locking stock water, cutting drinkable share and blocking rotation; heaters and reserve planning rescuing the herd.
+- **Method:** source-first. Root `README.md`, non-test `lat.md/` docs, then every cited symbol. **Runtime-probed: none** (`bun` unavailable); claims **source-verified**.
+- **Scope:** stock-water resilience; crop irrigation, heat intake, ration formulation and marketing excluded.
 
 ## Stage documents
 
-- [Stage 1 — Orientation](stage-1-orientation.md)
-- [Stage 2 — Freeze fraction](stage-2-freeze-fraction.md)
-- [Stage 3 — Water quality and reserves](stage-3-water-quality-and-reserves.md)
-- [Stage 4 — Heated troughs](stage-4-heated-troughs.md)
-- [Stage 5 — Rotation](stage-5-rotation.md)
-- [Stage 6 — Alerts](stage-6-alerts.md)
-- [Stage 7 — Profit](stage-7-profit.md)
-- [Findings and fixes](findings-and-fixes.md)
+| Stage | Doc | Verdict |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Works (regime-blind read) |
+| 2. Freeze fraction | [stage-2-freeze-fraction.md](stage-2-freeze-fraction.md) | Works |
+| 3. Water quality and reserves | [stage-3-water-quality-and-reserves.md](stage-3-water-quality-and-reserves.md) | Works |
+| 4. Heated troughs | [stage-4-heated-troughs.md](stage-4-heated-troughs.md) | Works (dual seam) |
+| 5. Rotation | [stage-5-rotation.md](stage-5-rotation.md) | **Broken by default** |
+| 6. Alerts | [stage-6-alerts.md](stage-6-alerts.md) | Partial |
+| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Unproven |
 
-## Key docs and symbols
+## Primary evidence
 
-- Design: `lat.md/land-water.md` (Water operations), `lat.md/nutrient-herd-detail.md` (Reserves and mortality), `lat.md/weather.md`, `lat.md/livestock-systems.md` (Housing and grazing), `lat.md/tool-domains.md`/`lat.md/tool-catalog.md`, `lat.md/tools.md`, `lat.md/scoring.md`.
-- Source: `src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction`/`#reserveQualityReport`, `src/farmbench/engine/water-operations.ts#checkStockWater`/`#installTroughHeater`/`#waterOpsAlerts`, `src/farmbench/engine/grazing.ts#checkRotation`/`#paddockWaterShare`, `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd`, `src/farmbench/engine/livestock-tick-helpers.ts#waterAvailabilityForHerd`, `src/farmbench/engine/observe.ts#buildObservation`.
+- Design: `lat.md/land-water#Water operations`, `lat.md/nutrient-herd-detail#Reserves and mortality`, `lat.md/weather#Daily weather`, `lat.md/tool-domains`, `lat.md/tool-catalog`.
+- Engine: `src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction` (:100), `#reserveQualityReport` (:295); `src/farmbench/engine/water-operations.ts#checkStockWater` (:432), `#installTroughHeater` (:397), `#waterOpsAlerts` (:630); `src/farmbench/engine/grazing.ts#checkRotation` (:361), `#paddockWaterShare` (:401); `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` (:182, **private**).
+- Tools: `src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries` (:29), `src/farmbench/tools/registry/housing.ts#move_herd`.
 
-## What works
-
-- Fixed-seed probe: 67–79 days/year with tMin ≤−5 °C (73 on seed 1), so both the partial-freeze and rotation-refusal bands are reachable.
-- `installTroughHeater` now writes both `waterOps.heatedTroughs` and `herd.waterQuality.heated` (`tools/registry/water-operations.ts:73-101`); the tick ORs both (`livestock-tick-helpers.ts:195-204`), so the heater is no longer notice-only.
-- `checkRotation` refuses paddocks with frozen share ≥0.5 and a priced `heat_paddock_water` tool writes `waterHeated:true`; `paddockWaterShare` is now a live caller (`grazing.ts:241`, `tools/registry/housing.ts:469,500`).
-- `buildObservation` publishes `frozenFraction`, `drinkableWaterL`, `drinkableSharePct`, `heaterEffective` and a `water:freeze` alert with `enablingTool`.
-
-## What is broken / missing
-
-1. No forecast-driven freeze alert: the alert is reactive to last night's persisted `frozenFraction`; `freezeRiskTonight` belongs to irrigation winterisation, not stock water.
-2. Thirst/head losses do not re-price `herd.valueCents`, and heater spend has no NAV reconciliation line.
-3. No stock-water/freeze driver or heater-vs-control counterfactual; seed 1 unprofitable.
-4. `iceBreakingHoursPerDay` is produced but never consumed; the two “heated” assumptions (confined ration vs drinkable water) still disagree.
-5. `waterOpsAlerts` scans only the last three checks and has no trend/escalation.
+Full ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

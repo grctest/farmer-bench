@@ -1,31 +1,41 @@
-# Stage 4 — Spend authority (crew-development)
+# Stage 4: Spend authority
 
-**Stage verdict:** Partially functional.
+## Verdict
 
-**Scope:** `manage_workforce action=spend_limit`, `delegate_work_order`; `withinSpendAuthority` at delegation and scheduler activation, units compared against the limit, and the real recovery path (no invented approval tool).
+**Partially functional.** WithinSpendAuthority compares delegated cash cost (cents) to a per-worker cent limit at both delegation and scheduler activation; there is no public approval tool.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/workforce.ts#workforceToolEntries`, `src/farmbench/tools/registry/delegation.ts#delegationToolEntries` | source-verified | M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` (`spendLimitCents`, `managerId`) | source-verified | Keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to delegation handler. |
-| Handler | `src/farmbench/tools/registry/delegation.ts`, `src/farmbench/tools/registry/workforce.ts` (spend_limit case) | source-verified | Calls `setSpendLimit`/`delegateWorkOrder`. |
-| Engine mutation | `src/farmbench/engine/workforce.ts#setSpendLimit`, `#withinSpendAuthority` (376–385), `#DELEGATED_SPEND_CENTS_PER_ACRE` (52) | source-verified | `acres × 1800¢` vs cent limit. |
-| Scheduler / Night caller | `src/farmbench/engine/delegation.ts` (468), `src/farmbench/engine/scheduler/index.ts` (256) | source-verified | Both call `withinSpendAuthority(state, id, order.acres)`. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Worker seams bounded. |
-| Observation | `CrewReadinessObservation.spendLimitCents` (observe.ts:314) | source-verified | Limit readable. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Order costs post at activation. |
+- **Public tool / action:** manage_workforce action=spend_limit; delegate_work_order (M/A/E)
+- **Exact schema / aliases:** limitCents non-negative finite; order acres/acceptedCost mapped to delegatedJobCostCents.
+- **Registration & availability predicate:** workforceToolEntries (registry/workforce.ts:204); delegationToolEntries (registry/delegation.ts).
+- **Handler:** setSpendLimit (workforce.ts:825), delegateWorkOrder (delegation.ts:590) with APPROVAL_REQUIRED at :626-627.
+- **Engine mutation:** Writes spendLimitCents seam; no order mutation on rejection.
+- **Scheduler / Night caller:** scheduler/index.ts:361-370 re-checks authority before activation.
+- **Persisted state & invariants:** workerSeams.spendLimitCents; workOrders.
+- **Observation / alert:** APPROVAL_REQUIRED code; no approval tool published.
+- **Ledger / NAV settlement:** No cash until work settles.
 
-## Positive path
+## Gate matrix
 
-`delegateWorkOrder` rejects an over-limit field order with `APPROVAL_REQUIRED` (delegation.ts:468) and `runScheduler` rechecks at activation (scheduler/index.ts:256); with no limit set, `withinSpendAuthority` returns true, so the agent recovers by raising the limit with `manage_workforce action=spend_limit` rather than a nonexistent approval tool.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Two tools (source-verified). |
+| Reachable | Foreman authority check at :622-624 (source-verified). |
+| Executed | Rejection before order mutation (source-verified). |
+| Effective | Units are cents, not hours/acres (source-verified). |
+| Observable | Specific code, recovery via owner delegation (source-verified). |
+| Settled | No premature cash (source-verified). |
+| Repeatable | No probe. |
 
-## Negative / guard path
+## Evidence matrix
 
-`withinSpendAuthority` prices authority only as `acres × DELEGATED_SPEND_CENTS_PER_ACRE` (workforce.ts:385), and `WorkOrderState.acres` is always a number (work-orders.ts:261), so a delegated non-field/non-acre order passes trivially at 0 acres regardless of its cash cost; the spend cap does not bound total delegated spend.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| withinSpendAuthority compares delegatedJobCostCents <= limitCents | source-verified | workforce.ts:917-928 |
+| APPROVAL_REQUIRED returned by delegateWorkOrder | source-verified | delegation.ts:625-627 |
+| Scheduler activation re-check | source-verified | scheduler/index.ts:361-370 |
 
-## Findings
+## Notes
 
-- CD-01 (Medium): spend authority denominated only in acres — [findings-and-fixes.md](findings-and-fixes.md).
+No additional stage-specific notes.

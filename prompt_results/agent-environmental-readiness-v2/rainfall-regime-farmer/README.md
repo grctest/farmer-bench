@@ -1,10 +1,10 @@
-# Rainfall-regime farmer — agentic-readiness audit (v2, original analysis)
+# Rainfall-regime farmer — agentic-readiness audit (batch-004, source-first)
 
-**Verdict: Partially ready.** The calibrated precipitation structure is genuinely live: the Ames anchor scales the solar path, a wet/dry Markov chain and Gamma rain bands drive `dailyWeather`, whiplash suppression runs on the nightly climate tick, and year zero now draws a real catalog-backed regime. The remaining core gap is **observability/fidelity of the realized-vs-anchor comparison**: the published anchor-gap readout compares a *single day's* precipitation to a *cumulative* seasonal expectation, and there is no season-scale anchor-gap tool or rainfall-regime counterfactual.
+**Overall verdict: PARTIALLY READY.** The calibrated precipitation generator is live: the Ames solar anchor, seasonal wet/dry Markov chain and Gamma rain bands all feed `dailyWeather`, whiplash suppression runs on the annual regime sequence, and a real catalog-backed regime is installed from year zero. The dominant blocker is the *observability* of the realized-vs-anchor comparison: the weather view computes `amesAnchorGapMm` from a single day's rain, while only the field view uses accumulated `seasonPrecipMm`. There is no rainfall-regime counterfactual tool and no profitable fixed-seed proof for this lens.
 
-**Lens:** calibrated precipitation structure (Ames anchor, wet/dry Markov spells, Gamma rain bands) shaping a whole season's water; 365-day, fixed-seed, public tool surface. No live model provider was invoked.
+**Lens:** calibrated precipitation structure (Ames anchor, wet/dry Markov spells, Gamma rain bands) shaping one 365-day season; fixed seed, public tool surface only. No live model provider invoked. All claims below are **source-verified** by direct reads; **no runtime probe was run by this audit**.
 
-## Stage docs
+## Stage documents
 
 1. [Orientation](stage-1-orientation.md)
 2. [Regime and forecast read](stage-2-regime-and-forecast-read.md)
@@ -13,33 +13,27 @@
 5. [Fieldwork and stress effects](stage-5-fieldwork-and-stress-effects.md)
 6. [Seasonal outcome](stage-6-seasonal-outcome.md)
 7. [Profit](stage-7-profit.md)
+8. [Findings and fixes](findings-and-fixes.md)
 
-## Key design docs
+## Design docs read
 
-- `lat.md/weather.md#Daily weather` / `#Forecasts` / `#Climate regimes` — now states the calibrated generator is live and year zero is real.
-- `lat.md/design-decisions.md#Determinism first` — seed-addressed draws.
-- `lat.md/crops.md#Crop development` / `#Yield and harvest` — water-stress response.
-- `lat.md/land-water.md#Drainage` / `#Irrigation timing` — water interaction.
-- `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md#Info, compliance, and systems`.
+`lat.md/weather.md` (Daily weather, Forecasts, Climate regimes, Field weather), `lat.md/crops.md` (Crop development, Yield and harvest), `lat.md/land-water.md` (Drainage, Irrigation timing), `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/design-decisions.md`, plus root `README.md`.
 
-## Key source symbols
+## Key source anchors (current line numbers)
 
-- `src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR` (:17), `#WET_DRY_MARKOV` (:138), `#PRECIPITATION_GAMMA` (:185), `#coherentRegimeSequence` (:111), `#amesPrecipitationAnchorGapMm` (:38), `#meteorologicalSeasonForMonth` (:74).
-- `src/farmbench/engine/weather.ts#dailyWeather` (:319), `#dailyWetStatesForSeed` (:228), `#weatherForRunDay` (:1465), `#forecastWeatherWithConfidence` (:553), `#createClimateSystem` (:944), `#climateRegimeForYear` (:716).
-- `src/farmbench/engine/observe-views.ts` weather/climate view (:1000-1066).
-- `src/farmbench/tools/registry/observe.ts#get_weather_forecast` (:421); `advanced-systems.ts#get_climate` (:1670).
+- `src/farmbench/engine/calibrated-weather.ts` — `#AMES_ANCHOR`:18, `#amesPrecipitationAnchorGapMm`:39, `#amesPrecipitationAnchorGapForSeason`:54, `#meteorologicalSeasonForMonth`:75, `#coherentRegimeSequence`:112, `#WET_DRY_MARKOV`:139, `#PRECIPITATION_GAMMA`:186, `#SPATIAL_WEATHER_CORRELATION`:237.
+- `src/farmbench/engine/weather.ts` — `#dailyWeather`:319, `#wetStateForDay`:263, `#dailyWetStatesForSeed`:228, `#forecastWeatherWithConfidence`:572, `#climateRegimeForYear`:837, `#climateRegimeSequence`:880, `#advanceClimateState`:1011, `#createClimateSystem`:1065, `#applyClimateRegimeState`:1522, `#weatherForRunDay`:1586.
+- `src/farmbench/engine/observe-views.ts` — weather view `#amesAnchorGapMm`:1472 (single-day input), field view `#amesAnchorGapMm`:1838 (season input); `src/farmbench/engine/weather.ts#nextFieldRainAccumulator`:103.
+- `src/farmbench/tools/registry/advanced-systems.ts#get_climate`:1794; `src/farmbench/tools/registry/observe.ts#get_weather_forecast`:463.
 
 ## What works
 
-- The anchor, Markov spells and Gamma bands are imported and consumed by the live generator (`weather.ts:14-34`, `:228-260`, `:336-353`); `dailyWeather` emits wet/dry streaks and `pWetTomorrow`.
-- `get_climate` returns a real year-zero regime (`createClimateSystem` :944, `climateRegimeForYear` :716), and `get_weather_forecast` returns 7-day point forecasts with central-80% bands via `forecastWeatherWithConfidence` — previously flagged as unreachable because `forecastWeather.ts` was absent; now defined in `weather.ts:553`.
-- Whiplash suppression is on the live nightly climate path (`weather.ts:890-934`, `:759-779`).
+- Calibration constants are consumed, not merely declared: solar anchor at `weather.ts:314`, Markov transitions at `:235-250`, Gamma amount bands at `:337-353`, convective cell at `:280-296`.
+- Forecast confidence is reachable through a public tool (`get_weather_forecast`, `observe.ts:463-523`); the cited `forecastWeather.ts` file is absent but `forecastWeatherWithConfidence` is defined in `weather.ts:572`.
 
-## What is broken / missing
+## What is broken or missing
 
-- `amesPrecipitationAnchorGapForSeason` is fed **today's** `precipMm` (`observe-views.ts:1021-1024`), so the readout is a large negative number unrelated to accumulated seasonal rain.
-- `amesPrecipitationAnchorGapMm` (annual constants, `calibrated-weather.ts:38-40`) has *no* production caller.
-- `WET_DRY_MARKOV` transition interpretation is explicitly marked provisional (`calibrated-weather.ts:131-137`).
-- No rainfall-regime counterfactual lens; seed 1 of the scripted reference year is unprofitable.
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+- Weather-view anchor gap uses one day's precipitation (`observe-views.ts:1472-1475`) against a day-prorated 959 mm expectation — a large spurious deficit on most days.
+- `amesPrecipitationAnchorGapMm` (`calibrated-weather.ts:39`) has no production caller; no season-scale regime-status tool exists.
+- The wet/dry chain is seeded by seed+month only (`weather.ts:228-260`); the regime multiplier is applied afterwards (`weather.ts:1522-1575`), so a "wet" regime changes amounts but not spell probability.
+- No fixed-seed year demonstrates profit attributable to reading the regime; published seed 1 loses money (`docs/reference/scripted-year-baseline.json`).

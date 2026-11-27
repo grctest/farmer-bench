@@ -1,21 +1,10 @@
 # Stage 5 — Yield and profit
 
-**Question:** does a fixed-seed 365-day year make texture-driven water physics consequential? **Verdict: partial — yield mechanics are wired; profitability and counterfactual proof are not.**
+**Verdict: TEXTURE IS CONSEQUENTIAL, BUT PARTLY THROUGH SOIL CLASS, NOT RAW PHYSICS.**
 
-## Design intent
-`lat.md/crops.md#Yield and harvest` defines biological yield = potential × cumulative quality, with water/Ky factors; `lat.md/scoring.md#NAV and outcomes` and `README.md` define NAV/profit checks; `CHANGELOG.md` Unreleased claims per-lens NAV counterfactuals.
+- Texture-derived water holding reaches yield via the ET-deficit channel (`yield.ts#etDeficitYieldFactor:293`, `agronomy.ts:1432-1435`) and waterlogging quality (`agronomy.ts:1241-1255`). Inherent class also caps yield: `src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier:79` is passed into `yield.ts#yieldPotential` (`crop-completion.ts:750, 947-949`), so a coarse/sandy class ceiling applies regardless of management.
+- `createSoil` initial P/K/pH also come from texture-linked `INITIAL_NUTRIENTS` (`soil.ts:192, 211-213`), so texture reaches nutrient sufficiency.
+- **Finding:** the headline texture mechanic — infiltration at texture-limited capacity — is not live (stage 2), so a sand field and a clay field do not diverge in infiltrated rain under the default 50 mm cap. The most visible "texture effect" at settlement is the soil-class multiplier, not hydraulic physics.
+- No published fixed-seed season attributes profit to texture-aware scheduling. `docs/reference/scripted-year-baseline.json` seed 1 is unprofitable; `README.md:3-5` disclaims it as an AI evaluation. **Source-verified from committed artifacts; no runtime probe run here.**
 
-## What works
-- Water stress and stage Ky overlay reach `advanceFieldCrop` quality each tick (`src/farmbench/engine/agronomy.ts:1138-1203`), and `biologicalYield = potential × dailyQualityProduct` (`src/farmbench/engine/yield.ts:27-33`). Soil class ceiling multiplies potential at planting (`crop-completion.ts:577`; `yield.ts:17-24`).
-- Soil water/nutrient state is priced into NAV through `environmentalQualityBreakdown` (`src/farmbench/engine/scoring.ts:270-368`), and a `soil_fertility` lens counterfactual exists (`src/farmbench/runner/lifecycle-drivers-environmental.ts:6-13,36-49`).
-- Two fixed seeds are profitable in the published reference year (seeds 2 and 3; `docs/reference/scripted-year-baseline.json`).
-
-## What is broken for an AI agent
-- **Seed 1 (the prompt's example) is unprofitable**: `profitCents: −470,673`, `profitable: false` (`docs/reference/scripted-year-baseline.json`). The persona cannot demonstrate a profitable texture-aware year on that seed.
-- **No texture/physics counterfactual.** `ENVIRONMENTAL_LENSES` has `soil_fertility` (N/P/K pools) but no texture, field-capacity, infiltration or water-stress lens; no seeded proof that a texture-aware strategy beats a texture-blind one.
-- Because infiltration is dead (stage 2), texture affects only storage/stress, not rain entry, so two textures under the same weather differ far less than the design intends — weakening the yield consequence the persona is supposed to exploit.
-
-## How to fix
-1. Publish at least one profitable fixed-seed reference year for the texture lens (rebalance fixed costs/revenue or use a profitable published scenario) and enforce the profitability floor.
-2. Add a `soil_texture_water` counterfactual lens (sand vs clay under identical weather) with a NAV band, and a driver that times irrigation from the texture-derived water budget.
-3. After stage 2/4 fixes, assert a seed where sand and clay fields have materially different water stress, irrigation spend and settled yield.
+Design intent: `lat.md/enterprise-economics.md#Varieties and soil grading`; `lat.md/design-decisions.md#Comparability contracts`.

@@ -1,38 +1,25 @@
-# Stage 08 — Profit, invariants and repeatability
+# Stage 8 — Profit, invariants and repeatability (`pollinator_friendly`)
 
-Entity: **`pollinator_friendly` certification**. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Not functional**. Stage-specific findings: C-02, C-10.
+**Evidence frame:** seed `farmbench`, ruleset `standard`, horizon 365 days / yearIndex 0. Source-only; no runtime probe.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | Fee, fine and premium settle once through the ledger and NAV reads derived status | `engine/ledger.ts#postLedgerEntry; engine/scoring.ts#computeNav` | source-verified | PASS |
-| 2 | `assertStateInvariants` validates certification applications after each tick | `engine/state/invariants.ts#assertStateInvariants#assertCertifications` | source-verified | PASS |
-| 3 | Single registry entry, provider-visible, no placeholder/shadow | `tools/registry.ts#TOOL_REGISTRY#providerVisibleTools#TOOL_BY_NAME` | source-verified | PASS |
-| 4 | Fees and fines post once through `postLedgerEntry` | `engine/certifications.ts#settleCertificationFraudFines; engine/ledger.ts#postLedgerEntry` | source-verified | PASS |
-| 5 | Gate failures recorded for this stage: 1- and 2-year certifications are also unreachable inside one run; Premium is prorated against caller-supplied sale units and enrolled acres | `findings-and-fixes.md#C-02,C-10` | source-verified | FAIL — C-02, C-10 |
+| Question | Source derivation | Evidence class | Result |
+|---|---|---|---|
+| Can a fixed-seed year pay the 6% premium? | `certificationUnreachableThisRun:180` → `730 > 365-day`; `certificationStatus:89-95` | source-verified | **No** |
+| Fees/compliance work/cash reconciliation | `createCertificationApplication:706-710` fee = `1000 * acres`; `apply_certification:158-174` one posting | source-verified | Fee is real; premium never follows |
+| Second-season persistence and repeatability | `certifications.ts:84-95` derives status by ordinal; `auditCertificationsNight` de-dup marker `605-615` | source-verified | Mechanics persist across ticks; outside the scored 365-day horizon |
+| Invariants / ledger balance | `ledger.ts#postLedgerEntry:141-199`; `state/invariants.ts#assertStateInvariants:104-163` | source-verified | Balanced postings, state assertions present |
+| NAV/scoring includes fee and any premium | `certification.ts:161-173` debits `marketing`, credits `cash`; `scoreFarmRun:968-1010` prices terminal state | source-verified | Fee reduces cash/NAV; no premium asset in-year |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Complete trace
 
-1. TOOL_REGISTRY: `tools/registry.ts#TOOL_REGISTRY` (line 401) merges `certificationToolEntries` once; `apply_certification` (order 75), `log_certification_record` (76), `get_certifications` (77); `TOOL_BY_NAME` throws on a duplicate name.
-2. Schema: generated closed `inputSchema` from `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`; `exportToolSchemas` publishes provider-visible entries; dispatcher uses the broader `tools/registry.ts#validationSchemaFor` through `runner/tool-validation.ts#validateToolArgs` (see finding C-05).
-3. Availability: `tools/registry.ts#availableToolsForState` filters phase `M/A/E` or `*` and domain prerequisites; these entries declare no `available` predicate, so cash/acres are checked in the handler, not by availability.
-4. Handler: `tools/registry/certification.ts#apply_certification` / `#log_certification_record` / `#get_certifications`; `runner/dispatcher.ts#invokeToolCore` validates and `normalizeToolArgKeys` mirrors snake_case ids before invocation.
-5. Engine mutation: `engine/certifications.ts#createCertificationApplication`, `#recordCertificationPractice`, `#resolveCertificationSale`, `#suspendCertification`, plus `engine/ledger.ts#postLedgerEntry` for fees and fines.
-6. Scheduler/Night: `engine/finance/lending-night.ts#settlementSweepsNight` calls `#auditCertificationsNight` (marker `certificationNightAuditKey`) from `engine/finance-system.ts#advanceFinanceSystem`; sales call `#resolveCertificationSale` synchronously.
-7. Observation: `engine/observe-views.ts#buildObservationTail` credentials slice; `engine/observe-alerts.ts#programAlerts` reinstatement/expiry/transition deadlines; `tools/registry/certification.ts#get_certifications`.
-8. Ledger/NAV: application fee posts `marketing` debit / `cash` credit; fraud fine posts `fines` debit and `cash`/`accounts_payable` credit; `engine/scoring.ts#computeNav` adds `application.feeCents` when `certificationStatusFromState` is certified and subtracts it when suspended.
-9. Invariants: `engine/state/invariants.ts#assertStateInvariants` calls `engine/state/invariants-extra.ts#assertCertifications` (unique ids, dated records, bounded arrays) on every tick and snapshot read.
+- **Source arithmetic:** a run starts at day 1 (yearIndex 0). Enrolling `pollinator_friendly` on any day `d` yields `certifiedAt` at ordinal `d + 730` (`certifications.ts:712-728`). The run's terminal ordinal is at most 365. Therefore `certificationStatus` is `'applying'` at every reachable tick (`69-95`), `activeCertifications` is empty (`193-217`), `resolveCertificationSale` returns `premiumPct:0` at `931-943`, and `certificationRecordsComplete` returns false at `448` regardless of records.
+- **Economics:** with `confirm:true` the agent pays `1000¢ × acres` (`certifications.json:118`; `certificate.ts:118-121,158-174`) and receives no premium through any of the six sale outlets. With the default call it pays nothing and receives nothing. Neither path is economically viable, and the entity cannot be used to test premium economics in a 365-day season.
+- **Technical support vs economics:** technical support is partially present (registration, reachability of the tool, real ledger posting, real audit/suspension, real sale-time gate). Economic result is zero premium in-horizon; a positive-NAV claim would require a multi-year run not provided by the benchmark. No single seed is needed to establish this — it is an ordinal impossibility, not a seed-dependent outcome.
+- **Repeatability:** within a 365-day run there is no second cycle of `pollinator_friendly`; across a hypothetical year boundary the application and records persist on `extendedSystems.certifications` and status derives from `certifiedAt`, so the *mechanic* is repeatable. This is a source-level statement, not a runtime probe.
+- **Invariants:** no certification-specific invariant is registered in `assertStateInvariants`, but the fee and fine postings use the balanced `postLedgerEntry` and cash is always recomputed with `accountBalanceCents` (`certification.ts:185-188`; `certifications.ts:561-564`). No money-mint path was found for this entity.
 
-## Entity-specific notes
+## Verdict
 
-Stage 08 focuses on profit, invariants and repeatability for `pollinator_friendly` — Pollinator Friendly, 6% premium, 1,000c/acre, 1 record, 15% audit, 2-year transition.
-
-## Stage findings
-
-- **C-02** (High) — 1- and 2-year certifications are also unreachable inside one run
-- **C-10** (Low) — Premium is prorated against caller-supplied sale units and enrolled acres
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Not functional** as a 365-day entity. Technical support is partially present; economics are fee-only with zero premium. The blocker is a catalog horizon mismatch (`PF-01`), provable from source arithmetic without a dispatcher probe.

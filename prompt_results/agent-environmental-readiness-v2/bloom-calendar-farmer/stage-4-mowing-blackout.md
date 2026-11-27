@@ -1,22 +1,12 @@
-# Stage 4 — Mowing blackout (bloom-calendar)
+# Stage 4 — Mowing blackout
 
-**Status: working, with a narrow trigger.** Mowing a field that has a forage-cut stamp blackouts nectar through the same bonus factor.
+**Question:** does mowing a blooming field actually blackout nectar, or is it cosmetic?
 
-## Design intent
+**Source-verified mechanics:**
+- Stamp writers: `src/farmbench/tools/registry/field-work.ts:1152-1153` (`manage_field action=cut`, on a field with `pastureAcres > 0` and ≥100 kg standing forage) and `src/farmbench/engine/forage.ts:375-376` (forage cutting) set `field.lastForageCutYearIndex/lastForageCutDay`.
+- Reader: `src/farmbench/engine/bees.ts:1069-1077` passes `cutOrdinal = yearIndex*365 + lastForageCutDay` and `clockOrdinal` into `bloomBonusForField`; `apiary-quality.ts:764-775` returns dearth `0.3` for a cut within `FORAGE_CUT_NECTAR_WINDOW_DAYS = 45`, overriding bloom.
+- `bees.ts:1083-1086` marks `forageDearth` when `bloomMultiplier <= FORAGE_DEARTH_FLOOR`, and `:1126-1135` drains colony health/population past `FORAGE_DEARTH_GRACE_TICKS = 28`.
 
-`lat.md/land-water.md#Crop history and rotation` covers field management history; prompt §3.4 asks whether mowing a blooming field actually reduces honey gain.
+**Assessment:** The blackout is a real state-driven nectar and health hit — not cosmetic. **Reachability gap (MEDIUM):** the `cut` action requires `pastureAcres > 0`, so a pure blooming cash crop (e.g. canola with no pasture seam) cannot be mown through the public tool; the blackout is reachable only for dual-purpose/pasture fields, or via the forage-cut engine path. `BLOOM_CROPS` includes potato/cover_mix, but the tool gate is on the pasture seam, not the crop id.
 
-## What works
-
-- `manage_pasture` writes `lastForageCutYearIndex`/`lastForageCutDay` on the field (`src/farmbench/tools/registry/field-work.ts:1097-1105`); the forage system writes the same stamps (`src/farmbench/engine/forage.ts:245-248`). Field state declares them (`src/farmbench/engine/state/field-state.ts:86-87`).
-- `createApiarySystem` passes `cutOrdinal = lastForageCutYearIndex*365 + lastForageCutDay` and `clockOrdinal` to `bloomBonusForField` (`src/farmbench/engine/bees.ts:925-932`).
-- `bloomBonusForField` returns `nectarMultiplier 0.7, blooming:false` inside the 45-day window (`apiary-quality.ts:710-721`); with `blooming:false`, `forageIndex` applies the `FORAGE_DEARTH_FLOOR=0.3` (`apiary-quality.ts:393`), so honey gain drops to roughly 20% of a blooming baseline.
-
-## What is broken / missing
-
-- The blackout is driven only by the **forage-cut stamp**. Terminating or otherwise mowing a flowering stand through a different work order does not stamp the field, so nectar is not blacked out.
-- The 0.7 multiplier is a discount, not a hard blackout; combined with the dearth floor the effect is large but bounded, which should be documented.
-
-## How to fix
-
-Stamp `lastForageCutDay` on any field operation that terminates or mows a standing crop (centralize in the work-order completion path), and document the resulting 0.7 × 0.3 nectar multiplier.
+**Fix:** add a `manage_field action=mow_bloom` (or let `terminate`/`mulch` work orders stamp `lastForageCutDay`) so any blooming field can be cut with the documented nectar consequence, and echo `cutBlackoutUntilDay` in the result.

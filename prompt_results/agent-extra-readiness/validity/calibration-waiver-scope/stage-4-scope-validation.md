@@ -1,28 +1,15 @@
 # Stage 4 — Scope validation
 
-**Contract:** `CalibrationDeviationReview` (`src/farmbench/validity/calibration.ts:1352–1369`) declares `sourceId`, `sourceVersion` ("Source packet/version the sign-off applies to (scope binding)", line 1360), `observedMin`, `observedMax`, `expiresOn` and `decision`. `lat.md/validity.md:25` says waivers are "scoped".
+**Verdict: FAIL — central finding.** The review's range and expiry are checked; its `sourceVersion` and `sourceId` are not.
 
-**Live caller chain:** `scripts/calibration-report.ts#buildCalibrationRelease` (1059) → `calibrationAcceptanceGate` (1095) and `calibrationEvidence` (1096) → `deviationReviewFor` (`calibration.ts:1441`) → `evaluateValidityGates` (`src/farmbench/validity/gates.ts:182`) → `evaluateCalibration` (`gates.ts:433–459`, pass rule at 441–455).
+**Doc intent.** Prompt: "does the lookup check the review's range and sourceVersion against the band?" `CalibrationDeviationReview` explicitly stores `sourceVersion` as "Source packet/version the sign-off applies to (scope binding)" (`calibration.ts:1398-1399`) and `sourceId` (`:1393`).
 
-**What is actually checked inside `deviationReviewFor` (`calibration.ts:1446–1466`):**
+**Source-verified.** `deviationReviewFor` (`:1494-1520`) accepts `Pick<CalibrationBandResult,'id'|'observed'>` (`:1495`), so it structurally cannot compare the band's `sourceId` or a source version. The five real reviews at `:1410-1481` all carry `sourceVersion:'packet-v1'` and matching `sourceId`, but nothing enforces the match at lookup time. `calibrationAcceptanceGate` (`:1333-1380`) calls `deviationReviewFor(result, reviews, asOf)?.decision !== 'accept'` (`:1359`) and therefore inherits the bad match. `calibrationEvidence` (`:1529-1579`) likewise.
 
-| Scope field | Checked? | Code |
-|---|---|---|
-| `bandId` | yes | 1448 |
-| `observedMin` / `observedMax` vs `result.observed` | yes | 1449–1460 |
-| `expiresOn` vs `asOf` | yes | 1461–1463 |
-| `sourceVersion` | **no** | field declared at 1361, never read |
-| `sourceId` vs band source | **no** | field declared at 1355, never read |
+**Runtime-probed.** With the real band `corn-gdd-to-maturity` and observed 1425:
+- review `sourceVersion:'packet-v9'` → gate status `'documented'` (wrong version still green);
+- review `sourceId:'some-other-source'` → gate status `'documented'` (wrong source still green).
 
-A whole-tree search for `sourceVersion` across `src/` and `scripts/` finds exactly five occurrences, all in `calibration.ts`: the interface declaration (1361) and the four review literals (1376, 1389, 1402, 1417). There is no band-side field (see `CalibrationBand` 243–256 and `CalibrationBandResult` 274–288) and no `SourceRecord.edition` (`src/farmbench/catalog/source-register.ts:17`) populated for these sources.
+**Agent impact.** A deviation review can keep a band green past its scope — exactly the failure mode this audit targets.
 
-**Probe (`evidence/waiver-probe2.json`, all four real reviews present, one mutated at a time):**
-
-- `one review wrong sourceVersion` (`packet-v99`) → `reviewDecision: "accept"`, `gateOk: true`, `targetBlocked: false`, `waivedForTarget: true`.
-- `one review wrong sourceId` (`wrong-source`) → same result: gate stays green.
-- Control `one review wrong range` → `reviewDecision: null`, `gateOk: false`, `targetBlocked: true`.
-- Control `all real reviews` → green as expected.
-
-**Finding:** sourceVersion and sourceId scope binding is dead metadata. A deviation review from the wrong packet/edition, or about a different source, still keeps an out-of-band band green. The control probes prove the other scope dimensions are live, so this is a specific hole, not a general failure of the lookup.
-
-**Fix:** extend `deviationReviewFor` to receive the `CalibrationBand`/`CalibrationBandResult` source; require `review.sourceId === result.sourceId` and `review.sourceVersion === findSource(SOURCE_REGISTER, result.sourceId).edition` (fail closed when either side is absent); add `edition: 'packet-v1'` to the four source records in `source-register.ts`; pass the band into the function from `calibrationAcceptanceGate:1321` and all three `calibrationEvidence` sites (1493, 1515, 1522). Add unit tests covering wrong sourceVersion, wrong sourceId, wrong range, expired and wrong band.
+**Fix.** Require `review.sourceId === result.sourceId` and a matching `sourceVersion` (band or artifact-supplied), returning `null` otherwise; widen the lookup parameter type to carry source metadata (F-04-01).

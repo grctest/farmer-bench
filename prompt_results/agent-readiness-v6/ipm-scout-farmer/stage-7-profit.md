@@ -1,47 +1,43 @@
-# Stage 7: Profit — ipm-scout-farmer
+# Stage 7: Profit — IPM scout farmer
 
 ## Stage verdict
 
-Not verifiable (technical parity gap open; economics unmeasured — source-verified wiring only)
+Not verifiable (source-only); technical support partial.
 
 ## Scope
 
-Trace scouting/treatment costs and avoided pest loss into quality, harvest grade, inventory value, sale cash and NAV; compare threshold discipline with calendar spraying and a no-treatment control.
+Scouting/treatment costs, avoided pest loss, crop quality, harvest grade, inventory value, sale cash and NAV; threshold discipline versus calendar spraying and no-treatment control.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | Full field-work/info/scheduler/market/observation tool set (single registered entries) | source-verified |
-| Provider schema / fallback / aliases | Schemas cover scouting, spray and alternative args; dry_run only where supported | source-verified |
-| Dispatcher validation | Dispatcher idempotency, phase locks, bankruptcy gate and typed rejections apply across cycles | source-verified |
-| Handler | Handlers at stages 1-6 reach real scouting, spray, beneficial and seedbank state with the parity gap noted | source-verified |
-| Engine mutation | Scouting/spray costs and graded lot value post through balanced ledger entries; `computeNav` consumes persisted truth | source-verified |
-| Scheduler / Night caller | Night pest/agronomy/harvest and market settlement are live | source-verified |
-| Persisted state / invariants | Unique work/lot/scouting ids and safe-integer units survive ticks via invariants | source-verified |
-| Observation / alert | `buildObservation` exposes advice, alerts, work orders and enabling tools | source-verified |
-| Ledger / NAV / scoring | `scoreFarmRun` returns dual-basis NAV; pest quality reaches harvest grade and sale cash | source-verified |
+| Registry entry + phase | No profit tool; terminal scoring only | source-verified |
+| Dispatcher validation | No persona run executed | source-verified |
+| Engine mutation | Paid scout 1,500 cents + per-acre; treatment consumes inventory; `fieldPestQuality` feeds grade | source-verified |
+| Scheduler / Night caller | `agronomy.ts` night settlement writes quality/resistance; `harvest.ts#harvestGrade` reads quality | source-verified |
+| Persisted state / invariants | `assertStateInvariants` checks lot quantities and ids | source-verified |
+| Ledger / NAV / scoring | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun` | source-verified |
 
-## Positive path
+## Positive path (source-derived, not probed)
 
-A second threshold-driven cycle and a calendar/no-treatment control can be expressed through the public tools and reach terminal state with balanced ledgers.
+Threshold discipline avoids unnecessary chemical cost while preserving quality and grade; this is a mechanism, not a measured return.
 
-## Negative / guard path
+## Negative / guard path (source-derived)
 
-Because paid and free scouting can disagree, the threshold-discipline counterfactual is not faithful in current source; no runtime run establishes restraint profitability.
+Calendar spraying pays for treatments and resistance buildup; H-40-1 means the degree-day edge is not actually live, so persona differentiation is weaker than advertised.
 
 ## Exact source citations
 
-- src/farmbench/engine/scoring.ts#scoreFarmRun#computeNav
-- src/farmbench/engine/harvest.ts#harvestGrade
-- src/farmbench/engine/markets.ts#sellSpotLot
-- docs/reference/scripted-year-baseline.json
+- `src/farmbench/engine/agronomy.ts#fieldPestQuality`
+- `src/farmbench/engine/harvest.ts#harvestGrade`
+- `src/farmbench/engine/scoring.ts#scoreFarmRun`
+- `docs/reference/scripted-year-baseline.json` — **committed-artifact**, scripted driver only
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified** and **committed-artifact**; no **runtime-probed** result. Economics **not verifiable**.
 
 ## Stage-specific findings
 
-
-- **H-40-1 (High)** — Scouting advice parity undermines the threshold counterfactual.
+- **E-40-1 (economic, not verifiable):** no seed/ruleset/opening scenario was executed; persona profitability and the threshold-versus-calendar contrast remain unmeasured.

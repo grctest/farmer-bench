@@ -1,45 +1,37 @@
-# Stage 1 — Orientation
+# Stage 1: Orientation
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Verify soil N/P/K, nitrate versus total N, pH, lime status, mineralization/denitrification and credit-relevant history are distinguishable before choosing a rate.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`get_soil_status`/`get_soil_report` in observability.ts/observe.ts, `get_nutrient_status` and `get_nitrogen_balance` in observability.ts, all `observe/*`.
 
-get_field_status (*), get_soil_status/get_soil_report (*), get_nutrient_status (*), get_nitrogen_balance (*): distinguish soil N/P/K, nitrate vs total N, pH/lime, mineralization/denitrification and credit-relevant history before choosing a rate.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/observe.ts#get_soil_report; src/farmbench/tools/registry/observability.ts#get_soil_status / #get_nutrient_status / #get_nitrogen_balance` | registered reads with phase '*' | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` | fieldId/field_id admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation for reads | source-verified |
-| Handler | `src/farmbench/tools/registry/observability.ts#get_soil_report / #get_nitrogen_balance` | delegates to real soil report; shows balances and mineralization | source-verified |
-| Engine mutation | `src/farmbench/engine/soil.ts#nutrientMassBalance / #dailyNitrogenMineralizationKgHa / #dailyDenitrificationLossKgHa` | mass-balance and flux math | source-verified |
-| Scheduler / Night caller | `N/A — read-only orientation` | no scheduler dependency | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/field-state.ts#FieldState.soil` | soil pools persisted | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | pending tests and nutrient status surfaced | source-verified |
-| Ledger / NAV / scoring | `N/A — no posting on reads` | orientation is non-settling | source-verified |
+| Exposed | observability.ts/observe.ts read tool entries | source-verified | Pass |
+| Reachable | phase `*`, active domain only | source-verified | Pass |
+| Executed | soil-test.ts#soilTestResultAvailable:430/#soilTestNitrateCredit:461 | source-verified | Pass — field-work.ts:777/781, observe.ts:728/894 |
+| Effective | soil.ts#nutrientMassBalance:902-1009 | source-verified | Pass |
+| Observable | observe.ts#buildObservation | source-verified | Pass |
+| Settled/durable | pools persisted | source-verified | Pass |
+| Repeatable | registry.ts#TOOL_REGISTRY | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-get_nitrogen_balance and get_nutrient_status expose nitrate, total N, mineralization and denitrification from persisted soil; get_soil_status delegates to the single get_soil_report handler rather than duplicating it.
+- **Public tool/action and schema:** `get_soil_status` (`*`), `get_soil_report` (`*`), `get_nutrient_status` (`*`), `get_nitrogen_balance` (`*`)
+- **Registration and availability predicate:** Unique observe/* entries; `availableToolsForState` (registry.ts:714) filters phase/domain only.
+- **Handler / dispatcher validation & normalization:** Dispatcher validates then calls read handlers that call engine helpers over persisted soil and applications.
+- **Engine mutation:** No mutation; mineralization/denitrification are computed in engine helpers.
+- **Scheduler / Night caller:** Agronomy tick applies daily N mineralization/denitrification.
+- **Persisted state and invariants:** Soil pools and soil-test records persisted; invariants validated on Night close.
+- **Observation / alert / recovery:** Status tools expose pools, pH/lime and nitrate credit with enabling tools.
+- **Ledger / NAV settlement:** No direct ledger posting.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-The reported credits are not necessarily the ones the work-order builder subtracts (V29-02).
-
-## Exact citations
-
-- `src/farmbench/tools/registry/observability.ts#get_soil_status`
-- `src/farmbench/tools/registry/observability.ts#get_nitrogen_balance`
-- `src/farmbench/engine/soil.ts#nutrientMassBalance`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V29-02 | Medium | credits reported but not bound. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

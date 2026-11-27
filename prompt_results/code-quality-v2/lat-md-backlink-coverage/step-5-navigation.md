@@ -1,46 +1,25 @@
-# Step 5 — Navigation (prompt §3.5)
+# Step 5 — Navigation reachability
 
-Add or update `lat.md/navigation.md` entries so a future agent can reach the newly documented subsystem from a task description. Proposed text only; navigation.md was not edited.
+`lat.md/navigation.md` is the task-to-module entry point; a subsystem is "reachable" when a future agent can get from a task description to the exact source symbol via its links.
 
-## Current state (read directly)
+## Current coverage (source-verified)
 
-`lat.md/navigation.md` has 7 task sections and 10 source links:
+| Task family | Navigation section | First source symbols named |
+|---|---|---|
+| Simulation / state | `navigation.md#Simulation and state` (:11-19) | `facade.ts#endPhase`, `tick.ts#runTick`, `tick.ts#CANONICAL_SYSTEM_ORDER` |
+| Tools / agent behavior | `navigation.md#Tools and agent behavior` (:21-29) | `registry.ts#TOOL_REGISTRY`, `dispatcher.ts#invokeTool` |
+| Scoring / seasons / validity | `navigation.md#Scoring, seasons, and validity` (:31-39) | `scoring.ts#scoreFarmRun`, `orchestration.ts#orchestrateSeason` |
+| Domain systems | `navigation.md#Domain systems` (:41-49) | domain docs only (no direct symbol link) |
+| Persistence / providers | `navigation.md#Persistence and providers` (:51-59) | `run-store.ts#openRunStore`, `session.ts#runProviderDay` |
+| Data / configuration | `navigation.md#Data and configuration` (:61-69) | `loader.ts#loadCatalogBundle`, `run-config.ts#resolveRunConfig` |
 
-| Section | Anchors linked |
-|---|---|
-| Simulation and state | `facade.ts#endPhase`, `tick.ts#runTick` |
-| Tools and agent behavior | `registry.ts#TOOL_REGISTRY`, `dispatcher.ts#invokeTool` |
-| Scoring, seasons, and validity | `scoring.ts#scoreFarmRun`, `orchestration.ts#orchestrateSeason` |
-| Domain systems | none (only doc links) |
-| Persistence and providers | `run-store.ts#openRunStore`, `session.ts#runProviderDay` |
-| Data and configuration | `loader.ts#loadCatalogBundle`, `run-config.ts#resolveRunConfig` |
+## Gap
 
-Grep for the 30 zero-backlink modules in navigation.md returned no hits for `calibrated-finance`, `calibrated-livestock`, `calibrated-weather`, `infrastructure-assets`, `power-system`, `owner-lifecycle`, `parcel-transfers`, `animal-enterprises`, `crew-morale`, `observe-alerts`, `weather-compound-disasters`, `lifecycle-drivers-environmental`, `validity/production-verifiers`, or `validity/publish-gate`.
+The anchors `facade.ts#snapshot`, `tick.ts#assertSameSystemSet`, `dispatcher.ts#invokeToolCore`, `dispatcher.ts#isSuccessfulEnvelope`/`#isFailedEnvelope`, `scoring.ts#terminalLiquidationBeatsHolding`, `validity/gates.ts#evaluateValidityGates` and `tool-codes.ts#canonicalToolCode` are described in domain/graph prose but are **not** first-hop links from `navigation.md`. An agent starting from "why is my snapshot hash stale?" or "which gate blocks publication?" must hop through `design-decisions`, `scoring` or `error-model` first.
 
-## Effect
+## Proposed navigation edits (text only, not applied)
 
-A task mentioning calibration, infrastructure failure, grid power, owner exposure/lifecycle, alert deadlines, or production verifiers has no entry point from the documented navigation surface — exactly the failure the prompt's step 5 exists to prevent. All proposed targets below were confirmed to exist as declarations.
-
-## Proposed additions (text only)
-
-In **Simulation and state** (after line 11), add:
-
-> For calibrated weather/finance/livestock constants and owner lifecycle, read `lat.md/weather.md`, `lat.md/land-water.md`, and `lat.md/community-welfare.md`, then open [[src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR]], [[src/farmbench/engine/calibrated-finance.ts#STORY_COUNTY_LAND]], [[src/farmbench/engine/calibrated-livestock.ts#APIARY_BLOOM_CALENDAR]], and [[src/farmbench/engine/owner-lifecycle.ts#ownerLifecycleOf]].
-
-In **Tools and agent behavior** (after line 17), add:
-
-> For infrastructure/power tools and grid registry groups, open [[src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight]], [[src/farmbench/engine/power-system.ts#advancePowerNight]], and [[src/farmbench/tools/registry/grid.ts]].
-
-In **Scoring, seasons, and validity** (after line 23), add:
-
-> Production-side verifiers and the publication gate live in [[src/farmbench/validity/production-verifiers.ts]] and [[src/farmbench/validity/publish-gate.ts]].
-
-In **Domain systems** (after line 29), add:
-
-> Failure/seam details are in [[src/farmbench/engine/parcel-transfers.ts]], [[src/farmbench/engine/animal-enterprises.ts]], [[src/farmbench/engine/crop-plan.ts]], and [[src/farmbench/engine/weather-compound-disasters.ts#activeCompoundDisasters]].
-
-In **Persistence and providers** (after line 35), add:
-
-> Alert deadlines and lifecycle drivers are in [[src/farmbench/engine/observe-alerts.ts#namedDeadlines]] and [[src/farmbench/runner/lifecycle-drivers.ts#runLifecycleDriver]].
-
-Verification of each target: see step 1 declaration table and step 2 symbol list. No new section is needed; the linked docs (`weather`, `land-water`, `community-welfare`, `tools`, `validity`, `events-markets`) already describe these subsystems.
+- In `navigation.md#Scoring, seasons, and validity`, add `evaluateValidityGates` as the first symbol for "publication rules" and keep `scoreFarmRun`/`orchestrateSeason` for scoring/season.
+- In `navigation.md#Simulation and state`, add `facade.ts#snapshot` beside `endPhase` and `tick.ts#assertSameSystemSet` beside `runTick`.
+- In `navigation.md#Tools and agent behavior`, add `dispatcher.ts#invokeToolCore` for guard-order/round-limit work and `tool-codes.ts#canonicalToolCode` for result-code work.
+- Do **not** add a new top-level navigation section; the existing six families already cover every subsystem named in `lat.md/lat.md`.

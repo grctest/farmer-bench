@@ -1,69 +1,27 @@
-# Verification record — `field` Field worker audit
+# Verification — Field worker (source-only)
 
-## Scope of verification
-
-| Item | Status |
-|---|---|
-| Read all non-test `lat.md/*.md` (excluded `lat.md/tests/**`, `lat.md/.cache/**`) | Done |
-| Read root `README.md` and `CHANGELOG.md` | Done |
-| Current map used: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` | Done |
-| `plans/`, `deferred/`, sibling audit folders used for status | No |
-| Source-first: findings derived from `src/` before consulting prior audits | Yes — no prior audit folder was consulted |
-| Dispatcher probes | Not authorized; none run |
-| `bun test` / full check chain / live providers | Not run |
-| Source modified | No |
-| `lat.md/`, tests, catalogs, config modified | No |
-| Sibling folders under `entity-readiness/workers/` touched | No |
+## Method
+Adopted the persona of a 365-day agent hiring `field` workers. Read all cited `lat.md/` design docs (non-test) plus `README.md`/`CHANGELOG.md`, then re-derived reality directly from `src/farmbench/**` via direct reads. No `bun test`, no full check chain, no live model provider, and no public-dispatcher probe were run. **No seed, ruleset, opening scenario or horizon was used** because no runtime evidence was used.
 
 ## Evidence classes used
+- **source-verified** — every material claim in the stage documents, traced to `file:line` symbols.
+- **committed-artifact** — NAV/`scoreFarmRun` role note (design docs), dated 2025-11, not proof of today's runtime.
+- **historical** — the prior field-worker audit (2025-11-25), used only to identify stale findings.
+- **runtime-probed** — none. All dispatcher-success statements are explicitly **not re-probed**.
 
-- **source-verified** — direct read of current `src/` at the file:line cited.
-- **committed-artifact** — dated prose in `lat.md/`, `README.md`, `CHANGELOG.md`, or published reference figures. Dated evidence, not proof of today's runtime behavior.
-- **historical** — prior-audit status statements in `lat.md/agent-readiness.md`. Preserved for context only, never used to establish current status.
-- **runtime-probed** — **none**. No claim in any stage document depends on a dispatcher run, test run, or provider call.
+## What was verified
+- Role string/wage band: `field` accepted; 1500–2600¢/hr from `labour.json`; per-role validation in `labor.ts:429-466` (`ROLE_WAGE_BAND` at `labour-management.ts:139`).
+- Fatigue `5×max(0,h−8)` (`labor.ts:104-109`), night recovery constant 12 (`labor.ts:141`) with its conditional application (`labor-system.ts:1017-1025`).
+- `ONBOARDING_RAMP_DAYS=14`, `FIELD_WORK_MIN_SKILL=0.5`, `ONBOARDING_HOURS_MULTIPLIER=1.25` (`labour-ramp.ts`); capacity consumes reciprocal (`scheduler/capacity.ts:194-207`).
+- Vague-instruction multiplier 1.5 (`task-assignments.ts:190,918`) — separate from ramp.
+- `TASK_KIND_SPECS`, `noShowProbFor`, `reliabilityScoreFor`, `cdlGateForHaul`, `FOREMAN_TASK_ALLOWLIST`, `delegateWorkOrder`, `verifyTask`, `ORG_OWNER_ID` all present and live.
+- `settleWorkerPay`, `payrollPenaltyCents`, `workersCompPremiumCents`, `moraleBand`, `resignationRisk`, `workerPerformanceTier`, `coachWorker`, `warnWorker`, `setAutonomyPolicy` all present.
+- `soil_test` latency: `createSoilTestRecord`/`availableAt`/`soilTestResultAvailable` real (`soil-test.ts`), read-gated in observe/w3 tools.
+- `buildObservation`, `runTick`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` all present.
 
-Evidence context attached to committed artifacts used: `standard` ruleset, canonical opening scenario, 365-day / 4-phase horizon, published reference seeds 1–3 (`README.md:3-5`, `CHANGELOG.md:5-9`). No seed-specific field-worker result was re-probed.
+## Stale / absent symbols
+- `src/farmbench/engine/labor-management.ts` (American spelling) does not exist; live hiring authority is `labour-management.ts` plus tool handlers. Old citations are documentation drift.
+- Prior FW-01 (union-of-bands wage bug) is stale against current source.
 
-## Trace-path verification
-
-Each stage document carries: public tool/action + exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state + invariants, observation/alert, ledger/NAV settlement, exact source symbols with file:line, and evidence class. Cross-cutting path was re-derived once:
-
-1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:380-429`; uniqueness asserted at `:431-441`; dry-run wrapping at `:384-388`.
-2. `providerVisibleTools` / `exportToolSchemas` — `src/farmbench/tools/registry.ts:520-522`, `:586-598`.
-3. `availableToolsForState` — `src/farmbench/tools/registry.ts:498-517`; phase index at `:452-468`.
-4. `validateToolArgs` — `src/farmbench/runner/tool-validation.ts:39-71`; uses `validationInputSchema` then `inputSchema`; generated schemas are closed (`src/farmbench/tools/registry.ts:243-256`, `:221-240`).
-5. `normalizeToolArgKeys` — `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`/`normalizeToolArgKeys` (committed-artifact `lat.md/tool-domains.md:37-41`); per-tool key inventory in `src/farmbench/tools/input-schema-fallbacks.json` confirms `assign_task`, `hire_worker`, `soil_test` expose their handler arguments.
-6. `invokeTool` — `src/farmbench/runner/dispatcher.ts#invokeTool` (round budget, bankruptcy, validation, idempotency, transcript).
-7. Handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants — specialized per stage; all engine functions named in the prompt §4 were located and read.
-
-## Caller / wiring checks performed
-
-| Check | Result |
-|---|---|
-| Live callers of `updateWorkerDay` | `src/farmbench/engine/labor-system.ts:715,736`; `src/farmbench/tools/registry/machinery-logistics.ts:128`; `src/farmbench/tools/registry/machinery-repair.ts:204` (source-verified) |
-| Live callers of `settleWorkerPay` | `src/farmbench/engine/labor-system.ts:865` (source-verified) |
-| Live callers of `workerAvailable` | `src/farmbench/engine/scheduler/index.ts:262`, `:1172` (source-verified) |
-| Live callers of `rollInjury` | `src/farmbench/engine/labor-system.ts:779` (source-verified) |
-| Live callers of `onboardingRampDaysRemaining` | `src/farmbench/engine/task-assignments.ts:788`; `src/farmbench/tools/registry/labor.ts:418` (source-verified) |
-| Live callers of ramp multipliers | `src/farmbench/engine/task-assignments.ts:795-796` only (source-verified) |
-| Duplicate tool registrations | None — asserted at registry construction (source-verified) |
-| Schema parity / placeholder shadowing | No placeholder in the field-worker tool set; `providerVisibleTools` filters flags (source-verified) |
-| Caller-controlled economics | Hire wage (FW-01) and market wage ignored (FW-05); other prices derived from catalog/state (source-verified) |
-| Units / integers | Hours bounded (0,24] for chores, shift [0,12]; money `Math.round` to integer cents; soil-test day validation (source-verified) |
-| ID uniqueness | Worker ids checked in handler; soil-test ids checked by `assertStateInvariants`; task/audit ids checked on append (source-verified) |
-| Phase / horizon | Field-work tools `M/A/E` or `*`; night mutations rejected at dispatcher; 365-day calendar with business-day soil-test turnaround (source-verified) |
-| Tick persistence | Ramp/soil-test/performance/injury derive from persisted fields with absolute `(yearIndex, day)` (source-verified) |
-
-## Gate matrix summary
-
-See `README.md` and the per-stage `Gate results` tables. Roll-up: Exposed PASS; Reachable PASS; Executed PARTIAL; Effective FAIL; Observable+recoverable PARTIAL; Settled+durable PASS; Repeatable+economical FAIL.
-
-## Lat graph validation
-
-- `lat check` was run at the end of the audit and returned `Check failed` with no diagnostic detail. This audit created only files under `entity-readiness/workers/field-worker/` and modified no `lat.md/`, source, test, catalog or configuration file, so the failure is pre-existing/concurrent-environment state rather than a change introduced here. Per the prompt's hard guardrails, no attempt was made to repair `lat.md/` to make the check pass.
-
-## Limitations
-
-- Source-derived arithmetic can prove the wage-band breach, the fatigue lockout and the missing ramp/capacity link, but cannot prove that a dispatcher run reaches a given state.
-- No seed was executed in this audit. The published reference result (seed 3 profitable, seeds 1–2 unprofitable) is a committed artifact of a scripted regression driver, not field-worker profitability evidence.
-- Stage verdicts therefore distinguish technical support from economic viability; the latter is **Not verifiable** here.
+## Overall verdict
+**Partially functional** (technical support partial in source; economic viability not runtime-probed). Separate economic result: **not established** by a source-only audit.

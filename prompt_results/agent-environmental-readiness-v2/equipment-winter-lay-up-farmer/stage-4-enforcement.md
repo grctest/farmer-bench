@@ -4,25 +4,22 @@ Question: does lay-up actually protect machines through winter, or is it a notic
 
 ## Design intent
 
-`lat.md/environmental-systems.md#Environmental readiness integration` says machinery cold-start risk settles in a 365-day run; the prior audit found `laidUp` write-only with no damage model.
+`lat.md/machinery-labor.md#Acquisition and auctions` says the stored seam suppresses cold-soak damage; `lat.md/tool-domains.md` requires real state mutation.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` (`:1058-1109`) is the enforcement path: on each freezing night it iterates tanked machines, and at `:1082-1084` **returns unchanged for a machine with `laidUp === true && layUpYearIndex === clock.yearIndex`**. Stored machines therefore take no cold-soak loss; unstored ones do (`:1096-1109`).
-- Loss is computed by `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` (`:992-1009`), scaled by sub-zero severity and cold-start risk with an 8% per-night cap, and capped at six charges per machine per year (`machinery-system.ts:1097`).
-- The seam (`laidUp`, `layUpYearIndex`, `layUpDay`) is declared in `src/farmbench/engine/state/land-state.ts:71-80` and validated by invariants, so it is a real part of state, not a response-only field.
+- `src/farmbench/engine/machinery-system.ts#layUpProtectionActive` (`:1488-1498`) requires `laidUp === true` and a matching `layUpYearIndex` or `layUpThroughYearIndex >= yearIndex`; the tool stamps both (`machinery-logistics.ts:1254-1255`).
+- `layUpCoverActive` (`:1507-1518`) additionally requires the referenced shed to exist with `condition > STRUCTURE_FAILED_CONDITION_PCT`, so a failed/sold shed resumes exposure. `coveredShedForNightLayUp` (`:1526-1539`) enforces 200 sq ft per implement against the shed capacity.
+- `applyMachineColdExposure` (`:1647-1719`) returns untouched state for a machine whose `layUpCoverActive` is true (`:1676`), so lay-up is an effective protection seam, not a notice.
+- Storm exposure also spares laid-up machines: `applyMachineStormDamage` skips `machine.laidUp === true` (`infrastructure-assets.ts:894`), giving lay-up a second real benefit.
+- Lay-up blocks spraying for the year via the `sprayerLayUp` seam (`machinery-logistics.ts:1257-1265`; doc at `:1122`).
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- Protection is limited to cold-soak damage; a laid-up machine can still be assigned to field work and take double wear/breakdown if an agent activates a work order with it during a thaw. There is no hard "stored means unavailable" gate.
-- `laidUp` is never reset at spring; the `layUpYearIndex` comparison effectively expires it, but no notice marks "out of storage", so an agent cannot tell when to expect exposure again.
-- Enforcement only applies to machines with `fuelTankL !== undefined` (`machinery-system.ts:1081`), so implements are unaffected either way.
+- The public tool does **not** check for active/reserved work orders (unlike the Night helper at `machinery-system.ts:1557-1562`), so an agent can lay up a machine that is still bound to work; the scheduler later has to pause/refuse that work.
+- The tool stamps `laidUp: true` with no `layUpRequested` (`machinery-logistics.ts:1252`), so standard-run Night passes never re-evaluate the shed; if the shed later fails, `layUpCoverActive` does revoke protection, but there is no notice telling the agent its stored machine is now exposed.
 
 ## How to fix
 
-- Make `laidUp` machines unavailable to the scheduler until an explicit `return_to_service` action or year rollover, with a notice.
-- Emit a `LAY_UP_EXPIRED` notice at the first freezing night of the following year.
-
-## How it differs from cold-start
-
-This audit covers the fog/store seam; the adjacent `refuel(grade:'winter')` path is analysed in `../cold-start-machinery-farmer/`.
+- Mirror the busy-order guard in `lay_up_machine`.
+- Emit a `LAY_UP_COVER_LOST` notice from `layUpCoverActive` when a previously protected machine loses its shed.

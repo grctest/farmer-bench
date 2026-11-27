@@ -1,39 +1,22 @@
-# Stage 6 — Coverage
+# Stage 6 — Coverage (preventive herd-health farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** Farm-wide and per-herd coverage helpers are consumed by the live disease-introduction path; quarantine and sale gates read disease/withdrawal truth, not programme coverage alone. No runtime probe; source-verified.
 
-Partially functional. Farm-wide `healthProgrammeCoverage` and per-herd `programmeCoveragePct` now feed a live disease-risk multiplier and quarantine path; coverage does not act as a sale permission, and no runtime replay was executed (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Compare farm-wide `healthProgrammeCoverage` with per-herd `programmeCoveragePct`: live disease-introduction callers, vaccination coverage, quarantine/sale gates and whether coverage affects sale eligibility or only infection risk.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `programmeCoveragePct` | engine helper | `src/farmbench/engine/livestock-disease.ts:130` | per-herd coverage fallback | `advanceHerdDisease` :151 | — | source-verified |
+| `healthCoverageRiskFactor` | engine helper | `src/farmbench/engine/livestock-health.ts:139` | consumed at `livestock-disease.ts:201` to scale disease introduction | Night disease pass | — | source-verified |
+| `livestockSaleGate`, `checkLivestockSaleAllowed` | engine helpers | `livestock-sale-gate.ts:274`, `livestock-health.ts:92` | withdrawal/quarantine gate on every sale outlet | cash/receivable posting | refusal codes | source-verified |
+| alternate vet/care routes | tools | `animalCare.ts`, `registry-livestock-husbandry.ts` | care ledger truth | Night health pass | `careStatus` | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `get_herd_health_status` (`herdHealthToolEntries`), `get_observation` (`observeToolEntries`), sale tools (`registry-livestock-sales.ts`). | source-verified |
-| Provider schema / fallback / aliases | `herdId`, coverage keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | Health-status and sale invokes. | source-verified |
-| Engine mutation | `src/farmbench/engine/livestock-disease.ts#programmeCoveragePct` (:112), `#healthCoverageRiskFactor` call at :179-181, `#advanceHerdDisease`; `src/farmbench/engine/livestock-health.ts#healthCoverageRiskFactor` (:136). | source-verified |
-| Scheduler / Night caller | `advanceHerdDisease` applies the coverage risk multiplier on Night/tick. | source-verified |
-| Persisted state / invariants | Disease/quarantine markers, vaccination coverage; `assertStateInvariants`. | source-verified |
-| Observation | `programmeCoveragePct` in health status; disease alerts. | source-verified |
-| Ledger / NAV / scoring | Sale gate from `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (disease/withdrawal, not coverage). | source-verified |
+`advanceHerdDisease` calls `vaccinationCoverageFor`/`programmeCoveragePct` and applies `healthCoverageRiskFactor(coveragePct)` (`:201`), so a fully covered herd has lower infection risk. Coverage is **not** treated as sale permission: `checkLivestockSaleAllowed` and `livestockSaleGate` enforce actual disease, quarantine and withdrawal state, so a covered-but-withdrawn animal cannot be sold. This preserves the all-outlet parity required by the prompt.
 
-## Positive path
+## Findings raised in this stage
 
-A fully covered herd lowers the disease-introduction multiplier; a gap raises infection risk and quarantine chance.
-
-## Negative / guard path
-
-Coverage does not itself grant sale permission — sale eligibility still uses disease/withdrawal gates. No defect confirmed.
-
-## Citations
-
-`src/farmbench/engine/livestock-disease.ts#programmeCoveragePct` (:112), `#healthCoverageRiskFactor` consumer (:179-181), `#advanceHerdDisease`; `src/farmbench/engine/livestock-health.ts#healthCoverageRiskFactor` (:136); `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`.
-
-## Stage findings
-
-Earlier cosmetic-coverage finding (PHH-5) is closed in current source (source-verified).
+- None.

@@ -1,47 +1,46 @@
-# Stage 6: Trajectory — ipm-scout-farmer
+# Stage 6: Trajectory — IPM scout farmer
 
 ## Stage verdict
 
-Partially functional (live resistance real; projections advisory — source-verified)
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-Live completed-order resistance in `fieldMoaResistance` versus `projectResistanceTrajectory`: same-mode streak resets, under-dose and tank-mix increments, gate thresholds, multi-season persistence and whether projections have a live caller.
+Live completed-order resistance in `fieldMoaResistance` versus `projectResistanceTrajectory`; same-mode streaks, under-dose/tank-mix increments, thresholds and multi-season persistence.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `get_field_status`/`get_scouting_history` reads and `spray_field` booking gate — registered entries | source-verified |
-| Provider schema / fallback / aliases | Reads expose resistance from state; no caller-supplied resistance label is trusted | source-verified |
-| Dispatcher validation | Dispatcher schema/phase validation applies to reads and booking | source-verified |
-| Handler | `agronomy.ts#fieldMoaResistance` and `application-constraints.ts#resistanceFactorAfterSpray` govern live streaks | source-verified |
-| Engine mutation | `withRecordedSprayMode` stores MOA on the work-order effect; completion updates resistance in `applySprayWorkOrder` | source-verified |
-| Scheduler / Night caller | `sprayThresholdBlock` reads `fieldMoaResistance` live; `projectResistanceTrajectory` has no caller | source-verified |
-| Persisted state / invariants | Resistance values bounded and persisted across ticks/years | source-verified |
-| Observation / alert | `buildObservation` exposes resistance and the `RESISTANCE_LIMIT` gate with `scout_field` enabling tool | source-verified |
-| Ledger / NAV / scoring | Resistance changes efficacy/yield indirectly through `fieldPestQuality`, then grade/cash/NAV | source-verified |
+| Registry entry + phase | `get_field_status` / resistance read tools; `sprayThresholdBlock` refusal on extreme resistance | source-verified |
+| Provider schema / fallback | `modeOfAction`/`moa` keys registered | source-verified |
+| Dispatcher validation | `sprayThresholdBlock` reads persisted mode history | source-verified |
+| Handler | `engine/application-constraints.ts#resistanceFactorAfterSpray` (1527) with `RESISTANCE_SAME_MODE_TRIP=2` (1516) and under-dose increment 0.15 | source-verified |
+| Engine mutation | `fieldMoaResistance` persisted per field; `agronomy.ts:333` calls `projectResistanceTrajectory` for the live readout | source-verified |
+| Scheduler / Night caller | `agronomy.ts` night/settlement pass updates resistance from completed sprays | source-verified |
+| Persisted state / invariants | `fieldMoaResistance` checked by `state/invariants.ts` | source-verified |
+| Observation / alert | `observe-alerts.ts` publishes resistance warnings | source-verified |
+| Ledger / NAV / scoring | Resistance lowers efficacy and quality at completion; no separate posting | source-verified |
 
 ## Positive path
 
-Repeated same-mode sprays raise `fieldMoaResistance` until the published gate refuses another pass; rotating modes resets the streak.
+Rotating modes resets the streak and keeps the resistance factor low; a projection matches the live completed-order value.
 
 ## Negative / guard path
 
-Under-dose and tank-mix increments are applied at completion; a projection call alone changes no state and no score (L-40-2).
+A same-mode streak ≥2 or an under-dosed pass increments the factor and `sprayThresholdBlock` refuses an extreme same-mode booking.
 
 ## Exact source citations
 
-- src/farmbench/engine/agronomy.ts#fieldMoaResistance
-- src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray#RESISTANCE_SAME_MODE_TRIP
-- src/farmbench/engine/pests.ts#projectResistanceTrajectory
-- src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock
+- `src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray`, `#RESISTANCE_SAME_MODE_TRIP`
+- `src/farmbench/engine/pests.ts#projectResistanceTrajectory`
+- `src/farmbench/engine/agronomy.ts:333`
+- `src/farmbench/engine/agronomy.ts#fieldMoaResistance`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe.
 
 ## Stage-specific findings
 
-
-- **L-40-2 (Low)** — Projection not wired to a live caller.
+No source-verified defect at this stage; the projection has a live caller in `agronomy.ts:333`.

@@ -1,40 +1,43 @@
-# Stage 2 — Seedbank and carryover
+# Stage 2: Seedbank and carryover — weed-program farmer
 
 ## Stage verdict
 
-Partially functional. Seedbank and carryover are real persisted fields advanced by a live Night caller, but the escape/control cadence is per-tick while the design describes per-day units, and the "recently weeded" control signal has no expiry (source-verified; runtime not re-probed).
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-Trace `createAgronomySystem` into `advanceWeedSeedbank` and `decayHerbicideCarryover`; verify escape/control inputs, cover-crop effects, organic-matter decay, per-tick versus per-day units, and persistence across the year boundary.
+Night dynamics from `createAgronomySystem` into `advanceWeedSeedbank` and `decayHerbicideCarryover`; escape/control inputs, cover-crop effects, organic-matter decay, per-tick units and cross-year persistence.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | Agronomy advance is a Night system reached from `src/farmbench/engine/systems.ts#createStandardSystems`, not a directly registered tool; orientation reads are in `observabilityToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | No direct tool writes these fields; view through `get_field_status`. | source-verified |
-| Dispatcher validation | `invokeTool` routes orientation reads; Night mutation bypasses the dispatcher. | source-verified |
-| Handler | `src/farmbench/engine/agronomy.ts#createAgronomySystem` advance body. | source-verified |
-| Engine mutation | `src/farmbench/engine/soil.ts#advanceWeedSeedbank` (+0.06 escape, +0.01 baseline, −0.18 control, −0.05 cover); `#decayHerbicideCarryover` (daily 0.02 + OM×0.006, exponent `days`). Live caller at `src/farmbench/engine/agronomy.ts:736-754` computes `weedControl = weededRecently(...)`. | source-verified |
-| Scheduler / Night caller | `createAgronomySystem` runs on the tick pipeline; source-only, no runtime verification. | source-verified |
-| Persisted state / invariants | `field.weedSeedbank`, `field.herbicideCarryover` written at `agronomy.ts:826,988`; bounded to 0..1; invariants at `assertStateInvariants`. | source-verified |
-| Observation | `buildObservation` / `get_field_status`. | source-verified |
-| Ledger / NAV / scoring | `weedSeedbank` feeds `seedbankPenalty` at `src/farmbench/engine/agronomy.ts#createAgronomySystem:406,421`; no direct ledger write. | source-verified |
+| Registry entry + phase | No direct tool; night/settlement seam only | source-verified |
+| Dispatcher validation | Not applicable | source-verified |
+| Handler | `engine/agronomy.ts:979-993` calls soil helpers from the night field pass | source-verified |
+| Engine mutation | `soil.ts#advanceWeedSeedbank` (1134) adds `0.06/0.01 * days` growth, subtracts `0.18` control and `0.05*days` cover; `#decayHerbicideCarryover` (1209) applies `(1 - daily)**days` with `daily=0.02+OM*0.006` capped at 0.5 | source-verified |
+| Scheduler / Night caller | `days: 1 / AGRONOMY_TICKS_PER_DAY` passed by the live caller — correct per-tick normalization | source-verified |
+| Persisted state / invariants | Both values bounded to [0,1] and written back to field state | source-verified |
+| Observation / alert | `get_field_status` exposes current seedbank/carryover | source-verified |
+| Ledger / NAV / scoring | Weed pressure reaches quality through `refinedRotationQualityFactor`/`fieldPestQuality` | source-verified |
 
 ## Positive path
 
-With a standing crop and no completed weed order, each agronomy tick applies `advanceWeedSeedbank({escaped:true})`; a cover crop adds another −0.05; carryover decays as `current*(1-daily)^days` with organic matter accelerating decay.
+An unmanaged stand accrues a small per-tick seedbank increment; control passes and cover crops reduce it; higher organic matter clears carryover faster.
 
 ## Negative / guard path
 
-`advanceWeedSeedbank` clamps input to 0..1; `decayHerbicideCarryover` throws a `RangeError` on negative or non-finite inputs; a completed weed order sets `controlled:true`. The guard is stale: `weededRecently` never expires (WF-08).
+Values clamp to [0,1]; non-finite `days` throws a `RangeError` before any write.
 
-## Citations
+## Exact source citations
 
-`src/farmbench/engine/soil.ts#advanceWeedSeedbank` (:1066), `#decayHerbicideCarryover` (:1135), `#projectWeedSeedbank` (:1084); `src/farmbench/engine/agronomy.ts:736-754`, `#createAgronomySystem`, `weededRecently` (:197).
+- `src/farmbench/engine/soil.ts#advanceWeedSeedbank`, `#decayHerbicideCarryover`, `#projectWeedSeedbank`
+- `src/farmbench/engine/agronomy.ts:979-993`
 
-## Stage findings
+## Evidence labels
 
-- **WF-02 — High — still-open (source-verified):** per-tick escape growth of 0.06 has no day reconciliation in the caller; four ticks/day imply saturation in roughly five days without control. Fix at `src/farmbench/engine/agronomy.ts:736` (normalize per-day inputs) and/or `src/farmbench/engine/soil.ts#advanceWeedSeedbank` (accept a `days` parameter).
-- **WF-08 — Medium — still-open (source-verified):** `weededRecently` at `src/farmbench/engine/agronomy.ts:197` accepts any completed weed order with no time window, so a single pass suppresses escape forever.
+**source-verified**; no runtime probe.
+
+## Stage-specific findings
+
+No source-verified defect at this stage; per-tick unit normalization is explicit in the live caller.

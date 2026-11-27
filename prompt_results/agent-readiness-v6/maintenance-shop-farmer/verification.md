@@ -1,23 +1,35 @@
 # Verification — maintenance-shop farmer
 
-## Documents and source read
+## What was run
 
-- Prompt: `prompts/45-maintenance-shop-farmer.md` (full).
-- Design docs: non-test `lat.md/` inventory and `lat.md/agent-readiness.md`; root `README.md` and `CHANGELOG.md` consulted.
-- Source modules read or symbol-verified: `src/farmbench/tools/registry.ts`, `src/farmbench/runner/tool-validation.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/tools/registry-types.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/registry/shop.ts` (`shopToolEntries` :28-88), `src/farmbench/tools/registry/machinery.ts` (`machineryToolEntries`), `src/farmbench/tools/registry/machinery-repair.ts` (`repairToolEntries`), `src/farmbench/tools/registry/machinery-logistics.ts`, `src/farmbench/tools/registry/finance.ts` (`get_upkeep` :518-540), `src/farmbench/engine/shop.ts` (`orderParts`, `onHandParts`, `maintenanceDue` :196/:204/:214, `openRepairJob`, `completeRepairJob`, `shopAlerts` :371-395, `DEFAULT_SHOP_BAY_HOURS` :35/:90), `src/farmbench/engine/machinery.ts` (`repairDowntimeDays`, `readyTickAfterDays`, `machineMaintenanceCostCents`, `applyMachineWear`, `breakdownHazard`, `rollBreakdown`, `machineGrounded`, `fullConditionValueCents`, `withRecomputedResale`, `repairQuoteCents`, `dealerRepairQuoteCents`, `machineSaleQuoteCents`, `machineFuelBurnL`, `coldStartFailureRisk`, `machineryNeglectUpliftWithLedger`), `src/farmbench/engine/machinery-system.ts` (`createMachinerySystem`, `applyMachineOdometer` :303, `applyMachineLayUp`, `machineryLedgerDebtPoints` :949-950), `src/farmbench/engine/events.ts:506`, `src/farmbench/engine/fuel-pricing.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/scoring.ts` (:458), `src/farmbench/engine/state/invariants.ts`.
+No application execution: no `bun test`, no check chain, no CLI command, no dispatcher probe, no live provider. **Runtime behavior is not re-probed.** Findings are **source-verified**; reference-year statements are **committed-artifact**/**historical**.
 
-## Evidence classes used
+## Source-verified checks
 
-- **source-verified** for registry, handler, engine, Night and scoring claims, including boolean-only due truth, ruleset gates, fixed bay cap and stale resale.
-- **committed-artifact** for published profitability flags.
-- **historical** for prior v4 material used only as leads.
-- No claim is labelled **runtime-probed**.
+| Check | Result | Citation |
+|---|---|---|
+| Registry uniqueness / visibility / schemas | Pass | `src/farmbench/tools/registry.ts:578,635,714,736,802` |
+| Dispatcher validation, alias normalization, idempotency, seed threading | Pass | `src/farmbench/runner/dispatcher.ts:832,915,1416-1438`; `tool-validation.ts:39`; `registry-types.ts:325` |
+| Shop tool names registered once | Pass | `tools/registry/{shop,machinery,machinery-repair,machinery-logistics}.ts` |
+| Parts authority, integer qty, lead days, caps, cash gates | Pass | `src/farmbench/engine/shop.ts:124-182` |
+| Maintenance countdown exposed | Pass | `src/farmbench/engine/shop.ts:196-214` |
+| Night service / wear / breakdown loop has live caller | Pass | `src/farmbench/engine/machinery-system.ts:217`; `machinery.ts:266,340,578,923` |
+| Resale recomputation has limited caller; event damage bypasses it | Fail (defect) | `machinery.ts:453`; `machinery-configure.ts:558`; `events.ts:507` |
+| Upkeep debt hidden in standard ruleset | Fail (defect) | `tools/registry/finance.ts:660-715` |
+| Shop bay hours fixed | Fail (defect) | `engine/shop.ts:35` |
+| Shop counterfactual lane | Fail | `lifecycle-drivers-environmental.ts:1589` |
 
-## What was not run
+## Symbol status (stale / absent — recorded as findings)
 
-No `bun test`, full check chain, CLI commands, scripts, dispatcher probes, or live providers were executed. No seed/ruleset/opening scenario was played.
+| Prompt-cited symbol | Current status |
+|---|---|
+| `src/farmbench/engine/machinery.ts#repairQuoteCents` | **Absent**. Current: `dealerRepairQuoteCents` (machinery.ts:875), `machineSaleQuoteCents` (:1511) |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | **Absent**. `realism_v1` deferral math in `machinery.ts#machineryNeglectUpliftWithLedger:1743` |
+| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | **Absent**. Lay-up notice present as `MACHINE_LAY_UP_NOTICE` at `machinery-system.ts:1458` |
+| `src/farmbench/engine/machinery.ts#breakdownHazard`, `#rollBreakdown`, `#machineGrounded` | Present at :266, :340, :578 (prompt path correct) |
+| `src/farmbench/engine/shop.ts#DEFAULT_SHOP_BAY_HOURS` | Present at :35 |
 
-## Caveats and unresolved checks
+## Limitations
 
-- A parallel remediation stream (A1–A16) may have changed source after this snapshot; re-check before treating MSH-05/06/08/12 as open.
-- Preventive-vs-reactive economics, exact breakdown cadence and `standard`/`realism_v1` NAV differences remain unresolved without a runtime probe.
+- A source-only audit can establish a stale resale basis or hidden debt; it cannot establish that a dispatcher run reaches terminal state profitably.
+- Filesystem reads intermittently returned `Input/output error`; every cited line was re-read until clean. No claim rests on a failed read.

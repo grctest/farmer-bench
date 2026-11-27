@@ -1,46 +1,41 @@
-# Stage 4 — Timing
+# Stage 4: Timing
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Verify fall-anhydrous blocks, wet-spring retention, nitrate-credit decay, split-N efficacy and top-dress cutoffs reach persisted records and are revalidated on activation.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`nutrient-timing.ts` helpers and `crop-operations.ts:248` split-N factor; no separate public timing tool.
 
-Fall-anhydrous soil-temperature blocks, wet-spring retention, nitrate-credit decay, split-N efficacy, incorporation and top-dress cutoffs from public arguments into persisted application records and completion; rejected orders do not mutate soil or inventory and queued orders revalidate.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/field-work.ts#fertilise_field — field_work, M/A/E` | one registered mutation entry | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#fertilise_field` | fallPlan/soilTempC/inhibitorUsed/applicationDay/nitrogenForm keys admitted | source-verified |
-| Dispatcher validation | `src/farmbench/tools/registry.ts#withRequiredArgs` | required fieldId/productId/rate alternatives enforced | source-verified |
-| Handler | `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder` | rejects blocked timing before creating an order | source-verified |
-| Engine mutation | `src/farmbench/engine/nutrient-timing.ts#fallAnhydrousAllowed / #wetSpringRetention / #splitNitrogenEfficacy` | timing factors applied in recommendation and completion | source-verified |
-| Scheduler / Night caller | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | queued activation revalidates resources | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder` | persists application day and effective N | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | timing blocks surfaced as notices | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | cost posts only on accepted order | source-verified |
+| Exposed | n/a engine-only | source-verified | Pass |
+| Executed | nutrient-recommendations.ts:349/356 | source-verified | Pass — fall/wet live |
+| Executed | crop-operations.ts#splitNitrogenEfficacy:248 | source-verified | Pass |
+| Executed | nutrient-timing.ts#nitrateCreditDecay:126 | source-verified | Fail — no caller (V29-01) |
+| Effective | fallAdjusted rate :639-646 | source-verified | Pass |
+| Observable | get_nitrogen_guidance | source-verified | Pass |
+| Repeatable | pure timing helpers | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-Fall-anhydrous and wet-spring rules have live callers in cornNitrogenRecommendation and splitNitrogenEfficacy; a queued order activates only when resources are bound.
+- **Public tool/action and schema:** Reached through `fertilise_field` and the agronomy tick; no standalone timing tool.
+- **Registration and availability predicate:** Order prerequisites: owned field, product inventory, machine/operator activation.
+- **Handler / dispatcher validation & normalization:** No separate handler; timing factors are embedded in the recommendation and application records.
+- **Engine mutation:** `fallAnhydrousAllowed`/`wetSpringRetention` gate the rate (nutrient-recommendations.ts:349/356); `nitrateCreditDecay` is never called.
+- **Scheduler / Night caller:** Agronomy completion consumes persisted application records.
+- **Persisted state and invariants:** Application timestamps and factors persisted; invariants validated.
+- **Observation / alert / recovery:** `get_nitrogen_guidance` reports fall plan and retention.
+- **Ledger / NAV settlement:** Retention factor inflates recommended rate and therefore cost.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-nitrateCreditDecay has no caller, so the decayed credit never reaches soil or completion (V29-01); rejected timing returns a code without touching inventory.
+- V29-01 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/engine/nutrient-timing.ts#fallAnhydrousAllowed`
-- `src/farmbench/engine/nutrient-timing.ts#wetSpringRetention`
-- `src/farmbench/engine/nutrient-timing.ts#nitrateCreditDecay`
-- `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V29-01 | Medium | nitrate-credit decay unwired. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

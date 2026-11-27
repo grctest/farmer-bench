@@ -1,41 +1,44 @@
 # Verification — `skid_loader_bucket`
 
-## Contract coverage
+## Evidence classes used
 
-| Required check | How it was satisfied | Evidence class |
+- **source-verified** — read directly from current `src/` during this audit.
+- **committed-artifact** — dated statement in root `README.md`/`CHANGELOG.md`; not treated as proof of current runtime behavior.
+- **runtime-probed** — none. No dispatcher probe, `bun test`, full check chain, live model, or `lat` CLI run was executed (no operator authorization for a probe).
+- **historical** — prior audit or design-document claim not used to establish status.
+
+## Declared audit frame
+
+seed `1` (declared only), ruleset `standard`, opening state = shipped catalog `starting_fleet` (no skid loader/attachment), horizon 365 days / 1,460 ticks. No probe was run under this frame.
+
+## Symbol status table
+
+| Prompt-cited symbol | Status | File:line / note |
 |---|---|---|
-| Read design docs first | Direct reads of all focused `lat.md/*.md` (machinery-labor, catalog-domains, environmental-systems, land-water, finance, scoring, tool-catalog, tool-domains, tools, tool-plumbing, navigation, simulation, invariants, catalog, catalog-loaders, agent-readiness, remediation-state, code-quality-improvements, entity-readiness-implementation) plus root `README.md` and `CHANGELOG.md`; no `plans/` or `deferred/` used for status | source-verified (intent) |
-| Seven stage gates | Applied per stage-01…stage-10; full trace recorded in each | source-verified |
-| TOOL_REGISTRY → schema → availability → handler → mutation → scheduler/Night → observation → ledger/NAV → invariants | Traced in every stage document | source-verified |
-| Every cited symbol / tool name verified with grep | All symbols below were grep-verified in current `src/farmbench`; absent symbols are findings, not assumed present | source-verified |
-| Distinctness of the three attachments | `skid_loader_bucket` appears **only** in `catalog/data/equipment.json:439-464`; no code branch names any of the three. Distinct catalog/acquisition/NAV/construct paths are generic; no entity-exclusive work gate exists (SLB-003) | source-verified |
+| `parseEquipmentCatalog` | present | `src/farmbench/catalog/equipment.ts:177-209` |
+| `EQUIPMENT_OPERATIONS` | present, includes `construct` | `src/farmbench/catalog/equipment.ts:8-30` |
+| `skid_loader_bucket` catalog entry | present, values match prompt | `src/farmbench/catalog/data/equipment.json:439-464` (1.8 m, 150000/75000/4000, construct, 0-day) |
+| `get_machinery_status` | present, one registration | `src/farmbench/tools/registry/machinery.ts:694-860` |
+| `buyMachine` / `sellMachine` / `leaseMachineCostCents` | present | `src/farmbench/engine/equipment-acquisition.ts:53-112` |
+| `checkMachineConfigure` | present | `src/farmbench/engine/machinery.ts:701-794` |
+| `applyMachineWear` / `weatherWearMultiplier` / `machineGrounded` / `GROUNDED_CONDITION` | present | `src/farmbench/engine/machinery.ts:152-175,232-255,509,578-580` |
+| `breakdownHazard` / `repairQuoteCents` / `resaleValueAtCondition` | present | `src/farmbench/engine/machinery.ts:266-276,855-885,400-412` |
+| `applyStructureConstruction` | present, live caller | `src/farmbench/engine/infrastructure-assets.ts:940-1008`; caller `src/farmbench/engine/crop-operations.ts:1211-1219` |
+| `CONSTRUCT_CONDITION_GAIN_PCT` | present = 10 | `src/farmbench/engine/infrastructure-assets.ts:89` |
+| `machineryToolEntries` / `buildObservation` / `computeNav` / `assertStateInvariants` | present | `registry/machinery.ts:690`; `observe.ts:2282+`; `scoring.ts:549-550`; `invariants.ts:1084,1271-1279` |
+| `requiredAttachmentId` / `attachmentKind` on public work order | handler reads but schema omits | `registry-work-orders.ts:320-332` vs `input-schema-fallbacks.json` key `start_work_order` — SLB-01 |
+| `stemCutRate` (not applicable to this entity) | absent | no symbol in `src/`; not required for skid loader attachment |
+| Entity-specific 365-day profit artifact | absent | no per-attachment driver or published figure (committed-artifact: `README.md:3-5` limits scripted baseline) |
 
-## Evidence-label ledger
+## Cross-checks performed
 
-| Label | Used for |
-|---|---|
-| `source-verified` | Every claim in the stage documents, derived by direct reads of current source; arithmetic from published constants |
-| `committed-artifact` | Historical audit packs (`entity-readiness/equipment/skid-loader/`, dated Nov 25) and `docs/reference/scripted-year-baseline.json`; not proof of today's behavior |
-| `runtime-probed` | **None** — no probe was authorized |
-| `historical` | Prior skid-loader audit's claim that construct work orders never settle; current source now calls `applyStructureConstruction` via `engine/crop-operations.ts#applyFieldOperationCompletion:1211-1219` |
+1. Read all non-test lat.md design docs relevant to machinery, catalog, environment, finance, scoring, tool catalog/domains/plumbing, navigation and implementation map; plus root README and CHANGELOG.
+2. Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` for the machinery and scheduler tools used here.
+3. Searched callers of every named helper listed in the prompt; recorded an absent or unwired caller as a finding where material (`applyStructureConstruction` has a live caller; the construct attachment selector has no public schema).
+4. Confirmed no duplicate tool registration for `get_machinery_status`, `buy_machine`, `lease_machine`, `sell_machine`, `configure_machine` (one entry each in their registries; `TOOL_BY_NAME` throws on duplicates per `lat.md/tools.md:15`).
+5. Confirmed integer money and unique ids at the ledger/invariant boundaries (`ledger.ts:398-416`, `invariants.ts:1084,1271-1279`).
 
-## Symbol / tool verification (grep)
+## What was explicitly not done
 
-| Name | Result |
-|---|---|
-| `skid_loader_bucket`, `skid_loader_blade`, `skid_loader_forks` | Present only in `catalog/data/equipment.json`; absent from all other `src/` files |
-| `EQUIPMENT_OPERATIONS`, `parseEquipmentCatalog` | `catalog/equipment.ts:8-29`, `:176-209` — present |
-| `buyMachine`, `leaseMachineCostCents`, `sellMachine` | `engine/equipment-acquisition.ts:53,107,83` — present |
-| `checkMachineConfigure`, `applyMachineWear`, `weatherWearMultiplier`, `machineGrounded`, `GROUNDED_CONDITION`, `breakdownHazard`, `repairQuoteCents`, `coldStartFailureRisk`, `resaleValueAtCondition`, `auctionSettlement` | `engine/machinery.ts` — all present |
-| `applyStructureConstruction`, `CONSTRUCT_CONDITION_GAIN_PCT` | `engine/infrastructure-assets.ts:813,46` — present; called by `engine/crop-operations.ts:1213-1215` |
-| `machineCapabilityVerdict` | `engine/scheduler/machine-capability.ts:93` — present; called at scheduler/index.ts:883,1033,1367 and registry-work-order-activation.ts:902 |
-| `buildObservation`, `computeNav`/`computeDetailedNav`, `assertStateInvariants` | `engine/observe.ts`, `engine/scoring.ts`, `engine/state/invariants.ts` — present |
-| `get_machinery_status`, `buy_machine`, `lease_machine`, `sell_machine`, `configure_machine`, `repair_machine`, `lay_up_machine`, `schedule_maintenance`, `start_work_order`, `activate_work_order` | Exactly one registration each in `tools/registry/*`; no duplicates, no placeholders; schemas present in `input-schema-fallbacks.json` |
-
-## Explicitly not run
-
-- `bun test`, full `bun run check` chain, dispatcher/public-dispatcher probe, and any live model provider — all excluded by the prompt contract. No runtime success is claimed; committed artifacts are dated evidence only.
-
-## Scope guardrails
-
-No file under `src/`, `tests/`, catalogs, config, `lat.md/`, or `plan-prompt/` was modified. All output lives in `entity-readiness/equipment/skid-loader-bucket/`.
+- No runtime dispatcher call, no `end_phase`/tick advance, no seed-1 playthrough, no `bun test`, no full check chain, no live provider. Every "success" statement is a source-level capability claim, not an observed run.
+- No source, test, catalog, config, lat.md, golden/reference, or other audit folder was modified. Only this output folder was written.

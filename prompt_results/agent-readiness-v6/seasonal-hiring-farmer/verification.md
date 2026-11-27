@@ -1,30 +1,29 @@
-# Verification — seasonal-hiring farmer (v6)
+# Verification — the seasonal-hiring farmer
 
-## Docs read
+## Audit parameters
 
-`agent-readiness-v6/README.md`; prompt `prompts/87-seasonal-hiring-farmer.md`; root `README.md` and `CHANGELOG.md`; non-test `lat.md/` docs including `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`, `navigation.md`, `machinery-labor.md`, `scheduler.md`, `community-welfare.md`, `environmental-systems.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`. Prior v3/v4 hiring reports were read only after current-source analysis and only as leads.
+- **Seed:** 1 (recorded example seed; no probe executed). Committed reference baseline covers seeds 1–3.
+- **Ruleset:** standard (default); `realism_v1` opt-in where a stage names it.
+- **Opening scenario:** canonical `survivalist-year` opening state via `buildStartingState` (4 phases M/A/E/N; 365 days / 1,460 ticks per year).
+- **Horizon:** 365 days / one crop year, terminal phase N.
+- **Runtime probe:** none. No `bun test`, no full check chain, no live model provider, no fixed-seed dispatcher probe. All behavioral claims are **source-verified**; committed reference figures are **committed-artifact**; prior audit claims are **historical** leads only.
 
-## Source modules read / verified
+## Method
 
-`tools/registry.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `tools/registry/labor.ts`, `tools/registry/labor-payroll.ts`, `tools/registry/labor-performance.ts`, `tools/registry/delegation.ts`, `tools/registry/finance.ts`, `engine/labour-management.ts`, `engine/labour-ramp.ts`, `engine/labor.ts`, `engine/labor-system.ts`, `engine/crew-morale.ts`, `engine/worker-performance.ts`, `engine/wellbeing-system.ts`, `engine/task-assignments.ts`, `engine/scheduler/index.ts`, `engine/scheduler/capacity.ts`, `engine/finance/payroll-night.ts`, `engine/finance/obligations-night.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/observe-views.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/state/invariants-foundation.ts`, `docs/reference/scripted-year-baseline.json`.
+Read the full prompt, the current non-test `lat.md/` design map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` and the domain docs named by the prompt), root `README.md` and `CHANGELOG.md`, then re-derived behavior from current `src/`. Every cited symbol was checked for a definition and for callers outside its defining file; a helper with no live caller is reported as a finding, not quoted as an implemented loop.
 
-## Evidence classes used
+All prompt-87 cited symbols are present. Live callers: `externalLaborAllowed` (5), `hireMarketPoolSize`/`hireMarketCandidate`/`hireSurgeMultiplier`/`hiringCostCents` (1 each in labor.ts), `onboardingRampDays` (labour-management.ts + hire tool + remaining-days helper), `planChore` (2), `rollTaskAttendance` (4), `workerAvailable` (8), `capacityResourcesForState` (7), `moraleBand` (2), `resignationRisk` (5), `updateWorkerDay` (4), `settleWorkerPay` (1), `createLaborSystem`/`runNightDomainPasses` (labor-system.ts/systems.ts), `payrollPenaltyCents` (4), `payrollPenaltyNight` (finance-system.ts), `workersCompPremiumCents`/`workersCompClaimCents` (labor-system.ts), `setLabourReserve` (labor.ts), `reserveDrawCostCents` (inside resolveNightEmergency), `isOwnerUnavailable` (3), `workerPerformanceReport` (3), `noticeEnablingTool` (observe-views.ts), `assertFoundationSeams` (invariants.ts). Only `resolveNightEmergency` lacks a Night caller (H-01).
 
-- **source-verified** — every finding traced to a current source symbol and line.
-- **committed-artifact** — reference-year figures from the committed JSON.
-- **historical** — prior audit statuses used only as leads.
-- No **runtime-probed** evidence is claimed.
+## Evidence classification
 
-## Explicit non-execution statement
+- **source-verified** — read directly in current `src/farmbench` during this audit.
+- **committed-artifact** — a dated repository artifact (e.g. `docs/reference/scripted-year-baseline.json`); dated evidence, not proof of today's runtime.
+- **historical** — a prior audit report used only as a lead.
+- **runtime-probed** — none in this audit.
 
-No `bun test`, full check chain, CLI command, script, runtime probe, dispatcher probe, or live model provider was run. All conclusions are source-only; no runtime success is claimed.
+## Limitations
 
-## Source-snapshot caveat
+- Source-only arithmetic can establish a defect or an impossibility; it cannot prove a fixed-seed dispatcher path succeeds or that this persona is profitable.
+- No persona-pure A/B season exists for this narrow strategy; seed-1 reference profitability does not establish it.
+- Intermittent filesystem I/O contention during the audit was handled with retries; any file that could not be re-read is not claimed as verified.
 
-A separate parallel session is editing source under a consolidated remediation plan (A1–A16). Two v4 still-open items are visibly closed in this snapshot; any finding mapped to a plan action may change after it. Re-check live source before claiming an item remains open.
-
-## Unresolved checks
-
-- Whether a calendar-derived market phase exists under another symbol (no `marketPhaseForDay` found here).
-- Whether a staffed-crew fixed-seed run is profitable (not probed).
-- Whether the capacity reserve change alters published capacity/reference figures (not quantified).

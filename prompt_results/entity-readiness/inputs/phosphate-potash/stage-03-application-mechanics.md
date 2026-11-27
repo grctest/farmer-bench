@@ -1,34 +1,21 @@
-# Stage 3 — Application mechanics — `fertilizer-p2o5 / fertilizer-k2o`
+# Stage 03 — Application mechanics — fertilizer-p2o5 / fertilizer-k2o
 
-`fertilise_field` completion converts P₂O₅/K₂O rates to elemental P/K via `fertilizerNutrientApplication` and calls `applyNutrients`, mutating real soil phosphorus and potassium pools. Unlike N, P/K do not get split-N efficacy, retention factors or acidification.
+**Verdict: Pass (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
-|---|---|---|---|
-| Work order validates fertilizer category + lb unit + `isFertilizerProductId` | source-verified | PASS | src/farmbench/tools/registry-work-orders.ts:841-866 |
-| Inventory reservation across open orders | source-verified | PASS | src/farmbench/tools/registry-work-orders.ts:1157-1183 |
-| `fertilizerNutrientApplication` P/K branches use elemental conversion | source-verified | PASS | src/farmbench/engine/fertilizer.ts:59-66; src/farmbench/engine/soil.ts#p2o5KgHaToElementalPKgHa:780, #k2oKgHaToElementalKKgHa:785 |
-| `applyNutrients` writes P/K pools via `applyNutrientFlux` | source-verified | PASS | src/farmbench/engine/soil.ts:636-645, 697-738 |
-| Inventory consumption and ledger posting at completion | source-verified | PASS | src/farmbench/engine/crop-operations.ts:284-299, 483 |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Application mutates persisted soil | source-verified | crop-operations.ts:259-268 (`fertilizerNutrientApplication` -> `applyNutrients`) |
+| Nutrient conversion is exact | source-verified | P: `p2o5KgHaToElementalPKgHa(rateKgHa)`; K: `k2oKgHaToElementalKKgHa(rateKgHa)` (fertilizer.ts:62-65) |
+| Work order requires delivered inventory | source-verified | crop-operations.ts:483-529 (`consumeFertilizerInventory`, lots in `lb`) |
+| Settlement posts expense once from consumed value | source-verified | crop-operations.ts:276-285 |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `fertilise_field` with required field/product/rate; optional `growthStageAtApplication`, `incorporationPlanned`, machine/operator, zones.
-- **Registration/availability.** As stage 1; field_work, M/A/E, single provider-visible entry.
-- **Handler.** `createFertilizerWorkOrder:829` → inventory check → `maybeActivateCropWorkOrder:1928`; proposed orders without machine/operator remain activatable.
-- **Engine mutation.** `applyFertilizerWorkOrder:191`: `baseApplication = fertilizerNutrientApplication(productId, rate, order.acres/field.acres)`, then `applyNutrients(field.soil, baseApplication)` (no N efficacy multiplier for P/K).
-- **Scheduler/Night caller.** `runTick:80`, `systems.ts:144`, completion at `crop-completion.ts:2361`.
-- **Persisted state/invariants.** `field.soil.phosphorusKgHa`/`potassiumKgHa`; invariants at `invariants.ts:715-730`.
-- **Observation/alert.** `get_fertilizer_applications`, `get_field_status`.
-- **Ledger/NAV.** `consumeFertilizerInventory:484` preserves book value; crop value from persisted soil.
-- **Exact source symbols.** `fertilizer.ts:32`; `soil.ts#applyNutrients:636`, `#p2o5KgHaToElementalPKgHa:780`, `#k2oKgHaToElementalKKgHa:785`; `crop-operations.ts:259-274`.
-- **Evidence class.** Source-verified.
+- Work-order creation: `createFertilizerWorkOrder` (registry-work-orders.ts:902-1110) requires catalog product with nutrient basis and a positive rate (caller rate or planned zone prescription), then reserves delivered `lb` lots.
+- Completion: `applyFieldOperationCompletion` dispatches fertilize effects to the helper above. `applyNutrients`/`applyLime` write `soil.nitrogenKgHa`/`phosphorusKgHa`/`potassiumKgHa` or `soil.ph` directly; these are persisted field-state fields.
+- **Reference basis:** removal roughly 0.40 P2O5 and 0.30 K2O per corn bushel.
+- **Stale/caller concern:** The `expiredStock`/`expiryDay` inputs are caller declarations with an `expiredOverride` (registry-work-orders.ts:1036-1065), i.e. the expiry guard is not backed by persisted lot state (F-I1). `rateLbPerAcre` is caller-chosen with no published upper bound (F-I2).
 
-## Gate notes
-
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS (real soil P/K mutation). Observable PARTIAL. Settled/durable PASS. Repeatable PASS.
-
-## Stage verdict
-
-**Partially functional** — P/K soil mutation source-verified; runtime not probed.
+No runtime probe; soil arithmetic is source-derived.

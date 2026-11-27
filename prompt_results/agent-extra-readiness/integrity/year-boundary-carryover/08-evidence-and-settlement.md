@@ -1,33 +1,23 @@
 # Stage 8 — Evidence and settlement
 
-## Question
+**Design claim.** A fixed-seed 365-day year should show TTL, caps, machine holds and ages intact past day 365.
 
-After a fixed-seed 365-day year crossed by a bounded sleep, do the TTL, caps, holds and ages show up intact and settled in observable evidence, or does the view reset with the crop-year clock?
+**Source-verified settlement summary.**
+- Pause TTL uses `absoluteRunDay` when the caller supplies `clock.yearIndex`: `carry-over.ts#pausedDays:260-277`, live Night caller `scheduler/index.ts:1898-1913`.
+- Machine hold uses the same path: `carry-over.ts#isStale:280-289`, Night caller `scheduler/index.ts:1924-1929`.
+- Overdue bump cap is enforced nightly with a persisted counter: `scheduler/index.ts:1972-1979`, `OVERDUE_BUMP_CAP = 7` (`carry-over.ts:57`); auto-cancel at 21 absolute days overdue (`:1956-1961`).
+- Resume decisions are re-validated through `autoResumeDecision` with explicit year indices in both tool and Night callers (`tools/registry/scheduler.ts:1402-1420`, `scheduler/index.ts:2004-2021`).
+- Lifecycle expiry compares `(yearIndex, day)` pairs (`options.ts:443-452`, `ecosystem-markets.ts:434-446`) from the Night composer caller `finance-system.ts:119`.
+- Bounded sleep/clock: `phase-controller.ts#parseSleepRequest` `(1, 30]`, `phase-advance.ts#advanceSleepDays` with `MAX_END_DAY_TRANSITIONS = 5`.
 
-## Intended contract (docs)
+**What works (source-verified).** The suspected boundary-reset seam is not present; all tracked carryover values are absolute-day or `(yearIndex, day)` keyed and their live callers supply the year index. The bounds (21-day cancel, 7 bumps, 5-day hold) are applied continuously across the boundary.
 
-`lat.md/tools.md#Observations` (lines 19–25): `buildObservation` projects fields, work orders, alerts, deadlines and notices into one view; a paused order surfaces an alert naming recovery tools. `lat.md/scheduler.md#Carry-over and resume` promises bounded retention and a capped bump. `lat.md/simulation.md#Farm state and invariants` says invariants gate every committed tick. `lat.md/provenance-integrity.md#Snapshot integrity` says snapshots are re-verified on read, so the post-boundary diff is trustworthy evidence.
+**What is broken/missing for an agent.**
+1. No `carryover` observation block — remaining TTL, bump budget and hold days are invisible (Stages 1-4).
+2. Nullable `pausedYearIndex`/`dueYearIndex` legacy states age as 0 until re-anchored (Stage 5).
+3. Manual tool resume relaxes the operator gate vs the Night path (Stage 6).
+4. **Probe blocker:** `bun` unavailable; no `--seed 1` dispatcher probe or test run was performed, so no observed runtime diff across the boundary is claimed.
 
-## What works
+**Settlement verdict.** Carryover mechanics are live and correctly keyed in source; the remaining work is observability and a fixed-seed boundary regression test. See [findings-and-fixes.md](findings-and-fixes.md).
 
-- The run is real and invariant-clean: end-to-end probe reached `1:27:morning` with `totalTicks: 1564` and `invariantAtEnd: 'ok'`. The work-order record retained its literal fields (`pausedDay: 350`, `pausedYearIndex: 0`), and `WORK_ORDER_COMPLETE` notices were emitted on a real completion in the resume-decision probe.
-- Financial lifecycle settlement is observable as evidence: `OPTION_AUTO_SETTLED` notice + `settledOptionIds` at `1:5` (stage 7 probe).
-- The tool surface reaches the re-validation state machine: `get_work_order_resume` returned `decisionCode` and `autoCancelPausedDays` both before and after the boundary, and `resume_work_order` returned `WORK_ORDER_PAUSED` (a live rejection, not a crash) after the boundary.
-
-## What is broken or missing for an AI agent
-
-- The view resets in meaning even though state is intact. `WorkOrderObservation` (`observe.ts:273-293`) is a `Pick` of `WorkOrderState` that excludes `pausedDay`, `pausedYearIndex`, `overdueBumps`, and `stale`. At `1:27` the agent sees `status: 'paused_operator'`, `priority: 0`, `dueDay: null` with no signal that 42 days have elapsed and the order should have been cancelled at 21.
-- `get_work_order_resume` publishes only the static `autoCancelPausedDays: 21` (`scheduler.ts:898-916`); the resume-decision probe confirms there is no remaining-TTL field. There is no `overdueDays`/`overdueBumps` readout, so "bump budget spent" is indistinguishable from "caps stopped at the boundary".
-- The queued-order alert message (`observe.ts:913-914`) prints `priority` and `dueDay` but not an absolute overdue day or bump count, so the one place that does mention priority cannot show the cap either.
-- No audit artifact records the boundary crossing: the sleep result (`clock.ts:79-99`) reports requested days, interrupt, and wake triggers only. A reviewer diffing snapshots gets the fields but not the fact that the year rolled or that aging was reset.
-- Documentation is internally inconsistent about this exact seam: `lat.md/agent-readiness.md#V2 re-analysis` says `autoResumeDecision` "has no caller", while the current tree has three live callers; `lat.md/testing-readiness.md#Stress horizons and comparability` says carry-over ages reset (true for scheduler) in the same breath as upkeep/lifecycle aging (false for finance lifecycle). An agent grounding on these docs gets contradictory intent.
-
-## Fix
-
-1. Extend `WorkOrderObservation` and the `get_work_order_resume` result with `pausedAbsoluteDay`, `pausedDays`, `pausedDaysRemaining`, `overdueDays`, `overdueBumps`, and `stale`.
-2. Have `end_phase` sleep data include the absolute-day delta and a `crossedCropYearBoundary` flag; emit a notice from the Night carry-over pass when a pause/overdue age crosses the boundary.
-3. Reconcile the two `lat.md` anchors above with the current implemented state (three live `autoResumeDecision` callers; scheduler carry-over resets, finance lifecycle carries) — proposed text only; this audit did not edit `lat.md/`.
-
-## Evidence citations
-
-`observe.ts:273-293,858-919`; `tools/registry/scheduler.ts:185-204,898-916`; `clock.ts:79-99`; `carry-over.ts:330-350`; probes `e2e.ts` (`afterBoundary`, `resumeAfter`, `lifecycleSnapshot`, `invariantAtEnd`), `resume-decision.ts` (`toolDecisionAtStart`, `telemetry.plannedResumes`), `lifecycle.ts`.
+**Evidence class:** source-verified. No runtime probe run.

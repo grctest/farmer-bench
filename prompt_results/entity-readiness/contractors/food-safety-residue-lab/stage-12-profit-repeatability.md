@@ -1,32 +1,54 @@
-# Stage 12 — Profit and repeatability
+# Stage 12: Profit and repeatability
 
-**Stage verdict: Not verifiable (economic) / Partially functional (technical).** A fixed-seed 365-day run cannot be evaluated here because dispatcher probes are not authorized. Source arithmetic shows a passing sale settles cash while a failing sale blocks revenue and may levy a 30,000-cent fine; there is no test fee to pay, so the "buy a result and check the gate" cost/benefit loop has no price on the purchase side. Repeat cycles respect withdrawal memory and lot-stable draw coordinates, but no profitability evidence exists for this entity.
+Checks a second test respects withdrawal memory and lineage and reconciles fee versus value.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `src/farmbench/tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries`: `run_residue_test` (order 63.71), `cancel_residue_test` (63.72), `clear_honey_residue`; read surface `get_food_safety_status` in `w3-read-tools.ts`. |
+| Exported schema | `run_residue_test` has a hand-written closed schema: `lotId` (minLength 1), `testKind` enum ['antibiotic-screen','foreign-matter'], optional `productId`, `sampleId`; required lotId+testKind. Caller result/fee/fine keys are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry registered once; `TOOL_BY_NAME` duplicate guard; domain `observe`, phase M/A/E. |
+| Handler | `run_residue_test` calls `residueTestRequired`, `matchingWithdrawalActive`, `traceabilityComplete`, `residueTestOutcome`, `withPersistedResidueResults` and `postLedgerEntry`; sale-side gates call `residueTestAcrossLots`, `lotConsumptionBlock` and `apiarySaleBlocked`. |
+| Engine mutation | Persists `residueTestResult` on the lot, posts a 1,500c `professional_fees`/`cash` pair, and recomputes cash. Sale paths persist `residueFinePosted`, violation and standing hits. |
+| Scheduler / Night caller | Withdrawal clocks advance via tick-based arithmetic (`withdrawalTicks` converted from catalog days) in livestock treatment paths; no separate Night lab queue. |
+| Persisted state / invariants | Lot `residueTestResult`, `apiaryResidueViolation`/honey hold, `extendedSystems.marketSalePaths.residueFinePosted`; `assertFoodSafetyState` and `assertApiaryContracts` validate seams from `assertStateInvariants`. |
+| Observation / alert | `get_food_safety_status` publishes residueRequired, withdrawalActive, lot hold and apiary block (`w3-read-tools.ts:420-476`); rejection codes carry enabling tools. |
+| Ledger / NAV settlement | Fee posts at test time; 30,000c fine posts at a failed livestock sale (`registry-livestock-sales.ts:639-666`) with buyer standing -10; honey holds clear through `clearApiaryResidueViolation`. |
+| Exact source symbols | `food-safety-residue-lab.ts#runResidueTest`; `food-safety.ts#matchingWithdrawalActive#residueTestOutcome` |
+
+## Stage-specific reality
+
+A second lot or a new crop year gets a fresh result keyed by product+lot; the same lot is once-only (`food-safety-residue-lab.ts:123-141`). Withdrawal memory remains in herd treatment records and `matchingWithdrawalActive` still blocks early tests. A passing screen preserves sale eligibility worth the realized lot value; a failed sale costs the 30,000c fine and standing. No fixed-seed treated-animal season was run.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Passing sale settles cash; failing sale blocks revenue | source-verified | `registry-livestock-sales.ts:745-795` (success), `:463-529` (rejection) | PASS (source) |
-| Fine risk is bounded/integer and state-derived | source-verified | `RESIDUE_TEST_FINE_CENTS = 30_000` (`food-safety.ts:107`), `Number.isSafeInteger` guard (`registry-livestock-sales.ts:468`) | PASS |
-| Test cost to compare against sale value | source-verified | no fee/service cost exists | FAIL (**FSL-01**) |
-| Second cycle respects withdrawal memory | source-verified | treatment withdrawal persists as absolute ticks (`livestock-health.ts:37-62`), apiary `honeyWithdrawalUntilTick` absolute (`registry-livestock-bees-actions.ts:520`) | PASS |
-| Fresh lot lineage on second cycle | source-verified | `traceabilityComplete` requires id + origin (`food-safety.ts:297-320`); new lots minted each harvest/extraction | PASS |
-| Fixed-seed profitability evidence | source-verified / not probed | no residue-lab-specific reference or counterfactual; committed baseline (`docs/reference/scripted-year-baseline.json`) is a dated artifact, not this entity's proof | NOT VERIFIABLE |
-| Repeat fine does not accumulate | source-verified | no dedupe (FSL-03) | FAIL (**FSL-03**) |
+| Second cycle respects memory/lineage | food-safety-residue-lab.ts:123-141; food-safety.ts:70-95 | source-verified | full |
+| Net value of a passing screen | not executed | runtime-probed | not performed |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `sell_product`/`sell_spot`/`sell_direct`, `get_residue_status`, `get_food_safety_status`, `manage_livestock action:treat`. Schemas generated; no `fineCents`/`fee` caller arg.
-- **Registration / availability predicate.** As prior stages; no seed/ruleset/scenario/horizon was executed, so this stage records the source-level economics only.
-- **Handler.** Sale success/rejection (`registry-livestock-sales.ts:463-529,745-795`), lineaged lot settlement (`market-sale-paths.ts`), apiary honey settlement (`registry-apiary-harvest.ts`).
-- **Engine mutation.** Cash/ledger/inventory on success; fine + standing on failure; no fee leg.
-- **Scheduler/Night caller.** `runTick` (`tick.ts:80-105`) advances clock; no lab system. A 365-day horizon is enforced at dispatcher (`dispatcher.ts:1195-1223`).
-- **Persisted state + invariants.** Withdrawal/lot state across tick/year as stage 10; invariant hub `assertStateInvariants` (`invariants.ts:89`).
-- **Observation/alert.** Fine and risk disclosed before sale (`quotes.ts:680-688`, `w3-read-tools.ts:435-436`).
-- **Ledger/NAV settlement.** No test fee; fine posts (FSL-03); `scoreFarmRun` (`scoring.ts`) sees cash after fine.
-- **Evidence class:** **source-verified** for mechanics; **not verifiable** for profitability; no `runtime-probed` claim.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **FSL-01 (Critical)** — no purchasable test, so no test cost to balance against sale value.
-- **FSL-03 (High)** — repeated fines break repeatability economics.
+none recorded for this stage
+
+## Stage verdict
+
+Technical repeatability supported; economic viability not established.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

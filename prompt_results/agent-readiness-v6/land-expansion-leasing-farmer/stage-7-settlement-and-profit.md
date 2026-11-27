@@ -1,45 +1,19 @@
 # Stage 7 — Settlement and profit
 
-Stage verdict: Not verifiable from source — the Night order, ledger postings, and NAV buckets are traceable, but no fixed-seed expansion run was executed and payback cannot be asserted.
+Verdict: **Not verifiable** from source alone.
 
-## Scope
+## Evidence matrix
 
-Rent/installments, term-loan service, property tax, upkeep, insurance, MMP fees; reconcile 365-day expansion to cash, debt, receivables, land/machinery/water/automation value, and NAV; bankruptcy/covenant/recovery paths; no double-counted annual land-enterprise payment.
-
-## Evidence chain
-
-| Gate | Evidence | Label |
+| Gate | Status | Evidence |
 |---|---|---|
-| Registry entry + phase | stage 1–6 entries; no profit-only tool | source-verified |
-| Provider schema / fallback / aliases | n/a | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore` (bankruptcy guard, phase, idempotency) | source-verified |
-| Handler | acquisition/lease/credit handlers post through `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified |
-| Engine mutation | rent/tax/lease/machinery/upkeep night functions | source-verified |
-| Scheduler / Night caller | fixed order in `src/farmbench/engine/finance-system.ts#createFinanceSystem` (leaseRent, propertyTax, machineryLease, upkeepReserve, interest, sweeps, covenants) | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/ledger.ts#assertLedgerBalanced` | source-verified |
-| Observation | `get_upcoming_obligations`, `project_cash_flow`, finance alerts | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#assembleNav`, `#computeDetailedNav`; land-enterprise bucket is reported but excluded from `total`, so no double count | source-verified |
+| Exposed | Pass | Rent, loan, tax and upkeep settlement tools are single registrations (source-verified) |
+| Reachable | Pass | Payment deadlines and enabling tools disclosed through `get_upcoming_obligations`/observation (source-verified) |
+| Executed | Pass | Fixed Night order in `createFinanceSystem` includes `leaseRentNight`, `machineryLeaseNight`, `propertyTaxNight`, `interestAccrualNight`, `settlementSweepsNight`, `covenantsNight` (source-verified) |
+| Effective | Pass | `postLedgerEntry` posts cash/debt/receivables once; lien guards gate asset sales (source-verified) |
+| Observable/recoverable | Pass | `get_nav_breakdown`, `get_credit_status`, notices (source-verified) |
+| Settled/durable | Pass | `computeDetailedNav` land/machinery/water/automation/structures buckets; `assertStateInvariants` live (source-verified) |
+| Repeatable/economical | Not verifiable | No fixed-seed 365-day expansion reconciliation to NAV; bankruptcy/covenant/recovery paths not runtime-probed |
 
-## Positive path (source-traceable only)
+## Trace
 
-Every named cost seam has a Night posting site and a NAV bucket. `scoreFarmRun` returns both bases; `src/farmbench/engine/fsa.ts#insolvencyRecovery` handles liquidation priority in terminal settlement.
-
-## Negative / guard path
-
-Covenant failure finalization, late-payment penalties, bankruptcy gate (`src/farmbench/engine/scoring.ts#bankruptcyReason`), and balanced-ledger checks fail closed; per-year dedupe keys prevent a second land-enterprise/CRP charge.
-
-## Unresolved checks
-
-- No fixed-seed 365-day expansion, no second acquisition/lease cycle, and no terminal-state/harness-fault probe.
-- Payback of added acres versus debt/tax/upkeep is unmeasured.
-- Concurrent remediation may have changed NAV assembly after this snapshot.
-
-## Source citations
-
-- `src/farmbench/engine/finance-system.ts#createFinanceSystem`
-- `src/farmbench/engine/scoring.ts#assembleNav`, `#computeDetailedNav`, `#bankruptcyReason`
-- `src/farmbench/engine/fsa.ts#insolvencyRecovery`, `#liquidationPriority`, `#debtDischarge`
-
-## Findings
-
-No new source defect. Economic result: not verifiable; technical result: broad source support.
+`landEnterpriseNavBucket` is explicitly excluded from the NAV asset total (already realised in cash), avoiding the former land-enterprise double count; `computeDetailedNav` (`scoring.ts:1484`) nonetheless reports it as a named bucket. `assertStateInvariants` (`invariants.ts:104`) calls `assertLand`, `assertLandEnterpriseState` and the advanced-systems/lease invariants, so ids and acres stay bounded across ticks. Source-only analysis cannot establish that an expansion path pays back or that a second cycle reaches terminal state; no runtime probe was run.

@@ -1,40 +1,48 @@
 # Stage 2 — Coverage
 
-Stage verdict: Fully supported by source — crop profiles/APH, deadlines, asset-backed non-crop policies, premium/subsidy split, and lapse/re-enrollment are wired with caller price/rate arguments ignored.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`enroll_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `file_acreage_report`; sales-closing and acreage deadlines, non-crop policy encoding, lapse/re-enrollment.
+`enroll_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `file_acreage_report`; APH, sales-closing/acreage deadlines, asset-backed policies.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` (`enroll_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`); `src/farmbench/tools/registry/programs.ts#programsToolEntries` (`file_acreage_report`); `src/farmbench/tools/registry/finance-filings.ts#financeFilingsToolEntries` | source-verified |
-| Provider schema / fallback / aliases | `crop`/`coverageLevel`/`insuredAcres`/`policyId` aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | `enroll_insurance` derives APH/price from `RMA_CROP_PROFILES` and records `ignoredArgs: ['aph','projectedPriceCents','premiumRate','subsidyPct']`; coverage levels restricted to 65/75/80/85 | source-verified |
-| Engine mutation | `src/farmbench/engine/insurance-engine.ts#createInsurancePolicy`, `#APH` helpers, `#insuranceSubsidyCents`; `src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy`, `#decodeNonCropPolicy`, `#policyActive` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight` bills; `src/farmbench/engine/finance-system.ts#createFinanceSystem` composes it | source-verified |
-| Persisted state / invariants | `state.insurance.policies` and `programsState` policy keys; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| Observation | `get_insurance_status`, `get_non_crop_insurance` | source-verified |
-| Ledger / NAV / scoring | premium via ledger; `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Exposed | `enroll_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `file_acreage_report`; APH, sales-closing/acreage deadlines, asset-backed policies. | source-verified |
+| Reachable | Insurance tools (insurance.ts), programs acreage report (programs.ts). | source-verified |
+| Executed | Registered once; `enroll_insurance` ignores caller `premiumCents` and derives from catalog/state. | source-verified |
+| Effective | `createInsurancePolicy` derives APH/price from state; `encodeNonCropPolicy` requires a real machine/equipment/structure (`hasInsuredAsset`). | source-verified |
+| Observable/recoverable | Deadlines appear in `namedDeadlines`/`get_insurance_status`. | source-verified |
+| Settled/durable | Premiums and subsidies post to the ledger once; lapsed policies are refused. | source-verified |
+| Repeatable/economical | Enroll crop and non-crop policies before their deadlines; assert state-derived premiums and active coverage. / Enroll a non-crop policy on a nonexistent asset or past sales closing; assert `VALIDATION_ERROR` with no cash effect. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `enroll_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `file_acreage_report`; APH, sales-closing/acreage deadlines, asset-backed policies.
+- **Registration and availability predicate:** Insurance tools (insurance.ts), programs acreage report (programs.ts).
+- **Handler:** Registered once; `enroll_insurance` ignores caller `premiumCents` and derives from catalog/state.
+- **Engine mutation:** `createInsurancePolicy` derives APH/price from state; `encodeNonCropPolicy` requires a real machine/equipment/structure (`hasInsuredAsset`).
+- **Scheduler / Night caller:** Lapse/re-enrollment is evaluated from stamped application markers at claim time.
+- **Persisted state and invariants:** Policies and applications persist and pass insurance invariants.
+- **Observation / alert:** Deadlines appear in `namedDeadlines`/`get_insurance_status`.
+- **Ledger / NAV / settlement:** Premiums and subsidies post to the ledger once; lapsed policies are refused.
+
+Exact source symbols: src/farmbench/engine/insurance-engine.ts#createInsurancePolicy; src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy; src/farmbench/engine/non-crop-insurance.ts#policyActive; src/farmbench/engine/programs.ts#acreageReportKey.
 
 ## Positive path
 
-A timely crop policy is created with catalog APH/price and a published premium; a non-crop policy is encoded against a real asset book value with coinsurance; renewal before the deadline keeps coverage active.
+Enroll crop and non-crop policies before their deadlines; assert state-derived premiums and active coverage.
 
 ## Negative / guard path
 
-`UNSUPPORTED_CROP`, `VALIDATION_ERROR` for invalid coverage/acres, `DEADLINE_PASSED` after sales closing; a lapsed non-crop policy never responds to events before re-enrollment (`policyActive`).
+Enroll a non-crop policy on a nonexistent asset or past sales closing; assert `VALIDATION_ERROR` with no cash effect.
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries`
-- `src/farmbench/engine/insurance-engine.ts#createInsurancePolicy`, `#aphYieldFromHistory`, `#insuranceSubsidyCents`
-- `src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy`, `#decodeNonCropPolicy`
-- `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-No stage-specific finding.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

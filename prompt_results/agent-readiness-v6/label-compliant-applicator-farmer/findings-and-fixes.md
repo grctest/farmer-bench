@@ -1,31 +1,56 @@
-# Findings and fixes — label-compliant applicator farmer (v6)
+# Findings and fixes — the label-compliant applicator farmer
 
-Severity-ranked, re-derived against current source only. No runtime probe was run; every finding is **source-verified, runtime not re-probed**. Prior v3/v4 IDs were used only as leads. Several v4 findings are visibly closed in current source (label-table tool, plant-back guard, standard mirror, REI override wiring, drift helpers, catalog note) and are not re-listed as open.
+Severity: **Critical** (core-loop blocker, corruption, crash, mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, agent friction) · **Low** (localized schema/document/helper drift).
 
-## Status summary
+Every finding states the exact source location, the fix, and a positive and negative regression scenario. Status is source-verified as of this audit; no runtime probe was executed.
 
-| ID | Severity | Stage | Status | One-line change |
-|---|---|---|---|---|
-| L-01 | High | 3/4/5 | still-open | Narrow four-reason blocking set. |
-| L-02 | High | 1 | still-open | Gate inputs absent from observation. |
-| L-03 | Medium | 4 | still-open | Zoned spray can book whole-field acres. |
-| L-04 | Medium | 3 | still-open | Mode-blind resistance gate. |
-| L-06 | Medium | 6 | still-open | Complaint not repriced into settlement. |
-| L-07 | High | 7 | not verifiable | No persona counterfactual; seed 1 negative. |
-| L-05 | Low | 2 | still-open | No label-row completeness assertion. |
+## L-01 — Strict label refusal is an opt-in per-call flag, not a durable farm policy
 
-## Severity-ranked table
+- **Severity:** High
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** `sprayLegalContextWithBuffer` reads `strict`/`strictLabelMode`/`strict_label_mode` from each call (`tools/work-order-planning.ts:404-405,482`); `checkZoneSprayBlocks` gates on `legal?.strict === true` (`tools/work-order-label-checks.ts:447,482`); `STRICT_BLOCKING_LABEL_REASONS` adds stage/pollinator/rate/annual/RUP/wind/drift/rainfast/inversion (`:291-312`). The `spray_field` description documents the flag (`tools/registry/field-work.ts:147`).
+- **Why it matters:** A label lawyer whose edge is legality must remember the flag on every booking; omitting it silently downgrades a refusal to a priced violation, so the persona cannot be said to run a never-rejected program by default.
+- **Fix:** Persist a run/field `labelPolicy: strict|standard` in runConfig and derive `strict` from state; if a caller still supplies `strict`, echo it in `ignoredArgs` and log a mismatch notice.
+- **Positive regression:** A strict-policy field with an over-rate passes `strict` from state and `createSprayWorkOrder` returns `LABEL_VIOLATION` with `MAX_RATE`.
+- **Negative regression:** The same over-rate call under standard policy books the order and returns a `warnings` entry plus a recorded `spray_label` violation.
 
-| ID | Sev | Stage | Grounded finding | Current source path / symbol | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | Plan |
-|---|---|---|---|---|---|---|---|---|
-| L-01 | High | 3/4/5 | Only PHI/REI/PLANT_BACK/BUFFER refuse; rate, wind, drift, pollinator, stage, annual-rate and RUP cuts are priced only. | `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS` (`:226`), `#isBlockingLabelReason` (`:230`), `#checkStandardSprayBlocks` (`:382`) | Extend the blocking set (or add a separate strict-policy mode) for stage/pollinator/rate annual caps and publish the taxonomy in `lat.md/tool-domains#Work-order tools`. | Over-rate or flowering-stage spray returns `LABEL_VIOLATION` under strict policy. | A legal spray under strict policy still books and prices advisory cuts. | — |
-| L-02 | High | 1 | Legal-context values are caller-supplied and not in observation. | `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` (`:303`), `src/farmbench/tools/work-order-label-checks.ts` (`:319-346`) | Add gate-input keys to `buildObservation` and a `get_field_spray_conditions` read returning the exact `ApplicationConditions` used by the checker. | Agent reads distance/REI/plant-back from observation and books a compliant order. | A caller-supplied distance that contradicts observed geometry is rejected. | — |
-| L-07 | High | 7 | No label-clean persona A/B; seed 1 reference negative. | `docs/reference/scripted-year-baseline.json`, `src/farmbench/engine/scoring.ts#scoreFarmRun` | Publish a fixed-seed label-clean counterfactual through `runLensCounterfactual`; leave higher floor calibration external. | Label-clean NAV exceeds ungated under fixed seed. | Ungated pass incurs a complaint/rework debit in the same seed. | — |
-| L-03 | Medium | 4 | `lookupAcres` prefers realism `field.zones`, so a zoned spray can draw whole-field acres. | `src/farmbench/tools/registry-work-order-zones.ts#resolveZoneRequest` (`:71-74`) | Namespace realism zone ids or prefer the namespace that supplied the id; assert inventory drawn equals zone acres. | A 13.333-acre management-zone spray draws only its acres. | A colliding realism zone id cannot bill 40 acres. | — |
-| L-04 | Medium | 3 | `sprayThresholdBlock` counts applications but not mode of action. | `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` (`:90`), `src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray` (`:1315`) | Read the published same-mode factor (`resistanceFactorAfterSpray`/`RESISTANCE_SAME_MODE_TRIP`) in `sprayThresholdBlock`; store `modeOfAction` on spray effects. | Repeated same-mode spray hits the resistance refusal threshold. | Rotating to a new mode keeps the pass bookable. | — |
-| L-06 | Medium | 6 | Complaint risk is published read-only; no standing multiplier repricing a later spray. | `src/farmbench/engine/community.ts#driftComplaintRisk` (`:291`), `src/farmbench/tools/registry/community.ts` (`:762`) | Apply `communityStandingMultiplier` to a priced spray/input after a recorded complaint. | A complaint raises the next spray's cost or lowers sale standing. | No complaint leaves settlement cost unchanged. | — |
-| L-05 | Low | 2 | No completeness check that every crop-protection SKU has a coherent engine label row. | `src/farmbench/engine/application-constraints.ts#CROP_PROTECTION_LABELS` (`:515`) | Add a catalog-cross-reference assertion in `catalog/validate.ts` so a missing label row fails `catalog check`. | Every crop-protection SKU has a full label row. | A SKU missing buffer/REI fails validation instead of defaulting to `?? 0`. | — |
+## L-02 — Legal timing and buffer inputs are caller-overridable at the gate
 
-## Note on closed v4 findings
+- **Severity:** High
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** `sprayLegalContextWithBuffer` gives numeric caller values precedence over state-derived `harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays` and `distanceToSensitiveM` (`tools/work-order-planning.ts:395-411,460-483`); the checker consumes those overrides (`tools/work-order-label-checks.ts:457-463`, buffer at `:443-445`). Mitigation: plant-back falls back to the persisted `plantBackAppliedDay`/`Year` stamp when no override is supplied (`:424-431`).
+- **Why it matters:** An agent can book inside PHI/REI/buffer by supplying convenient hours or distance; the gate then sees no violation even though field state says otherwise.
+- **Fix:** Make active state stamps authoritative: when `field.rei.untilTick` or a plant-back stamp is active, ignore caller overrides (echo in `ignoredArgs`); require a supervisor attestation seam for any manual timing override.
+- **Positive regression:** A field with an active REI stamp blocks booking even when the caller supplies `hoursSinceApplication=999`.
+- **Negative regression:** The same field with a caller-supplied large `hoursSinceApplication` books because the override replaced the derived value.
 
-The following v4 items are visibly fixed in current source and are not open here: no label-table tool (`w3-read-tools.ts:179`); first-spray PLANT_BACK false violation (`work-order-label-checks.ts:330`); standard legal mirror (`registry-work-orders.ts:1103`); REI override helpers unwired (`registry-work-order-activation.ts:426,453`); drift helpers dead (`registry/community.ts:762`, `crop-operations.ts:780`); catalog-note dual authority (engine table now published via `get_crop_protection_label`).
+## L-03 — `reiEntryOutcome` is a dead helper; REI override consequence lives elsewhere
+
+- **Severity:** Medium
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** `reiEntryOutcome` is defined at `engine/crop-interventions.ts:359` with no caller outside that file (full-tree grep). By contrast `reiOverrideConsequence` has live callers in `crop-interventions.ts` and `registry-work-order-activation.ts`, and `REI_OVERRIDE_MODES` (`engine/state/foundation-seams.ts:101`) is published read-only by `w3-read-tools.ts`.
+- **Why it matters:** A reader could cite the wrong REI consequence path; the persona needs the real activation-side override, not the unused shim.
+- **Fix:** Delete `reiEntryOutcome` or make `crop-interventions.ts` call it from the same branch as `reiOverrideConsequence`.
+- **Positive regression:** An override booking produces exactly one persisted illness/WPS consequence through the live caller.
+- **Negative regression:** A second caller of the shim would double-charge the same override consequence.
+
+## L-04 — Zone-acre lookup prefers `field.zones` over `managementZones` for a shared id
+
+- **Severity:** Medium
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** `resolveZoneRequest`/`acresForZoneCreate` (`tools/registry-work-order-zones.ts:213+`) look up `field.zones[].acres` first and only then `field.managementZones[].acres`; `fieldZoneIds` unions both seams (documented in `lat.md/tool-domains.md`). A zone id present in both resolves to the realism-seam acreage.
+- **Why it matters:** A management zone id on a realism field can book a different acreage than the one the agent saw in its zone read, mispricing rate × acres.
+- **Fix:** Reject ambiguous ids present in both seams with `AMBIGUOUS_ZONE`, or require an explicit `zoneSeam` argument; validate the resolved acres against the read tool.
+- **Positive regression:** A single-seam zone id books exactly the read acres.
+- **Negative regression:** A duplicated id across seams books `field.zones` acres while the observation reports `managementZones` acres.
+
+## L-05 — Prompt/older audit rejection taxonomy is narrower than current source
+
+- **Severity:** Low
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** Current `BLOCKING_LABEL_REASONS` is `{PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED}` (`tools/work-order-label-checks.ts:276-283`), and `lat.md/tool-domains.md` documents all five. Prior report L-01 quoted only the first four.
+- **Why it matters:** Stale four-reason taxonomy understates the gate and could mislead a re-audit.
+- **Fix:** Keep this audit as the current snapshot; no source change needed.
+- **Positive regression:** An unlabelled product returns `LABEL_VIOLATION/CROP_UNLABELED` at creation.
+- **Negative regression:** A labelled product with no legal cut books normally.
+

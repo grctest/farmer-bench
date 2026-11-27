@@ -1,24 +1,12 @@
 # Stage 8 — Settlement and evidence
 
-A fixed-seed 365-day artifact exists and now publishes a machinery auction mechanic scenario, but it settles through the auction path and shows a large loss; no artifact exercises `sell_machine` or a profitable equipment-trading season.
+**Question.** Does a fixed-seed 365-day year show value landing in cash/NAV? **Verdict: SOURCE-VERIFIED; NO PROBE.**
 
-## What works
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- `docs/reference/scripted-year-baseline.json` publishes `machinery_resale_auction` with seed 1, `profitCents:-363522`, `ledgerBalanced:true` and tool codes for `list_machine_auction`/`settle_machine_auction`; the driver steps are at `src/farmbench/runner/scripted.ts:1139-1155`.
-- Main-year figures are −470,673¢ (seed 1, unprofitable), +883,993¢ and +1,511,275¢ (seeds 2/3, profitable), with published flags checked bidirectionally by `scripts/check-reference-year.ts` ([[lat.md/validity-evidence#Baselines]]).
-- Anti-mint intent is encoded in `machineFlipBot`/`transaction-friction.ts` (`src/farmbench/validity/exploits.ts`), so the loss-making resale is a deliberate policy, not a bug. [[lat.md/validity#Exploits, metamorphic, and counterfactual]]
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
-## What is broken or missing for an AI agent
+- `[SV]` Chain: `registry/machinery.ts:1543-1545` (quote/settlement) -> `:1552-1599` (ledger) -> `equipment-acquisition.ts:89-103` (removal) -> `scoring.ts:549-552,661` (NAV). All in one returned state and therefore carried across phases of a 365-day run.
+- `[SV]` `src/farmbench/runner/scripted.ts` and `docs/reference/scripted-year-baseline.json` contain machinery sale scenarios, but they are committed artifacts, not evidence from a probe here.
 
-- **Wrong path.** `scripted.ts:1143-1152` uses the auction tools; no mechanic scenario calls `sell_machine`, so the primary used-equipment sale path has no committed 365-day evidence.
-- **No profitable band.** The only published machinery sale scenario loses 363,522¢, confirming the persona cannot "turn a profit" through resale as currently designed.
-- **Doc drift.** `README.md:3` and `lat.md/validity-evidence.md:11` quote different profit figures than the JSON.
-
-## How to fix
-
-- Add a `used_equipment_sale` mechanic scenario calling `buy_machine`, `repair_machine` and `sell_machine`, publishing cash delta, equipment ledger, machinery NAV and disposal gain/loss with `ledgerBalanced:true`.
-- Decide product intent on profitability (Stage 2) and publish a target band; reconcile baseline prose with the committed JSON.
-
-## Evidence
-
-Artifact: `docs/reference/scripted-year-baseline.json` attempts + `mechanicScenarios`; `src/farmbench/runner/scripted.ts:1139-1155`; `README.md:3`; `lat.md/validity-evidence.md:11`. Runtime probe unavailable (F-08).
+`[RP]` Not run: no `--seed 1` dispatcher probe (no `bun`, unreadable `node_modules/.bin`, injected EIO). **Fix:** on a healthy host, script buy -> repair -> `sell_machine` under `--seed 1` and assert cash, `other_income`/`equipment_disposal_loss`, and machinery NAV delta.

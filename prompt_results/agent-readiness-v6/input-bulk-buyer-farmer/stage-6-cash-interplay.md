@@ -1,39 +1,47 @@
-# Stage 6 — Cash interplay
+# Stage 6: Cash interplay — input-bulk-buyer-farmer
 
-## Stage verdict: Partially functional
+## Stage verdict
 
-Prepaid inputs, the payable wall and operating-line interest are visible, but bulk inputs are always prepaid and excluded from payables, and no inventory carrying cost exists.
+Partially functional (source-verified).
 
 ## Scope
 
-Trace prepaid inputs, payable-wall visibility, operating-line interest and any actual inventory carrying cost; distinguish modeled credit cost from narrative.
+Prepaid inputs, payable-wall visibility, operating-line interest and any actual inventory carrying cost; modeled credit cost distinguished from narrative.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `get_upcoming_obligations` finance group, `project_cash_flow`, `get_input_market` | source-verified |
-| Provider schema/fallback/aliases | read-only horizon argument | source-verified |
-| Dispatcher validation | read-only at night | source-verified |
-| Handler | `upcomingObligationItems(state, horizonDays)` aggregates scheduled payables, loans, premiums, rent, wages, property tax (obligations-night.ts:55-115) | source-verified |
-| Engine | `PAYABLE_SCHEDULED_KINDS = {contractor_booking, lease_payment, coop_capital_call}` excludes `input_delivery` (obligations-night.ts:46-50, 105) | source-verified |
-| Credit | `accrueInterest`, `creditDecision`, `creditRatePct` (finance.ts, credit.ts) model debt cost only | source-verified |
-| Night caller | `lendingNight` interest accrual; no inventory carrying pass in `createFinanceSystem` | source-verified |
-| Persisted state/invariants | cash/ledger agreement via `assertStateInvariants` | source-verified |
-| Observation | payable wall in `Observation.cashFlow`; high-severity finance alert when payables exceed cash | source-verified |
-| Ledger/NAV/scoring | prepaid cash debit; `FORCED_LIQUIDATION_HAIRCUTS` is the only stock-value haircut | source-verified |
+| Prepaid posting | `placeInputOrder` debits input/cash once at order time | source-verified |
+| In-transit read | `inputOrdersInTransitCents` derives prepaid exposure from scheduled orders | source-verified |
+| Payable wall | `upcomingObligationItems` filters by `PAYABLE_SCHEDULED_KINDS` | source-verified |
+| Exclusion | `input_delivery` is not in that set, so prepaid bulk buys never appear on the wall | source-verified |
+| Interest | `accrueInterest`, `creditDecision` and `creditRatePct` are live for debts/line | source-verified |
+| Carrying cost | No per-lot per-day inventory carrying charge exists in finance Night passes | source-verified |
+| Terminal basis | `FORCED_LIQUIDATION_HAIRCUTS` discounts stock only at liquidation | source-verified |
+| Ledger / NAV | Posting is single-writer and reconciles cash | source-verified |
 
 ## Positive path
 
-An agent sees a 14-day payable/cash runway, borrows an operating line if needed, and pays interest through the Night lending pass.
+An agent sees operating-line interest and in-transit totals; credit cost is real for borrowed money.
 
-## Negative/guard path
+## Negative / guard path
 
-Bankruptcy gate closes the loop when payables exceed cash; no carrying charge accrues on held fertilizer or diesel inventory.
+**IB-05:** prepaid bulk inputs are invisible on the payable wall. **IB-02:** holding a full shed is free until the terminal haircut, so the "carry cost" story is narrative rather than modeled.
 
-## Findings
+## Exact source citations
 
-- **IB-02 (High):** no inventory carrying cost exists in any Night finance pass; holding bulk stock is free except for terminal haircuts. Fix: add a bounded per-lot-per-day carry charge registered in `src/farmbench/engine/finance-system.ts#createFinanceSystem` with a new hash-ordered slot and golden review.
-- **IB-05 (Medium):** `input_delivery` items are excluded from `PAYABLE_SCHEDULED_KINDS`; fix by adding optional post-delivery terms to `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` or documenting that all bulk inputs are prepaid in `lat.md/machinery-labor.md#Inputs and upkeep`.
+- src/farmbench/engine/input-market.ts#placeInputOrder#inputOrdersInTransitCents
+- src/farmbench/engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS#upcomingObligationItems
+- src/farmbench/engine/finance.ts#accrueInterest
+- src/farmbench/engine/credit.ts#creditDecision#creditRatePct
+- src/farmbench/engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS
 
-Source label: source-verified throughout. No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+- **IB-02 (High):** no inventory carrying cost.
+- **IB-05 (Medium):** prepaid deliveries excluded from payable wall.

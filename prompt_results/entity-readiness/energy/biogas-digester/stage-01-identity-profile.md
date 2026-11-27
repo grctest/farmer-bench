@@ -1,32 +1,33 @@
 # Stage 01 — Identity and profile — biogas digester
 
-Gate classification: **Partial (Exposed/Executed pass; Observable partial)**.
+Gate classification: **Fully functional (observation caveat F-BG-01)**.
 
 ## Evidence matrix
 
 | Claim (label) | Source |
 |---|---|
-| source-verified: 100-head minimum | `diversified-enterprises.ts#DIGESTER_MIN_HEAD:256` |
-| source-verified: 2,000,000¢ capital, 1,000,000¢ annual revenue | `diversified-enterprises.ts#DIGESTER_CAPITAL_CENTS:273`, `#DIGESTER_ANNUAL_REVENUE_CENTS:274` |
-| source-verified: flat biogas decision | `diversified-enterprises.ts#BIOGAS_REVENUE_IS_FLAT:286` |
-| source-verified: build gate and power gate | `diversified-enterprises.ts#buildDigester:884-907` |
-| source-verified: status tool omits head gate and due day | `diversification.ts#get_enterprise_status:360-404` (F-09) |
-| source-verified: 60/40 state-derived NAV expression | `diversified-enterprises.ts#digesterNavDeltaCents:870-877` |
-| committed-artifact: digester gates on herd size | `lat.md/enterprise-economics.md#Diversified enterprises:47` |
+| source-verified: 100-head gate | `engine/diversified-enterprises.ts#DIGESTER_MIN_HEAD:258` |
+| source-verified: 2,000,000¢ capital / 1,000,000¢ annual | `engine/diversified-enterprises.ts#DIGESTER_CAPITAL_CENTS:283, #DIGESTER_ANNUAL_REVENUE_CENTS:284` |
+| source-verified: flat-revenue decision | `engine/diversified-enterprises.ts#BIOGAS_REVENUE_IS_FLAT:296` |
+| source-verified: status publishes gate/condition/due day/lots | `tools/registry/diversification.ts#get_enterprise_status:565-601` |
+| source-verified: observation mislabel | `engine/observe-views.ts:1058` |
 
 ## Full implementation trace
 
-Public tool/actions: `build_digester` (markets, M/A/E), `get_enterprise_status` (markets, `*`).
-Schema/registration: one entry each in `diversificationToolEntries` (`diversification.ts:245-269`, `:359-404`); uniqueness asserted by `registry.ts#TOOL_BY_NAME`; generated closed fallback schemas with no required arguments; provider-visible (no placeholder).
-Availability: `availableToolsForState:519` filters by phase/prerequisite/domain; neither declares a prerequisite, so both appear from the opening state. Head, power and cash gates are handler-side and non-destructive.
-Handler → engine mutation: `build_digester` calls `buildDigester(state, clock)` with no caller economics; status reads raw `diversified` plus economics constants.
-Engine mutation: none for identity; `buildDigester` sums `herd.head` and compares with `DIGESTER_MIN_HEAD`, checks `powerAvailable`, rejects duplicates, then posts capital and appends a structure and `DigesterState`.
-Scheduler/Night: no scheduler work order; `powerAvailable` reads grid/generator seam which Night can change via `advancePowerNight`.
-Observation/alert: `get_enterprise_status` returns digesters (id, installed year/day, capital, annual revenue, last settled year) but not the head gate, flat flag, condition, due day or digestate lot (F-09). `buildObservation#diversified` shows counts only.
-Ledger/NAV/settlement: identity is published in status data; `digesterNavDeltaCents` is arithmetic (1,000,000 + 1,200,000 − 2,000,000 = 200,000¢), not a posting.
-Invariants: digester records are not validated by `assertDiversifiedState` (F-10).
-Evidence class: source-verified; no runtime probe.
+**Public tool/action.** `build_digester` (`diversification.ts:362`), `settle_biogas_revenue` (:387), `apply_digestate` (:448), `get_enterprise_status` (:488).
+
+**Schema/registration.** One entry per name in `diversificationToolEntries`; provider-visible via `providerVisibleTools`/`exportToolSchemas`; no placeholder.
+
+**Availability.** All four are `markets` domain, phases `M/A/E` except status `*`; gates are handler-side and state-derived.
+
+**Handler/engine.** `buildDigester` (`diversified-enterprises.ts:908`) reads herd head, `powerAvailable`, cash and existing digesters; all constants published above are module exports.
+
+**Persisted state/invariants.** `diversified.digesters` record plus a NAV-bearing structure; `invariants-extra.ts#assertDiversifiedState:291-315` now bounds count, ids, dates, capital/revenue and year stamp.
+
+**Observation.** `get_enterprise_status.digesterStatus` publishes installed, herdHead, requiredHead, headShortfall, gateMet, flatRevenue, annualRevenueCents, condition, settlementDueDay, lastSettledYearIndex and digestate lots; `get_observation.energyExport` mislabels the NAV delta as annual revenue (F-BG-01).
 
 ## Conclusion
 
-Constants and gates are implemented, but the agent cannot read the 100-head requirement or the settlement cadence from any status tool. Partially functional.
+Identity and all numbers are state-derived and readable from status. Fully functional with one observation mislabel.
+
+Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.

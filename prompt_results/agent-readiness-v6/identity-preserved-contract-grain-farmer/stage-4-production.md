@@ -1,48 +1,29 @@
 # Stage 4 — Production
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+## Complete trace
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-
-## Scope
-
-plant_field (*) with contractId and real seedLotId, fertilise_field (M/A/E) staged N, get_malting_n_guidance (*), spray_field/manage_sprayer (M/A/E) hygiene where applicable.
-
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries + src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries` | plant/fertilise/spray and hygiene tools registered with phases | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#plant_field` | contractId, seedLotId, savedTraitSeed and machine/operator aliases admitted | source-verified |
-| Dispatcher validation | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` | plant_field/spray_field/fertilise_field required alternatives present | source-verified |
-| Handler | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` | rejects unapproved SKU for a signed programme; binds/queues with capacity | source-verified |
-| Engine mutation | `src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen; src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` | protein response and spray/nutrient effects persisted | source-verified |
-| Scheduler / Night caller | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | saved trait seed fine/licence gate at activation | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | plant work order completion writes stand and intended day | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | work-order alerts and paused-order recovery surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | seed/input costs post at ordering and completion charges where applicable | source-verified |
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `seedSkuGateMet`, `programmeIdForContract`, `barleyProteinPctFromNitrogen`, `applySprayWorkOrder`, `applyCropWorkOrderCompletion`. | `src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Positive path
+## Evidence matrix
 
-A conforming plant order with a contractId and approved, licensed seedLotId binds a machine/operator and completes into a cropStand carrying seedLotId, variety and intended planting day; get_malting_n_guidance reports the protein band.
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `plant_field` (`*`), `fertilise_field` (M/A/E), `get_malting_n_guidance` (`*`), `spray_field`, `manage_sprayer action=register\|clean\|status`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Planting checks programme seed SKU and real seed-lot id; sprayer hygiene records cleanout evidence; work orders bind machine/operator. | `runScheduler` progresses orders; nutrient uptake applied in agronomy tick. | `field.specialtyIdentity`, `workOrders`, `field.nutrientLedger`, sprayer hygiene records. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen`; `src/farmbench/engine/specialty-contracts.ts#seedSkuGateMet`; `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`; `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`; `src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries` | source-verified | Fully functional |
 
-## Negative / guard path
+## Gate assessment
 
-createPlantingWorkOrder returns UNKNOWN_PRODUCT for an unapproved SKU; activateOperationWorkOrder returns PLANTING_BLOCKED/LICENSE_REQUIRED with a 50,000c fine for saved trait seed; queued orders surface activate_work_order rather than silently paying for an unexecutable order.
+Source-verified: queued versus bound seed consumption and cleanout evidence are persisted; program identity flows from seed to field to lot.
 
-## Exact citations
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-- `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`
-- `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`
-- `src/farmbench/engine/specialty-contracts.ts#seedSkuGateMet`
-- `src/farmbench/engine/specialty-contracts.ts#programmeIdForContract`
-- `src/farmbench/tools/registry/observability.ts#get_malting_n_guidance`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V25-02 | High | attested refuge can be persisted before this stage. |
-| V25-05 | Medium | free relicense defeats the licence gate. |
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,41 +1,27 @@
-# Stage 10 — NAV and resale
+# Stage 10 — NAV and resale (`flower_grading_line`)
 
-Verdict: **Not functional** for the line. NAV counts structures generically, but there is no flower line structure, no resale/auction path and no disposal invariant to verify.
-
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail (entity) | Generic sale tools; no line target |
-| Reachable | Fail | No owned line |
-| Executed | Fail | No sale call |
-| Effective | Fail | No condition-driven value |
-| Observable and recoverable | Fail | No line valuation |
-| Settled and durable | Fail | No cash/inventory post |
-| Repeatable and economical | Fail | No keep-vs-sell path |
+Verdict: **partially functional** for adjacent lines; **not functional** for the named line. Evidence class: **source-verified**.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| NAV is live | `src/farmbench/engine/scoring.ts#computeNav:757`, `#computeDetailedNav:1484` | Structures/value-added buckets; no flower line | source-verified |
-| Line build appends structure | `src/farmbench/engine/value-added-processing.ts#buildProcessingLine:427` | For known lines only | source-verified |
-| Ledger is authority | `src/farmbench/engine/ledger.ts#postLedgerEntry:141` | No flower line sale row | source-verified |
-| Invariant covers value-added | `src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState:863` | Known lines/batches only | source-verified |
-| Design intent requires NAV | `lat.md/scoring.md:9`, `lat.md/crop-operations.md:58` | Generic NAV/line docs | committed-artifact |
+| Gate | Evidence | Source symbol |
+|---|---|---|
+| Capital → NAV | `buildProcessingLine` appends a `StructureState` with `resaleValueCents = capitalCents` | `engine/value-added-processing.ts:539–551` |
+| Bouquet line NAV | capital 1,800,000¢ counted once via `computeNav.structures` | `value-added-processing.ts:147`; `engine/scoring.ts:540–698` |
+| Postharvest flower bench NAV | `buildPostharvestLine` appends a structure with resale = capital | `engine/postharvest.ts:372–382` |
+| Inventory NAV | Finished lots valued at `consumedValue + cost`; `computeNav.inventory` reads lot values | `value-added-processing.ts:696–700`; `scoring.ts:540–553` |
+| Resale authority | Structure sale uses condition-scaled resale and caller-proof auction math (`lat.md/tool-plumbing`, committed-artifact; source in `tools/registry/structures.ts`) | source-verified |
+| Invariants | Line caps and value consistency checked in `assertStateInvariants` | `engine/state/invariants-extra.ts:131, 867` |
 
-## Full trace
+## Complete trace
 
-1. **Public tool/action + schema.** Generic sale tools; no flower line id.
-2. **Registration / availability.** `TOOL_REGISTRY:578`; no flower predicate.
-3. **Handler.** No flower line sale handler.
-4. **Engine mutation.** No disposal mutation.
-5. **Scheduler / Night caller.** No auction settlement.
-6. **Persisted state + invariants.** No flower line state.
-7. **Observation / alert.** No valuation.
-8. **Ledger / NAV settlement.** `computeNav:757` cannot count an absent line.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc rows **committed-artifact**.
-
-## Findings
-
-FGRD-09 (Medium). Fix: once the line exists, ensure `computeDetailedNav:1484` counts it once and `assertValueAddedState:863` holds across disposal; price any resale from persisted condition without double-counting proceeds. See `findings-and-fixes.md`.
+- **Tool/action**: `build_processing_line`, `sell_structure`, `get_nav`-style readouts.
+- **Registration/availability**: structure sale is machinery domain; line build is field_work.
+- **Execution**: one structure per kind; `ALREADY_INSTALLED` prevents a duplicate asset.
+- **Scheduler/Night**: condition/write-down handled by shared structure systems.
+- **Persisted state/invariants**: structures and lots persist across ticks.
+- **Observation**: `get_value_added_status` exposes line ids and batches; NAV readout bucketed.
+- **Ledger/NAV settlement**: purchase posts `equipment` debit / `cash` credit; no double count of proceeds and asset because a sale removes the structure.
+- **Exact fix**: when adding `flower_grading_line`, give it a profile `capitalCents` so `buildProcessingLine` creates the NAV structure automatically; add an invariant assertion that a flower line structure exists for each owned line.
+- **Positive regression**: building the line increases `computeNav().structures` by exactly its capital and the ledger records one matching debit.
+- **Negative regression**: a duplicate build returns `ALREADY_INSTALLED` with unchanged NAV and cash.

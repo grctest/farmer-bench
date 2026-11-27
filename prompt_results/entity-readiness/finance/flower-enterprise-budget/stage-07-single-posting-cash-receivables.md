@@ -1,35 +1,22 @@
-# Stage 7 — Single posting of cash and receivables
+# Stage 07 — Single posting of cash and receivables
 
-**Gate result:** Exposed ✓ (generic guards) · Reachable ✗ · Executed ✗ · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional** (FBE-08).
-
-## Persona
-
-Seed `1`, `standard`, default opening, 365-day horizon. **source-verified** current code; **committed-artifact** intent from `lat.md/finance.md`, `lat.md/invariants.md`. Runtime not re-probed.
+**Verdict: Functional for the generic guards; no flower-specific enterprise reconciliation.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| `postLedgerEntry` posts balanced double entries | `engine/ledger.ts#postLedgerEntry:141` | source-verified | Settled ✓ (generic) |
-| `buildSettlementTicket` reconciles a grain load once | `elevator.ts#buildSettlementTicket:842` | source-verified | Settled ✓ (generic) |
-| `lienSaleGuard` refuses pledged sale without release | `lender.ts#lienSaleGuard:661-669`; `core/errors.ts:52,98` | source-verified | Effective ✓ (generic) |
-| `assertStateInvariants`/`assertWithholdingReconciled` validate state | `state/invariants.ts#assertStateInvariants:102`; `labor.ts#assertWithholdingReconciled:221` | source-verified | Settled ✓ (generic) |
-| `DUPLICATE_BATCH` blocks reprocessing the same raw lot | `value-added-processing.ts:519-527` | source-verified | Settled ✓ (generic) |
-| No flower lot/receivable reaches any outlet | `harvest.ts:538`; `schemas.ts:43` | source-verified | **Reachable ✗** (FBE-08) |
-| No flower-specific double-sale/lien code | `lender.ts:661`; `core/errors.ts:52` | source-verified | Effective ✗ (FBE-10) |
+| `postLedgerEntry` posts each sale once | `engine/ledger.ts#postLedgerEntry`, `assertLedgerBalanced` | Balanced sequential posting; closed ledger refused (CA `finance.md#Ledger`) | S/CA |
+| `buildSettlementTicket` reconciles receivables | `engine/elevator.ts#buildSettlementTicket`; `get_contract_settlement` ticket read (`quotes.ts:685-720`) | One ticket per load/sale | S |
+| `assertWithholdingReconciled` / `assertStateInvariants` prevent double sale | `engine/labor.ts#assertWithholdingReconciled`; `state/invariants.ts#assertStateInvariants:175` | Structural checks; no graded lot double sale detected in current wiring | S |
+| Liens honoured at every flower outlet | `market-channels.ts#lienSaleGuard` at `593`; `markets.ts`, `markets-tool-sell-spot.ts` guard sites | `SALE_REQUIRES_LIEN_RELEASE` on pledged lots | S |
 
-## Full trace
+## Complete trace
 
-- **Public tool / action + schema.** `sell_spot`, `sell_direct`, `sell_product`, contract tools; sale schemas carry no caller price (`markets-tool-sell-spot.ts:94-150`). No flower lot.
-- **Registration / availability predicate.** `registry.ts:714`; sale handlers require a live lot with a resolvable product; no flower lot.
-- **Handler.** Generic sale handler applies `settledLotPriceCents:123`, `lienSaleGuard:661`, posts through `postLedgerEntry:141`.
-- **Engine mutation.** Generic sale consumes the lot and posts cash/receivable once; no flower sale.
-- **Scheduler / Night caller.** `tick.ts:26-43`; `marketing-contracts.ts#settleDueCollections` collects receivables.
-- **Persisted state and invariants.** Ledger/withholding/receivable invariants validated at `state/invariants.ts:102`, `labor.ts:221`. No flower entries.
-- **Observation / alert.** `buildObservation:2280` for known sales only.
-- **Ledger / NAV settlement.** Generic guards verified live; unreachable for flowers.
-- **Exact symbols.** `ledger.ts:141`; `elevator.ts:842`; `lender.ts:661`; `core/errors.ts:52,98`; `labor.ts:221`; `state/invariants.ts:102`; `dispatcher.ts:832,1606`.
-
-## Defects
-
-FBE-08 (Medium): single-posting/lien/double-sale guards are live but have no flower caller. FBE-10 (Medium): no flower-specific codes.
+- **Tools / handlers**: `sell_spot`, `sell_direct`, `sell_product` (redirect for crop lots), `settle_elevator` (rejects bunch lots).
+- **Engine mutation**: one ledger posting per successful sale; inventory quantity decremented once.
+- **Night caller**: quality decay and any payable wall updates.
+- **Persisted state / invariants**: ledger, inventory, `marketSalePaths` counters; invariant hub.
+- **Observation / alert**: `get_inventory`, `get_notices`, `get_cash_flow_statement`.
+- **Ledger / NAV**: receivables in `computeDetailedNav` (`scoring.ts:585,617`); no flower-specific enterprise ledger (FBE-02).
+- **Evidence class**: S/CA; no runtime probe.

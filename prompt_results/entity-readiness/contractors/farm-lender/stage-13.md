@@ -1,45 +1,55 @@
-# Stage 13 — Invariants, guard paths and 365-day durability
+# Stage 13: Invariants, guard paths and 365-day durability
 
-**Bottom line:** The invariant hub runs on every tick and on persisted reads; package filing, pledging, breach and lien release keep the checked fields valid. Two structural gaps survive: `pay_off_lien` can desynchronise `finance.debtCents` from ledger liabilities (no invariant covers it), and year-scoped breach markers plus `lender_spread_step_up_pts` are never cleared, so old breaches permanently block rollover and permanently raise rates. **Partially functional.**
+Checks filing, pledging, breach, lien release and tick preserve valid state.
 
-## Full trace
+## Complete trace
 
-| Trace element | Reality | Exact source symbols | Evidence class |
-|---|---|---|---|
-| Public tool / action + exact schema | `file_lender_package`, `pledge_collateral`, `pay_off_lien`, `release_lien`, `record_returned_payment`, `borrow_operating_line`, `get_lender_status` | `finance-credit.ts:437-938`; `finance.ts:153-184,875-1006` | SV |
-| Registration / availability predicate | M/A/E; wrong-phase calls rejected by dispatcher phase locks with `lockedUntilPhase` | `registry.ts:498-517`; `tools.md` (CA) | SV/CA |
-| Handler | Guard handlers return original state on rejection; idempotent keys prevent duplicate markers/notices | `finance-credit.ts:504-521,637-653,906-912`; `lender.ts:403-415,463-470` | SV |
-| Engine mutation | `withApplications` preserves funds; `checkLenderCovenants` clears current-year breach markers before re-adding; capex funds reset on day 1 | `lender.ts:638-650,699-706`; `lending-night.ts:137-147` | SV |
-| Scheduler / Night caller | `runTick` advances clock, runs all systems, then `assertStateInvariants`; finance Night composes lending checks | `tick.ts:80-105`; `finance-system.ts:112-143` | SV |
-| Persisted state + invariants | Hub enforces unique ids, ledger cash = finance cash, ledger `term_loan` = term-loan balances, non-negative debt/line, and `defaultedLoanId` membership | `invariants.ts:89-94,696-711,731-738,788-844,853-879` | SV |
-| Observation / alert | Notices for pledge/release/waiver/default/freeze/returned payment; all carry enabling tools | `observe-alerts.ts:1510-1534`; `finance-credit.ts:588-597,675-685,852-865` | SV |
-| Ledger / NAV settlement | Balanced postings; `assertLedgerBalanced` on every checked state | `ledger.ts:143-159`; `invariants.ts:697-698` | SV |
-| Guard-path failure safety | `lienSaleGuard` blocks pledged sales at wired outlets; `recordLienRelease` double-checks pledge + payoff; `borrowOperatingLine` enforces `operatingLineCents + headroom` | `lender.ts:562-592,515-533`; `finance.ts:238-246` | SV |
-| Durability gaps | No writer clears `lender_spread_step_up_pts`; prior-year `covenant_breach_open:<year>:*` markers are never removed; `rolloverOperatingLine` counts breaches across all years while `get_lender_status` counts only the current year | `lender.ts:699-706,750-753,822`; `finance.ts:896-899` | SV |
-| 365-day horizon | 365 days / 1460 ticks; day 275 and day 306 lie inside the horizon, so both checkpoints are reachable in one season | `core/calendar.ts` (CA); `lender.ts:23,77` | SV-arith |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
+| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
+| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
+| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
+| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
+| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
+| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
+| Exact source symbols | `invariants.ts#assertStateInvariants`; `tick.ts#runTick`; `lender.ts#checkLenderCovenants#lienSaleGuard` |
+
+## Stage-specific reality
+
+`assertStateInvariants` delegates to `assertLeverageState`, `assertComplianceState`, `assertFinance` and related checks (`invariants.ts:112,147-148`); `runTick` validates after each tick (`tick.ts:80-105`). Covenant markers are keyed by year so repeated Night passes are idempotent (`lender.ts:795-930`). Incomplete package, breach, wrong-phase and sale-with-lien paths reject before mutation. No 365-day run was executed.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| `assertStateInvariants` holds after normal filing/pledge/breach/release | SV | `tick.ts:102-104`; `invariants.ts:696-711,788-844` |
-| Wrong-phase paths fail safely | SV/CA | `registry-types.ts:118-126`; `tools.md` |
-| Sale-with-lien fails safely at wired outlets | SV | 12 `lienSaleGuard` call sites; two outlets missing (FL-06) |
-| No money minted on rejection | SV | Rejections return unchanged ledger/state |
-| Debt/ledger consistency after payoff | **Fails** | `finance-credit.ts:758-788`; `invariants.ts:696-711` (FL-02) |
-| Breach/step-up cleared at year boundary | **Fails** | `lending-night.ts:137-147` resets only capex (FL-10) |
-| Fixed-seed 365-day credit run reaches terminal state without harness faults | **Not verified** | No dispatcher probe authorized; two rejection codes would fault if exercised (FL-01, FL-05) |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Invariant coverage on every tick | invariants.ts:112,147-148; tick.ts:80-105 | source-verified | full |
+| Year-keyed idempotence markers | lender.ts:795-930 | source-verified | full |
+| Fixed-seed 365-day run | not executed | runtime-probed | not performed |
 
-## 7 gates
+## Gate assessment
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass | — |
-| Reachable | Pass | — |
-| Executed | Pass | — |
-| Effective | Partial | Real mutations and gates; two structural gaps |
-| Observable/recoverable | Partial | Specific enabling paths except harness-fault codes |
-| Settled/durable | Partial | Divergence and stale markers survive ticks/years |
-| Repeatable/economical | Not verifiable | No authorized full-season probe |
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Related findings: **FL-01**, **FL-02**, **FL-05**, **FL-06**, **FL-10**.
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Structural durability is source-verified; terminal-state reachability is not runtime-proven.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

@@ -1,45 +1,41 @@
-# Stage 4 — Damage and replant
+# Stage 4: Damage and replant
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Verify crusting emergence loss, frost kill, population triggers and season feasibility are persisted by agronomy/Night and that recommendations match the live stand.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`get_replant_advice` (observability.ts:2426); replant expressed through `plant_field` with `replant:true` (registry-work-order-planting.ts:1058).
 
-get_replant_advice (*) and field observations for crusting emergence loss, frost kill, population triggers and season feasibility; plant_field replant:true or zone terminate/replant; damage persisted by agronomy/Night and non-destructive failures.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/observability.ts#get_replant_advice — observe, '*'` | one registered read | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#get_replant_advice` | fieldId/cropId/plantingDay keys admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation | source-verified |
-| Handler | `src/farmbench/tools/registry/observability.ts#get_replant_advice` | reads emergedPlantsPerAcre and crust data | source-verified |
-| Engine mutation | `src/farmbench/engine/agronomy.ts#createAgronomySystem` | Night writes emergedPlantsPerAcre and crustRain48hMm | source-verified |
-| Scheduler / Night caller | `N/A — advice is synchronous; replant uses plant work order activation` | no separate Night caller for advice | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/crop-zones.ts#replantTriggered / #crustingEmergenceLossFraction` | population and crust loss persisted/applied | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | damage alerts surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | replant:true completion rewrites stand | source-verified |
+| Exposed | observability.ts#getReplantAdvice | source-verified | Pass |
+| Executed | observability.ts:2436-2485 | source-verified | Partial — caller day steers verdict |
+| Effective | crop-zones.ts:1445 / :1467 | source-verified | Pass — persisted damage consumers |
+| Observable | observability.ts:2462-2484 | source-verified | Partial — V28-02 |
+| Recovery | plant_field replant branch :1058 | source-verified | Pass |
+| Settled/durable | stand damage persisted | source-verified | Pass |
+| Repeatable | pure replant curves | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-Agronomy Night writes stand emergence and crust rain; get_replant_advice consumes those fields and plant_field replant:true follows the normal bound/queued work-order path.
+- **Public tool/action and schema:** `get_replant_advice` (`*`), `plant_field` with `replant:true` (`*`)
+- **Registration and availability predicate:** Unique entries; replant path requires the same activation prerequisites as planting.
+- **Handler / dispatcher validation & normalization:** Caller `plantingDay` is preferred over `stand.plantingDay` (observability.ts:2447-2450) and passed to `replantTriggered` (:2454).
+- **Engine mutation:** `crustLossPct` and `replantRecommended` are stored on the crop stand by crop-zones.ts:1445/1467.
+- **Scheduler / Night caller:** No separate Night job; stand effects persist through crop completion.
+- **Persisted state and invariants:** Stand damage fields persisted and validated by state invariants.
+- **Observation / alert / recovery:** `replantFeasible` uses `Math.max(0, 365 - state.clock.day) * 12` remaining GDD (observability.ts:2462-2468).
+- **Ledger / NAV settlement:** Advice itself posts no cash; replant work order is priced normally.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-Callers can steer the advice with a different plantingDay (V28-02); a failed replant attempt returns a rejection without destroying the prior stand.
+- V28-02 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/engine/agronomy.ts#createAgronomySystem`
-- `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`
-- `src/farmbench/engine/timing-curves.ts#replantTriggered`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V28-02 | Low | advisory planting-day override. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

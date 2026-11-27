@@ -1,44 +1,20 @@
-# Stage 5 — Burn accounting (fuel-logistics farmer)
+# Stage 5: Burn accounting — fuel-logistics farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Partially functional.** Work-order burn draws against the reserve with weight/terrain uplift, pauses dry orders and posts a real ledger cost; the burn price formula diverges from the purchase quote and dry-tank recovery is not alerted.
+## Verdict
+Technical support: **Partially functional** — burn, weight uplift, reserve draw and dry-order pause are live; cost formula differs from purchase.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Work-order burn | `machineFuelBurnL` `machinery.ts:1280`, called `machinery-system.ts:347,739` | source-verified | pass |
+| Terrain/weight uplift | `machineWeightFuelUpliftPct` `machinery.ts:1048`, called `machinery-system.ts:787` (live) | source-verified | pass |
+| Reserve draw / dry pause | `fuelBurnAgainstReserve` `machinery.ts:1221`, used `machinery-system.ts:359`; stall notice `:1423-1434` | source-verified | pass |
+| No-fuel-tank machines | refuel rejects null catalog capacity `machinery-logistics.ts:542-560` (`POWER_UNIT_REQUIRED`); scheduler regime posting requires `machine.fuelTankL!==undefined` `scheduler/index.ts:1707-1713` | source-verified | pass |
+| Ledger cost | `postWorkOrderCosts` `scheduler/index.ts:1691+` posts fuel/repair/cash or inventory | source-verified | pass |
+| Price parity | uses `DIESEL_PRICE_CENTS_PER_L*shock` `:1711` vs purchase quote `dieselQuoteCentsPerL`+`fuelDeliveryCostCents` | source-verified | gap (F1) |
 
-Work-order hours through machine burn, terrain/calibration uplift, `machineWeightFuelUpliftPct`, reserve draw, dry-order pause and ledger cost; machines without `fuelTankL` cannot silently evade the regime; weight uplift has a live caller.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | No burn tool; scheduler Night/pass posts costs | source-verified |
-| Provider schema / aliases | n/a | source-verified |
-| Dispatcher validation | n/a | source-verified |
-| Handler | `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts:1155-1197` posts fuel + wear | source-verified |
-| Engine mutation | `src/farmbench/engine/machinery.ts#machineFuelBurnL`, `#machineWeightFuelUpliftPct`, `#fuelBurnAgainstReserve`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem` applies burn and pauses dry orders | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem:1515` calls `postWorkOrderCosts` | source-verified |
-| Persisted state / invariants | Machine tank, work-order progress/pause reason, ledger; `assertStateInvariants` | source-verified |
-| Observation | Paused-order alerts name `repair_machine`/`resume_work_order`, not `refuel` | source-verified |
-| Ledger / NAV / scoring | `fuel` debit + `cash` credit from `postWorkOrderCosts`; no diesel inventory credit, so purchase and burn use separate posting tracks | source-verified |
-
-## Positive path
-
-A completed work order consumes `burnLitres × deliveredFuelPriceCentsPerL × shockMultiplier` plus wear; a machine at the 5 L reserve pauses and exposes `fuelReserveL` and `litresAboveReserve`.
-
-## Negative / guard path
-
-`deliveredFuelPriceCentsPerL` uses the constant `DIESEL_PRICE_CENTS_PER_L` (120) plus fee and shock, with no catalog base or macro coupling used by `dieselQuoteCentsPerL`; a catalog price change or macro move makes burn and purchase disagree. No observation alert names `refuel` then `activate_work_order` for a dry tank.
-
-## Citations
-
-`src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts`, `src/farmbench/engine/scheduler/index.ts#deliveredFuelPriceCentsPerL`, `src/farmbench/engine/fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L`, `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`, `src/farmbench/engine/machinery.ts#machineFuelBurnL`, `src/farmbench/engine/machinery.ts#machineWeightFuelUpliftPct`, `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve`, `src/farmbench/engine/observe-views.ts`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-- F-82-1 — High — unify burn and purchase pricing by having `postWorkOrderCosts` call `dieselQuoteCentsPerL` (or a shared `deliveredFuelPrice` helper) with the same catalog/shock/macro inputs.
-- F-82-3 — Medium — add a `machine refuel — tank dry` observation alert naming `refuel` and `activate_work_order`.
+## Complete trace
+- **Engine**: `createMachinerySystem.run` burn path; scheduler `postWorkOrderCosts` called at `scheduler/index.ts:2107`.
+- **Invariants**: `assertStateInvariants` with fuel state checks.

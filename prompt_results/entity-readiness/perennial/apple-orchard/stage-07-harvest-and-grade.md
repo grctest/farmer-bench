@@ -1,28 +1,22 @@
-# Stage 7 — Harvest and grade (`apple`)
+# Harvest and grade — Apple orchard block (`apple`)
 
-**Stage verdict: Partially functional.** Harvest grading, lot minting and the age gate are implemented; two state-collision defects block a correct second operation.
+Evidence matrix (stage 7 of 12). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
-
-| Claim | Class | Source symbol / location | Result |
+| Claim | Source symbol / location | Evidence class | Result |
 |---|---|---|---|
-| Grade thresholds ≥0.85 US No. 1 / ≥0.7 US No. 2 / else sample | S | `src/farmbench/engine/perennial-blocks.ts#harvestBlock:467–474` | pass |
-| Grade factors 1 / 0.85 / 0.65 | S | `src/farmbench/engine/perennial-blocks.ts:473–474` | pass |
-| Lot `FRUIT-<fieldId>-<year>` with integer lb quantity and book value | S | `src/farmbench/engine/perennial-blocks.ts:458–486` | pass |
-| Age gate and no double harvest | S | `src/farmbench/engine/perennial-blocks.ts:449–453` | pass for a stable block |
-| Yield score and `advisory` flag bounded to `MAX_BLOCK_YIELD_HISTORY = 4` | S | `src/farmbench/engine/perennial-blocks.ts#recordBlockYield:411–431`, `:156` | pass |
-| Advisory `record_block_yield` in the same year blocks the real harvest | S | `recordBlockYield:414` ignores `advisory`; `harvestBlock:451` checks `yieldHistory.at(-1)?.year` | **fail P-02** |
-| Remove → re-establish → harvest same year duplicates lot id | S | `removeBlock:593–598` clears block; `establishBlock:236` resets history; `harvestBlock:480` constructs a fixed id with no duplicate check; `invariants.ts:1014–1017` enforces unique lot ids | **fail P-03** |
+| Grade thresholds/factors | :502-512 | source-verified | 1/0.85/0.65 |
+| Lot + dedupe + history cap | :485-488, :420-460 | source-verified | present |
 
-## Full trace
+- **Public tool/action + schema:** `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `record_block_yield`, `remove_perennial_block`, `get_perennial_profiles`, `get_perennial_status` — all in `tools/registry/perennial-blocks.ts#perennialBlockToolEntries:117-555`, registered once via `TOOL_REGISTRY` (`tools/registry.ts:151`). Establish and thin carry declared `inputSchema` (`:127-179`, `:261-288`); others use generated schemas from `input-schema-fallbacks.json`. Provider-visible (no `placeholder`) and exported via `exportToolSchemas()` (`tools/registry.ts:736-738`, `:802-859`).
+- **Registration/availability:** orders 147–150.85, domain `field_work`, phase `M/A/E` (`*` for the two read tools); `availableToolsForState` phase filter at `tools/registry.ts:714-733`. No hidden prerequisite gates the tools.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates/normalizes (`runner/dispatcher.ts:1218`, `:1436`) → registry invoke → engine function.
+- **Engine mutation:** `PERENNIAL_PROFILES.apple` (`perennial-blocks.ts:37-52`): chillHours 900, dormant 350-70 (wrap), thin 100-160, bearingAgeYears **4**, biennialStrength **0.18**, targetCropLoadPct 65, establishment 1,800,000¢/acre, prune 24,000¢/acre, thin 32,000¢/acre, 20,000 lb/acre at bearing, 45¢/lb.
+- **Scheduler/Night:** paid actions are synchronous, with `perennialCapacityGate`/`chargePerennialHours` using `PERENNIAL_OWNER_HOURS` and `OWNER_OPERATOR_BANDS.maxHoursPerDay` (`tools/registry/perennial-blocks.ts:31-87`); the gate is a no-op when `extendedSystems.wellbeing` is absent. Night `structuresWearNight` decays `PERENNIAL-*` structures (`finance/household-night.ts`).
+- **Persisted state/invariants:** `field.perennialBlock` (cropId, trainingSystem, establishedYearIndex/Day, cropLoadPct, yieldHistory ≤`MAX_BLOCK_YIELD_HISTORY=4`, lastPrune/lastThinYearIndex), `structures` entry `PERENNIAL-<fieldId>`, `inventory` lot `FRUIT-<fieldId>-<year>`. `assertCropAnimalCareState` (`invariants-extra.ts#assertCropAnimalCareState:382-464`, called `invariants.ts:118`) enforces crop id/training system, `establishedDay 1..365`, `cropLoadPct 0..100`, `yieldHistory.length ≤ 4` and **every `score ≤ 1`** (`:456-460`).
+- **Observation/alert:** `perennialBlockAlerts` (`perennial-blocks.ts:818-880`) joined at `observe-views.ts:2876`; `perennialBlockView` + `perennialQualityFactorForField` on compact field status (`tools/registry/observability.ts:504-516`); `perennialPaybackAlerts` at `observe-views.ts:2877`.
+- **Ledger/NAV settlement:** `establishBlock` debits `equipment`/credits `cash` once (`perennial-blocks.ts:259-271`); work debits `labor` (`:396-403`); sale debits `cash`/credits `crop_sales` (`:602-614`); removal debits `cash`/credits `equipment` at structure resale (`:675-687`). Structure basis enters `computeNav` via `structures` bucket (`scoring.ts:559-565`, `:276-282`).
+- **Evidence class:** source-verified; no runtime probe run.
 
-- **Tool/action** — `harvest_perennial_block` (order 150.5, `field_work`, `M/A/E`), `fieldId|field_id`; `record_block_yield` (order 150.6) accepts `yieldScore`.
-- **Registration/availability** — both single entries; `record_block_yield` is `M/A/E` and not gated on bearing age, so an agent can call it on a juvenile block.
-- **Handler** — `registry/perennial-blocks.ts:166–178` and `:209–225`; the record tool always passes `advisory = true` at `:218`.
-- **Engine mutation** — `harvestBlock` appends one non-advisory history record and one inventory lot; no ledger posting occurs at harvest (value is a book mark on the lot).
-- **Scheduler/Night** — no work order; no crew capacity charge (P-07).
-- **Observation** — the result advertises `saleRedirect: ['sell_perennial_fruit']` (`perennial-blocks.ts:500`); grade and quality factor are returned in `data`.
-- **Ledger/NAV** — lot `valueCents` is `round(quantityLb × priceCentsPerLb × gradeFactor)`; inventory lots enter NAV through the inventory bucket, which is subject to forced-liquidation haircuts in scoring.
-- **Invariants** — `yieldHistory` score 0–1 and length ≤4 (`invariants-extra.ts:391–395`); unique inventory ids (`invariants.ts:1014`).
-
-A low grade is recoverable in the sense that the lot still exists and is priced at 0.65×; it cannot be upgraded by a caller price. An advisory record made in the same year is **not** recoverable within that year (P-02).
+## Stage-specific — harvest/grade
+- `harvestBlock` (`:463-548`) mints `FRUIT-<fieldId>-<year>` with quantity `acres × yieldLbPerAcreAtBearing × qualityFactor × trainingYieldFactor`, grade `US No. 1` ≥0.85 / `US No. 2` ≥0.7 / else `sample`, grade factor 1/0.85/0.65, value `round(quantity × priceCentsPerLb × gradeFactor)`. It rejects `NOT_BEARING`, `ALREADY_HARVESTED`, `DUPLICATE_LOT` (inventory id check `:485-488`).
+- `recordBlockYield` (`:420-460`) stores `score = round(qualityFactor×100)/100` with `advisory` flag and `.slice(-4)`. No double harvest in a year.

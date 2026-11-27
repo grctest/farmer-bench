@@ -1,22 +1,43 @@
-# Stage 4 — Close update
+# Stage 4: Close update
 
-The spike must write a new, persistent evening close that later sales read.
+## Claim under audit
 
-## What works
+Does `stepMarketPrices` apply the event bump to a new persistent evening close?
 
-- The bump is applied to `state.market.pricesCents` on **every phase**, not only when a fresh close is produced: `marketAfterEvent` multiplies `basePricesCents` by `spikeMultiplier` whenever a spike is active (`market-system.ts:187-201`); `newClose` now gates only the `PRICE_SPIKE_CLOSE` notice (`:206-224`). v1's "bump only on evening rolls" finding is therefore fixed at the price level, and the unit test asserts the bump in all four phases (`tests/unit/engine/p0-markets-core-integrity.test.ts:357-369`).
-- `[src/farmbench/engine/markets.ts#stepMarketPrices]` (`markets.ts:400-437`) uses `basePricesCents` as the unshocked prior, so a spike does not compound into the mean-reverting deviation; the comment at `:397-399` records this design. `[[lat.md/events-markets#Markets and prices]]`
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Stepped close | source-verified | `markets.ts:460-534` writes `pricesCents=next`, `basePricesCents=next`, `lastClose` on evening phases. |
+| Bump | source-verified | `market-system.ts:262-279` overwrites `pricesCents` from `basePrices` × `spikeMultiplier` and persists it in state. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- A catalog spike lasts `duration_ticks:1` (`events.json:36`), so the overlay is active for one tick; after expiry, `market-system.ts:189-201` returns `steppedMarket.pricesCents` (which still holds the bumped numbers) until the next evening close recomputes from `basePricesCents`. The effective capture window is therefore the remainder of that day, not a durable new close.
-- If a spike rolls on a non-evening phase, the `PRICE_SPIKE_CLOSE` notice is suppressed (`market-system.ts:206`) even though prices are bumped — an observable price with no explanation.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Close | no direct price arg | evening only | event overlay on stepped close | markets Night | persisted until next step | `PRICE_SPIKE_CLOSE` notice | later sales read bumped close | `market-system.ts#createMarketSystem`, `markets.ts#stepMarketPrices` | source-verified |
 
-- Publish the bump window explicitly (e.g. `bumpActiveThroughTick`) and emit the notice whenever a spike is active, not only on a fresh evening close; consider a multi-tick duration so the bumped close persists across one full selling window.
+## Verdict
 
-## Evidence
+**Fully functional (source).** Close is written and persisted source-verified. No runtime probe.
 
-- `market-system.ts:150-224`; `markets.ts:377,397-437`; `events.json:31-39`; `tests/unit/engine/p0-markets-core-integrity.test.ts:337-382`.
-- Probe unrun (EIO); phase-independence verified by committed unit test.
+## Findings raised by this stage
+
+### PS-03 — Low — Spike bump overrides the daily close during the event window
+
+`market-system.ts:262-276` rebuilds `pricesCents` from `basePrices` (which `stepMarketPrices` had just set to the stepped close at `markets.ts:531`) times `spikeMultiplier`, so the seeded mean-reverting deviation is replaced for the duration of the spike. The design intends an overlay on the unshocked close, so this is documented behavior but not surfaced to the agent.
+
+**Fix:** Disclose in the `PRICE_SPIKE_CLOSE` notice that the close is event-overlaid and that the baseline returns after expiry.
+
+**Positive regression:** A spike notice states the baseline close and the overlay multiplier.
+
+**Negative regression:** An agent cannot distinguish the spike close from the baseline close; test must fail after fix.
+
+## Regression scenarios
+
+Positive: spike day close > baseline close. Negative: bump is recomputed away before any sale can observe it.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

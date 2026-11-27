@@ -1,32 +1,29 @@
-# Stage 10 — Profit, invariants and repeatability — wind turbine site
+# Stage 10 — Profit, invariants and repeatability (wind)
 
-Gate classification: **Partial (technically source-reachable; economically negative within horizon)**.
+**Stage verdict:** Not verifiable (runtime)  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+
+## Intent
+
+Fixed-seed year and second-year persistence.
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: 1,400,000¢/acre capital, 160,000¢/acre revenue | `diversified-enterprises.ts#ENERGY_ECONOMICS:87` |
-| source-verified: 6 kW/acre, PR 0.35, 8760 h basis | `diversified-enterprises.ts#ENERGY_METER_PROFILES:98`, `#settleEnergyContracts:769-772` |
-| source-derived arithmetic: 8.75-year simple payback | `diversified-enterprises.ts#energyPaybackYears:364-367` |
-| source-verified: year stamps and meter totals persist | `EnergySite:224-231`, `PowerState:22-31` |
-| source-verified: invariants after every tick | `tick.ts#runTick:99-104` |
-| committed-artifact: 365-day horizon | `lat.md/glossary.md:9`, `README.md:3-5` |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| Durability | source-verified | diversified-enterprises.ts:853-872 lastSettledYearIndex and wind multiplier stamps; ledger/scoring/invariants | year boundary | source-verified |
+| No runtime | source-verified | no fixed-seed run executed | N/A | economics unproven |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/actions: `convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export`/`settle_power_export`, `get_enterprise_status`, `advance_one_day`/`end_phase`.
-Schema/registration: one entry each; generated closed schemas; dispatcher horizon guard at `dispatcher.ts:1217-1234` caps the run at the final absolute day.
-Availability: M/A/E mutations, `*` reads; no hidden enabling tool for the first settlement beyond the status/observation gap (F-09).
-Handler → engine mutation: conversion posts capital + liability and creates site/structure; settlement posts contract cash and credits the export meter; export settlement posts once. No Night auto-settlement.
-Engine mutation: `lastSettledYearIndex`, `lastSettledWindMultiplier`, `lastSettledKwhGenerated`, `exportedKwh`, `exportCreditTotalCents` persist across ticks and years unless `reportGridOutage` clears them (F-02).
-Scheduler/Night: canonical tick order includes climate/events/markets/finance/scoring/observation; `runNightAutomations` advances outages and wear.
-Observation/alert: status shows persisted fields; no due day/floor/multiplier (F-09); `solarMjToday` not the wind signal (F-07).
-Ledger/NAV/settlement: cash posted per settlement; structure value + payable + cash drive NAV; power bucket neutral with no producer.
-Invariants: hub passes for legal states; meter unchecked (F-10).
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Economic reconciliation (source-derived, not runtime)
+## Gaps and findings
 
-Assumptions: 1 staged acre, mean 6 m/s (multiplier 1), condition 100, settlement after a full year, 8¢/kWh. kWh = 6 × 0.35 × 8760 ≈ **18,396**; metered ≈ 147,000¢, above the 64,000¢ floor; export ≈ 9,198 kWh ≈ 73,600¢; total revenue ≈ 220,800¢ against 1,400,000¢ capital and a 140,000¢ decommission payable → first-year cash ≈ **−1,179,200¢**; NAV delta ≈ 840,000 + 220,800 − 1,400,000 − 140,000 = **−479,200¢**. Simple payback = 1,400,000/160,000 = **8.75 years**, beyond the 365-day horizon. Below-floor case (3 m/s, clamped multiplier 0.4) pays the 64,000¢ floor. These are arithmetic bounds, not a measured season.
-
-Technical support: **Partially functional**. Economic viability: **Not profitable within one horizon**; no single-seed runtime proof.
+Not verifiable at runtime; WI-01/WI-02 remain.

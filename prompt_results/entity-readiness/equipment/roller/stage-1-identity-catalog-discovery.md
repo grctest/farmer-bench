@@ -1,33 +1,52 @@
 # Stage 1 — Identity, catalog and discovery
 
-Stage verdict: **Fully functional**. Evidence class: **source-verified** (catalog JSON + loader), with schema/domain intent marked **committed-artifact** where noted.
+**Scope:** the single `roller` machine (`Roller`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-The catalog publishes exactly one `roller` entry with the required literals, and `roll` is a first-class catalog operation reachable through the machinery status read. No duplicate or shadow registration was found.
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol / file:line | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Exactly one catalog entry `roller`, unique ID enforced | source-verified | `src/farmbench/catalog/data/equipment.json`; `src/farmbench/catalog/equipment.ts:170-177` | Exposed, Settled |
-| Literals T1 / 75 hp required / 6.1 m / `roll` / prices 700000, 367500, 15750 / lead 0 | source-verified | `equipment.json` (`roller` row); `equipment.ts:87-125` (schema) | Exposed, Effective |
-| `EQUIPMENT_OPERATIONS` exposes real `roll`, not a stub | source-verified | `src/farmbench/catalog/equipment.ts:8-29,244-266` | Exposed |
-| Tractor-mounted implement requires a compatible tractor at load | source-verified | `equipment.ts:211-215,223-242` | Reachable |
-| Provider-visible machinery tools published once | source-verified | `src/farmbench/tools/registry/machinery.ts:180`; `src/farmbench/tools/registry.ts:380,432-441,520,586` | Exposed |
-| Status read names the implement by `equipmentId` and `machineId` | source-verified | `machinery.ts:239-300` | Observable |
-| Three price figures are consumed (not inert) | source-verified | `machinery.ts:334,352-355,438-445,705,721-725` | Effective |
+| roller catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool / action + exact schema:** `get_machinery_status` (domain `machinery`, action `status`, phase `*`, generated closed schema via `src/farmbench/tools/registry.ts:392-427`; `inputSchema` has no required args). Discovery read `get_field_status`/`get_crop_guide` (`src/farmbench/tools/registry/observability.ts:185,777`) expose trafficability and crust risk but do not name the implement; the machinery status read does.
-- **Registration / availability predicate:** single entry at `machineryToolEntries` (`machinery.ts:180`); `TOOL_REGISTRY` rejects duplicate names (`registry.ts:432-441`); `providerVisibleTools` excludes only placeholders (`registry.ts:520`); no `available:` predicate on machinery tools, so the roller is discoverable from day 1.
-- **Handler:** `get_machinery_status.invoke` (`machinery.ts:190-303`).
-- **Engine mutation:** none (read-only).
-- **Scheduler / Night caller:** n/a for discovery; catalog loaded once into `ToolInvocationContext.catalog` and consumed by buy/lease.
-- **Persisted state + invariants:** catalog data is validated by `parseEquipmentCatalog` (`equipment.ts:164`); duplicate IDs rejected at `:170-177`; catalog references re-checked at commit (`assertNoCatalogReferences`, documented in `lat.md/remediation-state.md`).
-- **Observation / alert:** per-machine rows include `equipmentId`, `resaleValueCents`, `fullConditionValueCents`, `saleQuoteCents`, `freezing`, `coldStartRiskPct` (`machinery.ts:239-300`).
-- **Ledger / NAV settlement:** n/a at this stage; price literals are later consumed by acquisition and resale.
-- **Exact source symbols:** `parseEquipmentCatalog` `equipment.ts:164`; `EQUIPMENT_OPERATIONS` `equipment.ts:8`; `assertNoOrphanImplements` `equipment.ts:224`; `assertOperationCoverage` `equipment.ts:245`; `machineryToolEntries` `machinery.ts:180`; `TOOL_REGISTRY` `registry.ts:380`; `exportToolSchemas` `registry.ts:586`.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Result
+## Stage notes
 
-All stage-1 gates pass. No finding is raised. The only caveat is that implement naming comes from the machinery status read rather than the crop/field reads, which is one of the two alternatives the prompt allows.
+- Single `roller` row: `kind: roller`, T1, 75 hp, 6.1 m, sole capability `roll`, three published prices and zero lead (`src/farmbench/catalog/data/equipment.json`); `parseEquipmentCatalog` rejects duplicate IDs (`src/farmbench/catalog/equipment.ts:183-190`).
+- `machineryToolEntries` publishes acquisition/status tools (`src/farmbench/tools/registry/machinery.ts:690`); identity is discoverable through `get_machinery_status.equipmentCatalog` (`:728-742`), not through `get_crop_guide` (a crop bulletin, `src/farmbench/tools/registry/observability.ts:1471-1517`) or `get_field_status` (field rows, `:435-...`).
+- Width/capacity fields are absent from the status projection — finding S1.
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

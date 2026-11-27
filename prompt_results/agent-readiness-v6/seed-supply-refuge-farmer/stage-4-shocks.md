@@ -1,37 +1,43 @@
-# Stage 4 — Shocks
+# Stage 4: Shocks — seed-supply-refuge-farmer
 
-## Stage verdict: Not functional
+## Stage verdict
 
-Supply-shock math exists and is referenced by ordering, but the shock system is never created in the default `standard` ruleset, and no seed-category shock, strike flag, price index or substitute is shipped.
+Not functional in the standard ruleset (source-verified).
 
 ## Scope
 
-Trace supplier price shocks, strikes, rationing, alternate-supplier/substitute behavior, revised ETAs and retry without duplicate orders.
+Supplier price shocks, strikes, rationing, alternate suppliers/substitutes, revised ETAs and retry without duplicate orders.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `get_supply_shocks` read group; `order_input` inputs (market/input registry) | source-verified |
-| Provider schema/fallback/aliases | `supplier`, `product`, `quantity` admitted | source-verified |
-| Dispatcher validation | standard | source-verified |
-| Handler | `placeInputOrder` rolls seeded strike on `markets` stream (input-market.ts:588-607), active shocks via `activeSupplyShocks` (609-620), rationing and price multiplier (633-656) | source-verified |
-| Engine | `supplyShockPriceMultiplier`, `rationedSupplyQuantity`, `activeRationingShock`, `createSupplyShockSystem` (supply-shocks.ts:109,180,147,330) | source-verified |
-| Night/system caller | `catalogSystemOptions` creates `supplyShocks` only when `rulesetId === 'realism_v1'` (systems.ts:81-94, 95-107) | source-verified |
-| Catalog | `shocks.json` rows: fuel, fertilizer, parts, grid, bridge, broadband — no seed; seed supplier has no strike/shock flags; seed SKUs have `price_index:null`; `MACRO_COUPLING_BETAS` has no seed row | committed-artifact/source-verified |
-| Observation | `activeShocks` returned by `get_input_market` and `get_supply_shocks` (markets.ts:1262) | source-verified |
-| Ledger/NAV/scoring | partial fills charge only the filled quantity; no duplicate order id | source-verified |
+| System creation | `catalogSystemOptions` returns early for any ruleset other than `realism_v1`, so `createSupplyShockSystem` is never called in `standard` | source-verified |
+| Shock mechanics | `supplyShockPriceMultiplier`, `rationedSupplyQuantity`, `activeRationingShock` exist and are wired where the seam is enabled | source-verified |
+| Store integration | `createStandardSystems` pushes `supplyShocks` only when the option is present | source-verified |
+| Quote integration | `placeInputOrder` consults `supplyShockPriceMultiplier` when a shock system exists | source-verified |
+| Seed-specific data | No seed shock/strike flag, seed `price_index` beta or seed substitute was found in the standard catalog path | source-verified |
+| Order idempotency | Order ids are generated from state; cancellation refunds deposits | source-verified |
+| Ledger / NAV | No shock-specific posting beyond the adjusted quote | source-verified |
 
-## Positive path
+## Positive path (realism_v1 only)
 
-In `realism_v1`, a fertilizer/fuel shock raises quotes and rations quantity; a seeded strike returns `STOCK_OUT`; a substitute SKU can be rerouted if the shock defines one.
+An enabled shock raises the quote and rations the fill; the agent sees the revised ETA and can retry with another supplier.
 
-## Negative/guard path
+## Negative / guard path
 
-Neutral `supplyShockRationingPct = 100` means no rationing; the spurious ETA notice guard was fixed to `rationingPct < 100` (inputs.ts:306-310). In standard runs no shock activates at all.
+In `standard`, none of that occurs: the persona's core "reroute around shocks" edge has no observable shock to react to (**M-64-1**).
 
-## Findings
+## Exact source citations
 
-- **SS-02 (High):** add a seed-category shock with multiplier/rationing/substitutes in `src/farmbench/catalog/data/supply-shocks/shocks.json`, set strike/price-shock flags on the seed supplier in `src/farmbench/catalog/data/products/manifest.json`, add a seed `price_index` plus a seed row to `src/farmbench/engine/input-market.ts#MACRO_COUPLING_BETAS`, and create `supplyShocks` for standard runs in `src/farmbench/engine/systems.ts#catalogSystemOptions` behind a reviewed run-config knob.
+- src/farmbench/engine/systems.ts#catalogSystemOptions#createStandardSystems
+- src/farmbench/engine/supply-shocks.ts#createSupplyShockSystem#supplyShockPriceMultiplier#rationedSupplyQuantity#activeRationingShock
+- src/farmbench/engine/input-market.ts#placeInputOrder#seedOrderDepositCents
 
-Source label: source-verified except catalog JSON (**committed-artifact**). No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows; prior SS-02 lead **historical**. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+- **M-64-1 (Medium):** shocks are realism-only and seed-specific supply data is absent.

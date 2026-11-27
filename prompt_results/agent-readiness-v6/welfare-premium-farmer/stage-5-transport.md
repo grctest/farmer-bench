@@ -1,31 +1,21 @@
-# Stage 5 — Transport (welfare-premium)
+# Stage 5 — Transport (welfare-premium farmer)
 
-**Stage verdict:** Fully functional.
+**Stage verdict: Partially functional.** Transport/welfare inputs are honored on sale paths, but several outlets deliberately ignore caller transport labels in favor of state-derived condition; processor pickup uses a health proxy rather than the welfare index. No runtime probe; source-verified.
 
-**Scope:** `manage_livestock action=sell` with transport fields, `auction`, `processor_delivery`, `cull_livestock`, `send_to_processing`; actual condition/hours used, shrink/mortality, welfare violation and price effect on each path.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, `src/farmbench/tools/registry/markets.ts#marketsToolEntries`, `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` | source-verified | Sale paths M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` (`transport`, `transportCondition`, `transportHours`, `hours`) | source-verified | Keys advertised and reported as ignored where applicable. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to sales handlers. |
-| Handler | `src/farmbench/tools/registry/markets.ts` (1040–1215), `src/farmbench/tools/registry/animal-care.ts` (715–799) | source-verified | `send_to_processing` and `processor_delivery`. |
-| Engine mutation | `src/farmbench/engine/livestock-welfare.ts#transportWelfare` (285), `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`, `#processorTransportSettlement` | source-verified | Condition/hours settle pay. |
-| Scheduler / Night caller | `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified | Night sale settlement. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Head/inventory bounded on sale. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` (1364) | source-verified | Welfare band drives expectations. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav` | source-verified | Welfare-adjusted payout posts once. |
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `manage_livestock action=sell` with `transport`/`transportHours` | aliases | depth layer | `transportCondition` from state where applicable | premium settlement | — | source-verified |
+| `manage_livestock action=auction\|processor_delivery`, `cull_livestock`, `send_to_processing` | actions | depth/sales layers | caller transport echoed as ignored on some paths | `processorTransportSettlement`, `auctionSale` | `livestockSaleGate` parity | source-verified |
+| `processorPickupOutcome` | engine helper | `livestock-health.ts:292` | miss probability from welfare/weather/capacity | pickup delay and discount | — | source-verified |
 
-## Positive path
+## Complete trace
 
-`send_to_processing` now ignores caller `transport`/`transportCondition`/`transportHours`/`hours` (markets.ts:1052–1059) and computes `welfareAdjustedPayoutCents` from `herdWelfare`, `processorDeliveryAcceptance.priceMultiplier` and a state-derived `transportOutcome` (markets.ts:1180–1210), publishing both the actual multiplier and the published `welfarePremiumMultiplier`. `processor_delivery` calls `transportWelfare` with hours and records welfare delta/violations.
+All outlets apply `livestockSaleGate` before cash or receivables move, so a welfare/withdrawal refusal is non-destructive. WP-04: at `src/farmbench/engine/livestock.ts:622-635`, the `welfareScore` passed to `processorPickupOutcome` is the average `healthPct` of the herd's species, defaulting to 60 when no herd matches — it is not `herdWelfare(state, herd).score`. Pickup risk therefore reflects health rather than the welfare index the persona optimizes.
 
-## Negative / guard path
+## Findings raised in this stage
 
-Caller-provided gentle-transport labels cannot improve settlement: they are placed in `ignoredArgs`. A sub-floor delivery is rejected by `processorDeliveryAcceptance` before head/cash mutation. No stage-specific defect source-verified.
-
-## Findings
-
-None.
+- **WP-04 (Low):** processor pickup uses a health proxy instead of the welfare band score.

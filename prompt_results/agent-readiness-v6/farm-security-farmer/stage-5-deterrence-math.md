@@ -1,44 +1,19 @@
-# Stage 5 — Deterrence math (farm-security farmer)
+# Stage 5: Deterrence math — farm-security farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Partially functional.** `theftDeterrenceFactor` correctly composes cameras, powered controls, condition and patrol recency once with a 0.05 floor, but a worn-out camera voids the camera term without a high-severity observation alert (the automation status tool does carry a service hint), and the factor is whole-farm.
+## Verdict
+Technical support: **Partially functional** — the product combines serviced/powered cameras, control condition/persistence, power and patrol recency exactly once, with a floor.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Camera factor requires service + power | `installedSecurityCameras` `automation-assets.ts:277-284` filters `conditionPct>0 && powerAvailable`; `CAMERA_LOSS_SHARE` applied once `farm-security.ts:426` | source-verified | pass |
+| Control condition + persistence | `theftDeterrenceFactor` `:429-445` skips expired/condition<=0 and unpowered power-required controls, multiplies `1-coverage*(condition/100)` once each | source-verified | pass |
+| Patrol recency once | `:446-452` → `factor*=0.9` once | source-verified | pass |
+| Floor and outage | `Math.max(0.05, Math.min(1, round))` `:455`; outage skips powered controls `:443` and cameras (via `powerAvailable`) | source-verified | pass |
+| Exposure multiplier | `theftExposureFactor(state)` `:454`, failure ids from `failedPerimeterAssetIds` | source-verified | pass |
 
-Verify `theftDeterrenceFactor` combines serviced/powered cameras, control condition/persistence, power availability and patrol recency exactly once; test the floor and outage behavior.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | No dedicated tool; computed in `get_security_status` and consumed at Night | source-verified |
-| Provider schema / aliases | n/a | source-verified |
-| Dispatcher validation | n/a | source-verified |
-| Handler | `get_security_status` publishes the computed factor | source-verified |
-| Engine mutation | `src/farmbench/engine/farm-security.ts#theftDeterrenceFactor:345-375` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/finance/transfers-night.ts#theftNight:160-162` multiplies severity loss by the factor | source-verified |
-| Persisted state / invariants | `SecurityControlRecord.conditionPct`, `SecurityState` patrol stamp, automation asset condition, `extendedSystems.power` | source-verified |
-| Observation | Raw factor in status; no camera-condition or power-outage alert | source-verified |
-| Ledger / NAV / scoring | Resulting loss posted once in `theftNight`; no separate deterrence scoring bucket | source-verified |
-
-## Positive path
-
-A serviced, powered camera sets the base factor to `CAMERA_LOSS_SHARE = 0.25`; each non-expired control multiplies by `1 - coverage × condition/100` (skipped when `powerRequired && !powerAvailable`); a patrol within 7 days multiplies by 0.9; result clamped to [0.05, 1] and rounded to 0.001.
-
-## Negative / guard path
-
-`powerAvailable` false (grid outage without adequate generator) drops powered lighting/alarm and camera terms silently; a camera at `conditionPct <= 0` stops counting with no observed alert. `elapsed < 0` or `> persistenceDays` skips a control.
-
-## Citations
-
-`src/farmbench/engine/farm-security.ts#theftDeterrenceFactor`, `src/farmbench/engine/farm-security.ts#CAMERA_LOSS_SHARE`, `src/farmbench/engine/automation-assets.ts#installedSecurityCameras`, `src/farmbench/engine/power-system.ts#powerAvailable`, `src/farmbench/engine/finance/transfers-night.ts#theftNight`, `src/farmbench/engine/automation.ts`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-- FS-79-3 — Medium — camera wear (`src/farmbench/engine/automation.ts` `useAutomationAsset`) can void deterrence silently; add an alert naming `service_automation` when `conditionPct <= 20` and publish powered coverage in status.
-- FS-79-1 — Medium — the factor takes no site argument; see stage 3.
+## Complete trace
+- **Consumers**: `theftNight` `transfers-night.ts:173`, `securityStatusView` `:487`, `tools/registry/operations.ts` projection.
+- **Invariants**: `assertSecurityState` bounds controls/alarms.

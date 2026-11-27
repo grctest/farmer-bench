@@ -1,31 +1,42 @@
-# Stage 3 — Arrival control (biosecurity)
+# Stage 3: Arrival control
 
-**Stage verdict:** Partially functional.
+## Verdict
 
-**Scope:** `buy_livestock` purchase movements into `arrivalStandstill`; `manage_livestock movement`/`movement_permit`/`movement_paperwork` certificate issuance; `unreported` moves, destination/contact exposure, evasion fines, certificate identity and quick-resale blocking.
+**Partially functional.** Arrival standstill and certificate identity are state-derived; the unreported HPAI evasion path intentionally permits a move and defers the fine to the sale gate.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, `src/farmbench/tools/livestock/registry-livestock-followups.ts` (`movement` followups) | source-verified | M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` (`certificateId`, `unreported`, `toPremisesId`) | source-verified | Keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to followup. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-followups.ts` (121–265) | source-verified | `issueMovementCertificate` + evasion pricing. |
-| Engine mutation | `src/farmbench/engine/livestock-movements.ts#appendHerdMovement`, `#issueMovementCertificate` (136), `#certificateForHerd`, `#HERD_MOVEMENT_CAP` (23) | source-verified | Cap eviction; caller id label. |
-| Scheduler / Night caller | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/engine/labor-system.ts` | source-verified | Arrival standstill counts down Nightly. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Movement records bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts` (1265–1276) | source-verified | Arrival standstill alert enables `get_livestock_movements`. |
-| Ledger / NAV / scoring | `src/farmbench/engine/compliance.ts#recordViolation`, `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Violation recorded; no deterministic fine. |
+- **Public tool / action:** buy_livestock; manage_livestock action=movement|movement_permit|movement_paperwork
+- **Exact schema / aliases:** certificateId/toPremisesId/counterpartyId/unreported; head must be positive integer <= herd head.
+- **Registration & availability predicate:** manageLivestock entry (tools/livestock/livestock.ts:81).
+- **Handler:** registry-livestock-followups.ts:163 issueMovementCertificate; :177 unreported alias.
+- **Engine mutation:** issueMovementCertificate (livestock-movements.ts:224); appendHerdMovement (with HERD_MOVEMENT_CAP).
+- **Scheduler / Night caller:** Evasion fine posted at sale gate, not at permit time.
+- **Persisted state & invariants:** herd.movements with certificateId; extendedSystems.livestockEvasionFines once-only map.
+- **Observation / alert:** certificateForHerd; EVASION_SPREAD notices to contacted herds (registry-livestock-followups.ts:295).
+- **Ledger / NAV settlement:** postEvasionFine (livestock-sale-gate.ts:210) with 25,000-cent cap and once-only guard.
 
-## Positive path
+## Gate matrix
 
-`buy_livestock` appends a `purchase` movement driving a six-day arrival standstill, and `issueMovementCertificate` refuses a certificate during standstill (livestock-movements.ts:136–182); `livestockSaleGate` blocks quick resale, and cap eviction is bounded at 256 movements.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Aliases movement/movement_permit/movement_paperwork (source-verified). |
+| Reachable | Certificate derived from state not caller (source-verified). |
+| Executed | Permit handler live (source-verified). |
+| Effective | Movement appended; evasion flagged (source-verified). |
+| Observable | Contact-spread notices (source-verified). |
+| Settled | Fine posted once at sale (source-verified). |
+| Repeatable | No probe. |
 
-## Negative / guard path
+## Evidence matrix
 
-`issueMovementCertificate` intentionally permits an unreported move under a high-path-AI standstill, committing it and then calling `recordViolation` with `kind:'avian_evasion'` plus a deterministic exposure standstill on the contacted on-farm flock (followups.ts:197–260). The penalty is a lottery violation and exposure, not a bounded cash fine, so evasion is not deterministically priced.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| Unreported HPAI avian move returns allowed=true with evasion flag | source-verified | livestock-movements.ts:244-279 |
+| Evasion fine 25,000c once-only and non-free sale | source-verified | livestock-sale-gate.ts:64, :210-259 |
+| Movement head integer and <= herd.head validated | source-verified | livestock-movements.ts:291-311 |
+| Arrival standstill and withdrawal gate certificate issue | source-verified | livestock-movements.ts:230-242 |
 
-## Findings
+## Notes
 
-- BS-01 (High): unreported standstill evasion has no deterministic fine — [findings-and-fixes.md](findings-and-fixes.md).
+No additional stage-specific notes.

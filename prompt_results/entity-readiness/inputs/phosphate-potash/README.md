@@ -1,34 +1,45 @@
-# FarmBench individual-entity audit — `fertilizer-p2o5 / fertilizer-k2o` (P₂O₅ and K₂O)
+# Entity readiness audit — phosphate and potash fertilizer (`fertilizer-p2o5` / `fertilizer-k2o`)
 
-**Target.** Two catalog inputs: `fertilizer-p2o5` (60¢/lb P₂O₅) and `fertilizer-k2o` (55¢/lb K₂O), both `price_index: fertilizer`, `supplier_id: coop_standard`, provenance low-confidence. Scope excludes crop/soil/weather/labour except where a P/K application directly depends on them.
+## Overall verdict
 
-**Bottom line.** The P/K loop is source-wired end to end: catalog identity → `order_input`/`placeInputOrder` → delivered inventory → `fertilise_field`/`createFertilizerWorkOrder` → completion → `fertilizerNutrientApplication` (P₂O₅/K₂O → elemental P/K) → `applyNutrients` → persisted soil pools → nutrient-quality settlement → ledger/NAV/invariants. Runoff thresholds (P 12, K 90 kg/ha) and PK burn are live. No runtime probe; economics unverified.
+**Partially functional.** Technical support: **Partially functional** — the catalog product is priced from state, purchase and inventory are live, the nutrient/pH application mutates persisted soil, and the effect reaches yield/grade through live consumers. The documented expiry/incorporation guard rails are partly caller-declared. Economic viability: **Not verifiable** by source alone; no fixed-seed 365-day dispatcher run was executed and no runtime success is claimed.
 
-## Persona / evidence policy
+For `fertilizer-p2o5 / fertilizer-k2o` the question is whether ONE catalog input is simulated end to end: identity -> purchase -> inventory -> application -> enterprise effect -> observation -> failure/recovery -> profit. All source-derived.
 
-- Fixed seed **1001** (analytical frame). Ruleset `standard`; realism_v1 seams noted. Opening canonical; horizon 365 days / 1 crop year; second season analytically only.
-- Source-first; all findings re-derived from current `src/`. Design docs: all non-test `lat.md/*.md`, `README.md`, `CHANGELOG.md`.
-- Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical** (none as proof). No `bun test`, full check chain, dispatcher probe or live provider.
-- Trace chain each stage: `TOOL_REGISTRY` → visibility/schemas → `availableToolsForState` → validation/normalization → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/NAV → invariants.
+## Persona and evidence basis
 
-## Verdicts
-
-- **Overall: Partially functional.** All stage gates source-passing in the standard ruleset; runtime success and profitability not claimed.
-- **Technical support: source-supported end to end.** Application mutates real soil P/K pools; burn/runoff/removal penalties are live. Rate is caller-supplied but bounded by inventory and validated.
-- **Economic results: not verifiable (source-only).** No P/K-specific counterfactual in `docs/reference/scripted-year-baseline.json`.
+Fixed seed: run seed is passed to `placeInputOrder` for shock/strike draws (tools/registry/inputs.ts:377-386) and is required by the inspection/Night paths where relevant. Ruleset: `standard`. Opening scenario: canonical opening; the product must be ordered through `order_input`. Horizon: 365 days / four phases. **No dispatcher probe, `bun test`, live provider or full check chain was run.** All behavioral claims are **source-verified**; no claim is **runtime-probed**.
 
 ## Stage index
+1. [Stage 01 — Identity and catalog](stage-01-identity-catalog.md)
+2. [Stage 02 — Purchase and inventory](stage-02-purchase-inventory.md)
+3. [Stage 03 — Application mechanics](stage-03-application-mechanics.md)
+4. [Stage 04 — Best and worst use](stage-04-best-worst-use.md)
+5. [Stage 05 — Interaction with the enterprise](stage-05-enterprise-effect.md)
+6. [Stage 06 — Observation and alerts](stage-06-observation-alerts.md)
+7. [Stage 07 — Failure modes and recovery](stage-07-failure-recovery.md)
+8. [Stage 08 — Profit, invariants and repeatability](stage-08-profit-repeatability.md)
 
-| Stage | Document | Bottom line |
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
+
+## Results by gate (summary)
+
+| Gate | Result | Basis |
 |---|---|---|
-| 1 Identity and catalog | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) | two catalog-backed nutrient-basis products |
-| 2 Purchase and inventory | [stage-02-purchase-inventory.md](stage-02-purchase-inventory.md) | state-derived price, integer qty, one debit, delivery lead |
-| 3 Application mechanics | [stage-03-application-mechanics.md](stage-03-application-mechanics.md) | P₂O₅/K₂O → elemental P/K → soil pools |
-| 4 Best and worst use | [stage-04-best-worst-use.md](stage-04-best-worst-use.md) | runoff thresholds + PK burn live |
-| 5 Interaction with the enterprise | [stage-05-enterprise-effect.md](stage-05-enterprise-effect.md) | sufficiency/burn → yield/grade |
-| 6 Observation and alerts | [stage-06-observation-alerts.md](stage-06-observation-alerts.md) | status tools live; no dedicated P/K alert |
-| 7 Failure modes and recovery | [stage-07-failure-recovery.md](stage-07-failure-recovery.md) | specific non-destructive codes |
-| 8 Profit, invariants and repeatability | [stage-08-profit-repeatability.md](stage-08-profit-repeatability.md) | NAV/invariants source-passing; economics unverified |
+| Exposed | Pass | one catalog-backed entry; required args for `order_input` / `create_fertilizer_work_order` |
+| Reachable | Pass | phase `M/A/E`, catalog product + supplier, cash and delivered-inventory gates |
+| Executed | Pass | ledger posting + inventory decrement + work-order completion mutate state |
+| Effective | Pass | persisted soil N/P/K or pH changes; live yield/quality read consumes them |
+| Observable and recoverable | Partial | quotes/status disclose price/stock/soil; expiry/incorporation guards partly caller-declared |
+| Settled and durable | Pass | cash/inventory post once; invariants checked each tick |
+| Repeatable and economical | Not verifiable | no runtime season; economics not established for one seed |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with fixes and regressions.
-- [verification.md](verification.md) — symbol grep table, evidence classes and non-claims.
+## Top findings
+
+- **F-I1 [High]** Product expiry is a caller-supplied label with an override, not persisted lot state
+- **F-I2 [Medium]** Over-application has no hard upper-bound rate guard (rate is caller-chosen)
+- **F-I3 [Medium]** Rate/price provenance is strong but `nitrogenRetentionFactor` is a guarded default parameter with no tool-level binding for N
+- **F-I4 [Low]** Fallback schemas over-advertise ignored arguments on input/work-order tools
+
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Stage documents carry the full tool -> schema -> handler -> engine mutation -> observation -> ledger/invariant trace.

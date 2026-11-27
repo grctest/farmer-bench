@@ -1,24 +1,14 @@
-# Stage 3 — Calendar windows (bloom-calendar)
+# Stage 3 — Calendar windows
 
-**Status: working.** Nectar season and wildflower windows are date-bounded and consulted by the simulation.
+**Question:** are nectar windows real, visible and date-bounded?
 
-## Design intent
+**Source-verified mechanics:**
+- `src/farmbench/engine/calibrated-livestock.ts:264-293` — `APIARY_BLOOM_CALENDAR`: dandelion (Apr 15–May 20), white/alsike clover (Jun 1–Jul 15), sweetclover/alfalfa (Jun 20–Aug 10), goldenrod/aster (Aug 25–Oct 15). Loaded from calibrated-livestock and re-exported via `bees.ts` (`:3,32`).
+- `src/farmbench/engine/bees.ts:562-571` — `apiaryBloomActive(day)` checks `(startMonth-1)*30+startDay <= day <= (endMonth-1)*30+endDay` with wrap-around; used at `:730,1080,1297` for forage, honey flow and reporting.
+- `src/farmbench/engine/observe-views.ts:2311-2322` publishes the same windows with `active` flags to the agent.
+- `src/farmbench/engine/apiary-quality.ts:746` — `FORAGE_CUT_NECTAR_WINDOW_DAYS = 45`; `:764-775` — a cut within 45 days returns dearth (`nectarMultiplier = 0.3`, `blooming: false`).
+- Catalog season: `apiary.json:14-16` — `nectar_season_start_day = 60`, `end_day = 240`, `daily_nectar_flow_kg = 0.08`; consumed at `bees.ts:877-878,1107` — all live.
 
-`lat.md/catalog-domains.md` says catalogs are the data contract; prompt §3.3 requires nectar season start/end and `FORAGE_CUT_NECTAR_WINDOW_DAYS` to be real, visible and date-bounded.
+**Assessment:** Both the wildflower calendar and the catalog nectar season are real, visible and bounded. The cut window is live in code but not exposed in observation (F2).
 
-## What works
-
-- `createApiarySystem` reads `rules.nectar_season_start_day/end_day` directly from the catalog (`src/farmbench/engine/bees.ts:712-716, 735-737`); the shipped values are day 60–240 (`catalog/data/apiary/apiary.json:14-15`).
-- `APIARY_BLOOM_CALENDAR` (`calibrated-livestock.ts:251-280`) defines four month/day windows; `apiaryBloomActive(day)` (`bees.ts:466-475`) resolves them into run-day ordinals and is called in the daily tick (`bees.ts:936,1131`).
-- `FORAGE_CUT_NECTAR_WINDOW_DAYS = 45` (`apiary-quality.ts:692`) is enforced at `:710-715`: a cut within 45 days returns `nectarMultiplier 0.7, blooming:false`.
-- `daily_nectar_flow_kg = 0.08` (`apiary.json:16`) is consumed at `bees.ts:956`.
-
-## What is broken / missing
-
-- The 30-day-per-month approximation in `apiaryBloomActive` (`bees.ts:469-470`) shifts the published calendar dates by up to a few days relative to the real calendar.
-- The gap factor `apiaryBloomActive(day) ? 1 : WILDFLOWER_GAP_FACTOR` is inside the seam branch only (`bees.ts:934-937`), so outside a field seam the calendar does not bound nectar.
-- No read tool publishes the calendar windows themselves (see stage 1).
-
-## How to fix
-
-Use the canonical calendar conversion (`core/calendar.ts`) for window bounds; apply the gap factor unconditionally; expose the windows through a `get_bloom_calendar` read tool.
+**Fix:** publish `FORAGE_CUT_NECTAR_WINDOW_DAYS` and `cutBlackoutUntilDay` in the apiary view.

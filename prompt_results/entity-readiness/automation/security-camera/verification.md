@@ -1,55 +1,32 @@
-# Verification record — security_camera
+# Verification record — Security camera (`security_camera`)
 
-## Constraints honored
+## What was actually done
 
-- Design docs read directly: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`. Lat semantic search returned no results (no configured key), so direct reads and `grep` were used.
-- Work was source-first against current `src/farmbench`; no prior `agent-readiness*/`, `code-quality*/`, environmental or sales audit was used to establish status.
-- Not run: `bun test`, full `check` chain, dispatcher probe, any live model provider. Runtime behavior is **not re-probed**; no runtime success is claimed.
-- Not modified: `src/`, `tests/`, catalogs, config, `lat.md/`, `plan-prompt/`.
+- Read the design docs named by the prompt (non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`) and the cited `src/farmbench/engine/*`, `src/farmbench/tools/registry/*`, `src/farmbench/runner/tool-validation.ts` files directly.
+- Traced every named symbol to a live caller where one exists; stale or absent symbols were recorded as findings.
+- **No runtime probe was executed.** No `bun test`, full check chain, live model provider or fixed-seed dispatcher run. All conclusions are source-verified or explicitly marked not verifiable.
 
-## Symbol existence checks (grep, source-verified)
+## Persona / seed record
 
-| Cited symbol / name | Status | Location |
+Seed 1 (recorded, not probed), standard ruleset, opening scenario: one camera on the yard, opening day 1, 365-day horizon; horizon 365 days. `runNightAutomations` uses default seed `'farmbench'` in source. This scenario is recorded for reproducibility, not claimed as a probe.
+
+## Evidence class inventory
+
+| Claim category | Class | Note |
 |---|---|---|
-| AUTOMATION_ASSET_KINDS / AUTOMATION_ASSET_PROFILES / MAX_AUTOMATION_ASSETS | present | engine/automation-assets.ts:14/53/175 |
-| security_camera profile row | present | engine/automation-assets.ts:146 |
-| scaleFor / buyAutomationAsset / useAutomationAsset / serviceAutomationAsset | present | engine/automation-assets.ts:192/207/281/357 |
-| automationLoadKw / automationLoadWithinBackup / assetForRule | present | engine/automation-assets.ts:313/324/341 |
-| automationServiceObservation / automationAssetConditionAlerts | present, test-only callers | engine/automation-assets.ts:426/479; tests/unit/w3-power.test.ts |
-| AUTOMATION_SERVICE_DUE_CONDITION_PCT | present (=10) | engine/automation-assets.ts:401 |
-| AUTOMATION_RULE_KINDS | present; excludes set_milking | engine/state/advanced-systems-state.ts:362 |
-| runNightAutomations / no_execution_seam / AUTOMATION_RULE_ADVISORY | present | engine/automation.ts:318/471/476 |
-| applyAutomationEffect and this asset's branch | present | engine/automation-effects.ts:506 switch case |
-| Effect constants | present where defined; not all apply to this entity | engine/automation-effects.ts:36/39/313/322 |
-| powerAvailable / generatorUsable / installGenerator / advancePowerNight | present | engine/power-system.ts:125/83/290/200 |
-| lowGeneratorReserveAlert | present, test-only callers | engine/power-system.ts:523; tests/unit/w3-power.test.ts |
-| installedSecurityCameras / theftDeterrenceFactor / CAMERA_LOSS_SHARE | present and live | engine/automation-assets.ts:331; engine/farm-security.ts:59/382 |
-| TOOL_REGISTRY / providerVisibleTools / exportToolSchemas / availableToolsForState | present | tools/registry.ts:401/541/607/519 |
-| validateToolArgs / normalizeToolArgKeys / invokeTool | present | runner/tool-validation.ts:39; tools/registry-types.ts:311; runner/dispatcher.ts:805 |
-| buy_automation / service_automation / get_automation_status / set_automation / report_grid_outage / get_power_status | present once each, no placeholder | tools/registry/operations.ts:756/787/813/304/845/872 |
-| runTick / buildObservation / postLedgerEntry / assertStateInvariants | present | engine/tick.ts:80; engine/observe.ts:2170; engine/ledger.ts:141; engine/state/invariants.ts:98 |
-| NOTICE_TOOL_BY_CODE / noticeEnablingTool | present; effect codes absent | engine/observe-alerts.ts:1998/2083 |
-| hoursSavedPerDay / labourHoursStillRequiredPerDay consumers | absent outside profile + notice string | engine/automation-assets.ts:36/38; engine/automation.ts:515 — F1 |
-| annual time-based maintenance charge | absent | engine/automation-assets.ts#serviceAutomationAsset is the only consumer — F6 |
-| set_milking in AUTOMATION_RULE_KINDS | ABSENT (profile-only ruleKind) | engine/automation-assets.ts:76 vs advanced-systems-state.ts:362 — F2 |
+| Profile/scale/purchase gates | source-verified | `automation-profiles.ts`, `automation-assets.ts` |
+| Night execution & advisory trap | source-verified | `automation.ts` |
+| Effect mutation | source-verified | `automation-effects.ts` |
+| Power & fuel | source-verified | `power-system.ts` |
+| Tool registration/schema | source-verified | `operations.ts`, `registry.ts`, `tool-validation.ts` |
+| NAV & invariants | source-verified | `scoring.ts`, `invariants-extra.ts` |
+| Alert callers | source-verified (test-only suspicion refuted) | `operations.ts` |
+| 365-day profitability / second season | not probed | no runtime evidence |
 
-## Design/committed artifacts consulted (dated evidence only)
+## Source symbols checked
 
-- `lat.md/scheduler.md` — Standing night automations and Capital automation; rules are free intents and notice-only seams are gaps (committed-artifact/historical).
-- `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/plan-prompts.md`, `lat.md/state-seams.md`, `lat.md/weather.md`, `lat.md/land-water.md` — implementation map and automation seams (committed-artifact).
-- `lat.md/remediation-state.md`, `lat.md/agent-readiness.md`, `CHANGELOG.md` — history of NAV buckets and unique night notice ids (historical).
-- `README.md` — whole-farm reference baseline; not entity proof (committed-artifact).
+`AUTOMATION_ASSET_KINDS`, `AUTOMATION_ASSET_PROFILES`, `AUTOMATION_POWER_KW`, `MAX_AUTOMATION_ASSETS`, `scaleFor`, `scaleForAsset`, `buyAutomationAsset`, `useAutomationAsset`, `serviceAutomationAsset`, `automationLoadKw`, `automationLoadWithinBackup`, `installedSecurityCameras`, `assetForRule`, `boundAssetIdsForRules`, `automationLabourHoursForState`, `chargeAutomationAnnualMaintenance`, `automationServiceObservation`, `automationAssetConditionAlerts`, `AUTOMATION_SERVICE_DUE_CONDITION_PCT`, `runNightAutomations`, `NO_OP_EFFECT_CODES`, `executeAutomationAsset`, `chargeAutomationLabourNight`, `applyAutomationEffect`, asset effect function, `powerAvailable`, `generatorUsable`, `installGenerator`, `advancePowerNight`, `reportGridOutage`, `lowGeneratorReserveAlert`, `operationsToolEntries`, `exportToolSchemas`, `toolViewFor`, `validateToolArgs`, `automationCapitalCents`, `assertLeverageState`, `runTick`.
 
-## Claims classified
+## Limitations
 
-- `source-verified`: profile values, registration/schema/availability, handlers, engine mutations, Night loops, ledger/NAV, invariants and all absences named above.
-- `committed-artifact`: exported fallback schemas, `lat.md` docs, README/CHANGELOG, reference artifacts.
-- `runtime-probed`: none.
-- `historical`: prior remediation notes used only for context.
-
-## Arithmetic sanity (source-derived, not runtime)
-
-- Capital 400,000¢ + profile maintenance 30,000¢ only when `service_automation` is called (F6); no caller-supplied price reaches `buyAutomationAsset`.
-- Rated draw 0.5 kW appears in both `AUTOMATION_ASSET_PROFILES.powerKw` and `AUTOMATION_POWER_KW` (F5); with no power seam `powerAvailable` returns true.
-- Condition decays at most one point per executed night; service restores to 100; `assetForRule` stops returning an asset at condition <= 0.
-- No 365-day fixed-seed run was performed, so terminal-state and profitability claims are explicitly **not** made.
+A source-only audit can establish a defect or an impossibility but cannot establish that a dispatcher path succeeds. No claim in these documents should be read as a runtime success report.

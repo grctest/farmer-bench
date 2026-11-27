@@ -1,25 +1,26 @@
-# Verification — wind turbine site
+# Verification — Wind turbine site (wind)
 
-## Scope and labels
+All checks below are **source-verified** direct reads of the current repository. No runtime probe was run, so no success path is claimed.
 
-Directly read: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`, and current `src/farmbench` sources. No `bun test`, full check chain, dispatcher probe or model provider. **source-verified** = read from current source; **committed-artifact** = dated repo artifact; **runtime-probed** = none; **historical** = prior audit prose only.
+## Symbols verified present and wired
 
-## Symbol verification (grep)
+- `engine/diversified-enterprises.ts:77-100` wind in ENERGY_TECHNOLOGIES, 1,400,000c capital / 160,000c revenue, 6 kW/ac PR 0.35.
+- `engine/diversified-enterprises.ts#settleEnergyContracts:788-818` wind branch `capacityKw * performanceRatio * 8760 * seasonWindMultiplier`, rounded to whole kWh, condition factor applied, floor max(annualRevenue*0.4, metered), export 0.5*generated.
+- `engine/diversified-enterprises.ts#windResourceMultiplier:143-146` clamp(meanWind/ref, 0.4, 1.6); `#windSeasonMeanMs:149-162` falls back to reference when no readings.
+- `tools/registry/diversification.ts:211-227` state-derived weather and wind multiplier, caller cannot pass seed, kWh, price or multiplier.
+- `engine/weather.ts#applyClimateRegimeState:1566` applies regime wind multiplier to daily windMs; `REGIME_SOLAR_WIND:1625-1638` published values.
+- `engine/state/invariants-extra.ts#assertDiversifiedState:256-270` bounds capacityKw, performanceRatio and settled wind stamps.
+- `engine/scoring.ts#structureNavBasisCents:296-298` and `accounts_payable` at `:1185` carry structure condition and decommission liability into NAV.
+- `engine/power-system.ts#POWER_BUY_CENTS_PER_KWH:51` = 8; export tools `sell_power_export` with lien gate and ignored caller price.
 
-Present: `ENERGY_TECHNOLOGIES`, `ENERGY_ECONOMICS`, `ENERGY_METER_PROFILES`, `MAX_ENERGY_SITES`, `convertFieldToEnergy`, `energyKwhForDay` (solar helper only), `energyCapacityFactor`, `energySeasonSolarMjTotal`, `settleEnergyContracts`, `windResourceMultiplier`, `windSeasonMeanMs`, `ENERGY_WIND_REFERENCE_MS`, `DailyWeather`, `AMES_ANCHOR`, `REGIME_SOLAR_WIND`, `solarMjToday`, `creditPowerExportMeter`, `powerExportQuoteCents`, `settlePowerExport`, `sell_power_export`, `settle_power_export`, `buildDigester` (separate seam), `computeNav`, `computeDetailedNav`, `assertStateInvariants`, `runTick`, `postLedgerEntry`.
+## Stale, absent or mis-cited symbols
 
-Absent or unwired in the wind path (recorded as findings): `technology` in provider schema (F-01); `lienSaleGuard`/`SALE_REQUIRES_LIEN_RELEASE` in export handlers (F-04); settlement due day and floor/condition in status/observation (F-09); `availabilityFactor` producer in production code (verified neutral bucket); any `8760`-hour helper shared with solar (F-06).
+- `ENERGY_CONTRACTED_FLOOR_SHARE` is exported, not private (WI-03).
+- `solarMjToday` is in observe-views.ts, not observe.ts (WI-03).
+- Published regime wind multipliers are not the direct settlement inputs (WI-02).
 
-## Cross-checks
+## Not verified
 
-- `tools/registry.ts#TOOL_REGISTRY` / `#TOOL_BY_NAME` assert unique names; no placeholder for energy tools.
-- `exportToolSchemas` uses the closed fallback schema while `validateToolArgs` uses the broad per-domain schema — source of F-01.
-- `invokeTool` validates, applies content-addressed idempotency, normalizes aliases and calls the handler; wind settlement passes no caller kWh or price.
-- Wind generation branch: `diversified-enterprises.ts#settleEnergyContracts:769-772` — `capacityKw × performanceRatio × 8760 × windMultiplier × conditionFactor`; `energyKwhForDay` is *not* called for wind (explicitly verified).
-- `weather.ts#REGIME_SOLAR_WIND` gives drought 1.05, wet 1.2, heat 0.9, cool 1.15; settlement reads these via `weatherForRunDay`, observation does not (F-07).
-- `events.ts` storm outage → `reportGridOutage` (F-02); export settlement has no grid gate (F-03).
-- NAV: structure resale at 60% of capital + cash − `accounts_payable` decommission liability; power continuity bucket neutral without producer.
-
-## Not established
-
-No fixed-seed run, no second-year proof, no native-tool conversion proof, no runtime measurement of wind multipliers, and no evidence that a storm plus settlement preserves meter state. Economics in stage 10 are explicit source-derived arithmetic. `lat check` could not be run: the `lat` CLI is not installed in this environment; no `lat.md/` file was modified by this audit.
+- No fixed-seed dispatcher run, no Night/tick execution, no live model provider.
+- No claim that a ledger/NAV posting succeeds at runtime; only that callers and invariants exist in source.
+- `lat check` was not used to validate this audit's claims; `lat.md/` was read but not modified.

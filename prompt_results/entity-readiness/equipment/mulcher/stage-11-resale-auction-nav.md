@@ -1,65 +1,51 @@
 # Stage 11 — Resale, auction and NAV
 
-The persona may keep, privately sell or auction the mulcher; all outlets must use
-the same persisted condition/hours truth and post cash once, with NAV counting
-either the asset or the proceeds. This stage is functionally complete.
+**Scope:** the single `mulcher` machine (`Mulcher`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `resaleValueAtCondition` prices from full-condition basis × condition | `machinery.ts#resaleValueAtCondition` (266-278), `#fullConditionValueCents` (256-263) | source-verified | Effective |
-| Hours/age depreciation and 0.75 resale haircut in the live quote | `machinery.ts#realisticResaleValueCents` (305-315), `#machineSaleQuoteCents` (1151-1153), `USED_MACHINE_SALE_HAIRCUT_PCT` (1143) | source-verified | Effective |
-| Auction gross: condition × hours × age × ±10% noise on `machinery.auction` stream | `machinery.ts#auctionRealisedGrossCents` (1195-1248), `#machineAgeYears` (1130-1136) | source-verified | Effective |
-| 4%/year depreciation, 0.4 floor | `AUCTION_AGE_DEPRECIATION_PER_YEAR` (1121), `AUCTION_MIN_AGE_FACTOR` (1123) | source-verified | Effective |
-| 3% commission + 15,000¢ transport | `machinery.ts#auctionSettlement` (1300-1319), `AUCTION_COMMISSION_RATE` (1107), `AUCTION_TRANSPORT_CENTS` (1109) | source-verified | Settled |
-| 7,500¢ relist fee | `AUCTION_RELIST_COST_CENTS` (1115); `auction.ts#relist_machine_auction` (321-420) | source-verified | Settled |
-| Private sale, auction use same gross and balanced postings | `machinery.ts#sell_machine` (517-630); `auction.ts#settle_machine_auction` (121-...) | source-verified | Effective / Settled |
-| `scoreFarmRun` counts `machine.resaleValueCents` only while owned | `scoring.ts:461-462,549,658` (0.75 forced-liquidation haircut) | source-verified | Settled |
-| Helper naming drift: gross helper excludes fees; condition helper excludes hours | `machinery.ts#auctionRealisedGrossCents`, `#resaleValueAtCondition` vs `#auctionSettlement`, `#realisticResaleValueCents` | source-verified | Low — **MUL-012** |
+| mulcher catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema.** `sell_machine` (`action: sell`, phase
-  `M/A/E`), `list_machine_auction`, `settle_machine_auction`,
-  `relist_machine_auction`; generated closed schemas include `machineId`,
-  `reservePriceCents`, `listingId`.
-- **Registration / availability predicate.** `sell_machine` order 45 in
-  `machineryToolEntries`, `auctionToolEntries` at 634; one registration each,
-  phase `M/A/E`, no herd prerequisite.
-- **Handler.** `sell_machine.invoke` enforces lien release (`SALE_REQUIRES_LIEN_RELEASE`)
-  and `boundMachineIds` (`MACHINE_IN_USE`), computes quote and settlement;
-  auction handler enforces lease prohibition, duplicate listing, listing cap,
-  reserve and lien release.
-- **Engine mutation.** `sellMachine` removes the machine from
-  `state.machinery.machines` with `cashAlreadyPosted: true`
-  (`equipment-acquisition.ts:47-68`); auction settlement removes it and closes
-  the listing.
-- **Scheduler / Night caller.** None; disposal is synchronous. Auction noise is
-  stream-addressed by seed/day/machine (`machinery.ts#rollBreakdown` analogue at
-  1230-1237), so it is deterministic per fixed seed.
-- **Persisted state + invariants.** `machineAuctions` listing status and
-  `resaleValueCents`/`fullConditionValueCents`; ledger balance and machine-id
-  uniqueness checked by `assertStateInvariants` (`invariants.ts:795,842`).
-- **Observation / alert.** `get_machinery_status` returns `saleQuoteCents`,
-  `fullConditionValueCents`, `conditionAtResaleCents`, `bookValueCents`,
-  `estimatedAgeYears` (`machinery.ts:291-295`); auction result data returns
-  `grossCents`, `noisePct`, `reserveMet`, fee breakdown.
-- **Ledger / NAV settlement.** Both outlets debit cash / credit equipment and
-  post gain or disposal loss (`machinery.ts:559-606`; `auction.ts:232-...`);
-  `computeDetailedNav` counts the machine once while owned, so no double count
-  with cash proceeds.
-- **Exact symbols:** `resaleValueAtCondition`, `realisticResaleValueCents`,
-  `auctionRealisedGrossCents`, `auctionSettlement`, `auctionHammerWithReserve`,
-  `sellMachine`, `sell_machine`, `relist_machine_auction`, `scoreFarmRun`,
-  `computeDetailedNav`.
-- **Evidence class:** source-verified.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gate results
+## Stage notes
 
-Exposed PASS · Reachable PASS (lien/in-use guards) · Executed PASS · Effective
-PASS · Observable PASS · Settled PASS · Repeatable PASS (seeded noise; reserve
-forces explicit relist).
+- Resale/auction/NAV use the shared helpers (`src/farmbench/engine/machinery.ts:400-412,1560-1616,1711-1730`, `src/farmbench/engine/scoring.ts:549-550`).
+- Private sale, auction and relist read the same condition truth; failed reserve posts 7,500¢ once (`src/farmbench/tools/registry/machinery-auction.ts:219-273,369-...`).
 
-**Stage verdict: fully functional.** No blocking finding; MUL-012 records the
-helper-name drift as Low.
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

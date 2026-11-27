@@ -1,33 +1,54 @@
-# Stage 10 — Settlement, ledger and NAV
+# Stage 10: Settlement, ledger and NAV
 
-**Verdict: Fully functional.** Every dealer money movement posts once through `applyEffects`/`postLedgerEntry`, cash is re-derived from the ledger at the same call, and scoring counts both the machine asset and the loan liability.
+Checks quotes, purchases, fees and loan disbursements post once and NAV counts asset and debt.
 
-## Gate assessment
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | All settlement paths are handler-level; no separate "settle" tool required for purchase/repair. |
-| Reachable | Pass | Cash checks precede postings. |
-| Executed | Pass (source-verified) | `postLedgerEntry` validates balanced entries and returns a new ledger. |
-| Effective | Pass | `finance.cashCents` recomputed from ledger; machine and loan persisted. |
-| Observable + recoverable | Pass | Posting memo/id, ledger rows, status tools expose balances. |
-| Settled + durable | Pass | Invariants enforce ledger cash = finance cash and term_loan = loan balances on every tick. |
-| Repeatable + economical | Pass for a single cycle; ED-01 affects a second financed cycle after a sale. |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (order in `infoAdviceToolEntries`, domain `info`, phase M/A/E) with `sourceId: 'equipment_dealer'`, `topic: 'equipment'`; purchase via `buy_machine`, `lease_machine`, configure/repair/auction tools in machinery domain. |
+| Exported schema | `get_advice` has a hand-written schema admitting sourceId, topic, signalRef/adviceReadId; `buy_machine` fallback admits machineId/equipmentId, used, financed, recommendationId, options/optionIds (`input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS#DEALER_HANDLER_ARG_KEYS`). |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; `equipment_dealer` appears only in `PUBLISHED_ADVICE_SOURCES`, not as a separate provider identity. |
+| Handler | `tools/registry/info-advice.ts#infoAdviceToolEntries` → `dealerEquipmentRecommendation`; `tools/registry/machinery.ts#buy_machine` consumes `recommendationId`; repair quote `machinery.ts#dealerRepairQuoteCents`; financing `dealerFinancingTerms`. |
+| Engine mutation | Advice read is persisted on `extendedSystems.infoNetwork.adviceReads` with a recommendation; `buy_machine` appends a machine with a delivery day and posts purchase/loan ledger entries; options and kits mutate machine configuration. |
+| Scheduler / Night caller | Lead-time delivery is resolved by clock day/dayOrdinal checks in `buy_machine` and machinery Night passes (`machinery-system.ts#createMachinerySystem`); no dedicated dealer Night queue. |
+| Persisted state / invariants | `state.machinery.machines`, `finance.termLoans`, `extendedSystems.infoNetwork.adviceReads`, `programsState.applications` funding keys; validated by `assertMachinery`/`assertAdviceState` and financial invariants via `assertStateInvariants`. |
+| Observation / alert | `get_advice` reports source accuracy/bias/fee/lag/ownerHours and seller conflict; `get_machine_status`/`get_quote`-family reads publish delivery day, condition and options. |
+| Ledger / NAV settlement | `postLedgerEntry` posts purchase cost, loan disbursement, repair quote, auction/relist fees (`AUCTION_RELIST_COST_CENTS = 7_500`) and financing fees; cash recomputed from ledger; `scoreFarmRun` counts machine assets and term-loan liabilities. |
+| Exact source symbols | `tools/registry/machinery.ts#buy_machine#dealerFinancingTerms`; `ledger.ts#postLedgerEntry#accountBalanceCents`; `scoring.ts#scoreFarmRun#computeNav` |
+
+## Stage-specific reality
+
+`buy_machine` posts purchase cost and, when financed, records a term loan with rating/rate/term/lag and disbursement under a unique `CREDIT-` id (`machinery.ts:1090-1170; credit.ts#CREDIT_LOAN_PREFIX`). Repair quote and auction/relist fees post through `postLedgerEntry`. Cash is recomputed from the ledger; `scoreFarmRun` counts machine assets and term-loan liabilities in both NAV bases (`scoring.ts:968-1009`). No second path recharges the same machine id because duplicate ids are rejected before posting.
 
 ## Evidence matrix
 
-| Element | Current reality | Source symbol (file:line) | Evidence class |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Public tool / action + schema | `buy_machine`, `repair_machine`, `sell_machine`, auction settle/relist, `get_machinery_status` | `src/farmbench/tools/registry/machinery.ts:309, 511`; `machinery-repair.ts:33`; `machinery-auction.ts:115, 321` | source-verified |
-| Registration / availability | Phase `M/A/E`, domain `machinery`; single entries | `src/farmbench/tools/registry.ts:113-193` | source-verified |
-| Handler | Purchase posts equipment/cash; financing issues loan (cash debit, term_loan credit) then purchase debits cash; sale posts cash, equipment, gain/loss | `machinery.ts:409-483, 559-610`; `src/farmbench/engine/finance.ts:391-418` | source-verified |
-| Engine mutation | `applyEffects` recomputes cash from ledger and runs `assertStateInvariants` | `src/farmbench/engine/effects.ts:104-139`; `ledger.ts:132-190` | source-verified |
-| Scheduler / Night caller | `runTick` runs all systems then `assertStateInvariants`; Night lending pass accrues term-loan interest | `src/farmbench/engine/tick.ts:95-105`; `src/farmbench/engine/finance/lending-night.ts` (`interestAccrualNight`) | source-verified |
-| Persisted state + invariants | Ledger balanced; cash = ledger cash; term_loan = sum loans; ids unique | `src/farmbench/engine/state/invariants.ts:696-710, 795-799` | source-verified |
-| Observation / alert | Ledger postings carry memo, tick, day, phase; `get_financial_report`/`get_machinery_status` expose state | `ledger.ts:181-190`; `src/farmbench/tools/registry/finance.ts` | source-verified |
-| Ledger / NAV settlement | NAV `machinery` = sum resale; `debt` = finance debt + term loans; accrued interest in terminal payout | `src/farmbench/engine/scoring.ts:461-464, 501-505, 1065-1073`; `:813` `scoreFarmRun` | source-verified |
-| Year boundary | `dayOrdinal` and loan due arithmetic use `yearIndex*365 + day`; `runTick` checks invariants each phase | `src/farmbench/engine/machinery.ts:367-376`; `machinery.ts:400-405`; `tick.ts:80-105` | source-verified |
+| Purchase/loan/fees post once | machinery.ts:1090-1170; ledger.ts:141-200 | source-verified | full |
+| NAV counts asset and liability | scoring.ts:968-1009 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-`buy_machine` with financing: `issueTermLoan` adds the loan and posts `cash` debit  / `term_loan` credit (`finance.ts:386-418`); `applyEffects` recomputes `finance.cashCents`; then the purchase posting debits `equipment` and credits `cash` (`machinery.ts:463-480`). `buyMachine(..., {cashAlreadyPosted:true})` appends the asset without a second cash mutation (`equipment-acquisition.ts:17-44`). `sell_machine` posts cash/equipment/gain-or-loss once and removes the asset (`machinery.ts:597-610`), and `relist_machine_auction` posts the 7,500¢ fee once (`machinery-auction.ts:388-405`). `postLedgerEntry` rejects unbalanced postings and closed periods (`ledger.ts:138-159`), and `applyEffects` runs `assertStateInvariants` (`effects.ts:113`), which enforces ledger cash = finance cash and term_loan = loan balances (`invariants.ts:696-710`). `scoreFarmRun` counts machine resale value and term-loan principal (`scoring.ts:461-464, 501-505`); accrued interest is subtracted at terminal settlement (`scoring.ts:1065-1073`). Owner-hours for advice are recorded on wellbeing, not on the ledger, consistent with the published 0¢ fee.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
+
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Settlement mechanics are single-shot and NAV-complete.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

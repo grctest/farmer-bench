@@ -1,45 +1,35 @@
-# Findings and fixes — operating line
+# Findings and fixes — `operating line`
 
-Ranking: Critical (core-loop blocker / corruption / mint), High (advertised capability dead / materially misleading / exploitable / major compliance gap), Medium (partial mechanic / hidden state / material friction), Low (localized drift).
+## OL-01 — Medium — caller-forged filing flags in `get_credit_status`
 
-## F-01 — High — generated provider schemas omit handler arguments
+- **Finding:** `src/farmbench/tools/registry/finance.ts:992-999` reads `cashFlowProjectionFiled`, `farmPlanFiled`, `newStorage`, `promotionalRateOffered`, `downPaymentPct` from `args` regardless of `whatIf`, while rating/product/amount are gated at `:972-988`. The displayed `creditDecision` can therefore claim eligibility the persisted state does not support. Settlement (`finance-credit.ts:196-218`) derives the same flags from state, so this is materially misleading observation rather than a cash mint.
+- **Fix:** move the five keys inside the `whatIf` branch and add them to `ignoredArgs` otherwise (`finance.ts:965-988`).
+- **Positive regression:** filed documents in state yield the recorded decision; **negative:** forged `cashFlowProjectionFiled: true` outside `whatIf` is ignored and echoed.
 
-The provider-facing `inputSchema` for finance tools is generated from `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, whose `COMMON_TOOL_ARG_KEYS`/`ALL_TOOL_ARG_KEYS` omit `consent`, `rating`, `primePct`, `loanId`, `positionId`, `side`, `exercise`, `volatilityPct`, `underlyingPriceCents`, `floorPriceCentsPerUnit`, `cashFlowProjectionFiled`, `farmPlanFiled`, `newStorage`, `promotionalRateOffered`, `downPaymentPct`, `guaranteePct`, `premiumRate`, `premiumCents`, `salesClosingDay`, `acreageReportDay`, `premiumDueDay` (grep: 0 hits for each). `tools/registry.ts#fallbackInputSchema` marks these schemas `additionalProperties: false`, so native tool-callers cannot send `consent`/`loanId`/`side` even though handlers read them. Dispatch uses the broader `validationSchemaFor(domain)`, so text callers can — a provider/tool parity gap.
-**Fix:** add the missing keys to `COMMON_TOOL_ARG_KEYS` in `src/farmbench/tools/input-schema-fallbacks.ts`, or declare hand-written `inputSchema` on the affected entries in `src/farmbench/tools/registry/finance.ts`, `finance-credit.ts`, `advanced-systems.ts`, `insurance.ts`, `quotes.ts`, `markets.ts`.
-**Positive regression:** `exportToolSchemas()` entry for `borrow_operating_line` includes `consent`, and a dispatch with `consent:true` reaches the consent branch. **Negative regression:** a tool whose handler reads a key absent from its exported schema fails a containment check.
+## OL-02 — Medium — reputation terms multiplier not wired into lending
 
-## F-03 — Medium — `get_credit_status` under-discloses terms
+- **Finding:** `reputation.ts#reputationTermsMultiplier` (`:112-114`) has live callers in `buyer-standing.ts`, `elevator.ts`, `consultation.ts`, `input-market.ts` but none in `credit.ts#creditRateBps` (`:677-686`) or `finance/lending-night.ts#interestAccrualNight` (`:78-84`). Defaults are remembered via `applyCreditRatingEvent` and `recordLoanDefaultConsequences` (`credit.ts:428-500`), but lender standing does not widen the rate.
+- **Fix:** read `getReputationScore(state, LENDER_REPUTATION_KEY)` and apply `reputationTermsMultiplier` to the line rate in `interestAccrualNight`, or document the multiplier as buyer-side only.
+- **Positive regression:** a lender default raises the next draw's rate; **negative:** neutral standing keeps prime + published rating spread.
 
-`src/farmbench/tools/registry/finance.ts#get_credit_status` (result built at `:911-925`) returns a decision, rating, filings and `ignoredArgs`; it does not expose `DEFAULT_PRIME_PCT`, the all-in `creditRateBps`, `borrowingBaseCents`/collateral status, or the next payment/covenant day. Terms are derivable indirectly via `get_lender_status` and `get_upcoming_obligations`.
-**Fix:** add `primePct: DEFAULT_PRIME_PCT`, `rateBps: creditRateBps(...)`, `borrowingBaseCents`, `nextDue` (from `upcomingObligationItems`) to the result data in `finance.ts#get_credit_status`.
-**Positive:** an agent can read prime/rate/next-due from one status tool. **Negative:** a caller-supplied `primePct` must still be ignored and reported in `ignoredArgs`.
+## OL-03 — Medium — fractional draw classified as harness fault
 
-## F-05 — Medium — cited `requestEmergencyMicro` symbol is absent
+- **Finding:** `finance.ts#borrowOperatingLine` (`:237`) accepts any `amountCents > 0`; `tools/registry/finance.ts:270` uses `numberArg` with no integer check; `ledger.ts#validateEntries` (`:411-415`) requires positive safe integers, so a fractional draw throws `TypeError`, which `tool-codes.ts#classifyToolError` maps to `HARNESS_ERROR`.
+- **Fix:** validate `Number.isSafeInteger(amountCents)` in the tool and engine and throw `ToolInputError` → `VALIDATION_ERROR`.
+- **Positive regression:** integer draw posts one balanced pair; **negative:** fractional draw returns `VALIDATION_ERROR` with unchanged cash/debt.
 
-Prompt cites `src/farmbench/engine/finance.ts#requestEmergencyMicro`; grep returns 0 hits in `src`. The live writer is the `request_emergency_micro` tool (`tools/registry/finance.ts:271-345`) which uses `emergencyMicroLoanDrawCents` + `issueTermLoan`. The engine exposes `emergencyMicroLoanDrawCents`/`emergencyMicroLoanInterestCents` (`credit.ts:313-332`), not a `requestEmergencyMicro` helper.
-**Fix:** either update the citation to the tool entry, or extract a named exported `requestEmergencyMicro(state, amountCents, clock)` in `src/farmbench/engine/finance.ts` and call it from the registry handler so the symbol exists with a live caller.
-**Positive:** grep finds one exported helper with one registry caller and the 500,000¢ cap holds. **Negative:** requesting >500,000¢ still caps at exactly 500,000¢ and posts once.
+## OL-04 — Medium — credit disbursement can fall outside the scored horizon
 
-## F-09 — Medium — observation deadlines omit loan/covenant days
+- **Finding:** `finance-credit.ts:379-382` schedules disbursement at `current day + decision.lagDays` (up to 60 days, `credit.ts:162-175`) with no `day 365` guard, unlike machinery's `LEAD_TIME_EXCEEDS_HORIZON` (`registry/machinery.ts:1000-1015`). A late request can charge a guarantee fee now and schedule cash after the season.
+- **Fix:** add a horizon check in `request_credit` returning `LEAD_TIME_EXCEEDS_HORIZON`-style code with `disbursementDay`/`enablingTool`.
+- **Positive regression:** an early request disburses within the year; **negative:** a day-360 request is refused with no fee posting.
 
-`src/farmbench/engine/observe-alerts.ts#namedDeadlines:378` pushes contract, insurance, certification, lease, negotiation and non-crop deadlines, but never `OPERATING_LINE_DUE_DAY = 275`, `COVENANT_CHECK_DAY = 306`, option expiry or futures expiry. Term loans do appear in the payable wall (`finance/obligations-night.ts:133`), but the covenant review day is invisible until a breach notice fires.
-**Fix:** add `push()` entries in `namedDeadlines` for `loan_due` (from `finance.termLoans`), `line_due` (day 275, enabling `get_lender_status`) and `covenant_check` (day 306, enabling `get_lender_status`).
-**Positive:** a day-300 observation lists the day-306 covenant deadline with an enabling tool. **Negative:** a farm with no loans/covenants publishes no phantom deadline.
+## OL-05 — Medium — entity economics not evidenced
 
-## F-12 — Medium — `insurance_maintained` covenant is a policy-count proxy
+- **Finding:** no seed-1 operating-line driver or published net-interest figure; `README.md:3-5` limits the scripted artifact to reproducibility evidence.
+- **Fix:** add a driver/lens in `runner/lifecycle-drivers.ts` / `runner/scenario-library.ts` publishing recomputed interest cost and two-year standing continuity.
+- **Positive regression:** recomputed cost matches ledger and standing persists; **negative:** caller rate cannot alter it.
 
-`src/farmbench/engine/lender.ts#covenantInputsFromState:761` sets `insuranceMaintained = (state.insurance?.policies?.length ?? 0) > 0`; it does not verify the policy is active for the crop/asset whose sale is gated.
-**Fix:** derive from `policyActive`/`cropClaimReadiness` for the specific insured crop in `covenantInputsFromState`.
-**Positive:** a lapsed policy breaches `insurance_maintained`. **Negative:** an active policy on the sold crop does not breach.
+## Verified present (no finding)
 
-## F-13 — Medium — reputation never changes lender credit terms
-
-`reputation.ts#reputationTermsMultiplier` is consumed by `buyer-standing.ts`, `elevator.ts`, `consultation.ts`; `credit.ts#creditRatingFromApplications:403` reads only `programsState.applications` markers. `recordDefaultReputation` is called only from `marketing-contracts.ts` (buyer default), never from `serviceDueTermLoans` or `checkLenderCovenants`.
-**Fix:** in `src/farmbench/engine/finance.ts#serviceDueTermLoans` default branch and `src/farmbench/engine/lender.ts#checkLenderCovenants` uncured-default branch, write `applyRatingEvent(rating,'defaulted_loan')` via `withApplications`/`CREDIT_RATING_PREFIX` and call `recordDefaultReputation(state, <lender counterparty>, ...)`.
-**Positive:** after a recorded default, `creditRatingFromApplications` is lower and the next `request_credit` gets tighter `rateBps`. **Negative:** a timely repayment leaves rating and reputation unchanged.
-
-## Non-findings (verified absent of defect)
-
-- Duplicate tool registrations: none (`grep name:` unique across registry files; `TOOL_BY_NAME` throws on duplicates).
-- Caller-forged price reaching cash: none found in this instrument (`ignoredArgs` on `request_credit`, `request_emergency_micro`, option/futures paths).
-- Money mint on rejection: no rejected path posts a ledger entry.
+`DEFAULT_PRIME_PCT = 8.0` (`credit.ts:686`), `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500,000` (`:78`), `creditDecision` eligibility (`credit.ts:215-273`), nightly rate/accrual/rollover (`finance/lending-night.ts:64-189`), covenant thresholds/day 306 and lien gate (`lender.ts:66-88,661-691,795+`), default memory (`credit.ts:490-500`), balanced ledger (`ledger.ts:141-168`), `computeNav` liabilities and invariant hub.

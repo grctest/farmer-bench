@@ -1,31 +1,55 @@
-# Stage 2 — What it actually does versus what it only records
+# Stage 2: What it does vs what it only records
 
-**Stage verdict: Partially functional.** `accept_contract` really binds living colony IDs and writes `apiarySeams.fieldId`, and settlement consumes that seam — but the rented colonies are *excluded* from the crop pollination factor, so the contracted field receives no positive pollination benefit from the rental.
+Checks that acceptance changes colony state and that the settlement risk string is consequential.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_bees` (order 82, domain `apiary`, phase M/A/E) dispatch in `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool` routes actions `offers`, `accept_contract`, `inspect_contracts`, `cancel_contract` to `manageApiaryContracts`; no separate apiary-contract tool is registered. |
+| Exported schema | `manage_bees` has no hand-written inputSchema; registry fallback admits `action`, `offerId`, `hiveCount`, `fieldId`, `cropId` via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:678-834`). Handler validates `hiveCount` as a positive safe integer only in `accept_contract` (`registry-apiary-contracts.ts:384-390`). |
+| Registration / availability | Exactly one `manage_bees` registration repo-wide (`tools/livestock/apiary.ts:45`); `TOOL_BY_NAME` enforces uniqueness. No `available`/`prerequisite` predicate; apiary actions appear wherever the tool is phase-available. |
+| Handler | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`, with private `pollinationOffers` (`:67`), `pollinationOfferKey` (`:50`) and accept branch (`:316-470`). |
+| Engine mutation | `accept_contract` appends one `ApiaryPollinationContract` with bounded colony IDs and upserts `apiarySeams` field bindings; no ledger entry at signing. Night settlement in `src/farmbench/engine/bees.ts#createApiarySystem` flips status to `settled`, posts the fee and moves standing. |
+| Scheduler / Night caller | `createApiarySystem` is wired in `src/farmbench/engine/systems.ts#createStandardSystems` and runs in the `apiary` slot of `CANONICAL_SYSTEM_ORDER`. |
+| Persisted state / invariants | `state.apiaryContracts` and `state.apiarySeams`; `assertApiaryContracts` in `invariants-livestock.ts` validates settlement kind, fee arithmetic, unique colonies and year overlap; reached from `assertStateInvariants`. |
+| Observation / alert | `offers` action returns offer rows with startDay/endDay, fee, maxHives and settlementRisk; `inspect_contracts` returns persisted contracts; apiary observations publish bloom/colony state. |
+| Ledger / NAV settlement | Night posting `contractor_expense` debit / `cash` credit in `bees.ts:1591-1609`; full fee factor when colonies delivered, `POLLINATION_BOOKING_FEE_SHARE = 0.25` when none (`apiary-booking-fee.ts:2`). Cash recomputed from ledger (`bees.ts:1697-1703`). |
+| Exact source symbols | `registry-apiary-contracts.ts#manageApiaryContracts`; `bees.ts#activePollinationContractColonyIds#rentedHivesForField#createApiarySystem` |
+
+## Stage-specific reality
+
+`accept_contract` reserves `hiveCount` living, unreserved colony IDs and upserts `apiarySeams` to the contracted field (`registry-apiary-contracts.ts:398-468`). `activePollinationContractColonyIds` excludes rented colonies from on-farm contribution (`bees.ts:635-650`), and `rentedHivesForField` credits them on the contracted field (`:686-710`). At settlement the risk string is only compared to the delivery basis and, on mismatch, added to `settlementNote`; the payable amount is unchanged (`bees.ts:1525-1580`) — H-2.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Accept binds specific living colony IDs | source-verified | `tools/livestock/registry-apiary-contracts.ts:260-283` (filters live/unreserved, `.slice(0,hiveCount)`) | PASS |
-| Colonies moved onto contracted field through apiary seams | source-verified | `registry-apiary-contracts.ts:297-311` (upserts `seam.fieldId = offer.fieldId`) | PASS |
-| Seam is consumed by settlement / overlap | source-verified | `engine/bees.ts:1216-1219` (`bloomOverlapDays`), `1322-1346` (`deliveredColonyIds`) | PASS |
-| `activePollinationContractColonyIds` reflects the change | source-verified | `engine/bees.ts:559-575`; callers `agronomy.ts:656`, `crop-completion.ts:1092,1124`, `bees.ts:750`, `registry-apiary-harvest.ts:67` | PASS |
-| Rented colonies increase pollination of the contracted field | source-verified | `effectiveHives(state.apiary, rentedColonyIds)` **excludes** them: `agronomy.ts:656-661,722-733`; `crop-completion.ts:1124-1137`; `canonicalPollinationFactor` `agronomy-field-weather.ts:8-30` | **FAIL (BP-02)** |
-| Rented colonies stop contributing on-farm (honey + generic pollination) | source-verified | `bees.ts:975-985` zeroes nectar for `rentedColonyIds`; `effectiveHives` excludes them | PASS |
-| Contract without seam effect would be only a record | source-verified | Seam write is real, so this is not the failure mode; the failure is the missing *crop yield credit* | PASS |
+| Accept binds colony IDs and field seams | registry-apiary-contracts.ts:398-468 | source-verified | full |
+| Rented colonies stop contributing on-farm | bees.ts:635-710 | source-verified | full |
+| Settlement risk string changes an outcome | bees.ts:1533-1580 | source-verified | not enforced — H-2 |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `manage_bees action=accept_contract` with `offerId`, `hiveCount` (positive integer), `fieldId`, `cropId`. Schema keys at `input-schema-fallbacks.ts:462-463`; validation at `dispatcher.ts:1169` then normalize at `:1387`.
-- **Registration/availability predicate.** `apiary.ts:41-53`; M/A/E; reachable without hidden apiary state (stage 1).
-- **Handler.** `manageApiaryContracts` `accept_contract` branch `registry-apiary-contracts.ts:228-324`: regenerates offers via private `pollinationOffers`, finds matching `offerId`, validates `hiveCount`, computes reserved set from prior accepted contracts (`:260-267`), selects colony IDs (`:268-276`), builds `FieldedContract` (`:284-296`), writes seams (`:299-311`), returns new state with `apiaryContracts` appended (`:312-323`).
-- **Engine mutation.** Contract appended to `state.apiaryContracts`; seams upserted; no work order/machine/staff mutation.
-- **Scheduler/Night caller.** `createApiarySystem` (`bees.ts:728-1522`) reads rented IDs each tick (`bees.ts:750`) and zeroes their nectar (`:978`); settlement at Night after `endDay` (`:1312-1441`). Runs via `systems.ts:188` → `tick.ts:99-101`.
-- **Persisted state + invariants.** `ApiaryPollinationContract` shape `bees.ts:263-285`; `assertApiaryContracts` `invariants-livestock.ts:415-494` called from `invariants.ts:119`. Note the acceptance-time invariant hazard in BP-01 (stage 4).
-- **Observation/alert.** Per-colony contract join exposes only `bloomOverlapDays`/`deliveryBasis` (`observe-views.ts:1831-1845`); `inspect_contracts` returns full contracts (`registry-apiary-contracts.ts:192-198`).
-- **Ledger/NAV settlement.** See stage 10 — fee posts as cash revenue; `settlementKind` is `delivery` iff `fulfilledColonies > 0` (`bees.ts:1370`).
-- **Evidence class:** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **BP-02 (High)** — rented colonies are subtracted from the very `effectiveHives` count that drives crop pollination; no field-specific pollination credit exists. `agronomy.ts:656-661,722-733`; `crop-completion.ts:1124-1137`; `bees.ts:591-605`.
+H-1, H-2
+
+## Stage verdict
+
+The contract has a real colony-state effect; the advertised risk taxonomy is informational only.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

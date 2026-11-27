@@ -1,23 +1,17 @@
 # Stage 3 — Intake and ration response
 
-**Verdict: Fully ready.** Heat-adjusted intake is applied on every tick with real tMax and flows into gain, milk/yield and health settlement.
+**Question:** do heat-adjusted intake cuts drive gain and milk math?
 
-## What works
+## Source-verified caller chain
 
-- `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor` (`livestock-ration.ts:727-731`) slides intake from 1.0 (<32 °C) to 0.7 (≥38 °C); it is called from `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` at `livestock-husbandry.ts:387-407` with the day’s `weatherForRunDay` tMax.
-- The resulting `gainMultiplier` and `yieldMultiplier` are consumed in the live tick: production per head is scaled by `discipline.yieldMultiplier` (`livestock-tick.ts:962-979`, `livestock-tick-helpers.ts:501-518`) and gain is scaled by `discipline.gainMultiplier` at `livestock-tick.ts:1022-1039` → `finalizeHerdTick`.
-- Sheep with an active shear get half the intake loss back (`SHEAR_HEAT_RECOVERY_SHARE`, `livestock-husbandry.ts:393-400`), so a real heat mitigation lever exists for wool sheep.
-- Thermal health penalty from stage 2 reaches `stressLoad`, `healthPct` and condition drift (`livestock-tick.ts:1010-1015`, `livestock.ts#conditionDrift` at `livestock.ts:274`).
+1. `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline:209-249` computes `intake = heatIntakeFactor({ tMaxC, relativeHumidityPct, airflowHours: herd.ventilationAirflowHours, densityRatio: head/housingCap, waterAvailable: waterReserveL>0 })` for every herd at tMax ≥32, then sets `gainMultiplier = heatFactor` and `yieldMultiplier = heatFactor` (`:284-285`).
+2. `src/farmbench/engine/livestock-tick.ts:506` multiplies weight gain by `discipline.gainMultiplier`; `livestock-tick.ts:737-742` applies a separate `baselineHeatFactor` for unmanaged layers; `:1239-1240` passes `effectiveYieldMultiplier` into `herdSufficiency`, which drives milk (`lat.md/livestock-systems#Nutrition and growth`).
+3. `thermalReserveForHerd` (`livestock-tick.ts:230-253`) also calls `heatIntakeFactor` twice (baseline vs levered) to derive a bounded multiplier on **thermal health penalty and mortality**, not on feed demand. The code comments explicitly state the levers are state-owned, never tool arguments.
+4. Ration completeness (`evaluateRation`, `livestock-husbandry.ts:289-324`) multiplies into the same gain/yield multipliers, so a heat-cut and an incomplete ration compound rather than overwrite.
 
-## What is broken / missing for an agent
+## Gaps / broken
 
-- The heat intake cut is only signalled through a free-text notice string pushed into `discipline.notices` (`livestock-husbandry.ts:403-407`), and those notices are copied only at Night and capped at three (`livestock-husbandry.ts:417`, `livestock-tick.ts:564-575`). Morning/afternoon intake cuts are silent to a notice-only agent, though `weather`/`herds` remain readable.
-- `heatIntakeFactor` has no NAV/price calibration band; the 0.95→0.70 curve is a provisional estimate, so an agent cannot predict the cash value of a mitigation.
+- There are **two heat-intake calls per tick** in different modules with different purposes; they can disagree if one uses herd seams and the other does not. They share `heatIntakeFactor` but not a single computed value.
+- `heatIntakeFactor`'s `airflowHours` benefit only applies when `factor < 1` (`livestock-ration.ts:833`), so buying ventilation on a mild day has no effect (intended), and no dedicated `cooling` asset exists beyond `ventilationAirflowHours` and `shelterKind`.
 
-## How to fix
-
-- Emit a structured `HEAT_INTAKE_CUT` notice (tMax, factor) in any phase, and add a published calibration band for the intake curve.
-
-## Citations
-
-`lat.md/livestock-systems#Nutrition and growth`; `lat.md/nutrient-herd-detail#Body condition and hazards`; `src/farmbench/engine/livestock-ration.ts:727-731`; `src/farmbench/engine/livestock-husbandry.ts:387-407,417`; `src/farmbench/engine/livestock-tick.ts:962-979,1010-1039,564-575`; `src/farmbench/engine/livestock-tick-helpers.ts:501-518`.
+**Verdict:** works — intake cuts reach gain and milk through discipline multipliers. **Runtime-probed: none.**

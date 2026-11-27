@@ -1,30 +1,54 @@
-# Stage 3 — Best time to engage (withdrawal windows)
+# Stage 3: Best time to engage
 
-**Stage verdict: Partially functional.** `herdWithdrawalActive`/`matchingWithdrawalActive` are live clocks derived from persisted `treatments`, visible through status tools and alerts. The documented calibrated bands (18–28 d injectable, 5–7 d feed, 72–96 h milk discard) are not the clocks the main treatment path writes; it uses fixed hard-coded ticks. A passing result cannot be backdated because the draw coordinate omits day/phase, but an early sale is blocked by withdrawal rather than by a test.
+Checks withdrawal clocks are visible and the test cannot be backdated.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `src/farmbench/tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries`: `run_residue_test` (order 63.71), `cancel_residue_test` (63.72), `clear_honey_residue`; read surface `get_food_safety_status` in `w3-read-tools.ts`. |
+| Exported schema | `run_residue_test` has a hand-written closed schema: `lotId` (minLength 1), `testKind` enum ['antibiotic-screen','foreign-matter'], optional `productId`, `sampleId`; required lotId+testKind. Caller result/fee/fine keys are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry registered once; `TOOL_BY_NAME` duplicate guard; domain `observe`, phase M/A/E. |
+| Handler | `run_residue_test` calls `residueTestRequired`, `matchingWithdrawalActive`, `traceabilityComplete`, `residueTestOutcome`, `withPersistedResidueResults` and `postLedgerEntry`; sale-side gates call `residueTestAcrossLots`, `lotConsumptionBlock` and `apiarySaleBlocked`. |
+| Engine mutation | Persists `residueTestResult` on the lot, posts a 1,500c `professional_fees`/`cash` pair, and recomputes cash. Sale paths persist `residueFinePosted`, violation and standing hits. |
+| Scheduler / Night caller | Withdrawal clocks advance via tick-based arithmetic (`withdrawalTicks` converted from catalog days) in livestock treatment paths; no separate Night lab queue. |
+| Persisted state / invariants | Lot `residueTestResult`, `apiaryResidueViolation`/honey hold, `extendedSystems.marketSalePaths.residueFinePosted`; `assertFoodSafetyState` and `assertApiaryContracts` validate seams from `assertStateInvariants`. |
+| Observation / alert | `get_food_safety_status` publishes residueRequired, withdrawalActive, lot hold and apiary block (`w3-read-tools.ts:420-476`); rejection codes carry enabling tools. |
+| Ledger / NAV settlement | Fee posts at test time; 30,000c fine posts at a failed livestock sale (`registry-livestock-sales.ts:639-666`) with buyer standing -10; honey holds clear through `clearApiaryResidueViolation`. |
+| Exact source symbols | `food-safety.ts#herdWithdrawalActive#matchingWithdrawalActive`; `food-safety-residue-lab.ts#run_residue_test`; `w3-read-tools.ts#get_food_safety_status` |
+
+## Stage-specific reality
+
+`herdWithdrawalActive` compares `startedTick + withdrawalTicks > currentTick` (`food-safety.ts:54-62`); `get_food_safety_status` publishes withdrawalActive and hold state (`w3-read-tools.ts:420-476`). `run_residue_test` uses `state.clock.ticks` and `matchingWithdrawalActive`, and refuses an early test with `WITHDRAWAL_ACTIVE` plus `enablingTool: get_food_safety_status` (`food-safety-residue-lab.ts:102-122`). No caller test day is accepted, so no backdating is possible.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| `herdWithdrawalActive` is a live clock on persisted treatments | source-verified | `food-safety.ts:54-62`; `recordTreatment` in `engine/livestock-health.ts:37-62` | PASS |
-| Product-specific withdrawal is honoured in sale gates | source-verified | `matchingWithdrawalActive` (`food-safety.ts:70-90`), `livestock-sale-gate.ts:122-126`, `livestockProductGateBlock` (`registry-livestock-sales.ts:220-253`) | PASS |
-| Agent can see withdrawal countdown | source-verified | `w3-read-tools.ts:392-405` (`ticksRemaining`, per-treatment); `observe-alerts.ts:1278-1281` | PASS |
-| Calibrated 18–28 d / 5–7 d / 72–96 h bands drive the live treatment clock | source-verified | `engine/calibrated-livestock.ts:400-431` (band constants + helpers) exist but main table `engine/livestock-husbandry.ts:774-831` (`TREATMENT_PRODUCT_RULES`) uses fixed ticks (mastitis 96, antibiotic-la 72, antibiotic 48) | **FAIL (FSL-08)** |
-| Early test cannot be backdated to a passing day | source-verified | `residueTestOutcome` coordinate uses seed/product/lot only (`food-safety.ts:147-162`); withdrawal raises risk to 0.65 (`:111,140-142`) | PASS (deterministic, day-free) |
-| Integer window values advance through `runTick` | source-verified | `tick.ts:80-105` advances `clock.ticks`; `withdrawalTicks` validated safe integer at `livestock-health.ts:47` and `registry-livestock-husbandry.ts:1034-1035` | PASS |
+| Withdrawal clock live and observable | food-safety.ts:54-95; w3-read-tools.ts:420-476 | source-verified | full |
+| Early test refused and not backdated | food-safety-residue-lab.ts:102-122 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `get_food_safety_status` / `get_residue_status` (read, phase `*`, fallback schemas with `herdId`, `lotId`, `productId`); `manage_livestock action:treat` (phase `M/A/E`, generated schema admits `product`, `withdrawalTicks`, `doseMlPerHead`, `route`, `herdId`); `run_herd_diagnostic`, `manage_bees action:treat` for apiary withdrawal.
-- **Registration / availability predicate.** `manage_livestock` registered in `tools/livestock/livestock.ts` via `livestockToolEntries` (`registry.ts:179`); read tools as in stage 1. `sell_product` gated by livestock domain (`registry.ts:493-516`).
-- **Handler.** Treatment handler `applyTreatment` path in `engine/livestock-husbandry.ts:859-1023` sets `withdrawalTicks`; tool dispatch at `registry-livestock-husbandry.ts:971,1030-1090`. Honey: `registry-livestock-bees-actions.ts:518-588` sets `honeyWithdrawalUntilTick = clock.ticks + (treatmentDays + post-withdrawal days) * 4`.
-- **Engine mutation.** `recordTreatment` writes `startedTick`/`withdrawalTicks` on `herd.treatments` (`livestock-health.ts:37-62`); apiary writes `honeyWithdrawalUntilTick` (`registry-livestock-bees-actions.ts:520`). Withdrawal is a derived comparison, never a stored boolean.
-- **Scheduler/Night caller.** No lab scheduler. Withdrawal clock advances only via `clock.ticks` in `runTick` (`tick.ts:95-101`). Apiary system runs each tick (`tick.ts:33`, `systems.ts`).
-- **Persisted state + invariants.** `HerdState.treatments` and `ApiaryState.honeyWithdrawalUntilTick` persisted; apiary tick checked as safe non-negative integer (`invariants-livestock.ts:324-326`); no invariant validates treatment `withdrawalTicks` bounds or the calibrated band membership.
-- **Observation/alert.** `get_food_safety_status` withdrawal block (`w3-read-tools.ts:392-405`); alert `withdrawal:<herdId>` with enabling tool `get_herd_status` (`observe-alerts.ts:1278-1281`); `get_apiary_quality` withdrawal readout (`observe-views.ts:1750-1752,1827-1829`).
-- **Ledger/NAV settlement.** Treatment fee posting derives cash from ledger (`CHANGELOG.md:23`); no test fee. Withdrawal itself posts no money.
-- **Evidence class:** all **source-verified**; no runtime probe.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **FSL-08 (Medium)** — documented calibrated withdrawal windows are not the live treatment clock. See `findings-and-fixes.md`.
+none recorded for this stage
+
+## Stage verdict
+
+Best practice (test after withdrawal) is enforced; the refusal is the source of H-1.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

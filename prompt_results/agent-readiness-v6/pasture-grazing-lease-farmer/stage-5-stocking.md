@@ -1,44 +1,20 @@
-# Stage 5 — Stocking (pasture-grazing farmer)
+# Stage 5: Stocking — pasture and grazing-lease farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Partially functional.** Animal-unit conversion, aggregate pasture acres, density and condition/mortality penalties run in the livestock tick, but the density is not observable through a status view and is not tied to leased AUM in the handler.
+## Verdict
+Technical support: **Partially functional** — overstocking is enforced and observable, but intake reads only the first field while density sums all.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| AU conversion | `AU_PER_HEAD_BY_SPECIES` `housing-grazing.ts:39`; `stockingDensityAuHa` `:98`, called `livestock-tick.ts:958` | source-verified | pass |
+| Sustainable density penalty | `overstockingConditionPenalty` `housing-grazing.ts:113` used `livestock-tick.ts:970` | source-verified | pass |
+| Mortality uplift | `overstockingMortalityUplift` `housing-grazing.ts:130` used `livestock-tick.ts:974` | source-verified | pass |
+| Aggregate pasture acres | `livestock-tick.ts:950-953` sums all `field.pastureAcres` | source-verified | pass |
+| Intake uses first field only | `pastureIntake` `livestock-tick-helpers.ts:139-142` `findIndex` first eligible field | source-verified | **gap (F1)** |
+| Tiered rent scale | `lease_pasture` clamps rates `registry/leases.ts:964-971` | source-verified | pass |
 
-Animal-unit conversion, aggregate pasture acres, sustainable density, condition penalty and mortality uplift into the livestock tick; enforceable and observable rather than caller-labelled.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | `assign_pasture`/`manage_pasture` M/A/E; no density tool | source-verified |
-| Provider schema / aliases | Acres from field binding or `animalUnitMonths` conversion in `lease_pasture` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Handler | `leases.ts:575-585` converts AUM to acres; `registry/housing.ts#invokeAssignPasture` writes `pastureAcres` | source-verified |
-| Engine mutation | `src/farmbench/engine/housing-grazing.ts#AU_PER_HEAD_BY_SPECIES`, `#stockingDensityAuHa`, `#overstockingConditionPenalty`, `#overstockingMortalityUplift` consumed by `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | source-verified |
-| Scheduler / Night caller | `advanceHerdForTick` nightly | source-verified |
-| Persisted state / invariants | Herd head, field `pastureAcres`; `assertStateInvariants` | source-verified |
-| Observation | No density readout in `observe-views.ts`; `get_field_status` returns raw acres only | source-verified |
-| Ledger / NAV / scoring | Condition/mortality effects reach `src/farmbench/engine/zone-observability.ts#livestockNavValueCents` through scoring | source-verified |
-
-## Positive path
-
-A herd within the leased acreage gets neutral density; overstocking raises `overstock` in the tick, applying a condition penalty and mortality uplift through the shared sufficiency path.
-
-## Negative / guard path
-
-`assign_pasture` accepts any acres up to 100,000 without cross-checking leased AUM or herd demand, and density is not published, so an agent cannot see the overstocking threshold before a mortality event.
-
-## Citations
-
-`src/farmbench/engine/housing-grazing.ts#AU_PER_HEAD_BY_SPECIES`, `src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa`, `src/farmbench/engine/housing-grazing.ts#overstockingConditionPenalty`, `src/farmbench/engine/housing-grazing.ts#overstockingMortalityUplift`, `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/engine/zone-observability.ts#livestockNavValueCents`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-- PG-81-4 — Medium — publish a density/stocking view in `observe-views.ts` driven by `stockingDensityAuHa` and leased acres.
-- PG-81-5 — Medium — tie assigned pasture acres to the leased `animalUnitMonths`/acres so a caller cannot label arbitrary acres.
+## Complete trace
+- **Tick**: intake debits one field; density uses all fields; penalty/mortality feed `herdSufficiency` (`livestock-tick.ts:1142+`).
+- **Invariants**: `assertStateInvariants` `state/invariants.ts`.

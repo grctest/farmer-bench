@@ -1,49 +1,26 @@
-# Stage 7 — Profit — spray-ticket writer
+# Stage 7: profit
 
-## Stage verdict
+**Verdict:** Not verifiable.
 
-Not verifiable.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Ticket-driven costs | spray_field | effect data carries ticket fields | `postWorkOrderCosts` via scheduler | `runScheduler` | ledger entries | n/a | balanced posting | scheduler/index.ts:1691, ledger.ts:141 | source-verified |
+| Harvest and sale gates | sell_spot / settle_elevator | markets.ts, logistics.ts | `settledLotPriceCents` (market-sale-paths.ts:205) | n/a | graded lots, residue | n/a | dual-basis NAV | market-sale-paths.ts, scoring.ts:968 | source-verified |
+| Year boundary and invariants | end_day | clockToolEntries | `assertStateInvariants` | fixed system order | snapshots | n/a | scoreFarmRun | invariants.ts:104, scoring.ts | source-verified |
+| Persona A/B | n/a | No complete-vs-vague ticket fixed-seed A/B | n/a | n/a | n/a | n/a | committed reference unprofitable seeds 1–3 | README.md:3 | committed-artifact |
 
-Follow ticket-driven costs and crop effects through harvest lots, residue/quality sale gates, `sell_spot`/`settle_elevator`, ledger balances and dual-basis NAV; compare complete versus vague/blank and breached versus stopped passes under a fixed seed.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | sale tools in `marketsToolEntries` `registry/markets.ts:184` | Exposed | source-verified |
-| Provider schema / fallback / aliases | lot/quantity aliases admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs`; `settledLotPriceCents` engine-derived price | Enforced | source-verified |
-| Handler | `sell_spot`/`settle_elevator` handlers | Real handler | source-verified |
-| Engine mutation | `crop-completion.ts`, `harvest.ts#harvestToInventory` | Mutates lots | source-verified |
-| Scheduler / Night caller | `runScheduler`, Night inspection | Runs | source-verified |
-| Persisted state / invariants | `assertStateInvariants`, ledger invariant | Guarded | source-verified |
-| Observation | grade/residue readouts | Observable | source-verified |
-| Ledger / NAV / scoring | `postLedgerEntry`, `accountBalanceCents`, `scoreFarmRun`, `environmentalQualityBreakdown` `scoring.ts:307` | Settled | committed-artifact |
-
-## Positive path
-
-Ticket-driven complaint odds and stop-breach debits reach persisted standing and cash; harvest lots settle through `sell_spot`/`settle_elevator` with engine-derived prices, and NAV reconciles through `scoreFarmRun`.
-
-## Negative / guard path
-
-No fixed-seed complete-vs-vague or breached-vs-stopped A/B was executed. The committed reference is profitable on seeds 2–3 and negative on seed 1, and `compileInspectionPacket` is called without ticket audit rows (`registry/labor.ts:1297`), so no ticket premium is scored.
-
-## Exact citations
-
-- `src/farmbench/tools/registry/markets.ts#marketsToolEntries` (`:184`)
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (`:108`)
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`
-- `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (`:307`)
-- `docs/reference/scripted-year-baseline.json`
-
-## Evidence labels
-
-committed-artifact; source-verified; no runtime probe.
+Ticket effects reach cash through the spray multiplier in `crop-operations.ts` and reach quality through the same completion path; sale outlets consume graded lots and residue gates. A second spray cycle is mechanically reachable, and year-boundary invariants are checked. But no complete-vs-vague or breached-vs-stopped persona A/B is published, and the only fixed-seed reference is unprofitable on all published seeds. Economic viability is therefore not verifiable from source.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| S-06 | High | No ticket profit lever or A/B; seed 1 reference negative. |
+- No finding ID: persona profitability unproven.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

@@ -1,53 +1,51 @@
-# Verification record — irrigation pivot
+# Verification — irrigation pivot (installed per field) (`irrigation_pivot`)
 
-## Method boundary
+## Evidence classes used
 
-Fixed persona for all reasoning: seed **3**, ruleset **`standard`**, opening **`standard`** (`CANONICAL_OPENING_ID`), 365-day / 4-phase horizon (`DAYS_PER_CROP_YEAR = 365`, `TICKS_PER_CROP_YEAR = 1460`). **No dispatcher probe was run** (not authorized); no `bun test`, no full `bun run check`, no live provider, no network. Findings were formed from `src/farmbench/**` before consulting any prior audit; earlier audits were not used to establish status. Prior reports were only read once for output **format**.
-
-Claim labels used: **source-verified** (direct read of current source/docs), **committed-artifact** (dated repository artifact, not proof of today's runtime), **runtime-probed** (none in this audit), **historical** (none used for status).
-
-## Read set (complete)
-
-Required docs: root `README.md`, `CHANGELOG.md`, and every non-test Markdown directly under `lat.md/` that the prompt names or that the current map points to, including `machinery-labor.md`, `catalog-domains.md`, `catalog-loaders.md`, `catalog.md`, `land-water.md`, `weather.md`, `crop-operations.md`, `finance.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `core-primitives.md`, `state-model.md`, `invariants.md`, `navigation.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`. `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` and `deferred/` were excluded from status.
-
-Source files read in full or in the cited ranges: `catalog/data/equipment.json`, `catalog/equipment.ts`, `catalog/economics.ts`, `catalog/data/crops/corn.json`, `catalog/data/parcels.json`; `engine/equipment-acquisition.ts`, `engine/machinery.ts`, `engine/machinery-system.ts`, `engine/calibration.ts`, `engine/fuel-pricing.ts`, `engine/water-rights.ts`, `engine/agronomy.ts`, `engine/agronomy-field-weather.ts`, `engine/agronomy-charges.ts`, `engine/yield.ts`, `engine/crop-completion.ts`, `engine/scheduler/index.ts`, `engine/tick.ts`, `engine/ledger.ts` (via referenced symbols), `engine/scoring.ts`, `engine/finance.ts` (`issueTermLoan`), `engine/state/invariants.ts`, `engine/state/invariants-sensing-marketing-water.ts`, `engine/state/land-state.ts`, `engine/observe-alerts.ts`, `engine/transaction-friction.ts`; `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `tools/input-schema-fallbacks.json`, `tools/tool-codes.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`; `tools/registry/machinery.ts`, `machinery-logistics.ts`, `machinery-repair.ts`, `machinery-auction.ts`, `machinery-configure.ts`, `field-work.ts`, `infrastructure.ts`, `registry-work-orders.ts`, `registry-work-order-activation.ts`. `lat.md/*.md` non-test files not named above were not needed for status and were not used.
-
-## Trace verification checklist
-
-| Check | Result | Evidence |
+| Class | Count in this audit | Meaning |
 |---|---|---|
-| `TOOL_REGISTRY` → `providerVisibleTools` → `exportToolSchemas` | Pass | `tools/registry.ts:380-429,520-522,586-604`; no placeholder among pivot tools |
-| Duplicate registrations | Pass | `TOOL_BY_NAME` throws on duplicate (`registry.ts:432-441`); `refuelToolEntry`/`layUpToolEntry`/`calibrateToolEntry`/`auctionToolEntries`/`repairToolEntries` each spread once (`registry/machinery.ts:634-635,679,841,1506-1507`) |
-| `availableToolsForState` | Pass | `registry.ts:498-517`; machinery/field-work tools phase-gated, no hidden state gate for the pivot |
-| `validateToolArgs` / `normalizeToolArgKeys` / `invokeTool` | Pass | `runner/tool-validation.ts:39-71`; `registry-types.ts:276-...`; `dispatcher.ts:798-869,1169-1179,1384-1389` |
-| Schema parity | Pass with one gap | Per-tool keys in `input-schema-fallbacks.json#tools.*` + `COMMON_TOOL_ARG_KEYS`; only `irrigate_field` omits `growthStage`/`uniformityPct` (IP-08) |
-| Caller-controlled economics | Pass | Prices/costs state-derived: `dieselQuoteCentsPerL` (`machinery.ts:843-874`), `auctionRealisedGrossCents`/`auctionSettlement` (`:1195-1318`), `repairQuoteCents` (`:585-597`), `applyIrrigateCompletion` energy (`:1026-1036`); `reservePriceCents` is a seller gate, not a price feed |
-| Units / integers | Pass | `litres` must be safe integer (`machinery-logistics.ts:194-197`), `mm ∈ (0,100]` (`registry-work-orders.ts:1220-1235`), cents via `Math.round`/safe-integer checks (`core/money.ts`, `water-rights.ts:449-453`) |
-| ID uniqueness | Pass except financed re-buy | Machine ids via `nextMachineId` (`registry/machinery.ts:82-90`) and invariant (`invariants.ts:795-803`); notice ids via `uniqueNoticeId`; **IP-10** for recycled loan ids |
-| Phase / horizon | Pass | `phase:'M/A/E'` mutations, `*` status; `end_phase` horizon guard (`dispatcher.ts:1198-1223`); winterisation deadline day 280 visible |
-| Tick persistence | Pass | `runTick` advances phase, runs systems, asserts invariants (`tick.ts:80-106`); `MachineState` hours/condition/service/lay-up persist across years |
-| Rollback / rejection | Pass | Handlers return `state` unchanged on rejection; dispatcher classifies throws without aborting (`dispatcher.ts:1390-1407`, `tool-codes.ts:684-697`) |
+| source-verified | 100% of stage rows | Direct read of current `src/farmbench/**` at the cited file/line. |
+| committed-artifact | catalog rows, `lat.md/*.md`, `README.md`, `CHANGELOG.md` | Dated design/catalog evidence, not runtime proof. |
+| runtime-probed | 0 | No dispatcher or engine call was executed. |
+| historical | 0 used as proof | Prior audit folders were not consulted for status. |
 
-## Caller search for every named helper (source-verified)
+## What was read
 
-Live callers found: `parseEquipmentCatalog`/`EQUIPMENT_OPERATIONS`/`validateMachine` (catalog load); `buyMachine`/`leaseMachineCostCents`/`sellMachine` (machinery tools); `applyMachineWear`/`weatherWearMultiplier`/`breakdownHazard`/`machineGrounded`/`GROUNDED_CONDITION`/`machineFuelBurnL`/`machineHoursUntilService`/`machineMaintenanceCostCents`/`checkMachineConfigure`/`coldStartFailureRisk`/`machineColdExposureLossPct`/`repairDowntimeDays`/`repairQuoteCents`/`repairNetNavCents`/`resaleValueAtCondition`/`realisticResaleValueCents`/`auctionRealisedGrossCents`/`auctionSettlement`/`dieselQuoteCentsPerL` (machinery engine/system/tools); `CALIBRATION_KINDS`/`CALIBRATION_INTERVAL_DAYS` (calibration tool + Night); `createMachinerySystem`/`applyMachineLayUp`/`runScheduledMaintenance`/`MACHINE_LAY_UP_COST_CENTS` (Night pass + lay-up tool); `buildObservation` (observation); `runTick`; `postLedgerEntry`; `scoreFarmRun`; `assertStateInvariants`.
+- `lat.md/*.md` (all non-test top-level design docs), root `README.md` and `CHANGELOG.md`, with `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` treated as the implementation map; `plans/` and `deferred/` were not used for status.
+- Catalog rows for `irrigation_pivot` (`equipment.json:520-545`), `catalog/equipment.ts`, and the sibling loader/grain-handling catalogs where a truck action depends on them.
+- `engine/machinery.ts`, `engine/machinery-system.ts`, `engine/equipment-acquisition.ts`, `engine/calibration.ts`, `engine/crop-haul.ts`, `engine/dairy-operations.ts`, `engine/scheduler/*`, the machinery tool registries and `engine/observe*.ts`, `engine/tick.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`.
 
-**No live caller:** `applyBurstToField` (`engine/water-rights.ts:650-659`) — the only writer of `field.burstUntilDay`. This makes the `PIPE_BURST_ACTIVE` gate dead (IP-02). Also advisory-only with no mutation: `irrigationWindowAdvice` (`water-rights.ts:501-513`) and `setupHint` in `get_machinery_status`.
+## What was NOT re-probed
 
-## Claim-label ledger (material claims)
+- No `bun test`, no full `lat check` chain, no live model provider, no public-dispatcher call (explicit operator authorization not given).
+- No fixed-seed 365-day run; profitability and technical reachability of a specific tool path remain unverified at runtime.
+- Stale or absent symbols are reported as findings, not repaired; source, tests, catalogs, config and `lat.md/` were not modified.
 
-| Claim | Label |
-|---|---|
-| Catalog row `irrigation_pivot`, T2, 12,000,000¢, 28-day lead, null used/lease, capabilities | source-verified (`equipment.json:437-462`) |
-| `USED_UNAVAILABLE` / `LEASE_UNAVAILABLE` enforced by handlers | source-verified (`registry/machinery.ts:335-341,705-712`) |
-| Irrigation work order changes persisted field water; no run ⇒ no water/yield credit | source-verified (`water-rights.ts:905-1144`, `agronomy.ts:1238-1300`) |
-| Wear/hazard/fuel/repair/auction formulas match prompt | source-verified (`machinery.ts`, `machinery-system.ts`) |
-| Capabilities, installed-field identity, irrigation calibration, burst physical gate are dead/cosmetic | source-verified (IP-01/02/03/04) |
-| Seed-3 profitable whole-farm reference (+431,722¢) | committed-artifact (`README.md:3`), not runtime-probed |
-| CHANGELOG claim that burst pipes physically gate irrigation until repair | committed-artifact (`CHANGELOG.md:15`) contradicted by current source |
-| Source-derived capital-loss / yield-ceiling bound | source-verified arithmetic; **not** a runtime result |
-| Any dispatcher call actually succeeding on a 365-day run | **not re-probed / not established** |
+## Symbol presence check (source-verified)
 
-## Overall result
+| Named symbol | Present at current source | Live caller found |
+|---|---|---|
+| `parseEquipmentCatalog` / `EQUIPMENT_OPERATIONS` / `validateMachine` | yes (`catalog/equipment.ts:169-245`) | yes, `parseEquipmentCatalog` calls `validateMachine` (`:189`) |
+| `applyMachineWear` / `weatherWearMultiplier` / `breakdownHazard` | yes (`engine/machinery.ts:152-276`) | yes, `machinery-system.ts:382-395` |
+| `machineGrounded` / `GROUNDED_CONDITION` | yes (`:508-509,578-580`) | yes, `machine-capability.ts`, `machinery-system.ts:436-447` |
+| `machineFuelBurnL` / `machineHoursUntilService` / `machineMaintenanceCostCents` | yes (`:1280-1304,213-229`) | yes, `machinery-system.ts:347,1724-1799` |
+| `buyMachine` / `leaseMachineCostCents` / `sellMachine` | yes (`equipment-acquisition.ts:53-112`) | yes, `machinery.ts:1302,1762,1601` |
+| `checkMachineConfigure` / `repairDowntimeDays` / `repairQuoteCents` / `repairNetNavCents` | yes (`machinery.ts:701-794,824-920`) | yes, configure/repair registries |
+| `resaleValueAtCondition` / `realisticResaleValueCents` / `auctionRealisedGrossCents` / `auctionSettlement` | yes (`:400-492,1560-1616,1711-1730`) | yes, `machinery.ts:1543-1545`, `machinery-auction.ts:199-260` |
+| `CALIBRATION_KINDS` / `CALIBRATION_INTERVAL_DAYS` | yes (`calibration.ts:45-95`) | yes, calibrate handler and consequence paths |
+| `coldStartFailureRisk` / `machineColdExposureLossPct` | yes (`machinery.ts:1307-1348`) | yes, `machinery-system.ts:317-320,1683-1703` |
+| `createMachinerySystem` / `applyMachineLayUp` / `runScheduledMaintenance` / `MACHINE_LAY_UP_COST_CENTS` | yes (`machinery-system.ts:217,1541,1724,1455`) | yes, Night phase `:515-524` |
+| `storageCapacityAvailable` / `safeStorageMoisture` / `dieselQuoteCentsPerL` | yes (`storage-logistics.ts:371`, `drying.ts:91`, `machinery.ts:1152`) | yes |
+| `buildObservation` / `runTick` / `postLedgerEntry` / `scoreFarmRun` / `assertStateInvariants` | yes | yes, `tick.ts:99-104` |
 
-Overall **Partially functional** · Technical **Partially supported** · Economic **Not verifiable**. Counts: Critical 1 (IP-10), High 3 (IP-01/02/03), Medium 5 (IP-04/05/06/07/09), Low 1 (IP-08). No source file, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.
+## Stale claims corrected
+
+- **winter-fee (Medium)** — Field winterisation charges 6,000¢ and can complete without a pivot
+- **odom-drift (Low)** — Design doc says the 500 km odometer is realism-only; source runs it in every ruleset
+- **auction-fee (Low)** — The 7,500¢ fee is charged on a failed settlement, not when relisting
+
+## Verdict recap
+
+- Overall: **Partially functional**
+- Technical support: **Partially functional (purchase lead, field binding, irrigation calibration and burst consequences are live; winterisation pricing and pivot binding diverge from the advertised machine-level seam)**
+- Economic result: **Not verifiable from source alone; no used/lease path softens the 28-day lead**

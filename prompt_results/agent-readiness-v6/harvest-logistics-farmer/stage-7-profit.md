@@ -1,48 +1,39 @@
-# Stage 7: Profit — harvest-logistics-farmer
+# Stage 7: Profit
 
-## Stage verdict
+Determine whether a 365-day year rewards coordinated harvests and punishes starved combines, overlapping crews, late cancellations and straw mistakes through real yield/cost effects.
 
-Not verifiable (technical gates partial; economics unmeasured — source-verified wiring only)
+**Stage verdict: Not verifiable** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-Whether a 365-day year rewards coordinated harvest and punishes starvation, overlap, late cancellation and straw mistakes through real yield/cost effects; repeat a cycle and check terminal state.
+`computeNav`/`scoreFarmRun` live; no persona probe.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | Full public surface for harvest, finance and scheduler stages (all single registered entries) | source-verified |
-| Provider schema / fallback / aliases | Schemas/fallbacks cover the action/argument surface; dry_run advertised only where supported | source-verified |
-| Dispatcher validation | Dispatcher idempotency, phase locks, bankruptcy gate and typed rejections apply across the repeat cycle | source-verified |
-| Handler | Handlers at stages 1-6 route to real or advisory engine seams as documented above | source-verified |
-| Engine mutation | Real effects: immediate contractor cash/work, fuel/wear, harvest lots, NAV; advisory: cart starvation and straw fate | source-verified |
-| Scheduler / Night caller | Night finance and scheduler run; contractor booking settlement does not | source-verified |
-| Persisted state / invariants | Invariants and snapshots survive ticks; optional seams valid when present | source-verified |
-| Observation / alert | `buildObservation` reports postings, cashRunway, work orders, alerts and deadline enabling tools | source-verified |
-| Ledger / NAV / scoring | `scoreFarmRun` compares opening vs terminal NAV on policy basis and returns `profitable` | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Executed | runner/dispatcher.ts#invokeTool:832 | source-verified | Not re-probed |
+| Effective | starvationRisk advisory only | source-verified | Fail — V33-01 |
+| Settled/durable | invariants.ts#assertStateInvariants | source-verified | Pass source-side |
+| Repeatable/economical | none | runtime-probed | Not verifiable |
 
-## Positive path
+## Complete trace
 
-A second harvest cycle can be expressed through the same tools and reaches terminal state with balanced ledger and reconciled NAV; the scripted committed artifact demonstrates a full 365-day path for the scripted driver only.
+- **Public tool/action and schema:** Scoring engine-level, invoked by terminal lifecycle.
+- **Registration and availability predicate:** Terminal scoring follows the final season tick.
+- **Handler / dispatcher validation & normalization:** No tool handler in this stage.
+- **Engine mutation:** Crew costs and contractor settlement persisted.
+- **Scheduler / Night caller:** Night settlement runs before scoring.
+- **Persisted state and invariants:** Invariants validated at close.
+- **Observation / alert / recovery:** NAV reports cash and lots.
+- **Ledger / NAV settlement:** No persona-specific profitability claim.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-A starved-cart or straw-mistake path has no score consequence in current source, so the persona's loss side is not implemented; no runtime run establishes that coordination is profitable.
+- V33-01 — see [findings-and-fixes.md](findings-and-fixes.md).
+- V33-03 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact source citations
+## Limits
 
-- src/farmbench/engine/scoring.ts#scoreFarmRun
-- src/farmbench/engine/scoring.ts#computeNav
-- src/farmbench/engine/state/invariants.ts#assertStateInvariants
-- docs/reference/scripted-year-baseline.json
-
-## Evidence labels
-
-**source-verified** for all registry, handler, mutation, Night, observation and scoring rows; **historical** for any prior `agent-readiness*/` lead; **committed-artifact** for the published reference baseline. No row is **runtime-probed**: no dispatcher run, test, script, provider or seed probe was executed.
-
-## Stage-specific findings
-
-
-- **H-33-2 (High)** — Starvation/straw profit levers have no production caller.
-- **H-33-1 (High)** — Future contractor costs do not settle, so cost realism is incomplete.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

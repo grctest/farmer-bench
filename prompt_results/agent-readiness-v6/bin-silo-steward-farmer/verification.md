@@ -1,23 +1,22 @@
 # Verification — bin/silo steward farmer
 
-## Documents and source read
+## Method
 
-- Prompt: `prompts/42-bin-silo-steward-farmer.md` (full).
-- Design docs: non-test `lat.md/` inventory and `lat.md/agent-readiness.md`; root `README.md` and `CHANGELOG.md` consulted.
-- Source modules read or symbol-verified: `src/farmbench/tools/registry.ts`, `src/farmbench/runner/tool-validation.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/tools/registry-types.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/registry/storage.ts` (`storageToolEntries`, `manage_storage`, `store_grain`, aerate invoke at :634, `BIN_MOISTURE_SPREAD` at :1222), `src/farmbench/tools/registry/observability.ts` (`observabilityToolEntries`, :130-170), `src/farmbench/tools/registry/infrastructure.ts`, `src/farmbench/tools/registry/markets.ts`, `src/farmbench/tools/registry/logistics.ts`, `src/farmbench/tools/registry/market-channels.ts`, `src/farmbench/engine/drying.ts` (`grainStorageRiskReadout`, `preSaleStorageRiskView`, `aerateGrainLot`, `aerationEquilibriumMoisturePct`), `src/farmbench/engine/storage-logistics.ts` (`binMixingDecision`, `binMixingSpoilageShare`, `transferGrainLot`, `rootQuantityCwt`, `advanceWetHoldingClocks`, `binPrepSpoilageMultiplier`, `BIN_PREP_COST_CENTS`), `src/farmbench/engine/market-system.ts` (`createMarketSystem`), `src/farmbench/engine/infrastructure-assets.ts` (`failedStorageSpoilageFactor`), `src/farmbench/engine/crop-quality.ts` (`advanceStoredCropQuality`, `grainGradeAfterAging`), `src/farmbench/engine/elevator.ts`, `src/farmbench/engine/market-sale-paths.ts` (`settledLotPriceCents`), `src/farmbench/engine/observe-alerts.ts` (`noticeEnablingTool`), `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/state/invariants.ts`, `src/farmbench/engine/bin-entry.ts`.
+Read the assigned prompt in full; read the non-test `lat.md/` implementation-map and focus docs plus root `README.md`/`CHANGELOG.md`; traced current `src/` from tool registration through schema fallback, dispatcher, handlers, Night shrink/quality pass, observation, sale outlets and invariants. Prior audit reports were not used as authority.
 
-## Evidence classes used
+## Read list (exact paths)
 
-- **source-verified** for all symbol, caller, handler and mutation claims, including the caller-temperature override at `observability.ts:151-170`.
-- **committed-artifact** for published reference-year profitability claims.
-- **historical** for prior `agent-readiness-v4` material used only as leads.
-- No claim is labelled **runtime-probed**.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/tool-catalog.md`, `lat.md/crop-operations.md`, `lat.md/land-water.md`, `lat.md/marketing-channels.md`, `lat.md/machinery-labor.md`, `lat.md/weather.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
+- `src/farmbench/engine/storage-logistics.ts` (`binPrepSpoilageMultiplier`, `binMixingDecision`, `transferGrainLot`, `rootQuantityCwt`, `advanceWetHoldingClocks`, `siloHeatingRisk`, `storageCapacityAvailable`)
+- `src/farmbench/engine/drying.ts` (`grainNightShrinkLoss`, `aerateGrainLot`, `aerationEquilibriumMoisturePct`, `grainStorageRiskReadout`), `market-system.ts:375-430`, `crop-quality.ts`, `markets.ts`, `elevator.ts`, `market-sale-paths.ts`, `infrastructure-assets.ts`, `bin-entry.ts`, `ledger.ts`, `scoring.ts`
+- `src/farmbench/tools/registry/storage.ts`, `logistics.ts`, `observability.ts`, `infrastructure.ts`, `markets.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts` + generated JSON
+- `src/farmbench/runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `engine/state/invariants.ts`
 
-## What was not run
+## Evidence labels and limitations
 
-No `bun test`, full check chain, CLI commands, scripts, dispatcher probes, or live providers were executed. No seed/ruleset/opening scenario was played.
-
-## Caveats and unresolved checks
-
-- A parallel remediation stream (A1–A16) may have changed source after this snapshot; re-check live source before treating BS-10 as open.
-- Persona economics (BS-08), exact shrink/grade arithmetic under a full season, and one-writer-per-quality-path are unresolved without a runtime probe.
+- **source-verified**: cited lines/symbols read in the current tree; the single Night shrink caller and shared sale outlets verified.
+- **committed-artifact**: published reference is dated scripted-driver evidence only.
+- **historical**: prior audit IDs not used as authority.
+- **runtime-probed**: none. No `bun test`, check chain, CLI, script, dispatcher probe or provider was run.
+- No seed, rulesetId or opening scenario was executed; horizon is the nominal 365-day standard season.
+- Concurrent edits produced transient `Input/output error` on some reads/writes; affected files were retried or staged through `/tmp` before inclusion.

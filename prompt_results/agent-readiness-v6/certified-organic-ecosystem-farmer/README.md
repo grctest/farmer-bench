@@ -2,47 +2,43 @@
 
 ## Overall verdict: Partially functional
 
-Technical support is partial: certification applications, record filing, certified-sale premium gating, ecosystem enrollment/verification/settlement, and program filings all reach real handlers and post ledger entries, but the nightly certification-audit hook has no live caller and automatic operations-log entries only materialize through the verification tool. Economic viability is not verifiable from source alone: a reachable 9% `organic_transitional` premium exists, while the multi-year organic premium is unreachable inside 365 days by catalog arithmetic; no fixed-seed season was run.
+Technical support is now broadly wired: certification applications, automatic operations-log entries, nightly certification audit, certified-sale premium gating across all outlets, ecosystem enrollment/verification/settlement with clawback, and FSA/program filings all reach live handlers and Night callers in current source. Two current defects remain: the headline 18% organic premium is unreachable in a 365-day run by catalog arithmetic, and `executeCommand` remains unwired. Economic viability is not verifiable from source alone; no fixed-seed season was run.
 
 ## Scope
 
-One narrow strategy over a 365-day horizon: certify a crop enterprise, keep practice records and a logbook, pass audits, sell a certified crop at a premium, enroll and settle ecosystem credits, apply for compatible government programs, and track deadlines and clawbacks. Livestock depth, value-added processing, and aggressive land expansion are out of scope except where a practice requires them.
+Certify a crop enterprise, keep records and a logbook, pass audits, sell a certified crop at a premium, enroll/verify/settle ecosystem credits, apply for compatible government programs, and track deadlines and clawbacks over one 365-day horizon. Livestock depth, processing and aggressive land expansion are out of scope.
 
 ## Method and evidence
 
-- Source-only audit. Read the prompt in full, non-test `lat.md/` docs, root `README.md` and `CHANGELOG.md`, then traced current `src/` implementation from `src/farmbench/tools/registry.ts#TOOL_REGISTRY` through validation, dispatch, handlers, engine mutation, Night, observation, ledger/NAV, and invariants.
-- No `bun test`, full check chain, CLI commands, scripts, runtime probes, or live providers were run. Runtime success is not claimed.
-- Evidence labels used: **source-verified** (traced in current source) and **committed-artifact** (current design docs / README / CHANGELOG). No claim is **runtime-probed**. Prior audit folders were not consulted as authority.
-- A parallel remediation stream may have edited source after this snapshot; findings mapped to A-actions must be re-checked against live source.
+- Source-only audit of current `src/farmbench`, non-test `lat.md/` docs, root `README.md` and `CHANGELOG.md`; traced registry → schemas → dispatcher → handlers → engine → Night → observation → ledger/NAV → invariants.
+- No seed/ruleset/opening/horizon committed; no `bun test`, check chain, CLI, dispatcher probe or live model. Runtime behaviour is **not re-probed**.
+- Evidence labels: **source-verified** (current source), **committed-artifact** (design docs), **historical** (prior audits, used only as leads). No runtime-probed claim.
 
 ## Severity counts
 
 | Severity | Count |
 |---|---|
 | Critical | 0 |
-| High | 1 |
-| Medium | 2 |
-| Low | 1 |
+| High | 0 |
+| Medium | 1 |
+| Low | 2 |
 
 ## Stage documents
 
 | # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 1 | Orientation | Fully supported by source | [stage-1-orientation.md](stage-1-orientation.md) |
 | 2 | Certification | Partially functional | [stage-2-certification.md](stage-2-certification.md) |
-| 3 | Records | Partially functional | [stage-3-records.md](stage-3-records.md) |
+| 3 | Records | Fully supported by source | [stage-3-records.md](stage-3-records.md) |
 | 4 | Certified sale | Fully supported by source | [stage-4-certified-sale.md](stage-4-certified-sale.md) |
 | 5 | Ecosystem credits | Fully supported by source | [stage-5-ecosystem-credits.md](stage-5-ecosystem-credits.md) |
 | 6 | Programs and filings | Fully supported by source | [stage-6-programs-and-filings.md](stage-6-programs-and-filings.md) |
 | 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
-"Fully supported by source" means every gate was traced in source; it is not a runtime-success claim.
-
 ## Top open issues
 
-1. **F09-01 (High)** — `src/farmbench/engine/certifications.ts#auditCertificationsNight` has no live Night caller; nightly fraud suspension never fires.
-2. **F09-02 (Medium)** — `src/farmbench/engine/operations-log.ts#withAutoRecordedWorkOrders` is invoked only by the verification tool, so ordinary completed work orders do not self-record.
-3. **F09-03 (Medium)** — the multi-year organic premium is unreachable within 365 days; only the reduced `organic_transitional` premium is reachable.
-4. **F09-04 (Low)** — `src/farmbench/engine/commands.ts#executeCommand` has no live caller; its command-emission path is dead.
+1. **F09-01 (Medium)** — catalog `organic` has `transition_years: 3`; `certificationUnreachableThisRun` computes `1095 > 365 - day`, so the 18% premium cannot be paid in one 365-day run. Reachable in-season alternatives are the 9% `organic_transitional` and 12% `local_csa` on channels declaring `requires_certification`.
+2. **F09-02 (Low)** — `src/farmbench/engine/commands.ts#executeCommand` still has no live caller, so the command-driven operations-log entry path is dead.
+3. **F09-03 (Low)** — `lat.md/agent-readiness.md#Certified and ecosystem-services farmer` and `lat.md/remediation-state.md` still describe the nightly audit and automatic work-order logging as unwired; current source wires both (`finance/lending-night.ts:132`, `scheduler/index.ts:2077`) — stale documentation.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

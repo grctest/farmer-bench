@@ -1,21 +1,27 @@
 # Stage 4 — Damage
 
-See [README.md](README.md). This stage asks whether swath intensity becomes real stand damage through a hail damage factor, with harder-hit fields losing more.
+**Verdict: Functional.** Swath intensity is converted into stage-weighted quality loss and a hard young-stand kill, both real state mutations on the field's crop stand.
 
-## What works
+## Design intent
 
-- `src/farmbench/engine/yield.ts#hailDamageFactor` (`:362-381`) applies stage weights (`planted 0.3, emergence 0.85, vegetative 0.7, flowering 0.6, grain_fill 0.45, mature 0.25`) and returns `1 - intensity × weight`. It is **now imported and called** in the live path at `agronomy.ts:964-972` with `hailFieldIntensity` and `field.cropStand.stage` — the previously dead helper is wired ([[lat.md/crops#Yield and harvest]]).
-- `hailQualityFactor` multiplies `physicalQualityRaw` at `agronomy.ts:998`; the result is clamped and accumulated into `cumulativeQuality` via `advanceFieldCrop` (`:1190-1233`), so hail really reduces realized yield.
-- The stand-kill gate is real: at `agronomy.ts:1073-1081` an emergence/vegetative stand with `hailFieldIntensity >= HAIL_KILL_THRESHOLD (0.6)` is set to `stage:'failed'`, `deathCause:'hail'`, `cumulativeQuality ≤ 0.02` (`:1123-1136`). A regression test exists at `tests/unit/engine/implementation-gaps-closure-phase3.test.ts:251-281`.
-- Post-damage telemetry `hailDamagePct: (1 - hailQualityFactor) * 100` is stored on the stand at `agronomy.ts:1171-1173` (via `withStandTelemetry`, `crop-zones.ts:1243`) and alerted at `observe-alerts.ts:828-835`.
+`lat.md/crops#Yield and harvest` lists `hailDamageFactor` among 0–1 multipliers; `lat.md/weather#Field weather` says hail damage feeds crop outcomes.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. **Harder-hit fields do not lose more**, because the input intensity is identical on all fields once an event is active (see [stage-3](stage-3-per-field-intensity.md), `agronomy.ts:954-963`). The stage-weighted curve is live but fed a constant; only `stand.stage` differentiates fields.
-2. With medium severity (0.7) above the kill threshold (0.6), **all young stands die on all fields** — the "only in-swath fields are shredded" comment at `agronomy.ts:1078-1079` does not hold at runtime.
-3. Graded damage for mature/grain_fill stands is small by design (`hailDamageFactor` weight 0.25-0.45 at intensity 0.7 → 7-18% quality), but since the intensity cannot vary, there is no field-level gradient for the agent to exploit.
+`agronomy.ts:1232-1240` → `hailDamageFactor({intensity: hailFieldIntensity, stage})` (`yield.ts:416-435`) → `physicalQualityRaw ... × hailQualityFactor` (`:1241-1276`) → `advanceFieldCrop` → `stand.cumulativeQuality`; kill branch `hailFieldIntensity >= HAIL_KILL_THRESHOLD (0.6)` and stage emergence/vegetative → `stage='failed', deathCause='hail'` (`:1369-1376,1417-1431`).
+
+## What works (source-verified)
+
+- `hailDamageFactor` uses stage weights (emergence 0.85, vegetative 0.7, flowering 0.6, grain_fill 0.45, mature 0.25) and returns `1 − intensity × weight` (`yield.ts:424-435`), so later stages lose less.
+- `hailDamagePct` telemetry is written to the stand (`agronomy.ts:1465-1467`) and surfaced by `get_field_status` (`tools/registry/observability.ts:626`) and observation (`observe.ts:794`).
+- A hard kill is a real mutation that removes future GDD accrual and sets near-zero cumulative quality (`agronomy.ts:1417-1431`).
+
+## What is broken / missing for an AI agent (runtime / source)
+
+- `[runtime-probed]` No hail event on seed `"1"`, so `hailQualityFactor = 1` and no kill occurs; damage differentiation is unobservable in the example year.
+- The kill threshold 0.6 is reachable only for high/medium severity inside a strong swath with multiplier ≥ ~1; `HAIL_EVENT_INTENSITY.medium = 0.7` and peak swath up to 1 give 0.7, so a medium event can kill a young stand, but a low event (0.45) cannot — a sharp, unpublicized cliff.
+- `hailDamagePct` is recorded only when `hailFieldIntensity > 0` (`agronomy.ts:1465`), so a field with zero swath and no background has no explicit "clean" signal.
 
 ## How to fix
 
-- Fix the intensity floor at `agronomy.ts:962` first; then verify `hailDamageFactor` produces a monotonic spread of `hailDamagePct` across fields in a seeded two-field test.
-- Add a test asserting that an out-of-band mature field has `hailDamagePct === 0` while an in-band field has > 0, and that only in-band young stands get `deathCause:'hail'`.
+Publish the kill threshold and severity band in `get_hail_outlook`; add a graded survival factor instead of a hard 0.6 cliff if partial survival is intended; record `hailDamagePct: 0` for clean fields so absence is distinguishable from missing telemetry.

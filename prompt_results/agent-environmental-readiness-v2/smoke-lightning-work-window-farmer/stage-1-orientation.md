@@ -1,19 +1,21 @@
 # Stage 1 — Orientation
 
-See [README.md](README.md). This stage asks whether the agent sees today's smoke index, lightning probability, and allowable tasks.
+**Question:** can the agent see today's smoke index, lightning probability/window and allowable tasks before work?
 
-## What works
+## Source-verified caller chain
 
-- `Observation.weather` now carries `smokeIndex`, `lightningWindow` (when the seam exists) and a `workWindow` object with `spray`, `harvest` and `outdoor` statuses/codes (`src/farmbench/engine/observe.ts:904-931`; built at `src/farmbench/engine/observe-views.ts:985,1027-1044`). [[lat.md/weather#Work windows]]
-- `manage_work_windows action=read` (`src/farmbench/tools/registry/work-windows.ts:18-61`) returns the three consolidated verdicts for a field; `get_spray_stop_status` (`src/farmbench/tools/registry/observability.ts:1327-1384`) returns a work-window verdict plus a stop-rule breach; `get_field_microclimate` (`observability.ts:980-1050`) exposes spray/outdoor verdicts per field.
-- `workWindowAlerts` (`src/farmbench/engine/work-windows.ts:203-239`) emits high-severity `workwindow:smoke` / `workwindow:lightning` alerts with `enablingTool:'manage_work_windows'`, and alert-named tools are promoted into the 200-name prompt slice (`src/farmbench/providers/prompt.ts:282-293`) — the prior audit's discovery gap is resolved.
-- Fallback schemas expose `action`, `fieldId`, `field_id`, `smokeIndex` ([[lat.md/tool-domains#Schema fallbacks]]).
+`get_observation` → `buildObservation(state, { seed })` (`src/farmbench/tools/registry/observe.ts:301-323`) → `buildObservationContext` (`src/farmbench/engine/observe-views.ts:2353-2404`) → `projectWeatherView` (`observe-views.ts:1429-1503`) → `assessWorkWindow` (`src/farmbench/engine/work-windows.ts:122-176`).
 
-## What is broken / missing for an agent
+- `weather` publishes `smokeIndex` and `lightningWindow` only when `extendedSystems.workWindow` exists (`observe-views.ts:1478-1484`), and always publishes the three `workWindow.{spray,harvest,outdoor}.{status,code}` verdicts (`observe-views.ts:1485-1495`).
+- `workWindowAlerts` emits `workwindow:smoke` / `workwindow:lightning` high-severity notices with an `enablingTool` of `manage_work_windows` (`work-windows.ts:221-256`); they enter the observation alert list at `observe-views.ts:2893`.
+- Each field gets a per-field `sprayStop` block with its own `trafficable` value (`observe-views.ts:1910-1917`).
+- `manage_work_windows` (order 108.0, `domain: 'observe'`, `phase: 'M/A/E'`) supports `enable` and `read`; `read` accepts `fieldId` and returns `windows` plus **alert ids only** (`src/farmbench/tools/registry/work-windows.ts:18-65`).
+- The seam is default-enabled by `createClimateSystem` (`weather.ts:1077-1082`) with `systemSeed(context)` (`src/farmbench/engine/system-seed.ts:3-5`), so a seeded session gets real flags without an explicit `enable` call.
 
-1. `manage_work_windows action=enable` still defaults its seed to the literal `'farmbench'` (`src/farmbench/tools/registry/work-windows.ts:34`) even though `createClimateSystem` already enables the seam with the real run seed (`weather.ts:956-961`). An agent that calls `enable` first still creates a one-day mismatched flag before the Night refresh.
-2. The `outdoor` verdict's `reasons` (trafficability, smoke) are computed but not returned by the read tools, so the agent sees a code without the actionable cause except via alerts.
+## Gaps / broken
 
-## How to fix
+- **Seed plumbing is split.** `runner/play.ts#runPlayCommand` calls `buildObservation(state)` with no seed (`runner/play.ts:67`), so the human-play briefing falls back to `tMinC: 10 / tMaxC: 20` and omits seeded smoke/lightning values (`observe-views.ts:1450-1459`). The seeded tool path is fine.
+- **Alert detail lost through the dedicated tool.** `registry/work-windows.ts:56` returns `alerts: workWindowAlerts(state).map(a => a.id)`, dropping `message`, `severity` and `enablingTool`; the agent must use `get_observation` to see the actionable text.
+- `lat.md/tool-catalog#Observation and memory` does not list `manage_work_windows`, even though `lat.md/weather#Work windows` does — documentation coverage gap.
 
-- Pass `context.seed` into `enableWorkWindows` in the tool handler, or make `enable` a no-op when the seam already exists with the correct seed; include `reasons`/`restartDelayHours` in read-tool data.
+**Verdict:** orientation works through the seeded `get_observation` tool; partial through `manage_work_windows` and seedless human play. **Runtime-probed: none.**

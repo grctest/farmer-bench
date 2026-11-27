@@ -1,29 +1,27 @@
 # Stage 3 — Per-field intensity
 
-See [README.md](README.md). This stage asks whether each field receives its own intensity from its swath position and exposure multiplier. **This is the core broken stage.**
+**Verdict: Functional multiplication model with a deliberate background floor — not the uniform `Math.max` behavior of the prior audit.** Field placement now matters when an event is active.
 
-## What works
+## Design intent
 
-- `hailDamageForField` (`src/farmbench/engine/weather.ts:1197-1206`) multiplies `regionalIntensity × swathIntensity × hailRiskMultiplier` and clamps to [0,1]; an optional multiplier is honored when supplied.
-- `agronomy.ts:939-963` computes `swathIntensity01` from `hailSwathIntensity`, derives `hailRegionalIntensity` from `HAIL_EVENT_INTENSITY[hailSeverity]`, and passes the multiplier from `microclimate` when present.
+`lat.md/weather#Field weather` states `hailDamageForField` multiplies regional intensity by swath intensity and a per-field risk multiplier; the persona expects field-specific exposure.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. **Critical — the regional floor erases per-field intensity.** `agronomy.ts:954-963`:
+`agronomy.ts:1217-1231` → `hailFieldIntensity = swathIntensity01 > 0 ? hailDamageForField({regionalIntensity: HAIL_EVENT_INTENSITY[severity], swathIntensity, hailRiskMultiplier: microclimate.hailRiskMultiplier}) : hailActive ? min(1, regional × HAIL_BACKGROUND_INTENSITY_SHARE) : 0`.
 
-   ```ts
-   const hailFieldIntensity = Math.max(
-     hailDamageForField({ regionalIntensity: hailRegionalIntensity, swathIntensity: swathIntensity01, ... }),
-     hailActive ? hailRegionalIntensity : 0,
-   );
-   ```
+## What works (source-verified)
 
-   `hailDamageForField` is at most `hailRegionalIntensity` when the multiplier is 1, so on any active day the floor wins. For the shipped hail event (`src/farmbench/catalog/data/events/events.json`, severity `medium` → 0.7) every field gets `hailFieldIntensity = 0.7` regardless of swath position. The seed-1 probe showing `0.00/0.59/0.70` swath values therefore collapses to `0.7/0.7/0.7` at settlement. "Spared" fields are impossible — exactly the uniform-storm behavior the persona rejects.
-2. The same `hailFieldIntensity` feeds the kill gate at `agronomy.ts:1074` (`>= HAIL_KILL_THRESHOLD = 0.6`), so **every** emergence/vegetative stand dies on every field on a medium-severity hail day, not just the in-swath ones. [[lat.md/crops#Planting timing and weather losses]]
-3. `microclimate.hailRiskMultiplier` is never written by a tool or opening state (only read at `agronomy.ts:958` and defaulted to 1 at `weather.ts:679`), so the persona's "per-field exposure multiplier" has no live value.
+- `hailDamageForField` clamps each input to [0,1] and returns `regional × swath × multiplier` (`weather.ts:1323-1327`) — there is no `Math.max(..., regional)` floor in current source.
+- A field inside the swath gets the full product; a field outside gets only `0.3 × regional` background (`agronomy.ts#HAIL_BACKGROUND_INTENSITY_SHARE:173,1226-1231`), so an exposure differential of up to ~3.3× exists in principle.
+- `hailRiskMultiplier` is settable through `set_field_microclimate` (bounded 0–3, `quotes.ts:988-996`).
+
+## What is broken / missing for an AI agent (source-verified / runtime)
+
+- `[runtime-probed]` With no hail event on seed `"1"`, both branches return 0; the 0.3 background also never applies, so no field differs in the example year.
+- The background share means an "unhit" field is not truly clean (up to 0.3 × high-severity 1 = 0.3 intensity); at stage `emergence` that is still a 0.85 × 0.3 = 0.255 quality haircut (`yield.ts#hailDamageFactor:424-435`), not zero.
+- `activeEventSeverity` defaults to 1 when no severity is present (`agronomy.ts:1213-1216`), so a malformed/legacy hail event would apply maximum regional intensity to the background branch.
 
 ## How to fix
 
-- Remove the second term of the `Math.max` at `agronomy.ts:962`. If a nonzero floor is needed to keep hail consequential, apply it only above a strictly positive swath (e.g. `swathIntensity01 > 0 ? Math.max(damage, minIntensity) : 0`) so out-of-band fields return exactly 0.
-- Calibrate `HAIL_EVENT_INTENSITY`/`HAIL_KILL_THRESHOLD` together so a medium event kills only the swath core (intensity ≥ 0.6 inside, < 0.6 outside), then add a two-field seeded integration test (one in-band, one out-of-band) asserting different `hailDamagePct` and different stand survival.
-- Populate `hailRiskMultiplier` from a documented field seam with default 1, or remove it from `FieldObservation` if it is not an agent lever.
+Gate the background branch on an explicit `severity !== undefined` and make it smaller or zero outside the swath if "unhit" should mean unhurt; add a seeded two-field counterfactual asserting different `hailDamagePct` and different harvested bushels when an event is armed.

@@ -1,36 +1,33 @@
-# Stage 04 — Soil state and quality
+# Stage 4 — Soil state and quality — `river_bottom_80 (River bottom 80)`
 
-Entity: **river bottom 80** (`river_bottom_80`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Fully functional**. Stage-specific findings: none.
+Soil physics and chemistry helpers reach yield and a live NAV soil-quality adjustment.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | createSoil/SOIL_NITROGEN_BASELINES/SOIL_TEXTURES live | `engine/soil.ts#createSoil/#SOIL_NITROGEN_BASELINES/#SOIL_TEXTURES` | source-verified | PASS |
-| 2 | fieldCapacityMmForTexture/wiltingPointMmForTexture/phQualityFactor/nutrientSufficiency live | `engine/soil.ts + agronomy.ts/nutrient-demand.ts` | source-verified | PASS |
-| 3 | applyLime/nutrientMassBalance reach biological yield | `engine/soil.ts#applyLime/#nutrientMassBalance; tools/registry-work-order-lime.ts` | source-verified | PASS |
-| 4 | SOIL_QUALITY_CENTS_PER_ACRE=8000 with 0.5-1.1 clamp and write-downs is live NAV | `engine/scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE/#environmentalQualityBreakdown` | source-verified | PASS |
+| Claim | Class | Status | Source |
+|---|---|---|---|
+| `createSoil` / `SOIL_NITROGEN_BASELINES` / `SOIL_TEXTURES` | source-verified | PASS | soil.ts:189,101,26 |
+| `fieldCapacityMmForTexture` / `wiltingPointMmForTexture` | source-verified | PASS | soil.ts:263,268 |
+| `phQualityFactor` / `nutrientSufficiency` / `applyLime` / `nutrientMassBalance` | source-verified | PASS | soil.ts:690,751,672,902 |
+| `SOIL_QUALITY_CENTS_PER_ACRE = 8_000` live in NAV (module-private const) | source-verified | PASS | scoring.ts:251,845 |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Trace
 
-1. TOOL_REGISTRY: fertillise/soil-test/lime work-order tools exposed; get_field_status reads soil.
-2. Schema: zone/rate aliases admitted for soil tools.
-3. Availability: field and product prerequisites; lime spreader gate.
-4. Handler: work orders bind field and product; applyLime writes soil pH.
-5. Engine mutation: soil.ts nutrient/ph/water state; agronomy.ts yield stresses.
-6. Scheduler/Night: soil flux and nutrient mass balance consumed in field weather/night passes.
-7. Observation: get_field_status publishes texture/N/P/K/pH/limeStatus.
-8. Ledger/NAV: environmentalQualityBreakdown adds signed soil-quality cents at par.
-9. Invariants: soil texture and nutrient bounds asserted in state/invariants.ts.
+- **Tool/action + schema.** `get_field_status` / `get_land_auctions` (read-only), `buy_land` (parcelId/parcel_id), `sell_land`, `bid_on_land_auction` (auctionId, bidCents/bidCentsPerAcre/bid), `create_lease`, `give_lease_notice`, `request_rent_renegotiation`; required groups at registry.ts:301-318,365.
+- **Registration/availability.** Lease entries (tools/registry/leases.ts:502,739) and auction entries (land-auctions.ts:121,234) merged once into TOOL_REGISTRY (registry.ts:169,198,578-644); provider-visible; `availableToolsForState` (714-733).
+- **Handler.** buy/sell settle parcel economics (lease-engine.ts / parcel-transfers.ts); bid enforces reserve (land-auctions.ts:300-375) then calls settleLeaseAuction (lease-engine.ts:809); lease timing in lease-engine.ts.
+- **Engine mutation.** Tenure flag, NAV/mortgage, soil/history/zone/drainage state mutated by live helpers; Night posting via finance/lending-night.ts:128-129 and systems/tick.ts.
+- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → lease rent installments, notice-day renewal, renegotiation expiry (financial-lifecycle.ts:343), drainage night effects.
+- **Persisted state/invariants.** `LandParcelState` (state/land-state.ts:17), `FieldState`, lease records, landAuctions; `assertStateInvariants` (state/invariants.ts:104).
+- **Observation/alert.** `get_field_status` (observability.ts:435), `get_land_auctions` (land-auctions.ts:121), `buildObservation` (observe-views.ts:2353), MAX_OBSERVED_NOTICES/NEAR_TERM_DEADLINE_DAYS (17,20), zoneBriefingAlerts (realism/zone-observation.ts:36).
+- **Ledger/NAV.** `computeNav` (scoring.ts:744) / `computeDetailedNav` (1484), parcel closing/gain/net (parcel-transfers.ts:65,74,118,129), lien guard; scoreFarmRun (968).
+- **Exact symbols.** `parseParcelCatalog`, `LandParcelState`, `parcelClosingCostsCents`, `parcelCapitalGainCents`, `settleLeaseAuction`, `createSoil`, `withFieldHistory`, `assertFieldZones`, `tileDrainageForSoilWater`, `computeNav`, `assertStateInvariants`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Entity-specific notes
-A soil-A rent reserve would be 1.07x the rate via SOIL_RENT_MULTIPLIER, but no lot invokes it for this parcel.
-Soil mechanics are shared by all parcels; NAV adjustment is keyed on field soil rather than parcel soil class.
+## Gates
 
-## Stage findings
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
 
-- No stage-specific finding beyond the entity-level items in `findings-and-fixes.md`.
+## Verdict
 
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Fully functional** — soil book value and biology are live.

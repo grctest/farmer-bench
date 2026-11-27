@@ -1,43 +1,55 @@
-# Stage 1 — Identity, service ID and discovery
+# Stage 1: Identity, service ID and discovery
 
-**Bottom line:** All eight credit tools are registered exactly once in `financeCreditToolEntries`, carry no `placeholder` flag, and are therefore provider-visible through `exportToolSchemas`. The `lenders.json` file is a loaded-but-unconsumed stub with no named lender; all real relationship state lives in `engine/lender.ts` constants and `programsState` markers. One advertised tool (`record_credit_denial`) returns an unregistered result code, so every call becomes a harness fault rather than an advisory outcome. **Partially functional.**
+Checks the stub-versus-code gap and that all credit tools are provider-visible once.
 
-## Full trace
+## Complete trace
 
-| Trace element | Reality | Exact source symbols | Evidence class |
-|---|---|---|---|
-| Public tool / action + exact schema | `request_credit` (order 21.6, `product`, `amountCents`/`amount`, ignored `rating`/`primePct`/`guaranteePct`, optional `supplierId`/`collateralId`); `file_lender_package` (21.65, `documents` array filtered to the six known names); `record_credit_denial` (21.7, `product`); `pledge_collateral` (21.8, `collateralId`/`collateral_id`, `loanId`); `release_lien` (21.9, `collateralId`); `pay_off_lien` (21.92, `collateralId`); `record_returned_payment` (21.95, `supplierId`); `clear_supplier_hold` (21.96, `supplierId`). All generated schemas are closed (`additionalProperties: false`) with shared keys | `tools/registry/finance-credit.ts:104-941` (names at 108, 437, 485, 528, 618, 696, 802, 881); `tools/input-schema-fallbacks.ts:404-414,422-571,574-590`; `src/farmbench/tools/input-schema-fallbacks.json` | SV |
-| Registration / availability predicate | Spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` throws on duplicates; `providerVisibleTools` filters only `placeholder === true`; credit entries have no `available`/`prerequisite`, so all are M/A/E from opening state; `availableToolsForState` applies phase + state predicates only | `tools/registry.ts:113-193,380-441,498-522`; `tools/registry-types.ts:118-126` | SV |
-| Handler | Eight `invoke` bodies; caller price/rating/capacity labels are pushed to `ignoredArgs` or ignored outright | `tools/registry/finance-credit.ts:114-431,443-479,491-522,534-612,624-690,702-796,808-875,887-938` | SV |
-| Engine mutation | Package documents, pledges, payoff/release markers, fee markers and rating/hold markers are written into `programsState.applications`; guarantee, waiver and returned-payment fees post ledger entries | `engine/lender.ts:358-383,403-415,463-470,515-541`; `engine/credit.ts:678-707,724-745`; `tools/registry/finance-credit.ts:296-330,460-478` | SV |
-| Scheduler / Night caller | `covenantsNight` calls `checkLenderCovenants` and `rolloverOperatingLine`; `interestAccrualNight` reads `lender_spread_step_up_pts`; `createFinanceSystem` runs the finance system only at Night | `engine/finance/lending-night.ts:56-91,131-177`; `engine/finance-system.ts:86-145` | SV |
-| Persisted state + invariants | Relationship identity is marker strings on `programsState.applications` plus `funds` keys; no per-lender entity id exists. Unique-id, cash/ledger and term-loan invariants apply | `engine/lender.ts:638-650`; `engine/state/invariants.ts:696-711,788-844` | SV |
-| Observation / alert | `get_lender_status` publishes package, line limit, rollover, standing band and guarantee; three lender deadlines are published with enabling tools | `tools/registry/finance.ts:875-1006`; `engine/observe-alerts.ts:681-704` | SV |
-| Ledger / NAV settlement | Guarantee fee posts at request; waiver fee at breach; returned-payment fee at call; term loans and debt enter NAV through `computeNav` | `tools/registry/finance-credit.ts:312-329,717-774,813-825`; `engine/scoring.ts:501-505` | SV |
-| Stub-vs-code gap | `lenders.json` contains only two provisional rules and `provenance: estimate/low`; `loadRealismCatalogs` loads every `*.json` in `data/realism/` but no TS module reads a `lenders` domain | `src/farmbench/catalog/data/realism/lenders.json:1-17`; `catalog/realism.ts:9-24` | SV |
-| Unregistered result code | `record_credit_denial` returns `ADVISORY_ONLY`; `TOOL_RESULT_CODES` has no such literal, and the dispatcher turns unknown codes into `HARNESS_ERROR` | `tools/registry/finance-credit.ts:514`; `tools/tool-codes.ts:138-494`; `runner/dispatcher.ts:1408-1421` | SV |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
+| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
+| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
+| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
+| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
+| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
+| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
+| Exact source symbols | `catalog/data/realism/lenders.json`; `catalog/data/finance/README.md`; `tools/registry/finance-credit.ts#financeCreditToolEntries`; `lender.ts#REVIEW_WINDOW_OPEN_DAY` etc. |
+
+## Stage-specific reality
+
+`src/farmbench/catalog/data/realism/lenders.json` contains only two boolean/number 'rules' and is not referenced by any loader (`grep` over `catalog/*.ts` finds no `lenders` loader); the finance catalog README lists only `finance.json`. All real terms live in `src/farmbench/engine/lender.ts` constants and `src/farmbench/engine/credit.ts`. `financeCreditToolEntries` registers the eight tool names once each (H-1: no named lender identity is published).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Eight credit tools registered once and provider-visible | SV | `finance-credit.ts:108/437/485/528/618/696/802/881`; `registry.ts:380-441,520-522` |
-| No `available` predicate gates credit tools | SV | `finance-credit.ts:104-941` (no `available` field); `registry.ts:498-517` |
-| `lenders.json` is an inert stub | SV | `lenders.json:1-17`; no TS consumer of the `lenders` domain |
-| Real state is code-driven `lender.ts` constants + markers | SV | `lender.ts:16-105,358-383,638-650` |
-| `record_credit_denial` faults on every call | SV | `finance-credit.ts:514`; `tool-codes.ts:138-494`; `dispatcher.ts:1408-1421` |
-| Schema admits package documents and collateral ids | SV | `input-schema-fallbacks.ts:309-316,422-457`; `finance-credit.ts:447-452,536-537` |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| lenders.json is an unreferenced stub | catalog/data/realism/lenders.json | source-verified | full |
+| All credit tools registered once | finance-credit.ts:141-1189 | source-verified | full |
+| Named lender discoverable to agent | no loader/name in catalog | source-verified | gap — H-1 |
 
-## 7 gates
+## Gate assessment
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass | Single registration each; correct `finance` domain; no placeholders/shadows |
-| Reachable | Pass | No hidden prerequisite; available from opening state |
-| Executed | Partial | `record_credit_denial` is routed but always classified as harness fault (FL-01) |
-| Effective | Partial | Marker writes are real; identity is marker-only, not a named counterparty |
-| Observable/recoverable | Pass | `get_lender_status` + three named deadlines |
-| Settled/durable | Pass | Marker/funds state persists through `runTick` |
-| Repeatable/economical | Partial | Every denial call consumes a round and records a harness fault |
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Related findings: **FL-01**, **FL-13**, **FL-15**.
+## Findings
+
+H-1
+
+## Stage verdict
+
+The relationship is code-driven and reachable, but the missing named provider is a discovery gap.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

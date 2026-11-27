@@ -1,9 +1,16 @@
 # Stage 6 — Condition
 
-**Design intent.** `lat.md/nutrient-herd-detail.md#Body condition and hazards` states `bodyConditionScore`/`bcsTrend` score condition and that condition drift ties reserves to health; the prior audit found health recovery erased every penalty.
+**Question:** do managed and unmanaged herds diverge in body condition?
 
-**Exposed / reachable / functional (fixed).** The current `updateLivestock` (`livestock.ts:263-283`) makes recovery **debt-aware**: `recovering = (update.healthPenalty ?? 0) <= 0 && !starved`, so the +0.25/tick heal is suppressed on any night with an active husbandry/thermal penalty. Penalties are applied directly in `adjustedHealthPct` (`livestock-tick.ts:284-304`) via `dHealth` (`livestock-tick.ts:559`). `conditionDrift` (`livestock-reserves.ts:136-179`) erodes condition on feed/water/thermal/disease/low-health load and is called with `thermalStress: stressLoad` at `livestock.ts:274-282`. Fractional mortality now accumulates through `tickMortalityDebt` (`livestock-tick-helpers.ts:437-455`) instead of being floored away. `bodyConditionScore` is consumed by `livestock-tick-helpers.ts:278` for cohort detail.
+**Design intent:** `lat.md/nutrient-herd-detail.md#Body condition and hazards` describes `bodyConditionScore` and condition drift from reserves/health.
 
-**Broken / missing.** Managed and unmanaged herds *do* diverge in `healthPct`, `productUnits` and head count, but the divergence is small for a large herd: fly strike at 0.0004/night and lameness at 0.25 health/night are real but modest. Condition is **not** priced into terminal NAV: `collectRawSums` values livestock at `herd.valueCents` (`scoring.ts:392-395`), which `updateLivestock` does not scale with health or condition (`livestock.ts:291-304`). `environmentalQualityBreakdown` (`scoring.ts:270-362`) prices structures, soil, standing and honey grade — no herd health/condition line. So condition drift is behaviorally live but economically indirect (via milk/egg/wool output and welfare premium on sales, `registry-livestock-sales.ts:557-572, 707`).
+**Source-verified chain:**
+- `src/farmbench/engine/livestock-depth.ts:18` — `bodyConditionScore(kgLive, kgTarget)` maps live/target ratios 0.9/0.8/0.7/0.6 to scores 5/1.
+- `src/farmbench/engine/livestock-tick-helpers.ts:11,289` — `nextBcsHistory` writes nightly condition history from `bodyConditionScore`.
+- `src/farmbench/engine/livestock-reserves.ts:136` — `conditionDrift` starts at +0.02/day and subtracts for water/feed shortfall, disease and thermal stress.
+- `src/farmbench/engine/livestock.ts:294-302` — the live herd update calls `conditionDrift({conditionScore, feedSufficiency, waterSufficiency, healthPct, thermalStress: update.stressLoad})` and applies `drift.healthDelta`.
+- `src/farmbench/engine/livestock-tick.ts:1280` — `stressLoad` is `thermalHealthPenalty/4 + activeDisease.severity + overstock*0.25`; `programmePenalties` health terms reach `finalizeHerdTick` health at `:355-362`.
 
-**Fix.** Price condition/health into the livestock NAV bucket or add a `herd_condition` lens to `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:6`) so careful-vs-neglect husbandry has a published counterfactual.
+**Assessment:** Divergence is real but **indirect**: an unmanaged herd loses health (`dHealth`) and head (`dMortality`), and stressLoad feeds `conditionDrift`, so condition drifts down over a fly/lameness season. There is no direct "fly strike → BCS" term; the causal chain passes through generic health/stress. Source-derived, not runtime-probed.
+
+**Finding (LOW):** observation does not publish `bcsTrend` in the per-herd view despite `lat.md/nutrient-herd-detail.md:53` documenting `bcsTrend`; the agent cannot see the direction of condition drift from observation alone. **Fix:** export `bcsTrend` alongside `conditionScore` in `observe-views.ts` herd projection.

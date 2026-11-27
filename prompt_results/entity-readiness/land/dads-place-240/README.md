@@ -1,26 +1,22 @@
 # Audit pack — dad's place 240 (`land/dads-place-240`)
-
-This pack audits one FarmBench entity end to end against current source. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
+Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
 ## Overall verdict
 
-**Partially functional**.
-
+**Partially functional**
 ## Technical support
 
-Purchase/sale/lease/soil/drainage/NAV plumbing is live, but the 189,600,000c price cannot be financed: buy_land requires full cash and mortgageBalanceCents has no writer. No auction lot exists.
-
+The 240-acre high-value parcel loads once and its B+ soil feeds soil/NAV paths; lease, auction and sale loops are live. The financed-buy branch is the sharpest defect here because a caller-chosen 1-cent down payment finances most of a 189,600,000 c purchase (F-02).
 ## Economic results
 
-Not established. Collateral financing advertised in the persona is not implemented; no seed was probed and capital gain is zero on a same-season resale.
+Not established. Source arithmetic: price 790,000*240 = 189,600,000 c plus 2% closing; at yearIndex 1 the revaluation would quote 291,600,000 c, an unpersisted 102,000,000 c apparent gain (F-01). No run probed.
+## Persona / frame
 
+AI agent deciding whether to take the largest, most expensive parcel: cash or loan against collateral, rotation to earn rent, buy/lease/improve/pass. Seed not probed.
 ## Entity identity
 
-240 acres, soil B+, 790,000c/acre, purchasable/leasable.
-
+240 acres, soil B+, 790,000 c/ac; rent multiplier B+=1.01.
 ## Stage index
-
-- [Stage 01 — Identity, catalog and discovery](stage-01-identity-catalog-discovery.md)
+- [Stage 01 — Identity, catalog and discovery](stage-01-identity-catalog-and-discovery.md)
 - [Stage 02 — Acquisition and tenure](stage-02-acquisition-and-tenure.md)
 - [Stage 03 — Lease terms and renewal](stage-03-lease-terms-and-renewal.md)
 - [Stage 04 — Soil state and quality](stage-04-soil-state-and-quality.md)
@@ -32,18 +28,15 @@ Not established. Collateral financing advertised in the persona is not implement
 - [Stage 10 — Observation and alerts](stage-10-observation-and-alerts.md)
 - [Stage 11 — Sale, capital gain and lien](stage-11-sale-capital-gain-and-lien.md)
 - [Stage 12 — Profit, invariants and repeatability](stage-12-profit-invariants-and-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
+- [findings-and-fixes.md](findings-and-fixes.md)- [verification.md](verification.md)
 ## Findings summary
-
-- **F-04** [High] — Auction competition absent for four of six parcels
-- **F-13** [High] — Documented land-rights and lease advisory helpers have no live caller
-- **F-02** [High] — Capital-gain path is structurally zero and land mortgage is never written
-- **F-06** [Medium] — Prompt-note defects are stale in current source
-- **F-12** [Medium] — Missed-notice renegotiation expiry uses pending status (verified live)
-- **F-10** [Medium] — Observation does not expose parcel-level features or auction soil class
+- **F-02** [High] — Financed purchase lets the caller pick the down payment with no published LTV or lender gate
+- **F-01** [High] — Capital gain is inert within the 365-day horizon; the year>=1 revaluation is an unpersisted jump
+- **F-03** [Medium] — Land-rights helpers are live only as advisory read quotes, not settlement
+- **F-04** [Medium] — Rotation-quality helper chain has no live caller
+- **F-05** [Medium] — Zone roll-up factor is published in a read view but is not itself a settlement input
+- **F-10** [Low] — Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
 
 ## Trace convention
 
-Every stage document carries an evidence matrix and the full trace: TOOL_REGISTRY → exported schema → `availableToolsForState` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`. Advisory-only helpers with no live caller are reported as findings. No runtime success is claimed.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.

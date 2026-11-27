@@ -1,50 +1,25 @@
-# Stage 1 — Orientation — label-compliant applicator
+# Stage 1: orientation
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Gate inputs visible before booking | get_crop_protection_label, get_field_status, get_observation, scout_field, get_drift_risk | All registered once: w3-read-tools.ts:223, observability.ts (order 1.5), observe.ts:0, field-work.ts, community.ts:1629; phase M/A/E or * | Read-only handlers; `buildObservation` at observe.ts:2280 with callers in engine-core/engine/grid-tick | None (reads) | Observation shape; invariants on field chemical state | `noticeEnablingTool` names enabling tools (observe-alerts.ts:2310) | n/a | w3ReadToolEntries, observabilityToolEntries, buildObservation, noticeEnablingTool | source-verified |
+| Label table is readable before spray | get_crop_protection_label | Single read-only entry; `*`, no placeholder | Publishes `CROP_PROTECTION_LABELS`, `CROP_STAGE_LADDER`, `REI_OVERRIDE_MODES` | None | Engine table, no mutation | basis + enablingTool string | n/a | w3-read-tools.ts:223, application-constraints.ts:518 | source-verified |
+| Legal context is derived from state | no dedicated tool; derived in create path | `sprayLegalContextWithBuffer` invoked only by `createSprayWorkOrder` | Derives harvest/REI/plant-back/neighbour distance with caller overrides | n/a | `field.rei`, `plantBackAppliedDay`, pending harvest order | Not published as a dedicated readout | n/a | work-order-planning.ts:389-484 | source-verified |
 
-The agent must see crop/stage, product inventory, rate units, wind, buffer, bloom/pollinators, PHI/REI/plant-back clocks and resistance before booking via `get_crop_protection_label`, `get_field_status`, `get_observation`, `get_drift_risk` and `scout_field`.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `get_crop_protection_label` `w3-read-tools.ts:179` phase `*`; `scout_field` in `fieldWorkToolEntries` | Exposed | source-verified |
-| Provider schema / fallback / aliases | label tool takes `productId`/`product_id`; read tools group exposed via `exportToolSchemas` | Admits handler keys | source-verified |
-| Dispatcher validation | `runner/tool-validation.ts#validateToolArgs` (`:39`); `tools/registry.ts#availableToolsForState` (`:492`) | Enforced | source-verified |
-| Handler | `w3-read-tools.ts:179` reads `CROP_PROTECTION_LABELS`, `CROP_STAGE_LADDER`, `REI_OVERRIDE_MODES` | Real state read | source-verified |
-| Engine mutation | None (read-only stage) | N/A | source-verified |
-| Scheduler / Night caller | Not applicable | N/A | source-verified |
-| Persisted state / invariants | `engine/state/invariants.ts#assertStateInvariants` | Guarded | source-verified |
-| Observation | `engine/observe.ts#buildObservation`; `engine/observe-views.ts` | Partial | source-verified |
-| Ledger / NAV / scoring | No cash at orientation | N/A | source-verified |
-
-## Positive path
-
-`get_crop_protection_label` returns each label's rate, PHI, wind, buffer, stage ladder and REI modes with `enablingTool: 'spray_field'`; `protectionProductLabel` normalizes one SKU (`application-constraints.ts:623`); `scout_field` feeds `sprayThresholdBlock` (`field-work-resistance.ts:90`).
-
-## Negative / guard path
-
-Unknown `productId` returns `UNKNOWN_ID` (`w3-read-tools.ts:191`). No observation field exposes `distanceToSensitiveM`, `hoursSinceApplication`, `plantBackElapsedDays` or per-field `rei`, so the agent cannot ground the gate inputs without caller-supplied values.
-
-## Exact citations
-
-- `src/farmbench/tools/registry/w3-read-tools.ts#cropProtectionLabelTool` (`:179`)
-- `src/farmbench/engine/application-constraints.ts#protectionProductLabel` (`:623`)
-- `src/farmbench/engine/application-constraints.ts#CROP_STAGE_LADDER` (`:613`)
-- `src/farmbench/engine/application-constraints.ts#CROP_PROTECTION_LABELS` (`:515`)
-- `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` (`:90`)
-- `src/farmbench/engine/observe.ts#buildObservation`
-
-## Evidence labels
-
-source-verified; no runtime probe.
+`get_crop_protection_label` is a read-only `w3ReadToolEntries` entry (w3-read-tools.ts:223) that publishes the engine label table, `CROP_STAGE_LADDER` (application-constraints.ts:616) and `REI_OVERRIDE_MODES` (foundation-seams.ts:101). `get_field_status` is the order-1.5 `observabilityToolEntries` read; `get_observation` is order 0 and its `buildObservation` producer has live callers in `engine-core.ts`, `engine.ts` and `grid-tick.ts`. `scout_field` is a paid field-work action whose resistance advice is now profile/seam-derived (`lat.md/precision-agronomy.md`). `get_drift_risk` is a single `community` entry (community.ts:1629). Nothing in the read surface publishes the derived legal context itself — the agent sees field stamps and neighbour geometry, not the computed buffer/hours check; that is the source of L-02.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| L-02 | High | Gate inputs are caller-supplied and absent from observation. |
+- L-02: derived legal context is not a dedicated observation; caller values do the binding.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

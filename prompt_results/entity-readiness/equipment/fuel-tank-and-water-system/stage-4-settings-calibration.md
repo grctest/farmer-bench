@@ -1,33 +1,39 @@
 # Stage 4 — Settings and calibration
 
-Persona: seed `farmer-bench-audit-ftw-37`, `standard`, opening `standard`, 365 days / 1460 ticks. Runtime not re-probed.
+**Entity:** `fuel_tank / water_system` · **Verdict: Functional**
 
-## Evidence matrix
+## Persona basis
 
-| Claim | Class | Symbol / location | Gate |
-|---|---|---|---|
-| 120¢/L base is a **fallback constant**, not the live quote | source-verified | `fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L:10`; `machinery.ts#dieselQuoteCentsPerL:843-874` | Effective — FAIL vs intent |
-| Live catalog base is 118¢/L | committed-artifact + source-verified | `catalog/data/products/fuel.json:9`; quote reads `catalogProduct.base_price` at `machinery.ts:844-850` | Effective |
-| 15¢/L delivery fee is a live constant | source-verified | `fuel-pricing.ts#FUEL_DELIVERY_FEE_CENTS_PER_L:12`; `machinery-logistics.ts:552,624,636` | Effective |
-| 2%@500 / 5%@1000 tiers live and order-size derived | source-verified | `fuel-pricing.ts#fuelBulkDiscountRate:15-23`, tiers `:4-7` | Effective |
-| +20¢/L elevator premium live for `source:'pump'` | source-verified | `machinery.ts#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L:816`; `machinery-logistics.ts:263` | Effective |
-| Next-morning scheduling via `nextMorning` | source-verified | `machinery-logistics.ts#nextMorning:496-503`, `#scheduleFuelDelivery:548-551` | Effective |
-| Caller cannot self-assign a bulk discount | source-verified | discount computed only from `litres` (`fuel-pricing.ts:15-23`); no `discountRate` arg in refuel schema | Effective — PASS |
-| Caller **can** self-assign water repair/test/thaw price | source-verified | `registry-livestock.ts#waterLivestock:1034,1114,1149-1151,1204` | Effective — FAIL |
-| Caller can set `heated:true` on free water fill | source-verified | `registry-livestock.ts:1278-1282` | Effective — FAIL |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-- **Public tool/action + exact schema.** `refuel` keys: `litres`, `source`, `grade`, `machineId` (fallback JSON). `manage_water` keys: `herdId`, `mode`, `quantityL`, `heated`, `hours`, `costCents`, `feeCents`, `tMinC` (COMMON keys at `input-schema-fallbacks.ts:422-530`). `manage_water_ops` keys: `herdId`, `fieldId`, `mode`, `verb`.
-- **Registration / availability predicate.** As stage 2; no extra predicate. Dispatcher calls `validateToolArgs` (`runner/tool-validation.ts:39`) against the closed generated schema, then `normalizeToolArgKeys` (`tools/registry-types.ts:276`) before `tool.invoke` (`runner/dispatcher.ts:1385-1389`).
-- **Handler.** `refuelToolEntry.invoke` quote chain `machinery-logistics.ts:217-225`; `orderYardFuel:613-666`; `scheduleFuelDelivery:531-610`. Water settings handler `waterLivestock` (`registry-livestock.ts:1005-1304`), heater `water-operations.ts#installTroughHeater:217-249`.
-- **Engine mutation.** `dieselQuoteCentsPerL` applies supply-shock multiplier + macro coupling (`machinery.ts:851-873`); `fuelDeliveryCostCents` applies delivery fee and tier (`fuel-pricing.ts:30-42`). Water heater stamps `extendedSystems.waterOps.heatedTroughs`.
-- **Scheduler / Night caller.** Delivery is a `scheduled` item consumed by `deliverDueFuel` (`machinery-system.ts:536-609`); no scheduler binding for trough heater.
-- **Persisted state + invariants.** `scheduled` item carries `amountCents`, `quantity`, `inventoryLotId`, `dueDay`, `dueYearIndex` (`machinery-logistics.ts:584-598`); `uniqueNoticeId` dedups ids (`core/ids.ts`). `assertStateInvariants` (`invariants.ts:89`) checks non-negative money/id uniqueness but no fuel-price/tier invariant.
-- **Observation / alert.** No diesel quote tool (`tools/registry/quotes.ts` exposes spot/cull/auction, not fuel); price is published only in `refuel` result data `quotedDeliveryCents`/`discountRate` (`:448,657-658`).
-- **Ledger / NAV settlement.** Prepaid expense at order, inventory debit at receipt (balanced, `ledger.ts#postLedgerEntry:132`). Water `repair` posts caller-chosen `costCents` to `repairs`/`cash` (`registry-livestock.ts:1212-1223`); `fill` posts nothing.
-- **Evidence class.** `source-verified` except catalog price `committed-artifact`.
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `refuel` (`tools/registry/machinery-logistics.ts:487`), `get_water_status` (`tools/registry/water.ts:103`), `manage_water_ops` (`tools/registry/water-operations.ts:33`), `sell_structure`/`repair_structure`; keys `litres`, `source`, `grade`, `machineId` in `input-schema-fallbacks.json#refuel` | source-verified |
+| Handler | `tools/registry/machinery-logistics.ts:487-800` refuel handler with `nextMorning` (`:833,905,980`) and `applyRefuelPricing` (`:892`); `tools/registry/water-operations.ts:33+`; `tools/registry/water.ts:103+` | source-verified |
+| Engine mutation | `engine/machinery.ts#dieselQuoteCentsPerL` (`:1152`), `#machineFuelBurnL` (`:1280`), `FUEL_TANK_RESERVE_L=5` (`:1121`), `#lowFuelReserveObservation` (`:1198`); `engine/fuel-pricing.ts:3-41`; `engine/livestock-reserves.ts#waterFreezeFraction` (`:100`); `engine/water-operations.ts#waterSystemStatus` (`:201`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Stage verdict
+## Evidence matrix
 
-**Partially functional.** Bulk tiers, delivery fee, elevator premium and next-morning scheduling are live and caller cannot self-assign a discount. The 120¢/L base and the water-side settings are not trustworthy: the live quote is 118¢/L catalog-derived (`FTW-05`) and water cost/temperature/heater flags are caller-controlled (`FTW-02`).
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| 120¢ base / 15¢ delivery / tiers / +20¢ elevator | `fuel-pricing.ts:10,12,3-24`; `machinery.ts:1118`; `machinery-logistics.ts:588` | source-verified | Effective | PASS |
+| Reserve not caller-consumable | `machinery.ts:1218-1232` | source-verified | Executed | PASS |
+| Discount from litres, not self-assigned | `fuel-pricing.ts:19` | source-verified | Executed | PASS |
+
+## Gate summary
+Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PASS.
+
+## Findings
+
+No material defect found in this stage from current source.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

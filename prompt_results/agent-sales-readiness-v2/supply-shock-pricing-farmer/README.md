@@ -1,36 +1,43 @@
-# Supply-shock-pricing farmer — agentic readiness audit (v2)
+# Supply-shock-pricing farmer — agentic readiness audit (agent-sales-readiness-v2)
 
-This folder audits, from current source, whether an agent can play a full 365-day season whose edge is watching fuel/fertilizer supply shocks, re-quoting input costs and adjusting which enterprises to sell and when. The persona does no genetics or fancy agronomy: it needs shocks to roll in the scored ruleset, commodity-specific records to exist, re-quotes and rationing to reach real state, and shocked value to be observable and settled.
+**Verdict: Partially ready — live and settled, but input-only by design and its published evidence is a spot-price proxy.**
+
+The shock system is genuinely rolled from the catalog, changes quotes and rationing, and posts real cash refunds on revalidated orders. The named suspect seam is confirmed: the catalog has no output-commodity shock, so a sale price is never re-quoted by a shock; the published lens counterfactual only varies the corn spot price.
+
+**Lens:** Input-side supply shocks re-quote fuel and fertilizer while output-commodity shocks may be absent.
+
+**Persona:** Seed-1 agent watching fuel/fertilizer shocks, re-quoting inputs and choosing which enterprise to sell and when; no genetics or fancy agronomy.
 
 ## Scope and method
 
-- Grounded in `README.md` and non-test docs `[[lat.md/events-markets#Supply shocks and competitors]]`, `[[lat.md/catalog-domains#Products, markets, and finance]]`, `[[lat.md/enterprise-economics#Chains and sale paths]]`, `[[lat.md/architecture#Rulesets and comparability]]`, `[[lat.md/validity]]`, `[[lat.md/validity-evidence#Baselines]]`, `[[lat.md/tool-catalog]]`, `[[lat.md/tool-domains]]`, `[[lat.md/simulation#Tick ordering]]`.
-- Opened every section-4 symbol (`supply-shocks.ts#rollSupplyShocks/#createSupplyShockRecord/#supplyShockPriceMultiplier/#rationedSupplyQuantity`, `catalog/data/supply-shocks/shocks.json`, `input-market.ts#SUPPLIER_PRICE_SHOCK_PROBABILITY/#SUPPLIER_PRICE_SHOCK_PCT`, `observe.ts#buildObservation`, `input-schema-fallbacks.ts`) and traced all callers across `src/` and `tests/`.
-- One fixed-seed probe attempted: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1` failed with `EIO reading ".../cli/commands/verify-bundle.ts"`; a facade import failed on `catalog/loader.ts`. No live model provider was used; no result fabricated.
-
-## Verdict
-
-**Not ready.** Supply shocks are still gated to the opt-in `realism_v1` ruleset — `catalogSystemOptions` returns no `supplyShocks` for the default `standard` ruleset — so no shock rolls in a scored `--seed 1` year; and the shipped catalog is explicitly input/infrastructure-only, with `get_supply_shocks` now documenting `salePriceEffect:'none'`. The single most important gap is that **the persona's shock-adjusted sale value cannot exist in the default run or by catalog design**, even though input re-quote and rationing plumbing has been substantially repaired since v1.
+- Design grounding: [[lat.md/events-markets.md#Markets and risks#Supply shocks and competitors]], [[lat.md/catalog-domains.md#Catalog domains#Products]], [[markets]], [[and finance]], [[lat.md/enterprise-economics.md]], [[lat.md/marketing-channels.md#Input market quote derivation]], [[lat.md/environmental-sales-remediation.md]], [[README.md.]].
+- All section-3 symbols were opened in current source and their live callers traced recursively across `src/`; caller-price rejection was checked at each settlement path.
+- Probe method: isolated engine functions imported with a Node 26 ESM loader that transpiles TypeScript via typescript.transpileModule; calls made with the fixed seed `1` where the function is seeded. These are runtime-probed pure-function calls, NOT dispatcher or full-season probes.
+- Full `farmbench run --driver ... --seed 1` dispatcher probe NOT run: bun is not installed in this environment and `node src/farmbench/cli.ts` fails with ERR_UNSUPPORTED_ESM_URL_SCHEME on `bun:` imports. The Node loader covers pure engine functions only. No live model provider was invoked.
+- No source, test, config, `lat.md/`, golden or reference artifact was modified.
 
 ## Document index
 
-| Stage | Document | One-line status |
+| Stage | Document | Status |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | `get_supply_shocks`/`get_input_market` exist but report no shocks in standard. |
-| 2. Shock rolling | [stage-2-shock-rolling.md](stage-2-shock-rolling.md) | `rollSupplyShocks` live only for `realism_v1`; none in the scored default. |
-| 3. Shock record | [stage-3-shock-record.md](stage-3-shock-record.md) | `createSupplyShockRecord` is a real commodity-specific record with a live caller. |
-| 4. Price multiplier | [stage-4-price-multiplier.md](stage-4-price-multiplier.md) | Re-quote helper works for inputs; no output-commodity shock exists. |
-| 5. Rationing | [stage-5-rationing.md](stage-5-rationing.md) | Rationing now covers fuel deliveries and no longer emits false ETA notices. |
-| 6. Input-market wiring | [stage-6-input-market-wiring.md](stage-6-input-market-wiring.md) | Shared diesel quote is shock-aware; supplier shock flags/energy beta still gated. |
-| 7. Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | Sale paths reject caller prices; advisory quote fields unlabelled. |
-| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Sale settlement real; no shock-to-NAV counterfactual, seed 1 unprofitable. |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | F-01…F-10, resolved-since-v1 list, fix order. |
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | WORKS: active shocks and re-quotes are exposed before purchase via get_input_market. |
+| 2. Shock rolling | [stage-2-shock-rolling.md](stage-2-shock-rolling.md) | WORKS: seeded annual draw from catalog definitions with two live callers. |
+| 3. Shock record | [stage-3-shock-record.md](stage-3-shock-record.md) | WORKS: category-specific record with magnitude, duration, severity and substitutes. |
+| 4. Price multiplier | [stage-4-price-multiplier.md](stage-4-price-multiplier.md) | WORKS for inputs; CONFIRMED GAP for output commodities. |
+| 5. Rationing | [stage-5-rationing.md](stage-5-rationing.md) | WORKS and reaches cash; substitute recovery can mask the headline cap. |
+| 6. Input-market wiring | [stage-6-input-market-wiring.md](stage-6-input-market-wiring.md) | PARTIAL: probability/pct fire, but only on one flagged supplier. |
+| 7. Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | WORKS: engine-derived quote wins; one schema surface still noisy. |
+| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | REAL CASH EFFECT, but published lens evidence is a proxy. |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) | 7 ranked findings with file/symbol fixes |
+| Evidence log | [verification.md](verification.md) | probe inventory, artifact evidence and unprobed boundaries |
 
 ## Cross-cutting facts
 
-- `[src/farmbench/engine/systems.ts#catalogSystemOptions]` (`systems.ts:69-112`) returns `{}` for `rulesetId !== 'realism_v1'`; the `supplyShocks` tick system is only created at `:100-107`, and `createMarketSystem` is built without shock options (`systems.ts:193`). `[[lat.md/architecture#Rulesets and comparability]]`
-- `[src/farmbench/engine/supply-shocks.ts#rollSupplyShocks]` (`supply-shocks.ts:216-234`) is called by `advanceSupplyShocks` (`:257-327`), which is called by `createSupplyShockSystem` (`:330-355`) and the market tick when `options.supplyShocks` is supplied (`market-system.ts:132-148`).
-- `shocks.json` contains only `fuel`, `fertilizer`, `parts`, `grid`, `bridge`, `broadband` categories; `[src/farmbench/engine/market-rhythm.ts#supplyShockReadContext]` (`market-rhythm.ts:194-231`) explicitly returns `context:'input-cost'`, `salePriceEffect:'none'`, and the `get_supply_shocks` tool description states shocks do not affect crop sale prices (`tools/registry/advanced-systems.ts:223-247`). `[[lat.md/events-markets#Supply shocks and competitors]]`
-- `[src/farmbench/engine/market-rhythm.ts#supplyShockReadContext]` and `get_supply_shocks` both read `state.supplyShocks?.records`; `get_input_market` (`tools/registry/markets.ts:1211-1258`) now reads catalog + active shocks instead of echoing caller args.
-- Fuel quote: `[src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL]` (`machinery.ts:819-855`) applies `supplyShockPriceMultiplier(active,'fuel',productId)` and macro coupling; `refuel` uses it (`tools/registry/machinery-logistics.ts:214-225`).
-- Evidence: `docs/reference/scripted-year-baseline.json:14-44` — seed 1 −470,673c unprofitable, seeds 2/3 profitable; no shock counterfactual. `[[lat.md/validity-evidence#Baselines]]`
+- Committed artifact `docs/reference/scripted-year-baseline.json`: scripted seeds 1/2/3 profit −20,105,289 / −26,548,381 / −13,077,812 cents (all `profitable:false`); `README.md:3-5`.
+- All eight sales lenses in that artifact are `marketLens` rows that set `market.corn price` and run `sell_spot` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:630-655,1061-1101`); none was marked `proxy:true` even though `LensCounterfactualSpec.proxy` exists (`:199-200,224-244,1453-1456`).
+- Engine-derived prices win at settlement: `IGNORED_SALE_PRICE_ARGS` (`src/farmbench/engine/markets.ts:113-130`) and `fallbackArgKeysFor` rejection filter (`src/farmbench/tools/input-schema-fallbacks.ts:881-899`).
+- Four-phase/365-day clock is in `src/farmbench/engine/clock.ts:20`; evening-only close in `src/farmbench/engine/markets.ts:459-534`; night settlement in `src/farmbench/engine/market-system.ts:323-331` and `src/farmbench/engine/finance-system.ts:90-151`.
+
+## Blockers
+
+No bun runtime for a full dispatcher probe; bun: imports block Node CLI. Lens proof is a proxy on spot price, not on the shock mechanic.

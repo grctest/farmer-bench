@@ -1,42 +1,23 @@
-# Flex and crop-share lease farmer — agent readiness v6
+# Flex and crop-share lease farmer — agent-readiness audit (v6)
 
-## Overall verdict
+Overall verdict: **Partially functional**. Technical support: **partially functional** — lease creation, state-derived rent/share math, notice tracking, Night renewal and settlement are live; but notice keys leak across years, scheduled ids can be reused after settlement, and a shortfall still posts full rent without a receivable. Economic viability: **Not verifiable** by source alone.
 
-**Partially functional.** Lease creation, rent installments, notice/renewal and pasture binding are live, but crop-share and flex settlement accept caller-declared economics and the notice deadline can be forged. Economic viability is **Not verifiable** in a source-only audit.
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-- **Technical support:** Partially functional. Core agreement and Night rent paths are real; stage 5 settlement is **Not functional** because bushels, price, share and trigger are caller-supplied and the Night posts a phantom crop sale.
-- **Economic viability:** Not verifiable. No fixed-seed persona run establishes tenant NAV under chosen terms.
+Scope: lease terms and settlement only. Land purchase/sale and production depth are out of scope except where a lease term changes them.
 
-## Scope
-
-Lease-term tactics: fixed/flex/50-50 crop-share terms, notice and renewal timing, crop-share settlement, pasture by acre or AUM. Out of scope: land purchase, production depth on leased acres, marketing except where a term changes it, home life and succession.
-
-## Method and evidence
-
-Source-only trace of prompt 80 through non-test `lat.md/` docs (`land-water.md`, `livestock-systems.md`, `community-welfare.md`, `information-programs.md`, `finance.md`, `finance-night.md`, `scoring.md`, `enterprise-economics.md`, `tool-catalog.md`, `tool-plumbing.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`), root `README.md`/`CHANGELOG.md`, then current `src/`. Prior v4 material was read only after current-source analysis as a lead. No tests, check chain, CLI, scripts, probes or providers were run. Evidence labels: **source-verified** plus **historical** lead only.
-
-## Severity counts
-
-Critical 1 · High 2 · Medium 2 · Low 1.
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
+## Stages
+| # | Stage | File | Technical verdict |
 |---|---|---|---|
-| 1 | Orientation | Functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Terms and acquisition | Partially functional | [stage-2-terms-and-acquisition.md](stage-2-terms-and-acquisition.md) |
-| 3 | Rent and renegotiation | Functional | [stage-3-rent-and-renegotiation.md](stage-3-rent-and-renegotiation.md) |
-| 4 | Notices and renewal | Not functional | [stage-4-notices-and-renewal.md](stage-4-notices-and-renewal.md) |
-| 5 | Crop-share and flex settlement | Not functional | [stage-5-crop-share-and-flex-settlement.md](stage-5-crop-share-and-flex-settlement.md) |
-| 6 | Pasture terms | Partially functional | [stage-6-pasture-terms.md](stage-6-pasture-terms.md) |
-| 7 | Profit and repeatability | Not verifiable | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
+| 1 | Orientation | stage-1-orientation.md | Fully functional |
+| 2 | Terms and acquisition | stage-2-terms-and-acquisition.md | Partially functional |
+| 3 | Rent and renegotiation | stage-3-rent-and-renegotiation.md | Partially functional |
+| 4 | Notices and renewal | stage-4-notices-and-renewal.md | Partially functional |
+| 5 | Crop-share and flex settlement | stage-5-crop-share-and-flex-settlement.md | Partially functional |
+| 6 | Pasture terms | stage-6-pasture-terms.md | Fully functional |
+| 7 | Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
 
-## Top open issues
+Supporting: findings-and-fixes.md, verification.md.
 
-- F3-80-1 (Critical): `settle_crop_share` schedules caller-supplied `bushels × price`; `settleDueCropShare` posts the revenue as a `crop_sales` credit and cash debit with no inventory delivery — a phantom-sale money mint.
-- F3-80-2 (High): `give_lease_notice` trusts caller `filedDay`; the day-185 renewal consumes that value, so a late notice can be backdated and terminate/reprice the lease.
-- F3-80-3 (High): flex settlement trusts caller `revenueCents`/`triggerCents`/`bonusSharePct`/`flexSharePct` for rent amount.
-- F3-80-4 (Medium): pasture and negotiated rent rates are caller-declared with no catalog floor.
-- F3-80-5 (Medium): improvement-compensation and early-termination helpers have no callers.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Current symbol owners
+`engine/lease-engine.ts`: `createLeaseAgreement:158`, `LEASE_TERM_LENGTH_DAYS:268`, `LEASE_TERM_START_DAY:271`, `LEASE_TERM_END_DAY:274`, `payableLeaseInstallmentCents:354`, `leaseRentDueToday:334`, `cropShareSettlement:425`, `leaseStructureSettlement:470`, `settleDueCropShare:1022`, `CROP_SHARE_KIND:1019`, `flexLeaseRentCents:537`, `leaseImprovementCompensationCents:578`, `renegotiateLeaseRent:899`, `renewLeasesOnNoticeDay:1193`, `settleLeaseAuction:809`. Wrappers `engine/leases.ts#leaseRenews:25`, `#leaseNoticeRequiredDay:15`, `#cropShareSettlementCents:34`, `#missedNoticeRecurrenceDay:52`; `engine/lease-shared.ts#leaseInstallments:22`. Night `finance/obligations-night.ts#leaseRentNight:282`, `finance/lending-night.ts#settlementSweepsNight:105`.

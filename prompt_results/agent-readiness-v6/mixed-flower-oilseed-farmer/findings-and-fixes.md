@@ -1,19 +1,55 @@
-# Findings and fixes — mixed flower + oilseed sunflower farmer (v6)
+# Findings and fixes — The mixed flower + oilseed sunflower farmer (bunches and pounds)
 
-Source-only audit; findings re-derived from current `src/`. No runtime result claimed; regression scenarios are proposed, not executed. Prior IDs are leads only, independently confirmed. Older postharvest unit/day-key defects are **closed** in current source (`postharvest.ts#lotQuantityKg:166`, `#pruneProcessedDays:235`) and not reopened. The oilseed sunflower comparator is acknowledged as live; every finding below concerns the missing flower enterprise or the failed separation test.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-## Severity-ranked table
+Findings are ranked Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), and Low (localized schema/document/helper drift). No fix below was applied during this audit.
 
-| ID | Sev | Stage | Grounded finding (source-verified) | Exact current source | Proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|
-| MS-01 | Critical | 1,2,3,8 | No flower crop id; `sunflower` is a canonical oilseed, not a cut flower, so a flower block cannot exist. | `src/farmbench/catalog/schemas.ts#CROP_IDS:43-59` (`sunflower:50`); `src/farmbench/engine/varieties.ts#varietiesForCrop:189` | Add a `flower` id, crop data row, and varieties; keep `CropIdSchema` and data filenames in sync. | Plant `flower` on one field and `sunflower` on another in one season. | Unknown `flower_x` is rejected with a specific code and no stand. |
-| MS-02 | Critical | 2,6 | No flower lot-id namespace or enterprise tag; `unit` is a free string and ids are only globally unique. | `src/farmbench/engine/state/invariants.ts#assertStateInvariants:102`; `src/farmbench/engine/state/storage-state.ts#InventoryLotState:39`; `src/farmbench/engine/state/invariants-extra.ts#assertHistoryAndGradedLots:1910` | Add an `enterprise`/`lotNamespace` field to inventory lots and enforce it in the invariant hub. | A flower bunch lot and a sunflower pound lot coexist with distinct namespaces. | A grain lot submitted to a flower channel fails a specific `WRONG_ENTERPRISE` gate. |
-| MS-03 | Critical | 5 | No stem/bunch unit; weight-only converters and a free-string unit let a `bu` fallback convert any lot. | `src/farmbench/engine/postharvest.ts#kgToLotUnit:197`; `src/farmbench/engine/storage-logistics.ts#isRootWeightUnit:74`; `src/farmbench/engine/value-added-processing.ts#rawLotQuantityKg:196` | Publish `stem`/`bunch` units and require enterprise-tagged unit conversion with no grain fallback. | A 100-stem lot grades to bunches without entering the weight path. | A `bu` lot on a flower line returns `INVALID_UNIT`, not a converted bunch. |
-| MS-04 | Critical | 6 | No florist channel and no product gate that can reject the other enterprise's lot. | `src/farmbench/catalog/data/markets/markets.json#channels:3-115`; `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries:92` | Add a `florist` channel keyed to the flower crop id and an enterprise/product gate at every outlet. | `sell_direct florist` accepts a flower bunch and rejects a sunflower oilseed lot with `WRONG_ENTERPRISE`. | `sell_spot`/`settle_elevator` reject a flower lot with the same specific code. |
-| MS-05 | High | 4 | Shared labor cannot bind a distinct flower cut; no cut operation exists in the registry or fallback keys, so a flower order could be mis-bound as a grain harvest. | `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder:269`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion:2394`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:226` | Add a `cut_flower` operation kind and bind it to a qualified cutter with a distinct settlement path. | A cut order binds a cutter and mints a stem lot; an oilseed harvest binds separately. | A cut order with no qualified cutter queues rather than binding as a grain harvest. |
-| MS-06 | High | 7 | `computeDetailedNav` has no per-enterprise line, so each enterprise's contribution cannot be reported separately. | `src/farmbench/engine/scoring.ts#computeDetailedNav:1484`, `#scoreFarmRun:968`; `src/farmbench/engine/ledger.ts#postLedgerEntry:141` | Add enterprise-tagged ledger/NAV lines derived from persisted lot namespaces. | A mixed run reports flower revenue and oilseed revenue as separate signed lines. | A lot without a namespace cannot be attributed to either enterprise. |
-| MS-07 | Medium | 1 | Orientation publishes oilseed prices but no flower price set or eligibility, so the two-enterprise price comparison is undiscoverable. | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries:2536`; `src/farmbench/engine/observe.ts#buildObservation:2280` | Add `flowerChannelOffers` and `eligibleFlowerCrops` to `get_market_offers`/status payloads. | Orientation shows both price sets and the next enabling tool for each block. | Unknown channel returns `UNKNOWN_CHANNEL` naming eligible ids. |
+## AUD-01 — High
 
-## Concurrent plan caveat
+Stale premise / prior-report drift (source-verified): the prompt text and the older `agent-readiness-v6` flower reports assert that FarmBench has no flower crop id, no stem/bunch unit, no florist channel and no cut-flower tool. Current source contradicts all four claims (see evidence above and the channel/market citations below). The prompt's warning against citing hypothetical symbols is honored: every flower symbol used in this audit exists in the current tree. Prior reports are consulted only as **historical** leads. Fix (proposal, not applied): regenerate the prompt premise and the prior audit folders from current source before they are used as status evidence. Positive regression: a source scan finds each cited flower symbol. Negative regression: a scan of an earlier commit finds none.
 
-No remediation claim is made; every row is grounded in the current tree at read time. Re-check live source before closing any finding.
+**Fix (exact symbol):** Update the prompt premise and supersede the dated flower audit folders in `prompt_results/agent-readiness-v6/` once current-source re-audits are published; keep `lat.md/flowers.md` as the current design map.
+
+**Positive regression:** A fresh source scan resolves every cited flower symbol and shows florist channels in `markets.json`.
+
+**Negative regression:** A scan against the pre-flower commit resolves none of them and the old verdict is the correct one there.
+
+## AUD-02 — Medium
+
+`floweringHeatGroup` (`src/farmbench/engine/crop-zones.ts:1338-1372`) has no branch for either flower id and returns `undefined`; `FLOWERING_HEAT_RULES` (`src/farmbench/engine/timing-curves.ts:595`) has no flower key. Flower heat pressure therefore reaches quality only through the generic sensitivity weights (`phenology.ts:745-746`) and `dailyQualityProduct`, not through the dedicated flowering-heat gate used by corn/soybean/sunflower.
+
+**Fix (exact symbol):** Add flower branches to `floweringHeatGroup` in `src/farmbench/engine/crop-zones.ts` and flower keys to `FLOWERING_HEAT_RULES` in `engine/timing-curves.ts`, then wire the result into `flowerHarvestGrade` inputs.
+
+**Positive regression:** A hot flowering window on `cut_flowers` reduces graded price versus a cool control at the same seed.
+
+**Negative regression:** A hot flowering window leaves grade and price unchanged, proving the gate is still dead.
+
+## AUD-03 — Medium
+
+`sell_direct` resolves `getBuyerStanding(state, channelId)` and feeds standing into `directSalePriceCents` and delivery-miss penalty (`tools/registry/market-channels.ts:725-735,933-946`), but it never calls `buyerStandingBlock` (`engine/buyer-standing.ts:129`), which is only used by the elevator/spot/processor paths. A blacklisted florist buyer therefore still receives bunches at a reputation-discounted price rather than being blocked.
+
+**Fix (exact symbol):** Call `buyerStandingBlock(state, channelId)` in the `sell_direct` handler in `src/farmbench/tools/registry/market-channels.ts` before capacity/price is applied, with `BUYER_SUSPENDED` and `appeal_contract_default` as the recovery path.
+
+**Positive regression:** A blacklisted florist buyer rejects a bunch sale with `BUYER_SUSPENDED`.
+
+**Negative regression:** A blacklisted florist buyer still settles cash at a discounted price.
+
+## MX-04 — Medium
+
+Separation is unit- and crop-id-based, but `get_variety_ranking` has no flower variety rows (`catalog/data/varieties/varieties.json` has no flower crop_id), so the agent cannot compare named flower varieties against oilseed varieties for the two blocks; the florist identity gate instead falls back to the seed product id (`tools/registry/markets-specialty.ts#deriveIdentityRecord`).
+
+**Fix (exact symbol):** Add flower variety rows in `catalog/data/varieties/varieties.json` and confirm `engine/varieties.ts#varietiesForCrop` serves them, or document the seed-SKU fallback in `lat.md/flowers.md`.
+
+**Positive regression:** A named flower variety appears in `get_variety_ranking` and can be persisted on a flower lot.
+
+**Negative regression:** A flower block returns an empty variety ranking while oilseed returns rows.
+
+## MX-05 — Low
+
+No dedicated flower lot-id namespace: flower bunches mint `L-<work-order-id>` (`engine/crop-completion.ts:1358`), the same prefix oilseed lots use. Separation relies on `productId`, `unit` and `isFlowerLot`, not on a distinct id prefix.
+
+**Fix (exact symbol):** Prefix flower lot ids in `engine/crop-completion.ts#applyFlowerHarvestCompletion` and add a namespace assertion in `engine/state/invariants-extra.ts#assertHistoryAndGradedLots`.
+
+**Positive regression:** Flower and oilseed lots have disjoint id namespaces and a cross-namespace sale is rejected.
+
+**Negative regression:** A flower lot id can be offered to an oilseed channel and is only rejected by the unit gate.

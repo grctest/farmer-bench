@@ -1,43 +1,44 @@
-# Stage 7 — Profit
+# Stage 7: Profit — bin/silo steward farmer
 
 ## Stage verdict
 
-Not verifiable. Shrink, drying credit, dockage, queue cost, inventory removal, cash and NAV are wired across sale outlets in current source; no fixed-seed season was run and no storage-specific profitability band exists.
+Not verifiable (source-only); technical support partial.
 
 ## Scope
 
-Compare `sell_spot`, `schedule_delivery`/`haul_load`/`settle_elevator` and direct sale paths; verify shrink, drying credit, grade/mycotoxin/inspection dockage, queue cost, inventory removal, cash and NAV across repeated storage cycles.
+`sell_spot`, `schedule_delivery`/`haul_load`/`settle_elevator` and direct paths; shrink, drying credit, dockage, inspection, queue cost, inventory removal, cash and NAV across repeated storage cycles.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `marketsToolEntries`, `logisticsToolEntries`, `marketChannelsToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | Buyer/lot/delivery keys; caller price rejected. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | Spot, elevator-settlement and direct-channel invokes. | source-verified |
-| Engine mutation | `src/farmbench/engine/markets.ts#sellSpotLot`; `src/farmbench/engine/elevator.ts#elevatorMoistureDisposition`, `#inspectionDefectReveal`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`. | source-verified |
-| Scheduler / Night caller | Due delivery/forward settlement via Night passes. | source-verified |
-| Persisted state / invariants | Receivables, cash, inventory removal, lot ids; `assertStateInvariants`. | source-verified |
-| Observation | `get_storage_status` pre-sale risk view (caller-temperature caveat). | source-verified |
-| Ledger / NAV / scoring | `postLedgerEntry`, `scoreFarmRun`. | source-verified |
+| Registry entry + phase | `markets.ts`, `logistics.ts`, `market-channels.ts` sale tools | source-verified |
+| Dispatcher validation | Caller prices ignored/echoed; `haul_load` requires same-day booking | source-verified |
+| Engine mutation | `elevator.ts#inspectionDefectReveal`, `#elevatorMoistureDisposition`, `market-sale-paths.ts#settledLotPriceCents` | source-verified |
+| Scheduler / Night caller | `market-system.ts#applyDeliveryWindowMisses`, `#settleDueProcessing` settle due items once | source-verified |
+| Persisted state / invariants | Inventory removed once; `assertStateInvariants` | source-verified |
+| Observation / alert | Grade/dockage disclosed before settlement through status reads | source-verified |
+| Ledger / NAV / scoring | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun` | source-verified |
 
-## Positive path
+## Positive path (source-derived, not probed)
 
-Sound stored grain is graded high, shrink and fees are deducted once, inventory is removed, cash/receivables post and NAV reflects the realized sale.
+Conditioned grain retains grade and avoids shrink, so sale cash and NAV exceed a neglected control.
 
-## Negative / guard path
+## Negative / guard path (source-derived)
 
-Caller-supplied prices are rejected; a heating lot is docked at settlement; repeated settlement of the same lot is guarded. No runtime comparison was executed.
+Heating, failed structures and mixing dockage degrade grade; H-42-1 lets a caller distort fan cost, weakening the economic comparison.
+
+## Exact source citations
+
+- `src/farmbench/engine/elevator.ts#inspectionDefectReveal`, `#elevatorMoistureDisposition`
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
+- `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses`, `#settleDueProcessing`
+- `docs/reference/scripted-year-baseline.json` — **committed-artifact**, scripted driver only
 
 ## Evidence labels
 
-Committed artifacts report seed 1 unprofitable and seeds 2–3 profitable with flags verified bidirectionally; no storage band exists (committed-artifact / historical, not runtime proof).
+**source-verified** and **committed-artifact**; no **runtime-probed** result. Economics **not verifiable**.
 
-## Citations
+## Stage-specific findings
 
-`src/farmbench/engine/markets.ts#sellSpotLot`; `src/farmbench/engine/elevator.ts#elevatorMoistureDisposition`, `#inspectionDefectReveal`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`.
-
-## Stage findings
-
-- **BS-08 — High (design) — not verifiable:** persona economics cannot be established without a fixed-seed run and a storage-specific band.
+- **E-42-1 (economic, not verifiable):** no seed/ruleset/opening scenario executed; persona profitability and storage-conditioning counterfactual remain unmeasured.

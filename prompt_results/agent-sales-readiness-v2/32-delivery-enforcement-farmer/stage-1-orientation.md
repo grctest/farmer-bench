@@ -1,23 +1,11 @@
 # Stage 1 — Orientation
 
-The agent needs to see whether enforcement is on for this run and whether its buyer requires delivery before it calls `sell_spot`. **Not ready on orientation:** lots, prices and offers are readable, but neither `buildObservation` nor the provider hint exposes the enforcement setting or the delivery requirement, so the agent cannot discover the gate before being rejected.
+**Status: partial.**
 
-## What works
+`buildObservation` (`src/farmbench/engine/observe.ts:2280`) does not include a run-level delivery-enforcement flag in its slices; the sales slice (`engine/observe-views.ts:619-681`) carries lot/grade/quote fields and the elevator slice (`:1207`) carries logistics state, but no `deliveryEnforcementEnabled` field. The agent must infer enforcement from tool results or from `get_market_standing` (`tools/registry/market-channels.ts:311-330`, which also does not expose it).
 
-- `get_inventory` (`src/farmbench/tools/registry/observe.ts:342`), `get_market_prices` (`observe.ts:746`) and `get_market_offers` (`observe.ts:1324`) expose lots, market state and channel ids; `SalesObservation.saleableLots` (`src/farmbench/engine/observe.ts:640-642`) carries graded lots with quotes. [[lat.md/events-markets#Markets and prices]]
-- `get_elevator_matrix` (`src/farmbench/tools/registry/logistics.ts:403-507`) previews ranked destinations and queue before a haul.
-- `get_market_standing` (`src/farmbench/tools/registry/market-channels.ts:222-242`) exposes standing, defaults and blacklist.
+The flag is observable **after** certain calls: `sell_spot` echoes `deliveryEnforcementEnabled` in its success payload (`tools/registry/markets-tool-sell-spot.ts:791`) and in the `DELIVERY_REQUIRED`/`DELIVERY_DEFERRED` data (`:294-303,597-607`); `haul_load` echoes it at `logistics.ts:1152-1155`; `settle_elevator` echoes it at `:1919-1922`.
 
-## What is broken or missing for an AI agent
+**Finding (medium, source-verified):** an agent cannot learn the enforcement policy before choosing a sale path; it discovers it only after a call, and in the default run the first `sell_spot` settles direct. Fix: add `deliveryEnforcementEnabled: effectiveDeliveryEnforcement(state)` to `buildObservation`'s elevator slice (`observe-views.ts:1207`) with the resolved source (`configId`, `state.elevator`, or explicit override).
 
-- **F-02:** `buildObservation` (`observe.ts:1179-1249`) has no `deliveryEnforcementEnabled`, `buyerDeliveryRequirements` or `elevatorLots` field; `visibleProfitOpportunities` (`src/farmbench/engine/profit-opportunities.ts`) has no `sell_spot`/`haul_load`/`settle_elevator` lever.
-- The `sell_spot` fallback schema (`src/farmbench/tools/input-schema-fallbacks.json`) exposes `enforceDelivery` and `scheduleHaul`, but the published tool description (`markets-tool-sell-spot.ts:111-112`) does not mention them, so an agent has no textual cue that the gate exists. [[lat.md/tool-domains#Schema fallbacks]]
-
-## How to fix
-
-1. Publish `deliveryEnforcementEnabled`, `buyerDeliveryRequirements` and `elevatorLots` in `buildObservation` with an enabling `sell_spot`/`schedule_delivery` chain.
-2. Extend the `sell_spot` description and opportunity slice with the `enforceDelivery`, `scheduleHaul` and logistics tool sequence.
-
-## Evidence
-
-Source-verified: `observe.ts:342,640-642,746,1179-1249,1324`; `logistics.ts:403-507`; `market-channels.ts:222-242`; `markets-tool-sell-spot.ts:111-112`; `input-schema-fallbacks.json` (`tools.sell_spot`). Fixed-seed probe unavailable (F-08). [[lat.md/tool-catalog#Observation and memory]]
+Live-caller chain: `effectiveDeliveryEnforcement` (`logistics.ts:269-279`) → `deliveryEnforcementEnabled` (`market-system.ts:146`) → tool result fields. Source-verified, not runtime-probed.

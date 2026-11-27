@@ -1,33 +1,48 @@
 # Stage 1 — Orientation
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`get_field_status`, `get_herd_status` or `get_apiary_quality`, `get_profit_levers`, and `get_observation`: verify both domains, prerequisites, care/work deadlines, and shared capacity before starting.
+`get_field_status`, `get_herd_status`/`get_apiary_quality`, `get_profit_levers`, `get_observation`; both domains, prerequisites, deadlines, shared capacity.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/observe.ts#observeToolEntries`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` | reads registered once |
-| Provider schema / fallback / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | no-arg/string reads admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | read path, no required mutation args |
-| Handler | observe/livestock/apiary registry invokes | returns field, herd, apiary state |
-| Engine mutation | none (read-only) | — |
-| Scheduler / Night caller | not applicable | — |
-| Persisted state / invariants | `src/farmbench/engine/state/types.ts#FarmState`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | both domains coexist in one state |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts` | deadlines and enabling tools published |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeDetailedNav` | combined NAV available |
+| Exposed | `get_field_status`, `get_herd_status`/`get_apiary_quality`, `get_profit_levers`, `get_observation`; both domains, prerequisites, deadlines, shared capacity. | source-verified |
+| Reachable | Field status (observability.ts:435), herd status (foundation.ts:112), apiary quality (foundation.ts:136), profit levers (profit-levers.ts:20). | source-verified |
+| Executed | Registered once each; reads are provider-visible and phase `'*'` or M/A/E. | source-verified |
+| Effective | Views derive from field/herd/apiary state; pollination and cover-day readouts are in `observe-views.ts`. | source-verified |
+| Observable/recoverable | Care due, pollination need and forage cover days are observable before work is committed. | source-verified |
+| Settled/durable | No ledger write from reads. | source-verified |
+| Repeatable/economical | Read field cover, herd needs and shared capacity before starting the paired loop. / A missing partner domain is reported as absent rather than silently assumed present. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `get_field_status`, `get_herd_status`/`get_apiary_quality`, `get_profit_levers`, `get_observation`; both domains, prerequisites, deadlines, shared capacity.
+- **Registration and availability predicate:** Field status (observability.ts:435), herd status (foundation.ts:112), apiary quality (foundation.ts:136), profit levers (profit-levers.ts:20).
+- **Handler:** Registered once each; reads are provider-visible and phase `'*'` or M/A/E.
+- **Engine mutation:** Views derive from field/herd/apiary state; pollination and cover-day readouts are in `observe-views.ts`.
+- **Scheduler / Night caller:** No mutation; capacity view comes from `capacityResourcesForState`.
+- **Persisted state and invariants:** Both domains coexist in `FarmState` and pass `assertStateInvariants`.
+- **Observation / alert:** Care due, pollination need and forage cover days are observable before work is committed.
+- **Ledger / NAV / settlement:** No ledger write from reads.
+
+Exact source symbols: src/farmbench/tools/registry/observability.ts; src/farmbench/tools/registry/foundation.ts; src/farmbench/engine/observe-views.ts; src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState.
 
 ## Positive path
 
-`activeDomains` reports both domains from a single state; `buildObservation` exposes pending inputs, deadlines, and opportunities for both; `get_profit_levers` lists enabling tools. Field and herd/apiary reads are independent and non-destructive.
+Read field cover, herd needs and shared capacity before starting the paired loop.
 
 ## Negative / guard path
 
-A domain absent from state simply produces no entries; observation does not fabricate a partner. No capital or work is committed in orientation.
+A missing partner domain is reported as absent rather than silently assumed present.
 
-## Findings
+## Findings raised in this stage
 
-No stage-specific finding.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+
+## Evidence caveat
+
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

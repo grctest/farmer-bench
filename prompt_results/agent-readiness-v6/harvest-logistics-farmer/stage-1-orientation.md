@@ -1,48 +1,36 @@
-# Stage 1: Orientation — harvest-logistics-farmer
+# Stage 1: Orientation
 
-## Stage verdict
+Verify harvest readiness, real scheduler slots, cart/crew records, regional capacity and alerts without assuming advisory records consume capacity.
 
-Partially functional (source-verified reads; runtime not re-probed)
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-Read-only availability of harvest readiness, slots, cart/crew records, regional capacity and alerts in Phase M/A/E.
+`get_field_status` (observability.ts), `get_action_capacity` (observe.ts), `get_machinery_status` (machinery.ts), `get_contractor_market` (machinery.ts), `manage_harvest action=status` (harvest-logistics.ts `field_work/M/A/E`).
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `manage_harvest` at `M/A/E` in `field_work` (`harvestLogisticsToolEntries`), `get_contractor_market` in `machinery` (`machineryToolEntries`) — single entries, no placeholders | source-verified |
-| Provider schema / fallback / aliases | `manage_harvest` status action reads `logisticsFor(state).carts`, `.crews`, field `strawFate` and `harvestLogisticsAlerts`; `get_action_capacity` and `get_machinery_status` are registered reads | source-verified |
-| Dispatcher validation | `status` reads only; `get_contractor_market` uses `contractorWeekQuote(seed, service, week)` from state/seed, not caller prices | source-verified |
-| Handler | `src/farmbench/engine/harvest-logistics.ts#logisticsFor#harvestLogisticsAlerts`; `src/farmbench/engine/contractor-capacity.ts#contractorWeekQuote` | source-verified |
-| Engine mutation | None (read-only). Advisory records consume no scheduler slots; `capacityResourcesForState` derives slots only from hands/fleet. | source-verified |
-| Scheduler / Night caller | `harvestLogisticsAlerts` are merged into observations; contractor index is read via `observe-views.ts` | source-verified |
-| Persisted state / invariants | Optional `extendedSystems.harvestLogistics` seam; bounded carts/crews; no ledger effect on status read | source-verified |
-| Observation / alert | `src/farmbench/engine/observe-views.ts#...harvestLogisticsAlerts` (line ~1787); `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Ledger / NAV / scoring | No posting on orientation reads; NAV/scoring unchanged by status | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Exposed | harvest-logistics.ts#harvestLogisticsToolEntries:25; machinery.ts#machineryToolEntries | source-verified | Pass |
+| Executed | capacityResourcesForState→scheduler/capacity.ts:194 | source-verified | Pass |
+| Effective | contractorWeekQuote→observe-views.ts:3151+ | source-verified | Pass |
+| Observable | manage_harvest status carts/crews/strawFates | source-verified | Pass |
+| Settled/durable | n/a read-only | source-verified | N/A |
+| Repeatable | registry.ts#TOOL_REGISTRY | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-An agent calls `get_field_status`, `get_action_capacity`, `get_machinery_status`, `get_contractor_market` and `manage_harvest {action:'status'}` in any interactive phase and sees fields, real scheduler slots, cart/crew records and starvation alerts.
+- **Public tool/action and schema:** `get_field_status` (`*`), `get_action_capacity` (`*`), `get_machinery_status` (`*`), `get_contractor_market` (`*`), `manage_harvest action=status` (M/A/E)
+- **Registration and availability predicate:** One `manage_harvest` entry with action aliases; read tools phase `*`.
+- **Handler / dispatcher validation & normalization:** Status branch reads persisted logistics records via `logisticsFor`.
+- **Engine mutation:** No mutation in status branch.
+- **Scheduler / Night caller:** Capacity derived from real resources (`capacityResourcesForState`).
+- **Persisted state and invariants:** `assertHarvestLogisticsState` live at invariants.ts:168.
+- **Observation / alert / recovery:** Alerts and enabling tools returned.
+- **Ledger / NAV settlement:** No cash effect from status.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-In Night/reflection the mutation-capable `manage_harvest` tool is filtered out by `availableToolsForSession`; only read tools remain. `status` on a fresh farm returns empty arrays and no alerts; no hidden capacity is assumed.
-
-## Exact source citations
-
-- src/farmbench/tools/registry/harvest-logistics.ts#harvestLogisticsToolEntries
-- src/farmbench/engine/harvest-logistics.ts#harvestLogisticsAlerts
-- src/farmbench/engine/contractor-capacity.ts#contractorWeekQuote
-- src/farmbench/engine/observe.ts#buildObservation
-- src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState
-
-## Evidence labels
-
-**source-verified** for all registry, handler, mutation, Night, observation and scoring rows; **historical** for any prior `agent-readiness*/` lead; **committed-artifact** for the published reference baseline. No row is **runtime-probed**: no dispatcher run, test, script, provider or seed probe was executed.
-
-## Stage-specific findings
-
-
-- **L-33-6 (Low)** — Doc drift on the dry-run domain allowlist; no source defect at this stage.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

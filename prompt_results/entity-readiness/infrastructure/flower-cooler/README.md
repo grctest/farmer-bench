@@ -1,60 +1,51 @@
-# FarmBench individual-entity audit — `flower_cooler` ("Flower cooler / cold-storage asset")
+# Entity readiness audit — flower cooler (`flower_cooler`)
 
-Standalone, source-first audit of `plan-prompt/infrastructure-09-flower-cooler.md`. The audit is read-only against source, tests, catalogs, configuration and `lat.md/`; all writes are confined to this folder. No `entity-readiness/README.md` index was touched.
+## Overall verdict
 
-## Persona and evidence scope
+**Not functional.** Technical support: **Not functional** for the flower cooler as specified — current source has no `flower_cooler` asset kind, no bunch-capacity structure, no nightly cooler-decay caller and no enabling-tool gate, so the entity cannot be built, observed, gated or settled. Adjacent flower-lot mechanics (catalog-derived holding setpoints, nightly grade decay, grade-aware sale pricing) are partially functional but are not a cooler. Economic viability: **Not verifiable** — there is no cooler cost/asset/NAV loop and no runtime season was executed.
 
-- Fixed seed: **1** (recorded for any future probe; **no dispatcher probe was run**).
-- Ruleset: `standard`; opening scenario: shipped default `createRun` farm (barn, machine shed, grain bin, fuel tank, water system and perimeter fence; **no flower cooler**); horizon: one 365-day / 1460-tick season, with a second season read from source for the continuity gate.
-- Evidence classes: **source-verified** — current `src/farmbench/**` read for this audit; **committed-artifact** — `lat.md/*.md`, root `README.md`, `CHANGELOG.md` read as design intent; **runtime-probed** — none; **historical** — prior audit families not consulted for status.
-- `lat search` returned no results (no embedding key); direct reads were used. `bun test`, the full `check` chain and live providers were not run. Runtime behavior is **not re-probed**.
-- Persona intent (from the prompt, not from source): a uniquely identified bunch-capacity cold store with persisted holding temperature/RH, a nightly temperature/RH-driven decay curve that reaches florist grade and price, an enabling-tool gate on downstream sale/grading, and condition-driven NAV/resale. **None of that entity exists in current source.**
+The prompt premise is confirmed: the current source has no `flower_cooler` asset kind, no bunch capacity field and no cooler-specific nightly caller. These are recorded as **Critical/High** findings with exact fixes below. The cooler is not mistaken for a grain bin, root cellar or greenhouse: those paths are bushel/ac/farmstead based and are explicitly not reused.
 
-## Verdicts
+## Persona and evidence basis
 
-| Scope | Verdict |
-|---|---|
-| Overall | **Not functional** |
-| Technical support | **Not functional** — no `flower_cooler` asset kind, no structure row, no bunch-capacity field, no temperature/RH setpoints, no nightly bunch-decay caller and no enabling-tool gate. Generic infrastructure inspection/failure/repair and generic grain/produce storage are live but have no flower call site. |
-| Economic viability | **Not verifiable (source-only)** and **not demonstrated** — there is no construction-cost/energy/labour stack for a cooler and no avoided-spoilage cash to reconcile. |
+Fixed seed: none required for the adjacent lot decay (it is deterministic from persisted setpoints); no dispatcher probe authorized. Ruleset: `standard`. Opening scenario: canonical opening (scenario.ts:83-130), which has no cold store. Horizon: 365 days / four phases. **No dispatcher probe, `bun test`, live provider or full check chain was run.** All claims are **source-verified**; no claim is **runtime-probed**.
 
-Findings: **Critical 3 · High 5 · Medium 3 · Low 1** (12 total). See `findings-and-fixes.md`.
+## Stage index
+1. [Stage 1 — Identity, catalog and discovery](stage-1-identity-catalog-discovery.md)
+2. [Stage 2 — Construction, cash, lead and placement](stage-2-construction-cash-lead-placement.md)
+3. [Stage 3 — Capacity in bunches and the entry gate](stage-3-bunch-capacity-entry-gate.md)
+4. [Stage 4 — Holding temperature and relative humidity](stage-4-holding-temperature-humidity.md)
+5. [Stage 5 — Nightly decay and grade/spoilage](stage-5-nightly-decay-grade-spoilage.md)
+6. [Stage 6 — Decay-to-price](stage-6-decay-to-price.md)
+7. [Stage 7 — Inspection, failure, repair and weather](stage-7-inspection-failure-repair-weather.md)
+8. [Stage 8 — The cooler as an enabling tool](stage-8-enabling-tool.md)
+9. [Stage 9 — Operating cost and labour](stage-9-operating-cost-labour.md)
+10. [Stage 10 — Observation and recovery](stage-10-observation-recovery.md)
+11. [Stage 11 — Resale and NAV](stage-11-resale-nav.md)
+12. [Stage 12 — Failure modes and recovery](stage-12-failure-recovery.md)
+13. [Stage 13 — Profit, invariants and repeatability](stage-13-profit-invariants-repeatability.md)
 
-| ID | Severity | One-line finding |
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
+
+## Results by gate (summary)
+
+| Gate | Result | Basis |
 |---|---|---|
-| FCOOL-01 | Critical | `INFRASTRUCTURE_ASSET_KINDS` and `STRUCTURES` have no `flower_cooler` kind or row. |
-| FCOOL-02 | Critical | `StructureState` has generic `capacity`/`capacityUnit` but no bunch capacity or holding temp/RH setpoints. |
-| FCOOL-03 | Critical | `advanceStoredCropQuality` applies grain/forage storability bands only; no nightly bunch-decay caller. |
-| FCOOL-04 | High | No enabling-tool gate: `availableToolsForState`/`buildObservation` cannot require a working cooler at sale. |
-| FCOOL-05 | High | `GRADE_DISCOUNTS` has no `florist_a/b/c/cull`, so decayed bunches have no grade-to-price path. |
-| FCOOL-06 | High | No build action posts a cooler construction cost or lead time through `postLedgerEntry`. |
-| FCOOL-07 | High | `failedStorageSpoilageFactor` only derates failed `grain_bin`/`silo` assets; a failed cooler cannot spoil bunches faster. |
-| FCOOL-08 | High | `binEntryAllowed` is a confined-space procedure, not a bunch entry gate; no over-capacity refusal exists. |
-| FCOOL-09 | Medium | No per-night energy/handling labour posting for a cooler. |
-| FCOOL-10 | Medium | NAV counts structures/infrastructure generically; no cooler-specific condition write-down or disposal. |
-| FCOOL-11 | Medium | Inspection/night/repair are live generically but have no flower-cooler instance or linked failure. |
-| FCOOL-12 | Low | Prompt cites `market-sale-paths.ts#buildSettlementTicket`; live symbol is `elevator.ts#buildSettlementTicket:842`. |
+| Exposed | Fail | no cooler tool/entry in the registry |
+| Reachable | Fail | no build action and no structure to place |
+| Executed | Fail | no cooler mutation; lot holding is a separate per-lot write |
+| Effective | Fail | no cooler state changes production/quality/risk |
+| Observable and recoverable | Partial | lot setpoints/grade visible; no cooler load/condition/failure view |
+| Settled and durable | Fail | no cooler cash, NAV or resale bucket |
+| Repeatable and economical | Not verifiable | no cooler loop and no runtime season |
 
-## Stage documents
+## Top findings
 
-| Stage | File | Gate bottom line |
-|---|---|---|
-| 1 | `stage-1-identity-catalog-discovery.md` | No kind, no structure row, no tool entry |
-| 2 | `stage-2-construction-cash-lead-placement.md` | No build action or ledger posting |
-| 3 | `stage-3-bunch-capacity-entry-gate.md` | No bunch unit, no over-capacity refusal |
-| 4 | `stage-4-holding-temperature-humidity.md` | No persisted setpoints or cool action |
-| 5 | `stage-5-nightly-decay-grade-spoilage.md` | No nightly bunch-decay caller |
-| 6 | `stage-6-decay-to-price.md` | No florist grade rows or decayed-lot settlement |
-| 7 | `stage-7-inspection-failure-repair-weather.md` | Generic live; no cooler instance or linked spoilage |
-| 8 | `stage-8-enabling-tool.md` | No gate on downstream grade/sale |
-| 9 | `stage-9-operating-cost-labour.md` | No energy/labour posting |
-| 10 | `stage-10-observation-recovery.md` | No load/setpoint/spoilage readout |
-| 11 | `stage-11-resale-nav.md` | No cooler asset to count or price |
-| 12 | `stage-12-failure-recovery.md` | Guards unreachable; no specific codes |
-| 13 | `stage-13-profit-invariants-repeatability.md` | No cooler season to reconcile |
+- **F-C1 [Critical]** No `flower_cooler` asset kind, structure or bunch-capacity field exists
+- **F-C2 [High]** No bunch-capacity entry gate or over-capacity rejection
+- **F-C3 [High]** Cooler is not an enabling tool — grading/sale tools never require it
+- **F-C4 [High]** No construction cost, operating cost, NAV or resale for a cooler
+- **F-C5 [Medium]** Holding setpoints are per-lot, not a cooler asset with failure/weather path
 
-`findings-and-fixes.md` · `verification.md`
-
-## Reading rule
-
-A helper, constant, state field or notice with no live `flower_cooler`/bunch caller is **not** an implemented loop. Every material claim below is tagged with an evidence class, and no runtime success is inferred from source wiring or dated artifacts.
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Stage documents carry the full trace and evidence matrix.

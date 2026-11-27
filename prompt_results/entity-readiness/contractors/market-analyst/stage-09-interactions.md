@@ -1,48 +1,32 @@
-# Stage 9 — Interaction with fields, herds, machines, and staff
+# Stage 9: Interaction with fields, herds, machines and staff — market analyst
 
-## Stage verdict
+**Stage verdict: Fully functional.** Advice touches observation, cash/ledger and owner-hours only; no hidden field/herd/machine mutation was found.
 
-**Fully functional.** The analyst's paid read touches only marketing-adjacent state (cash/ledger, owner hours, advice visit count) and silently mutates no inventory, field, herd, machine or staff record. Its only labour dependency is the documented 0.25 owner-hours, not machine capacity.
-
-## Persona question
-
-Does advice avoid hidden field/herd/machine dependencies, avoid silently mutating inventory, and is any buyer-reputation guidance grounded in persisted standing?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Trace element | Evidence (exact symbol, file:line) | Evidence class |
-|---|---|---|
-| Public tool / action + schema | `get_advice source=market_analyst`; no field/herd/machine arguments | source-verified |
-| Registration / availability predicate | no `prerequisite` on entry `info-advice.ts:44-54`; `availableToolsForState` `registry.ts:498-517` | source-verified |
-| Handler | truth reads `state.market`, `state.fields` (read-only reduce), `state.finance.cashCents` `info-advice.ts:143-154`; writes only ledger/finance/wellbeing/infoNetwork `:205-252` | source-verified |
-| Engine mutation | no inventory/field/herd/machine/labour write | source-verified |
-| Scheduler / Night caller | none (`tick.ts:26-43`); owner hours feed capacity `capacity.ts:205` | source-verified |
-| Persisted state + invariants | `assertStateInvariants` unchanged by advice; no cross-domain seam touched | source-verified |
-| Observation / alert | standing grounded in `reputationReport` `reputation.ts:226-255` and `get_standing` `observe.ts:1127-1146`, but not in analyst read | source-verified |
-| Ledger / NAV settlement | only the 50,000¢ fee posting `info-advice.ts:205-224` | source-verified |
-| Exact source symbols | `marketPrice`, `cropStand.cumulativeQuality`, `adjustReputation`, `COUNTERPARTY` | source-verified |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| Mutation scope | src/farmbench/tools/registry/info-advice.ts:556-582 | source-verified | only extendedSystems.infoNetwork, ledger and finance.cashCents change |
+| Reputation | src/farmbench/engine/market-advice.ts:272-282 | source-verified | buyer_reputation reads an existing band; no standing mutation |
 
-## Full trace
+## Complete end-to-end trace
 
-**Public tool / action and exact schema.** `get_advice` accepts only `source`/`topic` aliases; no field id, herd id, machine id or worker id is involved.
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- `workWindowGate` is read-only (`src/farmbench/tools/registry/info-advice.ts:108`).
+- `chargeAdviceHours` touches wellbeing hours and the info seam only (`src/farmbench/engine/market-advice.ts:153-177`).
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-**Registration/availability.** The entry declares neither `prerequisite` nor `available` (`info-advice.ts:44-54`), so `availableToolsForState` (`registry.ts:498-517`) does not hide it behind a herd/enterprise domain. The only prerequisites are inside the handler: cash and owner hours. No hidden labour or machine capacity gate exists.
+## Findings at this stage
 
-**Handler.** The yield truth branch *reads* `state.fields` via `field.cropStand?.cumulativeQuality * field.acres` (`info-advice.ts:148-152`) but performs no write. The price branch reads `state.market`/`marketPrice` (`:143-146`). The default branch reads `state.finance.cashCents` (`:154`). Writes are confined to `ledger`, `finance.cashCents`, `extendedSystems.wellbeing.workedHoursToday`, `extendedSystems.infoNetwork.adviceVisits` (`:225-252`). **No inventory lot, field, cropStand, herd, machine or labour record is mutated** — the audit's "reading advice does not silently mutate inventory" check passes.
+No stage-specific defect found; every applicable gate is source-verified as passing.
 
-**Scheduler/Night.** No advice tick system (`tick.ts:26-43`). The owner-hour charge (`+0.25`) is visible to `capacityResourcesForState` via `workedHoursToday` (`capacity.ts:205`), so the labour effect is the documented one, not a hidden machine-capacity coupling. When `wellbeing` is absent the charge is skipped (MA-07), which is a drift rather than a cross-domain dependency.
-
-**Persisted state/invariants.** The only persisted mutations are the ledger/cash/hours/visit counter described above. `assertStateInvariants` validates the cash/ledger equality (`invariants.ts:699-700`) and safe-integer cash (`:967-968`); both hold because cash is refreshed from the ledger (`info-advice.ts:232`).
-
-**Observation / standing.** Buyer-reputation guidance is not delivered by this tool. Reputation is a separate, persisted graph: `COUNTERPARTY` keys (`reputation.ts:18-28`), `reputationBand` bands (`:43-58`), `reputationReport` (`:226-255`) and `get_standing` (`observe.ts:1127-1146`). These bands are grounded in real standing and feed real channel prices (`market-sale-paths.ts:129`, `markets.ts:615`), so any reputation guidance would be groundable — but the analyst does not expose it (MA-04/MA-05). This is the one partial caveat in an otherwise clean stage.
-
-**Ledger/NAV.** Sole posting is the fee (`info-advice.ts:205-224`); no field/herd inventory value is re-marked.
-
-## Positive and negative regression scenarios
-
-- **Positive:** Snapshot all fields, herds, inventory lots, machines and workers; call `get_advice source=market_analyst topic=yield`; assert only `ledger`, `finance.cashCents`, `workedHoursToday` and `adviceVisits` differ, and `assertStateInvariants` passes on the next tick.
-- **Negative:** Assert no `adjustReputation`/`recordSaleReputation` call is reachable from `get_advice` (standing-neutral — MA-05); assert `buyerTerms`/standing band in observation is unchanged by the purchase; after a fix, a buyer-reputation topic must read `reputationReport` rather than invent a band.
-
-## Stage findings
-
-No stage-9 wiring defect; the only caveat (no analyst-provided standing guidance) is tracked as MA-05 (Medium) in [findings-and-fixes.md](findings-and-fixes.md).
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

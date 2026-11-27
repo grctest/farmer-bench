@@ -1,24 +1,17 @@
 # Stage 4 — Heated troughs
 
-**Verdict: Fully ready.** The public heater action now mutates both the water-ops record and the herd flag the nightly tick reads, and paddock heaters are purchasable.
+**Question:** do `checkStockWater` / `installTroughHeater` mutate water state, and is the heater opportunity reachable?
 
-## What works
+## Source-verified mechanics
 
-- `src/farmbench/engine/water-operations.ts#installTroughHeater` (`:216-248`) charges `TROUGH_HEATER_COST_CENTS` to `repairs`, appends the herd id to `WaterOpsState.heatedTroughs`, and the tool wrapper `tools/registry/water-operations.ts:73-101` additionally writes `herd.waterQuality = {..., heated: true, frozenFraction: 0}` on the target herd.
-- The night tick ORs both channels: `thermalReserveForHerd` receives `troughHeated` from `state.extendedSystems.waterOps.heatedTroughs` (`livestock.ts:483-484`) and writes `frozenFraction = waterFreezeFraction(tMinC, troughHeated)` (`livestock-tick.ts:225-233`); `waterAvailabilityForHerd` uses `herd.waterQuality?.heated || heatedTroughs.includes(herd.id)` (`livestock-tick-helpers.ts:195-204`).
-- Paddock heater: `tools/registry/housing.ts#heat_paddock_water` (`:590-620`) posts utilities cost and writes `waterHeated:true`, which clears the rotation gate.
-- Both `heated` and `waterHeated` keys are present in the generated schemas, so the actions are expressible.
+- `installTroughHeater(state, herdId, clock)` (`src/farmbench/engine/water-operations.ts:397-429`) charges `TROUGH_HEATER_COST_CENTS = 3_500` (`:42`), guards duplicates and a 16-herd cap, and appends `herdId` to `waterOps.heatedTroughs`.
+- The public tool `manage_water_ops action=heater` (`src/farmbench/tools/registry/water-operations.ts:98-126`) additionally writes `herd.waterQuality = { ..., qualityScore: 1, heated: true, frozenFraction: 0 }` and returns `{ heated: true, frozenFraction: 0 }`.
+- `checkStockWater` (`:432-500`) records a `StockWaterRecord` per check, charges `STOCK_WATER_ICE_BREAKING_CENTS = 600` (`:44`) when `frozen >= 0.25`, and emits a `STOCK_WATER_FROZEN` notice.
+- `waterOpsFor(state).heatedTroughs` is passed into the tick via `src/farmbench/engine/livestock.ts:509-510`, and `thermalReserveForHerd` receives `herd.waterQuality?.heated === true || heatedTroughs.includes(herd.id)` (`livestock-tick.ts:886`), so both seams reach settlement.
 
-## What is broken / missing for an agent
+## Gaps / broken
 
-- Observation's `heaterEffective` reads only `herd.waterQuality.heated` (`observe-views.ts:1384-1386`), so an effective heater recorded only in `waterOps.heatedTroughs` would appear ineffective.
-- `iceBreakingHoursPerDay` is returned by `winterRationForHousing` (`grazing.ts:498`) but has **no consumers** in tools, settlement or ledger, so the heater-vs-ice-breaking labour tradeoff is unpriced.
-- `manage_livestock action=water mode=thaw` also sets `heated:true` (`registry-livestock.ts:1078,1173`) without a trough-heater asset, so “heated” can be a free stamp rather than a purchased asset.
+- Two seams must agree: `waterOps.heatedTroughs` (engine function) and `herd.waterQuality.heated` (tool). Calling the engine helper directly without the tool wrapper leaves `waterQuality` unset; reads that use `waterQuality.heated` (`foundation.ts:439`, `observe-views.ts:2144-2146`) will show `heaterEffective: false` while the tick uses the ops seam and shows no freeze. Canonical dispatch goes through the tool, so this is a latent API trap rather than a playthrough blocker.
+- The heater cost is a flat 3,500 cents with no ongoing energy charge, so a "heated" trough stays effective all season after one payment.
 
-## How to fix
-
-- OR `waterOps.heatedTroughs` into `heaterEffective`; either post `iceBreakingHoursPerDay` into the labour/ledger pass or delete the field; gate the thaw stamp on an installed heater or a priced labour charge.
-
-## Citations
-
-`lat.md/land-water#Water operations`; `src/farmbench/engine/water-operations.ts:216-248`; `src/farmbench/tools/registry/water-operations.ts:73-101`; `src/farmbench/engine/livestock.ts:483-484`; `src/farmbench/engine/livestock-tick.ts:225-233`; `src/farmbench/engine/livestock-tick-helpers.ts:195-204`; `src/farmbench/tools/registry/housing.ts:590-620`; `src/farmbench/engine/grazing.ts:498`.
+**Verdict:** works through the public tool; dual-seam divergence for direct engine callers. **Runtime-probed: none.**

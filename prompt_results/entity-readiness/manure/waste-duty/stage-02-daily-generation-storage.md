@@ -1,37 +1,24 @@
-# Stage 02 — Daily generation and storage dynamics — waste duty
+# Daily generation and storage dynamics — Waste duty (`duty`)
 
-Gate classification: **Executed Pass; Effective Partial (F-03)**.
+Evidence matrix (stage 2 of 9). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Daily estimator live in Night fill | dailyManureKg :413; advanceManureStorageNight :444-455 | source-verified | advisory only |
+| Overflow fine state-derived | MANURE_STORAGE_KINDS[kind].overflowFineCents :466 (500¢/spill-size unit base) | source-verified | present |
+| Persistence across tick/year | manureStorageLastHerdKg :539-542; invariants-extra :1129 | source-verified | present |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: 7-day collection cadence | `waste-system.ts#WASTE_COLLECTION_INTERVAL_DAYS:20`, `#advanceWasteNightTick:315-345` |
-| source-verified: Night caller | `finance/lending-night.ts:166` |
-| source-verified: once-per-year `COLLECTION_MISSED` notice | `waste-system.ts:323-344` |
-| source-verified: adjacent storage fill/fine live | `finance-system.ts:147`, `manure-storage.ts#advanceManureStorageNight:362-451` |
-| source-verified: no waste mass capacity field | `state/types.ts:228` (`waste` seam holds collection/spills only) |
+- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
+- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
+- **Engine mutation:** entity Waste duty (`duty`): `WASTE_DUTY_KINDS` has exactly 11 kinds (`waste-system.ts:63-89`); `WASTE_DUTY_REGULATIONS` maps all 11 (`:552-604`); `WASTE_SPILL_BASE_PENALTY_CENTS = 500` (`:30`); `WASTE_COLLECTION_INTERVAL_DAYS = 7` (`:27`), `DEAD_STOCK_DEADLINE_MIN_HOURS = 24` / `_MAX_HOURS = 72` (`:58-60`), `NOTICE_TO_COMPLY_DAYS = 14` (`:33`).
+- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
+- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
+- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
+- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
+- **Evidence class:** source-verified throughout; no runtime probe run.
 
-## Full implementation trace
-
-Public tool/action: `collect_waste`, `manage_manure` (adjacent storage).
-
-Schema/registration: collection day from tool `collectionDay` for status; Night uses state `lastCollectionDay + 7`.
-
-Availability: `advanceWasteNightTick` no-ops when `waste` seam absent.
-
-Handler → engine mutation: Night compares `clock.day > lastCollectionDay + 7`, appends a once-per-year miss marker and notice; spill loop posts penalties and complaint notices via `applyEffects`.
-
-Scheduler/Night: `covenantsNight` in `finance/lending-night.ts:166` calls `advanceWasteNightTick`; storage fill runs later at `finance-system.ts:147`.
-
-Observation/alert: status due flag; collection miss notice.
-
-Ledger/NAV/settlement: spill fines balanced; missed collection produces a notice only, no fine.
-
-Invariants: `assertWasteState` validates seam.
-
-Evidence class: source-verified; no runtime probe.
-
-## Conclusion
-
-Daily waste dynamics are live for collection notices and spill fines. The adjacent storage fill is live but double-debits on application (F-03); waste itself has no mass/capacity to conserve.
+## Stage-specific trace — daily generation/storage
+- `dailyManureKg` (`:413-421`) sums `manureForDays(calibratedSpecies(herd.speciesId), herd.head, 1)`; it is **not** the night fill authority. `advanceManureStorageNight` (`:444-544`) uses `manureReconciliation(state).fillKg / facilityCount` where `fillKg = max(0, herdKg - manureStorageLastHerdKg)` (`:355-374`), stamps `manureStorageLastHerdKg = herdKg` at `:539-542`. Both estimators are published separately in `manage_manure action:status` (`:78-81`).
+- Overflow: when `after > capacityKg`, `pay(..., MANURE_STORAGE_KINDS[kind].overflowFineCents, "fines")` and a dated `MANURE_OVERFLOW` notice are posted once per facility per over-capacity night (`:461-487`); level is clamped to capacity (`:488`). For this entity the fine is **500¢/spill-size unit base** cents/night where a facility kind exists.
+- Persistence: facility `levelKg` survives the tick and year boundary (stored in `manureStorage`); no source decay of `conditionPct` for facilities (only `structuresWearNight` acts on `state.structures`).

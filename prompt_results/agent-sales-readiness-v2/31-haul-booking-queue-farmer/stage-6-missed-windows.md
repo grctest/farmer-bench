@@ -1,23 +1,9 @@
 # Stage 6 — Missed windows
 
-The agent lets a booking expire and expects the night path to detect the miss, change standing and hit the buyer's terms. **Partly ready:** `applyDeliveryWindowMisses` is live on the night path and produces a notice, a standing delta and a per-bushel penalty fund; the cash consequence is still deferred until a later sale to that buyer rather than posted on the miss night.
+**Status: night sweep is real; `sell_spot` has a caller-date seam.**
 
-## What works
+The authoritative path is `applyDeliveryWindowMisses` (`src/farmbench/engine/market-system.ts:743-...`), live on the Night tick at `:325`. It filters `kind:'delivery'` items whose absolute due day is before the current day (`:747-757`), lowers buyer standing by `deliveryWindowStandingDelta(daysLate)` from `engine/direct-channels.ts:199-205` (`:765-785`), posts a `DELIVERY_WINDOW_MISSED` notice, records `delivery_miss:<buyer>` bushels in `programsState.funds`, and posts an `8c/bu` ledger penalty (`DELIVERY_MISS_PENALTY_CENTS_PER_BU`) at `:788-805`. The booking is removed so the penalty is charged once.
 
-- `applyDeliveryWindowMisses` (`src/farmbench/engine/market-system.ts:639-706`) filters `kind:'delivery'` scheduled items whose window has passed (`:643-654`), computes `daysLate` (`:663-668`), applies `deliveryWindowStandingDelta` (`src/farmbench/engine/direct-channels.ts:87-93`) through `clampStanding` (`direct-channels.ts:96-98`), removes the booking, writes `funds['delivery_miss:<buyer>']` (`:683-695`) and emits a `DELIVERY_WINDOW_MISSED` notice (`:673-680`).
-- It is called on the live night path at `src/farmbench/engine/market-system.ts:250`, inside `createMarketSystem`. [[lat.md/events-markets#Markets and prices]]
-- `deliveryMissPenaltyCents` (`market-system.ts:625-632`, 8¢/bu at `:617`) is consumed by `settle_elevator` (`src/farmbench/tools/registry/logistics.ts:902,1096`) and the miss fund is cleared once that buyer is paid (`:1254-1261`).
+**Finding (high, source-verified):** `sell_spot` independently computes `missedWindow` from caller-supplied `deliveryDay` and `deliveryYearIndex` (`tools/registry/markets-tool-sell-spot.ts:707-720`), then lowers `counterpartyStanding[deliveryDest]` by `deliveryWindowStandingDelta(daysLate)` (`:729-750`) without checking any persisted booking. A caller can send a past `deliveryDay` on an otherwise on-time sale and degrade buyer standing, which then lowers the engine quote through `counterpartySalePriceCents` (`engine/market-system.ts:1040-1061`) and `settledLotPriceCents` (`engine/market-sale-paths.ts:230-244`). This is a caller-controlled standing/price effect. Fix: delete the `sell_spot` standing branch (`:707-750`) and rely solely on `applyDeliveryWindowMisses` at Night; if a sale-time gate is required, resolve the due day from `state.scheduled` by `lotId`/`deliveryDest` rather than from tool arguments.
 
-## What is broken or missing for an AI agent
-
-- **F-05:** the miss writes a *fund marker*, not a cash or receivable debit; a season in which the agent never sells to that buyer again costs nothing. There is no `deliveryMissedAlerts()` source in `buildObservation` (`src/farmbench/engine/observe.ts:1179-1249`), so the agent has no labelled enabling alert telling it a penalty is pending.
-- Standing is written to `extendedSystems.marketSalePaths.counterpartyStanding` (`market-system.ts:697-704`), a store that `counterpartySalePriceCents` (`:890-904`) does not read; only the elevator settlement path folds it in (stage 7).
-
-## How to fix
-
-1. Post the 8¢/bu miss penalty to a real cash/payable entry on the night of the miss, and retain the marker only as an audit reconciliation.
-2. Add a `deliveryMissedAlerts()` observation source with `enablingTool:'schedule_delivery'` and a notice that names the buyer and pending cents.
-
-## Evidence
-
-Source-verified: `market-system.ts:250,617,625-632,639-706,890-904`; `direct-channels.ts:87-98`; `logistics.ts:902,1096,1254-1261`; `observe.ts:1179-1249`. Fixed-seed probe unavailable (F-09). [[lat.md/compliance-trade#Trade integrity]]
+Live-caller chain (authoritative): `createMarketSystem` night (`market-system.ts:325`) → `applyDeliveryWindowMisses` (`:743`) → `deliveryWindowStandingDelta` (`direct-channels.ts:199`) → ledger/funds. Defective chain: `sell_spot` args (`:707`) → `deliveryWindowStandingDelta` (`:734`) → standing (`:743-749`). Source-verified, not runtime-probed.

@@ -1,31 +1,21 @@
-# Stage 1 — Orientation (welfare-premium)
+# Stage 1 — Orientation (welfare-premium farmer)
 
-**Stage verdict:** Fully functional.
+**Stage verdict: Fully functional (technical).** Welfare report, herd status and livestock inspect are registered, provider-visible and state-derived; premium multiplier and minimum-standard flag come from the same persisted herd welfare. No runtime probe; source-verified.
 
-**Scope:** `get_welfare_report`, `get_herd_status`, `manage_livestock action=inspect`; reading herd/farm scores, bands, premium multipliers, care ages, neglect, housing and transport readiness.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` (`get_welfare_report` at 519), `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`, `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` | source-verified | All provider-visible (`*` / M/A/E). |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#fallbackInputSchema` | source-verified | Read tools need no mutation keys. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Read-only action. |
-| Handler | `src/farmbench/tools/registry/animal-care.ts` (519+), `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` (99–147) | source-verified | Derives from state. |
-| Engine mutation | `src/farmbench/engine/livestock-welfare.ts#herdWelfare` (84), `#farmWelfare` (200), `#welfareBand` (55), `#welfarePremiumMultiplier` (65) | source-verified | Score and premium derived from the same seam. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Care/housing state refreshed nightly. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Care/housing fields bounded. |
-| Observation | `src/farmbench/engine/observe.ts` (232–237), `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` (1364–1369) | source-verified | `welfare` publishes score, band, multiplier, eligibility. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#computeNav` | source-verified | Premium applied at sale, not at read. |
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `get_welfare_report` | read | `animalCareToolEntries` `src/farmbench/tools/registry/animal-care.ts` | `herdWelfare`, `farmWelfare`, `farmMeetsWelfareStandard` (`livestock-welfare.ts:208,275`) | — | band, premium, care ages | source-verified |
+| `get_herd_status` | read, paged | `foundationToolEntries` | herd/condition/housing state | Night herd tick | care-due reasons | source-verified |
+| `manage_livestock action=inspect` | action | `manageLivestock` | state-derived welfare view | — | — | source-verified |
 
-## Positive path
+## Complete trace
 
-`herdDecisionProjection` (observe-alerts.ts:1364–1369) derives `welfare.score`, `welfareBand`, `welfarePremiumMultiplier` and `eligible` from the same `herdWelfare` seam used by the sale paths, so the observation and the buyer-standard flag cannot disagree.
+`welfarePremiumMultiplier` (`livestock-welfare.ts:69`) is used by the readout at :208 and by the live sale paths (`registry-livestock-sales.ts:827`, `livestock-processing.ts:771,854`, `markets.ts:1433`), so the published premium and the settled premium share one authority. `farmMeetsWelfareStandard` gates certification (`certifications.ts:331`) and depth reads (`registry-livestock-depth.ts:532,543,688`) but is not a universal sale gate; individual outlets use the score-based multiplier and `livestockSaleGate`.
 
-## Negative / guard path
+## Findings raised in this stage
 
-`get_welfare_report` remains an explicit read; no negative path prevents a correct agent from reading the state-derived band. All applicable gates pass for orientation.
-
-## Findings
-
-None.
+- None.

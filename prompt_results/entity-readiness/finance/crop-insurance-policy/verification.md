@@ -1,25 +1,35 @@
-# Verification — crop insurance policy
+# Verification — `crop insurance policy`
 
-## Method
+## Evidence classes
 
-Source-first; read `lat.md/*.md` (non-test) + root `README.md`/`CHANGELOG.md`; verified citations with `grep -w`/`grep -n` against `src/farmbench`. No `bun test`, full check chain, dispatcher probe or live provider. No source/test/catalog/config/`lat.md/`/`plan-prompt/` modification.
+- **source-verified** — read directly from current `src/` in this audit.
+- **committed-artifact** — dated root README/CHANGELOG statement, not runtime proof.
+- **runtime-probed** — none (no dispatcher probe, `bun test`, check chain, or live provider; no operator authorization).
+- **historical** — prior audit/design claims, not used to establish status.
 
-## Symbol/tool verification
+## Declared frame
 
-| Cited | Result | Evidence |
+seed `1` (declared only), ruleset `standard`, shipped opening finance/insurance state, 365 days / 1,460 ticks. No probe executed.
+
+## Symbol status
+
+| Prompt-cited symbol | Status | Evidence |
 |---|---|---|
-| `createInsurancePolicy`, `indemnityCents`, `preventedPlantingCents` | present | `engine/insurance-engine.ts:108,191,202` |
-| `insuranceBillingNight`, `insuranceSettlementNight` | present | `engine/finance/insurance-night.ts:60,121` |
-| `RMA_INSURANCE_DEADLINES`, `cropClaimReadiness`, `settleDuePreventedPlanting`, `coverageVoidForFilings` | present | `insurance-engine.ts:22,693,311,739` |
-| `enroll_insurance`, `get_insurance_status`, `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `file_acreage_report` | one registration each | `grep -n "name: '<tool>'"` |
-| `lienSaleGuard`, `SALE_REQUIRES_LIEN_RELEASE` | present | `engine/lender.ts:650,663` |
-| `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState`/`validateToolArgs`/`normalizeToolArgKeys`/`invokeTool`/`buildObservation` | present | as in operating-line pack |
-| `runTick`, `postLedgerEntry`, `computeNav`, `assertStateInvariants` | present | `tick.ts:80`, `ledger.ts:141`, `scoring.ts`, `state/invariants.ts` |
+| `createInsurancePolicy` | present | `engine/insurance-engine.ts:140-204` |
+| deadlines 15/137/200 | present only as defaults; live path 74/196/227 | `insurance-engine.ts:171-175`; `calibrated-finance.ts:215-225`; `tools/registry/insurance.ts:207-229` — CI-01 |
+| `indemnityCents` | present, live at settlement | `insurance-engine.ts:228-236`; `finance/insurance-night.ts:233-238` |
+| `preventedPlantingCents` factor 0.55 | present | `insurance-engine.ts:239-258` |
+| `finance/insurance-night.ts` | present | `engine/finance/insurance-night.ts:60-341` |
+| `lienSaleGuard` / `COVENANT_CHECK_DAY` / thresholds | present | `engine/lender.ts:34,66-88,661-691,795+` |
+| `COUNTERPARTY` / reputation multipliers / `recordDefaultReputation` | present but not wired to insurance | `engine/reputation.ts:18-42,106-126,255-266`; `INSURANCE_ADJUSTER_SERVICE.standingNeutral` — CI-04 |
+| `get_insurance_status` | present, no caller overrides | `tools/registry/observe.ts:1133-1208` |
+| `runTick` / `postLedgerEntry` / `computeNav` / `assertStateInvariants` | present | cited in stage files |
+| `scoreEventResponse` payout | advisory-only per prompt guardrail; not treated as payout | `engine/events.ts` |
 
-## Trace completion
+## Cross-checks performed
 
-Registry → schema → availability → dispatcher → handler → `insurance-engine.ts`/`insurance-night.ts` → `observe.ts` → `ledger.ts`/`scoring.ts` → `state/invariants.ts` traversed. Gaps: F-01, F-12, F-09 (cross-cutting only).
+Read relevant lat.md design docs and root README/CHANGELOG; traced registry → schemas → availability → dispatcher validation → handlers → engine → Night finance composer → observation → ledger/NAV → invariants; searched callers for every named helper; confirmed `indemnityCents` has a live Night caller, insurance-maintained covenant evaluated, adjuster standing-neutral, fraud fine conditionally skipped.
 
-## Claims not made
+## Not done
 
-No runtime success, no profit figure, no second-year persistence assertion. Reference/changelog statements are **committed-artifact**/**historical** only.
+No runtime calls, tick advances, seed playthrough, tests, full check chain, live provider, or writes outside this output folder.

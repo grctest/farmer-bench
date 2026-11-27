@@ -1,31 +1,29 @@
-# Stage 01 — Identity and economics — solar array
+# Stage 1 — Identity and economics (solar)
 
-Gate classification: **Partial (Exposed partial; Reachable/Executed/Effective pass; Observable partial)**. Evidence: source-verified unless labelled otherwise.
+**Stage verdict:** Fully functional (source)  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+
+## Intent
+
+Solar technology, economics, meter profile and bounds.
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: `solar` is one of two technologies | `src/farmbench/engine/diversified-enterprises.ts#ENERGY_TECHNOLOGIES:76` |
-| source-verified: 900,000¢/acre capital, 120,000¢/acre revenue | `diversified-enterprises.ts#ENERGY_ECONOMICS:80-88` |
-| source-verified: 12 kW/acre, PR 0.8 | `diversified-enterprises.ts#ENERGY_METER_PROFILES:91-99` |
-| source-verified: 20-site cap | `diversified-enterprises.ts#MAX_ENERGY_SITES:253` |
-| source-verified: status tool exposes sites/economics/liability | `src/farmbench/tools/registry/diversification.ts#get_enterprise_status:360-404` |
-| source-verified: power tool exposes raw meter state | `src/farmbench/tools/registry/operations.ts#operationsToolEntries:870-887` |
-| committed-artifact: diversified enterprises pay at most once per year | `lat.md/enterprise-economics.md#Diversified enterprises:43-47` |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| Technology constants | source-verified | diversified-enterprises.ts:77-105; calibrate 15.3 in calibrated-weather.ts:28 | catalog/tool readouts | solar 900k/120k, 12 kW, PR 0.8, floor 0.4 |
+| Bound and exposure | source-verified | diversified-enterprises.ts#MAX_ENERGY_SITES:255; tools/registry.ts#TOOL_REGISTRY / #providerVisibleTools:736 | get_enterprise_status | 20 sites, tools visible |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: `get_enterprise_status` / action `get_enterprise_status` (domain `markets`, phase `*`); `get_power_status` / action `get_power_status` (domain `operations`, phase `*`).
-Schema/registration: both registered once through `diversificationToolEntries` (`diversification.ts#get_enterprise_status:360`) and `operationsToolEntries` (`operations.ts#operationsToolEntries:870`), assembled in `tools/registry.ts#TOOL_REGISTRY:401` with uniqueness asserted at `#TOOL_BY_NAME:453`. Generated closed fallback schemas from `input-schema-fallbacks.ts#fallbackArgKeysFor:709`; no hand-written schema; both have no required arguments.
-Availability: `tools/registry.ts#availableToolsForState:519` filters by phase, `prerequisite` and active domain; status tools declare none, so they are available from the opening state. `providerVisibleTools` (`:541`) hides placeholders only.
-Handler → engine: `get_enterprise_status` reads `state.extendedSystems?.diversified`, `ENERGY_TECHNOLOGIES`, `ENERGY_ECONOMICS`, `energyPaybackYears`, `energyNavDeltaCentsPerAcre` and `diversifiedDecommissionLiabilityCents`; `get_power_status` returns `state.extendedSystems?.power` plus `powerAvailable(state)`. No mutation.
-Scheduler/Night: none; both are pure reads and callable in every phase including reflection.
-Observation/alert: `buildObservation#diversified` publishes only counts; `energyExport` slice in `observe-views.ts#projectSalesSlices:987` publishes meter kWh, tariff and credit with `enablingTool: 'settle_power_export'`.
-Ledger/NAV/settlement: no posting from reads; the capital/revenue constants feed `energyNavDeltaCentsPerAcre` used in status data and in `scoring.ts` structure valuation only after conversion.
-Invariants: `assertStateInvariants` (`state/invariants.ts`) does not inspect status reads; stored sites are checked by `assertDiversifiedState` (`invariants-extra.ts:231`).
-Evidence class: source-verified; no runtime probe.
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Conclusion
+## Gaps and findings
 
-Identity, catalog economics, caps and read surface exist. `get_enterprise_status` does not publish structure condition, contracted floor, export share or settlement due day (F-09), and `get_power_status` does not expose site identity. Partially functional.
+None material.

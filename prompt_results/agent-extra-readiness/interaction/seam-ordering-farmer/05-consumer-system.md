@@ -1,31 +1,20 @@
 # Stage 5 — Consumer system
 
-## Question
+Persona step: confirm what the scheduler reads and whether it is fresh.
 
-Does `runScheduler` read the freshly produced trafficability or the previous tick's value?
+## Source-verified consumer reads
 
-## Intended contract (docs)
+`src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (1844–2250) is the live `scheduler` TickSystem, assembled in `systems.ts#createStandardSystems:173-184`. It derives resources via `capacityResourcesForState` (1854), runs `runNightAutomations` at night (1856–1863), then dispatches through `runScheduler`.
 
-`lat.md/scheduler.md#Scheduling loop:31-35` says `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` wraps `runScheduler` and gates crop completion, qualification, truck slots and fatigue; `lat.md/scheduler.md:3-5` calls work orders the single mutation path for field operations. `lat.md/work-windows` (`lat.md/weather.md:35`) combines field trafficability into work-window verdicts. No doc states that the scheduler's boolean is produced later in the tick.
+`src/farmbench/engine/scheduler/index.ts#runScheduler` (599–…) reads the persisted field flag:
+- line 827: `(!field.trafficable && !trafficOverrideFor(order))` pauses an active order as `weather` with reason `field not trafficable`;
+- lines 1072, 1432, 1490 repeat the same predicate on other dispatch/resume paths;
+- `trafficOverrideFor` (592–596) reads `order.trafficOverride`/`effectData.trafficOverride` only as an opt-out.
 
-## What works
+`observedConditionsForOrder` (566–589) independently recomputes soil temp/moisture and rain for resume gates, but it does **not** recompute trafficability; the trafficability gate still uses `field.trafficable`.
 
-- `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem:981-986` is the live TickSystem named `'scheduler'`; it calls `runScheduler` at `:1140`. `runScheduler:245-251` validates field hours and resources, then advances real work orders.
-- The trafficability gate is real and functional at four sites: `:383-399` (active orders pause with `pausedReason 'field not trafficable'`), `:522-529` (queued dispatch skips non-trafficable fields), `:827-836` (weather-resume), `:869-878` (machine-breakdown recovery). All read `field.trafficable` directly from the state passed into the tick.
-- The consumer mutates real state: the `--seed 1` flood probe's fresh-order branch produced `paused_weather / field not trafficable`, and the stale-order branch produced `complete` — a genuine settlement difference, not a notice.
+## What works / what is broken
 
-## What is broken or missing for an AI agent
-
-- Because `createStandardSystems` pushes the scheduler at `systems.ts:153-161` and agronomy at `:162-168`, every one of those four reads sees the value written by the *previous* tick's agronomy pass. There is no re-derivation from soil or a `weatherForRunDay` call inside `runScheduler`.
-- Tool-level gates read the same boolean at call time (`src/farmbench/tools/registry-work-order-planting.ts:198,893`, `registry-work-order-harvest.ts:70,296`, `src/farmbench/tools/registry/work-windows.ts:44`), so an agent can be told the field is trafficable by a read tool and then have its order completed/paused on the other vintage at `end_phase`.
-- The pause reason `'field not trafficable'` carries no tick/vintage, so the agent cannot reconcile the observation with the scheduler decision; this is the agent-visible symptom of [F3](findings-and-fixes.md).
-
-## Fix
-
-1. Move the scheduler after agronomy ([stage 2](02-canonical-order.md)); no change to the four read sites is then required for same-tick freshness.
-2. Include the consumed trafficability value and tick in the pause/advance result or a bounded notice (e.g. `trafficableAtDispatch`) so tool-level reads and scheduler decisions can be reconciled.
-3. Add a parameterized regression test over all four read sites using a flood-flipped field, asserting they observe `false` in the same tick.
-
-## Evidence citations
-
-`src/farmbench/engine/scheduler/index.ts#runScheduler:245-251,383-399,522-529,827-836,869-878`, `#createSchedulerSystem:981-986,1140`; `src/farmbench/engine/systems.ts:153-168`; `src/farmbench/tools/registry/work-windows.ts:44`; `src/farmbench/tools/registry-work-order-planting.ts:198,893`; probe `probe-seam.ts.out.sameTickCase`; `lat.md/scheduler.md#Scheduling loop:31-35`.
+- **Works**: the consumer is live and the gate is functional — an untrafficable field really pauses work orders and emits an actionable notice.
+- **Broken**: it reads `state.fields[].trafficable` as delivered by the previous tick. `runScheduler` has no call into `createAgronomySystem`'s computation; `lat.md/scheduler.md#Scheduling loop` describes "gate crop completion" but does not state the one-tick lag.
+- **Fix**: in `runScheduler`, replace the four `field.trafficable` reads with the shared `trafficabilityForField(...)` helper proposed in `04`, using `completedClock` and the same seed; keep `trafficOverrideFor` unchanged. This makes consumer and producer agree within one tick without changing slot order or hashes.

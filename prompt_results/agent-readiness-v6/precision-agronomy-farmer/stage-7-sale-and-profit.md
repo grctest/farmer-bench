@@ -1,31 +1,19 @@
-# Stage 7 — Sale and profit (precision agronomy)
+# Stage 7 — Sale and profit
 
-**Stage verdict:** Not verifiable.
+Verdict: **Not verifiable** from source alone.
 
-**Scope:** Harvest/sell the resulting crop via `sell_spot`/`sell_direct`/`sign_marketing_contract`; reconcile sensor, subscription, imagery, trial, scouting and intervention costs to yield, cash, receivables, inventory and NAV; repeat a second information cycle.
+## Evidence matrix
 
-## Evidence chain
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass | `sell_spot`, `sell_direct`, `sign_marketing_contract` — one registration each (source-verified) |
+| Reachable | Pass | Graded inventory lot, market channel and standing gates (source-verified) |
+| Executed | Pass | `settledLotPriceCents` (`market-sale-paths.ts:205`) derives price from catalog/grade/state (source-verified) |
+| Effective | Pass | `sellLivestockProduct` rejects caller prices; crop outlets post cash/receivables once (source-verified) |
+| Observable/recoverable | Pass | `get_observation`, `get_value_of_information`, notices (source-verified) |
+| Settled/durable | Pass | `postLedgerEntry` balances and `scoreFarmRun` includes inventory/NAV (source-verified) |
+| Repeatable/economical | Not verifiable | Sensor/subscription/imagery/trial/scout/intervention costs not reconciled to a profitable persona-year; no fixed-seed run |
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/markets.ts#marketsToolEntries`, `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` | source-verified | Sale tools registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts:479-511` | source-verified | Livestock gating where relevant. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Phase gate. |
-| Handler | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:230-247` | source-verified | Delivery gate. |
-| Engine mutation | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (108) | source-verified | Engine pricing. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Receivable settlement. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Cash/lot bounds. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Terminal NAV. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | One-time posting/NAV. |
+## Trace
 
-## Positive path
-
-Information-driven crop lots can be sold through spot/direct/contract channels at engine prices, with sensor/subscription/trial costs already posted and terminal NAV available.
-
-## Negative / guard path
-
-Source-only analysis cannot prove information spending pays. No persona-pure ROI band exists; committed whole-farm artifacts show a seed-1 loss, and shared value-integrity defects (CHK-02/05) can distort NAV.
-
-## Findings
-
-- PRC-03 (High): no information-pure profitability evidence — [findings-and-fixes.md](findings-and-fixes.md).
+Harvest through `harvest_field` creates graded lots; `sell_spot`/`sell_direct`/`sign_marketing_contract` settle through `market-sale-paths.ts#settledLotPriceCents`, which derives price from catalog and state rather than caller labels. The information costs are real cash postings (`buy_sensor`, `subscribe`, `scout_field`, `run_strip_trial`, imagery/releases), but no settlement path credits observation precision, and strip estimates are unavailable in-season. No fixed-seed 365-day persona run was performed, so no claim is made that information spending pays. No runtime probe was run.

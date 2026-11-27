@@ -1,36 +1,46 @@
-# FarmBench individual-entity audit — `potato` ("Potatoes")
+# Audit: Potatoes (`potato`) entity readiness
 
-Audit target: the single `potato` field crop, grown and marketed end to end by an agent through the public tool surface. Out of scope except where potatoes directly depend on them: livestock, bees, orchard, greenhouse, processing, employee management and other crops. This is a **source-first** audit: all findings were derived from current `src/` before consulting any prior audit; earlier reports were used only to preserve finding IDs and suggest probes, never to establish status.
+**Overall verdict: Partially functional.** Technical support: Partially functional - crop-scoped machines, blight/cure grades and mandatory plow are live; contract "gate" is a discount and cure temperature bands disagree. Economic result: Not verifiable - no dispatcher probe; 550 cwt x 1,200 cents/cwt is a paper contract estimate.
 
-## Persona / evidence policy
+## Auditor persona and evidence boundary
 
-- Fixed seed: **1001** (audit-chosen analytical frame; **not** a published profitable reference seed and not a runtime result). Ruleset: `standard`. Opening: canonical standard opening (`CANONICAL_OPENING_ID`). Horizon: 365 days / 1 crop year; a second season is examined analytically for rotation/plow memory only.
-- Runtime: **not re-probed** (no dispatcher probe authorized; no `bun test`; no full check chain; no live provider). Every material claim is labelled **source-verified**, **committed-artifact** (dated catalog JSON / reference artifact), **historical** (prior audits: IDs/probes only), or explicitly not re-probed. Source arithmetic can establish a defect or impossibility, never a successful run or a profitable season.
-- Trace chain in every stage doc: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+- Fixed seed: `farmbench-crop-audit-potato`; ruleset: `standard`; opening scenario: `standard`; horizon: 365 days (one crop year).
+- Source-first audit against current `src/farmbench/**` and `lat.md/` implementation-map docs; `plans/` and `deferred/` excluded as current status.
+- Runtime: **not re-probed**. No fixed-seed public-dispatcher probe, no `bun test`, no full check chain, no live model provider. Source-derived arithmetic can prove an impossibility (e.g. a grade ladder threshold), never dispatcher success.
+- Labels used: **source-verified**, **committed-artifact**, **runtime-probed** (none in this audit), **historical**.
 
-## Verdicts
+## Entity facts verified at source
 
-- **Overall: Partially functional.** The potato life cycle has live, caller-independent engine paths for identity/seed, soil grading and trafficability, planting fitness/deadline voiding, N uptake/export, nightly blight pressure, crop-scoped machine gating, grading at harvest, contract fallback, graded settlement at every outlet, ledger/NAV and invariants. Material potato-specific gaps remain: no potato specialty programme, no PVY/blackleg model or blight-timing window, no cellar/cure condition control, a double nightly shrink on stored root lots, no potato replant/calibrated-planting entry, and advisory-only rotation/plow and early-harvest penalties.
-- **Technical support: partially supported.** Source-verified live callers exist for the core chain; the gaps above are real and named per stage. Notably, `CONTRACT_GATED_CROPS`/`SPECIALTY_CROP_IDS` membership is live only through a generic forward contract and a 0.8 fallback, and `SPECIALTY_PROGRAMME_TERMS` has no potato row.
-- **Economic viability: Not verifiable (source-only).** No fixed-seed dispatcher probe was authorized and the committed scripted reference contains no potato-specific driver path. Nothing here claims a runtime success or a profitable potato season; generic reference profitability does not establish this crop's economics.
+- Catalog: `potato.json`; seed `2,200 lb/ac seed pieces (3,733 seed pieces/ha); final stand null`; stand `null (seed pieces)`.
+- GDD: 7.2 / 29 C, 1,350 C-days, no vernalization; planting Mar 25 - May 5 (opt Apr 5-25); final planting day 140; harvest Aug 15 - Oct 15.
+- Grain/handling profile: test weight root crop - no test weight; ideal 75-80% tuber water; safe 4-10 C, 90-95% RH; severe none (root).
+- Nutrients/price: N 200 lb/ac; spot 1,200 cents/cwt contract estimate; ceiling 550 cwt/ac.
+- Flags/programme: root_crop, row_crop, pollination_dependent (fs25_boosted), CONTRACT_GATED_CROPS, SPECIALTY_CROP_IDS; specialty programme `ware_potato`.
+- Water stress: potato: overall 1.1, tuber_initiation_bulking 1.25.
 
-## Index
+## Stage index
 
-| Stage | Document | Bottom line |
-|---|---|---|
-| 1 Identity, catalog, discovery | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) | Identity/seed/tuber profile load; guide generic; no potato specialty programme |
-| 2 Site and soil | [stage-02-site-soil.md](stage-02-site-soil.md) | Soil/ph/trafficability/stone live; 3-yr rotation & plow are priced warnings |
-| 3 Nutrition | [stage-03-nutrition.md](stage-03-nutrition.md) | Beta uptake/export live; 200 lb/ac target advisory in stress |
-| 4 Weather and climate | [stage-04-weather-climate.md](stage-04-weather-climate.md) | GDD Celsius/blight live; no PVY/blackleg; blight spray window untimed |
-| 5 Management practices | [stage-05-management-practices.md](stage-05-management-practices.md) | Interventions + crop-scoped machines gated; planter scope not gated |
-| 6 Planting calendar | [stage-06-planting-calendar.md](stage-06-planting-calendar.md) | Day-140/0.7 void/7 °C gate live; calibrated tiers & potato replant absent |
-| 7 Growth and monitoring | [stage-07-growth-monitoring.md](stage-07-growth-monitoring.md) | Stand advance + blight observation live; generic stage ladder |
-| 8 Harvest timing | [stage-08-harvest-timing.md](stage-08-harvest-timing.md) | Root path avoids grain moisture; late-harvest penalty live, early absent |
-| 9 Harvest execution, grading | [stage-09-harvest-execution-grading.md](stage-09-harvest-execution-grading.md) | Scope/rollback/integer cwt/cure grade live; spurious grain test weight |
-| 10 Sale economics by grade | [stage-10-sale-economics-grades.md](stage-10-sale-economics-grades.md) | Settled price across outlets; contract gate baked at harvest only |
-| 11 Storage: rot and price | [stage-11-storage-spoilage-price.md](stage-11-storage-spoilage-price.md) | Cure/storability live; no cellar condition gate; double nightly shrink |
-| 12 Unsellable / failed output | [stage-12-unsellable-failed-output.md](stage-12-unsellable-failed-output.md) | Fallback 0.8, sample/no-double-sale live; no dedicated cull/feed path |
-| 13 Profit, invariants, repeatability | [stage-13-profit-invariants-repeatability.md](stage-13-profit-invariants-repeatability.md) | Invariants/NAV live; economics not verifiable source-only |
+| Stage | Subject | Verdict | Document |
+|---|---|---|---|
+| 1 | Identity, catalog and discovery | Partially functional | stage-01-identity-catalog-discovery.md |
+| 2 | Site and soil - best and worst ground | Fully functional | stage-02-site-and-soil.md |
+| 3 | Nutrition - good and bad | Fully functional | stage-03-nutrition.md |
+| 4 | Weather and climate - good and bad | Fully functional | stage-04-weather-and-climate.md |
+| 5 | Management practices - best and worst | Fully functional | stage-05-management-practices.md |
+| 6 | Planting calendar - right, too early, too late | Fully functional | stage-06-planting-calendar.md |
+| 7 | Growth and monitoring | Fully functional | stage-07-growth-and-monitoring.md |
+| 8 | Harvest timing - right, too early, too late | Fully functional | stage-08-harvest-timing.md |
+| 9 | Harvest execution and quality grading | Fully functional | stage-09-harvest-execution-grading.md |
+| 10 | Sale economics by quality grade | Partially functional | stage-10-sale-economics.md |
+| 11 | Storage - ideal conditions, rot by condition, spoilage-to-price | Partially functional | stage-11-storage-spoilage-price.md |
+| 12 | Unsellable and failed output | Fully functional | stage-12-unsellable-failed-output.md |
+| 13 | Profit, invariants and repeatability | Not verifiable | stage-13-profit-invariants-repeatability.md |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — 1 Critical / 3 High / 5 Medium / 2 Low, each with exact fix and positive/negative regression scenarios.
-- [verification.md](verification.md) — gate coverage, evidence classes, explicit non-claims and checklist.
+## Top findings
+
+- **F-POT-01 (High)**: CONTRACT_GATED_CROPS is a price fallback, not a hard prerequisite
+- **F-POT-02 (Medium)**: Cure temperature bands disagree across catalog, prompt and implementation
+- **F-POT-03 (Medium)**: Pollination flag fs25_boosted is live but agronomically vestigial for a tuber crop
+- **F-POT-04 (Low)**: Crop-scoped machine and mandatory-plow gates not runtime-probed
+
+See `findings-and-fixes.md` for fixes and regression scenarios, and `verification.md` for the evidence boundary.

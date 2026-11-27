@@ -1,24 +1,15 @@
 # Stage 6 — Settlement
 
-**Verdict: Partially ready.** Cash really moves through graded dump/spoilage discounts and milk component pricing, but dumps are not booked as explicit ledger losses and no NAV line reconciles them.
+**Question:** do milk sales and dump costs settle to cash/NAV?
 
-## What works
+**Source-verified chain (no runtime probe run):**
+- Inventory units are created by `productUnitsPerHead` (`livestock-tick-helpers.ts:477-539`) and written through `advanceHerdForTick` → `LivestockUpdate` (`livestock-tick.ts:1260-1273`), so a dump physically removes `productUnits`.
+- Full-dump ledger debit: `src/farmbench/engine/livestock-tick.ts:568-581` posts `dumpedMilkLossCents` (loss of held units) on the night path.
+- Sale settlement: `src/farmbench/tools/livestock/registry-livestock-sales.ts:356` (`sellLivestockProduct`) is exposed through `sell_product` (`src/farmbench/tools/registry/markets.ts:654,773`) and `sell_direct` (`registry/market-channels.ts:758`). The handler applies `milkSettlementValueCents` (`:987-990`), then the dump/share and spoilage haircuts (`:995-1025`), and finally posts inventory reduction and cash through the shared sale path (`:1285-1291` echoes `tankDumpShare`).
+- `lat.md/enterprise-economics.md#Chains and sale paths` confirms the ledger is the single settlement authority and caller price keys are ignored.
 
-- Sale revenue is reduced by `dumpShare` and `milkSpoilageShare` before the ledger post (`registry-livestock-sales.ts:714-753`); the subsequent `cash`/`inventory`/`livestock_sales` postings therefore carry the realised loss as missing receipts (`registry-livestock-sales.ts:763-800`).
-- Night production is reduced by `(1 - tankDumpShareValue)` and zeroed at full dump (`livestock-tick-helpers.ts:501-518`, `livestock-tick.ts:1080-1083`), so the physical milk disappears before any sale.
-- `WARM_TANK`/`COOLER_FAILURE` notices give an after-the-fact audit trail (`dairy-operations.ts:248-267`, `livestock-tick.ts` notice block).
-- `milkSettlementValueCents` applies component/SCC multipliers to cash (`lat.md/enterprise-economics#Chains and sale paths`).
+**Observed behavior (source-derived):** a full dump produces zero saleable units plus a ledger loss; a partial dump produces fewer units and a proportional revenue cut; a sale attempted with a still-warm tank suffers a second spoilage haircut. No runtime transaction was executed, so no numeric year total is claimed.
 
-## What is broken / missing for an agent
+**Assessment:** Settlement is live and non-cosmetic. The only gap is that `COOLER_FAILURE` at sale (`:996-1001`) returns the pre-audit state with a code but no `enablingTool` hint, unlike `manage_dairy`'s machine gates.
 
-- There is no `recordMilkDump`-style helper: no `dumpRecords`, `dumpedKg`, dumped value or `losses` ledger entry is persisted, and `MilkingResult.dumpedKg` exists but is not echoed in the sale/collect response.
-- `computeDetailedNav` has no milk/tank/dump line, so an agent cannot reconcile heat-driven losses against NAV.
-- Dumped milk still removes inventory lot value at sale only; a fully dumped night never creates a separate loss posting.
-
-## How to fix
-
-- Add one `recordMilkDump(state, herd, share, reason)` used by tick/collect/sale: persist a bounded dump record with kg/value/reason, post a balanced `losses`/`inventory` entry at the catalog milk price, and echo totals in observation and a NAV audit line.
-
-## Citations
-
-`lat.md/finance#Night settlement`; `lat.md/enterprise-economics#Chains and sale paths`; `src/farmbench/tools/livestock/registry-livestock-sales.ts:714-800`; `src/farmbench/engine/livestock-tick-helpers.ts:501-518`; `src/farmbench/engine/dairy-operations.ts:34,248-267`; `src/farmbench/engine/scoring.ts:1201-1212`.
+**Fix (LOW):** add `enablingTool: 'manage_dairy action=cool_tank'` to the `COOLER_FAILURE` sale result so an agent can recover in one step.

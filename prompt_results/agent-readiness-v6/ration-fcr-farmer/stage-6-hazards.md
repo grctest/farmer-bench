@@ -1,32 +1,23 @@
-# Stage 6 — Hazards (ration / FCR)
+# Stage 6 — Hazards (ration and FCR farmer)
 
-**Stage verdict:** Partially functional.
+**Stage verdict: Partially functional.** Mold/contaminated feed, mineral correction, copper toxicity and withdrawal are live with production callers; the ingredient-name hazard recognizer is catalog-blind. No runtime probe; source-verified.
 
-**Scope:** `manage_livestock action=feed` with `moldRisk`, `minerals` and `set_mineral_deficiencies`; contaminated feed, mineral correction, copper toxicity, treatment records and withdrawal; authoritative gates on every live-animal and product sale outlet.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, `src/farmbench/tools/livestock/registry-livestock-followups.ts` (`set_mineral_deficiencies` at 1055) | source-verified | M/A/E actions. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` (`moldRisk`, `deficiencies`) | source-verified | Keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes feed and followups. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock` (397–405), `src/farmbench/tools/livestock/registry-livestock-followups.ts` (544–561) | source-verified | `assessFeedHazard` + mineral/copper calls. |
-| Engine mutation | `src/farmbench/engine/livestock-ration.ts#assessFeedHazard` (261), `src/farmbench/engine/livestock-nutrition.ts#supplementMinerals`, `#assessCopperPoisoning`, `#applyCopperPoisoning`, `#mineralBalancingDose` (240) | source-verified | Hazard penalty/dump; copper path has callers. |
-| Scheduler / Night caller | `src/farmbench/engine/livestock-tick.ts` (852), `src/farmbench/engine/livestock-health.ts#feedHazardHealthFactor` (146) | source-verified | `feedHazardHealthFactor` applied on hazardous lots. |
-| Persisted state / invariants | `src/farmbench/engine/livestock-nutrition.ts#COPPER_TOXICITY_WITHDRAWAL_DAYS`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Withdrawal ticks bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts` (1236–1264) | source-verified | Deficiency and copper risk alerts name `supplement_minerals`/`assess_copper_risk`. |
-| Ledger / NAV / scoring | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `src/farmbench/engine/scoring.ts` | source-verified | Sale gate gates cash on withdrawal/quarantine. |
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `manage_livestock action=feed` `moldRisk` | arg | `manageLivestock` | `assessFeedHazard` `livestock-ration.ts` | Night health | gate notice | source-verified |
+| `minerals`, `set_mineral_deficiencies` | action | follow-up layer | `mineralBalancingDose` `livestock-nutrition.ts:260` called at :129 and `registry-livestock-followups.ts:656` | Night `supplementMinerals` | deficiency status | source-verified |
+| `assessCopperPoisoning`, `applyCopperPoisoning` | engine | `livestock-nutrition.ts` | `COPPER_TOXICITY_WITHDRAWAL_DAYS` persisted | — | withdrawal gate | source-verified |
+| `feedHazard` ingredient path | engine helper | `livestock-depth.ts:205` | four legacy strings only; catalog SKUs return 'Unknown ingredient' | lot-level path also checks moisture/wetHolding/spoilage | — | source-verified |
+| `livestockSaleGate` | engine | `livestock-sale-gate.ts:274` | all-outlet gate | cash/receivable posting | refusal code | source-verified |
 
-## Positive path
+## Complete trace
 
-`assessFeedHazard` returns a health penalty, value factor and code; the feed handler applies the health hit and dumps dairy product units on a mycotoxin hit (registry-livestock.ts:397–405,476–485), while `feedHazardHealthFactor` is applied on hazardous lots in the tick (livestock-tick.ts:852). Mineral/copper followups call `supplementMinerals`/`assessCopperPoisoning`/`applyCopperPoisoning` with live callers; `livestockSaleGate` gates withdrawal on sale outlets.
+RF-06 is closed: `mineralBalancingDose` now has two production callers, and supplementation persists through Night. Copper poisoning applies a withdrawal period that `livestockSaleGate` enforces on every live-animal and product outlet, so a rejected sale cannot post partial cash or receivables. RF-03 remains: the ingredient-name `feedHazard` table recognizes only `nitrate-rich forage`, `moldy grain`, `whole cottonseed` and `urea`; shipped feed SKUs fall through to `hazardous:false` on that path. The lot-level Night path (`livestock-tick.ts:1070`) has independent moisture/wet-holding/spoilage factors, so this is a narrower catalog-blind gap, not a total absence of hazard enforcement.
 
-## Negative / guard path
+## Findings raised in this stage
 
-`src/farmbench/engine/livestock-depth.ts#feedHazard` recognizes only four legacy ingredient strings (`nitrate-rich forage`, `moldy grain`, `whole cottonseed`, `urea`); catalog feed SKUs such as `cattle-grain` return `hazardous:false, note:'Unknown ingredient'`, so the ingredient-name hazard path is catalog-blind. `mineralBalancingDose` (livestock-nutrition.ts:240) is exported with no production caller — advisory only.
-
-## Findings
-
-- RF-03 (Medium): catalog-blind `feedHazard` ingredient table — [findings-and-fixes.md](findings-and-fixes.md).
-- RF-06 (Low): `mineralBalancingDose` advisory-only — [findings-and-fixes.md](findings-and-fixes.md).
+- **RF-03 (Low):** ingredient-name hazard path is catalog-blind.

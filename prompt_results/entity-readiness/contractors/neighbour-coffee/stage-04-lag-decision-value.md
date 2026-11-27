@@ -1,44 +1,41 @@
-# Stage 4 — Lag and decision value
+# Stage 4: Lag and decision value — neighbour coffee
 
-## Stage verdict
+**Stage verdict: Partially functional.** A read on day D is usable only after the published lag; a stale read is rejected, not relabelled fresh.
 
-**Partially functional.** A genuine 1-day-delayed signal is staged and Night-resolved, but the observation returned by the read is a backdated *current* read, and even the fresh signal never changes an economic variable.
-
-## Persona question
-
-If I read on day D, can I use it before day D+1? Does waiting for the lag change what I can actually do, or only a label/memo?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Trace element | Evidence (exact symbol, file:line) | Evidence class |
-|---|---|---|
-| Public tool / action + schema | `get_advice ... topic=price` returns `dueAt`/`signalRef`/`provisional:true`; `signalRef` read path `info-advice.ts:241-268,564-569` | source-verified |
-| Registration / availability predicate | phase `*` single entry `info-advice.ts:201-212` | source-verified |
-| Handler | `observedAt=offsetInfoDays(current,-lagDays)` `:466`; immediate `observation` `:455-460`; `makePendingAdviceRequest` `:501-512` | source-verified |
-| Engine mutation | `PendingAdviceRequest{dueAt:current+1}` `market-advice.ts:275-304` | source-verified |
-| Scheduler / Night caller | `advanceAdviceNight` resolves due requests on current truth `market-advice.ts:306-368`; wired `finance-system.ts:146`; `runTick` `tick.ts:99-104` | source-verified |
-| Persisted state + invariants | `pendingAdviceRequests`/`lastPriceSignal` `info-state.ts` via `invariants-extra.ts:1126-1185` | source-verified |
-| Observation / alert | `adviceSaleDecision(stale→STALE_ADVICE)` `market-advice.ts:370-388`; `advice_sale` opportunity `profit-opportunities.ts:337-343,518-527` | source-verified |
-| Ledger / NAV settlement | `sell_spot` validates signal then appends memo only; price engine-derived `markets-tool-sell-spot.ts:107-133,579-601` | source-verified |
-| Exact source symbols | `makePendingAdviceRequest`, `advanceAdviceNight`, `adviceSaleDecision`, `adviceSignalFresh`, `adviceSaleMemo`, `offsetInfoDays`, `stalenessMultiplier` | source-verified |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| No backdating | src/farmbench/tools/registry/info-advice.ts:493-498 | source-verified | `observedAt` is current day; `provisionalLabelDay` is a label only |
+| Stale rejection | src/farmbench/tools/registry/info-advice.ts:256-267; src/farmbench/engine/market-advice.ts:419-421 | source-verified | `STALE_ADVICE` with `expiresAt` and `enablingTool`, state unchanged |
 
-## Full trace
+## Complete end-to-end trace
 
-**What is actually delayed.** For a market topic (the default `price`; `isAdviceTopic` `market-advice.ts:36-53`), the handler stages `makePendingAdviceRequest` with `dueAt = addInfoDays(current, 1)` (`info-advice.ts:501-512`; `market-advice.ts:275-304`). The reply publishes `dueAt`, `signalRef`, `provisional:true` (`:564-569`). At Night, `advanceAdviceNight` resolves requests with `dueAt <= clock` from **then-current** engine truth (`market-advice.ts:314-345`) into `lastPriceSignal`. So the decision-usable, stored signal genuinely uses day-D+1 truth for a day-D read. This is a real lag.
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- `makePendingAdviceRequest` computes `dueAt = current + lagDays` (`src/farmbench/engine/market-advice.ts:287-315`).
+- `adviceSalePriceMultiplier` is capped and never mints a price (`src/farmbench/engine/market-advice.ts:438-455`).
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-**What is not delayed.** The `observation` returned immediately by the read uses `truth = marketPrice(...)` at day D (`info-advice.ts:382-396,455-460`) and only backdates its `observedAt` label via `offsetInfoDays(current,-lagDays)` (`:466`). `stalenessMultiplier = 1.15` merely widens the noise (`:437`). So an agent acting on the returned `observation` on day D is acting on a noisier *current* read, not a delayed one (NC-04, Medium).
+## Findings at this stage
 
-**Usage gate.** `get_advice signalRef=...` resolves the stored signal through `adviceSaleDecision`, which rejects `UNKNOWN_ID` (no matching signal) or `STALE_ADVICE` (past `expiresAt = dueAt+3`, `market-advice.ts:183-195,370-388`). `sell_spot` applies the same gate before settlement (`markets-tool-sell-spot.ts:107-125`). A stale action therefore differs from a fresh one by a **specific rejection code**, not by a different price.
+### ADV-02 — Medium: Zero cash fee is real but owner-hours and lag are charged from state
 
-**Decision value is advisory-only.** `adviceSaleMemo` appends ` signal=<ref> topic=... value=...±...` to the ledger memo (`market-advice.ts:390-393`; `markets-tool-sell-spot.ts:126-133`); `sellSpot`/`sellSpotLot` receive the engine-derived `effectivePrice` (`:579-601`). No sale quantity, price, quality, or standing depends on the advice value. This is NC-03 (High): the signal has no economic consequence beyond a memo. The `advice_sale` opportunity only advertises `sell_spot` (`profit-opportunities.ts:337-343`).
+Evidence: `costCents: 0` (`src/farmbench/engine/info-network.ts:55-63`) passes the cash gate (`src/farmbench/tools/registry/info-advice.ts:377-386`) while `chargeAdviceHours` debits 0.25 hours (`src/farmbench/engine/market-advice.ts:153-177`; `src/farmbench/tools/registry/info-advice.ts:544-555`) and `advisedLagDays` returns 1 (`src/farmbench/engine/info-subscriptions.ts:183-197`).
 
-**Fidelity drop.** `advanceAdviceNight` calls `adviceObservation(request.sourceId, grounded.truth, request.noise)` (`market-advice.ts:322-326`) without the captured `request.fidelity`, so the delivered band uses fidelity 1 while the immediate read used 0.47. This is NC-02 (High).
+Fix: Keep the owner-hour charge and expose it in observation; document that 'free' means cash-free only.
 
-## Positive and negative regression scenarios
+Regression (+): A free read on day D charges 0¢, 0.25 owner-hours, and delivers on D+1.
 
-- **Positive:** With a scheduled price change on day D+1, a day-D read must deliver a day-D+1-dated signal on D+1 and a `STALE_ADVICE` after D+4; a day-D `signalRef` used on day D must not resolve before the due day.
-- **Negative:** Assert the immediate `observation.value` is computed from day-D truth (changing lag to 0 or 3 changes noise width and `observedAt` label but not the truth date); assert `sell_spot` with and without a fresh signal yields the same cash and NAV, differing only in memo. After fixes, the delivered band must match the captured fidelity and the signal must move a defined decision variable.
+Regression (-): A read on a day with 16 already-worked hours is rejected `NO_OPERATOR` (`src/farmbench/tools/registry/info-advice.ts:387-398`).
 
-## Stage findings
 
-NC-04 (Medium — lag mislabeled on immediate observation), NC-03 (High — advisory-only decision value), NC-02 (High — fidelity dropped at delivery).
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

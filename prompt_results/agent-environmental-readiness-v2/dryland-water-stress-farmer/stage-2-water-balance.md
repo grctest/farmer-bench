@@ -1,26 +1,28 @@
 # Stage 2 — Water balance
 
-**Functional.** Each field's soil water is stepped from real weather every phase with infiltration, runoff, drainage and ET; dry spells now come from a calibrated precipitation generator.
+**Verdict: Functional.** Each field soil profile is updated every quarter-day with infiltration, runoff, gravity/tile drainage and evapotranspiration; the drought flag suppresses rain and raises ET demand.
 
 ## Design intent
 
-`lat.md/crops.md#Soil` and `lat.md/weather.md#Daily weather` expect texture-based soil physics and seeded daily rainfall/ET; `lat.md/land-water.md` covers drainage and water operations (deliberately excluded by this persona).
+`lat.md/weather.md#Field weather#Per-field weather and soil settlement` states weather reaches soil at quarter-day scale and `updateSoilWithFlux` is the sole writer of tile drainage; `lat.md/crops.md#Soil` owns water truth.
 
-## What works
+## Traced caller chain
 
-- `updateSoilWithFlux` (`soil.ts#updateSoilWithFlux:466-549`) applies infiltration, gravity/tile drainage and `et = min(waterAfterDrain - wiltingPoint, et0Mm)`, then stores a `SoilWaterFlux` including `evapotranspirationMm`, `infiltrationMm`, `runoffMm` and `drainageMm`. Water is clamped at wilting point.
-- `settleFieldWeatherAndSoil` calls it each phase with `precipMm = precip/4` and `et0Mm = et0/4` (`agronomy-field-weather.ts:203-209`), and `createAgronomySystem` maps it across all managed fields on every tick (`agronomy.ts:615-651`, 1460 ticks/year).
-- Daily precipitation is now drawn from `gammaPrecipMm` with wet-state Markov persistence (`weather.ts:336-353`), so `PRECIPITATION_GAMMA` is a live generator input rather than an unused calibration table.
-- Drought events suppress precipitation (`drought ? 0 : precip`, `agronomy-field-weather.ts:204`; `agronomy.ts:798`) and raise ET0 via the regime multiplications (`weather.ts:995-1001`), giving a real exogenous dry spell.
+`agronomy.ts#createAgronomySystem.run:781-890` → `settleFieldWeatherAndSoil` (`agronomy-field-weather.ts:68-103,249-272`) → `weatherForField` (`weather.ts#weatherForField:803-829`) → `updateSoilWithFlux(field.soil, {precipMm, et0Mm, airTempC, drainageRetentionFactor, tileDrainageMm})` (`soil.ts#updateSoilWithFlux:491-612`) → `soil.waterMm` written into the field (`agronomy.ts:1050-1092`).
 
-## What is broken / missing for an AI agent
+## What works (source-verified)
 
-- ET0 is a simple temperature proxy `(tMean + 10)/5 + 0.5·u1` (`weather.ts:354`) rather than a Penman–Monteith/Ames-anchor ET (`AMES_ANCHOR.et0MmPerDay = 3.2` is a calibration target only), so absolute demand magnitude is provisional.
-- Bare fields accrue `field.gddAccrued` (`agronomy.ts:707-710,815`) but soil water is still stepped; an agent cannot attribute a water change to a stand vs bare soil without linking field/stand observations.
-- The persona cannot rescue with irrigation (by design), so the moisture-aware decision levers available are only crop choice, planting date and stand population — of which only population is exposed as a caller override (stage 4).
+- Infiltration is `min(precipMm, infiltrationCapacityMm(texture, OM) × hours ?? 50)`; runoff is the remainder; gravity drainage drains above field capacity; ET is limited by water above wilting point (`soil.ts:501-538`).
+- Under an active drought event, precipitation is zeroed and ET0 is multiplied by 1.5 at the field flux (`agronomy-field-weather.ts:252,268`), so a dry spell really draws the profile down.
+- Tile drainage is computed by `tileDrainageForSoilWater` and applied in the same flux; the night-only `DRAINAGE_NIGHT` notice reports the applied depth (`agronomy-field-weather.ts:257-295`).
+- Water-filled pore space, trafficability and drown-out gates read the same updated soil (`agronomy.ts:955-965,1093-1097`).
+
+## What is broken / missing for an AI agent (source-verified)
+
+- When `hours` is undefined the infiltration cap is a flat 50 mm (`soil.ts:501-508`), not the texture-driven `infiltrationCapacityMm` that the docs emphasize; the live quarter-day flux does not pass `hours`.
+- `[runtime-probed]` No drought event fires on seed `"1"` (see Stage 3), so the 1.5× ET uplift and rain suppression are dormant in the example year — the balance still runs, but without the lens's defining dry spell.
+- Soil moisture is observable only as `soilWaterMm`/WFPS; the agent cannot see the flux terms (infiltration, drainage, ET) that caused a change.
 
 ## How to fix
 
-Optionally replace the ET0 proxy with a calibrated ET0 path anchored at `AMES_ANCHOR.et0MmPerDay` while preserving stream isolation; expose the daily `SoilWaterFlux` fields through `FieldObservation` so the agent can see infiltration/ET/drainage in mm. Preserve the current water-balance regression baseline while adding the observations.
-
-Citations: [[lat.md/crops#Soil]], [[lat.md/weather#Daily weather]], [[lat.md/simulation#Determinism]].
+Pass `hours` from the quarter-day cadence into `updateSoilWithFlux` so the published texture capacity governs infiltration, and publish the flux terms in `FieldObservation`. Arm a drought scenario/event on the example seed (see Stage 3) so the dry-spell branch is exercised.

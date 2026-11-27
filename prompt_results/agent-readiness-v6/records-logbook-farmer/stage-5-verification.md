@@ -1,45 +1,46 @@
-# Stage 5: Verification — records-logbook-farmer
+# Stage 5: Verification — records-logbook farmer
 
 ## Stage verdict
 
-Partially functional (findings/rework real; evidence string-trust gap — source-verified)
+Partially functional (source-verified; runtime not re-probed).
 
 ## Scope
 
-`verify_field`, `record_chain_audit`, `get_chain_audit`, `get_records_status`: checks consume persisted work/log evidence, missing-record rework priced, duties validated against the published registry, clean-audit credit affecting an outcome.
+`verify_field`, `record_chain_audit`, `get_chain_audit`, `get_records_status`; checks consuming persisted work/log evidence, priced rework, registry-validated duties and real audit credit.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `verify_field` (`scheduler`, M/A/E), `record_chain_audit`/`get_chain_audit` (`foundation`, M/A/E/*), `get_records_status` | source-verified |
-| Provider schema / fallback / aliases | Handlers read `checkKind`, `fieldId`, `chainId`, `dutyId`, `status`; aliases mirrored at dispatch | source-verified |
-| Dispatcher validation | Dispatcher phase/schema/idempotency; unknown duty/chain returns `VALIDATION_ERROR` with allowed ids | source-verified |
-| Handler | `evaluateVerificationCheck`, `recordVerificationOutcome`, `recordChainAudit`; `withAutoRecordedWorkOrders` backfill | source-verified |
-| Engine mutation | Checks emit `missing_record:<action>`, `worn_machine`, calibration findings with priced rework; clean checks set audit-ready state | source-verified |
-| Scheduler / Night caller | No Night re-evaluation; verification is synchronous at the tool call | source-verified |
-| Persisted state / invariants | Verification outcomes bounded; `assertOperationsLogState` validates log records | source-verified |
-| Observation / alert | `get_chain_audit`, `get_records_status` and `buildObservation` expose completeness and enabling tools | source-verified |
-| Ledger / NAV / scoring | `cleanAuditCreditCents` reaches `stewardshipSignals.cleanAuditCreditCents` in `scoreFarmRun` | source-verified |
+| Registry entry + phase | `schedulerToolEntries` (`verify_field`), `foundationToolEntries` (`record_chain_audit`, `get_chain_audit`) | source-verified |
+| Provider schema / fallback | Duty/field ids registered | source-verified |
+| Dispatcher validation | Duties validated against `engine/lifecycle-chains.ts#allDuties` | source-verified |
+| Handler | `engine/verification.ts#evaluateVerificationCheck`, `#recordVerificationOutcome`, `#verificationFieldsFor`; `engine/chain-audit.ts#recordChainAudit` | source-verified |
+| Engine mutation | `loggedActionsFor` and `operationsLogCoverage` feed findings; `missingRecordCostCents` caps rework at 5,000 cents | source-verified |
+| Scheduler / Night caller | `verify_field` invoked through the scheduler tool; Night does not re-verify | source-verified |
+| Persisted state / invariants | Verification outcomes retained; `assertOperationsLogState` | source-verified |
+| Observation / alert | `get_records_status` and chain-audit reads expose evidence status | source-verified |
+| Ledger / NAV / scoring | `engine/verification.ts#cleanAuditCreditCents` reaches `scoring.ts#scoreFarmRun` | source-verified |
 
 ## Positive path
 
-A clean `verify_field` on completed work emits no finding and contributes clean-audit credit; a missing log emits a priced finding and rework.
+A completed, logged duty verifies cleanly and audit credit reaches NAV.
 
 ## Negative / guard path
 
-An unknown `dutyId` is rejected; a filed `action:'plant'` currently satisfies `missing_record:plant` without work (M-38-2).
+Missing evidence yields a priced rework finding; invalid duty names are rejected; coverage false gaps (M-38-2) can misreport readiness.
 
 ## Exact source citations
 
-- src/farmbench/engine/verification.ts#evaluateVerificationCheck#recordVerificationOutcome#cleanAuditCreditCents
-- src/farmbench/tools/registry/foundation.ts#recordChainAudit
+- `src/farmbench/engine/verification.ts#evaluateVerificationCheck`, `#recordVerificationOutcome`, `#verificationFieldsFor`, `#cleanAuditCreditCents`
+- `src/farmbench/engine/chain-audit.ts#recordChainAudit`
+- `src/farmbench/engine/lifecycle-chains.ts#allDuties`, `#chainTimeCostMinutes`
+- `src/farmbench/engine/operations-log.ts#loggedActionsFor`, `#operationsLogCoverage`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe.
 
 ## Stage-specific findings
 
-
-- **M-38-2 (Medium)** — Evidence action is not bound to completed work.
+No new defect; audit credit reaches a real scoring outcome. Coverage truth limitations from stages 1 and 3 propagate here.

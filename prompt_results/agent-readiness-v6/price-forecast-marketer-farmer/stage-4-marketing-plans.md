@@ -1,39 +1,21 @@
-# Stage 4 — Marketing plans
+# Stage 4 — Marketing plans (price-forecast marketer farmer)
 
-## Stage verdict
+**Stage verdict: Partially functional.** Plan recording, alias parity, revision identity and crop/target validation are live. Plan coherence grades planned-versus-planted acres and declared shares; it does not grade realized price or outcome variance.
 
-Partially functional. `record_marketing_plan` and its `set_marketing_plan` alias record crops/shares and grade coherence; the grade measures planned-vs-planted acreage and sale/contract shares, not realized price or outcome variance (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed example `1`, ruleset `standard`, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `record_marketing_plan`, the `set_marketing_plan` alias and `get_marketing_plan`: revisions, crop/acre/share validation, duplicate aliases and the actual evaluation basis. Do not assume coherence measures realized price.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `record_marketing_plan` | crops, strategy, plannedAcres/plannedSalePct/contractSharePct | `infoEconomyToolEntries` `src/farmbench/tools/registry/info-economy.ts:935` | `createMarketingPlanRecord` (`src/farmbench/engine/marketing-plan.ts:165`) persists a revision | no sale consumer | `get_marketing_plan` at :996 | source-verified |
+| `set_marketing_plan` alias | same | `infoValueToolEntries` `src/farmbench/tools/registry/info-value.ts:59` | delegates to the same record builder (`implementedTool('record_marketing_plan')` at :30) | none | descriptive `get_value_of_information` | source-verified |
+| `get_marketing_plan` | read | `infoEconomyToolEntries` :996 | `evaluateMarketingPlan` (`src/farmbench/engine/marketing-plan.ts:224`) | no settlement effect | returns coherenceScore/grade | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `record_marketing_plan`/`get_marketing_plan` in `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` (:935, :996); `set_marketing_plan` alias in `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries` (:55-64). | source-verified |
-| Provider schema / fallback / aliases | `strategy`, `notes`, `crops` via `parseMarketingPlanCrops` (:171); alias reuses `implementedTool('record_marketing_plan')` handler. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`; strategy allowlist at :944-958. | source-verified |
-| Handler | `createMarketingPlanRecord` with `previous` for revision. | source-verified |
-| Engine mutation | `src/farmbench/engine/marketing-plan.ts#createMarketingPlanRecord`; `#evaluateMarketingPlan` (:224) computes acreage-match, sale-share sanity and strategy mismatch. | source-verified |
-| Scheduler / Night caller | Staleness factor applied when recorded year < current year. | source-verified |
-| Persisted state / invariants | `info.marketingPlan`, `state.marketingPlan`. | source-verified |
-| Observation | `get_marketing_plan` returns plan plus evaluation. | source-verified |
-| Ledger / NAV / scoring | No sale/settlement consumer of the coherence grade. | source-verified |
+`evaluateMarketingPlan` computes `plantedByCrop` from `state.fields[].cropStand.cropId`, then `acreageMatchPct` per crop, average sale/contract shares, a strategy mismatch flag and a `coherenceScore` weighted 0.65/0.2/0.15, with a 0.9 staleness multiplier for plans recorded in an earlier year. Grade bands are coherent ≥80, partial ≥55, stale ≥30, otherwise contradictory. There is no realized-price term, no variance term and no forecast-accuracy term. The only consumers are the read tools named above, so a perfect plan and a contradictory plan settle identically. Alias parity is real: `set_marketing_plan` is a separate registry name that reuses the same implementation, so there is no duplicated mutation path.
 
-## Positive path
+## Findings raised in this stage
 
-The agent records a coherent plan; `set_marketing_plan` revises the same record; `get_marketing_plan` returns a grade reflecting planted acres and declared shares.
-
-## Negative / guard path
-
-An invalid strategy is rejected; a stale plan is downgraded 10%. The alias is a deliberate second registry name for the same handler, not a shadow implementation.
-
-## Citations
-
-`src/farmbench/tools/registry/info-economy.ts:935-1017`; `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries` (:30, :55-64); `src/farmbench/engine/marketing-plan.ts#createMarketingPlanRecord`, `#evaluateMarketingPlan` (:224-283).
-
-## Stage findings
-
-- **PFM-02 (Medium):** coherence and calibration are descriptive; see stage 3 / findings-and-fixes.md.
+- **PFM-02 (Medium, continued):** plan coherence is an advisory grade; it does not gate any sale or change realized price.

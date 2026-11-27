@@ -1,39 +1,19 @@
-# Stage 2 — Scheduling
+# Stage 2 — Scheduling (preventive herd-health farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** Programmes schedule bounded task lists with interval/due arithmetic, reschedule identity and year-boundary handling; scheduling itself is free. No runtime probe; source-verified.
 
-Partially functional. `scheduleHealthProgramme` writes task ids, intervals and due dates with caps and free scheduling; due gating is not enforced when a task is later run (PHH-6) and no runtime replay of year boundaries was executed (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `schedule_health_programme kind=...`: task IDs, intervals, reschedule semantics, due-date/year boundaries, record caps, free scheduling and whether diagnostics may run early or only when due.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `schedule_health_programme kind=...` | kind, interval, herd | `herdHealthToolEntries` order 94.1 | `scheduleHealthProgramme` `src/farmbench/engine/herd-health-programme.ts:97`; `MAX_HEALTH_TASKS_PER_HERD` 12 (:63) | `dueHealthTasks` :423 evaluates dues | `herdHealthAlerts` :443 | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `schedule_health_programme` in `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `herdId`, `kind`, `task`, `intervalDays` keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `herdHealthToolEntries` schedule invoke. | source-verified |
-| Engine mutation | `src/farmbench/engine/herd-health-programme.ts#scheduleHealthProgramme`, `#taskIsDue` (:269), `#dueHealthTasks` (:301). | source-verified |
-| Scheduler / Night caller | `dueHealthTasks` drives alerts; `taskIsDue` used for coverage/due computation (:301, :337), not for execution. | source-verified |
-| Persisted state / invariants | `herd.healthProgramme.tasks` with caps; `assertStateInvariants`. | source-verified |
-| Observation | Due/overdue work in herd-health status. | source-verified |
-| Ledger / NAV / scoring | Scheduling itself posts no fee (diagnostics do). | source-verified |
+`HEALTH_TASKS` (`herd-health-programme.ts:22-56`) publishes `minSkill` 0.4–0.6, `costCents` and `intervalDays` per kind. `scheduleHealthProgramme` validates the kind, caps the task list at 12 per herd and reuses an existing task on reschedule rather than appending a duplicate, preserving identity. `taskIsDue` (:397) is the single due authority for both the tool gate and `dueHealthTasks`, so a repeated same-day diagnostic is refused. Year boundaries are handled through `absoluteDay(yearIndex, day)`.
 
-## Positive path
+## Findings raised in this stage
 
-The agent schedules a programme for a herd; task ids and due dates are written and `dueHealthTasks` publishes due work.
-
-## Negative / guard path
-
-A repeated schedule is capped/deduplicated; an early diagnostic is currently accepted (PHH-6).
-
-## Citations
-
-`src/farmbench/engine/herd-health-programme.ts#scheduleHealthProgramme`, `#taskIsDue` (:269), `#dueHealthTasks` (:301), `#herdHealthAlerts`.
-
-## Stage findings
-
-- **PHH-6 — Medium — still-open:** due gating is computed but not enforced at execution; see findings-and-fixes.md.
+- None.

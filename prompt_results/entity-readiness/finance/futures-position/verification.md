@@ -1,28 +1,37 @@
-# Verification — futures position
+# Verification record — futures position
 
-## Method
+## Scope actually performed
 
-Source-first; read `lat.md/*.md` (non-test) + root `README.md`/`CHANGELOG.md`; verified citations with `grep` against `src/farmbench`. No `bun test`, full check chain, dispatcher probe or live provider. No source/test/catalog/config/`lat.md/`/`plan-prompt/` modification.
+- Read in full: all non-test Markdown directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), root `README.md`, `CHANGELOG.md`. Design-map docs treated as current implementation map; `plans/` and `deferred/` were **not** consulted for status.
+- Focus docs: `finance.md`, `finance-night.md`, `information-programs.md`, `events-markets.md`, `enterprise-economics.md`, `marketing-channels.md`, `scoring.md`, `invariants.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`.
+- Source files read or grep-cited: `engine/markets.ts`, `engine/market-system.ts`, `engine/market-sale-paths.ts`, `engine/lender.ts`, `engine/reputation.ts`, `engine/insurance-engine.ts`, `engine/options.ts`, `engine/negotiation.ts`, `engine/tick.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `tools/registry/markets.ts`, `tools/registry/quotes.ts`, `tools/registry/finance.ts`, `tools/registry/finance-credit.ts`, `tools/registry/schema-extras.ts`, `tools/input-schema-fallbacks.ts`, `tools/tool-codes.ts`, `tools/registry.ts`, `runner/dispatcher.ts`.
 
-## Symbol/tool verification
+## Not performed
 
-| Cited | Result | Evidence |
-|---|---|---|
-| `FUTURES_INITIAL_MARGIN_RATE`, `FUTURES_MAINTENANCE_MARGIN_RATE` | present | `engine/markets.ts:75,82` |
-| `_MAINTENANCE_MARGIN_RATE`, `_CARRY_BPS_PER_DAY`, `_CONVERGENCE_DAYS` | **absent** | 0 hits → F-11 |
-| `FUTURES_CARRY_BPS_PER_DAY`, `FUTURES_CONVERGENCE_DAYS` | present | `markets.ts:85,88` |
-| `futuresSettlementEntries` | present, 2 live callers | `market-system.ts:910,979,1399` |
-| `ForwardMarketingContract` | present | `markets.ts:133` |
-| `buy_futures`, `close_position`, `get_futures_positions` | one registration each | `markets.ts:795,933`; `quotes.ts:545` |
-| `side`, `positionId` in fallback schema | **absent** | 0 hits → F-01 |
-| `lienSaleGuard`, `SALE_REQUIRES_LIEN_RELEASE`, `COUNTERPARTY`, `reputation*` | present | `lender.ts:650,663`; `reputation.ts:18,75,81,93` |
-| `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState`/`validateToolArgs`/`normalizeToolArgKeys`/`invokeTool`/`buildObservation` | present | as in operating-line pack |
-| `runTick`, `postLedgerEntry`, `computeNav`, `assertStateInvariants` | present | `tick.ts:80`, `ledger.ts:141`, `scoring.ts`, `state/invariants.ts` |
+- No `bun test`, no full check chain (`bun run check`), no live model provider, no dispatcher probe, no `lat` CLI semantic search (unavailable without a key); all navigation used direct reads/grep.
+- Runtime behavior is **not re-probed**. No claim in these documents is **runtime-probed**. Committed artifacts are dated evidence only.
 
-## Trace completion
+## Evidence ledger
 
-Registry → schema → availability → dispatcher → handler → `markets.ts`/`market-system.ts` → `observe.ts` → `ledger.ts`/`scoring.ts` → `state/invariants.ts` traversed. Gaps: F-01, F-04, F-09, F-11, F-13.
+| Class | Count / use |
+|---|---|
+| S (source-verified) | All wiring, arithmetic and defect claims in stages 01–09 and findings FUT-01/02/03 |
+| CA (committed-artifact) | Architecture context (ledger/Night ordering, tick order, tool registry contract, reputation advisory-only NAV rule) |
+| R (runtime-probed) | 0 — explicitly none |
+| H (historical) | 0 used for status; prior audit packs not consulted |
 
-## Claims not made
+## Symbol status checks
 
-No runtime success, no profit figure, no second-year persistence assertion. Reference/changelog statements are **committed-artifact**/**historical** only.
+| Prompt-cited symbol | Status in current source |
+|---|---|
+| `FUTURES_INITIAL_MARGIN_RATE` | Present, `markets.ts:88` = 0.08 (S) |
+| `_MAINTENANCE_MARGIN_RATE`, `_CARRY_BPS_PER_DAY`, `_CONVERGENCE_DAYS` | Present aliases, `markets.ts:109-111` (S) |
+| `futuresSettlementEntries` | Present, `market-system.ts:918`, live at `999,1502` (S) |
+| `futuresMaintenanceFloorCents` | Present, `market-system.ts:968`, live at `996` (S) |
+| `ForwardMarketingContract` | Present, `markets.ts:156` — forward, not futures (S) |
+| `COUNTERPARTY`, `reputationPriceMultiplier`, `reputationTermsMultiplier`, `reputationServiceFeeMultiplier`, `recordDefaultReputation` | Present, `reputation.ts:18,106,112,124,255` (S) |
+| `assertStateInvariants`, `postLedgerEntry`, `computeNav`, `runTick` | Present and live (S) |
+
+## Conclusion
+
+Technical support: **Partially functional**. Economic viability: **Not verifiable (source-only)**. FUT-01 and FUT-02 are source-proven disclosure/wiring defects; all other requested mechanics resolve to live symbols with exact call sites. No runtime success is claimed.

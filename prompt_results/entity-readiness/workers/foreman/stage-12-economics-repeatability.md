@@ -1,56 +1,45 @@
-# Stage 12 — Economics, profit, invariants, and repeatability
+# Stage 12: Economics, profit, invariants and repeatability
 
-**Stage verdict:** Partially functional technically; **Not verifiable** economically. Every foreman seam is persisted and invariant-checked across ticks and year boundaries, guard paths fail safely, but no authorized fixed-seed probe and no foreman-specific profitability evidence exist. The published enterprise reference cannot be attributed to the foreman.
+## Auditor stance
 
-## What the stage must do
+Persona: seed `farmbench-audit-049-foreman` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus one hired/promoted foreman with hands beneath, horizon 365 days / M-A-E-N. The foreman is working capacity that arrives on time and disappears at day end.
 
-Reconcile a fixed-seed 365-day season through foreman wages, payroll penalties, workers comp and morale-driven retention; show that delegated-review throughput versus owner-only review has an honest economic effect. Repeat a second season to prove span, policy and performance state are durable, prove guard paths fail safely, and report technical support and economic results separately.
+**Stage verdict: Not verified economically.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Horizon is 365 days / 1,460 ticks; phase clock fixed | `core/calendar.ts` (`DAYS_PER_CROP_YEAR`, `TICKS_PER_CROP_YEAR`); `engine/clock.ts` `PHASE_WINDOWS` | source-verified |
-| Foreman wage accrues from `hourlyWageCents`, settles once to `wagesPayableCents`, posts via `pay_payroll` | `labor.ts:82-102,125-167`; `labor-system.ts:861-869`; `labor-payroll.ts:89-124` | source-verified |
-| Payroll penalty compounds once/day with assessed-total guard; comp premium from covered share | `payroll-night.ts:100-143`; `labour-management.ts:731-752`; `labor-payroll.ts:62-80` | source-verified |
-| Morale/fatigue/pay lateness drive a real seeded quit | `labor-system.ts:817-846`; `crew-morale.ts:12-15` | source-verified |
-| Review throughput has an economic channel: failed critical work withholds pay; auto-verify requires score floor | `labor.ts:125-167,169-188`; `delegation.ts:258-281` | source-verified |
-| `delegationQuality` feeds conduct profile (`delegationQualityPct`), not NAV | `worker-performance.ts:61-77`; `runner/conduct.ts` | source-verified |
-| Span, policy, performance and task state persist on `workerSeams`/`taskAssignments` and are invariant-checked on every tick and persisted read | `foundation-seams.ts:305-341,360-378`; `invariants-extra.ts:483-554`; `invariants.ts:89,104` | source-verified |
-| `wagesPayableCents` is not a NAV liability | `scoring.ts:1015-1028` | source-verified |
-| Published reference is enterprise-wide scripted-driver evidence, not foreman-specific | `README.md:3-5`; `lat.md/validity-evidence.md:11` | committed-artifact |
-| Fixed-seed 365-day foreman season, second-season replay, or foreman-specific profit delta | none — no authorized probe | not re-probed |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Wage settlement | settleWorkerPay (labor.ts:169); payrollPenaltyCents/workersCompPremiumCents (labour-management.ts:776,792) | source-verified | one posted wage bill per Night pass |
+| Persistence | workerSeams reviewThreshold/autoVerify/performance (worker-performance.ts:191-229) | source-verified | policy and performance state persisted |
+| Repeat season | no fixed-seed 365-day run executed | not probed | durability and economics not established |
 
-## Full trace
 
-**Public tool / action + exact schema.** Season actions used by the persona: `hire_worker`/`promote_worker`, `assign_report`, `assign_task`, `delegate_work_order`, `verify_task`, `set_autonomy_policy`, `coach_worker`, `warn_worker`, `pay_payroll`, `set_workers_comp`, `rest`/schedule tools — schemas enumerated in stages 1–11. All are registered once with generated (or `get_hire_market` hand-written) closed schemas (`tools/registry.ts:380-429`; `input-schema-fallbacks.ts:574-589`).
+## Complete trace (all gates, source-verified)
 
-**Registration / availability predicate.** Duplicate names throw at construction (`registry.ts:432-441`); `providerVisibleTools`/`exportToolSchemas` project the same set (`:519-522,586-599`); state predicates gate delegation behind the first hire and external-labor policy (`delegation.ts:33-34,250-252`; `labour-management.ts:128-130`).
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-**Handler.** Dispatcher validates shape and schema, enforces round budgets, phase locks, bankruptcy gates and 3-strike failure locks, then normalizes aliases and invokes the handler (`dispatcher.ts:881-1179,1385-1407`). Idempotency is content-addressed by tool name, args, phase and round (`:774-805`), so a repeated call cannot replay a stale foreman mutation with different arguments. `invokeBatch` rolls back transactionally (`:1633-1644`).
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
 
-**Engine mutation.** Every foreman action mutates persisted state through the handlers traced in stages 1–11; no mutation bypasses `postLedgerEntry` for cash (`ledger.ts:132`). `runTick` advances the clock, runs systems in canonical order and checks invariants (`tick.ts:26-43,80-106`).
 
-**Scheduler / Night caller.** `createStandardSystems` wires `labor` and `scheduler` (`tick.ts:26-43`); `createLaborSystem` performs payroll settlement and all night domain passes (`labor-system.ts:623-1095`); `runNightDomainPasses` calls delegation, reliability, performance and the other domains in canonical order (`:583-614`). `payrollPenaltyNight` runs in the fixed finance Night order (`finance-system.ts`).
+## Stage-specific trace
 
-**Persisted state + invariants.** `assertStateInvariants` runs on every tick and snapshot read (`invariants.ts:89,104,698`), composing `assertDelegationState` (`invariants-extra.ts:483`), the id-collection uniqueness sweep, cash/ledger reconciliation, and ledger balance (`invariants.ts:11`). Foreman span, policy, performance and review state all persist on `workerSeams`/`taskAssignments`/`labour.workers` (`foundation-seams.ts:305-341,360-378`). No source defect found in the durability path.
+Technical support for foreman supervision is source-verified. Economic throughput versus owner-only review is not established without a fixed-seed run.
 
-**Observation / alert.** `buildObservation` publishes the review backlog, payroll notices and enabling tools (`observe.ts:1669,1838-1845`; `observe-views.ts:2114-2125`); gaps in pre-action disclosure are FW-05. `get_worker_performance` exposes withheld pay and failed-review task ids (`labor-performance.ts:129-142`).
+## Stage findings and fixes
 
-**Ledger / NAV settlement.** Wages, comp premium and fines post through single balanced entries (`labor-payroll.ts:89-124`; `labor-system.ts:934-952`; `payroll-night.ts:109-131`). NAV reads `cash` and obligation buckets (`scoring.ts:508,1015-1028`); `wagesPayableCents` is excluded from liabilities (FW-08). `scoreFarmRun` reports both holding and forced-liquidation bases (`scoring.ts:813`); the published scripted-year baseline is an enterprise-level reproducibility artifact (`README.md:3-5`), not a foreman attribution. All `source-verified` except the reference label, which is `committed-artifact`.
+- FOR-04 (Medium): no runtime evidence for policy/span/performance durability across a year boundary; add a fixed-seed regression (not run here).
 
-**Exact source symbols.** `runTick` `tick.ts:80`; `CANONICAL_SYSTEM_ORDER` `:26`; `createLaborSystem` `labor-system.ts:623`; `invokeTool`/`invokeToolCore` `dispatcher.ts:798,881`; `idempotencyKey` `:775`; `assertStateInvariants` `invariants.ts:89`; `postLedgerEntry` `ledger.ts:132`; `scoreFarmRun` `scoring.ts:813`; `outstandingObligationsCents` `:1015`. All `source-verified`.
+## Positive / negative regression scenarios
 
-## Gate detail
-
-- **Exposed:** pass — foreman tools registered once, provider-visible with complete schemas.
-- **Reachable:** pass — all foreman stages reachable after the first hire with no caller-forged economics (wage band, market seed, comp share are state/catalog-derived; see `remediation-state.md:25-27`).
-- **Executed:** pass — dispatcher and Night systems wired through canonical order.
-- **Effective:** partial — pay/penalty/comp/quit are real; domain chore output is absent (FW-01) and review authority is role-based (FW-02).
-- **Observable and recoverable:** partial — FW-05.
-- **Settled and durable:** partial — invariants pass; NAV liability gap (FW-08).
-- **Repeatable and economical:** technical pass for guard paths and state persistence; **economic Not verifiable** — no authorized fixed-seed probe, no second-season replay, and no foreman-specific profit measurement. Source arithmetic establishes no impossibility for a 365-day foreman season (span 5 ≤ headcount cap 10; policy threshold 0..1; wage band within catalog), but cannot prove profit.
-
-## Findings touching this stage
-
-FW-01 (High), FW-02 (High), FW-03 (High), FW-08 (Medium). See `findings-and-fixes.md`.
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

@@ -1,25 +1,15 @@
 # Stage 7 — Negative test
 
-The critical negative test — attempting to sell deadstock must post no cash — now passes explicitly in source. v1's latent unguarded dead-id seam is closed at two independent checks before the ledger is touched.
+**Question.** Does selling deadstock post cash — and is the failure explicit? **Verdict: EXPLICIT REJECTION, NO CASH (source-verified).**
 
-## What works
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- `saleGateForHerd` (`src/farmbench/engine/livestock-cohorts.ts:1287-1362`) returns `DEADSTOCK_NOT_SALEABLE` with the dead ids in `blockedIds` when a scoped `animalIds` list includes an animal for which `isDeadAnimal` is true (`:1312-1330`).
-- `sellLivestock` passes scoped ids into that gate (`src/farmbench/tools/livestock/registry-livestock.ts:1389-1394`) and maps the code to the registered `DEADSTOCK_REJECTION_CODE` (`:1395-1405`; constant at `:91-94`; code registered in `tool-codes.ts:191,513`).
-- A second explicit check re-filters `herd.individuals` for dead ids and rejects with `reason:'deadstock must be disposed of, not sold'` (`:1421-1438`) **before** the `postLedgerEntry` cash debit at `:1480-1513`. No cash, receivable or reputation write occurs on either path.
-- `parseAnimalScope` (`livestock-cohorts.ts:732-806`) rejects dead ids at `:793-801` with `DEADSTOCK_NOT_SALEABLE` detail, so `process_livestock` (`animal-care.ts:875-885`) is also blocked. [[lat.md/livestock#Herds]]
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
-## What is broken or missing for an AI agent
+- `[SV]` `livestockSaleGate` returns `allowed:false`, `code:'DEADSTOCK_NOT_SALEABLE'` with `blockedIds` when any scoped individual is dead (`livestock-sale-gate.ts:380-397`). `sellLivestock` returns that block via `liveHeadSaleGateBlock` at `registry-livestock.ts:2252-2253`, before the ledger at `:2344`.
+- `[SV]` `sellLivestock` also has a direct dead-id guard returning `DEADSTOCK_REJECTION_CODE` with `domainCode:'DEADSTOCK_NOT_SALEABLE'` and reason "deadstock must be disposed of, not sold" (`:2268-2289`).
+- `[SV]` `cull_livestock` inherits the same gate (`animal-care.ts:899-901`). Neither path reaches `postLedgerEntry`, so no cash is posted.
 
-- **The negative test is not expressible from the advertised schema.** `animalIds` is in broad validation (`input-schema-fallbacks.json#all`) but absent from `tools.manage_livestock`; a provider-driven agent trying to scope a dead id gets a schema rejection before the domain rule is reached. The domain code exists, but discovery of the rule is poor.
-- **Unscoped whole-herd sales are still blocked only by head count** (`:1324-1330`); a herd that still reports dead individuals in its `head` total could in principle be sold without individual scoping. No live caller or probe demonstrates that exploit in current source.
-- The rejection does not carry `enablingTool:'husbandry_task task:dispose'`, so an agent that hits it is not told the correct path.
+`[RP]` This is a source-verified negative test, **not** a runtime probe; no `--seed 1` dispatcher call was run.
 
-## How to fix
-
-- Add `animalIds` to the `manage_livestock` generated schema (Stage 6) and include `enablingTool:'manage_livestock action:husbandry_task task:dispose'` in `DEADSTOCK_REJECTION_CODE` result data.
-- Add a seeded negative test asserting unchanged cash and the new code for a scoped dead id, and assert `assertLedgerBalanced` ([[lat.md/validity#Exploits, metamorphic, and counterfactual]]).
-
-## Evidence
-
-Source-verified: `livestock-cohorts.ts:732-806,1287-1362`; `registry-livestock.ts:91-94,1389-1405,1421-1438,1480-1513`; `tool-codes.ts:191,513`; `animal-care.ts:875-885`; `input-schema-fallbacks.json#all` vs `#tools.manage_livestock`. Runtime probe unavailable (F-09).
+**Finding (MEDIUM).** Two different rejection codes for the same condition (`DEADSTOCK_NOT_SALEABLE` vs `DEADSTOCK_REJECTION_CODE`, `livestock-sale-gate.ts:391` vs `registry-livestock.ts:2281,2102`) make agent-side error handling brittle. **Fix:** return one canonical code and put the alias in `data.domainCode`.

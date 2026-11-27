@@ -1,40 +1,18 @@
-# Stage 10 — Winter lay-up and cold start
+# Stage 10 — Winter lay-up and cold start (`flower_cutter`)
 
-Verdict: **Not functional** for the cutter. Lay-up and cold-exposure machinery is live generically, but no cutter can be laid up, refused a hitch, or cold-started with a published penalty.
+**Stage verdict: Functional (source-verified).**
 
-## Seven gates
+| Gate | Evidence |
+|---|---|
+| Tools | `lay_up_machine`, `draw_machine_from_layup` (`registry/machinery-logistics.ts:1117+,1474+`). |
+| Schema | Generated closed keys with `machineId`, `structureId`, fee keys ignored. |
+| Engine | `MACHINE_LAY_UP_COST_CENTS = 8,500` (`machinery-system.ts:1455`); `applyMachineLayUp` stamps `laidUp`/`layUpYearIndex` at Night (`:1541-1624`); `machineColdExposureLossPct` caps at 8% nightly with 6 exposures/year (`machinery.ts:1331-1348`; `machinery-system.ts:1665-1704`); implement without tank uses `sprayerWaterFreezeRisk(true) = 0.25` (`machinery.ts:1322-1324`). |
+| Scheduler/Night | Laid-up machines cannot be bound (`machine-capability.ts:489-503`); un-lay-up is a non-destructive tool transition. |
+| State/invariants | Lay-up structure reference validated (`invariants.ts:577-589`); cold exposure stamps bounded per year. |
+| Observation/alert | Status publishes `laidUp`, `coldStartRiskPct`, `coldExposureApplicable`; Notice emitted on written cold exposure. |
+| Ledger/NAV | Lay-up fee posted once; condition loss recomputes resale once. |
+| Symbols | `machinery-system.ts#applyMachineLayUp/#MACHINE_LAY_UP_COST_CENTS`; `machinery.ts#machineColdExposureLossPct/#coldStartFailureRisk/#sprayerWaterFreezeRisk`. |
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail (entity) | `lay_up_machine` generic; no cutter instance |
-| Reachable | Fail | No machine id to lay up |
-| Executed | Fail | `applyMachineLayUp` runs only for owned catalog machines |
-| Effective | Fail | No cutter un-lay transition or hitch refusal |
-| Observable and recoverable | Fail | No cutter cold-start alert or retry path |
-| Settled and durable | Fail | No lay-up fee for the cutter |
-| Repeatable and economical | Fail | No second-winter cut cycle to repeat |
+**Evidence matrix:** fee/state change — source-verified; per-night cap and 6-night/year cap — source-verified; cold-start risk applies to the cutter even without a tank because purchase stamps `winterExposureEligible: true` (`registry/machinery.ts:1196`) and the Night pass uses water-freeze risk for tankless machines (`machinery-system.ts:1683-1686`). Un-lay-up is a real transition (source-verified).
 
-## Evidence matrix
-
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Lay-up mutation is live | `src/farmbench/engine/machinery-system.ts#applyMachineLayUp:1541` | Sets lay-up stamps for known machines | source-verified |
-| Cold exposure is live | `src/farmbench/engine/machinery.ts#applyMachineColdExposure` | Nightly condition loss with caps for known machines | source-verified |
-| Cold-start risk is live | `src/farmbench/engine/machinery.ts#coldStartFailureRisk:1307` | Published penalty applied generically | source-verified |
-| Design intent covers lay-up | `lat.md/machinery-labor.md:39`, `lat.md/weather.md:40` | Documents lay-up/gates; no flower cutter | committed-artifact |
-
-## Full trace
-
-1. **Public tool/action + schema.** `lay_up_machine` is generic; no cutter target.
-2. **Registration / availability.** `TOOL_REGISTRY:578`; no flower predicate.
-3. **Handler.** Handler stamps a catalog machine; cutter unresolved.
-4. **Engine mutation.** `applyMachineLayUp:1541` and `applyMachineColdExposure` mutate real machines only.
-5. **Scheduler / Night caller.** Night pass runs generically; no cutter to expose.
-6. **Persisted state + invariants.** No cutter lay-up stamp.
-7. **Observation / alert.** No cutter cold-start disclosure.
-8. **Ledger / NAV settlement.** No lay-up fee debit for the cutter.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc rows **committed-artifact**.
-
-## Findings
-
-FCUT-12 (Medium). When the row is added, verify that a laid-up cutter cannot be hitched and that an `unlay_machine` transition exists; the current generic lay-up path has no flower-specific activation gate. See `findings-and-fixes.md`.
+**Regressions:** positive — laying up before freeze avoids exposure loss; negative — an unlaid cutter on a freezing night loses bounded condition with a disclosed notice.

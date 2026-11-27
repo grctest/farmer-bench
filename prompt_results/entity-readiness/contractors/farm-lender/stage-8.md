@@ -1,44 +1,55 @@
-# Stage 8 — Cancellation, penalties and failure modes
+# Stage 8: Cancellation, penalties and failure modes
 
-**Bottom line:** Guard logic is mostly specific and non-destructive (`NOT_PLEDGED`, `NO_HOLD`, `CREDIT_DENIED`, `SALE_REQUIRES_LIEN_RELEASE`), but two rejection codes emitted by the credit handlers are not in the registered result-code union and therefore become `HARNESS_ERROR` at the dispatcher. `clear_supplier_hold` removes holds with no cause or payment, including all holds when `supplierId` is omitted. **Partially functional.**
+Checks denial/returned-payment/hold/lien release outcomes are specific and non-destructive.
 
-## Full trace
+## Complete trace
 
-| Trace element | Reality | Exact source symbols | Evidence class |
-|---|---|---|---|
-| Public tool / action + exact schema | `record_credit_denial(product)`, `record_returned_payment(supplierId)`, `clear_supplier_hold(supplierId)`, `release_lien(collateralId)`, `pledge_collateral(collateralId)`, `pay_off_lien(collateralId)` | `finance-credit.ts:485-521,624-690,696-796,802-875,881-938` | SV |
-| Registration / availability predicate | M/A/E; no prerequisite on having a hold/pledge — those are handler rejections | `finance-credit.ts:485-488,618-621,696-699,802-805,881-884`; `registry.ts:498-517` | SV |
-| Handler | Denial writes an `unverified_denial_claim:` marker and returns `ADVISORY_ONLY`; returned payment posts 3,500¢, downgrades rating, adds hold; clear hold filters hold keys (no `supplierId` = all holds); release requires pledge + payoff; payoff posts debt payment and writes payoff marker | `finance-credit.ts:491-521,808-875,887-938,624-690,702-796` | SV |
-| Engine mutation | `recordLienRelease` re-checks pledge and payoff before writing; `recordCollateralPledge` idempotent; `hasLienPayoff` idempotent | `lender.ts:403-415,455-470,515-541` | SV |
-| Scheduler / Night caller | Night covenants can default an uncured breach and freeze the line at day 275 | `lending-night.ts:131-177`; `lender.ts:769-799,811-847` | SV |
-| Persisted state + invariants | Rejection paths return the original state object; idempotent keys avoid duplicate notices; rating markers replaced | `finance-credit.ts:504-521,637-653,906-912`; `invariants.ts:826-833` | SV |
-| Observation / alert | `NOTICE-RETURNED-PAYMENT`, `NOTICE-HOLD-CLEARED`, `NOTICE-LIEN-RELEASE` and covenant/line freeze notices; specific codes on rejection | `finance-credit.ts:852-865,920-933,675-685`; `lender.ts:755-765,835-845` | SV |
-| Ledger / NAV settlement | Returned-payment fee posts to `fines`/`cash`; payoff posts `operating_loan`/`cash`; denial and clear-hold post nothing | `finance-credit.ts:813-825,758-774,491-521,887-938` | SV |
-| Unregistered codes | `ADVISORY_ONLY` (line 514), `UNKNOWN_COLLATERAL` (562), `PAYOFF_REQUIRED` (646) are absent from `TOOL_RESULT_CODES`; dispatcher converts unknown codes to `HARNESS_ERROR` and records a harness fault | `finance-credit.ts:514,562,646`; `tool-codes.ts:138-494`; `dispatcher.ts:1408-1421` | SV |
-| Sale gate on pledged collateral | `lienSaleGuard` returns `SALE_REQUIRES_LIEN_RELEASE` when pledged without release; wired at many outlets but not `sell_structure` or `settle_specialty_contract` | `lender.ts:562-592`; `structures.ts:63-150`; `markets-specialty.ts:762-845` | SV |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
+| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
+| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
+| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
+| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
+| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
+| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
+| Exact source symbols | `finance-credit.ts#financeCreditToolEntries`; `lender.ts#lienSaleGuard#RETURNED_PAYMENT_FEE_CENTS#recordLienRelease`; `observe-alerts.ts#NOTICE_TOOL_BY_CODE` |
+
+## Stage-specific reality
+
+`record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` and `release_lien` are registered in `financeCreditToolEntries` with marker keys and rejection codes (e.g. `SUPPLIER_HOLD_PREFIX`, `LIEN_RELEASE_PREFIX`, `RETURNED_PAYMENT_FEE_CENTS = 3_500`, `SUPPLIER_REINSTATEMENT_FEE_CENTS = 3_500`: `lender.ts:1037-1046`). `lienSaleGuard` is enforced at every inspected sale outlet, returning `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: 'release_lien'`. Failed paths leave state unchanged before the marker write.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Denial is provenance-only and cannot mint a government-direct unlock | SV | `finance-credit.ts:491-521`; `commercialDenialOnRecord` in `credit.ts` |
-| Denial path is non-destructive | **Fails** | Unregistered code → harness fault, and mutated state is still committed (FL-01) |
-| Unknown collateral rejected specifically | **Fails** | `UNKNOWN_COLLATERAL` unregistered (FL-05) |
-| Payoff-required rejected specifically | **Fails** | `PAYOFF_REQUIRED` unregistered (FL-05) |
-| Hold cannot be cleared without cause | **Fails** | `clear_supplier_hold` unconditionally filters hold keys (FL-07) |
-| Lien cannot be released wrongly | SV | `recordLienRelease` requires pledge + payoff |
-| Failed path cannot mint cash | SV | Rejections return unchanged ledger/state |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Specific, recoverable codes | finance-credit.ts:620-1100 | source-verified | full |
+| Lien gate at sale outlets | repo-wide lienSaleGuard callers | source-verified | full |
+| Failed paths do not mint cash | lender.ts:661-705,1037-1060 | source-verified | full |
 
-## 7 gates
+## Gate assessment
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass | — |
-| Reachable | Pass | — |
-| Executed | Partial | Guard handlers run, but three codes fault at the boundary |
-| Effective | Partial | Liens/payoffs real; holds bypassable |
-| Observable/recoverable | Partial | Codes are specific in intent, but harness faults break recovery |
-| Settled/durable | Pass | No cash minted on rejected paths |
-| Repeatable/economical | Partial | Repeated denial/hold calls consume rounds |
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Related findings: **FL-01**, **FL-05**, **FL-06**, **FL-07**.
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+No wrongful lien release or cash minting path found in current source.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

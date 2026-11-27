@@ -1,53 +1,34 @@
-# Machine-operator specialty — FarmBench individual-entity audit
+# Machine operator — agentic readiness audit (index)
 
-Audited entity: the `machine_operator` production specialty ("Field and harvest machinery") as **working capacity only**. Home life, housing, family and off-duty time are out of scope by the prompt's guardrails.
+**Overall verdict: Partially functional.** Technical support: partial in source (runtime unprobed). Economic result (separate): not established by source-only audit.
 
-## Persona / evidence envelope
-
-| Item | Record |
-|---|---|
-| Seed | Fixed seed **1** (source-only; no dispatcher probe executed) |
-| Ruleset | `standard` (default; `realism_v1` seams are called out only where they matter) |
-| Opening scenario | `CANONICAL_OPENING` / `buildOpeningState` — solo owner, no `labour` seam, no hired hands at open (`engine/scenario.ts`, `engine/state/opening-scenarios.ts` contain no `labour` seed) |
-| Horizon | 365 crop days, 4 phases/day, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `TICKS_PER_CROP_YEAR`) |
-| Runtime | **Not re-probed.** Dispatcher probes are not authorized. No `bun test`, no full check chain, no live provider. |
-| Evidence classes | `source-verified` = read from current `src/` on 2026-11-25; `committed-artifact` = dated repo artifact (reference baseline); `historical` = prior audit used only for ID/probe hints; `runtime-probed` = **none** |
-
-Because this is a source-only audit, no claim of runtime success is made. Source arithmetic can prove a gate is absent or unreachable; it cannot prove a dispatcher call succeeds.
-
-## Verdicts
-
-- **Overall: Partially functional.** The role exists as a distinct specialty and the core field-work loop (hire → specialty → work order → bind → engine/tick → ledger → observation) is wired, but several advertised gates are not enforced where the work actually runs.
-- **Technical support: Partially functional.** Stages 1–3, 5–7 and 13 are largely supported; stages 4, 9–12 have material gaps in gate enforcement at execution (see `findings-and-fixes.md`).
-- **Economic viability: Not verifiable.** No runtime probe was authorized, the published reference is a scripted whole-farm result that is not role-attributable, and caller-controlled skill/rate paths prevent source-only attribution of profit to this worker role.
-
-## Findings summary
-
-Critical **0**, High **4**, Medium **7**, Low **2**. Top findings: `F-01` (specialty/0.6 floor optional at binding), `F-02` (grounded machine keeps working), `F-03` (contractor bypasses crop/setting gates), `F-04` (caller-declared contractor rate cash sink), `F-05` (`W-owner` identity collision).
+Evidence classes: all material claims are **source-verified** (`file:line`) unless marked **committed-artifact** or **historical**. **runtime-probed: none.** No public-dispatcher probe, `bun test`, check chain or live model provider was run (no operator authorization); dispatcher success is **not runtime-probed**. Seed/ruleset/opening scenario/horizon: not applicable (no runtime evidence used).
 
 ## Stage documents
 
-Each stage document carries the seven-gate assessment, an evidence matrix, and the full source trace (public tool/action + schema, registration/availability predicate, handler, engine mutation, scheduler/Night caller, persisted state + invariants, observation/alert, ledger/NAV settlement, exact `file:line` symbols, evidence class).
-
-| Stage | File | Bottom line |
+| Stage | Topic | Verdict |
 |---|---|---|
-| 1 Identity, role, reachability | `stage-01-identity-reachability.md` | Specialty constant correct; hire/assign split and role-name mismatch are agent friction |
-| 2 Working conditions and assignment | `stage-02-conditions-assignment.md` | Condition/weather gates exist at bind; grounded active orders not re-gated |
-| 3 Skill, qualification, training | `stage-03-skill-qualification.md` | 0.6 floor and specialty are optional at execution; training/certs real |
-| 4 Scheduling, capacity, fatigue | `stage-04-scheduling-capacity-fatigue.md` | Duty/Night/payroll wired; standing duty is care-task-only |
-| 5 Task assignment, review, delegation | `stage-05-task-review-delegation.md` | Work orders bind machine+operator; task-kind premise is drift |
-| 6 Payroll, morale, retention | `stage-06-payroll-retention.md` | Wages post once; caller-controlled hire skill and ID collision gaps |
-| 7 Safety, PPE, health | `stage-07-safety-ppe-health.md` | Filings/heat real; PPE never consumed by a work order |
-| 8 Performance, coaching, autonomy | `stage-08-performance-autonomy.md` | Scores/coaching real; harvest value not fatigue-modulated |
-| 9 Engine hours, service, condition | `stage-09-engine-hours-service.md` | Hours/service/repair wired; mid-order grounding not enforced |
-| 10 Cold start, lay-up, fuel, trafficability | `stage-10-cold-layup-fuel-traffic.md` | Gates are post-hoc; no de-lay-up tool |
-| 11 Combine setup, header, harvest loss | `stage-11-combine-header-loss.md` | Combine loss persisted; header loss path unreachable; bounds unenforced |
-| 12 Contractor fallback | `stage-12-contractor-fallback.md` | Market/cost/capacity real; no scheduler auto-route; gate bypass + caller rate |
-| 13 Failure modes, economics, invariants | `stage-13-failures-economics-repeat.md` | Invariants/ledger/scoring wired; role profitability not verifiable |
+| 1 | Identity, role and reachability | Fully functional |
+| 2 | Best and worst working conditions and assignment | Partially functional |
+| 3 | Skill, qualification and training | Fully functional |
+| 4 | Scheduling, capacity and fatigue | Partially functional |
+| 5 | Task assignment, review and delegation | Partially functional |
+| 6 | Payroll, morale and retention | Partially functional |
+| 7 | Safety, PPE and health | Partially functional |
+| 8 | Performance, coaching and autonomy | Partially functional |
+| 9 | Engine hours, service intervals and condition | Fully functional |
+| 10 | Cold start, winter lay-up, fuel reserve and trafficability | Partially functional |
+| 11 | Combine setup, header scope and harvest losses | Fully functional |
+| 12 | Contractor fallback when capacity is short | Partially functional |
+| 13 | Failure modes, economics, invariants and repeatability | Not verifiable beyond source |
 
 ## Supporting documents
 
-- `findings-and-fixes.md` — severity-ranked findings, exact fix symbols, positive/negative regression scenarios.
-- `verification.md` — what was read, what was traced, what was deliberately not executed, and how each claim is labelled.
+- `findings-and-fixes.md` — severity-ranked findings with exact fixes and positive/negative regressions.
+- `verification.md` — method, evidence classes, verified symbols, stale/absent citations.
 
-No source, tests, catalogs, configuration or `lat.md/` files were modified by this audit.
+## Top findings
+
+1. MO-01 (Low) — `labor-management.ts` (American) does not exist; British module is live hiring authority.
+1. MO-02 (High) — Night −12 recovery is conditional; a working/overtime operator may not recover.
+1. MO-03 (Medium) — Pay settles to `wagesPayableCents`; cash only via `pay_payroll`.

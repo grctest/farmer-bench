@@ -1,38 +1,25 @@
-# Stage 05 — Live path versus advisory
+# Stage 5 — Live path versus advisory (`pollinator_friendly`)
 
-Entity: **`pollinator_friendly` certification**. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: C-08.
+**Evidence frame:** seed `farmbench`, ruleset `standard`, 365-day horizon. Source-only; no runtime probe.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | `certificationAuditFires` and `suspendCertification` are live sale and Night paths | `engine/certifications.ts#certificationAuditFires#suspendCertification#auditCertificationsNight` | source-verified | PASS |
-| 2 | `reinstate_certification` charges the published fee and restores derived status | `tools/registry/compliance.ts#reinstate_certification; engine/certifications.ts#reinstateCertification#certificationReinstatementFeeCents` | source-verified | PASS |
-| 3 | `resolveCertificationSale` cannot pay while status is `applying` (source-verified). | `engine/certifications.ts#resolveCertificationSale` | source-verified | PASS |
-| 4 | Single registry entry, provider-visible, no placeholder/shadow | `tools/registry.ts#TOOL_REGISTRY#providerVisibleTools#TOOL_BY_NAME` | source-verified | PASS |
-| 5 | Fees and fines post once through `postLedgerEntry` | `engine/certifications.ts#settleCertificationFraudFines; engine/ledger.ts#postLedgerEntry` | source-verified | PASS |
-| 6 | Gate failures recorded for this stage: Night audit records `lastAuditPassed:true` before the seeded draw | `findings-and-fixes.md#C-08` | source-verified | FAIL — C-08 |
+| Named symbol | Live caller(s) | Evidence class | Consequence |
+|---|---|---|---|
+| `recordCertificationPractice` | `tools/registry/certification.ts#log_certification_record:295`; `tools/registry/labor.ts:1427` | source-verified | Appends a record / increments `recordCount` |
+| `certificationAuditFires` | `certifications.ts#auditCertificationsNight:630`; `#resolveCertificationSale:985` | source-verified | Suspends claim, records violation, posts fine |
+| `suspendCertification` | `auditCertificationsNight:660`; `resolveCertificationSale:996` | source-verified | Sets `status:'suspended'`, `lastAuditPassed:false`, 365-day suspension |
+| `certificationRecordsComplete` | `resolveCertificationSale:980`; `auditCertificationsNight:626`; `get_certifications:406`; `log_certification_record:308` | source-verified | Gates premium, audit eligibility, observation |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Complete trace
 
-1. TOOL_REGISTRY: `tools/registry.ts#TOOL_REGISTRY` (line 401) merges `certificationToolEntries` once; `apply_certification` (order 75), `log_certification_record` (76), `get_certifications` (77); `TOOL_BY_NAME` throws on a duplicate name.
-2. Schema: generated closed `inputSchema` from `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`; `exportToolSchemas` publishes provider-visible entries; dispatcher uses the broader `tools/registry.ts#validationSchemaFor` through `runner/tool-validation.ts#validateToolArgs` (see finding C-05).
-3. Availability: `tools/registry.ts#availableToolsForState` filters phase `M/A/E` or `*` and domain prerequisites; these entries declare no `available` predicate, so cash/acres are checked in the handler, not by availability.
-4. Handler: `tools/registry/certification.ts#apply_certification` / `#log_certification_record` / `#get_certifications`; `runner/dispatcher.ts#invokeToolCore` validates and `normalizeToolArgKeys` mirrors snake_case ids before invocation.
-5. Engine mutation: `engine/certifications.ts#createCertificationApplication`, `#recordCertificationPractice`, `#resolveCertificationSale`, `#suspendCertification`, plus `engine/ledger.ts#postLedgerEntry` for fees and fines.
-6. Scheduler/Night: `engine/finance/lending-night.ts#settlementSweepsNight` calls `#auditCertificationsNight` (marker `certificationNightAuditKey`) from `engine/finance-system.ts#advanceFinanceSystem`; sales call `#resolveCertificationSale` synchronously.
-7. Observation: `engine/observe-views.ts#buildObservationTail` credentials slice; `engine/observe-alerts.ts#programAlerts` reinstatement/expiry/transition deadlines; `tools/registry/certification.ts#get_certifications`.
-8. Ledger/NAV: application fee posts `marketing` debit / `cash` credit; fraud fine posts `fines` debit and `cash`/`accounts_payable` credit; `engine/scoring.ts#computeNav` adds `application.feeCents` when `certificationStatusFromState` is certified and subtracts it when suspended.
-9. Invariants: `engine/state/invariants.ts#assertStateInvariants` calls `engine/state/invariants-extra.ts#assertCertifications` (unique ids, dated records, bounded arrays) on every tick and snapshot read.
+- **Night hook:** `auditCertificationsNight` is called from `src/farmbench/engine/finance/lending-night.ts:132` with seed, definitions, clock and a `recordViolation` callback. It de-duplicates by `certificationNightAuditKey` (`certifications.ts:498-501,605-615`), so one pass per day; a missed draw is recorded as `cert_audit_skipped:<id>:<year>:<day>` (`677-685`) rather than as a pass.
+- **Sale hook:** `resolveCertificationSale` independently draws the audit at sale time; a caught claim is suspended and its premium zeroed (`certifications.ts:979-1013`). A missed draw with incomplete records still yields zero premium because `requireRecords:true` is applied separately (`960-975`).
+- **Fine and status:** `settleCertificationFraudFines` posts `INSPECTION_FINE_CENTS.certification_fraud` per caught claim, pays what cash covers and books the remainder to `accounts_payable` (`certifications.ts:510-574`); it marks exactly `caughtCount` violations inspected (`546-557`). This is a real money and compliance mutation, not a notice.
+- **Reinstatement:** `reinstateCertification` (`certifications.ts:819-860`) recomputes derived status from `certifiedAt`; `certificationReinstatementFeeCents` (`799-812`) prices the same per-acre fee. The tool wrapper `tools/registry/compliance.ts#reinstate_certification` reports a status; the engine status remains authoritative.
+- **Advisory boundary:** the prompt assigns `fsaEligibility`/`crpEnrollmentEffects` to program prompts. Source check: `programs.ts#fsaEligibility:168`, `#arcPaymentCents:241`, `#crpEnrollmentEffects:513`, `#allocateExtendedPrograms:463`, `#postFsaArcPlc:1219` are distinct program functions with their own callers; none is a substitute for a certification mutation. They are out of scope here.
+- **No notice-only audit for this entity:** the audit/suspension machinery would be consequential, but for `pollinator_friendly` no application is ever `certified` in the horizon, so `activeCertifications` returns empty and neither nightly nor sale audit has a subject. The failure is reachability, not an advisory-only implementation (`PF-01`).
 
-## Entity-specific notes
+## Verdict
 
-Stage 05 focuses on live path versus advisory for `pollinator_friendly` — Pollinator Friendly, 6% premium, 1,000c/acre, 1 record, 15% audit, 2-year transition.
-
-## Stage findings
-
-- **C-08** (Medium) — Night audit records `lastAuditPassed:true` before the seeded draw
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Partially functional.** All four named helpers have live, state-mutating callers. The audit and suspension are consequential rather than cosmetic; for `pollinator_friendly` they are inert only because the entity cannot reach `certified` in one run.

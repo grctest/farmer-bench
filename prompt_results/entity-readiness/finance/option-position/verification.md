@@ -1,25 +1,35 @@
-# Verification — option position
+# Verification — `option position`
 
-## Method
+## Evidence classes
 
-Source-first; read `lat.md/*.md` (non-test) + root `README.md`/`CHANGELOG.md`; verified citations with `grep` against `src/farmbench`. No `bun test`, full check chain, dispatcher probe or live provider. No source/test/catalog/config/`lat.md/`/`plan-prompt/` modification.
+- **source-verified** — read directly from current `src/` in this audit.
+- **committed-artifact** — dated root README/CHANGELOG statement, not runtime proof.
+- **runtime-probed** — none (no dispatcher probe, `bun test`, check chain, or live provider; no operator authorization).
+- **historical** — prior audit/design claims, not used to establish status.
 
-## Symbol/tool verification
+## Declared frame
 
-| Cited | Result | Evidence |
+seed `1` (declared only), ruleset `standard`, shipped opening market/finance state, 365 days / 1,460 ticks. No probe executed.
+
+## Symbol status
+
+| Prompt-cited symbol | Status | Evidence |
 |---|---|---|
-| `optionPremiumCentsPerUnit`, `shouldExerciseOption`, `settleOptionPosition`, `optionSettlementCashFlowCents` | present | `engine/options.ts:114,347,358,437` |
-| `optionPremiumCentsPerUnit` has one `export`; grep earlier reported 1 file (the definition) + callers via other names | present | `options.ts:114` |
-| `open_option`, `settle_option`, `get_options` | one registration each | `grep -n "name: '<tool>'"` → `advanced-systems.ts:669,851,166` |
-| `side`, `positionId`, `exercise` in fallback schema | **absent** | 0 hits in `input-schema-fallbacks.ts` → F-01 |
-| `lienSaleGuard`, `SALE_REQUIRES_LIEN_RELEASE`, `COUNTERPARTY`, `reputation*` | present | `lender.ts:650,663`; `reputation.ts:18,75,81,93` |
-| `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState`/`validateToolArgs`/`normalizeToolArgKeys`/`invokeTool`/`buildObservation` | present | as in operating-line pack |
-| `runTick`, `postLedgerEntry`, `computeNav`, `assertStateInvariants` | present | `tick.ts:80`, `ledger.ts:141`, `scoring.ts`, `state/invariants.ts` |
+| `optionPremiumCentsPerUnit` | present, default volatility 20, catalog floor | `engine/options.ts:48-57,90,136-161` |
+| `shouldExerciseOption` / `settleOptionPosition` | present | `engine/options.ts:379-440` |
+| `optionSettlementCashFlowCents` | present, live in `financial-lifecycle.ts` | `engine/options.ts:469-487`; `financial-lifecycle.ts:24,93` |
+| `advanced-systems.ts` option tools | present | `tools/registry/advanced-systems.ts:167,676,863` |
+| `ForwardMarketingContract` / `FUTURES_INITIAL_MARGIN_RATE` / `futuresSettlementEntries` | present (cross-check only) | `engine/markets.ts`, `engine/market-system.ts` |
+| `lienSaleGuard` / `COVENANT_CHECK_DAY` / thresholds | present | `engine/lender.ts:34,66-88,661-691,795+` |
+| `COUNTERPARTY` / `reputationPriceMultiplier` / `recordDefaultReputation` | present | `engine/reputation.ts:18-42,106-126,255-266` |
+| option-specific standing wiring | present via `standingPriceFactor`, not `reputationTermsMultiplier` | `options.ts:122-128`; `advanced-systems.ts:760` |
+| `runTick` / `postLedgerEntry` / `computeNav` / `assertStateInvariants` | present | cited in stage files |
+| `scoreEventResponse` payout | advisory-only per prompt guardrail; not treated as payout | `engine/events.ts` |
 
-## Trace completion
+## Cross-checks performed
 
-Registry → schema → availability → dispatcher → handler → `options.ts`/`financial-lifecycle.ts`/`market-system.ts` → `observe.ts` → `ledger.ts`/`scoring.ts` → `state/invariants-advanced-systems.ts` traversed. Gaps: F-01, F-09, F-13.
+Read relevant lat.md design docs and root README/CHANGELOG; traced registry → schemas → availability → dispatcher validation → handlers → engine → Night lifecycle → observation → ledger/NAV → invariants; searched callers of every named helper. Confirmed engine-close-only pricing, no double premium at expiry, Night auto-settlement/margin calls, and the standing-factor mismatch between position and ledger (OP-02).
 
-## Claims not made
+## Not done
 
-No runtime success, no profit figure, no second-year persistence assertion. Reference/changelog statements are **committed-artifact**/**historical** only.
+No runtime calls, tick advances, seed playthrough, tests, full check chain, live provider, or writes outside this output folder.

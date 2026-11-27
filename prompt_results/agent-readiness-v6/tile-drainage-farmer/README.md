@@ -1,49 +1,41 @@
-# Tile-drainage farmer — agent readiness v6
+# Tile-drainage farmer — agent readiness v6 (current-source snapshot)
 
-## Overall verdict: Partially functional
+**Overall verdict: Partially functional.** Technical support is partial; economic viability is not verifiable from source.
 
-The drainage loop is largely live through the public tool surface: tile installation posts catalog-derived cost, outlet/block settings change effective drainage and soil water, storm blowouts create repair work, and fields reopen sooner through live agronomy and work-window reads. The gaps are a caller-controlled tile design with no published bounds, an auto-queued repair order without an activation path, dead maintenance/runoff helpers, and the absence of any persona-specific profitability evidence. Source-only audit; no runtime success is claimed.
+The assigned prompt, non-test `lat.md/` design/implementation-map docs, `README.md` and `CHANGELOG.md` were read, then all claims were re-derived from current source. No `bun test`, full check chain, script, CLI, fixed-seed dispatcher probe or live provider was run. Evidence labels are **source-verified**, **committed-artifact** and **historical**; no **runtime-probed** claim.
 
-- **Technical support:** Partially functional — install/outlet/block/blowout/repair all reach real state, but design bounds and repair-order activation are incomplete.
-- **Economic viability:** Not verifiable — no tiled-vs-neglected counterfactual or drainage-specific NAV signal exists; the committed reference year is profitable only on seed 3.
+## Recorded persona context (intent, not executed)
 
-## Scope
+Seed 1 (prompt example), ruleset `standard`, canonical opening scenario with the field-work/water/operations domains, 365-day horizon. No run was performed.
 
-Persona: a wet-field drainer whose only edge is trafficability (tile, controlled outlets, blowout repair, ditches/waterways). Out of scope: irrigation scheduling, fertility, pest control, marketing, household life and succession. Horizon: 365 days, four phases, seed 1 example only as a recorded persona intent (no probe executed).
+## Technical support (source-verified)
 
-## Method and evidence
+`install_tile` validates caller design against published `TILE_DESIGN_BOUNDS`, checks frozen ground/cash, posts catalog-derived cost and persists drainage state. `manage_water_ops action=outlet|block|unblock` changes effective drainage and soil water through the live agronomy path; storm blowouts create notices and repair work, and `repair_tile` posts an engine-derived cost. `drainageNightEffects` is now called from Night automation, so maintenance/condition effects have a live caller. Remaining gaps: the auto-queued blowout repair order is unbound with no activation alias, the compact observation declares but never fills outlet fields, and no drainage-specific profit counterfactual exists.
 
-Read the assigned prompt in full; non-test `lat.md/` docs; root `README.md` and `CHANGELOG.md`; and current `src/` registries, dispatch plumbing, engine helpers, Night passes, observation, settlement and invariants. Prior `agent-readiness-v4` findings were consulted only after current-source analysis and used solely as leads. No tests, full check chain, CLI, scripts, runtime probes or live providers were run.
+## Economic viability (not verifiable from source)
 
-Evidence labels used: **source-verified** (traced in current source), **committed-artifact** (read from `docs/reference/scripted-year-baseline.json` or repository docs), **historical** (prior audit, not current evidence). No claim is **runtime-probed**.
-
-## Severity counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 3 |
-| Low | 1 |
+No fixed-seed 365-day persona run was executed. Installation/repair cash, workable days, yield, sale gates, capital and NAV were traced but not measured; the published reference baseline is a committed artifact and is unprofitable on seed 1.
 
 ## Stage documents
 
-| Stage | Verdict | Document |
-|---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Installation | Partially functional | [stage-2-installation.md](stage-2-installation.md) |
-| 3 Operation | Partially functional | [stage-3-operation.md](stage-3-operation.md) |
-| 4 Failure | Partially functional | [stage-4-failure.md](stage-4-failure.md) |
-| 5 Infrastructure | Partially functional | [stage-5-infrastructure.md](stage-5-infrastructure.md) |
-| 6 Field payoff | Partially functional | [stage-6-field-payoff.md](stage-6-field-payoff.md) |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| # | Stage | Document | Verdict |
+|---|---|---|---|
+| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
+| 2 | Installation | [stage-2-installation.md](stage-2-installation.md) | Partially functional |
+| 3 | Operation | [stage-3-operation.md](stage-3-operation.md) | Partially functional |
+| 4 | Failure | [stage-4-failure.md](stage-4-failure.md) | Partially functional |
+| 5 | Infrastructure | [stage-5-infrastructure.md](stage-5-infrastructure.md) | Partially functional |
+| 6 | Field payoff | [stage-6-field-payoff.md](stage-6-field-payoff.md) | Partially functional |
+| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+
+## Severity counts
+
+Critical 0; High 0; Medium 2; Low 1. Prior TD-01 (unbounded design) and TD-03 (dead Night helpers) are closed in current source.
 
 ## Top open issues
 
-- **TD-01 (High):** `install_tile` accepts caller-supplied spacing/depth/drainage coefficient with only positivity validation, so design physics is caller-forged at fixed catalog cost.
-- **TD-02 (Medium):** storm blowout auto-creates a `repair_tile` work order with no bound machine/operator and no work-order activation alias; the direct `repair_tile` tool is the actionable path.
-- **TD-03 (Medium):** `drainageNightEffects`, `tileAnnualMaintenanceCents`, `waterwayAnnualMaintenanceCents`, `decayTileCondition` and `yardRunoffRouting` have no production callers.
-- **TD-04 (Low):** the compact `buildObservation` field projection omits outlet settings and inspection dues; `get_field_status` still exposes raw drainage.
-- **TD-05 (Medium):** no persona-specific workable-days/profit counterfactual; reference seed 1 is unprofitable.
+- **M-63-1 (Medium):** storm repair order is created with no machine/operator and no `repair_tile` activation alias; the direct tool is the only actionable path.
+- **M-63-2 (Medium):** no drainage workable-days/profit counterfactual; persona economics unmeasured.
+- **L-63-1 (Low):** `buildObservation` declares drainage/outlet fields but no producer populates them.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for ranked fixes and [verification.md](verification.md) for evidence and limits.
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

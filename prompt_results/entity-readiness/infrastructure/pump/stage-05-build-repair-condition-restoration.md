@@ -1,29 +1,25 @@
 # Stage 05 — Build, repair and condition restoration — pump
 
-Gate classification: **Partially functional (direct repair live; construct route unreachable for this asset)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Partial (source-verified).** Direct repair is fully live; the construct-work-order restoration helper exists but cannot be reached through the normal construct order path for this kind.
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: `repairInfrastructureAsset` sets condition 100 and failed false | `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset:510-561` |
-| source-verified: `clearLinkedStorageFailure` restores a linked asset | `src/farmbench/engine/infrastructure-assets.ts#clearLinkedStorageFailure:483-508` |
-| source-verified: `CONSTRUCT_CONDITION_GAIN_PCT = 10` | `src/farmbench/engine/infrastructure-assets.ts:46` |
-| source-verified: `applyStructureConstruction` is idempotent on `lastConstructWorkOrderId` but acts on `state.structures` | `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction:813-934` |
-| source-verified: construct completion only forwards `construct_structure` structureId | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion:1211-1219` |
-| source-verified: repair tool has no NO_REPAIR_NEEDED guard | `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries:230-265` |
+| Claim | Evidence class | Source |
+|---|---|---|
+| repairInfrastructureAsset sets 100 / failed:false | source-verified | infrastructure-assets.ts:498-555 |
+| No-op repair guard in engine and tool | source-verified | infrastructure-assets.ts:509; infrastructure.ts:297-303 |
+| Repair posts cash once | source-verified | infrastructure-assets.ts:523-542 |
+| `clearLinkedStorageFailure` restores linked asset | source-verified | infrastructure-assets.ts:470-495 |
+| `CONSTRUCT_CONDITION_GAIN_PCT = 10` | source-verified | infrastructure-assets.ts:89 |
+| `applyInfrastructureConstruction` exists, idempotent on work order | source-verified | infrastructure-assets.ts:565-651 |
+| Construct order requires an existing `structureId` | source-verified | tools/registry-work-orders.ts:296-337 |
+| Construct completion only calls `applyStructureConstruction` | source-verified | crop-operations.ts:1211-1219 |
 
-## Full implementation trace
+## Trace
 
-Public tool/action: `repair_infrastructure_asset` / `repair_infrastructure` (phase `M/A/E`); `repair_structure` and a `construct` work order are the advertised alternative.
-Schema/registration: one repair tool entry (infrastructure.ts:224-265); fallback schema admits `assetId`. Dispatcher validation and idempotency apply (dispatcher.ts:805-875,1191-1201,1407-1411).
-Handler -> engine mutation: handler checks existence and cash (`INSUFFICIENT_CASH`), then `repairInfrastructureAsset` writes `conditionPct=100`, `failed=false`, fresh inspection stamps, posts a `repairs` debit / `cash` credit and recomputes cash (infrastructure-assets.ts:519-560). A failed job/zero cash is rejected before mutation; no free condition is granted (source-verified).
-Work orders: `applyStructureConstruction` is reached only through `crop-operations.ts#applyFieldOperationCompletion` with `effectData.kind === 'construct_structure'` and a `structureId` that must exist in `state.structures`; registering `pump` creates no such row, so a construct work order cannot restore this asset (finding F-01). Its asset-clearing branch (:883-902) also requires an asset id equal to/containing the structure id.
-Observation/ledger: tool data reports `repaired: true` and `costCents`; no second authority posts the repair.
-Evidence class: source-verified; no runtime probe.
+- **Direct repair tool:** `repair_infrastructure_asset` (infrastructure.ts:227-331) rejects unknown id (`UNKNOWN_ID`), returns `NO_REPAIR_NEEDED` for a healthy asset (:297-303), checks cash (:304-310), calls `repairInfrastructureAsset`. The engine sets `conditionPct:100`, `failed:false`, inspection stamps (:510-520) and posts one `repairs`/`cash` entry (:523-542). A second identical call is a no-op (F-07 from the earlier audit is resolved in current source).
+- **Work-order path:** the tool accepts `work_order_id`/`order_id`, requires a complete `construct` work order (infrastructure.ts:245-264), then calls `applyInfrastructureConstruction` (:265-273), which applies +10 condition (capped 100), stamps `lastConstructWorkOrderId`, and posts no cash (:565-651). It returns `NO_CONSTRUCT_REMAINING` when already applied (:274-284).
+- **Reachability defect (F-01):** `createOperationWorkOrder` requires a `structureId` that exists in `state.structures` (tools/registry-work-orders.ts:296-337), and `applyFieldOperationCompletion` construct arm only calls `applyStructureConstruction` for `construct_structure` effects (crop-operations.ts:1211-1219). Registering a pump asset creates no `state.structures` row, so no legitimate construct work order can target it. The work-order branch of `repair_infrastructure_asset` is only reachable by reusing a completed construct order bound to an unrelated structure (a caller-forged cross-boundary binding).
+- **Linked storage:** `clearLinkedStorageFailure` (infrastructure-assets.ts:470-495) restores the asset whose id equals/contains `structure.infrastructureAssetId ?? structure.id`; it posts no second charge. Relevant only for bin/silo kinds, not pump.
 
-## Entity-specific conclusion (pump, due day 110)
-
-PARTIAL live consumer: `field-work.ts#irrigate_field` reads `failedInfrastructureKinds(state, field.id)` and rejects with `IRRIGATION_ASSET_FAILED` when `well` or `pump` is failed (field-work.ts:172-179). This blocks creation of a new irrigation work order and names the failed assets. There is NO live read of pump condition for stock water (`livestock-tick.ts#...` reports stock-water loss from `water_system`, not from the pump asset), and no water-service field on `get_infrastructure_status`.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+A failed job grants no free condition: the work-order branch requires `status === 'complete'` and the direct branch requires cash.

@@ -1,49 +1,50 @@
 # Stage 12 — Profit, invariants and repeatability
 
-Scope: 365-day reconciliation, second-year persistence, guard paths, invariants/ledger/tick. Chosen persona parameters for any evidence used: fixed seed not executed; ruleset `standard`; canonical opening; horizon 365 days. Runtime dispatcher probes **not authorized**; no runtime success is claimed.
+**Scope:** the single `baler_hay_equipment` machine (`Baler + hay equipment`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-## Verdict
+**Stage verdict:** Partially functional — see notes and evidence matrix
 
-- Overall stage verdict: **Partially functional** (source-verified for wiring; **Not verifiable** for economics/repeatability).
-- Technical support: ledger, invariants and tick persistence are wired; several baler mechanics are absent, so a full entity life cycle is not source-complete.
-- Economic result: **Not verifiable**. The committed scripted-year reference never buys or operates the baler (`src/farmbench/runner/scripted.ts` references only `sell_forage` at `:1268`), so it is not evidence of baler profitability.
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source / artifact | Result |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Cash, inventory, NAV post once per event | source-verified | `postLedgerEntry` balanced check `engine/ledger.ts:132-193`; cash recomputed from ledger in handlers [source-verified] | pass for implemented events |
-| Invariants hold every tick | source-verified | `assertStateInvariants` hub `engine/state/invariants.ts` (called from `runTick` `tick.ts:26-43` and snapshot reads) | pass for implemented state |
-| Cross-year persistence of lay-up/cold/bale state | source-verified | `layUpYearIndex`, `lastColdExposureYearIndex`, `ForageLotRecord.harvestedYearIndex` (`forage.ts:143`); no year reset of forage lots in `advanceForageNight` (`forage.ts:336-445`) | pass |
-| Second-year repeat of baler condition/quality/storage | source-verified partial | persisted seams exist, but quality-to-sale and combustion are incomplete (BALER-003/005) | partial |
-| 365-day full-season guard-path run reaches terminal state | not re-probed | no dispatcher probe authorized; source-only | **not verifiable** |
-| Published reference profitability proves baler economics | committed-artifact vs source | `docs/reference/scripted-year-baseline.json` / `README.md:3-5` (seed 3 profitable) vs `src/farmbench/runner/scripted.ts` (no baler lifecycle) | **not applicable to this entity** |
+| baler_hay_equipment catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema** — full baler surface across stages 1–11: `buy_machine`, `lease_machine`, `configure_machine`, `start_work_order`, `manage_forage schedule`, `activate_work_order`, `refuel`, `schedule_maintenance`, `repair_machine`, `lay_up_machine`, `calibrate_equipment`, `sell_forage`, `sell_machine`, auction tools. Schemas use hand-written (lay-up, scheduler pause) and generated fallback forms (`tools/registry.ts:392-427`; `tools/input-schema-fallbacks.json`) [source-verified].
-- **Registration / availability predicate** — `TOOL_REGISTRY` uniqueness at `tools/registry.ts:380-441`; `providerVisibleTools` `:520-522`; `availableToolsForState` `:498-517`; phase gating via `isToolAvailableInPhase` [source-verified].
-- **Handler** — `invokeTool` validates, normalizes aliases (`TOOL_ARG_ALIASES`/`normalizeToolArgKeys`, `tools/registry-types.ts`), enforces idempotency (`runner/dispatcher.ts:774-867`) and records transcripts [source-verified].
-- **Engine mutation** — all mutations flow through handler → engine helpers → `applyEffects`/`postLedgerEntry` and persisted state seams [source-verified].
-- **Scheduler / Night caller** — `runTick` canonical order `tick.ts:26-43`; Night machinery pass `machinery-system.ts:297-314`; shared Night domain pass calls `advanceForageNight` `labor-system.ts:597` [source-verified].
-- **Persisted state + invariants** — `assertStateInvariants` hub including machine-id uniqueness `invariants.ts:795`, inventory lot uniqueness `:807`, safe integers `:892-902`, forage validator `invariants-extra.ts:1051-1079` [source-verified].
-- **Observation / alert** — `buildObservation` opportunities/deadlines/alerts `observe.ts`; enabling-tool integrity `engine/enabling-tool-integrity.ts#validateRegisteredToolReference` [source-verified].
-- **Ledger / NAV settlement** — `postLedgerEntry` balance guard `ledger.ts:157`; scoring buckets include machinery, inventory, receivables `scoring.ts:452-488`; forced-liquidation haircuts `:657-693` [source-verified].
-- **Exact source symbols** — `runTick`, `CANONICAL_SYSTEM_ORDER` (`tick.ts:26-43,149`); `assertStateInvariants` (`state/invariants.ts`); `postLedgerEntry` (`ledger.ts:132-193`); `scoreFarmRun`, `computeNav`, `FORCED_LIQUIDATION_HAIRCUTS` (`scoring.ts`); `invokeTool` (`runner/dispatcher.ts:798`).
-- **Evidence class** — [source-verified] wiring; [committed-artifact] reference baseline; runtime **not re-probed**.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gates
+## Stage notes
 
-| Gate | Status | Basis |
-|---|---|---|
-| Exposed | Pass | all tools registered once [source-verified] |
-| Reachable | Partially | missing combustion/storage capacity/contractor effect |
-| Executed | Partially | own-baler loop executes; contractor/completion divergences |
-| Effective | Partially | feed/sale loop exists; quality and risk partially dead |
-| Observable + recoverable | Pass | status tools/alerts expose state and enabling tools [source-verified] |
-| Settled + durable | Partially | ledger balanced; cold-exposure resale basis wrong (BALER-006) |
-| Repeatable + economical | Not verifiable | no fixed-seed dual-year run; reference does not cover baler |
+- Invariants, ledger and ticks are live; no authorized fixed-seed run was performed, so bale-quality margin and combustion-loss economics are **not verifiable**.
 
-## Findings raised here
+## Linked findings
 
-All findings apply; see `findings-and-fixes.md` for the ranked list and regression scenarios.
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

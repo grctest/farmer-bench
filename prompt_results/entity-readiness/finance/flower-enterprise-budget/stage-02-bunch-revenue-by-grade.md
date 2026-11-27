@@ -1,36 +1,23 @@
-# Stage 2 — Bunch revenue by grade
+# Stage 02 — Bunch revenue by grade
 
-**Gate result:** Exposed ✓ (generic sale tools) · Reachable ✗ · Executed ✗ · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional** (FBE-02).
-
-## Persona
-
-Seed `1`, `standard`, default opening, 365-day horizon. **source-verified** current code; **committed-artifact** intent from `lat.md/marketing-channels.md`, `lat.md/enterprise-economics.md#Chains and sale paths`. Runtime not re-probed.
+**Verdict: Functional for grading and unit gates; no enterprise-specific margin read.**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| `settledLotPriceCents` is the caller-proof price authority | `market-sale-paths.ts#settledLotPriceCents:123-208` | source-verified | Effective ✓ (generic) |
-| Grade haircuts come from one canonical table | `market-sale-paths.ts#GRADE_DISCOUNTS:46-47`; `grade-discounts.ts#GRADE_DISCOUNTS:19-56` | source-verified | Effective ✓ (generic) |
-| Grain settlement ticket is bushel/drying/shrink based | `elevator.ts#buildSettlementTicket:842` | source-verified | Effective (grain only) |
-| No florist a/b/c/cull grades | `grade-discounts.ts:19-56` | source-verified | **Effective ✗** (FBE-02) |
-| No flower base price per bunch | `markets.ts#BASE_PRICES_CENTS:181`; `catalog/data/crops/` | source-verified | Effective ✗ |
-| No flower lot to grade/count | `harvest.ts#harvestToInventory:538-628`; `schemas.ts:43` | source-verified | Reachable ✗ |
-| All four outlets exist generically | `markets-tool-sell-spot.ts#sellSpotToolEntries:94`; `market-channels.ts#marketChannelsToolEntries` | source-verified | Exposed ✓ |
-| No caller price argument at `sell_spot` | `markets-tool-sell-spot.ts:94-150` | source-verified | Effective ✓ (generic) |
+| `settledLotPriceCents`, `GRADE_DISCOUNTS`, `buildSettlementTicket` compute grade revenue | `market-sale-paths.ts#settledLotPriceCents:205-290`, `#GRADE_DISCOUNTS:128-129`, `engine/elevator.ts#buildSettlementTicket` | Payable price = min(booked value, graded market quote); caller price cannot exceed quote | S |
+| Grade order a > b > c > cull | `engine/flower-contract.ts#FLOWER_GRADES:33-38`; `engine/grade-discounts.ts#GRADE_DISCOUNTS` floral rows 0/0.08/0.22/0.65 (CA `flowers.md#Quality`) | Strictly increasing discount → decreasing payable | S/CA |
+| Every florist outlet pays source truth | `tools/registry/market-channels.ts:463-532` unit/grade gates, liens at `593`, capacity at `712`; `market-system.ts:1104,1464` rejects bunch lots on bushel paths | `florist_direct` accepts florist_a/b/c bunches; `flower_cull` cull-only; oil_crush sunflower lb only | S |
+| No caller price / oilseed bushel leak | `market-sale-paths.ts#bushelOnlyLotBlock:43-64`, `#assertBushelOnlyLot:79-89`; `markets.ts#IGNORED_SALE_PRICE_ARGS:118-130` | Flower lots refused by bushel outlets; price keys echoed as ignored | S |
 
-## Full trace
+## Complete trace
 
-- **Public tool / action + schema.** `sell_spot` at `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries:94`; direct/contract outlets in `market-channels.ts`/`markets-specialty.ts`. No flower crop or lot.
-- **Registration / availability predicate.** `registry.ts:714`; sale requires a live lot with resolvable product; no flower lot.
-- **Handler.** `spotQuoteForLot` (`markets.ts:598-650`) → `settledLotPriceCents:123`; grade from `effectiveGradeForLot` (`drying.ts:794`); no flower branch.
-- **Engine mutation.** Generic sale consumes lot and posts cash/receivable; no flower sale.
-- **Scheduler / Night caller.** `tick.ts:26-43` markets slot; `marketing-contracts.ts#settleDueCollections`.
-- **Persisted state and invariants.** Lot grade/quantity/cash validated at `state/invariants.ts:102`. No flower lot.
-- **Observation / alert.** `SaleableLotObservation` (`observe-views.ts:352-407`) for existing lots only.
-- **Ledger / NAV settlement.** `buildSettlementTicket:842`/`postLedgerEntry:141` for grain; no bunch revenue.
-- **Exact symbols.** `market-sale-paths.ts:46,123`; `grade-discounts.ts:19`; `markets.ts:181,598`; `elevator.ts:842`; `drying.ts:794`; `markets-tool-sell-spot.ts:94`.
-
-## Defects
-
-FBE-02 (Critical): no florist grade ladder or cents-per-bunch price, so four graded flower sales cannot be valued. The generic no-caller-price guard is verified live but unreachable.
+- **Tools / actions**: `sell_spot`, `sell_direct`, `sell_product`, contract settlement — all route through `market-sale-paths.ts` graded price and the shared unit gate.
+- **Handler / engine mutation**: ledger posting from `settledLotPriceCents`; no caller-set gross.
+- **Night caller**: `market-system.ts#createMarketSystem` marks and rejects non-bushel lots.
+- **Persisted state / invariants**: lot `grade`, `storageQuality.handlingClass`, inventory quantity in bunches.
+- **Observation / alert**: `get_residue_status`/channel readouts; grade visible on held lots (`storage.ts:1126`).
+- **Ledger / NAV**: `buildSettlementTicket` reconciles one ticket per sale.
+- **Finding**: revenue is real but no per-cut flower revenue total is surfaced (FBE-02).
+- **Evidence class**: S/CA; no runtime probe.

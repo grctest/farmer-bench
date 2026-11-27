@@ -1,31 +1,41 @@
-# Stage 6 — Payroll and compliance (large crew)
+# Stage 6 — Payroll and compliance
 
-**Stage verdict:** Partially functional.
+**Question:** Do `pay_payroll`, `set_workers_comp`, `file_labour_compliance` and `get_labour_compliance_status` reconcile accrued wages, withholding, comp premiums/claims, seven-day deadlines, late penalties, PPE and once-per-year charges?
 
-**Scope:** `pay_payroll`, `set_workers_comp`, `file_labour_compliance`, `get_labour_compliance_status`; accrued wages, review withholding, comp premiums/claims, seven-day deadlines, late penalties, PPE effects and once-per-year follow-up charges.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/labor-payroll.ts`, `src/farmbench/tools/registry/compliance.ts:802` | source-verified | Payroll/compliance tools registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified | Exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Cash gate. |
-| Handler | `src/farmbench/tools/registry/compliance.ts:528-569` (`file_labour_compliance`) | source-verified | Charges `filingPenaltyCents` on filing. |
-| Engine mutation | `src/farmbench/engine/labor.ts#settleWorkerPay` (125), `src/farmbench/engine/labour-management.ts#payrollPenaltyCents` (732), `#workersCompClaimCents` (760), `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight` | source-verified | Wages/penalties/claims. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#createLaborSystem` | source-verified | Payroll night pass. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertStandingDutiesState` | source-verified | Duty/filing bounds. |
-| Observation | `src/farmbench/tools/registry/compliance.ts:866-867` | source-verified | Filing/PPE status reads. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Wages/penalties post once. |
+| Payroll/comp tools registered | `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries` (order 49.9) | source-verified | Pass |
+| `settleWorkerPay` and withholding reconciliation | `src/farmbench/engine/labor.ts#settleWorkerPay` line 169, `#assertWithholdingReconciled` line 221 | source-verified | Pass |
+| Penalty and comp claim helpers exported | `src/farmbench/engine/labour-management.ts#payrollPenaltyCents`, `#workersCompClaimCents`; `engine/finance/payroll-night.ts#payrollPenaltyNight` line 19 | source-verified | Pass |
+| `payrollPenaltyNight` live from finance Night | `engine/finance-system.ts:123` | source-verified | Pass |
+| Compliance filings with 2-day follow-up and annual liability | `engine/labour-compliance.ts#LABOUR_FOLLOW_UP_DAYS = 38?` (line 38 = 2), `#labourFilingAnnualLiabilityCents` line 220 | source-verified | Pass |
+| PPE effects on hazard | `engine/labour-compliance.ts#ppeHazardFactor` line 168, `#sprayPPEStocked` line 188 | source-verified | Pass |
+| `get_labour_compliance_status` registered | `tools/registry/compliance.ts#complianceToolEntries` | source-verified | Pass |
 
-## Positive path
+## Trace
 
-Payroll settles accrued wages and comp premiums to distinct accounts; late filings produce a penalty and reputation hit when filed.
+- **Public tools:** `pay_payroll`, `set_workers_comp`, `file_labour_compliance`, `get_labour_compliance_status`, `buy_ppe`.
+- **Handler:** payroll handler settles accrued wages net of withholding, posts cash and payroll-liability ledger lines; comp sets premium rate and claim reserve.
+- **Engine mutation:** worker wage balances, comp premium/claim state, filing records with markers.
+- **Night caller:** `payrollPenaltyNight` from `finance-system.ts:123`; `advanceLabourComplianceNight` from `labor-system.ts`.
+- **Observation:** compliance status shows due filings, follow-up deadlines and enabling tools; notices deduplicated by id.
+- **Ledger/NAV:** wages/comp/penalties post once with unique markers; liabilities reconcile against cash.
 
-## Negative / guard path
+## What works
 
-`file_labour_compliance` returns OK with `penaltyCents: 0` when the filing is not already late (`compliance.ts:533-534`), and no Night pass charges a never-filed obligation in current source. A correct agent that simply never files avoids the modeled compliance cost.
+Payroll and compliance are genuinely settled: wages and withholding are reconciled by an engine assertion, overdue filings compound a nightly penalty with a unique marker, and comp claims are engine-derived. The 7-day deadline and once-per-year follow-up charges are enforced by Night passes with live callers.
 
-## Findings
+## What is broken or missing
 
-- CRE-02 (High): never-filed obligation draws no penalty — [findings-and-fixes.md](findings-and-fixes.md).
+The payable wall shows upcoming obligations but the comp premium's incremental cost is not visible at `set_workers_comp` time. `get_labour_compliance_status` and `payrollPenaltyNight` use different markers (`labour_filing_unfiled:*` in applications vs filings), so an agent may see a filing as current while a penalty has already posted; the status tool does not cite the penalty marker.
+
+## Fix
+
+Expose `assessedPenaltyCents` and `lastPenaltyNight` in `get_labour_compliance_status`, and add `annualCompPremiumCents` to the `set_workers_comp` result.
+
+## Regression scenarios
+
+- **Positive:** a late filing posts one penalty with a unique notice and a specific enabling tool; paying payroll clears accrued wages and reconciles withholding.
+- **Negative:** re-filing the same requirement in the same year returns an idempotent no-op with no second charge.

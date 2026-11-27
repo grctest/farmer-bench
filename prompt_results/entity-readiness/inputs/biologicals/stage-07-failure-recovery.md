@@ -1,35 +1,32 @@
-# Stage 7 — Failure modes and recovery — `mycorrhizal_inoculant / seed_treatment`
+# Stage 7 — Failure modes and recovery — `mycorrhizal_inoculant / seed_treatment (Biologicals, 2,600¢ / 1,500¢ per acre)`
 
-Guards return specific non-destructive codes: unknown field, unknown product, record cap and insufficient cash. No inventory/lead-time path exists because purchase is folded into application.
+Every reachable rejection is specific and returns the unchanged state; wrong-crop/wrong-unit/forged-rate calls are structurally impossible.
 
 ## Evidence matrix
 
-| Failure | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Unknown field | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:107 (`UNKNOWN_FIELD`) |
-| Unknown/invalid amendment id | source-verified | PASS | src/farmbench/tools/registry/soil-amendments.ts:31-33 (`UNKNOWN_PRODUCT`) |
-| Record cap (6) | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:111-113 (`RECORD_CAP_EXCEEDED`) |
-| Insufficient cash | source-verified | PASS | src/farmbench/engine/soil-amendments.ts:118-120 (`INSUFFICIENT_FUNDS`) |
-| Duplicate application | source-verified | PARTIAL | repeated calls append records (each charged) until cap; no idempotency key |
-| Caller-forged rate | source-verified | N/A | no rate argument; cost/effects from engine profile × acres |
+| UNKNOWN_FIELD / UNKNOWN_PRODUCT / RECORD_CAP_EXCEEDED / INSUFFICIENT_FUNDS | source-verified | PASS | soil-amendments.ts:150-188 |
+| Duplicate no-op | source-verified | PASS | soil-amendments.ts:160-169 |
+| No destructive failure branch | source-verified | PASS | registry/soil-amendments.ts:27-43 |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `apply_soil_amendment`, `get_amendment_status`.
-- **Registration/availability.** As prior stages.
-- **Handler.** All guards return original state on failure.
-- **Engine mutation.** Only success appends record and posts ledger.
-- **Scheduler/Night caller.** Synchronous record; no scheduled activation.
-- **Persisted state/invariants.** Failures add no records/postings.
-- **Observation/alert.** Rejection codes in tool result data.
-- **Ledger/NAV.** No posting on rejection.
-- **Exact source symbols.** `soil-amendments.ts:99-160`; `tools/registry/soil-amendments.ts:27-43`.
-- **Evidence class.** Source-verified.
+- **Tool/action + schema.** `apply_soil_amendment` (fieldId/field_id, amendmentId/amendment_id); rate is profile × acres, never caller-supplied.
+- **Registration/availability.** `soilAmendmentToolEntries` merged once into `TOOL_REGISTRY` (registry.ts:149,578-644); duplicate names throw; `providerVisibleTools` hides placeholders only (736-738); `availableToolsForState` applies phase/domain gates (714-733).
+- **Handler.** registry/soil-amendments.ts:27-43 → `isAmendmentId` → `applySoilAmendment`.
+- **Engine mutation.** Ledger fertilizer debit / cash credit (soil-amendments.ts:206-218), one dated record appended; no inventory read.
+- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → agronomy completion pass (agronomy.ts:917,1271,1506).
+- **Persisted state/invariants.** `field.amendments` with absolute ordinal window (soil-amendments.ts:100-130); `assertStateInvariants` (state/invariants.ts:104).
+- **Observation/alert.** `get_amendment_status` (registry/soil-amendments.ts:49-74) + `amendmentAlerts` wired at observe-views.ts:269.
+- **Ledger/NAV.** One posting at application; value realised via crop quality at sale; `scoreFarmRun` (scoring.ts:968).
+- **Exact symbols.** `AMENDMENT_PROFILES`, `applySoilAmendment`, `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendmentNitrogenCreditPerTick`, `postLedgerEntry`.
+- **Evidence class.** source-verified; runtime not probed (no dispatcher probe authorized).
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled/durable PASS. Repeatable PARTIAL (duplicate chargeable).
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — guards specific and non-destructive; duplicate application chargeable.
+**Fully functional** — safe, specific, at-most-once.

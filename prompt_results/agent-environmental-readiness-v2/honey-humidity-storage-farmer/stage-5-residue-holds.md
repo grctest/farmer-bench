@@ -1,22 +1,7 @@
 # Stage 5 — Residue holds (honey-humidity-storage)
 
-**Status: partially working.** Holds block sale, but do not force processing to pause.
+**Intent.** A residue hold must pause processing/sale before a lot can be cashed (`lat.md/compliance-trade.md#Food safety`).
 
-## Design intent
+**Source-verified chain.** `manage_bees action:treat` (`registry-livestock-bees-actions.ts#manageBeesTreat:449`) sets `miteTreatment` and `honeyWithdrawalUntilTick = ticks + (mite_treatment_days + mite_post_treatment_withdrawal_days)*4` (`:561-564`, catalog 42+14 days). Forced treatment additionally sets `chemicalResidueViolation` and zeroes colony honey (`:622-625`). Harvest refuses withdrawal colonies (`registry-apiary-harvest.ts:83-105`) and stamps extracted lots with `lotHoldUntilTick` (`:254-260, 345-347`). `honeyTradeBlocked` (`:36-59`) re-checks `apiarySaleBlocked` at sale time and returns `HONEY_RESIDUE_VIOLATION` or `HONEY_WITHDRAWAL_ACTIVE`; it is called from `tools/livestock/apiary.ts:33`, `registry-livestock-sales.ts:420` and `registry-livestock.ts:2143`. `bees.ts:813-823` publishes a withdrawal alert; `get_bee_treatment_guard` exposes the state.
 
-Prompt §3.5 asks whether a residue hold actually forces processing to pause before a lot can be sold.
-
-## What works
-
-- `honeyLotHoldUntilTick` (`src/farmbench/engine/food-safety.ts:250-258`) derives a hold tick from the colony's apiary treatment withdrawal; `harvestApiaryHoney` stamps `lotHoldUntilTick` on the minted lot (`registry-apiary-harvest.ts:235-241, 326-328`).
-- `apiarySaleBlocked` (`food-safety.ts:280-291`) checks both the apiary withdrawal and `lotHoldActive` (`:261-270`); the sale tool returns `HONEY_WITHDRAWAL_ACTIVE` with an enabling tool (`registry-livestock-sales.ts:573-585`).
-- Observation and read tools surface `withdrawalActive`/`holdActive` (`observe-views.ts:1458-1461`; `w3-read-tools.ts:418-432`), so the agent can see the hold before attempting a sale.
-
-## What is broken / missing
-
-- The hold blocks **sale** only. `harvestApiaryHoney` still extracts, grades and mints the lot during a live withdrawal (`registry-apiary-harvest.ts:235-241`), so "force processing to pause" is not enforced. The CHANGELOG's "apiary withdrawal holds block honey sales" reflects exactly this narrower behavior.
-- `manage_bees action=treat` sets the withdrawal window (`registry-livestock-bees-actions.ts:405+`), but there is no tool/flag that gates extraction on the same window.
-
-## How to fix
-
-Gate `harvestApiaryHoney` on `apiarySaleBlocked`/`honeyWithdrawalActive` (return `HONEY_WITHDRAWAL_ACTIVE` before minting), or split "extraction" from "processing" so held honey can be extracted but not graded/packed into a saleable lot.
+**Verdict:** holds are enforced at both harvest and every sale path — real state mutation, not notice-only. No blocker; the agent must simply treat before the honey flow or wait out the 56-day withdrawal.

@@ -1,37 +1,24 @@
-# Stage 06 — Live path versus advisory — compost windrow
+# Live path versus advisory — Compost windrow (`compost`)
 
-Gate classification: **Executed Pass** for the three live functions; **helpers Partial (F-11)**.
+Evidence matrix (stage 6 of 9). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Night callers live | finance-system.ts:147; lending-night.ts:166, :124; automation.ts:318 | source-verified | present |
+| Reconciliation/safe have callers | manure-storage.ts:455/:552/:962; :947; registry/manure.ts:595 | source-verified | present (prior claim stale) |
+| Helper only re-exported | public/engine.ts:622; engine-operations.ts:243 | source-verified | re-export plus live internal callers |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: all three live through `manage_manure` | `tools/registry/manure-storage.ts:139-191` |
-| source-verified: Night cure | `manure-storage.ts:411-438` at `finance-system.ts:147` |
-| source-verified: real soil delegation | `manure-storage.ts#applyFinishedCompost:678` → `soil-amendments.ts#applySoilAmendment:99-160` |
-| source-verified: no-call reconciliation helper | `manure-storage.ts#manureReconciliation:297-316` |
-| source-verified: re-export-only storage-safety helper | `waste-system.ts#manureStorageSafe:266-282`, `public/engine.ts:622` |
+- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
+- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
+- **Engine mutation:** entity Compost windrow (`compost`): `MANURE_STORAGE_KINDS` (`manure-storage.ts:78-82`) lists only pit, lagoon, stockpile — **no** `compost windrow`. A windrow is produced by `buildCompostPile` (`:685-740`) from a registered facility's feedstock and bounded by `MAX_COMPOST_WINDROWS = 12` (`:96`, enforced `:706`). Turn/cure labour constants are `COMPOST_TURN_LABOUR_HOURS = 1.5` and `COMPOST_CURE_LABOUR_HOURS = 2` (`:92-94`).
+- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
+- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
+- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
+- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
+- **Evidence class:** source-verified throughout; no runtime probe run.
 
-## Full implementation trace
-
-Public tool/action: `manage_manure action:pile|turn|apply`.
-
-Schema/registration: one entry; no placeholder or shadow registration.
-
-Availability: host facility feedstock and windrow state.
-
-Handler → engine mutation: build/turn/apply all mutate `extendedSystems.manureStorage` and (for apply) fields/ledger.
-
-Scheduler/Night: curing runs Nightly; no scheduler work order binds turning labour.
-
-Observation/alert: status and cured alert.
-
-Ledger/NAV/settlement: only apply posts; windrows have no NAV value.
-
-Invariants: windrow shape validated each tick.
-
-Evidence class: source-verified; no runtime probe.
-
-## Conclusion
-
-`buildCompostPile`, `turnCompost` and `applyFinishedCompost` are genuinely live and reach soil amendments; the documented reconciliation/safety helpers are not part of any production loop and are not credited.
+## Stage-specific trace — live path vs advisory
+- Live: `advanceManureStorageNight` ← `finance-system.ts:147`; `advanceWasteNightTick` ← `finance/lending-night.ts:166`; `sweepMmpDeadlines` ← `finance/lending-night.ts:124`; `wasteInspectionOutcome` ← `automation.ts:318`.
+- Advisory/status-only: `dailyManureKg` is read by `manage_manure action:status` and `daysToFull` only. `manureReconciliation` and `manureStorageSafe` **do** have live callers in current source (`manure-storage.ts:455`, `:552`, `:962`; `:947`; `registry/manure.ts:595`) — the prior "no production callers" claim is **historical/stale**. `mmpCadenceView` is live via `manureAlerts` (`:972`).
+- The prompt identity claim that `MANURE_STORAGE_KINDS`/`WASTE_DUTY_REGULATIONS`/`MANURE_PROFILE_BANDS` "load compost windrow" is false: none of the three tables has that key (**source-verified**; stale/absent symbols recorded as findings).

@@ -1,21 +1,16 @@
 # Stage 7 — Probe
 
-The agent wants to compare a default run with and without a successful appeal and see cash or reputation restored. **Unavailable:** no runtime transcript was obtainable; three fixed-seed attempts failed with injected I/O errors on the shared mount.
+**Status: no completed runtime or paired reference probe.**
 
-## What works
+A fixed-seed dispatcher probe was attempted with `createRun({seed:'1'})`/`createSession`/`invokeTool` under a Node ESM loader with a `bun:sqlite` shim. It never reached tool dispatch (repeated `EIO` on `node_modules` ESM files and a full `/tmp` tmpfs), and Bun 1.3.14 is not installed. No live model was invoked and no tool result is claimed from the attempt.
 
-- Source-verified contrast machinery exists: default posts a haircut and reputation hit (`src/farmbench/engine/marketing-contracts.ts:740-771,900`), appeal restores standing, reputation and clears markers (`src/farmbench/tools/registry/market-channels.ts:141-161,200-202`), so a before/after probe would be meaningful.
-- `get_market_standing` (`market-channels.ts:222-242`) and `get_reputation` expose the two stores a probe would compare.
+Source-verified expected comparison (not observed):
 
-## What is broken or missing for an AI agent
+- **Default run without appeal:** `settleDueForwardContracts` (`src/farmbench/engine/marketing-contracts.ts:754`) posts `receivableCents × 0.5` into cash at `:776-811`, writes `buyer_default:<id>` at `:1286`, lowers standing/reputation at `:875-941`, and emits a write-off notice (`:916-927`). Cash stays at the haircut level.
+- **Same default with a successful appeal:** `appeal_contract_default` (`tools/registry/market-channels.ts:141-305`) charges 25,000c, clears the marker and blacklist, and restores standing/reputation (`:208-288`). It posts no positive cash entry — the 50% haircut is permanent.
 
-- No committed default-vs-appeal transcript exists, and the CLI probe failed three times (`EIO reading .../cli/commands/smoke.ts`, `Cannot find module './cli/commands/archive-run.ts'`, `EIO reading .../cli/commands/report.ts`, `EIO reading .../version.ts`). No result is fabricated.
-- Even with a working probe, the schema gap (F-01) means a schema-driven agent may be unable to supply the evidence needed for the granted arm.
+`docs/reference/scripted-year-baseline.json` has no default/appeal scenario (nearest contract case is `futures_options_settlement` at `:95`), so neither branch is reference-proven.
 
-## How to fix
+**Finding (medium, source-verified):** no seed-1 paired reference asserts the haircut amount, blacklist marker, reputation hit and post-appeal state. Fix: add two scenarios to the reference-year generator differing only by the `appeal_contract_default` call, asserting `cashCents`, `receivableCents`, `defaults`, `blacklistedBuyers`, standing and `reputation.counterparties[buyer].score`.
 
-1. Fix F-01, then re-run `--seed 1` through `createRun → createSession → invokeTool` with a signed `deferred_pay` contract, a forced default, a denied appeal and a granted appeal, committing cash, receivable, `defaults`, `blacklistedBuyers` and buyer score. [[lat.md/validity-evidence#Baselines]]
-
-## Evidence
-
-Probe attempts and exact errors recorded in [findings-and-fixes.md](findings-and-fixes.md#F-06). Source chains: `marketing-contracts.ts:740-771,900`; `market-channels.ts:141-161,200-202,222-242`. [[lat.md/agent-readiness#Sales and valuation prompts]]
+Live-caller chain: `settleDueForwardContracts` (`:754`) vs `appeal_contract_default` (`market-channels.ts:141`). Source-verified, not runtime-probed.

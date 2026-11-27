@@ -1,44 +1,36 @@
-# Stage 2 — Machine readiness
+# Stage 2: Machine readiness
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Trace service intervals, parts/downtime, grounded machines, cold starts, fuel reserve, Night service and paused-order recovery.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`schedule_maintenance` (machinery.ts `machinery/E`), `repair_machine` (machinery-repair.ts M/A/E), `manage_shop` (shop.ts M/A/E), `calibrate_equipment`/`refuel` (machinery-logistics.ts M/A/E).
 
-schedule_maintenance (E), repair_machine (M/A/E), manage_shop (M/A/E), calibrate_equipment (M/A/E), refuel (M/A/E): service intervals, parts/downtime, grounded machines, cold starts, fuel reserve, Night service and paused-order recovery.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/machinery.ts#schedule_maintenance; src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries; src/farmbench/tools/registry/shop.ts#shopToolEntries; src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry / #refuelToolEntry` | entries present with phases E and M/A/E | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#repair_machine / #manage_shop / #calibrate_equipment / #refuel` | machineId/partId/days/kind/litres keys admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation; dry_run in machinery domain | source-verified |
-| Handler | `src/farmbench/tools/registry/machinery-repair.ts#repair_machine` | quote/downtime derived from state | source-verified |
-| Engine mutation | `src/farmbench/engine/shop.ts#completeRepairJob / #repairDowntimeDays; src/farmbench/engine/machinery.ts#repairMachine / #repairQuoteCents / #repairPartsDelayDays` | repair and parts math | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | Night service, cold starts and breakdown rolls | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/machinery.ts#machineGrounded / #readyTick` | grounded/until state persisted | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | paused orders name repair_machine and activate_work_order | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | repair/fuel cash postings | source-verified |
+| Exposed | machinery.ts; machinery-repair.ts; shop.ts; machinery-logistics.ts | source-verified | Pass — one entry each |
+| Executed | machinery.ts#repairQuoteCents:855/#repairDowntimeDays:824 → machinery-repair.ts:256-267 | source-verified | Pass |
+| Effective | machineGrounded→scheduler/capacity.ts:149/217/257 | source-verified | Pass |
+| Observable | get_machinery_status grounded | source-verified | Pass |
+| Recovery | runner/scripted-recovery.ts resume | source-verified | Pass |
+| Settled/durable | repair ledger posting | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-A repair quotes from full-condition value, consumes parts and sets readyTick; Night service and cold-start hazards derive from persisted machine/weather state; paused orders surface recovery tools.
+- **Public tool/action and schema:** `schedule_maintenance` (E), `repair_machine` (M/A/E), `manage_shop` (M/A/E), `calibrate_equipment` (M/A/E), `refuel` (M/A/E)
+- **Registration and availability predicate:** Active machinery domain, cash/parts checks; `schedule_maintenance` only in phase E.
+- **Handler / dispatcher validation & normalization:** Repair computes downtime, parts delay and quote before charging.
+- **Engine mutation:** Condition restored; grounded flag cleared.
+- **Scheduler / Night caller:** Fleet pass applies wear and breakdown hazard (machinery-system.ts:368/384).
+- **Persisted state and invariants:** Machine state persisted and validated.
+- **Observation / alert / recovery:** Paused orders expose repair/refuel enabling tools.
+- **Ledger / NAV settlement:** Repair and fuel costs posted once.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-Grounded or undelivered machines are excluded from capacity; missing parts or bays return a specific rejection rather than a silent success.
-
-## Exact citations
-
-- `src/farmbench/engine/shop.ts#completeRepairJob`
-- `src/farmbench/engine/machinery.ts#breakdownHazard`
-- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`
-- `src/farmbench/engine/calibrated-livestock.ts#axleLimitLb`
-
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

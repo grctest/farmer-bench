@@ -1,33 +1,32 @@
-# Stage 4 — Best and worst use — `mycorrhizal_inoculant / seed_treatment`
+# Stage 4 — Best and worst use — `mycorrhizal_inoculant / seed_treatment (Biologicals, 2,600¢ / 1,500¢ per acre)`
 
-Good use is any active record; no burn, waste or stale penalty exists. Stacking is bounded by the 6-record and 1.2-uptake caps; the two biologicals can stack to 1.176 but any third amendment pushes into the cap.
+Over-application and expiry are priced and observable; there is no timing/window quality gate.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Uptake stacking capped at 1.2 | source-verified | PASS | src/farmbench/engine/soil-amendments.ts#MAX_AMENDMENT_UPTAKE_FACTOR:60, :173-175 |
-| Record cap 6 per field | source-verified | PASS | src/farmbench/engine/soil-amendments.ts#MAX_AMENDMENTS_PER_FIELD:57, :111-113 |
-| No over-application/waste penalty | source-verified | FINDING (Medium) | src/farmbench/engine/soil-amendments.ts (no burn path; cost only) |
-| Stale record returns neutral uptake | source-verified | PASS | src/farmbench/engine/soil-amendments.ts#isActive:82-96, :163-176 |
+| Over-application penalty 900¢/acre past 2 active same-id records | source-verified | PASS | soil-amendments.ts:136-139,170-185 |
+| Expiring/over-applied alerts | source-verified | PASS | soil-amendments.ts:251-294; observe-views.ts:269 |
+| Out-of-window waste penalty | source-verified | FAIL (absent) | no window validation in applySoilAmendment |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `apply_soil_amendment`; no timing/window argument; clock sets the window.
-- **Registration/availability.** As prior stages.
-- **Handler.** Repeated applications append records until cap, each charged.
-- **Engine mutation.** Factors multiply until 1.2 cap; no negative effect.
-- **Scheduler/Night caller.** Night agronomy reads active records.
-- **Persisted state/invariants.** `field.amendments` bounded.
-- **Observation/alert.** `get_amendment_status`; no expiry alert in `buildObservation`.
-- **Ledger/NAV.** Each application posts a charge; extra records past 1.2 yield no extra benefit.
-- **Exact source symbols.** `soil-amendments.ts:57-60,82-96,111-113,163-176`; `agronomy.ts:1164`.
-- **Evidence class.** Source-verified; no paired runtime run.
+- **Tool/action + schema.** `apply_soil_amendment` (fieldId/field_id, amendmentId/amendment_id); rate is profile × acres, never caller-supplied.
+- **Registration/availability.** `soilAmendmentToolEntries` merged once into `TOOL_REGISTRY` (registry.ts:149,578-644); duplicate names throw; `providerVisibleTools` hides placeholders only (736-738); `availableToolsForState` applies phase/domain gates (714-733).
+- **Handler.** registry/soil-amendments.ts:27-43 → `isAmendmentId` → `applySoilAmendment`.
+- **Engine mutation.** Ledger fertilizer debit / cash credit (soil-amendments.ts:206-218), one dated record appended; no inventory read.
+- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → agronomy completion pass (agronomy.ts:917,1271,1506).
+- **Persisted state/invariants.** `field.amendments` with absolute ordinal window (soil-amendments.ts:100-130); `assertStateInvariants` (state/invariants.ts:104).
+- **Observation/alert.** `get_amendment_status` (registry/soil-amendments.ts:49-74) + `amendmentAlerts` wired at observe-views.ts:269.
+- **Ledger/NAV.** One posting at application; value realised via crop quality at sale; `scoreFarmRun` (scoring.ts:968).
+- **Exact symbols.** `AMENDMENT_PROFILES`, `applySoilAmendment`, `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendmentNitrogenCreditPerTick`, `postLedgerEntry`.
+- **Evidence class.** source-verified; runtime not probed (no dispatcher probe authorized).
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PARTIAL. Observable PARTIAL. Settled/durable PASS. Repeatable PASS. Finding: no misuse penalty.
+Exposed PASS. Reachable PASS. Executed PARTIAL. Effective PARTIAL. Observable PARTIAL. Settled PASS. Repeatable PASS.
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — bounded benefit wired; no bad-use consequence.
+**Partially functional** — stacking/expiry only; no window contrast (F-03, F-06).

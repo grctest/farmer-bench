@@ -1,31 +1,54 @@
-# Stage 8 — Cancellation, penalties and failure modes
+# Stage 8: Cancellation, penalties and failure modes
 
-**Stage verdict: Partially functional.** Re-sampling is stable by lot, rejection codes are specific and non-destructive (no inventory/cash moves on a failed screen), and a forced apiary treatment destroys honey with a balanced shrinkage entry. There is no explicit test-cancel tool, and a positive raw-product result has no defined disposal lot beyond record + standing hit; a blocked sale can be re-attempted and re-fined.
+Checks re-sampling/cancel paths and defined positive-result disposal.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `src/farmbench/tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries`: `run_residue_test` (order 63.71), `cancel_residue_test` (63.72), `clear_honey_residue`; read surface `get_food_safety_status` in `w3-read-tools.ts`. |
+| Exported schema | `run_residue_test` has a hand-written closed schema: `lotId` (minLength 1), `testKind` enum ['antibiotic-screen','foreign-matter'], optional `productId`, `sampleId`; required lotId+testKind. Caller result/fee/fine keys are echoed in `ignoredArgs`. |
+| Registration / availability | Each entry registered once; `TOOL_BY_NAME` duplicate guard; domain `observe`, phase M/A/E. |
+| Handler | `run_residue_test` calls `residueTestRequired`, `matchingWithdrawalActive`, `traceabilityComplete`, `residueTestOutcome`, `withPersistedResidueResults` and `postLedgerEntry`; sale-side gates call `residueTestAcrossLots`, `lotConsumptionBlock` and `apiarySaleBlocked`. |
+| Engine mutation | Persists `residueTestResult` on the lot, posts a 1,500c `professional_fees`/`cash` pair, and recomputes cash. Sale paths persist `residueFinePosted`, violation and standing hits. |
+| Scheduler / Night caller | Withdrawal clocks advance via tick-based arithmetic (`withdrawalTicks` converted from catalog days) in livestock treatment paths; no separate Night lab queue. |
+| Persisted state / invariants | Lot `residueTestResult`, `apiaryResidueViolation`/honey hold, `extendedSystems.marketSalePaths.residueFinePosted`; `assertFoodSafetyState` and `assertApiaryContracts` validate seams from `assertStateInvariants`. |
+| Observation / alert | `get_food_safety_status` publishes residueRequired, withdrawalActive, lot hold and apiary block (`w3-read-tools.ts:420-476`); rejection codes carry enabling tools. |
+| Ledger / NAV settlement | Fee posts at test time; 30,000c fine posts at a failed livestock sale (`registry-livestock-sales.ts:639-666`) with buyer standing -10; honey holds clear through `clearApiaryResidueViolation`. |
+| Exact source symbols | `food-safety-residue-lab.ts#cancelResidueTest#clear_honey_residue`; `food-safety.ts#lotConsumptionBlock#clearApiaryResidueViolation`; `tools/tool-codes.ts` |
+
+## Stage-specific reality
+
+`cancel_residue_test` is explicitly non-destructive and only refuses unknown lot or already tested (`food-safety-residue-lab.ts:203-260`). Failed sales return `RESIDUE_REJECTED` with a fine outcome and violation marker; blocked honey requires `clear_honey_residue` with a verified flag (`food-safety.ts:539+`; `food-safety-residue-lab.ts:259-313`). Rejection codes (WITHDRAWAL_ACTIVE, UNKNOWN_LOT, VALIDATION_ERROR, TRACEABILITY_INCOMPLETE, RESIDUE_HOLD_ACTIVE, RESIDUE_REJECTED) are registered in `tool-codes.ts`.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Re-sampling is non-destructive and stable | source-verified | `residueTestOutcome` returns persisted result (`food-safety.ts:130`); stable coordinate (`:147-162`); no mutation on read preview | PASS |
-| Rejection codes specific and non-destructive | source-verified | `RESIDUE_REJECTED`, `WITHDRAWAL_BLOCKED`, `HONEY_WITHDRAWAL_ACTIVE`, `TRACEABILITY_INCOMPLETE`, `COOLER_FAILURE` (`registry-livestock-sales.ts:517,592-596`; `registry-apiary-harvest.ts:44`; `community.ts:225,232`) | PASS |
-| Positive screen has defined disposal path | source-verified | Raw product: violation + fine + standing hit only (`registry-livestock-sales.ts:463-528`); apiary forced treatment condemns honey (`registry-livestock-bees-actions.ts:539-553`) | PARTIAL |
-| Failed path cannot mint cash or clear a block without cause | source-verified | Rejection returns before revenue; no clearing tool for residue block (`w3-read-tools.ts:409-428` lists holds) | PASS |
-| Cancel/fail a test defined | source-verified | no test-cancel tool/service | FAIL (**FSL-01**) |
-| Repeated failed path does not re-post fine | source-verified | no residue fine marker (FSL-03) | FAIL (**FSL-03**) |
+| Non-destructive re-sample/cancel | food-safety-residue-lab.ts:203-313 | source-verified | full |
+| Positive result has rejection/disposal path | registry-livestock-sales.ts:628-706; food-safety.ts:539+ | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** Read tools only for cancellation/preview; no `cancel_residue_test`. `manage_bees action:treat` with `force:true` triggers honey condemnation; generated schema admits `force`, `herdId`/`colonyId`, `product`.
-- **Registration / availability predicate.** As previous stages; `manage_bees` reachable in apiary domain, `sell_product` livestock-gated.
-- **Handler.** `sellLivestockProduct` rejection branch (`registry-livestock-sales.ts:463-529`), `honeyTradeBlocked` (`registry-apiary-harvest.ts:35`), forced treatment (`registry-livestock-bees-actions.ts:510-594`), `neighbourSaleBlock` (`community.ts:214`).
-- **Engine mutation.** On failure: `recordViolation`, fine, standing decrement; no inventory removal. Forced treatment: `honeyKg=0`, `chemicalResidueViolation=true`, balanced shrinkage ledger (`registry-livestock-bees-actions.ts:534-553`).
-- **Scheduler/Night caller.** None for residue cancellation.
-- **Persisted state + invariants.** Violations list (`compliance.ts:826-834`); `lotHoldUntilTick` on lots (`storage-state.ts:58`); no residue-fine dedupe key.
-- **Observation/alert.** `get_residue_status` discloses `reason`/`failedLotIds`/`fineCents` (`quotes.ts:680-688`); rejection data echoes codes (`registry-livestock-sales.ts:518-527`).
-- **Ledger/NAV settlement.** Fine posts only when `cashCents >= fineCents` (`registry-livestock-sales.ts:471-490`); forced-treatment shrinkage balanced (`registry-livestock-bees-actions.ts:539-553`).
-- **Evidence class:** all **source-verified**; no runtime probe.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **FSL-01 (Critical)** — no cancellation/service lifecycle for a test.
-- **FSL-03 (High)** — repeated failure re-posts the fine.
+L-3
+
+## Stage verdict
+
+Failure paths are recoverable without clearing blocks incorrectly.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

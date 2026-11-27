@@ -1,16 +1,10 @@
 # Stage 5 — Fieldwork and stress effects
 
-**Design intent.** `lat.md/land-water.md#Drainage` and `lat.md/crops.md#Crop development` say rain-driven trafficability and crop water stress change daily decisions; the previous audit claimed these gates were unreachable.
+**Verdict: FUNCTIONAL — rain changes real daily work windows and crop water stress.**
 
-**Exposed / reachable / functional**
+- Fieldwork gating: `src/farmbench/engine/agronomy.ts:955-970` sets `trafficable = !floodActive && (isTrafficable(soil) || tileReopensField(...))`. `isTrafficable` (`src/farmbench/engine/soil.ts:630-632`) uses `soilTrafficabilityReason` (`:462-472`): frozen < 2 °C, available-water fraction ≥ 0.85, or WFPS ≥ 0.75 blocks work. Rain reaches soil water via `settleFieldWeatherAndSoil` (`src/farmbench/engine/agronomy-field-weather.ts:249-272`).
+- Work windows combine trafficability with smoke/lightning (`src/farmbench/engine/work-windows.ts#assessWorkWindow`), surfaced in `buildObservation` (`observe-views.ts:1485-1494`).
+- Crop stress: the live water channel is the stage-weighted ET-deficit path (`src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#etDeficitYieldFactor`) consumed at `agronomy.ts:1245-1255` and `:1432-1435`; `src/farmbench/engine/soil.ts#waterStress` (`:620-627`) is only an advisory/legacy read (callers: `agronomy.ts:1435` legacyWaterQuality, `automation.ts:409`, spatial cell tick), not the settlement multiplier. `lat.md/crops.md#Yield and harvest` explicitly marks `waterStressFactor` advisory.
+- **Note:** `lat.md/weather.md#Work windows` describes the wet gate as "~95% field capacity"; current source uses 0.85 plant-available-water fraction **or** 0.75 WFPS (`soil.ts:400-411`), so the prose is stale but the mechanism is stricter and live.
 
-- `settleFieldWeatherAndSoil` (`src/farmbench/engine/agronomy-field-weather.ts:34-249`) feeds each field's `localWeather.precipMm` into `updateSoilWithFlux` (`:203-211`), so realized rain changes soil water, runoff, WFPS and N flux every tick.
-- Trafficability is recomputed per field in `createAgronomySystem` (`src/farmbench/engine/agronomy.ts:721-731`) through `isTrafficable` (`src/farmbench/engine/soil.ts:575`) plus `tileReopensField`; it is published in `get_field_status`/observation and hard-gates work orders with a priced `trafficOverride` (`lat.md/scheduler.md:11`).
-- Water stress reaches yield via `etWaterQualityFactor` / stage-weighted `WATER_STRESS_KY` (`agronomy.ts:1138-1154`, `lat.md/crops.md:23`).
-
-**Broken / missing for an AI agent**
-
-- The 0.95 field-capacity trafficability threshold (`soil.ts#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION` :400) is rarely reached for the standard loam opening; `lat.md/weather.md:35` itself notes non-trafficable days are freeze-driven. Rain-driven work stoppages are therefore much rarer than the calibrated regime implies.
-- The regime multiplier is applied in two shapes: `applyClimateRegime` (fixed factors, `weather.ts:982-1064`) for a fresh regime vs `applyClimateRegimeState` (severity-scaled, `:1401-1455`) for a persisted regime; the agent sees only the resulting weather, not which path applied.
-
-**Fix.** Calibrate the wet trafficability threshold against the live water distribution (or add per-texture thresholds) so wet spells actually block fieldwork, and publish the active regime's applied multipliers in the observation.
+Design intent: `lat.md/crops.md#Crop development`, `#Yield and harvest`; `lat.md/land-water.md#Drainage`.

@@ -1,45 +1,27 @@
-# Findings and fixes — field history and rotation memory (`field state`)
+# Findings and fixes — field history and rotation memory
+Ranking: Critical 0, High 0, Medium 1, Low 1. Every finding is source-verified; none runtime-probed. No source, test, catalog, config or `lat.md/` file was modified.
+### F-04 — Rotation-quality helper chain has no live caller [Medium]
 
-Severity-ranked. All claims are source-verified against current `src/farmbench` unless marked otherwise. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
+- **Evidence (source-verified):** field-history.ts#plantingRotationQuality is used only by field-history.ts#withPlantingHistoryQuality, which has no call site in current source. The planting work-order builder instead publishes advisory `rotationIntervalYears`/`rotationViolated` facts (registry-work-order-planting.ts:227-305), so the published quality credit/penalty does not reach establishment. rotationAcceptance is live through crop-zones.ts#rotationPenaltyForZone (line 1113), so the penalty itself is not wholly dead.
 
-### F-13 — Documented land-rights and lease advisory helpers have no live caller [High]
+- **Exact fix:** Call withPlantingHistoryQuality from the crop-completion establishment path (crop-completion.ts) so history-derived quality changes the stand's initialQuality, and surface the factor in get_field_status.
 
-- **Evidence:** `parcel-transfers.ts#drainageAssessmentCents`, `#seedProductionContractCents`, `#practicePremiumCentsPerAcre`, `leases.ts#cropShareSettlementCents`, `lease-engine.ts#leaseEarlyTerminationCents`, `#leaseImprovementCompensationCents`, `programs.ts#crpEnrollmentEffects` — grep finds definitions only (plus public-barrel re-exports for cropShareSettlementCents/crpEnrollmentEffects); no engine or tool call site.
-- **Impact:** Advertised drainage assessments, seed-production premiums, practice premiums, crop-share cents, early-termination/improvement compensation and CRP enrolment effects have no production path; the prompts ask to prove or disprove them and source disproves.
-- **Exact fix:** Either wire `src/farmbench/engine/parcel-transfers.ts#drainageAssessmentCents/#seedProductionContractCents/#practicePremiumCentsPerAcre`, `engine/leases.ts#cropShareSettlementCents`, `engine/lease-engine.ts#leaseEarlyTerminationCents/#leaseImprovementCompensationCents` and `engine/programs.ts#crpEnrollmentEffects` into named public tools/Night paths with state-derived inputs, or remove them from the implementation map and mark them explicitly unimplemented in `plan-prompt/land-0*.md`.
-- **Positive regression scenario:** After wiring, each helper posts or prices exactly one state change reachable from a registered tool and appears in observation/NAV.
-- **Negative regression scenario:** Calling the tool with an invalid rate or missing prerequisite returns a specific rejection code and leaves state byte-identical.
+- **Symbol targets:** engine/field-history.ts#plantingRotationQuality/#withPlantingHistoryQuality; tools/registry-work-order-planting.ts
 
-### F-06 — Prompt-note defects are stale in current source [Medium]
+- **Positive regression scenario:** A legume/alfalfa/cover predecessor raises initial stand quality by the published factor and the value persists on the stand.
 
-- **Evidence:** Prompt note claims renegotiations are stored accepted|refused so `expireRentRenegotiations` never sees pending; source `tools/registry/land-auctions.ts#request_rent_renegotiation` stores status:"pending" (l.641) with a 14-day deadline and `lease-engine.ts#expireRentRenegotiations` transitions pending->expired (l.1377-1388). Prompt note calls `leases.ts#leaseNoticeRequiredDay`/`#missedNoticeRecurrenceDay` advisory with no engine callers; source shows live calls at `lease-engine.ts#1197` and `#1244`.
-- **Impact:** The audit narrative asserts defects that current code does not have; a reader may "pass" a non-defect or miss the real behavior.
-- **Exact fix:** Update `plan-prompt/land-0*.md` notes (documentation only) to state that pending renegotiations and notice-day helpers are live; no source change is required for these two specific claims.
-- **Positive regression scenario:** A pending request reaches its decision deadline and is expired once with a notice; a day-185 renewal uses leaseNoticeRequiredDay and missedNoticeRecurrenceDay.
-- **Negative regression scenario:** A decided or expired request is not re-expired and rent is not re-mutated by `decide_rent_renegotiation`.
+- **Negative regression scenario:** Repeated corn on the same field lowers initial quality by the published acceptance factor and a missing history stays neutral.
 
-### F-12 — Missed-notice renegotiation expiry uses pending status (verified live) [Medium]
 
-- **Evidence:** `lease-engine.ts#expireRentRenegotiationsForState` is the state-level sweep (l.1413) and is called from `financial-lifecycle.ts#343`; requests are stored pending in `land-auctions.ts#641` with a 14-day deadline from `#rentRenegotiationDeadline`.
-- **Impact:** Not a defect: the renegotiation deadline/expiry loop is live and specific. Recorded here because the prompt note asserts the opposite; agents cannot treat the path as dead.
-- **Exact fix:** No source fix. Keep `lease-engine.ts#decideRentRenegotiationForState` as the single decision writer and preserve ALREADY_DECIDED/UNKNOWN_REQUEST codes.
-- **Positive regression scenario:** A pending request decided on day < deadline applies the priced rent once and returns accepted/refused.
-- **Negative regression scenario:** A request past its deadline returns ALREADY_DECIDED/expired and does not change rent or standing.
+### F-10 — Dated audit findings in these folders assert dead helpers and missing observation that current source disproves [Low]
 
-### F-08 — History helpers are caller-free and invariants do not guard history [Medium]
+- **Evidence (source-verified):** The Nov-26 audit packs recorded drainageAssessmentCents/seedProductionContractCents/practicePremiumCentsPerAcre, cropShareSettlementCents, leaseEarlyTerminationCents and leaseImprovementCompensationCents as dead, and said get_field_status/get_land_auctions omit parcel features and soil class. Current source shows live callers at observability.ts:545-557 and leases.ts:1363/1578/1592, and soilClass/parcelFeatures at observability.ts:529-544 and land-auctions.ts:187-198. Those findings are historical, not current.
 
-- **Evidence:** `field-history.ts#withFieldAndZoneHistory`, `#withZonedHistory`, `#withFieldZoneHistories`, `#withPlantingHistoryQuality` have no callers; harvest writes use `crop-completion.ts#withFieldHistory` (l.2108/2132). No fieldHistory/zoneHistory ordering or duplicate check exists in any `state/invariants*.ts`.
-- **Impact:** Stage 2/11 history-merge helpers in the prompt are advisory-only; a duplicated or out-of-order history entry would not be rejected by assertStateInvariants.
-- **Exact fix:** `src/farmbench/engine/state/invariants.ts` — add a bounded-history check asserting <=4 records, strictly increasing yearIndex and no duplicate crop/year; wire `withFieldAndZoneHistory` into `crop-completion.ts#2108` as the single harvest writer.
-- **Positive regression scenario:** A fifth harvest drops the oldest record and invariants pass; a zoned field merges one entry per harvest with no duplication.
-- **Negative regression scenario:** A hand-injected duplicate yearIndex or 5+ records fails assertStateInvariants with a specific label and does not reach scoring.
+- **Exact fix:** No source fix. Regenerate or annotate the dated packs so readers do not grade fixed behavior as an open defect.
 
-### F-10 — Observation does not expose parcel-level features or auction soil class [Medium]
+- **Symbol targets:** tools/registry/observability.ts; tools/registry/leases.ts; tools/registry/land-auctions.ts
 
-- **Evidence:** `tools/registry/observability.ts#get_field_status` exposes field.soilClass, soil state, drainage, zones and fieldHistory but not parcel features; `tools/registry/land-auctions.ts#get_land_auctions` exposes acres/opening/reserve/rent but no soilClass or flood/program flags.
-- **Impact:** Stage 1/10 claims that observations disclose flood risk, program eligibility, yard/shed/hopper and A+ soil are not met for the parcel entity.
-- **Exact fix:** `src/farmbench/tools/registry/observability.ts#get_field_status` and `#get_land_auctions` — join catalog parcel features and soilClass into each row from `context.catalog.parcels`.
-- **Positive regression scenario:** get_field_status on F-001 shows home_yard/shed/hopper and soil class B; get_land_auctions shows soil A for hill_quarter.
-- **Negative regression scenario:** A field with no parcelId returns rows without feature keys (no crash, no fabricated labels).
+- **Positive regression scenario:** A current re-audit marks those items FIXED with the exact live caller lines.
 
-Shared advisory helpers with no live caller are findings, not passes. The prompt's two stale notes are recorded as F-06/F-12. No source, test, catalog, config or `lat.md/` file was modified.
+- **Negative regression scenario:** A regression that removes any of those callers re-opens the finding; absence of the caller in a dated pack is not evidence of absence in current source.
+

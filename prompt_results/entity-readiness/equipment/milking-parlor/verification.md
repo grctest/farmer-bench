@@ -1,57 +1,52 @@
-# Verification — Milking parlor audit
+# Verification — milking parlor (6-stall) (`milking_parlor`)
 
-## Scope and procedure actually followed
+## Evidence classes used
 
-- Read the full prompt `plan-prompt/equipment-12-milking-parlor.md`.
-- Read every non-test `lat.md/*.md` file (excluded `lat.md/tests/**` and `lat.md/.cache/**`) plus root `README.md` and `CHANGELOG.md`. Current map used: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`. `plans/` and `deferred/` were not used to establish status.
-- Traced current `src/` first: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handlers → engine helpers → scheduler/Night → observation → ledger/scoring → invariants. Searched for callers of every named helper in the prompt. Prior audits were not consulted for status.
-- `lat search` returned no results (no semantic index); direct reads were used. Lat design docs were treated as **historical** intent, never as proof of current behavior.
-- No source, test, catalog, config or `lat.md/` file was modified. No sibling folder under `entity-readiness/equipment/` was read for status or written.
+| Class | Count in this audit | Meaning |
+|---|---|---|
+| source-verified | 100% of stage rows | Direct read of current `src/farmbench/**` at the cited file/line. |
+| committed-artifact | catalog rows, `lat.md/*.md`, `README.md`, `CHANGELOG.md` | Dated design/catalog evidence, not runtime proof. |
+| runtime-probed | 0 | No dispatcher or engine call was executed. |
+| historical | 0 used as proof | Prior audit folders were not consulted for status. |
 
-## Evidence labels
+## What was read
 
-| Label | Used for |
-|---|---|
-| **source-verified** | All stage claims, all findings, all `file:line` symbols. |
-| **committed-artifact** | `README.md:3` / `lat.md/validity-evidence.md:11` published scripted-year figures cited in stage 12. |
-| **historical** | Lat remediation/proposal prose treated as intent only. |
-| **runtime-probed** | **None.** |
+- `lat.md/*.md` (all non-test top-level design docs), root `README.md` and `CHANGELOG.md`, with `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` treated as the implementation map; `plans/` and `deferred/` were not used for status.
+- Catalog rows for `milking_parlor` (`equipment.json:937-963`), `catalog/equipment.ts`, and the sibling loader/grain-handling catalogs where a truck action depends on them.
+- `engine/machinery.ts`, `engine/machinery-system.ts`, `engine/equipment-acquisition.ts`, `engine/calibration.ts`, `engine/crop-haul.ts`, `engine/dairy-operations.ts`, `engine/scheduler/*`, the machinery tool registries and `engine/observe*.ts`, `engine/tick.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`.
 
-## Explicitly not executed
+## What was NOT re-probed
 
-- No `bun test`, no `bun run check`, no individual gate script, no `reference:year`/`reference:check`.
-- No dispatcher probe of any kind (the prompt requires explicit operator authorization; none was given). Runtime is **not re-probed**.
-- No live model provider, no `farmbench run`, no CLI invocation. Therefore no claim of runtime success, no observed tool result and no seed-specific profitability for this parlor persona.
+- No `bun test`, no full `lat check` chain, no live model provider, no public-dispatcher call (explicit operator authorization not given).
+- No fixed-seed 365-day run; profitability and technical reachability of a specific tool path remain unverified at runtime.
+- Stale or absent symbols are reported as findings, not repaired; source, tests, catalogs, config and `lat.md/` were not modified.
 
-## Persona framing (declared, not probed)
+## Symbol presence check (source-verified)
 
-Seed `1`, ruleset `standard`, opening `standard` (`src/farmbench/engine/state/opening-scenarios.ts:23`), horizon 365 days / 1460 ticks (`src/farmbench/core/calendar.ts:12,30`; `src/farmbench/season/manager.ts:8`). These are framing choices for the trace, **not** evidence of a run.
+| Named symbol | Present at current source | Live caller found |
+|---|---|---|
+| `parseEquipmentCatalog` / `EQUIPMENT_OPERATIONS` / `validateMachine` | yes (`catalog/equipment.ts:169-245`) | yes, `parseEquipmentCatalog` calls `validateMachine` (`:189`) |
+| `applyMachineWear` / `weatherWearMultiplier` / `breakdownHazard` | yes (`engine/machinery.ts:152-276`) | yes, `machinery-system.ts:382-395` |
+| `machineGrounded` / `GROUNDED_CONDITION` | yes (`:508-509,578-580`) | yes, `machine-capability.ts`, `machinery-system.ts:436-447` |
+| `machineFuelBurnL` / `machineHoursUntilService` / `machineMaintenanceCostCents` | yes (`:1280-1304,213-229`) | yes, `machinery-system.ts:347,1724-1799` |
+| `buyMachine` / `leaseMachineCostCents` / `sellMachine` | yes (`equipment-acquisition.ts:53-112`) | yes, `machinery.ts:1302,1762,1601` |
+| `checkMachineConfigure` / `repairDowntimeDays` / `repairQuoteCents` / `repairNetNavCents` | yes (`machinery.ts:701-794,824-920`) | yes, configure/repair registries |
+| `resaleValueAtCondition` / `realisticResaleValueCents` / `auctionRealisedGrossCents` / `auctionSettlement` | yes (`:400-492,1560-1616,1711-1730`) | yes, `machinery.ts:1543-1545`, `machinery-auction.ts:199-260` |
+| `CALIBRATION_KINDS` / `CALIBRATION_INTERVAL_DAYS` | yes (`calibration.ts:45-95`) | yes, calibrate handler and consequence paths |
+| `coldStartFailureRisk` / `machineColdExposureLossPct` | yes (`machinery.ts:1307-1348`) | yes, `machinery-system.ts:317-320,1683-1703` |
+| `createMachinerySystem` / `applyMachineLayUp` / `runScheduledMaintenance` / `MACHINE_LAY_UP_COST_CENTS` | yes (`machinery-system.ts:217,1541,1724,1455`) | yes, Night phase `:515-524` |
+| `storageCapacityAvailable` / `safeStorageMoisture` / `dieselQuoteCentsPerL` | yes (`storage-logistics.ts:371`, `drying.ts:91`, `machinery.ts:1152`) | yes |
+| `buildObservation` / `runTick` / `postLedgerEntry` / `scoreFarmRun` / `assertStateInvariants` | yes | yes, `tick.ts:99-104` |
 
-## Source checks that can be asserted
+## Stale claims corrected
 
-- **Catalog identity/uniqueness proven**: one `milking_parlor` row (`equipment.json:826-852`); parser rejects duplicate ids (`equipment.ts:164-177`); not in `starting_fleet`, so acquisition is required.
-- **No duplicate/shadow tool registration proven**: `TOOL_REGISTRY` throws on duplicate names (`tools/registry.ts:431-441`); `providerVisibleTools`/`PLACEHOLDER_TOOL_NAMES` hide placeholders (`registry.ts:519-522,564-569`); none of the parlor tools is a placeholder.
-- **Schema parity gap proven**: `timesPerDay` appears only in the broad dispatch key set (`registry.ts:221-240`), not in the exported `manage_livestock` provider key list (`tools/input-schema-fallbacks.json`; `input-schema-fallbacks.ts:574-590`); providers project `exportToolSchemas()` (`providers/prompt.ts:732-751`).
-- **No work-order path proven**: `construct` is enumerated in work-order/equipment operation lists (`work-orders.ts:32`, `equipment.ts:28`) with no creating tool or completion handler; the only milking gate is the delivered-parlor boolean (`registry-livestock.ts:723-743`).
-- **No wear path proven**: `applyMachineWear` callers are work-order-bound (`machinery-system.ts:159-166,232,249`; `scheduler/index.ts:1597`); collect touches only herd/lot/ledger state (`registry-livestock.ts:916-968`).
-- **Machine helpers live but irrelevant to milking proven**: condition→rate and grounding exist (`machinery.ts:214-221,331-332,401-403`) but their live callers are scheduler work orders and capacity (`scheduler/index.ts:600`; `scheduler/capacity.ts:65,91`).
-- **Cold seam unreachable proven**: `fuel_capacity_l: null` on the parlor row (`equipment.json:851`); cold-start/exposure branches require `fuelTankL !== undefined` (`machinery-system.ts:182-185,1086-1088`).
-- **No calibration seam proven**: `CALIBRATION_KINDS`/intervals cover only planter, sprayer, combine, tyres (`calibration.ts:35-40,55-63`); `applyCalibrationConsequences` has no parlor branch (`machinery-system.ts:620-715`).
-- **Lease non-return proven**: expiry fields written but never read (`tools/registry/machinery.ts:834-835`; `obligations-night.ts:335-383`); `leased: true` only in return data (`tools/registry/machinery.ts:821`), leaving the auction guard dead (`machinery-auction.ts:44-50`).
-- **Milk sale chain and no double count proven**: collect credits `livestock_sales` at book value (`registry-livestock.ts:917-929`); sale credits only the margin over book (`registry-livestock-sales.ts:911-937`).
-- **Invariants/tick order present**: `runTick` validates after every tick (`engine/tick.ts:80-103`); machinery is slot 9 of the canonical order (`tick.ts:26-43`).
+- **parlor-cow (Medium)** — Parlor collect defaults to one cow and clears per-cow sale blocks
+- **dairy-obs (Medium)** — Dairy-machine state is persisted but absent from `get_machinery_status`
+- **odom-drift (Low)** — Design doc says the 500 km odometer is realism-only; source runs it in every ruleset
+- **auction-fee (Low)** — The 7,500¢ fee is charged on a failed settlement, not when relisting
 
-## What source-only cannot prove
+## Verdict recap
 
-- A dispatcher call reaching any parlor handler with a specific argument set (idempotency replay, batch rollback, phase-lock behavior at runtime).
-- The fixed-seed 365-day cash/NAV reconciliation for a parlor-owning persona, or a second-year replay of condition/mastitis/withdrawal.
-- That any published profitability flag applies to this entity rather than the generic scripted driver.
-- Whether a condition-sensitive milking path would be profitable at any seed once MP-01/MP-04 are fixed.
-
-## Knowledge-graph validation
-
-`lat check` was run post-task and reported **Check failed** with no detail returned. This audit changed no `lat.md/` file and no source file (hard constraint) and wrote only the documents in this folder, so the failure cannot originate from this audit's content. It is recorded here rather than repaired because modifying the graph is explicitly out of scope for this prompt.
-
-## Bottom line recorded
-
-Overall **Partially functional**; technical support **Partially functional**; economic result **Not verifiable**. Ranked findings MP-01/MP-02 (Critical), MP-03–MP-06 (High), MP-07–MP-10 & MP-12 (Medium), MP-11 (Low).
+- Overall: **Partially functional**
+- Technical support: **Partially functional (stall cap, operator/skill gate, wear, mastitis/SCC, withdrawal and component settlement are live; default cow count and dairy-state observability have gaps)**
+- Economic result: **Not verifiable from source alone; parlor-condition yield delta requires a probe**

@@ -1,39 +1,21 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (preventive herd-health farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** Health status, herd status and observation are registered, provider-visible and carry livestock prerequisites. No runtime probe; source-verified.
 
-Partially functional. Health/herd/observation tools are registered and expose schedules, due work, results, coverage, care ages, fridge state and disease/quarantine; no runtime replay of the status envelopes was executed (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `get_herd_health_status`, `get_herd_status` and `get_observation`: task schedules, due/overdue work, results, programme coverage, care ages, fridge state, disease/quarantine and enabling tools.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `get_herd_health_status` | read | `herdHealthToolEntries` `src/farmbench/tools/registry/herd-health.ts`, order 94.3 | `herdHealthAlerts` `src/farmbench/engine/herd-health-programme.ts:443` | — | due/overdue tasks, fridge | source-verified |
+| `get_herd_status` | read, paged 25 | `foundationToolEntries` | herd/disease/quarantine state | Night herd passes | care-due reasons | source-verified |
+| `get_observation` | read, paged | `observeToolEntries` order 0 | `buildObservation` `src/farmbench/engine/observe.ts:2280` | — | v6 observation views | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `get_herd_health_status`/`schedule_health_programme`/`run_herd_diagnostic` in `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries`; `get_herd_status` in `foundationToolEntries`; `get_observation` in `observeToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `herdId`, `kind`, `task`, `operatorSkill` keys; in `CORE_TOOL_ARGUMENTS` at `src/farmbench/providers/prompt.ts:127-129`. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`; livestock-only availability via `availableToolsForState`. | source-verified |
-| Handler | `herdHealthToolEntries` invokes. | source-verified |
-| Engine mutation | Read-only; `src/farmbench/engine/herd-health-programme.ts#dueHealthTasks`, `#herdHealthAlerts`; `#healthProgrammeCoverage`. | source-verified |
-| Scheduler / Night caller | None for reads. | source-verified |
-| Persisted state / invariants | `herd.healthProgramme`, `extendedSystems.herdWork`, disease/quarantine; `assertStateInvariants`. | source-verified |
-| Observation | `buildObservation`, `herdHealthAlerts`, `observe-alerts.ts`. | source-verified |
-| Ledger / NAV / scoring | None for reads. | source-verified |
+`LIVESTOCK_ONLY_TOOLS` in `availableToolsForState` (`src/farmbench/tools/registry.ts:701-732`) gates `get_herd_health_status`/`schedule_health_programme`/`run_herd_diagnostic` on `hasDomain(state,'livestock')`, so an opening state without a herd does not advertise them. Once a herd exists, all three are reachable. `TOOL_BY_NAME` throws on duplicate names, so there is no shadow registration.
 
-## Positive path
+## Findings raised in this stage
 
-The agent reads herd-health status to see due tasks, results, programme coverage, fridge excursions and disease/quarantine before scheduling work.
-
-## Negative / guard path
-
-Read tools do not mutate state; unknown herd returns a specific code. No defect confirmed.
-
-## Citations
-
-`src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries`; `src/farmbench/providers/prompt.ts:127-129`; `src/farmbench/engine/herd-health-programme.ts#dueHealthTasks`, `#herdHealthAlerts`; `src/farmbench/engine/observe-alerts.ts`.
-
-## Stage findings
-
-Earlier missing cheat-sheet entries (PHH-10) are closed in current source (source-verified).
+- None.

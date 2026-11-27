@@ -1,72 +1,23 @@
-# Verification — lime-ph-farmer
+# Verification record — Lime-and-pH farmer
 
-Current-source snapshot produced without executing the benchmark.
+## What was verified
 
-## lat.md documents read
+- All 230 source symbols cited by the prompt were checked for a declaration at the cited path by a static read-only scan of `src/`; all declarations present at cited paths (11 transient I/O misses confirmed on retry).
+- File/symbol citations in the stage documents and findings are source-verified against the code as read during this audit.
+- Design intent was taken from the focused `lat.md/` sections named in the prompt; those describe intended behavior and are not proof of runtime success.
 
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md` (implementation-map context)
-- `lat.md/tool-catalog.md`
-- `lat.md/tool-plumbing.md`
-- `lat.md/tool-domains.md`
-- `lat.md/tools.md`
-- `lat.md/navigation.md`
-- `lat.md/enterprise-economics.md`
-- `lat.md/crops.md`
-- `lat.md/precision-agronomy.md`
-- `lat.md/crop-operations.md`
-- `lat.md/finance.md`
-- `lat.md/scheduler.md`
-- `lat.md/scoring.md`
-- `lat.md/invariants.md`
-- `README.md`
-- `CHANGELOG.md`
+## Symbol status
 
-## Source modules read (or symbol-verified in current tree)
+All cited soil, soil-test, variable-rate, work-order-lime and agronomy symbols resolved; no moved or absent symbol.
 
-- `src/farmbench/tools/registry.ts`
-- `src/farmbench/tools/registry-types.ts`
-- `src/farmbench/tools/input-schema-fallbacks.ts` / `.json`
-- `src/farmbench/runner/tool-validation.ts`
-- `src/farmbench/runner/dispatcher.ts`
-- `src/farmbench/tools/registry/field-work.ts`
-- `src/farmbench/tools/registry/observability.ts`
-- `src/farmbench/tools/registry/observe.ts`
-- `src/farmbench/tools/registry/w3-read-tools.ts`
-- `src/farmbench/tools/registry/observability-variable-rate.ts`
-- `src/farmbench/tools/registry-work-order-lime.ts`
-- `src/farmbench/tools/registry-work-orders.ts`
-- `src/farmbench/engine/soil.ts`
-- `src/farmbench/engine/soil-grading.ts`
-- `src/farmbench/engine/soil-test.ts`
-- `src/farmbench/engine/soil-variable-rate.ts`
-- `src/farmbench/engine/crop-operations.ts`
-- `src/farmbench/engine/crop-completion.ts`
-- `src/farmbench/engine/agronomy.ts`
-- `src/farmbench/engine/nutrient-demand.ts`
-- `src/farmbench/engine/crop-nutrients.ts`
-- `src/farmbench/engine/observe.ts`
-- `src/farmbench/engine/observe-alerts.ts`
-- `src/farmbench/engine/ledger.ts`
-- `src/farmbench/engine/scoring.ts`
-- `src/farmbench/engine/state/invariants.ts`
+## Not probed (explicit)
 
-## Evidence classes used
+No runtime probe, no `bun test`, no check chain, no CLI dispatch, no live provider. The horizon-exceeds-staleness finding is source-derived arithmetic, not a runtime observation.
 
-**source-verified** for registry, schema, handler, engine, settlement and invariant rows; the three-season staleness bound is **source-verified arithmetic** from current constants; **committed-artifact** for the fallback JSON and published reference. No **runtime-probed** claim.
+## Stale, moved or absent symbols
 
-## No runtime work performed
+No stale cited symbol; no runtime profitability claim.
 
-No `bun test`, full check chain, CLI command, script, runtime probe, or live model provider was run. Dispatcher success is never claimed from source reading alone; every stage verdict is limited to source-verified wiring and state effects.
+## Non-modification
 
-## Snapshot caveat
-
-A parallel A1–A16 remediation wave was editing source while this audit was written. Findings were re-derived from the tree read here and treated as pending; a mapped plan action may have closed an item after this snapshot. No source, test, catalog, config or `lat.md/` file was modified. Re-open the cited symbols before treating an item as open.
-
-## Unresolved checks
-
-- No fixed-seed dispatcher run; corrected-pH persona profitability is unmeasured.
-- Soil-test turnaround/nitrate-credit arithmetic was read, not executed.
-- A three-season staleness cycle was not executed; its impossibility within the horizon is derived from constants, not observed.
-- Whether the concurrent wave changed the spreader gate or staleness constant is unresolved against live source.
+No files outside lime-ph-farmer/ were written. Source, tests, catalog, configuration, `lat.md/`, golden/reference artifacts, and other audit folders were not modified.

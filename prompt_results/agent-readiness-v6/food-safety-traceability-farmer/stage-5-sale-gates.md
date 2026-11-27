@@ -1,48 +1,46 @@
-# Stage 5: Sale gates — food-safety-traceability-farmer
+# Stage 5: Sale gates — food-safety traceability farmer
 
 ## Stage verdict
 
-Partially functional (outlets registered; ordering and caller-price gates mixed — source-verified)
+Partially functional (source-verified; runtime not re-probed).
 
 ## Scope
 
-Compare `manage_livestock action=sell`, `sell_product`, `send_to_processing`, processor queues, direct/finished-good sales and grain inspection; withdrawal, quarantine, standstill, movement-certificate, traceability and failed-test parity in order and settlement.
+Parity of `manage_livestock action=sell`, `sell_product`, `send_to_processing`, processor queues, direct/finished-good sales and grain inspection in execution order and settlement.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `sellLivestock`, `sellLivestockProduct`, `send_to_processing`, `sell_spot`/`sellFinishedGoodLot`, logistics sale tools — single registered entries | source-verified |
-| Provider schema / fallback / aliases | Handlers read product/qty/price; caller price is rejected or ignored on grade-based paths; aliases mirrored at dispatch | source-verified |
-| Dispatcher validation | Dispatcher phase/external-labor/prerequisite gating; typed rejection codes for every blocked sale | source-verified |
-| Handler | `livestockSaleGate` is the authoritative live gate for standstill/quarantine/withdrawal/certificate across outlets | source-verified |
-| Engine mutation | Gate returns a specific code and may post an evasion fine; residue test currently runs before the gate in `sellLivestockProduct` | source-verified |
-| Scheduler / Night caller | Delivery-window misses and processor queues settle in `market-system.ts` Night passes | source-verified |
-| Persisted state / invariants | Sale receipts, lot removal and movement certificates are bounded and unique under invariants | source-verified |
-| Observation / alert | `buildObservation` exposes sale-block reasons and enabling tools; `get_market_standing` shows buyer standing | source-verified |
-| Ledger / NAV / scoring | Cash/receivables post once per sale; `computeNav` consumes graded lot value and `bankruptcyReason` gates terminal calls | source-verified |
+| Registry entry + phase | `sellLivestock`, `sellLivestockProduct`, `marketsToolEntries`, `logisticsToolEntries`, `marketChannelsToolEntries` | source-verified |
+| Provider schema / fallback | All sale tools register price/quantity aliases; caller prices echoed in `ignoredArgs` | source-verified |
+| Dispatcher validation | Sale-domain gating; `livestockSaleGate` called from `registry-livestock.ts`, `registry-livestock-sales.ts`, `registry-livestock-depth.ts`, `registry/animal-care.ts`, `registry/markets.ts` | source-verified |
+| Handler | `engine/livestock-sale-gate.ts#livestockSaleGate` enforces standstill, quarantine, withdrawal and movement-certificate | source-verified |
+| Engine mutation | `engine/market-system.ts#applyDeliveryWindowMisses`, `#settleDueProcessing`; `engine/elevator.ts#inspectionDefectReveal` downgrades inspection lots | source-verified |
+| Scheduler / Night caller | Due deliveries and processing settle at Night once each | source-verified |
+| Persisted state / invariants | Sale removes inventory once; `assertStateInvariants` checks non-negative integer quantities | source-verified |
+| Observation / alert | Specific rejection codes with enabling tools from `lotConsumptionBlock` | source-verified |
+| Ledger / NAV / scoring | Cash/receivables post once; grade/fine/settlement flow into `scoreFarmRun` | source-verified |
 
 ## Positive path
 
-A clean, traced animal sells through `sell_product` at the engine quote, the lot is removed once, cash posts once and reputation rises.
+A clean herd with completed withdrawal and certificates passes every outlet; the same gate order applies at `sell_product` and direct channels.
 
 ## Negative / guard path
 
-A standstill-blocked sale returns `STANDSTILL_BLOCK` with no inventory change; a caller-supplied price is ignored; a failed residue test currently still posts a fine before the gate (M-37-2).
+Active withdrawal, quarantine, missing certificate or failed test reject before inventory removal; a common gate prevents outlet shopping.
 
 ## Exact source citations
 
-- src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock
-- src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct
-- src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate
-- src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot
-- src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses
+- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`
+- `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`, `#finishedGoodSaleBlock`
+- `src/farmbench/engine/elevator.ts#inspectionDefectReveal`
+- `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses`, `#settleDueProcessing`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe.
 
 ## Stage-specific findings
 
-
-- **M-37-2 (Medium)** — Residue fine posts before structural sale gates.
+- **M-37-3 (Medium):** `finishedGoodSaleBlock` has callers in `community.ts` and `w3-read-tools.ts` but not in every sale outlet (`markets.ts` finished-good path relies on its own checks). The shared gate is therefore not authoritative across all outlets for processed lots.

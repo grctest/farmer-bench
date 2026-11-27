@@ -1,46 +1,42 @@
-# Stage 5: Options hedge — contract-derivatives-marketer-farmer
+# Stage 5: Options hedge
 
-## Stage verdict
+Trace catalog contract/side/quantity/strike validation, premium, short margin, engine-marked value, exercise/expiry, margin release and Night mark/margin calls.
 
-Partially functional (engine-marked settlement real; no physical-hedge gate — source-verified)
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-`open_option`/`settle_option`/`get_options`: catalog contract/side/quantity/strike, premium, short margin, intrinsic/time value, exercise/expiry, margin release, Night mark/margin calls and caller-override rejection.
+`open_option`/`settle_option`/`get_options` in advanced-systems.ts (`options/*`); `openOptionPosition` (options.ts:201), `settleOptionPosition` (:390), `optionSettlementCashFlowCents` (:469).
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `open_option`, `settle_option` (`options`, `*`) and `get_options` read — registered entries | source-verified |
-| Provider schema / fallback / aliases | Handlers read `contractId`, `side`, `quantity`, `strikeCentsPerUnit`, `positionId`, `expiresDay`; `underlyingPriceCents`/`exercise` are ignored on settle | source-verified |
-| Dispatcher validation | Phase/rules apply; `UNKNOWN_CONTRACT`/`UNKNOWN_POSITION` and `INSUFFICIENT_FUNDS` are typed rejections; ids mirrored at dispatch | source-verified |
-| Handler | `advanced-systems.ts#open_option#settle_option` → `openOptionPosition`, `settleOptionPosition`, `optionSettlementCashFlowCents` | source-verified |
-| Engine mutation | `openOptionPosition` derives premium from `optionPremiumCentsPerUnit`, margin from `optionMarginCents`; `settle_option` marks with `marketPrice` and releases margin once | source-verified |
-| Scheduler / Night caller | `market-system.ts#markOptionsToMarket` and `#postOptionMarginCalls` run in the Night market pass; `futuresSettlementEntries` handles forced close | source-verified |
-| Persisted state / invariants | `state.options.positions` bounded; `positionId` defaults engine-side; a settled position cannot be settled twice | source-verified |
-| Observation / alert | `get_options` and `buildObservation.sales.marketPositions` publish marks, margin and unrealized P&L with enabling tools | source-verified |
-| Ledger / NAV / scoring | Premium/margin/settlement post balanced `marketing`/`cash`/`margin` entries; NAV includes `futuresMarginAssetCents` and cash | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Exposed | advanced-systems.ts#advancedSystemsToolEntries options tools | source-verified | Pass |
+| Executed | advanced-systems.ts:725/898 | source-verified | Pass |
+| Caller-price integrity | advanced-systems.ts:883-897 caller mark ignored | source-verified | Pass |
+| Effective | options.ts#optionPremiumCentsPerUnit:136/#optionMarginCents:186 | source-verified | Pass |
+| Night | market-system.ts:330/331 mark + margin calls | source-verified | Pass |
+| Double-settle guard | settle_option:872-898 has no status check | source-verified | Fail — V35-01 |
+| Physical hedge gate | open_option:685-745 has no inventory gate | source-verified | Fail — V35-02 |
 
-## Positive path
+## Complete trace
 
-A short put opens with catalog premium and margin, is marked nightly, and settles at engine price with margin released and P&L posted once; caller `underlyingPriceCents`/`exercise` appear in `ignoredArgs`.
+- **Public tool/action and schema:** `open_option` (`*`), `settle_option` (`*`), `get_options` (`*`)
+- **Registration and availability predicate:** Catalog contract, side, quantity, strike; no physical-grain prerequisite.
+- **Handler / dispatcher validation & normalization:** `settle_option` finds a position by id only (advanced-systems.ts:876-881); caller underlying price and exercise flag are ignored (:883-897).
+- **Engine mutation:** `settleOptionPosition` returns zero cash when `status !== "open"` (options.ts:398-405), but `optionSettlementCashFlowCents` still returns margin release for shorts (:480-481).
+- **Scheduler / Night caller:** `markOptionsToMarket`/`postOptionMarginCalls` run in market-system Night (:330-331).
+- **Persisted state and invariants:** Position status and margin persisted; repeated settlement is not guarded at the tool layer.
+- **Observation / alert / recovery:** Positions and margin obligations visible in `get_options`/notices.
+- **Ledger / NAV settlement:** Repeated `settle_option` can post margin release again — see V35-01 (source-derived, not runtime-probed).
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-Insufficient cash rejects with no ledger change; an unknown position returns `UNKNOWN_POSITION`; a second settle on a settled position cannot re-post. No physical-grain check is performed (M-35-1).
+- V35-01 — see [findings-and-fixes.md](findings-and-fixes.md).
+- V35-02 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact source citations
+## Limits
 
-- src/farmbench/tools/registry/advanced-systems.ts#open_option#settle_option
-- src/farmbench/engine/options.ts#openOptionPosition#settleOptionPosition#optionPremiumCentsPerUnit#optionMarginCents
-- src/farmbench/engine/market-system.ts#markOptionsToMarket#postOptionMarginCalls
-
-## Evidence labels
-
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
-
-## Stage-specific findings
-
-
-- **M-35-1 (Medium)** — Naked options are reachable without physical exposure.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

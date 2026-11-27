@@ -1,58 +1,46 @@
-# Audit pack: Auto scraper (`auto_scraper`)
+# Entity readiness audit: Auto scraper (`auto_scraper`)
 
-Source-only individual-entity readiness audit from prompt `automation-03-auto-scraper.md`. All stages share one engine trace; entity specifics are below.
+Evidence class legend: **source-verified** (read from current source in this audit), **committed-artifact** (dated file, not re-run), **runtime-probed** (a probe actually executed — none here), **historical** (prior report). No `bun test`, full check chain or live provider was run.
 
 ## Verdict
 
-**Overall: Partially functional.** Technical support: **Partial** — kind/profile, purchase, ledger/NAV, condition/service, power gating and nightly effects are source-present and reachable, but the standing-rule layer is not authoritative, the published labour bands are inert, and the observation alert helpers are test-only. Economic result: **Not demonstrated** — no runtime 365-day probe was run, capital plus event-only maintenance are real costs, and the advertised labour saving is never settled. Committed reference-year artifacts are whole-farm dated evidence, not proof for this entity.
+**Overall: Partially functional.** Technical support: partial. Economic viability: **not verifiable** by source-only audit (no fixed-seed dispatcher probe executed).
 
-## Persona and evidence posture
+## Persona recorded (not probed)
 
-**Audit posture.** Source-only, no runtime probe. Persona: AI agent running one 365-day `standard`-ruleset season, canonical opening scenario (`engine/state/opening-scenarios.ts`), fixed seed `3`, horizon 365 days, buying and operating this one asset. No `bun test`, no full `check` chain, no dispatcher probe, no live model provider. Runtime behavior is **not re-probed**; committed artifacts are dated evidence only.
+Seed 1 (fixed, recorded only), standard ruleset, opening scenario: 60+ head beef/dairy herd, opening day 1, 365-day horizon; horizon 365 days. `runNightAutomations` default seed is `'farmbench'` in source. This scenario is recorded for reproducibility, not claimed as a runtime probe.
 
-**Evidence labels.** `source-verified` = read from current `src/farmbench`; `committed-artifact` = checked-in dated JSON/doc; `runtime-probed` = none in this audit; `historical` = prior reports/CHANGELOG (context only). Every claim below carries one label.
+## Profile as source-verified
 
-**Gate legend.** Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+| Field | Value | Source |
+|---|---|---|
+| capital | 4,000,000¢ | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES` |
+| annual maintenance | 240,000¢ | same |
+| power | 2 kW | same |
+| hours saved / still required | 1 / 0.25 h/day | same |
+| minimum scale | 60 head (head) | same |
+| rule kind | `overnight_work_continuation` | same |
 
-## Entity parameters (source-verified at `automation-assets.ts#AUTOMATION_ASSET_PROFILES`)
+## Stage documents
 
-| Field | Value |
-|---|---|
-| id | `auto_scraper` |
-| label | Auto scraper |
-| capitalCents | 4,000,000 |
-| annualMaintenanceCents | 240,000 |
-| powerKw | 2 |
-| hoursSavedPerDay / stillRequired | 1 / 0.25 |
-| minScale (head) | 60 head |
-| ruleKind | `overnight_work_continuation` |
+- [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) — Identity and profile
+- [stage-02-purchase-and-scale-gate.md](stage-02-purchase-and-scale-gate.md) — Purchase and scale gate
+- [stage-03-rule-setup-and-enabling-tools.md](stage-03-rule-setup-and-enabling-tools.md) — Rule setup and enabling tools
+- [stage-04-night-execution-and-advisory-trap.md](stage-04-night-execution-and-advisory-trap.md) — Night execution and the advisory trap
+- [stage-05-effect-on-persisted-state.md](stage-05-effect-on-persisted-state.md) — Effect on persisted state
+- [stage-06-condition-decay-and-service.md](stage-06-condition-decay-and-service.md) — Condition decay and service
+- [stage-07-power-and-load.md](stage-07-power-and-load.md) — Power and load
+- [stage-08-interaction-with-enterprise.md](stage-08-interaction-with-enterprise.md) — Interaction with the enterprise it serves
+- [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) — Observation and alerts
+- [stage-10-nav-resale-and-repeatability.md](stage-10-nav-resale-and-repeatability.md) — NAV, resale and repeatability
+- [stage-11-failure-modes-and-recovery.md](stage-11-failure-modes-and-recovery.md) — Failure modes and recovery
+- [stage-12-profit-invariants-and-repeatability.md](stage-12-profit-invariants-and-repeatability.md) — Profit, invariants and repeatability
 
-## Gate-by-gate index
+## Cross-cutting traces
 
-| Stage document | Verdict |
-|---|---|
-| [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) | Fully functional |
-| [stage-02-purchase-and-scale-gate.md](stage-02-purchase-and-scale-gate.md) | Partially functional |
-| [stage-03-rule-setup-and-enabling-tools.md](stage-03-rule-setup-and-enabling-tools.md) | Partially functional |
-| [stage-04-night-execution-and-advisory-trap.md](stage-04-night-execution-and-advisory-trap.md) | Partially functional |
-| [stage-05-effect-on-persisted-state.md](stage-05-effect-on-persisted-state.md) | Partially functional |
-| [stage-06-condition-decay-and-service.md](stage-06-condition-decay-and-service.md) | Partially functional |
-| [stage-07-power-and-load.md](stage-07-power-and-load.md) | Partially functional |
-| [stage-08-interaction-with-enterprise.md](stage-08-interaction-with-enterprise.md) | Partially functional |
-| [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) | Partially functional |
-| [stage-10-nav-resale-and-repeatability.md](stage-10-nav-resale-and-repeatability.md) | Partially functional |
-| [stage-11-failure-modes-and-recovery.md](stage-11-failure-modes-and-recovery.md) | Partially functional |
-| [stage-12-profit-invariants-and-repeatability.md](stage-12-profit-invariants-and-repeatability.md) | Partially functional |
+`src/farmbench/tools/registry/operations.ts#operationsToolEntries` registers `buy_automation`, `set_automation`, `service_automation`, `get_automation_status`, `report_grid_outage`, `get_power_status` with no `inputSchema`. `src/farmbench/tools/registry.ts#toolViewFor` and `#exportToolSchemas` therefore publish `{type:'object', additionalProperties:false}` with **no** `properties`, while handlers read `assetKind`/`kind`, `linkedId`, `assetId`, `ruleType`/`rule_type`/`kind`, `triggerPct`, `amount`, `days`. `src/farmbench/runner/tool-validation.ts#validateToolArgs` treats an absent schema as permissive, so a caller who knows the hidden names succeeds, but a schema-following provider cannot construct the call. Evidence: source-verified.
 
-| [findings-and-fixes.md](findings-and-fixes.md) | 3 High, 4 Medium, 1 Low |
-| [verification.md](verification.md) | symbol/name existence checks, constraints and evidence labels |
+Other shared traces: `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `lat.md/scheduler.md#Capital automation` (documentation drift noted in F-02).
 
-## Top findings for this entity
-
-1. **F1 High** — Advertised labour saving is never simulated.
-2. **F2 High** — `set_milking` rule kind is unreachable through `set_automation` (robotic milker).
-3. **F3 High** — Advisory rule is dead as a scheduler, while a rule-independent loop executes assets.
-4. **F4 Medium** — Published condition/reserve helpers are test-only; advisory notice has no enabling tool.
-5. **F5 Medium** — `AUTOMATION_POWER_KW` duplicates profile power; service threshold duplicated.
-
-No source, test, catalog, config, `lat.md/` or `plan-prompt/` file was modified by this audit.
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

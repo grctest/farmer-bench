@@ -1,61 +1,31 @@
-# Findings and fixes — `lime`
+# Findings and fixes — lime
 
-Severity-ranked from current `src/`. No Critical finding. Runtime not re-probed.
+All findings **source-verified**; none runtime-probed. Overall: 0 Critical, 0 High, 4 Medium, 1 Low. No Critical or High finding is source-verified for lime.
 
-| Sev | ID | Finding |
-|---|---|---|
-| Medium | F-01 | Incorporation "full credit" is ~50% of a full application in source |
-| Medium | F-02 | No state-derived lime requirement gate; caller rate bounded only by ≤10 t/ac |
-| Low | F-03 | Catalog `t` unit conversion explicitly unresolved |
-| Low | F-04 | Purchase is prepaid with next-morning delivery, not surfaced in application rejection |
-| Low | F-05 | Three-season payback cannot mature within the 365-day horizon; no lime counterfactual |
+## F-I2 [Medium] No hard upper bound on application rate
 
-## F-01 (Medium) — Incorporation credit overstated
+**Evidence (source-verified).** `createFertilizerWorkOrder` accepts any positive finite `rateLbPerAcre` (registry-work-orders.ts:940-948,967-985); over-application is priced only through extra inventory consumption and downstream penalties, not a published maximum.
 
-**Evidence.** `crop-operations.ts:432-441` applies `max(0.05, rate*0.3)` when surface-applied; `crop-operations.ts:1433-1447` adds only `0.2*(6.8-pH)` on tillage, while a fully incorporated `applyLime` would apply `min(1, rate/2)*0.3`. The tool description ("tillage incorporation pass takes full credit") is not honored.
+**Fix (exact file/symbol).** Add a published per-product/per-crop maximum rate in the nutrient recommendation table and enforce it in `createFertilizerWorkOrder` with a specific `RATE_ABOVE_MAX` code.
 
-**Exact fix.** Make the tillage pass apply the remaining `min(1, rate/2)*0.3 - 0.3*min(1, rate*0.3/2)` shift, or correct the description to "partial credit"; store the original rate on `field.lime` so the remainder is computable.
+**Regression scenarios.** Positive: a rate above the published ceiling is refused with the ceiling disclosed. Negative: a recommended rate dispatches normally.
 
-**Regression — positive.** Surface-apply 2 t/ac then till and assert pH equals a single fully incorporated 2 t/ac application.
+## F-I4 [Low] Fallback schemas over-advertise ignored arguments
 
-**Regression — negative.** Surface-apply without tillage and assert pH stays at the 30% credit level and status remains `applied_pending_incorporation`.
+**Evidence (source-verified).** `input-schema-fallbacks.json#tools.order_input` lists many generic properties not consumed for fertilizer/lime orders; `hold_flowers` has no hand-written schema. Caller-supplied price keys are ignored by handlers.
 
-## F-02 (Medium) — No authoritative lime requirement
+**Fix (exact file/symbol).** Publish per-action schemas in `tools/registry/inputs.ts` and mark ignored keys read-only in the fallback table.
 
-**Evidence.** `registry-work-order-lime.ts:52-60` validates only rate range; no soil-test-derived lime requirement blocks a needless application. `phQualityFactor` already returns 1 inside [6,7].
+**Regression scenarios.** Positive: provider schema rejects a caller `priceCents` override. Negative: a valid catalog `product` + integer `quantity` dispatches.
 
-**Exact fix.** Add a `LIME_NOT_NEEDED` advisory/rejection sourced from `field.soil.ph` and a published target-pH band, with `enablingTool: 'soil_test'`.
+## F-I5 [Medium] Economic viability not established
 
-**Regression — positive.** Apply lime to pH 5.2 soil and assert the order books.
+**Evidence (source-verified).** Purchase price, application cost and the yield/quality channel are source-verified, but no fixed-seed season was run and no entity-level margin was computed. **Fix:** add a seeded 365-day scenario that books purchase, application and harvest and reports the input's marginal contribution. **Regression:** positive — margin reconciles to the ledger; negative — omitting the input yields the documented lower sufficiency/quality.
 
-**Regression — negative.** Apply lime to pH 6.5 soil and assert a `LIME_NOT_NEEDED` notice and no pH change.
+## F-L0 [Medium] `lime` is not the only catalog soil amendment; its unit is unresolved
 
-## F-03 (Low) — Unresolved ton unit
+**Evidence (source-verified).** `soil_amendment.json` lists five products (`lime`, `compost`, `biochar`, `mycorrhizal_inoculant`, `seed_treatment`), so the prompt premise that `lime` is the only amendment is stale. Its `base_price.unit` is `t` with an explicit note that the intended ton conversion is unresolved (soil_amendment.json:9-19).
 
-**Evidence.** `soil_amendment.json:15` notes "The source writes t; its intended ton conversion is unresolved." The engine consumes `t` literally (`crop-operations.ts:401-403`).
+**Fix (exact file/symbol).** Correct the design-doc/prompt premise to "one of five"; resolve and publish the ton conversion in `soil_amendment.json` and enforce it in `createLimeWorkOrder` (registry-work-order-lime.ts).
 
-**Exact fix.** Resolve the catalog note to a declared unit (t = metric tonne or short ton) and apply it consistently in `applyLimeWorkOrder` and price.
-
-**Regression — positive.** A 1 t order debits exactly the catalog 3,500¢ and consumes 1 inventory unit.
-
-**Regression — negative.** A unit mismatch (`lb`) is rejected with `VALIDATION_ERROR`.
-
-## F-04 (Low) — Prepaid purchase vs delivery lead
-
-**Evidence.** `input-market.ts:800-812` debits at order; inventory arrives next morning via `deliverDueInputOrders:912`.
-
-**Exact fix.** Include ETA in same-day `apply_lime` rejection with `enablingTool: 'get_input_market'`.
-
-**Regression — positive.** Same-day application returns `INSUFFICIENT_INVENTORY` with ETA hint.
-
-**Regression — negative.** After delivery tick the application succeeds.
-
-## F-05 (Low) — Horizon and no counterfactual
-
-**Evidence.** `soil-grading.ts:347-380` discloses `PAYBACK_BEYOND_HORIZON`; no lime lens in the reference artifact.
-
-**Exact fix.** Add a paired careful/control lime lens and a within-horizon lime response scenario.
-
-**Regression — positive.** A fixed-seed lens shows lime value on acidic soil within 365 days.
-
-**Regression — negative.** Over-liming lens shows no quality gain and a real cost.
+**Regression scenarios.** Positive: a 1 t/ac order debits the resolved price and lifts pH by the published curve. Negative: an unresolvable unit is rejected with a specific code.

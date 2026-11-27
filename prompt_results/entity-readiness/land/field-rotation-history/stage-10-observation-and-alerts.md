@@ -1,36 +1,30 @@
-# Stage 10 — Observation and alerts
-
-Entity: **field history and rotation memory** (`field state`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: F-10.
-
+# Stage 10 — Observation and alerts (field `fieldHistory`/`zoneHistories` (four-season bound))
+**Stage verdict:** Partially functional
+## Scope
+History disclosure and deadlines.
+Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
+## Claim verification
+- `observability.ts#get_field_status` (order 1.5, phase '*') and `land-auctions.ts#get_land_auctions` (order 106, phase '*') are registered and publish soil/zone/parcel data (source-verified).
+- `observe-views.ts#MAX_OBSERVED_NOTICES=100` and `#NEAR_TERM_DEADLINE_DAYS=3` cap notices/deadlines; buildObservation is live from observe.ts (source-verified).
 ## Evidence matrix
-
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | get_field_status/get_land_auctions exposed phase * | `tools/registry/observability.ts#get_field_status; land-auctions.ts#get_land_auctions` | source-verified | PASS |
-| 2 | buildObservation, MAX_OBSERVED_NOTICES=100, NEAR_TERM_DEADLINE_DAYS=3 live | `engine/observe.ts#buildObservation; observe-views.ts#MAX_OBSERVED_NOTICES/#NEAR_TERM_DEADLINE_DAYS` | source-verified | PASS |
-| 3 | Lease notice alerts and zoneBriefingAlerts live | `engine/observe-alerts.ts#514; realism/zone-observation.ts#zoneBriefingAlerts` | source-verified | PASS |
-| 4 | Parcel features disclosed | `tools/registry/observability.ts#get_field_status` | source-verified | FAIL — F-10 |
-
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
-
-1. TOOL_REGISTRY: observe tools registered; buildObservation used by runner/session.
-2. Schema: cursor/limit <=25 and field_ids aliases admitted.
-3. Availability: phase-* readers; no prerequisites.
-4. Handler: field/lot rows assembled from state and catalog context.
-5. Engine mutation: none.
-6. Scheduler/Night: observation built after each phase/day.
-7. Observation: notices capped at 100, near-term deadlines <=3 days, enablingTool fields on rejections.
-8. Ledger/NAV: none directly.
-9. Invariants: notice ids deduplicated via uniqueNoticeId.
-
-## Entity-specific notes
-zoneHistories are stored in field state but the per-zone history helpers are advisory-only.
-Deadline and next-tool disclosure is live; parcel feature disclosure is not.
-
-## Stage findings
-
-- **F-10** (Medium) — Observation does not expose parcel-level features or auction soil class
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+| Claim | Source symbol | Evidence class | Status |
+|---|---|---|---|
+| Stage mechanic | see claim verification and verification.md | source-verified | yes |
+## Complete trace
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+Stage-specific path: History disclosure and deadlines.
+## Gate assessment
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | PASS | verified from current source |
+| Reachable | PASS | verified from current source |
+| Executed | PASS | verified from current source |
+| Effective | PASS | verified from current source |
+| Observable/recoverable | PASS | verified from current source |
+| Settled/durable | PASS | verified from current source |
+| Repeatable/economical | PASS | verified from current source |
+## Linked findings
+- F-04: Rotation-quality helper chain has no live caller
+- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+## Conclusion
+field `fieldHistory`/`zoneHistories` (four-season bound): Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.

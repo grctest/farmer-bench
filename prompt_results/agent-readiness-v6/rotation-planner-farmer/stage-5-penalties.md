@@ -1,50 +1,26 @@
-# Stage 5 — Penalties — rotation-planner
+# Stage 5: penalties
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Daily quality pressure | n/a (engine) | `refinedRotationQualityFactor` (crop-quality.ts:582) | Caller in agronomy.ts | Daily agronomy tick | field quality ledger | n/a | yield/grade effect | crop-quality.ts, agronomy.ts | source-verified |
+| Tight rotation factors | n/a | `rotationPathogenPressure`/`rotationWeedPressure` in crop-quality.ts | `rotationPathogenPressure` has observability caller; weed pressure internal | Daily quality | n/a | alerts | n/a | crop-quality.ts:1357,1387 | source-verified |
+| Zone penalty parity | get_zone_detail | `zonedRotationPenaltyFactor` (field-history.ts:474) | Caller in agronomy.ts | Daily tick | zone yield/quality | n/a | no double count found | field-history.ts:474 | source-verified |
+| Continuous-corn ceiling | harvest completion | `continuousCornYieldFactor` (yield.ts:326) | Reachable only through 4-arg `harvestedYield`; live caller uses 3 args | Harvest settlement | n/a | n/a | unpriced at harvest | yield.ts:75-88, crop-completion.ts:1662 | source-verified |
 
-Trace tight-rotation pathogen/weed factors, root-crop intervals, continuous-corn ceilings and acre-weighted zone penalties into daily quality, biological yield, harvest grade and lot value; verify field/zone parity and no double application.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | plant/harvest tools M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | `zones`, `cropId` admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs`, `createPlantingWorkOrder`/`createHarvestWorkOrder` | Enforced | source-verified |
-| Handler | `rotationPathogenPressure`/`rotationWeedPressure` `crop-quality.ts:512,:537`; `continuousCornFactorForHistory` `yield.ts:62` | Real consumers | source-verified |
-| Engine mutation | quality/yield factors applied in `agronomy.ts` and `yield.ts` | Mutates | source-verified |
-| Scheduler / Night caller | `runScheduler`, `applyCropWorkOrderCompletion` | Runs | source-verified |
-| Persisted state / invariants | graded lots, `assertStateInvariants` | Guarded | source-verified |
-| Observation | zone alerts via `buildZoneAlerts` | Observable | source-verified |
-| Ledger / NAV / scoring | `settledLotPriceCents` engine-derived at all crop outlets | Settled | source-verified |
-
-## Positive path
-
-`refinedRotationQualityFactor` (`crop-quality.ts:275`) is applied at `agronomy.ts:1242`; `rotationPathogenPressure`/`rotationWeedPressure` are used inside `crop-quality.ts:304-305`; `continuousCornFactorForHistory` is consumed at `yield.ts:85`; and `zonedRotationPenaltyFactor` is applied at `agronomy.ts:1246`. Tight rotations degrade daily quality and biological yield on live paths.
-
-## Negative / guard path
-
-`rotationPenaltyForZone` (`crop-zones.ts:957`) reads `zoneHistories`, but no gameplay writer populates `field.zoneHistories` from zone harvests (harvests update `zone.priorCropHistory`), so the acre-weighted zone penalty seam can be bypassed. No double application was proven either way.
-
-## Exact citations
-
-- `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor` (`:275`)
-- `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` (`:512`)
-- `src/farmbench/engine/yield.ts#continuousCornFactorForHistory` (`:62`)
-- `src/farmbench/engine/field-history.ts#zonedRotationPenaltyFactor` (`:368`)
-- `src/farmbench/engine/crop-zones.ts#rotationPenaltyForZone` (`:957`)
-- `src/farmbench/engine/agronomy.ts` (`:1242`, `:1246`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+Rotation pathogen/weed pressure reaches daily quality through `refinedRotationQualityFactor` (live in agronomy.ts) and zone penalties through `zonedRotationPenaltyFactor`. The separate continuous-corn harvest ceiling is implemented in `yield.ts` but the only live caller (`crop-completion.ts:1662`) omits the rotation context, so it is a no-op in a real harvest (R-02).
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| R-07 | Medium | `field.zoneHistories` has no writer from zone harvests, so zoned rotation penalty is unwired. |
+- R-02: continuous-corn ceiling is unpriced on the live harvest path.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

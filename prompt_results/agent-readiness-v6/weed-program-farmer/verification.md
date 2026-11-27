@@ -1,25 +1,21 @@
 # Verification — weed-program farmer
 
-## Documents and source read
+## Method
 
-- Prompt: `prompts/41-weed-program-farmer.md` (full).
-- Design docs (non-test): `lat.md/agent-readiness.md` plus directory inventory of `lat.md/`; root `README.md` and `CHANGELOG.md` were consulted as index material.
-- Source modules read or symbol-verified: `src/farmbench/tools/registry.ts` (TOOL_REGISTRY, providerVisibleTools, exportToolSchemas, availableToolsForState), `src/farmbench/runner/tool-validation.ts`, `src/farmbench/tools/registry-types.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/registry/observability.ts`, `src/farmbench/tools/registry/field-work.ts`, `src/farmbench/tools/registry/info-economy.ts`, `src/farmbench/tools/registry/scheduler.ts`, `src/farmbench/tools/registry-work-orders.ts`, `src/farmbench/tools/registry/field-work-resistance.ts`, `src/farmbench/tools/work-order-label-checks.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/tillage-policy.ts`, `src/farmbench/engine/field-history.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/harvest.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/engine/market-sale-paths.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/state/invariants.ts`.
-- All 216 citations to current source files under `src/` across prompts 41–48 were checked to exist in the current tree; names were checked against registry tool entries rather than assumed.
+Read the assigned prompt in full; read the non-test `lat.md/` implementation-map and focus docs plus root `README.md`/`CHANGELOG.md`; traced current `src/` from tool registration through schema fallback, dispatcher, handlers, Night dynamics, observation, settlement and invariants. Prior audit reports were not used as authority.
 
-## Evidence classes used
+## Read list (exact paths)
 
-- **source-verified** — symbol existence, registry entries, fallback keys, handlers, live callers, and mutation sites traced in current source.
-- **committed-artifact** — published profitability flags and reference-year claims.
-- **historical** — prior `agent-readiness-v4` material, used only as leads after current-source analysis.
-- No claim is labelled **runtime-probed**.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/tool-catalog.md`, `lat.md/crops.md`, `lat.md/compliance-trade.md`, `lat.md/precision-agronomy.md`, `lat.md/land-water.md`, `lat.md/crop-operations.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
+- `src/farmbench/engine/agronomy.ts` (night field pass; `weedCompletionCharges`, `fieldMoaResistance`, `refinedRotationQualityFactor`), `soil.ts` (`advanceWeedSeedbank`, `decayHerbicideCarryover`, `projectWeedSeedbank`), `application-constraints.ts` (`resistanceFactorAfterSpray`, `weedToolDecision`, `reiOverrideConsequence`), `tillage-policy.ts`, `field-history.ts`, `crop-quality.ts`, `crop-operations.ts`, `crop-interventions.ts`, `harvest.ts`, `markets.ts`, `scoring.ts`
+- `src/farmbench/tools/registry/field-work.ts`, `field-work-resistance.ts` (`withRecordedSprayMode`, `sprayThresholdBlock`), `registry-work-orders.ts`, `registry-work-order-activation.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts` + generated JSON
+- `src/farmbench/runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `engine/state/invariants.ts`
 
-## What was not run
+## Evidence labels and limitations
 
-No `bun test`, full check chain, CLI commands, scripts, runtime probes, dispatcher invocation, or live model provider was executed. No seed, ruleset, or opening scenario was played.
-
-## Caveats and unresolved checks
-
-- A separate parallel session is editing source under a consolidated A1–A16 plan; all findings are a current-source snapshot. Flagged items may be closed after this snapshot, so live source must be re-checked before claiming any issue remains open.
-- Per-seed profitability (WF-03) and the exact tick/day cadence of the Night agronomy system are unresolved without a runtime probe.
-- Findings WF-02 and WF-08 are source-derived and not runtime-confirmed.
+- **source-verified**: cited lines/symbols read in the current tree; live night callers verified explicitly (`agronomy.ts:979-993,1521,1616`, `agronomy-field-weather.ts:119`).
+- **committed-artifact**: published reference is dated scripted-driver evidence only.
+- **historical**: prior audit IDs not used as authority.
+- **runtime-probed**: none. No `bun test`, check chain, CLI, script, dispatcher probe or provider was run.
+- No seed, rulesetId or opening scenario was executed; horizon is the nominal 365-day standard season.
+- Concurrent edits produced transient `Input/output error` on some reads/writes; affected files were retried or staged through `/tmp` before inclusion.

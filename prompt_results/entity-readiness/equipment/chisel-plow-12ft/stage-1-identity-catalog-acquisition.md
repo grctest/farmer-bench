@@ -1,35 +1,53 @@
 # Stage 1 — Identity, catalog and acquisition
 
-**Verdict: Partially functional.** The catalog row, load-time validation, zero-day purchase/lease and single cash post are source-verified. The advertised factory-option arguments are absent from the generated `lease_machine` schema, and the lease branch never returns the implement (CP12-006).
+**Scope:** the single `chisel_plow_12ft` machine (`Chisel plow (12 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Material claim | Source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| One `chisel_plow_12ft` entry, display name, T1 tillage, `till` capability | `catalog/data/equipment.json:302-327`; `catalog/equipment.ts#EQUIPMENT_OPERATIONS:8` | source-verified | Exposed | Pass |
-| 1,400,000¢ new / 735,000¢ used / 31,500¢ lease, 0-day lead | `equipment.json:316-325` | source-verified | Reachable | Pass |
-| 150 hp required, 3.7 m width, tractor mount, null fuel capacity | `equipment.json:306-313,326` | source-verified | Executed | Pass (catalog only) |
-| `parseEquipmentCatalog` loads exactly one entry, rejects duplicate IDs and orphan implements | `catalog/equipment.ts#parseEquipmentCatalog:164`, `#validateMachine:200`, `#assertNoOrphanImplements:224`, `#assertOperationCoverage:245` | source-verified | Executed | Pass |
-| Starting fleet unit condition 60, 600,000¢ resale anchor, hours null | `equipment.json:931-935` | source-verified | Settled | Pass |
-| Used purchase arrives condition 58 / 2,000 h; new condition 100 / 0 h | `tools/registry/machinery.ts:434-445`; `engine/machinery.ts#USED_MACHINE_CONDITION:335` | source-verified | Effective | Pass |
-| `buy_machine` debits cash once via ledger and calls `buyMachine` with `cashAlreadyPosted` | `machinery.ts:463-484`; `engine/equipment-acquisition.ts#buyMachine:17` | source-verified | Settled | Pass |
-| Zero lead makes plow yard-immediate | `machinery.ts:355,425-461`; `engine/machinery.ts#machineDelivered:390` | source-verified | Reachable | Pass |
-| `lease_machine` debits month 1 and schedules 11 payments at 31,500¢ | `machinery.ts:705-779`; `engine/equipment-acquisition.ts#leaseMachineCostCents:71` | source-verified | Settled | Pass |
-| Lease return removes the asset / lease guard | `engine/finance/obligations-night.ts#machineryLeaseNight:335-383`; `auction.ts:44` | source-verified | Effective | **Fail (CP12-006)** |
-| Factory option args in `lease_machine` provider schema | `input-schema-fallbacks.json` key `lease_machine`; `registry.ts#fallbackInputSchema:243` | source-verified | Exposed | **Fail (CP12-015)** |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| chisel_plow_12ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + schema.** `buy_machine` (`domain: machinery`, `action: buy`, `phase: M/A/E`, `order: 44`, `tools/registry/machinery.ts:309-315`), `lease_machine` (`order: 68`, `:683-688`), `sell_machine` (`order: 45`, `:511-516`), `get_machinery_status` (`phase: '*'`, `order: 43`, `:184-189`). All are generated closed schemas from `TOOL_ARG_KEYS_BY_NAME` merged with `COMMON_TOOL_ARG_KEYS` (`tools/registry.ts:392-427`; `tools/input-schema-fallbacks.json`). Admitted keys include `equipmentId`/`equipment_id`, `used`, `financed`, `machineId`/`machine_id`; buy/lease option keys are absent despite the handler reading `options`/`optionIds` (CP12-015).
-- **Registration/availability predicate.** `machineryToolEntries` (`machinery.ts:180`) spreads into `TOOL_REGISTRY` (`registry.ts:169,380`); `TOOL_BY_NAME` throws on any duplicate (`:431-441`). `availableToolsForState` (`:498`) applies phase from `TOOLS_BY_PHASE` plus `tool.available`/`prerequisite`; machinery tools have no domain prerequisite and are in `DRY_RUN_DOMAINS` (`registry.ts:199`). `providerVisibleTools` (`:520`) and `exportToolSchemas` (`:586`) expose them.
-- **Dispatcher path.** `invokeTool` (`dispatcher.ts:798`) → `validateToolArgs` (`tool-validation.ts:39`, uses permissive `validationInputSchema` for generated tools) → `normalizeToolArgKeys` (`registry-types.ts:276`, snake→camel ID aliases) → idempotency key at `dispatcher.ts:775-793`.
-- **Handler.** `buy_machine` resolves the catalog record, computes `costCents`, validates options, rejects duplicates/insufficient cash, posts the equipment/cash ledger pair, then calls `buyMachine` (`:315-505`). `lease_machine` posts month 1 and schedules 11 further `lease_payment` items (`:689-838`).
-- **Engine mutation.** `buyMachine` (`equipment-acquisition.ts:17`) appends the machine and records purchase basis; `buyMachine`'s `cashAlreadyPosted` option prevents a second cash mutation. `resaleValueCents` is set to `used_price × 58/100` for used units (`machinery.ts:441-445`).
-- **Scheduler/Night caller.** `machineryLeaseNight` (`obligations-night.ts:335`) settles `lease_payment` items due each night; it does not remove the machine at expiry (CP12-006). `createMachinerySystem` (`machinery-system.ts:144`) is the per-tick fleet pass.
-- **Persisted state + invariants.** `machinery.machines`, `finance.cashCents`, `ledger`, `scheduled`; `assertStateInvariants` (`invariants.ts:89`) enforces machine-ID uniqueness and ledger-cash equality; `postLedgerEntry` (`ledger.ts:132`) keeps postings balanced.
-- **Observation/alert.** `get_machinery_status` returns condition, hours, delivered flag, `fullConditionValueCents`, `saleQuoteCents`, `resaleValueCents` (`machinery.ts:239-300`); `buildObservation` (`observe.ts:1669`) folds machine state into the daily view.
-- **Ledger/NAV settlement.** Purchase posts `equipment` debit / `cash` credit once (`machinery.ts:463-480`); lease posts `rent` debit / `cash` credit (`machinery.ts:741-758`). `scoreFarmRun` (`scoring.ts:813`) sums `machine.resaleValueCents` into the machinery NAV bucket at `:461-462`.
-- **Evidence class:** source-verified throughout; no runtime probe.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gaps carried forward
-CP12-006 (lease return), CP12-015 (lease schema option keys). See `findings-and-fixes.md` / `verification.md`.
+## Stage notes
+
+- `chisel_plow_12ft` appears once in `src/farmbench/catalog/data/equipment.json` (Chisel plow (12 ft), T1, tractor mount, 150 hp, 3.7 m, 0-day lead lead, prices 1,400,000 / 735,000 / 31,500 cents); `parseEquipmentCatalog` validates the row and the operation graph (`src/farmbench/catalog/equipment.ts:177-210,248-290`).
+- `buy_machine`/`lease_machine` debit cash through one ledger post and stamp delivery ordinals (buy also charges 0.25 owner hours) (`src/farmbench/tools/registry/machinery.ts:872-885,1183-1187,1284-1302,1880-1945`); lease expiry is persisted and leased NAV is zero (`src/farmbench/engine/machinery.ts:482`).
+- Starting fleet row: condition 60 with a 600,000¢ resale anchor, asserted at opening (`src/farmbench/engine/scenario.ts:389-434`).
+- Used purchase condition 58 / 2,000 h is immediate (`src/farmbench/tools/registry/machinery.ts:901-910,1192-1194`); finding S2 applies to the used-basis arithmetic.
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

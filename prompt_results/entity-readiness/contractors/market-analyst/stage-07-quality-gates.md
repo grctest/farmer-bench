@@ -1,52 +1,41 @@
-# Stage 7 — Service quality and gates
+# Stage 7: Service quality and gates — market analyst
 
-## Stage verdict
+**Stage verdict: Partially functional.** The seeded draw and the full fidelity chain tighten the published band; the resulting content only partially gates decisions.
 
-**Partially functional.** The accuracy/bias draw is genuinely applied and a poor roll degrades the numeric report; however, price-spike/supply-shock advice and basis/HTA/options guidance do not feed any marketing decision, so the quality gate is observable but not consequential.
-
-## Persona question
-
-Is the accuracy/bias draw applied so a poor roll degrades forecast quality rather than always returning a perfect forecast? Does spike/shock advice feed a real decision, and does basis/HTA/options guidance change a sale path where documented?
+Evidence classes: source-verified = direct read of current src/ symbol; committed-artifact = dated repository artifact; historical = prior audit; runtime-probed = only if a fixed-seed dispatcher probe was actually run (none were run here). All claims below are source-verified unless marked otherwise.
 
 ## Evidence matrix
 
-| Trace element | Evidence (exact symbol, file:line) | Evidence class |
-|---|---|---|
-| Public tool / action + schema | `get_advice topic=price|yield|<other>` — `src/farmbench/tools/registry/info-advice.ts:142-154` | source-verified |
-| Registration / availability predicate | phase `*` `info-advice.ts:51`; one entry `registry.ts:124` | source-verified |
-| Handler | noise draw `:155-204`; `adviceObservation` `:204`; result `:269-270` | source-verified |
-| Engine mutation | no quality state persisted `:205-252` | source-verified |
-| Scheduler / Night caller | no advice system `tick.ts:26-43`; spikes `market-rhythm.ts:17,60,83`; shocks `supply-shocks.ts:109,330` | source-verified |
-| Persisted state + invariants | source quality helpers `info-network.ts:331-358`; no quality field in `state/types.ts:226-236` | source-verified |
-| Observation / alert | `observationFidelity`, `observation.errorBand` `info-advice.ts:269-270`; no decision gate reads them | source-verified |
-| Ledger / NAV settlement | fee only `:205-224`; HTA/basis contracts priced by `calibrated-finance.ts:37,53` and `marketing-contracts.ts`, not by advice | source-verified |
-| Exact source symbols | `adviceQualityMultiplier`, `adviceBiasScore`, `adviceConflictDiscount`, `adjustedRiskRate`, `sensorNoiseMultiplier`, `adviceSubscriptionMultiplier` | source-verified |
+| Claim | Exact source symbol | Class | Result |
+|---|---|---|---|
+| Public tool/action + schema | src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries :201-631 / src/farmbench/tools/registry.ts#exportToolSchemas | source-verified | Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`). |
+| Registration + availability | src/farmbench/tools/registry/info-advice.ts:201-211; src/farmbench/tools/registry.ts:49,135 | source-verified | one entry, phase *, provider-visible; no hidden predicate |
+| Handler / mutation | src/farmbench/tools/registry/info-advice.ts:240-629 | source-verified | see trace |
+| Night / settle | src/farmbench/engine/finance-system.ts:146; src/farmbench/engine/tick.ts:80-106; src/farmbench/engine/ledger.ts:140-199 | source-verified | advanceAdviceNight and balanced ledger posting |
+| Fidelity chain | src/farmbench/tools/registry/info-advice.ts:430-454; src/farmbench/engine/info-network.ts:376-384,531-542 | source-verified | sensor × subscription × adviceQuality × adjustedRiskRate, floored at 0.15 |
+| Band floor | src/farmbench/engine/info-network.ts:276,335-344 | source-verified | MIN_ADVICE_ERROR_BAND_MULTIPLIER=0.15 |
 
-## Full trace
+## Complete end-to-end trace
 
-**Public tool / action and exact schema.** `topic` is a free string; only `'price'` and `'yield'` branch meaningfully (`info-advice.ts:142-154`). There is no topic for spike/shock/basis/HTA/options.
+- Registration: single `get_advice` entry `src/farmbench/tools/registry/info-advice.ts:201-631` merged into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:49,135`; phase `*`, domain `observe`, `readOnly:false`.
+- Schema: `inputSchema` admits `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, crop/field/lot/machine/order/worker/work_order ids and year/day ranges (`src/farmbench/tools/registry/info-advice.ts:213-237`).
+- Availability: `availableToolsForState` imposes no source-specific predicate; the handler's cash, owner-hour and topic guards are the only gates.
+- `publishedForecast` tightens forecast intervals (`src/farmbench/tools/registry/info-advice.ts:153-178`).
+- Topic data (storm/frost/heat/basis/hta/options) is returned for the agent but has no downstream gate except price.
+- Observation: retained reads and pending requests published by `src/farmbench/engine/observe.ts:2391-2401`; delivered signal by `src/farmbench/engine/observe-views.ts:1242`; alert paths in `observe-alerts.ts:1744`.
+- Invariants: `assertAdviceState` (`src/farmbench/engine/state/invariants-extra.ts:1191-1254`) caps duplicate keys/pending requests at 24; `assertStateInvariants` (`state/invariants.ts`) is called by `runTick` (`src/farmbench/engine/tick.ts:102-104`).
 
-**Registration/availability.** Unchanged.
+## Findings at this stage
 
-**Handler — quality applied.** The seeded `uniform(seed,'advice',day,rngPhaseCoordinate(...),0)` draw (`info-advice.ts:187-203`) is mapped to [-1,1], multiplied by `fidelityMultiplier` and `stalenessMultiplier`. `fidelityMultiplier` is `clamp(0.15..1, sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier × adjustedRiskRate(1, knowledgeFlags))` (`:176-185`). For the analyst, `adviceQualityMultiplier = 0.5` (`info-network.ts:350-358`). `adviceObservation` then applies bias `+10%` and noise scaled by `spread = 0.4` (`info-network.ts:309-313`) and publishes a coarse `errorBand` derived only from published parameters (`:316-318`). A poor draw therefore produces a value further from truth with a wide band; it is never a perfect forecast. **Pass on the numeric-quality gate.** Knowledge flags do tighten the noise (`adjustedRiskRate`, `:183`) but, consistent with prior lineage, they change no risk or sale outcome (MA-05/F-05 historical).
+### ADV-01 — High: Basis / HTA / options / supply-shock / buyer-reputation advice cannot change any settlement
 
-**Handler — spike/shock/basis/HTA/options gate.** Absent. The real spike mechanic `reportStepBps` (`market-rhythm.ts:60`) and `advanceMarketRhythmNight` (`:83`), shock mechanic `supplyShockPriceMultiplier` (`supply-shocks.ts:109`) and `createSupplyShockSystem` (`:330`), and HTA/basis fee bands `CONTRACT_FEE_BANDS`/`FORWARD_TERM_BANDS` (`calibrated-finance.ts:37,53`) all exist and are live in their own systems, but `get_advice` never reads them and no downstream handler consumes its observation. `submit_forecast` (`info-economy.ts:1021-1146`) scores calibration only and states "Forecasts never change farm physics." **Fail.**
+Evidence: `adviceTopicTruth` grounds all seven topics (`src/farmbench/engine/market-advice.ts:213-284`), but `adviceSalePriceMultiplier` returns 1 unless `signal.topic === 'price'` (`src/farmbench/engine/market-advice.ts:442-447`); `sell_spot` only appends a memo for other topics (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:148-155`) and applies the multiplier at `:568-575`. No HTA/basis contract tool consumes a delivered signal.
 
-**Engine mutation / persisted state.** No quality state is persisted; `observationFidelity` and `observation.errorBand` are envelope-only fields (`info-advice.ts:269-270`). No invariant governs them.
+Fix: Add topic-specific settlement bridges in `src/farmbench/engine/market-advice.ts` (e.g. `adviceBasisLockDecision`, `adviceHtaDecision`) consumed by the HTA/basis contract tools, or publish `advisoryOnly: true` in `get_advice` data for every non-price topic.
 
-**Observation/alert.** The agent sees the fidelity number and band, which is honest disclosure, but `buildObservation` exposes no advice-value/opportunity slice (`observe.ts:1669-1904`) and `observation.value` cannot be referenced by any sale tool.
+Regression (+): A fresh basis/HTA signal referenced by a contract tool changes settled terms and the ledger memo names the signal.
 
-**Ledger/NAV.** Fee settlement is unrelated to report quality — a poor report costs the same 50,000¢ as a good one (`:205-224`), which is correct accounting but means there is no economically enforced quality gate.
+Regression (-): An options-topic signal with an extreme value leaves the spot/contract quote unchanged and no cash moves.
 
-## Positive and negative regression scenarios
 
-- **Positive (target state):** Under a fixed seed, a low-noise analyst draw must produce `|value - truth|` within a tighter band than a high-noise draw, and a spike-topic report must cause a different executed sale path (spot vs. HTA/basis) asserted in a ledger memo.
-- **Negative (current truth):** Vary the noise draw across seeds and assert `observation.value` changes (quality applied) while `sell_spot` settlement is identical for the same lot/buyer (no decision bridge). After the fix, a basis/HTA recommendation must change the chosen contract tool and be asserted in the resulting ledger/Nav delta; a low-accuracy report must not be treated as a guaranteed edge.
-
-## Stage findings
-
-MA-01 (Critical), MA-04 (High), MA-08 (Medium). See [findings-and-fixes.md](findings-and-fixes.md).
-
-## Evidence label
-
-All rows **source-verified**; the numeric quality claim is source-derived arithmetic, not a runtime probe.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat requires a 730-day horizon to reach its year_offset=1 harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not treated as proof of entity viability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime behavior is NOT re-probed.

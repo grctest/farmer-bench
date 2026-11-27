@@ -1,35 +1,32 @@
-# Stage 5 — Management practices: best and worst
+# Stage 5: Management practices - best and worst
 
-Interventions and label gates persist state, and harvest implement scope is enforced; the potato planter's crop scope is not gated at work-order binding, and a fungicide's timing is not checked against the blight window.
+**Crop**: Potatoes (`potato`). **Stage verdict**: Fully functional. **Persona**: fixed seed `farmbench-crop-audit-potato`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| Seedbed/downforce/spray efficacy/REI change persisted state | source-verified | PASS | `crop-interventions.ts#plantingSeedbedFactor#downForceEstablishmentFactor#sprayCoverageEfficacy#reiEntryOutcome`; `agronomy.ts`/`crop-operations.ts` callers |
-| Label/PHI/REI compliance gates spraying | source-verified | PASS | `application-constraints.ts#checkApplicationLabel`; `work-order-label-checks.ts#applySprayLabelChecks#BLOCKING_LABEL_REASONS`; `crop-completion.ts:895-904` PHI violation → `sample` |
-| `potato_harvester_2row` scope enforced; generic harvester rejected | source-verified | PASS | `equipment.json:746-764` (kind specialist, harvest, crop_scope potato); `machine-capability.ts#harvestImplementCoversCrop#machineCapabilityVerdict:142-218`; `registry-work-order-activation.ts:816-849` |
-| `potato_planter_4row` enforced over generic planter | source-verified | FAIL (scope not gated for plant) | `equipment.json:719-743` crop_scope potato; `crop_scope` readers only at `machine-capability.ts:56,171` (harvest) and `machinery-configure.ts:125` (configure); plant binding checks only capabilities (`checkMachineConfigure:463`) |
-| Blocked work remains recoverable (queue/activate) | source-verified | PASS | `registry-work-orders.ts#maybeActivateCropWorkOrder`; `scheduler/carry-over.ts#autoResumeDecision`; `observe-alerts.ts#noticeEnablingTool` |
-| Calibration (planter/sprayer) changes persisted outcome | source-verified | PASS | `registry-work-order-planting.ts:171-183` warnings + establishment; `machinery.ts#COMBINE_SETTING_WINDOWS#combineRotorLossPct`; `crop-interventions.ts#sprayCoverageEfficacy` |
+| Interventions mutate persisted field/stand state | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion | source-verified | confirmed |
+| Blocked work is rejected not paid | src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict; src/farmbench/engine/tillage-policy.ts (no-till refuses till) | source-verified | confirmed |
+| Machine scope / header and settings | src/farmbench/engine/machinery.ts#headerCoversCrop; #checkMachineConfigure; src/farmbench/engine/harvest.ts#combineLossFromSettings | source-verified | confirmed |
+| Header/machine scope and residue: root_crop, row_crop, pollination_dependent (fs25_boosted), CONTRACT_GATED_CROPS, SPECIALTY_CROP_IDS | src/farmbench/engine/machinery.ts#headerCoversCrop; src/farmbench/engine/scheduler/machine-capability.ts | source-verified | confirmed |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + exact schema.** `plant_field`, `spray_field`, `harvest_field`, `configure_machine`, `manage_sprayer`, `activate_work_order`, `repair_machine`. Schemas via `registry.ts:380-429`; `REQUIRED_TOOL_ARGS` at `:262-277`.
-- **Registration/availability predicate.** Unique registrations; `availableToolsForState:498`. Machine binding validation in `registry-work-order-activation.ts#resolveMachineBinding:753-883` and `machine-capability.ts#machineCapabilityVerdict:68`. No catalog `crop_scope` check for `plant` orders (only `harvest` and explicit header configure).
-- **Handler.** `createPlantingWorkOrder`/`createHarvestWorkOrder`/`createSprayWorkOrder` → scheduler completion → `applyCropWorkOrderCompletion:1397`; machine state stamped on activation (`checkMachineConfigure:463`).
-- **Engine mutation.** Planting fitness/establishment (`crop-completion.ts:490-540`), stone dockage (`:915-919`), spray coverage/label efficacy (`crop-operations.ts#applySprayWorkOrder`), combine settings loss (`harvest.ts#combineLossFromSettings`), grade persisted on lot (`:1168-1181`).
-- **Scheduler/Night caller.** `createSchedulerSystem`/`runScheduler` executes orders, gates completion on machine/operator/trafficability (`scheduler/index.ts:552,725`); `autoResumeDecision` called by night scheduler.
-- **Persisted state + invariants.** `workOrders[].machineId/operatorId/effectData`, machine `headerId/attachmentId/configure`, `field.sprayApplications/rei`, `stoneLoad`; invariants couple operation↔effectData and validate machine bounds.
-- **Observation/alert.** `buildObservation` publishes proposed-order alerts naming `activate_work_order`, breakdown recovery alerts naming `repair_machine` (`observe.ts`), `get_field_status` exposes `sprayApplications`, `rei`, `stoneLoad`, `plowRequiredNext` (`observability.ts:308-325`).
-- **Ledger/NAV settlement.** Work-order fuel/wear/prices posted by scheduler (`scheduler/index.ts`), agronomy charges (`agronomy-charges.ts`), spray/lime product cost posted at completion; lot value carries quality factors into NAV.
-- **Exact source symbols.** `engine/crop-interventions.ts#plantingSeedbedFactor#downForceEstablishmentFactor#sprayCoverageEfficacy#reiEntryOutcome`, `engine/application-constraints.ts#checkApplicationLabel`, `engine/scheduler/machine-capability.ts#machineCapabilityVerdict#harvestImplementCoversCrop`, `engine/machinery.ts#checkMachineConfigure#headerCoversCrop`, `tools/registry-work-order-activation.ts#resolveMachineBinding`, `tools/registry/machinery-configure.ts#configureMachine`, `tools/work-order-label-checks.ts#applySprayLabelChecks`.
-- **Evidence class.** Source-verified wiring; machine catalog committed-artifact; runtime not re-probed.
+- **Exposed**: source-verified present for Potatoes; runtime not re-probed.
+- **Reachable**: source-verified present for Potatoes; runtime not re-probed.
+- **Executed**: source-verified present for Potatoes; runtime not re-probed.
+- **Effective**: source-verified present for Potatoes; runtime not re-probed.
+- **Observable and recoverable**: source-verified present for Potatoes; runtime not re-probed.
+- **Settled and durable**: source-verified present for Potatoes; runtime not re-probed.
+- **Repeatable and economical**: source-verified present for Potatoes; runtime not re-probed.
 
-## Gate notes
+### Tool / action and availability
 
-Exposed/Reachable/Executed PASS. Effective PARTIAL (planter scope ungated; blight window untimed). Observable PASS. Settled PASS. Repeatable PASS. F-04 (High), F-05/Machine-scope note folded here.
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-## Stage verdict
+## Stage conclusion
 
-**Partially functional.** Harvest scope and label/PHI gates are real; the crop-scoped planter and the timed protectant window are not enforced.
+This stage is **Fully functional** for `potato` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

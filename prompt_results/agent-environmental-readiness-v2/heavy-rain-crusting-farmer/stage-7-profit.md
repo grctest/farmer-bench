@@ -1,17 +1,23 @@
 # Stage 7 — Profit
 
-**Design intent.** The prompt asks whether a fixed-seed 365-day year rewards avoiding or replanting crusting, or whether emergence loss is cosmetic. `lat.md/scoring.md#NAV and outcomes` defines the dual-basis score; `lat.md/environmental-systems.md#Environmental readiness integration` claims environmental quality is priced into NAV.
+**Question**: does a fixed-seed 365-day year reward avoiding or replanting crusting, or is emergence loss cosmetic?
 
-**Exposed / reachable / functional**
+## Structural assessment (source-verified, not a run)
 
-- The crust penalty reaches **cash and NAV indirectly but really**: reduced cumulative quality → lower harvested yield (`agronomy.ts:1190-1233`) → smaller sale lots and cash (`lat.md/crops.md#Yield and harvest`); replant posts second seed/labor cost through the scheduler ledger.
-- `environmentalQualityBreakdown` (`src/farmbench/engine/scoring.ts:270-368`) is folded into NAV at `:438`, and `get_nav_breakdown` / `buildObservation` expose it (`observability.ts:512`, `observe.ts:1322-1323`, `registry/observe.ts:247`). Standing and soil N/P/K are priced; crust directly changes neither, only through yield and spend.
-- Seeds 2 and 3 of the scripted reference year are profitable (`docs/reference/scripted-year-baseline.json:26-42`), so a crust-avoidance strategy *can* be demonstrated on a fixed seed other than the prompt's example.
+The crusting mechanic is **not cosmetic**. It changes three settlement-relevant quantities:
 
-**Broken / missing for an AI agent**
+1. `emergedPlantsPerAcre` is reduced by `crustingEmergenceLossFraction` (`crop-zones.ts#cropWeatherStress:1444-1458`).
+2. `crustEmergenceFactor` multiplies physical quality in yield settlement (`agronomy.ts:1279`), which flows into graded yield and cash at harvest.
+3. Replanting has a real second seed cost and GDD feasibility gate (`registry-work-order-planting.ts:604-626`, `replantEconomics`), with a reduced yield fraction (0.75) — so the agent faces a genuine economic trade, not a free reset.
 
-- The prompt's example `--seed 1` is **unprofitable** in the published scripted year (`docs/reference/scripted-year-baseline.json:16-21`, `profitCents: -470673, profitable: false`), and the scripted driver does not make a crust/replant decision, so no committed year shows the crust edge paying.
-- `ENVIRONMENTAL_LENSES` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:6-12`) covers structure condition, soil fertility, compaction/stone, standing and honey grade — **no crusting/replant lens** — so the paired `environmental_steward`/`environmental_neglect` drivers (`lifecycle-drivers.ts:186-194`, `:570-580`) cannot prove a crust strategy changes the score.
-- No profiled counterfactual isolates "avoid crust" vs "replant crust" NAV for the same seed.
+A season-level profit comparison was **not executed**; no claim about the sign or size of the net benefit at seed 1 is made here. The public CLI/provider path would be needed (`farmbench smoke --seed 1` or a scripted season), which would write run artifacts outside this output folder and was excluded by scope.
 
-**Fix.** Add a `crust_replant` lens/counterfactual to `ENVIRONMENTAL_LENSES` and a scripted crust-avoid/replant pair in the scenario library with a published NAV delta; document a profitable fixed seed for the lens.
+## Conditions that can make the edge unprofitable despite the mechanics being live
+
+- The field-level replant dead-end (stage 5) means an agent using only field-scope `plant` cannot recover a crust-thinned stand at all — the year is forced to accept the loss.
+- The calendar-basis mismatch (stage 4) can trigger a false replant recommendation early, causing a second seed cost on a stand that was actually past the replant deadline.
+- The stale morning rain accumulator (stage 1) can make the agent miss the crust risk until the alert fires after the damage.
+
+## Fix / verification request
+
+After the stage 4/5 fixes land, run two fixed-seed scripted seasons (seed 1, identical actions except `replant: true` on the crust day) and compare terminal NAV via `snapshot()`/`buildLeaderboard` basis. Publish the delta as evidence that avoidance/replant is rewarded; do not assert a profit number from this audit.

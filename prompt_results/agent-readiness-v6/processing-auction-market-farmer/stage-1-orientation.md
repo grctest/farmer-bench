@@ -1,39 +1,27 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (partially functional)
 
-## Stage verdict
+Observation, herd status, processor queue, movement history and weight advice are exposed; slot calendar and fee previews are reachable, but the processor tool cannot target a specific herd.
 
-Partially functional. `get_observation`, `get_herd_status`, `get_processor_queue`, `get_livestock_movements` and `manage_markets action=weight` are registered and disclose sale-ready head, standstill/withdrawal clocks, processor slots, movements and weight advice; runtime confirmation was not performed (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `get_observation` (`tools/registry/observe.ts:301`), `get_herd_status` (`foundation.ts:112`), `get_processor_queue` (`tools/registry/markets.ts:1512`), `get_livestock_movements`, `manage_markets action=weight` |
+| Reachable | Pass | source-verified | read-only entries; `manage_markets` phase M/A/E |
+| Executed | Pass | source-verified | `manageProcessorQueue` (`markets.ts:1513`), `weightClassAdvice` (`market-rhythm.ts:155`) |
+| Effective | Pass | source-verified | `processorCapacityForState`, `processorDeliverySlots` (`livestock-processing.ts:601`) |
+| Observable | Partial | source-verified | queue exposes remaining capacity; no herd-selection readout in `send_to_processing` |
+| Settled/durable | Pass | source-verified | movement/scheduled seams persisted |
+| Repeatable | Pass | source-verified | deterministic previews |
 
-Verify the agent can discover sale-ready head, withdrawal/quarantine/standstill clocks, remaining processor capacity, transport welfare and weight-class timing before committing stock.
+## Trace
 
-## Evidence chain
+`get_processor_queue` description states it reads "the processor delivery queue and remaining daily slot capacity used by send_to_processing" (`markets.ts:1512`). `get_livestock_movements` exposes sale/processing history and standstill evidence. `manage_markets action=weight` returns `weightClassAdvice(weightKg, species)`.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `get_observation` (`observe.ts:259`), `get_herd_status` (`foundation.ts#foundationToolEntries`), `get_processor_queue` (`markets.ts:1272-1282`), `get_livestock_movements` (`foundation.ts:106-112`), `manage_markets` (`market-rhythm.ts#marketRhythmToolEntries`), all phase `*` or `M/A/E`, read-only entries. | source-verified |
-| Provider schema / fallback / aliases | `manage_markets` fallback admits `action`, `species`, `weightKg`, `crop`; `get_processor_queue` fallback admits `dailyCapacityHead`/`horizonDays` as advisory inputs. | source-verified |
-| Dispatcher validation | `validateToolArgs`; bad species/weight action returns `VALIDATION_ERROR` without mutation. | source-verified |
-| Handler | `foundation.ts#herdStatus` exposes head, weight, health, standstill, withdrawal and `processorPickupRisk`; `manageProcessorQueue` returns `accepted`/`queued`/`usedToday`. | source-verified |
-| Engine mutation | None for reads. | source-verified |
-| Scheduler / Night caller | Gate clocks advance in `src/farmbench/engine/labor-system.ts#runNightDomainPasses`; slot usage persists per day. | source-verified |
-| Persisted state / invariants | Movement records, treatments, scheduled processing items; `assertStateInvariants` validates scheduled and ledger state. | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` plus `observe-views.ts` projects slots, gate clocks and notices. | source-verified |
-| Ledger / NAV / scoring | Read-only; realized routes post through stages 2/3/6. | source-verified |
+| Queue and capacity observable | source-verified | `markets.ts:1512-1513` |
 
-## Positive path
-
-Before committing stock, an agent reads a herd's standstill/withdrawal clocks, remaining slots and a weight-class recommendation naming the target-weight window.
-
-## Negative / guard path
-
-A blocked herd shows `WITHDRAWAL_ACTIVE`/standstill in status; a full slot calendar returns `overflow` rather than silent acceptance.
-
-## Citations
-
-`src/farmbench/tools/registry/foundation.ts:250-509,106-112`; `src/farmbench/tools/registry/markets.ts:1272-1282`; `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`; `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageProcessorQueue` (:72-107).
-
-## Stage findings
-
-- **PA-02 — Medium (stage 2):** `get_processor_queue` reports a projected capacity from a caller value, not the state-derived allocation used by delivery handlers.
+Finding: PA-01. No runtime probe.

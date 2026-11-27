@@ -1,43 +1,25 @@
-# Stage 09 — Profit Invariants And Repeatability (postharvest lines)
+# Stage 9 — Profit, invariants and repeatability (postharvest lines)
 
-Entity: `wash_pack` / `hydro_cooler` / `forced_air_cooler` / `grader_sizer` (capitals 1,200,000 / 900,000 / 700,000 / 500,000¢; capacities 4,000 / 6,000 / 5,000 / 8,000 kg/day; trim loss 3% / 1% / 1% / 4%; value premium 18% / 12% / 10% / 22%; grade `A`). `MAX_POSTHARVEST_LINES = 8`, `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7`. Verdict for this stage: **Not functional**.
-
-**Audit posture.** Source-only; no runtime probe. Persona: AI agent running one 365-day `standard`-ruleset season, canonical `standard` opening (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), fixed seed `3`, horizon 365 days, building and operating postharvest lines. No `bun test`, full check chain, dispatcher probe or live provider. Runtime behavior is **not re-probed**; no runtime success is claimed.
-
-**Evidence labels.** `source-verified` = read from current `src/farmbench`; `committed-artifact` = checked-in dated test/doc; `runtime-probed` = none in this audit; `historical` = prior reports/CHANGELOG (context only). Every claim below carries one label.
-
-**Gate legend.** Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
+Verdict: **not verifiable** (source-only). Evidence class: **source-verified** for mechanics; **no runtime-probed evidence**.
 
 ## Evidence matrix
 
-| Claim | Source symbol / artifact | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| NAV prices the line structure and graded lot once | engine/scoring.ts:537-552 | source-verified | Settled | PASS |
-| A 365-day path with four distinct processing days cannot reach terminal state: assertStateInvariants throws | engine/tick.ts:102-104; invariants-extra.ts:132-139 | source-verified | Repeatable | FAIL (F1) |
-| Premium 10-22% is booked into lot value, not settled; no runtime season probed | engine/postharvest.ts:358-368; audit posture | source-verified | Economic | NOT PROVEN |
-| Source-derived per-day ceiling uses capacity x trim retention x premium, but no caller-proof register applies | engine/postharvest.ts:27-72 | source-verified | Economic | NOT PROVEN |
+| Gate | Evidence | Source symbol |
+|---|---|---|
+| Cost stack | Capital from profile; labour at 30¢/min; energy at 1–3¢/kg; trim loss 1–4% | `engine/postharvest.ts:40–80, 444–451` |
+| Revenue basis | Premium is capitalized into lot value; sale at register/graded quote through two outlets | `postharvest.ts:461–471`; `market-channels.ts:928–944`; `markets.ts:158–190` |
+| Spoilage cost | 60% haircut after 7 dated days, cash-neutral loss entry | `postharvest.ts:572–622` |
+| NAV | Line structure counted once; graded/processed lots in inventory bucket | `engine/scoring.ts#computeNav`; `postharvest.ts:372–382` |
+| Invariants | Line cap and processed-day key cap checked in state invariants | `invariants-extra.ts:131`, `postharvest.ts#pruneProcessedDays` |
+| Repeatability | Lines and lots are persistent state; suffix loop prevents id collision across cycles | `postharvest.ts:475–483` |
+| Profitability | **no fixed-seed run**; per-line gross arithmetic only | source-derived |
 
-## Stage focus
+## Complete trace / arithmetic (source-derived, not executed)
 
-Single-cycle NAV is correct, but the state-corruption paths make a repeated season unreachable and no runtime proof exists; economics remain a source-derived bound.
+- For a full-capacity `wash_pack` day: 4,000 kg × 0.97 kept = 3,880 kg; labour = 4,000 × 0.8 × 30 / 60 = 1,600¢; energy = 4,000 × 1 = 4,000¢; total 5,600¢. The source value premium is 18% of the consumed lot's booked value, capitalized into the lot (PH-01) rather than posted as revenue.
+- `hydro_cooler`: 6,000 kg, 12% premium, 900,000¢ capital; `forced_air_cooler`: 5,000 kg, 10%, 700,000¢; `grader_sizer`: 8,000 kg, 22%, 500,000¢. All four are reachable with one build each under the eight-line cap.
+- A second season keeps installed lines, structures and graded-lot ids in persisted state; suffix disambiguation prevents an id collision — **source-derived**, not observed.
+- Guard paths (stages 2, 3, 8) fail without posting cash or lots, source-verified.
+- **Technical support**: partially functional (PH-01/PH-02/PH-03). **Economic viability**: not verifiable — no authorized dispatcher probe, and committed-artifact reference profitability is whole-farm, not line-specific.
 
-## Full trace (source-verified unless labelled)
-
-1. **Registry / exposure** — `tools/registry.ts#TOOL_REGISTRY` (401-450) sorts entries and asserts unique names (453-462). `build_postharvest_line`/`process_harvest_lot`/`get_postharvest_status` are registered once in `tools/registry/crop-animal-expansion.ts` (67/97/128), `domain: field_work`, phases `M/A/E` / `*`; `providerVisibleTools` (541) and `exportToolSchemas` (607) publish them, no placeholder. [source-verified]
-2. **Schema** — closed generated schemas from `tools/input-schema-fallbacks.json` (`build_postharvest_line`: kind/lineKind; `process_harvest_lot`: lineId/lotId; `get_postharvest_status`: action) via `#fallbackArgKeysFor` (709-728); caller-price aliases are filtered by `#REJECTED_PRICE_ARG_KEYS` (94-104). `runner/tool-validation.ts#validateToolArgs` (39) and `tools/registry-types.ts#normalizeToolArgKeys` apply at dispatch. [source-verified]
-3. **Availability** — `tools/registry.ts#availableToolsForState` (519-538) filters by phase; no `prerequisite` is declared, so the canonical opening reaches these tools in M/A/E and `*` at any phase. No hidden state gates the build beyond cash and the eight-line cap. [source-verified]
-4. **Dispatcher** — `runner/dispatcher.ts#invokeTool` (805-827) -> `#invokeToolCore` (888+) applies idempotency (782-800), phase/budget/domain gates (973-1157), schema validation (1191-1201) and normalization at invocation (1409). No dispatcher probe was run. [source-verified]
-5. **Handler** — `tools/registry/crop-animal-expansion.ts` (73-91/103-122/134-143) validates `isPostharvestLineId` and forwards lot/line ids; no caller sets yield, premium, capacity or price. [source-verified]
-6. **Engine mutation** — `engine/postharvest.ts#buildPostharvestLine` (227-298) posts capital and appends a NAV structure under the distinct `MAX_POSTHARVEST_LINES = 8` cap (95); `#processHarvestLot` (301-430) applies trim loss, grade `A`, `valuePremiumPct` and a rolling `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` processed-mass ledger, and mints `${lot.id}-GRADED`. The graded lot keeps its raw `productId`, so `processed_*` price/gate helpers cannot see it. [source-verified]
-7. **Scheduler / Night** — `engine/labor-system.ts#runNightDomainPasses` (627-658) calls `advanceProcessingNight` at 640, but that helper only touches `extendedSystems.valueAdded.batches`; there is no night pass for postharvest graded lots. `engine/tick.ts#runTick` (80-106) asserts invariants every tick, which is where the 3-key day-cap and duplicate-lot-id defects surface (F1, F2). [source-verified]
-8. **Observation / alert** — `tools/registry/crop-animal-expansion.ts#get_postharvest_status` (126-144) publishes installed lines, processed kg and the full `POSTHARVEST_LINES` profile table; `engine/observe-views.ts#postharvestView` (3283-3293) exposes `lineCount` and `processedKgToday` and is wired at `observe.ts:2506`; no spoilage/age alert exists for graded lots. [source-verified]
-9. **Ledger / NAV / invariants** — `engine/ledger.ts#postLedgerEntry` (141); `engine/scoring.ts#structureNavBasisCents` (273) and inventory sum (537-552) price the structure and graded lot once; `engine/state/invariants-extra.ts:126-149` enforces the eight-line cap but rejects more than **three** processed-day keys while the engine retains **seven**, and `invariants.ts:1014-1017` rejects duplicate lot ids (F1, F2). [source-verified]
-10. **Evidence boundary** — no `runtime-probed` claim: no dispatcher probe, no `bun test`, no 365-day run, no live provider. `README.md`/`CHANGELOG.md`/`lat.md` are `committed-artifact`/`historical` context only. [source-verified]
-
-## Finding links
-
-F1, F2
-
-## Stage conclusion
-
-Single-cycle NAV is correct, but the state-corruption paths make a repeated season unreachable and no runtime proof exists; economics remain a source-derived bound.
+All applicable mechanics are wired; terminal-state and profitability claims are explicitly **not** made.

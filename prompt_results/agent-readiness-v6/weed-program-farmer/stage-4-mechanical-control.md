@@ -1,39 +1,45 @@
-# Stage 4 — Mechanical control
+# Stage 4: Mechanical control — weed-program farmer
 
 ## Stage verdict
 
-Partially functional. Mechanical work orders bind tools and charge labour/fuel/wear through a live completion path, but the freshness of a completed weed pass is not time-bounded (source-verified; runtime not re-probed).
+Partially functional (source-verified; runtime not re-probed).
 
 ## Scope
 
-Trace `start_work_order operation=weed tool=weeder|hoe` plus activation; verify attachment selection, weed-stage/crop eligibility, partial efficacy, failed-pass seed spread, labour/fuel/wear charges and duplicate completion billing.
+`start_work_order operation=weed tool=weeder|hoe` plus activation; attachment binding, weed-stage/crop eligibility, partial efficacy, failed-pass seed spread, labour/fuel/wear charges and duplicate billing.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `start_work_order`/`activate_work_order` in `src/farmbench/tools/registry/scheduler.ts`; `fieldWorkToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `operation=weed`, `tool=weeder|hoe`, `attachment` via fallback keys and work-order schema. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool` → `createOperationWorkOrder`. | source-verified |
-| Handler | `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`. | source-verified |
-| Engine mutation | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/application-constraints.ts#weedToolDecision`; `src/farmbench/engine/agronomy.ts#weedCompletionCharges` (live caller at `agronomy.ts:1272`). | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/work-orders.ts` completion and settlement. | source-verified |
-| Persisted state / invariants | `state.workOrders`, `field.weedSeedbank`, ledger postings; `assertStateInvariants`. | source-verified |
-| Observation | `buildObservation`, `shopAlerts`, status tools. | source-verified |
-| Ledger / NAV / scoring | `weedCompletionCharges` posts labour/fuel/wear; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`. | source-verified |
+| Registry entry + phase | `tools/registry-work-orders.ts#createOperationWorkOrder`, `tools/registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
+| Provider schema / fallback | `operation`, `tool`, `attachmentId`, `acres` keys registered | source-verified |
+| Dispatcher validation | `application-constraints.ts#weedToolDecision` checks tool/attachment against weed stage and crop | source-verified |
+| Handler | `crop-operations.ts#applyFieldOperationCompletion` mutates seedbank on completion | source-verified |
+| Engine mutation | `agronomy.ts#weedCompletionCharges` (412) charges the resolved implement once per completed order | source-verified |
+| Scheduler / Night caller | Caller at `agronomy.ts:1616`; `lastProgressTick` bounds one charge per completion | source-verified |
+| Persisted state / invariants | Ledger memo dedupe and order status gating | source-verified |
+| Observation / alert | `get_work_orders` exposes queued/runnable state | source-verified |
+| Ledger / NAV / scoring | Labour/fuel/wear debits posted once; seedbank effect reaches grade | source-verified |
 
 ## Positive path
 
-An agent books a weed work order with a qualified weeder/hoe attachment, activates it with machine and operator, and completion calls `weedToolDecision` for partial efficacy while `weedCompletionCharges` posts the per-acre cost once per completed order id.
+A bound weeder on a small-weed field charges the implement-appropriate cost and reduces the seedbank; a failed large-weed pass spreads escapes.
 
 ## Negative / guard path
 
-Ineligible crop stage or missing attachment rejects activation; a failed pass spreads seed rather than reducing the seedbank; duplicate completion is guarded by order-id settlement. The stale `weededRecently` guard (WF-08) applies to the downstream seedbank read.
+Ineligible tool/stage returns a specific rejection before booking.
 
-## Citations
+## Exact source citations
 
-`src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/application-constraints.ts#weedToolDecision`; `src/farmbench/engine/agronomy.ts#weedCompletionCharges` (:271, :1272).
+- `src/farmbench/engine/agronomy.ts#weedCompletionCharges`, `weedToolForOrder`
+- `src/farmbench/engine/application-constraints.ts#weedToolDecision`
+- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
 
-## Stage findings
+## Evidence labels
 
-- **WF-08 (Medium):** the completion signal consumed by `weededRecently` (`src/farmbench/engine/agronomy.ts:197`) has no time window; see stage 2.
+**source-verified**; no runtime probe.
+
+## Stage-specific findings
+
+- **M-41-1 (Medium):** `weedCompletionCharges` suppresses a charge when any ledger posting memo contains `(<order.id>)` (`agronomy.ts:426-428`). A substring match on an unrelated memo can suppress a legitimate pass charge; use a dedicated marker id like the guarantee-fee pattern in `finance-credit.ts`.

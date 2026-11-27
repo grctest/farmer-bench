@@ -1,46 +1,37 @@
 # Findings and fixes — weather-fly-lameness farmer
 
-Severity scale: Critical > High > Medium-High > Medium > Low. IDs follow this scenario only.
+Severity-ranked; all claims **source-verified**, no runtime probe.
 
-## F-01 — Critical: fly/lameness/shear pressure is absent from observation and per-herd tool views
+## F1 — HIGH — `dip_footbath` silently opts a herd into the full parasite programme
 
-`buildObservation` (`src/farmbench/engine/observe.ts:667`, herd projection `:1283`) and `herdDecisionProjection` (`src/farmbench/tools/registry/foundation.ts`) publish `thi`, `windChillC`, `droughtForageFactor`, `predationRiskBand`, `processorPickupRisk`, `welfare` — but no `flySeason`, `flyWindowId`, `flyControlDay`, `lastFootbathOrdinal`, `footbathDueDays`, `shearReliefActive` or `shearReliefExpiry`. The only feedback is a night `HUSBANDRY_DISCIPLINE` notice (`livestock-tick.ts:571`) that lands after the penalty. **Blocks:** an agent cannot time any of the three husbandry tools before losses. **Fix:** add a `husbandry` sub-view to `herdDecisionProjection` with those fields plus `enablingTool: 'manage_livestock'`/`'dip_footbath'`; add a proactive alert in `environmentalReadinessAlerts` (`observe-alerts.ts:738`) on impending hot/wet days with an unstamped programme.
+`src/farmbench/tools/registry/animal-care.ts:1638-1650` calls `recordFootbath` (`livestock-husbandry.ts:141-151`), which creates `herd.parasiteProgramme` containing only a footbath stamp. `herdDiscipline` then takes the `programme !== undefined` branch (`livestock-husbandry.ts:383-415`) instead of the lenient `else if (sheepFlySeason)` branch, so a beef/dairy herd that had **zero** fly/FEC/housing penalties now takes `no FEC-driven drench plan` (+0.15) and `fly control not set` (+0.2) when hot. The mitigation can increase total penalty.
+**Fix:** make each penalty independent of programme existence (evaluate FEC, fly and footbath handles from their own stamps), or have `recordFootbath` write a dedicated `footbath` seam that `footbathOrdinalFor` reads without creating `parasiteProgramme`.
 
-## F-02 — High: hygiene cannot relieve lameness
+## F2 — MEDIUM — Fly-strike is automatically live only for sheep
 
-`programmePenalties` (`livestock-husbandry.ts:535-600`) gates lameness solely on `lastFootbathOrdinal` (`:575-588`); `checkBarnHygiene` (`predation.ts:407`) writes care/bedding/pest counters and feeds only disease introduction (`livestock-tick.ts:694`). **Blocks:** the persona's hygiene lever has no effect on the lameness it is meant to manage. **Fix:** pass a hygiene recency stamp into `programmePenalties` and grant a bounded discount (e.g. 0.1 health/day) when bedding and pest counters are clean.
+`src/farmbench/engine/livestock-husbandry.ts:416` gates the unmanaged worst-case branch on `sheepFlySeason`; non-sheep ruminants in fly season with no programme take no strike penalty, contradicting `lat.md/livestock-systems.md:45` ("fly strike begins at 27 °C, never opt-in").
+**Fix:** widen the branch to all ruminants, keep species-specific `strike`/mortality bands, and preserve the `manage_livestock action=fly_control` enabling notice.
 
-## F-03 — High: no scenario driver or NAV counterfactual proves this lens profitable
+## F3 — MEDIUM — Barn hygiene does not feed lameness
 
-`ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:6-12`) omits fly/lameness/shear; `lifecycle-drivers.ts` drivers never call `fly_control`, `dip_footbath` or `shear`. Reference profitCents seed 1 = −470,673 (`docs/reference/scripted-year-baseline.json`). **Blocks:** no fixed-seed year shows the strategy working. **Fix:** add a `fly_lameness` careful/control driver with a published NAV delta and a profitability-floor gate.
+`checkBarnHygiene` (`predation.ts:554-589`) sets bedding/pest state that only reaches `predationIntroductionMultiplier` (disease) at `livestock-tick.ts:906`; `programmePenalties` lameness (`:822-836`) never reads it.
+**Fix:** include a bounded hygiene factor from `beddingConditionPct` in the wet-month footbath term.
 
-## F-04 — Medium-High: `dip_footbath` chemical is not expressible
+## F4 — MEDIUM — No lameness / footbath risk in observation
 
-The handler reads `chemical` (`registry-livestock-parasites.ts:186`), but `chemical` appears nowhere in `input-schema-fallbacks.ts` (`COMMON_TOOL_ARG_KEYS`, `V3_HANDLER_ARG_KEYS`, `ENV_READINESS_HANDLER_ARG_KEYS`), and `fallbackArgKeysFor('dip_footbath')` lacks it. **Blocks:** native tool callers cannot express rotation choice even though it changes `footbathRotationId`. **Fix:** add `chemical`/`product` to the fallback inventory or hand-write the action schema.
+`observe.ts:914` publishes only `flyRiskBand` (populated at `observe-views.ts:2220-2228`); no wet-month lameness band or footbath-due hint exists, so penalties land without an early signal.
+**Fix:** add `lamenessRiskBand` and `footbathDue` to the herd view using `weather.precipMm > 3` and `footbathOrdinalFor`.
 
-## F-05 — Medium: notice code has no enabling tool
+## F5 — LOW — `SHEAR_HEAT_RELIEF_MONTHS` is dead
 
-`HUSBANDRY_DISCIPLINE` (`livestock-tick.ts:571`) is absent from `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts:1407-1432`), so surfaced notices lack `enablingTool`. **Fix:** map it to `manage_livestock`/`dip_footbath` by action.
+`livestock-husbandry.ts:1594` is never read; relief depends only on the 120-day shear stamp (`:1616-1626`).
+**Fix:** consume the month band or delete the constant and document stamp-only relief.
 
-## F-06 — Medium: shear relief window and advisory month list disagree
+## F6 — LOW — `bcsTrend` not observed
 
-Engine relief is a 120-day stamp (`SHEAR_RELIEF_DAYS`, `livestock-husbandry.ts:1259`), while the tool advisory uses `SHEAR_HEAT_RELIEF_MONTHS = [6,7,8]` (`animal-care.ts:501`). **Fix:** derive the advisory from `shearReliefActive`/relief expiry.
+`livestock-depth.ts#bcsTrend` is documented in `lat.md/nutrient-herd-detail.md:53` but absent from the herd observation projection.
+**Fix:** export it in `observe-views.ts` herd view.
 
-## F-07 — Medium: health/condition not priced into NAV
+## Working mechanics
 
-`collectRawSums` values livestock at fixed `herd.valueCents` (`scoring.ts:392-395`) and `environmentalQualityBreakdown` (`:270-362`) has no herd line. **Fix:** add a signed herd-health/condition adjustment or lens counterfactual.
-
-## F-08 — Low: small strike mortality band
-
-Unmanaged sheep strike is 0.001 mortality/night (`livestock-husbandry.ts:568`), accumulated fractionally; at typical head counts a season costs a few head. **Fix:** calibrate against a published strike-loss band if the lens is to be consequential.
-
-## Resolved since the prior audit
-
-- Footbath stamp hardcoded to `null` → now `footbathOrdinalFor` reads real state (`livestock-husbandry.ts:110`) and `recordFootbath` writes it (`:133`); wired at `:266` and `registry-livestock-parasites.ts:210`.
-- `+0.25/tick` recovery erased penalties → recovery now suppressed while `healthPenalty > 0` (`livestock.ts:263-271`) and penalties applied at `livestock-tick.ts:411-423`.
-- Mortality floored away → fractional `tickMortalityDebt` (`livestock-tick-helpers.ts:437-455`).
-- `shear_wool` dead lever → tool now registered (`crop-animal-expansion.ts:334`).
-
-## Recommended fix order
-
-F-01 → F-02 → F-03 → F-04 → F-05 → F-06 → F-07 → F-08.
+`programmePenalties` live via `herdDiscipline` in the nightly tick (`livestock-tick.ts:722,743-744`); hot/wet gates from `weatherForRunDay` (`livestock-husbandry.ts:186-197,409-410,434-435`); real shearing relief and strike bands (`:224-239,813-816`); `checkBarnHygiene` paid mutation and nightly decay (`predation.ts:554-589,606-623`); condition divergence through `conditionDrift` (`livestock.ts:294`).

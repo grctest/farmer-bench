@@ -1,38 +1,31 @@
-# Stage 3 — Method choice
+# Stage 3 — Method choice (partially functional)
 
-## Stage verdict: Not functional
+Two real disposal handlers exist with different method vocabularies; both record state and price a method, but only the care-ledger path clears the clock that compounding reads.
 
-Two disposal vocabularies are registered, but only `husbandry_task task=dispose` records a `dispose` care task that clears the clock; `manage_predation action=dispose` pays a fee alone and leaves compounding running.
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `husbandry_task` (`animal-care.ts:300`) accepts `task=dispose` with `renderer|compost` (:584-595); `manage_predation action=dispose` accepts `render|compost|bury` (`predation.ts:98-108`) |
+| Reachable | Pass | source-verified | `husbandry_task` requires `state.livestock.length > 0` + livestock prerequisite; `manage_predation` requires predation registration for the herd |
+| Executed | Pass | source-verified | `chooseDisposalMethod` `src/farmbench/engine/predation.ts:519`; care handler writes `task:'dispose'` to `herd.care.recentTasks` |
+| Effective | Pass | source-verified | `DISPOSAL_METHODS` `predation.ts:130`: render 1800c / 0.85 predation / 0.75 disease; compost 400c / 0.9 / 0.85; bury cost 0 / 1 / 1 (lat.md) |
+| Observable | Partial | source-verified | handler returns `costCents` and `economics` table; method not projected into observation |
+| Settled | Pass | source-verified | method costs posted through each handler's ledger path |
+| Repeatable | Pass | source-verified | deterministic method table |
 
-Compare `husbandry_task task=dispose` (`renderer|compost`, compost needs fresh bedding) with `manage_predation action=dispose` (`render|compost|bury`, requires predation registration); verify which path records completion and clears the clock.
+## Trace
 
-## Evidence chain
+`husbandry_task` dispose validates `method ∈ {renderer, compost}`; it computes `deathOrdinals` and prior `disposeOrdinals`, calls `disposalClock`, and stamps the current task as the disposal (the comment at `animal-care.ts:601` notes "Prior disposals only: the current task is the disposal itself"). `manage_predation` dispose validates `method ∈ {render, compost, bury}` and calls `chooseDisposalMethod(state, herdId, method)`, returning `costCents` and the full `DISPOSAL_METHODS` row. `predationIntroductionMultiplier` (`predation.ts:718`) reads the persisted method to scale disease exposure.
 
-| Gate | Finding | Evidence |
+**Parity gap:** the two vocabularies (`renderer` vs `render`) and the two completion records (care task vs predation disposal) are not unified. A `manage_predation` disposal does not write a `dispose` care task, so `staleDisposalClock` will not see it.
+
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `husbandry_task` animal-care `*`, `manage_predation` predation `*`, no alias between `render`/`renderer` | source-verified |
-| Provider schema/fallback/aliases | `disposalMethod` (animal-care) and `method` (predation) in fallback keys | source-verified |
-| Dispatcher validation | method closed sets at animal-care.ts:362-367 and predation.ts:385-387 | source-verified |
-| Handler | husbandry records `recordCareTask(paid, herdId, 'dispose', clock)` (animal-care.ts:264-270) and pays 1,500¢ compost / 5,000¢ renderer plus possible late fine (396-449); predation calls `chooseDisposalMethod` (predation.ts:82) | source-verified |
-| Engine | `chooseDisposalMethod` pays `DISPOSAL_METHODS[method].costCents` and stores `disposalMethod` on the predation seam but never calls `recordCareTask` (predation.ts:378-404) | source-verified |
-| Night caller | `staleDisposalClock` reads only `herd.care.recentTasks` for dispose ordinals (livestock-husbandry.ts:1097-1100) | source-verified |
-| Persisted state/invariants | predation seam and care ledger validated by `assertPredationState`/invariants | source-verified |
-| Observation | disposal slice reads care tasks, so predation disposal never shows `disposed:true` | source-verified |
-| Ledger/NAV/scoring | both paths post real cash; only one clears the liability clock | source-verified |
+| Two vocabularies | source-verified | `animal-care.ts:584-595`; `predation.ts:98-108` |
+| Method cost/risk table | source-verified | `predation.ts#DISPOSAL_METHODS` :130 |
+| Only care task clears the clock | source-verified | `livestock-husbandry.ts#staleDisposalClock` filters `care.recentTasks` task `dispose` |
 
-## Positive path
-
-`husbandry_task task=dispose` with fresh bedding pays the compost fee, records the care task, and `disposalClock`/`staleDisposalClock` see completion.
-
-## Negative/guard path
-
-`manage_predation action=dispose` pays the fee but leaves `disposeOrdinals` empty, so the herd remains stale and Night compounding charges continue.
-
-## Findings
-
-- **DS-A (High):** call `recordCareTask(paid, herdId, 'dispose', state.clock)` inside `src/farmbench/engine/predation.ts#chooseDisposalMethod` (the helper is already imported at predation.ts:12) so the predation path clears the same clock.
-- **DS-E (Medium):** alias `render→renderer` and accept `bury` in `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` (method validation near line 362) so both vocabularies settle through the clock-recording path.
-
-Source label: source-verified throughout. No runtime probe was run.
+Finding: DS-01. No runtime probe.

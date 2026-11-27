@@ -1,24 +1,34 @@
 # Verification — species-chore steward farmer
 
-## Documents and source read
+Evidence class policy: every claim below is **source-verified** (traced in current `src/` on 2026-11-27) or **committed-artifact** (prior report, lead only). No fixed-seed dispatcher probe was authorized or run; runtime behavior is **not re-probed**. Seed/ruleset/opening scenario/horizon of the design are recorded where documented (365-day horizon, four-phase day), but no run evidence is claimed. No `bun test`/check chain/provider was run.
 
-- Prompt: `prompts/76-species-chore-steward-farmer.md` (full).
-- Design docs: `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md` (Field and animals; Crop and animal expansion), `lat.md/tool-plumbing.md` (Livestock tools), `lat.md/tools.md`, `lat.md/navigation.md` inventory, `lat.md/tool-domains.md`, `lat.md/livestock-systems.md` (Species-specific husbandry; Predation and barn hygiene; Welfare and husbandry; Housing and grazing), `lat.md/livestock.md` (Herds; Detail levels; Poultry lifecycle and hatchery), `lat.md/community-welfare.md` inventory, `lat.md/machinery-labor.md` inventory, `lat.md/scheduler.md` inventory, `lat.md/finance.md`, `lat.md/finance-night.md` inventory, `lat.md/scoring.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`; root `README.md` and `CHANGELOG.md`.
-- Source modules read or symbol-verified: `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState`; `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`, `#normalizeToolArgKeys`, `#isToolAvailableInPhase`; `src/farmbench/tools/input-schema-fallbacks.ts` and `input-schema-fallbacks.json`; `src/farmbench/runner/tool-validation.ts#validateToolArgs`; `src/farmbench/runner/dispatcher.ts:1169,1387`; `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries`; `src/farmbench/tools/registry/predation.ts#predationToolEntries`; `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`; `src/farmbench/tools/livestock/registry-livestock.ts#resolveProductUnitDraw` (:230-277); `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (:1034-1233); `src/farmbench/catalog/data/animals/animals.json` (`guardian_dog`); `src/farmbench/engine/species-husbandry.ts` (`SPECIES_CHORES`, `detailKindFor`, `performSpeciesChore`, `speciesChoreAlerts`, `registerSpeciesDetail`, `advanceSpeciesChoresNight` :329-403); `src/farmbench/engine/care.ts` (`CARE_TASK_SPECS`, `careStatus`, `herdIsNeglected`, `recordCareTask`); `src/farmbench/engine/predation.ts` (`registerPredation`, `predationRisk`, `predationRiskView`, `installPredatorControl`, `advancePredationNight`, `predationAlerts`); `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (:542-565,603,993); `src/farmbench/engine/systems.ts#createStandardSystems`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/observe.ts#buildObservation`, `observe-views.ts:1779,1791`, `observe-alerts.ts`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/zone-observability.ts#livestockNavValueCents`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `invariants-extra.ts:439-453`, `invariants-livestock.ts#assertPredationState`.
+## Overall verdict
+- Technical support: **Partially functional** (5 of 7 stage gates pass or mostly pass; 2 partial).
+- Economic viability: **Not verifiable** — no authorized fixed-seed run; source-only arithmetic cannot prove a dispatcher path succeeds or that net profit is positive.
 
-## Evidence classes used
+## Gate summary
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | pass | exactly one entry per tool: `tools/registry.ts:177,179,191`; phases `M/A/E` for mutations, `*` for reads; no placeholders found in these entries |
+| Reachable | pass | owner operator exempt (`routine-husbandry.ts:135`); `register_species_detail` free; guardian dog in animal catalog (`animals.json:133`) |
+| Executed | partial | handlers → engine → ledger traced; walk control refresh dead for own-herd risk (F1) |
+| Effective | partial | litter/health/care persist; eggs are accrual-only (F3) |
+| Observable/recoverable | partial | full alerts in observation but status count-only (F2); missed notice unconsumed (F4) |
+| Settled/durable | pass | `postLedgerEntry` single debit/credit, cash from ledger balance; ordinal stamps cross year boundary |
+| Repeatable/economical | not verifiable | no runtime probe; costs are real, payoff indirect |
 
-- **source-verified** for registry, schema, dispatcher, handler, chore, care, predation, Night-caller, observation, ledger and invariant claims, including the absent `advanceSpeciesChoresNight` caller established by call-site search.
-- **committed-artifact** for `docs/reference/scripted-year-baseline.json` profitability flags and the catalog animal id.
-- **historical** for prior `agent-readiness*/` material used only as leads.
-- No claim is labelled **runtime-probed**.
+## Symbol-location audit (prompt vs current source)
+| Prompt-cited symbol | Current status |
+|---|---|
+| `SPECIES_CHORES`, `performSpeciesChore`, `speciesChoreAlerts`, `advanceSpeciesChoresNight` | present at cited `engine/species-husbandry.ts` (`:100,177,450,535`); `registerSpeciesDetail` also present at `:513` and re-exported through registry tool |
+| `CARE_TASK_SPECS`, `careStatus`, `herdIsNeglected`, `recordCareTask` | present at cited `engine/care.ts` (`:54,274,326,368`); `careStatus` also consumed in `livestock-tick.ts`/`livestock-welfare.ts`/`observe-views.ts` |
+| `registerPredation`, `predationRisk`, `advancePredationNight`, `installPredatorControl`, `predationAlerts` | present at cited `engine/predation.ts` (`:229,364,595,468,740`) |
+| `createLaborSystem`, `runNightDomainPasses` | present at cited `engine/labor-system.ts` (`:719,678`); Night caller verified at `:701` |
+| `speciesHusbandryToolEntries`, `predationToolEntries`, `livestockToolEntries` | present at cited registry files; `livestockToolEntries` at `tools/livestock/livestock.ts:81` |
+| `livestockNavValueCents` | present, but owner is `engine/zone-observability.ts:304` (as cited); `scoring.ts:63` imports it |
+| `observe.ts#buildObservation`, `observe-views.ts`, `observe-alerts.ts` | present; species alerts projected at `observe-views.ts:2880` |
 
-## What was not run
-
-No `bun test`, full check chain, CLI commands, scripts, fixed-seed dispatcher probes, runtime probes or live providers were executed. No seed, ruleset, opening scenario or livestock-detail level was played.
-
-## Caveats and unresolved checks
-
-- A parallel remediation stream (A1–A16) may have changed source after this snapshot; re-check SC-01 and SC-02 before treating them as open.
-- Night decay/notice behavior, predation-band deltas and chore economics remain unresolved without a runtime run.
-- `community-welfare.md`, `machinery-labor.md`, `scheduler.md` and `finance-night.md` were consulted as context only; all substantive claims cite source symbols.
+## Probe limitations
+- No `bun test`, full check chain, CLI/script, live model provider, or dispatcher probe was run. Seed/ruleset/opening scenario/horizon: not re-probed; design horizon 365 days documented in `lat.md/`, no artifact dated evidence used as proof of current behavior.
+- Runtime success, exact net cash/NAV for the persona, duplicate-call recovery under a live session, and year-boundary persistence are **not re-probed**.
+- All source line numbers are from reads on 2026-11-27; parallel remediation edits may shift them.

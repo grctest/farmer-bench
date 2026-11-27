@@ -1,25 +1,22 @@
-# Function-size refactor — analysis-only audit (v2)
+# Function-size refactor — analysis-only audit
 
-Read-only audit of `code-quality-prompts/06-function-size-refactor.md` against the **current** source tree. No source, test, config, `lat.md/`, plan, deferred, generated, README, or cache file was changed. Every "fix" in these pages is a **text-only proposal** for a later, separately authorized implementation pass. No live model provider was invoked; all reproduction is fixed-seed / provider-free.
+Read-only audit of the repository's 800-line function gate against current source (2026-11-27). No function was extracted; every refactor is a proposal in [findings-and-fixes.md](findings-and-fixes.md).
+
+Role adopted: senior engineer doing a behavior-preserving refactor against `bun run function-size`, extracting only along existing responsibility seams and keeping RNG draw order, canonical serialization order and Night subsystem order byte-for-byte. Grounding docs read first: `lat.md/testing.md`, `lat.md/scripts-and-tooling.md`, `lat.md/design-decisions.md`, `lat.md/simulation.md`, `README.md`, `CONTRIBUTING.md`, plus the rest of the non-test `lat.md/` corpus.
 
 ## Index
 
-1. [step-1-identify-oversized-functions.md](step-1-identify-oversized-functions.md) — authoritative gate semantics, measured offenders, headroom, and drift since the prior audit.
-2. [step-2-map-responsibilities.md](step-2-map-responsibilities.md) — phase maps (validation / computation / mutation / reporting), pure vs stateful.
-3. [step-3-extract-helpers.md](step-3-extract-helpers.md) — exact proposed helper contracts, call sites, and before/after shapes.
-4. [step-4-preserve-order-and-draws.md](step-4-preserve-order-and-draws.md) — RNG draw addresses, canonical serialization order, Night/subsystem order, dispatcher guard order.
-5. [step-5-cover-the-helpers.md](step-5-cover-the-helpers.md) — unit-test and `// @lat:` backlink plan.
-6. [step-6-validation.md](step-6-validation.md) — commands attempted, **actual captured output**, and blockers. See also [validation-evidence.md](validation-evidence.md).
-7. [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol-level fixes; in-scope findings separated from out-of-scope blockers.
+| Document | Prompt §3 step |
+|---|---|
+| [step-1-identify-oversized-functions.md](step-1-identify-oversized-functions.md) | Identify oversized functions |
+| [step-2-map-responsibilities.md](step-2-map-responsibilities.md) | Map responsibilities / pure vs stateful phases |
+| [step-3-extract-helpers.md](step-3-extract-helpers.md) | Proposed helper extractions |
+| [step-4-preserve-order-and-draws.md](step-4-preserve-order-and-draws.md) | Preserve RNG draws, hash order, subsystem order |
+| [step-5-cover-the-helpers.md](step-5-cover-the-helpers.md) | Test coverage for extracted branches |
+| [step-6-validation.md](step-6-validation.md) | `bun run function-size/check`, golden, reference-year evidence |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked refactors |
+| [verification.md](verification.md) | Command ledger and blockers |
 
-## Headline result
+## Verdict
 
-The canonical gate `bun run function-size` **could not complete in this environment** (repeated `EIO` reading `typescript.js` and `src/**` directories). An AST-equivalent scanner using the gate's exact rule (per-file retry) measured **595 files / 9,515 functions / 0 functions over 800 lines / 11 functions at ≥700**. The largest is **791 lines — 9 lines of headroom** from the blocking `check` gate (`MAX_FUNCTION_LINES = 800`, empty exception maps).
-
-No extraction from the prior audit was implemented: all 19 proposed helper names have **zero occurrences** in `src/`. Several functions *grew* since the prior report (`invokeToolCore` +78, `sellLivestockProduct` +21, `createPlantingWorkOrder` +20, `buildObservation` +34), and two newly large functions surfaced (`runScriptedFarmYears` 773, `runProviderDay` 660). The bees system contains **three** RNG draws inside one 781-line closure; the prior audit accounted for only the livestock draw.
-
-## Environment notes
-
-- `bun` is available at `./node_modules/.bin/bun` → `node_modules/bun/bin/bun.exe` (Bun 1.3.14, matches `package.json` pin). Absolute path was used for retries.
-- The filesystem intermittently returns `EIO` on random file/directory reads; most reads succeed on retry. `/tmp` is a full 200 MB tmpfs shared with other work, so temp artifacts were kept minimal.
-- `lat` CLI is not on `PATH`; the `lat_check` tool reports only `Check failed`. `git` refuses the repo with `dubious ownership`. Neither was reconfigured.
+**Fail — the size gate is currently red.** A faithful AST reimplementation of `scripts/check-function-length.ts` over 616 files finds **12 functions over 800 lines** (largest 1,193), with empty exception maps in the gate. The canonical `bun run function-size` could not be executed (`bun` missing), so this is a source-verified static result, not a runtime probe. The prompt's named anchors (`runTick` 27, `endPhase` 57, `scoreFarmRun` 43, `invokeTool` 23) are small and are **not** extraction targets; `invokeToolCore` (663) is the real dispatcher pressure point.

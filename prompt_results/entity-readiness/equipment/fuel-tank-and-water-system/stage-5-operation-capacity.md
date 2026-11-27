@@ -1,33 +1,40 @@
 # Stage 5 — Operation and capacity
 
-Persona: seed `farmer-bench-audit-ftw-37`, `standard`, opening `standard`, 365 days / 1460 ticks. Runtime not re-probed.
+**Entity:** `fuel_tank / water_system` · **Verdict: Functional**
 
-## Evidence matrix
+## Persona basis
 
-| Claim | Class | Symbol / location | Gate |
-|---|---|---|---|
-| Refuel litres validated as positive safe integer | source-verified | `machinery-logistics.ts:195-197` | Executed — PASS |
-| Burn debits 2-decimal litres, not strict integers | source-verified | `engine/machinery.ts#machineFuelBurnL:989-994`, `#fuelBurnAgainstReserve:925` | Executed — PARTIAL |
-| 5 L reserve enforced on **machine** tanks | source-verified | `machinery.ts#FUEL_TANK_RESERVE_L:819`, `#fuelBurnAgainstReserve:912-932` | Effective — PASS (machine) |
-| Delivery queues dated activation, does not mint litres | source-verified | `machinery-logistics.ts#scheduleFuelDelivery:531-610`; `machinery-system.ts#deliverDueFuel:536-609` | Executed — PASS |
-| Double claim guarded by `inventoryLotId` + scheduled removal | source-verified | `machinery-system.ts:560-565`, `:597` | Effective — PASS |
-| Yard capacity checked only at order time | source-verified | `machinery-logistics.ts:624`, `:343-356`; no recheck in `deliverDueFuel` | Effective — PARTIAL |
-| Rejected operation leaves state unchanged | source-verified | handlers return original `state` on `VALIDATION_ERROR`/`TANK_FULL`/`TANK_CAPACITY`/`INSUFFICIENT_FUNDS` | Recoverable — PASS |
-| Heated trough costs a fixed price, no energy/labour per use | source-verified | `water-operations.ts#installTroughHeater:217-249` (one-off `repairs` debit) | Effective — PARTIAL |
-| Next-morning order on day 365 is due year 2 day 1 → outside horizon | source-verified (arithmetic) | `machinery-logistics.ts#nextMorning:497-503` vs `DAYS_PER_CROP_YEAR` | Repeatable — FAIL |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-- **Public tool/action + exact schema.** `refuel` (`litres` safe integer > 0, `grade`, `source`, `machineId`); `manage_water` (`quantityL`, `mode`); `manage_water_ops` (`mode:'heat_trough'`, `herdId`).
-- **Registration / availability predicate.** `refuel` order 73, `manage_water` order 81.2 (livestock domain, `available: state.livestock.length > 0`). `invokeTool` (`dispatcher.ts:798`) enforces budget, phase, validation and idempotency (`:775-793`, `:1169-1179`, `:1385`).
-- **Handler.** `refuelToolEntry.invoke`; `orderYardFuel`; `scheduleFuelDelivery`; `consumeDiesel` (`:669-702`); `waterLivestock` fill (`:1243-1301`).
-- **Engine mutation.** `machine.fuelTankL` via `refuelTank`/`fuelBurnAgainstReserve`; `herd.waterReserveL += quantityL`; `scheduled` fuel item; inventory lot at receipt.
-- **Scheduler / Night caller.** `deliverDueFuel` called at start of every machinery tick (`machinery-system.ts:154`), morning gate `:538`. Work orders pause on `dry` set (`:276-288`) with reason `machine refuel — tank dry`.
-- **Persisted state + invariants.** `MachineState.fuelTankL`/`fuelCapacityL` bounds `invariants-foundation.ts:315-321`. No invariant ties diesel inventory to `fuel_tank.capacity` or enforces a 5 L reserve at the yard.
-- **Observation / alert.** `lowFuelReserveObservation` (`machinery.ts:889-905`) -> FUEL_RESERVE_LOW from `applyFuelColdNotice` path (`machinery-system.ts:921-948`); `get_machinery_status` publishes usable litres; `buildObservation.fuel` is phantom (`observe.ts:127-145`).
-- **Ledger / NAV settlement.** `prepaid_expenses` debit at order; `inventory` debit and `prepaid_expenses` credit at receipt; `fuel_expense`/`inventory` at yard draw. No cash movement on water fill.
-- **Evidence class.** `source-verified`; horizon arithmetic source-derived.
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `refuel` (`tools/registry/machinery-logistics.ts:487`), `get_water_status` (`tools/registry/water.ts:103`), `manage_water_ops` (`tools/registry/water-operations.ts:33`), `sell_structure`/`repair_structure`; keys `litres`, `source`, `grade`, `machineId` in `input-schema-fallbacks.json#refuel` | source-verified |
+| Handler | `tools/registry/machinery-logistics.ts:487-800` refuel handler with `nextMorning` (`:833,905,980`) and `applyRefuelPricing` (`:892`); `tools/registry/water-operations.ts:33+`; `tools/registry/water.ts:103+` | source-verified |
+| Engine mutation | `engine/machinery.ts#dieselQuoteCentsPerL` (`:1152`), `#machineFuelBurnL` (`:1280`), `FUEL_TANK_RESERVE_L=5` (`:1121`), `#lowFuelReserveObservation` (`:1198`); `engine/fuel-pricing.ts:3-41`; `engine/livestock-reserves.ts#waterFreezeFraction` (`:100`); `engine/water-operations.ts#waterSystemStatus` (`:201`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Stage verdict
+## Evidence matrix
 
-**Partially functional.** Queueing, reserve, idempotency and rollback are live. Failures: burn is fractional not integer; capacity is not rechecked on arrival; year-365 orders cannot be claimed inside a single 365-day horizon (`FTW-12`); water fill and heater operation lack real energy/labour cost (`FTW-02`, `FTW-13`).
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Integer litres debited | `machinery-system.ts:347`; `machinery.ts:1232` | source-verified | Settled | PASS |
+| Refusal at reserve | `machine-capability.ts:254-278` | source-verified | Executed | PASS |
+| One delivery, no double claim | `machinery-logistics.ts:905-980` | source-verified | Settled | PASS |
+| Water/heater work-order binding | `water-operations.ts:33` | source-verified | Executed | PASS |
+
+## Gate summary
+Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL (FW-01).
+
+## Findings
+
+- **FW-01 (Low)** — `scheduleFuelDelivery` is not a standalone symbol; delivery is inline in `refuel`. Exact fix and regression scenarios: `findings-and-fixes.md`.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

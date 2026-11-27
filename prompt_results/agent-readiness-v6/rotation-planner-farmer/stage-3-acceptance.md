@@ -1,49 +1,25 @@
-# Stage 3 — Acceptance — rotation-planner
+# Stage 3: acceptance
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Acceptance evaluation | no dedicated tool | `rotationAcceptance` pure helper | Called only by crop-zones.ts (pure) | No settlement caller | no mutation | advisory readout | n/a | field-history.ts:107 | source-verified |
+| Live planting gate | plant_field / createPlantingWorkOrder | `createPlantingWorkOrder` validates field/seed/capacity only | No `rotationAcceptance` call in the create path | Activation binds machine/operator | inventory + order | rejection codes for seed/capacity | seed charged only when runnable | registry-work-order-planting.ts:494 | source-verified |
+| Caller-forged history | n/a | History written by `withFieldHistory` at settlement | `crop-completion.ts` and `crop-operations.ts` are the writers | Completion path | bounded four-season records | n/a | n/a | field-history.ts:17 | source-verified |
 
-Evaluate `rotationAcceptance` and `yearsSinceHistoryCrop` per field and zone, and prove which live planting/agronomy path consumes the result; distinguish advisory rejection reasons from an actual gate.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `plant_field` / zone plant tools M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | `zones`, `zoneId`, `cropId` admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs`; `createPlantingWorkOrder` | Enforced | source-verified |
-| Handler | `rotationAcceptance` `field-history.ts:74` called at `crop-zones.ts:966` | Real consumer | source-verified |
-| Engine mutation | acceptance feeds zone planting quality path | Mutates | source-verified |
-| Scheduler / Night caller | `createAgronomySystem` daily pass `agronomy.ts:582` | Runs | source-verified |
-| Persisted state / invariants | `assertStateInvariants` | Guarded | source-verified |
-| Observation | no acceptance field in observation | Missing | source-verified |
-| Ledger / NAV / scoring | `refinedRotationQualityFactor` applied `agronomy.ts:1242` | Settled | source-verified |
-
-## Positive path
-
-`rotationAcceptance` now has a live caller in `crop-zones.ts:966` and `refinedRotationQualityFactor` is applied at `agronomy.ts:1242`, so a tight rotation affects daily quality on the zone path. `yearsSinceHistoryCrop` feeds `rotationAcceptance` (`field-history.ts:87`).
-
-## Negative / guard path
-
-`rotationAcceptance` returns `accepted: true` by design (`field-history.ts:110`), so it is advisory rather than a hard gate; no observation field exposes the reason before planting. History cannot be caller-forged because it is written only at harvest (`crop-completion.ts:1245`).
-
-## Exact citations
-
-- `src/farmbench/engine/field-history.ts#rotationAcceptance` (`:74`)
-- `src/farmbench/engine/field-history.ts#yearsSinceHistoryCrop` (`:40`)
-- `src/farmbench/engine/crop-zones.ts` (`:966`)
-- `src/farmbench/engine/agronomy.ts` (`:1242`)
-- `src/farmbench/engine/crop-completion.ts` (`:1245`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+The prompt asks to distinguish advisory rejection reasons from an actual gate. Source confirms `rotationAcceptance` produces a `penaltyFactor` (0.7 floor) but is never consulted by `createPlantingWorkOrder` or `runScheduler`. History is engine-owned: `withFieldHistory` is called from crop-operations and crop-completion, so a caller cannot forge years-since directly through the public tool surface. Acceptance is therefore a read, not a gate (R-01).
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| R-06 | Low | `rotationAcceptance` is advisory (`accepted:true`); no observed reason before planting. |
+- R-01: no planting gate; R-05: related pure helpers are unreachable.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

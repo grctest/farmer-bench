@@ -1,39 +1,31 @@
-# Audit: The wind-drift / downwind-exposure farmer (v2, original re-analysis)
+# Wind-drift / downwind-exposure farmer — agentic readiness (v2 re-audit)
 
-## Verdict
+**Verdict: Partially ready.** Continuous wind/distance geometry is real and reaches neighbour complaints at settlement, and the drift-risk read now uses seeded wind direction; but a continuous hold-or-proceed gate is absent under the default label policy, and the lens counterfactual prices soil fertility rather than drift.
 
-**Partially ready.** Core gap: drift is settled continuously (setback, deposition, complaints → standing → NAV) but the spray decision stage offers no hard wind/distance hold-or-proceed gate, and wind direction is not exposed on the observation surface (`get_drift_risk` defaults to a literal 225°), so an agent cannot act on the continuous risk it is supposed to manage.
+Lens: continuous wind speed × direction × distance — spray deposition and downwind neighbour exposure beyond binary label gates. Persona: fixed seed `"1"`, 365-day tool-call season, no live provider. `[source-verified]` = current-tree evidence; `[runtime-probed]` = probes run with Node 26 type-stripping (no `bun`). No source, `lat.md/`, golden or reference artifacts changed.
 
-- **Lens:** continuous wind speed × direction × distance — spray deposition and downwind neighbour exposure beyond binary label gates.
-- **Method:** read the prompt + root `README.md` + all non-test `lat.md/*.md` docs, then re-derived findings from current `src/**`. Seed-1 pure-function probes via `node` confirmed wind `2.0–11.9 m/s`, 221 bearings, 182 smoke-restricted days and 24 lightning days; `driftComplaintRisk` responds to wind/direction. Full dispatcher probes blocked by injected `EIO` on `bun`; no live model provider used.
-- **Scope:** drift decisions only; no fertility, sprayer hygiene, pesticide identity, or marketing; home life and succession out of scope.
+## Stage index
 
-## Stage documents
+- [stage-1-orientation.md](stage-1-orientation.md) — Continuous wind, direction and neighbour locations are observable.
+- [stage-2-setback.md](stage-2-setback.md) — Setback scales continuously with wind speed.
+- [stage-3-deposition.md](stage-3-deposition.md) — Continuous deposition factor drives complaint probability.
+- [stage-4-spray-decision.md](stage-4-spray-decision.md) — No continuous hold/proceed gate by default; only strict mode hard-blocks.
+- [stage-5-neighbour-exposure.md](stage-5-neighbour-exposure.md) — Distance/direction-driven risk is continuous and published.
+- [stage-6-consequence.md](stage-6-consequence.md) — Complaints dock standing and feed prices/terms.
+- [stage-7-profit.md](stage-7-profit.md) — All seeds unprofitable; counterfactual is a soil N/P/K injection.
 
-| Stage | Doc | Status |
-|---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partial |
-| 2. Setback | [stage-2-setback.md](stage-2-setback.md) | Partial |
-| 3. Deposition | [stage-3-deposition.md](stage-3-deposition.md) | Partial |
-| 4. Spray decision | [stage-4-spray-decision.md](stage-4-spray-decision.md) | **Broken** |
-| 5. Neighbour exposure | [stage-5-neighbour-exposure.md](stage-5-neighbour-exposure.md) | Works |
-| 6. Consequence | [stage-6-consequence.md](stage-6-consequence.md) | Partial |
-| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Partial |
+## Key design docs
 
-## Key docs and symbols
+`lat.md/weather#Field weather`, `lat.md/compliance-trade#Application label checks`, `lat.md/community-welfare#Community standing`, `lat.md/tool-domains#Work-order tools`, root `README.md`.
 
-- `lat.md/weather#Field weather`, `lat.md/compliance-trade#Application label checks`, `lat.md/community-welfare#Community standing`, `lat.md/tool-domains#Work-order tools`, `lat.md/tool-domains#Schema fallbacks`.
-- `src/farmbench/engine/weather.ts#driftSetbackDistanceM` (:1252), `#driftDepositionFactor` (:1219).
-- `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints` (:216-305); `src/farmbench/engine/crop-operations.ts:575-613` (on-target deposition); `src/farmbench/engine/community.ts#driftComplaintRisk` (:291).
-- `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks` (:100-213); `src/farmbench/tools/registry/community.ts#get_drift_risk` (:739-768); `src/farmbench/tools/registry/observability.ts#get_spray_stop_status` (:1327).
-- `src/farmbench/engine/scoring.ts:221-224,330-359` (standing → NAV).
+## Key symbols
 
-## What works
+`weather.ts#driftSetbackDistanceM`, `#driftDepositionFactor`; `application-constraints.ts#DRIFT_MIN_WIND_MPH`, `#driftOffTarget`, `#complaintLikely`; `community.ts#driftComplaintRisk`, `#recordNeighbourComplaint`; `crop-interventions.ts#applySprayDriftComplaints`; `tools/registry/community.ts#get_drift_risk`; `tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS`.
 
-`driftSetbackDistanceM` is live in complaint/efficacy settlement, `driftDepositionFactor` is continuous in wind/bearing/distance and drives both retained deposit and neighbour complaints, gusty seed-1 days exist, complaints really dock neighbour standing and write notices, and standing now carries an audited NAV adjustment (400 cents/point). Tool schemas expose wind/setback/deposition/drift-override keys.
+## What works (source-verified / probed)
 
-## What is broken
+`driftSetbackDistanceM` widens the buffer by `max(0,wind−5)×6 m` (`weather.ts:1373-1384`); `driftDepositionFactor` is continuous in bearing, distance and wind push (`:1340-1370`); both are consumed in `applySprayDriftComplaints` (`crop-interventions.ts:265-321`); `get_drift_risk` now defaults to seeded wind direction (`registry/community.ts:1638-1645`). `[runtime-probed]` seed 1 max wind 11.9 m/s, 221 unique directions; setback 30 m at 2 m/s vs 72 m at 12 m/s; deposition 0.60 downwind vs 0 upwind.
 
-No hard drift hold/proceed rejection (the label engine records drift as a warning), wind direction is unobservable and `get_drift_risk` substitutes a constant 225°, the on-target deposition uses a synthetic always-downwind proxy and neighbour bearings are cardinal-only, three competing "risk" helpers are mostly dead, and there is no drift-response counterfactual.
+## What is broken (source-verified)
 
-Full ranked evidence and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+Default label policy does not hard-block wind/drift (`lat.md/tool-domains#Work-order tools`, `work-order-label-checks.ts`); `driftOffTarget` and `complaintLikely` use a boolean `windTowardSensitive` caller flag, not geometry; the lens counterfactual is `soilLens(..., FERTILE, DEPLETED)` with no drift input. See [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,43 +1,18 @@
 # Stage 1 — Identity, catalog and discovery
 
-Verdict: **Not functional**. The infrastructure asset inventory has no `flower_cooler` kind, the opening structures have no cooler row, and the structure state has no bunch-capacity field.
 
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No `flower_cooler` literal in `INFRASTRUCTURE_ASSET_KINDS:133` or `scenario.ts#STRUCTURES:83` |
-| Reachable | Fail | No inventory kind to inspect or build |
-| Executed | Fail | No build/inspect handler call for a cooler |
-| Effective | Fail | No condition, setpoints or capacity to mutate |
-| Observable and recoverable | Fail | No cooler status or enabling tool |
-| Settled and durable | Fail | No asset id or resale basis |
-| Repeatable and economical | Fail | Nothing to repeat |
+**Verdict: Not functional (source-verified).** The named entity does not exist in current source.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Asset kinds are closed | `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS:133` | 12 kinds: ditch, culvert, lane, field_entrance, fence, gate, barn, silo, grain_bin, well, pump, generator | source-verified |
-| Asset registration is live | `src/farmbench/engine/infrastructure-assets.ts#addInfrastructureAsset:241` | Adds a bounded, typed asset; no flower kind admissible | source-verified |
-| Opening structures are fixed | `src/farmbench/engine/scenario.ts#STRUCTURES:83` | Barn (sq_ft), machine shed (sq_ft), grain bin (bu), fuel tank, water system, fence; no cooler | source-verified |
-| Structure state has no bunch capacity | `src/farmbench/engine/state/storage-state.ts#StructureState:9` | `capacity`, `capacityUnit`, `condition`, `resaleValueCents`, optional bin-prep and infrastructure link | source-verified |
-| Infrastructure tools are generic | `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries:100`, `src/farmbench/tools/registry/storage.ts#storageToolEntries:1388` | Build/inspect/storage actions for known kinds | source-verified |
-| Registry is single and visible | `src/farmbench/tools/registry.ts#TOOL_REGISTRY:578`, `#providerVisibleTools:736`, `#exportToolSchemas:802` | No flower entry to register | source-verified |
-| Design intent describes infrastructure | `lat.md/land-water.md:55`, `lat.md/tool-catalog.md:47` | Inventory and storage tools documented; no flower cooler | committed-artifact |
+| Claim | Evidence class | Source |
+|---|---|---|
+| `flower_cooler` is absent from `INFRASTRUCTURE_ASSET_KINDS` | source-verified | infrastructure-assets.ts:134-147 (12 kinds, no cooler) |
+| No cooler structure in the opening scenario | source-verified | scenario.ts:83-130 (`barn`, `machine_shed`, `grain_bin_hopper`, `fuel_tank`, `water_system`, `perimeter_fence`) |
+| No bunch-capacity field on `StructureState` | source-verified | state/storage-state.ts:5-30 (`capacity`, `capacityUnit:string`; no bunch field) |
+| `hold_flowers` is a per-lot action, not a cooler asset | source-verified | tools/registry/storage.ts:1034-1129 |
+| `INFRASTRUCTURE_ASSET_KINDS` is closed/validated | source-verified | infrastructure-assets.ts:253-255, 1306-1312 |
 
-## Full trace
+## Trace
 
-1. **Public tool/action + schema.** Generic `build_infrastructure`/`get_infrastructure_status` and storage tools are exposed; no cooler id or bunch argument.
-2. **Registration / availability.** `TOOL_REGISTRY:578` and `providerVisibleTools:736` publish generic entries; no shadow registration.
-3. **Handler.** Handlers dispatch on published kinds; `flower_cooler` is not one.
-4. **Engine mutation.** `addInfrastructureAsset:241` would create the asset; it cannot for an unknown kind.
-5. **Scheduler / Night caller.** `advanceInfrastructureNight:1393` runs for registered assets only.
-6. **Persisted state + invariants.** `assertInfrastructureState:1292` validates known kinds; no cooler seam exists.
-7. **Observation / alert.** `buildObservation:2280` has no cooler view.
-8. **Ledger / NAV settlement.** No construction cost or NAV bucket for the cooler.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc rows **committed-artifact**.
-
-## Findings
-
-FCOOL-01 and FCOOL-02 (Critical). See `findings-and-fixes.md`.
+`INFRASTRUCTURE_ASSET_KINDS` is a closed union of ditch/culvert/lane/field_entrance/fence/gate/barn/silo/grain_bin/well/pump/generator. `addInfrastructureAsset` rejects any other kind (infrastructure-assets.ts:253-255) and `assertInfrastructureState` rejects unknown kinds (:1306-1312). No tool creates a `flower_cooler` record; `register_infrastructure_asset` validates against the same closed list (tools/registry/infrastructure.ts:114-120). The only bunch-holding surface is `hold_flowers` (storage.ts:1525), which writes `holdingTempC`/`holdingRhPct` onto the existing lot's `storageQuality` and never creates a structure or asset. This is the core-entity absence recorded as **F-C1 (Critical)**.

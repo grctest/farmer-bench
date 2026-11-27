@@ -1,36 +1,33 @@
 # Stage 7 — Failure modes and recovery — `seed-* / variety ids`
 
-Seed guards are specific and non-destructive: unknown product/variety, crop mismatch, stock-out, refuge shortfall, insufficient inventory at planting, licence breach and duplicate consumption all expose recovery paths.
+Unknown SKU, insufficient cash, stock cap, wrong-crop lot, no seed and unlicensed saved seed all yield specific codes.
 
 ## Evidence matrix
 
-| Failure | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Unknown product/variety | source-verified | PASS | src/farmbench/tools/registry/inputs.ts:157-159, :193-195 |
-| Variety crop mismatch (corn_early exception) | source-verified | PASS | src/farmbench/tools/registry/inputs.ts:196-212 |
-| Stock-out / shortage | source-verified | PASS | src/farmbench/tools/registry/inputs.ts:213-223; input-market.ts:580-636 |
-| Refuge shortfall | source-verified | PARTIAL | src/farmbench/tools/registry/inputs.ts:308-325 (`SEED_REFUGE_SHORTFALL` notice, planting-side block) |
-| Insufficient seed inventory at planting | source-verified | PASS | src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder:1233 |
-| Licence breach / `LICENCE_REQUIRED` | source-verified | PASS | src/farmbench/tools/registry/inputs.ts:519-530 |
-| Duplicate consumption | source-verified | PASS | `consumeSeedInventoryForPlantOrder:1291`; stand cleared at harvest blocks replay |
+| UNKNOWN_ID / INSUFFICIENT_FUNDS / STOCK_OUT | source-verified | PASS | inputs.ts:150-160; input-market.ts:553,628 |
+| Wrong-crop lot VALIDATION_ERROR | source-verified | PASS | registry-work-order-planting.ts:905-916 |
+| LICENSE_REQUIRED enabling relicense_seed | source-verified | PASS | registry-work-order-planting.ts:874-886 |
+| INSUFFICIENT_INVENTORY enabling order_input | source-verified | PASS | input-market.ts:1316-1332 |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `order_input`, `cancel_input_order`, `relicense_seed`, `plant_field`.
-- **Registration/availability.** As prior stages.
-- **Handler.** All guards return original state on failure; no posting.
-- **Engine mutation.** Only success mutates inventory/scheduled/ledger/stand.
-- **Scheduler/Night caller.** Proposed plant orders activatable; shortage alerts in observation.
-- **Persisted state/invariants.** Failures add no postings; invariants hold.
-- **Observation/alert.** `SEED_INVENTORY_SHORTAGE`, `SEED_REFUGE_SHORTFALL` with enabling tools.
-- **Ledger/NAV.** No posting on rejection; licence fine posts on relicense.
-- **Exact source symbols.** `inputs.ts:157-530`; `input-market.ts:580-636,1114,1233,1291`.
-- **Evidence class.** Source-verified.
+- **Tool/action + schema.** `order_input` (product/item, quantity/qty, supplier, variety, seed-lot options) and `plant_field` (field_id, crop/crop_id, seed_units); schemas closed with required alternatives in registry.ts:271-415.
+- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
+- **Handler.** inputs.ts:148-470 validates product against catalog, variety crop match, refuge, COD then calls placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
+- **Engine mutation.** placeInputOrder (input-market.ts:532) debits deposit/prepaid once; deliverDueInputOrders (976) mints inventory lot with `seedLot` identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
+- **Scheduler/Night caller.** inputDeliveryEtaTick (954) schedules morning delivery; market-system.ts:715 calls deliverDueInputOrders; runTick (tick.ts:19) drives phases.
+- **Persisted state/invariants.** `state.inventory` lots with productId `seed-<crop>` and optional `seedLot`; `inputMarketSeedConsumption.workOrderIds` dedupes consumption; assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), input seed shortage alerts (1421).
+- **Ledger/NAV.** Deposit/prepaid at order; inventory debit at delivery (postLedgerEntry); expense at planting; scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `ProductCatalogSchema`, `loadProductCatalog`, `CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled/durable PASS. Repeatable PASS.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled PASS. Repeatable PASS (structural).
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — guards specific and non-destructive; refuge breach is a notice + planting block.
+**Fully functional** — guards specific and recoverable.

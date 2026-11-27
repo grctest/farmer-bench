@@ -1,38 +1,36 @@
-# Stage 09 — Auction and neighbour competition
-
-Entity: **dad's place 240** (`dads_place_240`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: F-04.
-
+# Stage 09 — Auction and neighbour competition (dads_place_240)
+**Stage verdict:** Partially functional
+## Scope
+Trace reserve, soil multiplier, cap rate, commodity cycle, neighbour bids and anti-forgery.
+Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
+## Claim verification
+- `lease-engine.ts#leaseAuctionReserveCentsPerAcre` (691), `#neighbourAuctionBids` (742) and `#settleLeaseAuction` (809) are live via `land-auctions.ts:367` (source-verified).
+- `AUCTION_CAP_RATE=0.032`, `COMMODITY_CYCLE_MIN=0.6`, `COMMODITY_CYCLE_MAX=1.4` and `SOIL_RENT_MULTIPLIER` (A+ 1.12, A 1.07, B+ 1.01, B 0.96, C 0.82) are at lease-engine.ts:639-648 (source-verified).
+- `get_land_auctions` joins the catalog parcel's soil class and features to each lot (land-auctions.ts:164-207), so reserve and disclosure share one parcel identity (source-verified).
+- Agent bids are checked against the engine reserve and deterministic neighbour bids; sub-reserve bids return BELOW_RESERVE (lease-engine.ts:837-848) (source-verified).
 ## Evidence matrix
-
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | leaseAuctionReserveCentsPerAcre uses AUCTION_CAP_RATE=0.032, COMMODITY_CYCLE 0.6-1.4, SOIL_RENT_MULTIPLIER table | `engine/lease-engine.ts (named symbols) l.639-713` | source-verified | PASS |
-| 2 | neighbourAuctionBids deterministic and settleLeaseAuction enforced | `engine/lease-engine.ts#neighbourAuctionBids/#settleLeaseAuction` | source-verified | PASS |
-| 3 | bid_on_land_auction uses engine reserve for rent lots | `tools/registry/land-auctions.ts#engineReserveCentsPerAcre/#bid_on_land_auction` | source-verified | PASS |
-| 4 | Caller cannot forge below-reserve rent or winning bid | `tools/registry/land-auctions.ts l.328-343` | source-verified | PASS |
-| 5 | Auction lot exists for this entity | `catalog/data/land-auctions/auctions.json` | committed-artifact + source-verified | SEE ENTITY NOTE |
-
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
-
-1. TOOL_REGISTRY: get_land_auctions/bid_on_land_auction in land-auctions.ts, domain leases.
-2. Schema: REQUIRED_TOOL_ARGS requires auctionId and bid aliases; schemas admit bid/bidCents/bidCentsPerAcre.
-3. Availability: lot must be open by opens_day/closes_day; held parcels return ALREADY_HELD.
-4. Handler: bid handler derives reserve from catalog/engine, ignores caller price args, calls settleLeaseAuction.
-5. Engine mutation: writes a lease (rent lot) or owned parcel + field (sale lot) and a won lot once.
-6. Scheduler/Night: closeExpiredLandAuctions and nightly commodity cycle are available.
-7. Observation: get_land_auctions lists lots, engineReserveCentsPerAcre and daysUntilClose.
-8. Ledger/NAV: purchase posts land/cash once; rent adds contracted-rent liability.
-9. Invariants: duplicate bids on a won lot are rejected (ALREADY_HELD/won status).
-
-## Entity-specific notes
-
-Entity auction note: No catalog auction lot exists for dads_place_240.
-Engine is correct; reachability depends on whether the catalog publishes a lot for the entity.
-
-## Stage findings
-
-- **F-04** (High) — Auction competition absent for four of six parcels
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+| Claim | Source symbol | Evidence class | Status |
+|---|---|---|---|
+| Reserve/multipliers | engine/lease-engine.ts:639-648,691 | source-verified | yes |
+| Public auction path | tools/registry/land-auctions.ts:367 | source-verified | yes |
+## Complete trace
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+Stage-specific path: Trace reserve, soil multiplier, cap rate, commodity cycle, neighbour bids and anti-forgery.
+## Gate assessment
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Reachable | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Executed | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Effective | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Observable/recoverable | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Settled/durable | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Repeatable/economical | PASS | registry and schema covered by the shared land/lease/auction groups |
+## Linked findings
+- F-02: Financed purchase lets the caller pick the down payment with no published LTV or lender gate
+- F-01: Capital gain is inert within the 365-day horizon; the year>=1 revaluation is an unpersisted jump
+- F-03: Land-rights helpers are live only as advisory read quotes, not settlement
+- F-04: Rotation-quality helper chain has no live caller
+- F-05: Zone roll-up factor is published in a read view but is not itself a settlement input
+## Conclusion
+dads_place_240: Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.

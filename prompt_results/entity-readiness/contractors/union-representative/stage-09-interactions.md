@@ -1,52 +1,54 @@
-# Stage 9 — Interaction with fields, herds, machines and staff
+# Stage 9: Interaction with fields, herds, machines and staff
 
-**Stage verdict: Fully functional.** The union-rep engagement consumes only the
-clock, cash/ledger and its own seam; it binds no work order, machine, field,
-herd or worker, and writes no crop/livestock state.
+Checks that the consult binds no work order, field, herd or machine and only touches its own seam plus cash.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_consultation` (order 92.6, domain `observe`, phase `M/A/E`; actions request/status/apply_advice/cancel/resolve_second_opinion) and `consult_union_rep` (order 92.65, domain `observe`, phase `M/A/E`); alias `request_consultation` → `manage_consultation` via `CONSULTATION_TOOL_ALIASES` |
+| Exported schema | `manage_consultation` has a hand-written closed schema admitting action/verb, specialistId/specialist_id, topic/subject, brief/question, requestKey/key, id variants with conditional required clauses. `consult_union_rep` declares no inputSchema; `TOOL_REGISTRY` generates a closed fallback from `fallbackArgKeysFor('consult_union_rep')` = `['action'] + COMMON_TOOL_ARG_KEYS`, which does not contain brief/question/requestKey/letterId (H-1). Dispatcher validation uses the broad open `validationInputSchema`, so direct calls still pass. |
+| Registration / availability | `consultationToolEntries` spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` throws on duplicate names at module load; no `available`/`prerequisite` filter, so both entries are provider-visible and phase-available in M/A/E. |
+| Handler | `manage_consultation` case 'request' → `requestConsultation`; case 'cancel' → `cancelConsultation`; `consult_union_rep` → `requestConsultation(state,'union_rep','labour',brief,...,requestKey)`; `pay_payroll` → `unionRepLabourBlock`. |
+| Engine mutation | Appends a `ConsultationRecord` to `extendedSystems.consultations.requests`, posts a balanced `professional_fees` debit / `cash` credit of 5,000c, and recomputes `finance.cashCents` from the ledger. |
+| Scheduler / Night caller | `advanceConsultationNight` is called from `src/farmbench/engine/finance-system.ts#createFinanceSystem` on Night; resolves due replies on the isolated `consult.reliability` stream. |
+| Persisted state / invariants | `extendedSystems.consultations.requests`; caps `MAX_CONSULTATIONS`=24 and `MAX_CONSULTS_PER_SPECIALIST`=6/year; validated by `assertConsultationState` in `invariants-extra.ts`, reached from `assertStateInvariants`. |
+| Observation / alert | `consultationAlerts` (pending/ready/expired, deadlineDay=arrivalDay) is spread into observation via `observe-views.ts#buildObservationContext`; `CONSULT_REPLY_READY` notice on resolution; `manage_consultation status` publishes fee, lag, accuracy, bias, topics, confidence, suggestion and expiry. |
+| Ledger / NAV settlement | `postLedgerEntry` debits `professional_fees` 5,000c / credits `cash`; cancel refunds by crediting `professional_fees` and debiting `cash` for union_rep; `scoreFarmRun` reads `computeNav` from ledger-derived cash. |
+| Exact source symbols | `consultation.ts#requestConsultation#advanceConsultationNight#unionRepLabourBlock` |
+
+## Stage-specific reality
+
+`requestConsultation` writes only `extendedSystems.consultations`, `ledger` and `finance.cashCents` (`:458-465`); `advanceConsultationNight` writes the seam, notices and (for other specialists) reputation/projection documents (`:609-668`), never a crop or livestock field. `unionRepLabourBlock` reads state and returns a code; it binds no work order. No machine capacity or inventory check gates a labour consult.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `requestConsultation` touches only consultation seam, ledger, cash | `src/farmbench/engine/consultation.ts:246-274` | source-verified |
-| `advanceConsultationNight` writes only consultation records and notices | `consultation.ts:291-344` | source-verified |
-| No work-order/machine/field/herd import or mutation in the module | import list `consultation.ts:9-13` (rng, clock, info-state, ledger, FarmState) | source-verified |
-| Consultation tools carry no `prerequisite` domain | `src/farmbench/tools/registry/consultation.ts:17-27` | source-verified |
-| Labour availability is crew capacity only; home life explicitly out of scope | `lat.md/machinery-labor.md:19-23`; prompt §5 | committed-artifact |
-| Letter dispatch does not mutate crop/livestock state for `consult_union_rep` | `src/farmbench/tools/registry/letters.ts:44-53` | source-verified |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| No crop/livestock/work-order mutation on union_rep path | consultation.ts:458-465,609-668 | source-verified | full |
+| No hidden machine-capacity dependency | repo-wide caller scan | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `manage_consultation{action:'request',
-  specialistId:'union_rep', topic:'labour', brief}`; accepts no `fieldId`,
-  `herdId`, `machineId`, `operator`, `workerId`, `lotId` or quantity argument
-  (schema keys as stage 1).
-- **Registration / availability predicate.** No `prerequisite`, no
-  `available` predicate, no `LIVESTOCK_ONLY_TOOLS` membership
-  (`registry.ts:485-516`), so no hidden machine-capacity, inventory or herd
-  dependency gates the engagement.
-- **Handler.** `registry/consultation.ts:27-87` → `requestConsultation`.
-- **Engine mutation.** `withConsultations` replaces only the consultation seam
-  (`consultation.ts:171-180`); the returned state additionally replaces `ledger`
-  and `finance.cashCents` (`:263-272`). No field, herd, crop, machine, work
-  order or worker object is written.
-- **Scheduler / Night caller.** `advanceConsultationNight` at
-  `finance-system.ts:139` writes consultation records and notices only; it does
-  not call the scheduler or any production gate.
-- **Persisted state + invariants.** `assertConsultationState`
-  (`invariants-extra.ts:1006-1044`) validates the seam in isolation; the hub
-  also checks ledger/cash consistency (`invariants.ts:96,123,133`).
-- **Observation / alert.** `consultationAlerts` (`consultation.ts:348-369`),
-  `manage_consultation status` (`registry/consultation.ts:64-83`).
-- **Ledger / NAV settlement.** Single `professional_fees`/`cash` posting;
-  NAV sees it via `cash` (`scoring.ts:508,865-886`).
-- **Exact source symbols.** `requestConsultation` (`consultation.ts:183`),
-  `withConsultations` (`:172`), `advanceConsultationNight` (`:282`),
-  `availableToolsForState` (`registry.ts:498`), `assertConsultationState`
-  (`invariants-extra.ts:1006`).
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Findings referenced
+## Findings
 
-None. This stage is source-verified clean: the engagement's only state effects
-are the consultation record and the fee debit, as the prompt requires. The
-converse limitation (record has no consumer) is H-2 in stage 2/7.
+none recorded for this stage
+
+## Stage verdict
+
+State effects are confined to the consultation record, notices and fee posting.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

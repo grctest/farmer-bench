@@ -1,29 +1,25 @@
 # Verification — value-added + direct-marketing farmer
 
-## Documents read
+## Evidence classes
 
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/crop-operations.md`, `lat.md/marketing-channels.md`, `lat.md/enterprise-economics.md`, `lat.md/compliance-trade.md`, `lat.md/livestock-systems.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`
-- Root `README.md`, `CHANGELOG.md`, `agent-readiness-v6/README.md`
-- `prompts/10-value-added-direct-marketing-farmer.md` (full)
+- **source-verified** — read from a local mirror of current `src/farmbench` copied during this audit.
+- **committed-artifact** — non-test `lat.md/` docs and root README/CHANGELOG.
+- **historical** — prior audit folders, not used as authority.
+- **runtime-probed** — none. No seed/ruleset/opening/horizon committed; no test/check chain, CLI, dispatcher or live model.
 
-## Source modules read or symbol-inspected
+## Symbol existence check (section 4)
 
-`src/farmbench/tools/registry.ts`, `src/farmbench/tools/registry-types.ts`, `src/farmbench/runner/tool-validation.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/engine/value-added-processing.ts`, `src/farmbench/engine/postharvest.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/engine/market-sale-paths.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/engine/marketing-contracts.ts`, `src/farmbench/engine/specialty-contracts.ts`, `src/farmbench/engine/direct-channels.ts`, `src/farmbench/engine/food-safety.ts`, `src/farmbench/engine/chain-audit.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/animal-enterprises.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/state/invariants-extra.ts`, `src/farmbench/tools/registry/value-added-processing.ts`, `src/farmbench/tools/registry/market-channels.ts`, `src/farmbench/tools/registry/markets.ts`, `src/farmbench/tools/registry/markets-specialty.ts`, `src/farmbench/tools/registry/crop-animal-expansion.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
+All cited symbols exist: `PROCESSING_LINES` (`engine/value-added-processing.ts:44`), `buildProcessingLine` (`:502`), `processValueAddedBatch` (`:578`), `advanceProcessingNight` (`:824`, called by `engine/labor-system.ts:691`), `finishedGoodSaleGate` (`:417`), `valueAddedToolEntries` (`tools/registry/value-added-processing.ts:18`), `buildPostharvestLine` (`engine/postharvest.ts:320`), `processHarvestLot` (`:397`), `consumeInventoryQuantity` (`engine/storage-logistics.ts:481`), `cropAnimalExpansionToolEntries` (`tools/registry/crop-animal-expansion.ts:63`), `marketsToolEntries` (`tools/registry.ts`), `marketChannelsToolEntries` (`tools/registry.ts`), `specialtyMarketToolEntries` (`tools/registry/markets-specialty.ts:396`), `settledLotPriceCents` (`engine/market-sale-paths.ts:205`), `finishedGoodPriceCentsPerKg` (`engine/value-added-processing.ts:195`), `settleDueCollections` (`engine/marketing-contracts.ts:310`, Night caller at `:944`), `signForwardContract` (`:398`), `FORWARD_PREMIUM_BPS = 450` (`:129`), `identityPreservedSettlementCents` (`engine/specialty-contracts.ts:323`, caller `markets-specialty.ts:1380`), `cleanoutComplete` (`:247`), `refugeComplianceMet` (`:378`), `directCapacityRemaining` (`engine/direct-channels.ts:115`, callers `market-channels.ts:715,882,1066`), `finishedGoodSaleBlock` (`engine/food-safety.ts:342`), `traceabilityComplete` (`:310`), `recordChainAudit` (`engine/chain-audit.ts:115`, caller `value-added-processing.ts:751`), `assertValueAddedState` (`engine/state/invariants-extra.ts:863`, caller `invariants.ts:133`), `buildObservation` (`engine/observe.ts:2280`), `postLedgerEntry` (`engine/ledger.ts:141`), `scoreFarmRun` (`engine/scoring.ts:968`). No cited symbol was stale or absent.
 
-All cited paths/symbols were verified to exist in the current tree before citation.
+## Source-derived facts
 
-## Evidence classes used
+- `PROCESSING_LINES` prices (cheese 8500, butter 9500, canning/etc.) are an engine register; the product catalog contains no `processed_*` rows, so `finishedGoodPriceCentsPerKg` derives from the engine profile.
+- `advanceProcessingNight` is called by the owner-only Night pass at `engine/labor-system.ts:691`; the spoilage haircut is guarded by `!batch.spoiled` and posts a balanced `losses`/`inventory` entry.
+- Spoiled-lot rejection exists in `tools/registry/markets.ts:145-148` and `tools/registry/market-channels.ts:661-664`, but NOT in `tools/registry/markets-specialty.ts` — source-verified parity gap F10-01.
+- `finishedGoodSaleGate` checks only traceability and withdrawal; `engine/market-system.ts:1180` and `markets-specialty.ts:995` call it with no separate spoilage check.
+- `record_isolation` now has a live writer (`tools/registry/markets-specialty.ts:726`), so the prior "IP isolation no writer" finding is stale/fixed.
+- `get_value_added_status` discloses engine prices and expected revenue; `valueAddedAlerts` fires only after spoilage.
 
-- **source-verified** for registry/handler/engine/Night/ledger/NAV traces.
-- **committed-artifact** for current `lat.md/` docs and root `README.md`/`CHANGELOG.md`.
-- No **runtime-probed** evidence. No tests, check chain, CLI commands, scripts, runtime probes, or live providers were run.
+## Limits
 
-## Caveat
-
-Source snapshot only. A parallel A1–A16 remediation stream may have edited source after this audit; no change was assumed landed and no source was edited here.
-
-## Unresolved checks
-
-- Dispatcher reachability for every named tool; exported schema parity under a provider.
-- Fixed-seed 365-day run, payback, second batch/sale cycle, withdrawal traceability end to end, and year-boundary invariants.
-- Whether the concurrent remediation already changed `sell_direct`'s gate or the postharvest unit handling.
+No dispatcher path was executed and no fixed-seed 365-day season was run. Source reasoning establishes the sale-gate parity defect and the live processing/settlement wiring, but cannot prove a sale settles or that a two-cycle operation pays back.

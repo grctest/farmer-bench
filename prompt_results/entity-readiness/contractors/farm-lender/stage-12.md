@@ -1,43 +1,54 @@
-# Stage 12 — Profit and repeatability
+# Stage 12: Profit and repeatability
 
-**Bottom line:** The cost side is partly real — guarantee fee (1.5% of covered amount), returned-payment fee (3,500¢), waiver fee (25,000¢ × breaches) and a persisted spread step-up that raises nightly interest all post to cash/NAV. The value side is not established: the 80% limit haircut, +1 pt package spread, bands and guarantee discount do not change any live terms except the single guaranteed product's rate, and no fixed-seed run was authorized. **Not verifiable as profitable (source-only); technical support partially functional.**
+Checks rollover and reconciles credit cost against working capital.
 
-## Full trace
+## Complete trace
 
-| Trace element | Reality | Exact source symbols | Evidence class |
-|---|---|---|---|
-| Public tool / action + exact schema | `request_credit`, `file_lender_package`, `pledge_collateral`, `pay_off_lien`, `release_lien`, `record_returned_payment`, `clear_supplier_hold`, `borrow_operating_line`, `repay_operating_line` | `finance-credit.ts:104-941`; `finance.ts:153-204` | SV |
-| Registration / availability predicate | All M/A/E, available from opening state; no credit-domain activation predicate | `finance-credit.ts:104-941`; `registry.ts:498-517` | SV |
-| Handler | Fee postings, markers, scheduled disbursements and rating/hold effects | `finance-credit.ts:273-330,460-478,571-599,758-788,813-875` | SV |
-| Engine mutation | `issueTermLoan` credits cash and `term_loan`; Night services loans; step-up changes line rate; waiver changes cash | `finance.ts:367-419`; `lending-night.ts:63-91`; `lender.ts:717-753` | SV |
-| Scheduler / Night caller | `interestAccrualNight` → `accrueInterest`/`accrueTermLoanInterest`/`serviceDueTermLoans`/`settleDueCreditDisbursements`; `covenantsNight` → check/rollover/default | `lending-night.ts:56-91,131-177` | SV |
-| Persisted state + invariants | Markers, funds keys, scheduled items and notices survive ticks; unique-id checks apply | `invariants.ts:788-844`; `tick.ts:102-104` | SV |
-| Observation / alert | Status, deadlines, notices and envelope NAV give the agent the cost/terms view | `finance.ts:975-1004`; `observe-alerts.ts:681-704`; `dispatcher.ts:584-619` | SV |
-| Ledger / NAV settlement | Costs post once per event; scoring subtracts debt + term loans; no lender bonus | `scoring.ts:501-505`; `lender.ts:717-740` | SV |
-| Cost arithmetic | At 90% FSA coverage, fee = 1.35% of requested amount; effective rate = base − 180 bps; waiver = 25,000¢/breach/yr; step-up = +1 pt/yr, never reset | `lender.ts:867-919,338-356,750-753`; `finance-credit.ts:278-294` | SV-arith |
-| Rollover | Day-275 freeze only if a filing exists and package/breaches block rollover; the no-filing path never freezes | `lender.ts:606-636,811-847` | SV |
-| Profitability evidence | Published reference seed 3 profitable, seeds 1–2 unprofitable (whole-farm, not lender-attributable); no seed probe run here | `README.md:3-5`; `CHANGELOG.md:5-9` | CA |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
+| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
+| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
+| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
+| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
+| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
+| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
+| Exact source symbols | `lender.ts#rolloverOperatingLine#OPERATING_LINE_DUE_DAY#COVENANT_CHECK_DAY`; `docs/reference/scripted-year-baseline.json` |
+
+## Stage-specific reality
+
+`rolloverOperatingLine` packages filed-document status and open breaches and refuses rollover on incomplete package/open breach (`lender.ts:927+`); the line due day is 275 and covenant check day 306. Fees, spread step-up and guarantee costs post through the ledger as described above. Whether the borrowed working capital earns more than those costs is not established without a fixed-seed season probe; the published reference is unprofitable on seeds 1-2 and only seed 3 profitable (committed artifact, not runtime proof).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Credit fees genuinely reduce cash/NAV | SV | `finance-credit.ts:312-329,813-825`; `lender.ts:717-740` |
-| Working capital value from credit reaches production | SV (general) | `finance.ts:230-268` (cash debit on draw); no lender-specific value attribution |
-| Economic viability of the lender relationship | **Not verifiable** | No runtime probe; display-only terms (FL-03, FL-09); unavoidable-breach cost (FL-08) |
-| A second season path works | Partial | Markers persist; stale breach markers permanently block rollover (FL-10) |
-| No generic reference profitability used as proof | SV | Verdict deliberately does not cite seed-3 profit as lender evidence |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Rollover path reachable | lender.ts:927+ | source-verified | full |
+| Net value of credit | source-derived: no fixed-seed credit counterfactual | runtime-probed | not performed |
 
-## 7 gates
+## Gate assessment
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass | — |
-| Reachable | Pass | — |
-| Executed | Pass | — |
-| Effective | Partial | Costs real; advertised value levers mostly read-only |
-| Observable/recoverable | Pass | — |
-| Settled/durable | Partial | Stale markers/step-up carry across years |
-| Repeatable/economical | **Not verifiable** | Technical repeat partially supported; economics unproven |
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Related findings: **FL-02**, **FL-03**, **FL-08**, **FL-09**, **FL-10**.
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Technical repeatability is supported; economic viability is not established.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

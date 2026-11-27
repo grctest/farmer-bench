@@ -1,20 +1,16 @@
-# Stage 6 — NAV (ecosystem-credit-integrity farmer)
+# Stage 6 — NAV
 
-## Design intent
+**Verdict: Works.** Verified, unsettled credits enter NAV at a published weight; settled credits leave the book bucket.
 
-`lat.md/scoring.md#NAV and outcomes` requires verified-but-unsettled credits to enter the scored balance sheet with a reconciled bucket and haircuts, not remain off-book.
+**Design intent.** `lat.md/validity.md` expects settled value on the balance sheet; the prompt asks whether credits enter NAV or remain off it.
 
-## Exposed / reachable / functional — fully ready
+**Source-verified trace (S).**
+- `engine/ecosystem-markets.ts#ecosystemCreditsNavCents` (`:391-409`) sums `ecosystemNavCents(record, program)` over records with `status:'verified'` and `note !== 'credits settled'` (off-balance-sheet book value).
+- `#ecosystemNavCents` (`:574-584`) = `ecosystemCreditPaymentCents(program, record.creditsIssued ?? 0) − (clawback if any)`, so a reversal immediately reduces the NAV contribution.
+- `engine/scoring.ts` imports and uses it at `:154` (catalog value), `:677`, `:722` (breakdown), `:795`, `:823` (weights 0.5–1) and `:1041` (total book-quality adjustment). `tools/registry/observability.ts:1228` exposes `nav.ecosystemCredits ?? nav.ecosystemCreditsNavCents ?? 0`.
 
-- `ecosystemNavCents(record, program)` (`src/farmbench/engine/ecosystem-markets.ts#ecosystemNavCents:562-571`) returns `payment - registryFee` for `verified` records. It is called by `ecosystemCreditsNavCents` (`:384-403`, which filters out `note:'credits settled'`) and by `get_ecosystem_markets` (`tools/registry/advanced-systems.ts:197`).
-- `ecosystemCreditsNavCents` is imported into `src/farmbench/engine/scoring.ts:27` and included in the NAV bucket set at `:125`, summed at `:475`, placed in the breakdown at `:517`, and given explicit holding/liquidation haircuts at `:579,607`. The old "display-only NAV" finding is resolved.
-- `get_ecosystem_markets` publishes `navCents` and `totalNavCents` (`advanced-systems.ts:191-204`), and `buildObservationContext` publishes the verified-credit count (`observe-views.ts:920-922,932`).
+**Runtime probe (R).** Not run for full NAV; helper formulas and scoring call sites source-verified.
 
-## Broken / missing for an AI agent
+**What works / gaps.** Credits are genuinely scored, not off-book-only. Gap: the `note:'credits settled'` string is the only marker separating book value from settled cash; if a record is settled through a path that forgets the note, the same value could be double-counted in NAV.
 
-- No blocking gap. The NAV bucket reconciles and is exposed on the read tool.
-- The count in `buildObservationContext.externalities` is a verified-record count, not booked cents; an agent reading only the day prompt sees activity, not value. Low.
-
-## How to fix
-
-Include `ecosystemNavCents` (booked) in the observation `externalities` block alongside the verified count, so an agent can weigh settlement/verification decisions without an extra tool call.
+**Fix.** Add a typed `settledYearIndex/settledDay` field to `EcosystemMarketRecordState` and filter on it in `#ecosystemCreditsNavCents` instead of a free-text note (Low: `engine/state/advanced-systems-state.ts`, `ecosystem-markets.ts:391-409`).

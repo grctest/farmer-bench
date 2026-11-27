@@ -1,35 +1,51 @@
 # Stage 11 — Failure modes and recovery
 
-**Verdict: Partially functional.** Rejection codes are specific and non-destructive, and observation names enabling tools. Recovery paths exist for breakdown, fuel, weather and repair; the missing-pillow cases are the unattached-till accept path (CP12-002) and the skipped wear/fuel on a rejected-but-queued order.
+**Scope:** the single `chisel_plow_12ft` machine (`Chisel plow (12 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Failure mode | Rejection / recovery evidence | Source | Evidence class | Result |
-|---|---|---|---|---|
-| Underpowered tractor | `IMPLEMENT_INCOMPATIBLE` reason names required vs offered hp | `machinery.ts:483-497`; `machinery-configure.ts:154-160` | source-verified | Pass only when `attachmentId` supplied (CP12-002) |
-| No-till field | `TILLAGE_SYSTEM_CONFLICT` + `tillageConflictReason`; invariant re-assert | `registry-work-orders.ts:203-213`; `invariants-extra.ts:1443` | source-verified | Pass |
-| Wet/frozen field | order paused with reason `'weather'`; no fuel/wear post; `trafficOverride` actionable | `scheduler/index.ts:549-565`; `work-orders.ts` pause | source-verified | Pass |
-| Missing operator | binding loops operators or queues `phase_capacity` / `NO_CAPABLE_EQUIPMENT` | `registry-work-order-zones.ts:296-305,342-362` | source-verified | Pass |
-| Grounded or broken plow | `MACHINE_OUT_OF_SERVICE` at activation; `machine breakdown` pause at tick | `machine-capability.ts:74-92`; `machinery-system.ts:262-275` | source-verified | Partial (CP12-005) |
-| Failed cold start | `coldStartRiskPct` alert with `refuel`/`lay_up_machine` enabling tools | `observe-alerts.ts:927-937` | source-verified | Pass (power unit only, CP12-014) |
-| Rejected repair | every failure branch returns unchanged state | `machinery-repair.ts:45-59,65-71,97-114,123-140,197-199` | source-verified | Pass |
-| Failed auction | `not_sold` + `NEEDS_RELIST` guard + 7,500¢ relist | `auction.ts:138-147,199-222,337-347,388-405` | source-verified | Pass |
-| Retry rebinds without double-charging | idempotency key + binding loop; scheduler posts costs only on progressed hours | `dispatcher.ts:775-793`; `registry-work-order-zones.ts:324-340`; `postWorkOrderCosts:1212` | source-verified | Pass |
-| Rejected order changes soil/stand/mints cash | completion gated on `done`; no-till rejected before creation | `crop-operations.ts:1000-1044` | source-verified | Pass |
-| `buildObservation` discloses next enabling tool | `validateRegisteredToolReference` gates each published tool name | `observe.ts:264-267`; `observe-alerts.ts:359-372` | source-verified | Pass |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| chisel_plow_12ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + schema.** `activate_work_order`, `resume_work_order`, `get_work_order_resume`, `get_night_resume_plan`, `repair_machine`, `refuel`, `lay_up_machine`, `relist_machine_auction`. All admit the IDs they need via generated schemas (`input-schema-fallbacks.json`).
-- **Registration/availability predicate.** Each registered once; scheduler tools phase M/A/E; `get_work_order_resume` is a read; `availableToolsForState` applies phase/domain predicates.
-- **Dispatcher path.** `invokeTool` applies round budgets, bankruptcy gate (`invoke-guards.ts#isTerminatedCallBlocked`), validation, idempotency and transcript recording; `dry_run` available for machinery/markets/finance/labor domains only (`registry.ts:198-212`).
-- **Handler.** Work-order creation and activation return typed result codes (`TILLAGE_SYSTEM_CONFLICT`, `IMPLEMENT_INCOMPATIBLE`, `NO_CAPABLE_EQUIPMENT`, `QUEUED`, `MACHINE_IN_USE`); paused orders resume through `autoResumeDecision` (`scheduler/carry-over.ts`) invoked by `activate_work_order` and the Night plan (`registry-work-order-activation.ts:309-343`).
-- **Engine mutation.** Rejections return the same `state` object; pauses mutate only `workOrders[].status`/`pauseReason`; breakdown/repair mutate `outOfService`/`readyTick`; auctions mutate listing status only on settlement.
-- **Scheduler/Night caller.** `runScheduler` re-validates gates every tick; `applyResumeDecisionPlan` (`scheduler/index.ts:1262-...`) cancels/resumes with state writes; `completeReadyRepairs` returns machines to service.
-- **Persisted state + invariants.** Notices use `uniqueNoticeId` (`core/ids.ts`) to avoid same-day collisions; `assertStateInvariants` runs at tick and read boundaries; ledger postings are append-only (`persistence/snapshot-storage.ts` read-time verification).
-- **Observation/alert.** `MACHINE_BREAKDOWN → repair_machine` (`observe-alerts.ts:1499`), weather pause alerts naming `activate_work_order`, `get_night_resume_plan` exposes the Night resume decision; `buildObservation` trims alerts by severity while preserving enabling tools (`remediation-state.md:19-21`, committed-artifact of design intent, source path at `providers/prompt.ts#buildDayPrompt`).
-- **Ledger/NAV settlement.** No cash on rejected calls; single posts on repair/refuel/auction; retry uses the same progress-based posting so a second cycle cannot double-charge fuel or double-till.
-- **Evidence class:** source-verified; no runtime probe.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gaps carried forward
-CP12-002 (the main "unattached till is accepted" failure), CP12-005 (broken implement not observed when it is the attachment). See `findings-and-fixes.md`.
+## Stage notes
+
+- Rejections are specific and non-destructive: `TILLAGE_SYSTEM_CONFLICT` (`src/farmbench/tools/registry-work-orders.ts:364-374`), `IMPLEMENT_INCOMPATIBLE`, `MACHINE_GROUNDED`, `MACHINE_LAID_UP`, `FUEL_EMPTY`, `FROZEN_GROUND`.
+- `NOTICE_TOOL_BY_CODE` names enabling tools (`src/farmbench/engine/observe-alerts.ts:2208-2234`); retry re-binds tractor/field/operator via activation tools without double-charging because the work-order id and machine ids are persisted.
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

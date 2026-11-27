@@ -1,42 +1,27 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 1 — Identity, catalog and discovery (`flower_grading_line`)
 
-Verdict: **Not functional**. `PROCESSING_LINES` has five dairy/preserve lines and no flower line; `POSTHARVEST_LINES` has generic wash/cool/grade lines with no bunches.
-
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No `flower_grading_line` key in `PROCESSING_LINES:38` or `POSTHARVEST_LINES:29` |
-| Reachable | Fail | No build action argument for a flower line |
-| Executed | Fail | `buildProcessingLine:427` cannot build an unknown kind |
-| Effective | Fail | No stages grade→cool→pack or bunch capacity |
-| Observable and recoverable | Fail | No flower line status |
-| Settled and durable | Fail | No NAV-bearing line |
-| Repeatable and economical | Fail | Nothing to repeat |
+Verdict: **not functional** (FGR-01, FGR-02). Evidence class: **source-verified**.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Processing lines are closed | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES:38` | `cheese:39`, `butter:52`, `canning:65`, `freezing:88`, `curing:111` | source-verified |
-| Build is live but bounded | `src/farmbench/engine/value-added-processing.ts#buildProcessingLine:427` | Posts capital, appends NAV-bearing structure, refuses duplicate kind | source-verified |
-| Postharvest lines are generic | `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES:29` | `wash_pack`, `hydro_cooler`, `forced_air_cooler`, `grader_sizer`, all `grade:'A'`, kg/day | source-verified |
-| Line tools are exposed generically | `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries` | Build/process/status for known kinds | source-verified |
-| Registry is single | `src/farmbench/tools/registry.ts#TOOL_REGISTRY:578`, `#exportToolSchemas:802` | No flower line entry | source-verified |
-| Design intent is generic | `lat.md/crop-operations.md:54-58`, `lat.md/tool-catalog.md:49` | Value-added lines documented; no flower line | committed-artifact |
+| Gate | Evidence | Source symbol |
+|---|---|---|
+| Named profile | `PROCESSING_LINES` has cheese, butter, canning, freezing, curing, bouquet, wreath, dried_flowers — **no** `flower_grading_line` | `engine/value-added-processing.ts:44–185` |
+| Build path | `buildProcessingLine` rejects unknown kinds (`UNKNOWN_PRODUCT`) and only accepts `ProcessingLineId` keys | `value-added-processing.ts#buildProcessingLine:502–508`; `tools/registry/value-added-processing.ts:30–37` |
+| Nearest row | `POSTHARVEST_LINES.flower_grading` exists but is kg-based, capacity 300 kg/day, fixed grade `florist_a` | `engine/postharvest.ts:81–91` |
+| Stages | No grade/cool/pack/bouquet stage field in either profile table | `value-added-processing.ts:44–185`; `postharvest.ts:36–92` |
+| Tool exposure | `build_processing_line` description lists bouquet/wreath/dried-flower, not the named line | `tools/registry/value-added-processing.ts:22–39` |
+| Florist grades | `florist_a/b/c/cull` **do** exist in the canonical haircut table | `engine/grade-discounts.ts:61–64` |
 
-## Full trace
+## Complete trace
 
-1. **Public tool/action + schema.** `build_processing_line`/`process_value_added_batch` are generic; no flower line id is admitted.
-2. **Registration / availability.** `TOOL_REGISTRY:578`; no flower prerequisite.
-3. **Handler.** `buildProcessingLine:427` resolves known kinds; flower kind absent.
-4. **Engine mutation.** No line structure appended.
-5. **Scheduler / Night caller.** `advanceProcessingNight:732` has no flower batch.
-6. **Persisted state + invariants.** `assertValueAddedState:863` validates known lines only.
-7. **Observation / alert.** `buildObservation:2280` has no flower line view.
-8. **Ledger / NAV settlement.** No capital posting or NAV bucket.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc rows **committed-artifact**.
-
-## Findings
-
-FGRD-01 (Critical). See `findings-and-fixes.md`.
+- **Public tool/action**: `build_processing_line { kind | lineKind }` and `build_postharvest_line { lineKind | kind }`.
+- **Registration/availability**: entries at orders 144.2 and 141; provider-visible; no placeholder or shadow entry for `flower_grading_line`.
+- **Handler → engine**: `isProcessingLineId('flower_grading_line')` is false, so the handler returns `UNKNOWN_PRODUCT` before any state change; `isPostharvestLineId('flower_grading')` is true but mints a different id.
+- **Scheduler/Night**: no line to advance.
+- **Persisted state/invariants**: no line row can be created; no NAV structure.
+- **Observation/alert**: `get_value_added_status` publishes the eight real profiles only.
+- **Ledger/NAV settlement**: none for the named entity.
+- **Exact fix**: add a `flower_grading_line` row to `engine/value-added-processing.ts#PROCESSING_LINES` (id, capital, `capacityBunchesPerDay`, `stages: ['grade','cool','pack']`, per-batch cost, output `processed_bouquet`) and accept the id in `#buildProcessingLine`; alternatively rename/extend `POSTHARVEST_LINES.flower_grading` with the bunch and stage fields.
+- **Positive regression**: `build_processing_line kind=flower_grading_line` returns OK with one NAV structure and a status row showing grade/cool/pack capacity.
+- **Negative regression**: the same call with an unknown id returns `UNKNOWN_PRODUCT` and posts nothing.

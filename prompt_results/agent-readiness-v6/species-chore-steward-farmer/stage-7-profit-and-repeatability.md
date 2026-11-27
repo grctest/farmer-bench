@@ -1,39 +1,23 @@
-# Stage 7 — Profit and repeatability
+# Stage 7: Profit and repeatability — species-chore steward farmer
 
-## Stage verdict
+Evidence class policy: every claim below is **source-verified** (traced in current `src/` on 2026-11-27) or **committed-artifact** (prior report, lead only). No fixed-seed dispatcher probe was authorized or run; runtime behavior is **not re-probed**. Seed/ruleset/opening scenario/horizon of the design are recorded where documented (365-day horizon, four-phase day), but no run evidence is claimed. No `bun test`/check chain/provider was run.
 
-Not verifiable. Chore fees post real cash and eggs can become saleable inventory, but no fixed-seed 365-day chore-discipline season was executed; commits are guarded by phase/species/cash and duplicate same-day behavior is partly covered.
+## Verdict
+Technical support: **Partially repeatable** — the same handler can be called on later days/years and interval stamps use absolute ordinals (`yearIndex*365+day`), so cross-year comparison is coherent. Economic viability: **Not verifiable** (no fixed-seed run).
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Absolute-day interval math survives year boundary | `choreOrdinal` `engine/species-husbandry.ts:46-49` | source-verified | pass |
+| Repeat same tick fails safely | `PRECONDITION_FAILED` `:197-204`; `collect_eggs` per-day guard `:234-239` | source-verified | pass |
+| Cost charged once per accepted call | `postLedgerEntry` `:347-363`; duplicate guard precedes posting `:197-207` | source-verified | pass |
+| Egg economics bounded by lay | `dozens=min(floor(units/12), floor(layingHead*0.08))` `:264-268` | source-verified | pass |
+| Health ceiling/guard rails | `min(100,...)` `:345`; `max(0,...)` in Night `:599-602` | source-verified | pass |
+| 365-day fixed-seed run reaches terminal state | none — no probe performed | not re-probed | cannot claim |
+| Seed-1/generic profitability | none — not consulted as proof | historical/committed-artifact | cannot claim |
 
-Complete repeated daily and interval chores across 365 days; verify egg/litter/health/care effects change cash or NAV, duplicate same-day calls fail safely, and report technical support separately from economic viability.
-
-## Evidence chain
-
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | Chore tools M/A/E; reads `*`. | source-verified |
-| Provider schema / fallback / aliases | See stages 2 and 3. | source-verified |
-| Dispatcher validation | `validateToolArgs`; closed chore id, phase lock and idempotency via `callId`/content hash in `src/farmbench/runner/dispatcher.ts#invokeTool`. | source-verified |
-| Handler | Each accepted chore posts labor debit/cash credit once; same-day `collect_eggs` returns `PRECONDITION_FAILED`. | source-verified |
-| Engine mutation | `performSpeciesChore` patches/health/care/eggs; Night decay absent (SC-01); predation risk separate (SC-02). | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/systems.ts#createStandardSystems` and `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (:542-565). | source-verified |
-| Persisted state / invariants | Bounded `speciesDetail` and care records via `assertStateInvariants`/`invariants-extra.ts:439-453`. | source-verified |
-| Observation | `get_species_status`, `get_herd_status`, `get_observation`. | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/zone-observability.ts#livestockNavValueCents`. | source-verified |
-
-## Positive path
-
-A disciplined season collects eggs daily, manages litter on interval and walks dogs weekly; egg lots settle cash and health/condition changes lift terminal NAV.
-
-## Negative / guard path
-
-Duplicate same-day egg collection is rejected non-destructively; missed chores currently incur no decay/penalty (SC-01), so a neglect control would not diverge on those seams.
-
-## Citations
-
-`src/farmbench/engine/species-husbandry.ts#performSpeciesChore`, `#advanceSpeciesChoresNight`; `src/farmbench/runner/dispatcher.ts#invokeTool`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `docs/reference/scripted-year-baseline.json` (committed artifact, no chore band).
-
-## Stage findings
-
-- **SC-03 — Low:** chore economics and careful-vs-neglect divergence remain unresolved without a fixed-seed counterfactual and published band; SC-01 currently prevents the neglect side from diverging on species-chore seams.
+## Complete trace
+- **Repeatability**: stage stamps persist across ticks; Night decay is idempotent per phase (`clock.phase!=='night'` guard).
+- **Guard paths**: unknown chore/ species mismatch/insufficient funds/dead guard/no active laying batch/withdrawal all return specific codes without mutation (`:184-207,243-275,287-296`).
+- **Settlement**: cash from ledger balance; NAV via `engine/scoring.ts#scoreFarmRun` + `livestockNavValueCents`.
+- **Economics**: each chore is a net cash cost (`costCents` 700–1800) with only indirect health/production payoff; net persona profitability requires a run and is **not established** here.

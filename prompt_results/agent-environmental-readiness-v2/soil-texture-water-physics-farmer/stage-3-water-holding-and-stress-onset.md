@@ -1,21 +1,9 @@
 # Stage 3 — Water holding and stress onset
 
-**Question:** does available water between field capacity and wilting point drive real stress? **Verdict: works — this is the strongest part of the scenario.**
+**Verdict: FUNCTIONAL — available water between field capacity and wilting point drives real stress.**
 
-## Design intent
-`lat.md/crops.md#Soil` says `waterStress` converts soil state into a growth limit; `lat.md/crops.md#Yield and harvest` prices stage-specific ET deficits with Ky; `lat.md/environmental-systems.md#Environmental readiness integration` says soil water/nutrient physics settle in a standard run.
+- `src/farmbench/engine/soil.ts#plantAvailableWaterFraction` (`:334-338`) defines 0 at wilting point and 1 at field capacity; `#waterStress` (`:620-627`) is `1 − fraction`. `updateSoilWithFlux` clamps water to `[wiltingPointMm, fieldCapacityMm]` after drainage/ET (`:532-538`).
+- The **live** yield channel is stage-weighted ET deficit: `src/farmbench/engine/yield.ts#WATER_STRESS_KY` (`:190-`) and `#etDeficitYieldFactor` (`:293-315`), consumed at `src/farmbench/engine/agronomy.ts:1432-1435` and folded into `physicalQuality`/`cumulativeQuality`. `lat.md/crops.md#Yield and harvest` explicitly marks `waterStressFactor` and legacy `soil.ts#waterStress` as advisory; the latter is only read for `legacyWaterQuality` (`agronomy.ts:1435`), automation moisture (`automation.ts:409`) and a spatial cell tick.
+- Waterlogging uses dynamic WFPS (`soil.ts#waterFilledPoreSpace:351-364`) on the reachable 0.55-0.8 band (`yield.ts#WATERLOGGING_ONSET_WFPS/FULL_WFPS:131-132`) at `agronomy.ts:1241-1255`.
 
-## What works
-- `plantAvailableWaterFraction` and `waterStress` use the texture-derived span `fieldCapacityMm − wiltingPointMm` (`src/farmbench/engine/soil.ts:334-339,565-572`). Initial water is `0.7 × fieldCapacityMm` (`:201`).
-- The live agronomy tick feeds `1 − waterStress(cropNutrients.soil)` as the legacy water channel into `etWaterQualityFactor`, overlaying `etDeficitYieldFactor` with stage-specific Ky (`src/farmbench/engine/agronomy.ts:108-133,1138-1149`; `src/farmbench/engine/yield.ts:167-254`). Telemetry `waterStressKyStage`/`etDeficitFactor` is exposed (`agronomy.ts:1182`; `observability.ts:307-308`).
-- Water/nitrogen process fluxes (denitrification from pre-drain WFPS, leaching) settle in `updateSoilWithFlux` (`src/farmbench/engine/soil.ts:491-534`), so texture-driven saturation does change N loss where WFPS is high enough.
-- `soilClassYieldMultiplier` (grading class, not texture per se) is applied at settlement via `yieldPotential` (`src/farmbench/engine/crop-completion.ts:485,577`; `src/farmbench/engine/yield.ts:17-24`).
-
-## What is broken / missing for an AI agent
-- Stress is real but **not attributable to texture through the tools**: the agent sees `soilWaterMm`, WFPS and `etDeficitFactor` but not `fieldCapacityMm`/`wiltingPointMm` (stage 1), so it cannot compute the available-water fraction itself.
-- With no texture-limited infiltration (stage 2), the *input* side of the water balance is texture-blind even though the *storage* side is texture-aware; the agent cannot plan around faster-draining sand vs water-holding clay.
-- Probe: seed-1 loam waterMm peaks 139 mm (FC 200, WP 80) → PAW ≈ 0.49 → water stress ≈ 0.51 at the wettest point; the stress signal exists, so this stage is functional, not inert.
-
-## How to fix
-1. Expose `plantAvailableWaterFraction`, `waterStress` and the FC/WP span in `get_field_status` so the agent can see *why* stress is rising.
-2. Once stage 2 is fixed, add a seeded counterfactual showing different textures produce different stress onset dates and yield under the same weather; publish the NAV delta.
+Design intent: `lat.md/crops.md#Crop development` ("GDD accrues only while the seedbed is trafficable"), `#Yield and harvest`.

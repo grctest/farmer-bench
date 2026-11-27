@@ -1,84 +1,42 @@
-# Custom drilling (`drill`) — individual-entity readiness audit
+# Custom drilling — FarmBench entity audit
 
-## Scope
+Entity: the single hireable `drill` custom-hire service (not a strategy, not an owned-machine audit, not `tiling`/`plant`/`drill` as applicable).
 
-One hireable service only: the `drill` custom-hire row of `CONTRACTOR_SERVICES`, its
-20-crew-day weekly pool, week-6 peak with a 3-week Gaussian spread, the
-2800¢/acre base rate capped at 7000¢/acre, the 8-week quote surface, the 9-week
-booking scan, 0.8–1.2 reputation capacity factor, 25% cancellation term, and the
-rule that immediate use is rejected and redirected to `plant_field`. Fields,
-seed, crops, owned drills/operators and weather appear only where the hire
-depends on them. `plant`, `till`, `tiling`, `spraying`, `baling`, `trucking`,
-`combine_harvest` and `hauling` are out of scope except as contrast cases.
+Verdict: **Partially functional** — technical support **Partially functional**, economic viability **Not verifiable**.
 
-## Persona and evidence posture
+Identity: `drill` is a first-class `ContractorService` with engine label "Custom drilling"; it shares the `plant` operation but keeps a distinct 2800¢ base and a tighter 20-crew-day pool.
 
-- **Seed:** `1` (fixed; used for all pool/draw arithmetic cited here).
-- **Ruleset:** `standard`, `runConfig.allowExternalLabor` default (`undefined`, i.e. allowed).
-- **Opening scenario:** `standard` (`CANONICAL_OPENING_ID`, `opening-scenarios.ts:23`).
-- **Horizon:** one crop year, days 1–365; a second 365-day season for the repeatability stage.
-- **Runtime:** **not re-probed.** No dispatcher probe and no model provider were run
-  (not authorized). Every material claim below is `source-verified` from the
-  current `src/` tree, or `committed-artifact` / `historical` where explicitly
-  labelled. No runtime success is claimed.
+Persona adopted (not probed): fixed seed `farmbench` (the handler fallback when no run seed is supplied), ruleset `standard`, shipped opening farm with at least one non-energy field and cash, horizon 365 days / 4 phases. No dispatcher probe was run and no model provider was called; every material claim is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`. Runtime success is never claimed from source-only analysis.
 
-## Overall verdict
+## Findings summary
 
-**Partially functional.**
+Medium 3, Low 3. See [findings-and-fixes.md](findings-and-fixes.md) for exact fixes and regression scenarios.
 
-- **Technical support:** Partially functional. Identity, exposure, quote math,
-  capacity booking, cancellation penalty and Night cost settlement are present
-  and source-live. The enabling contract is broken on the booked path: the
-  Night settlement can create a stand from an unrelated or merely proposed
-  `plant_field` order with no seed drawdown, no soil-temperature/frost gate and
-  no check that the booked field is the ordered field — and can throw inside
-  the Night tick. Honouring a drill booking never awards the advertised +2
-  reputation.
-- **Economic viability:** **Not verifiable**, and source-verified as containing
-  an economically exploitable value-minting path (CD-01) and a pure cash sink
-  (CD-10). The 2800¢ reference rate and any single seed do not establish
-  entity profitability.
+## Stage index (§3)
 
-## Findings by severity
+| Stage | Document | Stage verdict | Findings |
+|---|---|---|---|
+| 1 Identity, service ID, discovery | [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | Partially functional | C-04 |
+| 2 What it does vs what it only records | [stage-02-real-field-effect.md](stage-02-real-field-effect.md) | Partially functional | — |
+| 3 Seasonal capacity windows | [stage-03-seasonal-capacity.md](stage-03-seasonal-capacity.md) | Partially functional | C-01, C-02, C-03 |
+| 4 Booking, lead time and capacity | [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | Partially functional | C-02, C-03, C-05 |
+| 5 Pricing, rate curves and reputation | [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | Fully functional | C-04 |
+| 6 Quality of service / enabling gates | [stage-06-enabling-gates.md](stage-06-enabling-gates.md) | Partially functional | — |
+| 7 Cancellation, penalties and failure modes | [stage-07-cancellation-failures.md](stage-07-cancellation-failures.md) | Partially functional | C-05 |
+| 8 Interaction with fields/herds/machines/staff | [stage-08-cross-domain.md](stage-08-cross-domain.md) | Partially functional | — |
+| 9 Settlement and ledger/NAV | [stage-09-settlement-nav.md](stage-09-settlement-nav.md) | Partially functional | C-05 |
+| 10 Standing and reputation consequences | [stage-10-standing.md](stage-10-standing.md) | Fully functional | — |
+| 11 Observation and next enabling tool | [stage-11-observation.md](stage-11-observation.md) | Partially functional | C-01, C-03, DRILL-06 |
+| 12 Profit, invariants and repeatability | [stage-12-profit-repeatability.md](stage-12-profit-repeatability.md) | Not verifiable (economic); source-only technical | C-05 |
 
-| Severity | Count | IDs |
-|---|---:|---|
-| Critical | 1 | CD-01 |
-| High | 3 | CD-02, CD-07, CD-10 |
-| Medium | 5 | CD-03, CD-04, CD-05, CD-08, CD-13 |
-| Low | 2 | CD-06, CD-09 |
-| **Total** | **11** | |
+## Cross-cutting documents
 
-## Stage verdicts
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fix symbols, positive and negative regression scenarios.
+- [verification.md](verification.md) — evidence labels, what was and was not probed, gate-by-gate rationale.
 
-| Stage | Topic | Verdict |
-|---|---|---|
-| 1 | Identity, service ID, discovery | Fully functional |
-| 2 | What it does vs. what it records | Partially functional |
-| 3 | Seasonal capacity windows | Partially functional |
-| 4 | Booking, lead time, capacity | Partially functional |
-| 5 | Pricing, rate curve, reputation | Fully functional |
-| 6 | Quality and enabling-tool gates | Not functional |
-| 7 | Cancellation, penalties, failures | Partially functional |
-| 8 | Interaction with fields/machines/staff | Partially functional |
-| 9 | Settlement and ledger/NAV | Partially functional |
-| 10 | Standing and reputation consequences | Partially functional |
-| 11 | Observation and next enabling tool | Partially functional |
-| 12 | Profit, invariants, repeatability | Not verifiable |
+## Headline source facts
 
-## Documents
-
-- [stage-1-identity-discovery.md](stage-1-identity-discovery.md)
-- [stage-2-what-it-does.md](stage-2-what-it-does.md)
-- [stage-3-seasonal-capacity.md](stage-3-seasonal-capacity.md)
-- [stage-4-booking-lead-time.md](stage-4-booking-lead-time.md)
-- [stage-5-pricing-reputation.md](stage-5-pricing-reputation.md)
-- [stage-6-enabling-gates.md](stage-6-enabling-gates.md)
-- [stage-7-cancellation-failures.md](stage-7-cancellation-failures.md)
-- [stage-8-interactions.md](stage-8-interactions.md)
-- [stage-9-settlement-nav.md](stage-9-settlement-nav.md)
-- [stage-10-standing.md](stage-10-standing.md)
-- [stage-11-observation.md](stage-11-observation.md)
-- [stage-12-profit-repeatability.md](stage-12-profit-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked defects, exact fixes, positive/negative regressions
-- [verification.md](verification.md) — read set, evidence classes, probe authorization, source-symbol index
+- `BASE_RATE_CENTS.drill = 2800`, `PEAK_WEEK.drill = 6`, `BASE_POOL_CREW_DAYS.drill = 20`, spread 3 (`contractor-capacity.ts:69,82,86,98`) — **source-verified**.
+- Cap 2.5 × 2800 = 7000¢/acre (`commercial-helpers.ts:13,16-29`) — **source-verified**.
+- `get_shared_market.contractor` publishes drill 8-week quotes (`foundation.ts:646-676,716-724`) — **source-verified**.
+- `buildObservation` drill quotes lack `nextAvailableWeek` (`observe-views.ts:3332-3336`) — **source-verified** (DRILL-06).

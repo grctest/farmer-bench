@@ -1,46 +1,37 @@
-# Audit pack — `arc_plc` program (FSA ARC/PLC)
+# `arc_plc` program (FSA ARC/PLC) — entity audit
 
-Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
+## Verdicts
 
-## Overall verdict
+| Dimension | Verdict |
+|---|---|
+| Overall | **Partially functional** |
+| Technical support | **Partially functional** — constants, eligibility, election, acreage reporting, payment math, Night posting, once-only marker, spot check and document closure are all wired to live state. Gaps: the program readout recomputes eligibility from the current day, duplicate claims are silent no-ops, and some documented helper/tool boundaries are stale. |
+| Economic viability | **Not verifiable** — no authorized fixed-seed 365-day dispatcher probe; economics are source-derived only. |
 
-**Partially functional**.
+## Frame / evidence labels
 
-## Technical support
+- Seed **7**, ruleset `standard`, opening scenario: shipped default farm with base acres for corn/soybean/winter_wheat, horizon 365 days / 1460 ticks; second-season continuity assessed from source. **No dispatcher probe, `bun test`, full check chain or live provider was run.**
+- **source-verified** current `src/farmbench`; **committed-artifact** `lat.md/*.md`, README, CHANGELOG; **runtime-probed** none; **historical** prior audit folders not used for status.
 
-Eligibility is live in `apply_grant`; ARC/PLC payment is computed from persisted base acres/APH and posts once on day 215 with spot-check and document gates. Deadline enforcement, signup window and program observation are incomplete.
+## Verified core loop
 
-## Economic results
+- Constants: `FSA_AGI_CEILING_CENTS = 90_000_000`, `FSA_PAYMENT_LIMIT_CENTS = 12_500_000`, `FSA_BASE_ACRE_FACTOR_PCT = 85`, `ARC_REVENUE_GUARANTEE_PCT = 86`, `ARC_MAX_PAYMENT_PCT = 10`, days 30/137/215 and 5% acreage tolerance — `engine/programs.ts:119–148, 674`.
+- `fsaEligibility` (programs.ts:168) is **live** in `tools/registry/programs.ts#apply_grant:663` and `tools/registry/observe.ts#get_programs:1238` (prompt's "stale docs" note is correct).
+- `apply_grant` enforces the signup window (`fsaSignupOpen`) **or** the legacy day-30 gate (`programs.ts registry:605–621`), validates election/crop/filed acres, and records `arc_plc:ARC|PLC:<crop>` plus day markers.
+- `file_acreage_report` (`tools/registry/finance.ts:1267`) enforces day 137 with `DEADLINE_PASSED`/`ACREAGE_REPORT_LATE`, idempotent re-filing, and reports `deadlineDay`.
+- `arcPaymentCents` (programs.ts:241) computes integer cents from persisted base acres, benchmark and actual revenue with 86%/10%/85% math and the payment limit.
+- `postFsaArcPlc` (programs.ts:1219) runs at Night from `engine/finance/lending-night.ts#settlementSweepsNight:137`, applies late-report, spot-check (`FSA_SPOT_CHECK_CODE`) and document-closure holds, pays once via `fsa_paid:<year>:<crop>`, and posts a balanced cash/gov_payments ledger entry.
+- `crpEnrollmentEffects` is **not** advisory-only: it is called in `tools/registry/leases.ts#enroll_crp:1719` for its advisory readout (stale-prompt finding). `allocateExtendedPrograms` has no production caller (only public-barrel exports).
 
-Source-derived: PLC uses 20 corn base acres, 180 bu/acre APH and 442c/bu reference vs catalog 460c/bu spot, so gross PLC on corn is 0 under the opening catalog; ARC requires a recorded benchmark. No runtime claim.
+## Top findings
 
-## Entity identity and terms
+| ID | Sev | Summary |
+|---|---|---|
+| FP-01 | High | `get_programs` eligibility uses `state.clock.day` instead of the recorded election day |
+| FP-02 | Medium | Duplicate payment claims are silent no-ops, not a rejection code |
+| FP-03 | Medium | `close_program_documents programId=arc_plc` fails without explicit `requiredDocuments` |
+| FP-04 | Low | `crpEnrollmentEffects` has a production caller; prompt's "no caller" premise is stale |
 
-`arc_plc` — ARC/PLC election, 85% base-acre factor, 86% ARC guarantee, 10% ARC cap, 90,000,000c AGI ceiling, 12,500,000c payment limit, days 30/137/215.
+## Stage documents
 
-## Stage index
-
-- [Stage 01 — Identity and terms](stage-01-identity-terms.md)
-- [Stage 02 — Eligibility and enrolment](stage-02-eligibility-enrolment.md)
-- [Stage 03 — Acreage, deadlines and records](stage-03-acreage-deadlines-records.md)
-- [Stage 04 — Payment computation](stage-04-payment-computation.md)
-- [Stage 05 — Night posting and once-only settlement](stage-05-night-posting.md)
-- [Stage 06 — Live path versus advisory](stage-06-live-path-advisory.md)
-- [Stage 07 — Observation and alerts](stage-07-observation-alerts.md)
-- [Stage 08 — Profit, invariants and repeatability](stage-08-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Findings summary
-
-- **P-01** [Medium] — `fsaEligibility` is live despite stale documentation
-- **P-02** [High] — `crpEnrollmentEffects` and `allocateExtendedPrograms` have no production caller
-- **P-03** [High] — `postFsaArcPlc` pays ARC/PLC only, never CRP
-- **P-05** [High] — Acreage-report day 137 is not enforced
-- **P-06** [Medium] — Published Sep 16-Dec 11 FSA signup window is ignored by `apply_grant`
-- **P-07** [Medium] — Stale "harvest voids FSA payment" claim
-- **P-08** [Medium] — `get_programs` exposes the raw seam only
-
-## Trace convention
-
-Every stage document carries an evidence matrix and the full trace: TOOL_REGISTRY → exported schema → `availableToolsForState` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`. Helpers with no live caller are findings. No runtime success is claimed.
+Existing per-stage evidence matrices and traces are in `stage-01-identity-terms.md` … `stage-08-profit-invariants-repeatability.md`. **Current-source corrections in `findings-and-fixes.md` override any stale claim in those stage documents** (notably stage-03's day-137 statement: the dedicated `file_acreage_report` tool does enforce day 137; FP-01/FP-03 are the live gaps). Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).

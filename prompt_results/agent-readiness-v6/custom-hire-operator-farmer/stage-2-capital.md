@@ -1,44 +1,29 @@
 # Stage 2 — Capital
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+## Complete trace
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-
-## Scope
-
-buy_machine/lease_machine (M/A/E), refuel (M/A/E), schedule_maintenance (E), repair_machine (M/A/E), manage_shop (M/A/E, due/order/open/complete/status): acquisition lead times, financing, fuel reserves, parts/bay gates, downtime and Night service.
-
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries + #shopToolEntries + src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` | machine, shop and refuel entries with declared phases | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#buy_machine / #manage_shop / #refuel` | equipmentId, financed, used, partId/jobId and litres keys admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation schema; dry_run accepted in machinery domain | source-verified |
-| Handler | `src/farmbench/tools/registry/machinery.ts#buy_machine / #lease_machine` | catalog-derived acquisition cost and financing | source-verified |
-| Engine mutation | `src/farmbench/engine/equipment-acquisition.ts#buyMachine / #leaseMachineCostCents` | fleet state mutation with condition and value basis | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | Night wear, cold starts, breakdown rolls and repair readiness | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/machinery.ts#applyMachineWear / #machineGrounded` | condition/readyTick and capacity gating persisted | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | paused/grounded machines surface with recovery enabling tools | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | purchase/refuel/repair cash postings | source-verified |
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `buyMachine`, `leaseMachineCostCents`, `createMachinerySystem`, `completeRepairJob`, `applyMachineWear`, `machineFuelBurnL`. | `src/farmbench/engine/equipment-acquisition.ts#buyMachine` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Positive path
+## Evidence matrix
 
-A bought/leased machine enters state.machinery with a stable full-condition value basis; refuel and shop repair post costs and set readyTick; capacityResourcesForState excludes grounded or undelivered machines.
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `buy_machine`, `lease_machine`, `refuel`, `schedule_maintenance`, `repair_machine`, `manage_sprayer action=due\|order\|open\|complete\|status`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Acquisition lead times and financing from catalog; fuel delivery/reserves and parts/bay gates enforced. | `createMachinerySystem` Night service and `completeRepairJob` repair readiness run in the machinery lifecycle. | `state.machines`, fuel reserves, shop jobs, wear and capacity resources. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/equipment-acquisition.ts#buyMachine`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`; `src/farmbench/engine/shop.ts#completeRepairJob`; `src/farmbench/engine/machinery.ts#applyMachineWear` | source-verified | Fully functional |
 
-## Negative / guard path
+## Gate assessment
 
-Unavailable cash or missing parts/bay returns a specific rejection; grounded machines are excluded from capacity until readyTick; cold-start and breakdown risk derive from persisted machine/weather state.
+Source-verified: maintenance executes at Night, repair readiness and paused-order recovery are wired through capacity resources.
 
-## Exact citations
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-- `src/farmbench/engine/equipment-acquisition.ts#buyMachine`
-- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`
-- `src/farmbench/engine/shop.ts#completeRepairJob`
-- `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`
-
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

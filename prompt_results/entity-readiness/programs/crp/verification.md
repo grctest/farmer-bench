@@ -1,33 +1,37 @@
-# Verification record — crp
+# Verification record — `crp`
 
-## Commands and limits
-- Direct reads used: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`, then `src/farmbench` source-first.
-- Symbol verification: `grep -rnw <symbol> src/farmbench --include="*.ts"` plus direct reads of every cited file; absent symbols are recorded as findings, not dropped.
-- NOT run (operator instruction): `bun test`, `bun run check` (full check chain), dispatcher probe, any live model provider. No runtime-probed claims are made.
-- `lat search` / `lat locate` returned no sections in this environment; direct reads were used as the contract permits. `lat check` returned an undetailed "Check failed" — pre-existing graph state, because no `lat.md/` file was modified by this audit.
-- Output path: operator-directed `entity-readiness/program/crp/`; the prompt §6 plural folder name is superseded by the explicit operator instruction.
-- No source/test/catalog/config/`lat.md/` file was modified.
+## Constraints honored
 
-## Declared frame
-Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
+- Design docs read directly (non-test `lat.md/*.md`, `README.md`, `CHANGELOG.md`); no prior audit folder used for status; only batch-047 folders written.
+- Not run: `bun test`, full check chain, dispatcher/provider probe, live model. Runtime behavior **not re-probed**.
+- Not modified: `src/`, `tests/`, catalogs, config, `lat.md/`, golden artifacts, other audit folders.
 
-## Evidence classes used
-- source-verified: current code paths, constants and call graphs (majority of claims).
-- committed-artifact: catalog JSON values (certifications, markets, parcels, calibrated finance).
-- runtime-probed: none.
-- historical: CHANGELOG and prior-report statements, never used to establish current status.
+## Symbol existence check (source-verified)
 
-## Absent symbols / dead callers (recorded as findings)
-- No production caller for `crpEnrollmentEffects` or `allocateExtendedPrograms`; no `crp` rate helper from `CALIBRATED_PROGRAMS.crp` is used by the live path.
+| Cited symbol / name | Status | Location |
+|---|---|---|
+| `enroll_crp`, `unenroll_crp` | present | `tools/registry/leases.ts:1614/1733` |
+| `CRP_PAYMENT_CENTS_PER_ACRE = 15000` (stale advertised rate) | present (CR-01) | `leases.ts:69, 1718` |
+| `crpRentalNight` Night caller | present | `engine/finance-system.ts:137`; `finance/transfers-night.ts:282` |
+| `crpPaymentDay()`, legacy `CRP_PAYMENT_DAY = 200` | present | `transfers-night.ts:276`; `calibrated-finance.ts:372` |
+| `CALIBRATED_PROGRAMS.crp` band 24,500–29,000¢, 10–15 years, cap 5,000,000¢, month 10 | present | `calibrated-finance.ts:335–343` |
+| `crpAnnualPaymentCents` | present | `calibrated-finance.ts:389–395` |
+| `crp_paid:<year>` once-only marker | present | `transfers-night.ts:294–295, 406–412` |
+| `CRP_BREACH` fine/unenroll | present | `transfers-night.ts:317–365` |
+| `crpEnrollmentEffects` production caller | present (stale premise) | `leases.ts:1719` |
+| `allocateExtendedPrograms` production caller | absent (advisory) | public barrels only |
+| `postFsaArcPlc` CRP election filter | absent by design (correct boundary) | `engine/programs.ts:1223` |
+| CRP signup-window gate in `enroll_crp` | **absent** (CR-02) | `leases.ts:1620–1727` |
 
-## Stale documentation claims
+## Evidence classes
 
-- `lat.md/information-programs.md` CRP routing claim and program prompt "no CRP payment at Night" are both false: `crpRentalNight` pays on day 200.
+- **source-verified**: every symbol row above and the two payment-rate paths.
+- **committed-artifact**: design docs/CHANGELOG as dated intent.
+- **runtime-probed**: none.
+- **historical**: prior audit narratives not used for status; stage-doc corrections recorded in `findings-and-fixes.md`.
 
-## Representative verified-live symbols
-`TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `assertStateInvariants`, `buildObservation`, `fsaEligibility`, `arcPaymentCents`, `plcPaymentCents`, `postFsaArcPlc`, `fsaDocumentClosureReady`, `acreageSpotCheck`, `fsaPlantedAcresForCrop`, `programStackingConflict`, `fsaPaymentReadout`, `apply_grant`, `file_acreage_report`, `close_program_documents`, `get_programs`, `get_fsa_payment`, `enroll_crp`, `crpRentalNight`.
+## Arithmetic sanity (source-derived, not runtime)
 
-## Verified advisory-only / no live caller
-`engine/programs.ts#crpEnrollmentEffects`, `#allocateExtendedPrograms`, `calibrated-finance.ts#fsaSignupOpen` (readout only), `CALIBRATED_PROGRAMS.crp` (published but unused by live CRP path).
-
-No runtime success is claimed.
+- 35-acre CRP parcel: advertised `35 × 15,000 = 525,000¢`; Night band midpoint `35 × 26,750 = 936,250¢` (under the 5,000,000¢ cap) — the CR-01 mismatch.
+- Payment day: `round((10−1)/12 × 365)+1 ≈ 274`, with legacy day 200 also accepted; once-only marker prevents a second sweep paying twice.
+- No fixed-seed 365-day run, breach probe or second-season replay was executed; economic outcome is **not verifiable**.

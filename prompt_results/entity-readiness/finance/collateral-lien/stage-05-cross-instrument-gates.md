@@ -1,25 +1,21 @@
-# Stage 5 — Cross-instrument gates (collateral and lien)
+# Stage 05 — Cross-instrument gates
 
-Verdict: **pass** — this instrument *is* the cross-cutting sale gate; all 16 live call sites return `SALE_REQUIRES_LIEN_RELEASE` for pledged-but-unreleased assets. Evidence: source-verified; runtime not re-probed.
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| `LENDER_COVENANTS` incl. no_collateral_sale_without_consent | source-verified | `lender.ts:62` | pass |
-| `lienSaleGuard` state-derived from pledge/release markers | source-verified | `lender.ts:650-680` | pass |
-| 16 sale outlets call the guard | source-verified | grep enumeration in stage 3 | pass |
-| `release_lien` requires `hasLienPayoff` | source-verified | `finance-credit.ts:755-765` | pass |
-| `insurance_maintained` covenant | source-verified | `lender.ts#covenantInputsFromState:761` | pass (proxy, F-12) |
+| Lien gate at every sale outlet | 16 live call sites enumerated in stage 03 | Pledged, unreleased asset → `SALE_REQUIRES_LIEN_RELEASE` with `release_lien` | S |
+| Covenant thresholds | `lender.ts#COVENANT_THRESHOLDS:80`, `#COVENANT_CHECK_DAY:88` | 500,000¢ working capital / 0.6 debt-to-NAV / 1.2 current ratio / 200,000¢ capex | S |
+| Insurance maintained | `engine/insurance-engine.ts#createInsurancePolicy`, `#cropClaimReadiness`; `finance/insurance-night.ts#insuranceBillingNight` | Policy required for claim; lapse/cancel blocks settlement | S/CA |
+| Livestock product sale coverage | `tools/livestock/**` has no `lienSaleGuard` call (grep), but `finance-credit.ts:690-704` resolves collateral only to `machine, structure or lot` | No known pledge bypass through livestock products | S |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + schema:** all sale tools, `release_lien`, `pay_off_lien`.
-- **Registration/availability:** single registrations; no duplicate registrations found.
-- **Handler:** `lender.ts#lienSaleGuard`, `#pledgedSaleAllowed`, `#pledgedSaleAllowed` returns the canonical code.
-- **Engine mutation:** no cash or inventory change when the guard refuses.
-- **Scheduler/Night:** covenant checks from day 306 can freeze the line.
-- **Persisted state/invariants:** pledge/release/payoff markers in `programsState.applications`.
-- **Observation/alert:** `SALE_REQUIRES_LIEN_RELEASE → release_lien` in `noticeEnablingTool` (`observe-alerts.ts:2015`).
-- **Ledger/NAV:** no mint on a blocked sale; lien-agnostic scoring by design.
-- **Fix refs:** F-12 (shallow insurance covenant).
+- **Tool / handler**: sale tools enumerated in stage 03; pledge/release in `finance-credit.ts`.
+- **Engine mutation**: only after guards pass; `lienSaleGuard` is fail-closed when pledged and no release marker.
+- **Night caller**: `covenantsNight`, `insuranceBillingNight`.
+- **Observation / alert**: `get_lender_status` `covenantBreached` + pledged rows; `get_insurance_status`.
+- **Ledger / NAV**: sale postings are lien-aware; scoring is intentionally lien-agnostic (LC-16, CA `scoring.md#NAV and outcomes`).
+- **Evidence class**: S/CA; no runtime probe.

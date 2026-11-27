@@ -1,40 +1,48 @@
 # Stage 6 — Predation/pasture
 
-Stage verdict: Fully supported by source — controls, permits, decay, disposal, pasture rest/residual, stocking mortality, and Night effects reach live herd state and observation.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`manage_predation` register/install/risk/hygiene/dispose/status, guardian-dog or other controls, `manage_pasture`, `checkRotation`/`grazePaddock`, paddock rest/residual, stocking density, and `manage_forage` budget/status.
+`manage_predation register/install/risk/hygiene/dispose/status`, `manage_pasture`, `checkRotation`/`grazePaddock`, stocking density, `manage_forage budget/status`.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/predation.ts#predationToolEntries`; `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries`; livestock pasture handlers | source-verified |
-| Provider schema / fallback / aliases | control id/permit aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | predator handlers call engine control install/hygiene/dispose; pasture handlers assign/cut/check rotation | source-verified |
-| Engine mutation | `src/farmbench/engine/grazing.ts#checkRotation`, `#grazePaddock`, `#PADDOCK_REST_DAYS_REQUIRED`, `#RESIDUAL_MIN_CM`; `src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa`, `#overstockingMortalityUplift`; `src/farmbench/engine/housing.ts#checkHousingCapacity`; `src/farmbench/engine/predation.ts#advancePredationNight` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` calls `advancePredationNight` (line 558) | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertPredationState` | source-verified |
-| Observation | `manage_predation status`, observation alerts for predation/pasture | source-verified |
-| Ledger / NAV / scoring | control/hygiene/disposal costs post cash; mortality and condition feed herd NAV | source-verified |
+| Exposed | `manage_predation register/install/risk/hygiene/dispose/status`, `manage_pasture`, `checkRotation`/`grazePaddock`, stocking density, `manage_forage budget/status`. | source-verified |
+| Reachable | `manage_predation` (predation.ts:27), `manage_pasture` (registry-work-order-forage.ts), `manage_forage` (registry-work-order-forage.ts:35). | source-verified |
+| Executed | Registered once; installable control IDs published in the tool description; guardian_dog assignment requires a compatible herd. | source-verified |
+| Effective | `advancePredationNight` applies control efficacy/permits and disposal duties to live herd mortality and notices. | source-verified |
+| Observable/recoverable | Predation risk, control status and disposal duties are observable with named enabling tools. | source-verified |
+| Settled/durable | Control cost and dead-stock disposal charges post once; mortality changes herd value in NAV. | source-verified |
+| Repeatable/economical | Install an electric fence with a valid permit and a guardian-dog herd; assert reduced predation risk and a live mortality effect. / Install a control with an expired permit or skip dead-stock disposal; assert a specific rejection/charge and unchanged benefit. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `manage_predation register/install/risk/hygiene/dispose/status`, `manage_pasture`, `checkRotation`/`grazePaddock`, stocking density, `manage_forage budget/status`.
+- **Registration and availability predicate:** `manage_predation` (predation.ts:27), `manage_pasture` (registry-work-order-forage.ts), `manage_forage` (registry-work-order-forage.ts:35).
+- **Handler:** Registered once; installable control IDs published in the tool description; guardian_dog assignment requires a compatible herd.
+- **Engine mutation:** `advancePredationNight` applies control efficacy/permits and disposal duties to live herd mortality and notices.
+- **Scheduler / Night caller:** Night pass runs in the composer; paddock rest/residual and forage cover are night/state-derived.
+- **Persisted state and invariants:** Grazing and stocking helpers feed live herd condition; `assertPredationState` bounds control records.
+- **Observation / alert:** Predation risk, control status and disposal duties are observable with named enabling tools.
+- **Ledger / NAV / settlement:** Control cost and dead-stock disposal charges post once; mortality changes herd value in NAV.
+
+Exact source symbols: src/farmbench/engine/predation.ts#advancePredationNight; src/farmbench/engine/grazing.ts#checkRotation; src/farmbench/engine/grazing.ts#grazePaddock; src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa; src/farmbench/engine/housing.ts#checkHousingCapacity; src/farmbench/engine/state/invariants-livestock.ts#assertPredationState.
 
 ## Positive path
 
-Installing `guardian_dog` control on a registered working-dog herd reduces raids; `checkRotation` enforces rest days and residual limits before grazing; timed disposal avoids compounding fines; overstocking raises mortality in the live herd tick.
+Install an electric fence with a valid permit and a guardian-dog herd; assert reduced predation risk and a live mortality effect.
 
 ## Negative / guard path
 
-Trap control requires `permit: true`; premature grazing returns a rest/residual rejection; stale disposal posts a compounding fine; housing over capacity is rejected at move-in.
+Install a control with an expired permit or skip dead-stock disposal; assert a specific rejection/charge and unchanged benefit.
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/engine/predation.ts#advancePredationNight`
-- `src/farmbench/engine/grazing.ts#checkRotation`, `#grazePaddock`
-- `src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa`, `#overstockingMortalityUplift`
-- `src/farmbench/engine/housing.ts#checkHousingCapacity`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-No stage-specific finding.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

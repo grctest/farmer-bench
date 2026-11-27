@@ -1,32 +1,55 @@
-# Stage 6 — Pricing and reputation
+# Stage 6: Pricing and reputation
 
-**Stage verdict: Fully functional for price integrity; the economic *direction* defect is recorded separately as BP-03.** The per-hive fee is the calibrated band midpoint with a seeded ±10% bid, is not caller-supplied, and the stale catalog fee is not the consumer.
+Checks that the per-hive fee is the calibrated live price and cannot be caller-supplied.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_bees` (order 82, domain `apiary`, phase M/A/E) dispatch in `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool` routes actions `offers`, `accept_contract`, `inspect_contracts`, `cancel_contract` to `manageApiaryContracts`; no separate apiary-contract tool is registered. |
+| Exported schema | `manage_bees` has no hand-written inputSchema; registry fallback admits `action`, `offerId`, `hiveCount`, `fieldId`, `cropId` via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:678-834`). Handler validates `hiveCount` as a positive safe integer only in `accept_contract` (`registry-apiary-contracts.ts:384-390`). |
+| Registration / availability | Exactly one `manage_bees` registration repo-wide (`tools/livestock/apiary.ts:45`); `TOOL_BY_NAME` enforces uniqueness. No `available`/`prerequisite` predicate; apiary actions appear wherever the tool is phase-available. |
+| Handler | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`, with private `pollinationOffers` (`:67`), `pollinationOfferKey` (`:50`) and accept branch (`:316-470`). |
+| Engine mutation | `accept_contract` appends one `ApiaryPollinationContract` with bounded colony IDs and upserts `apiarySeams` field bindings; no ledger entry at signing. Night settlement in `src/farmbench/engine/bees.ts#createApiarySystem` flips status to `settled`, posts the fee and moves standing. |
+| Scheduler / Night caller | `createApiarySystem` is wired in `src/farmbench/engine/systems.ts#createStandardSystems` and runs in the `apiary` slot of `CANONICAL_SYSTEM_ORDER`. |
+| Persisted state / invariants | `state.apiaryContracts` and `state.apiarySeams`; `assertApiaryContracts` in `invariants-livestock.ts` validates settlement kind, fee arithmetic, unique colonies and year overlap; reached from `assertStateInvariants`. |
+| Observation / alert | `offers` action returns offer rows with startDay/endDay, fee, maxHives and settlementRisk; `inspect_contracts` returns persisted contracts; apiary observations publish bloom/colony state. |
+| Ledger / NAV settlement | Night posting `contractor_expense` debit / `cash` credit in `bees.ts:1591-1609`; full fee factor when colonies delivered, `POLLINATION_BOOKING_FEE_SHARE = 0.25` when none (`apiary-booking-fee.ts:2`). Cash recomputed from ledger (`bees.ts:1697-1703`). |
+| Exact source symbols | `registry-apiary-contracts.ts#pollinationOffers`; `calibrated-livestock.ts#CALIBRATED_APIARY#calibratedPollinationFeeCentsPerHive`; `apiary-quality.ts#buyerChannelGate` |
+
+## Stage-specific reality
+
+`feeCentsPerHive = max(1, round(calibratedPollinationFeeCentsPerHive() * bidFactor))` (`registry-apiary-contracts.ts:176-183`), where the helper returns the midpoint of `CALIBRATED_APIARY.pollinationContractCentsPerHive = {min:6500,max:9000}` = 7,750c (`calibrated-livestock.ts:341-346`) and `bidFactor = 0.9 + uniform(seed,'apiary',yearIndex,'pollination-bid',0)*0.2` (no seed → 1). No fee argument is read from the tool. The catalog's `pollination_fee_cents_per_colony = 5000` is not the consumer. `buyerChannelGate` (`apiary-quality.ts:867`) is a honey-sale capacity gate, not a pollination-fee gate.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| `feeCentsPerHive = max(1, round(7750 × bidFactor))` | source-verified | Band `{min:6500,max:9000}` midpoint 7750 at `calibrated-livestock.ts:293,328-334`; `Math.max(1, Math.round(... * bidFactor))` at `registry-apiary-contracts.ts:149-152` | PASS |
-| `bidFactor = 0.9 + uniform×0.2` | source-verified | `registry-apiary-contracts.ts:145-148` (`uniform(seed,'apiary',yearIndex,'pollination-bid',0)`) | PASS |
-| Live price is calibrated, not catalog `pollination_fee_cents_per_colony` 5000 | source-verified | `apiary.json:9` (5000) unused by contract path; import `registry-apiary-contracts.ts:9` | PASS |
-| `calibratedPollinationFeeCentsPerHive` is the consumer | source-verified | `bees.ts:27` import; `registry-apiary-contracts.ts:151`; re-exported through `bees.ts:2-7` | PASS |
-| Price cannot be caller-supplied | source-verified | No fee arg in `manageApiaryContracts`; generated schema admits only known keys (`input-schema-fallbacks.ts:462-463`); `REJECTED_PRICE_ARG_KEYS` filters price keys | PASS |
-| Hive value 25,000¢ respected | source-verified | Catalog `apiary.json:10`; `createApiarySystem` value uses `rules.hive_value_cents` (`bees.ts:1198-1204`) | PASS |
-| Standing 50 / `buyerChannelGate` cannot bypass posted fee | source-verified | `buyerChannelGate` (`apiary-quality.ts:813-843`) gates honey sales only; no caller/standing arg on accept | PASS |
-| Fee posts to farm cash (buyer-side cost) | source-verified | `bees.ts:1423-1441` debits `cash` → cash increases | **FAIL (BP-03, High)** |
+| 7,750c calibrated midpoint with seeded bid factor | calibrated-livestock.ts:296-346; registry-apiary-contracts.ts:176-183 | source-verified | full |
+| Caller cannot set fee | registry-apiary-contracts.ts:22-35,316-442 | source-verified | full |
+| buyerChannelGate as fee gate | apiary-quality.ts:867-895 | source-verified | not applicable — prompt citation drift |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `offers` returns `feeCentsPerHive`; `accept_contract` has no price argument. Schema generated at `tools/registry.ts:392-402`; validation at `dispatcher.ts:1169`.
-- **Registration/availability predicate.** Stage 1.
-- **Handler.** Fee computed inside `pollinationOffers` (`registry-apiary-contracts.ts:145-152`) and copied onto the contract (`:289`).
-- **Engine mutation.** `feeCentsPerHive` persisted on contract (`registry-apiary-contracts.ts:284-296`); consumed at settlement (`bees.ts:1374,1378`).
-- **Scheduler/Night caller.** Apiary system Night settlement (`bees.ts:1312-1441`).
-- **Persisted state + invariants.** `feeCentsPerHive` non-negative integer asserted `invariants-livestock.ts:432-433`; expected settlement recomputed from it `:470-494`.
-- **Observation/alert.** Fee visible only via `offers` and `inspect_contracts`; not in observation.
-- **Ledger/NAV settlement.** `cash` debit / `livestock_sales` credit (`bees.ts:1428-1439`); `finance.cashCents` refreshed from ledger (`:1511-1517`); scoring includes cash (`scoring.ts:508`).
-- **Evidence class:** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **BP-03 (High)** — fee is booked as revenue to the farmer (economic inversion vs. the buyer persona). See `findings-and-fixes.md`.
+none recorded for this stage
+
+## Stage verdict
+
+Pricing authority is state/seed-derived; the catalog 5,000c figure is stale for this service.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

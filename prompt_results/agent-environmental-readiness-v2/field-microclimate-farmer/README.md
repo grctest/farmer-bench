@@ -1,38 +1,29 @@
-# Audit v2 — the field-microclimate farmer
+# Audit: The field-microclimate farmer
 
-**Verdict: Not ready.** Core gap: the per-field microclimate seam is thoroughly wired (state, weather, hail, drydown, observation, tool, schema), but no field in any opening, catalog or scenario is ever given a profile, so frost-pocket/elevation/hail/drydown differences are all neutral and only ID-hash location noise differentiates fields.
+## Verdict
 
-Lens: per-field frost pockets, elevation, hail exposure and drydown rate making identical regional weather produce different field outcomes, end-to-end through the public tool surface over 365 days (analysis only; no code, no `lat.md`, no live provider).
+**Partially ready.** Per-field frost, elevation, hail and drydown fields are real, are applied by the live weather/harvest paths, and are exposed by dedicated tools. Two mismatches matter: the prompt-cited `aerationEquilibriumMoisturePct` is not the drydown driver (drydown lives in `harvest-moisture.ts`), and the default opening state has exactly one field with a profile — differential outcomes across fields require the agent to price a `set_field_microclimate` tool call.
+
+- **Lens:** per-field frost pockets, elevation, hail exposure and drydown making identical regional weather produce different field outcomes.
+- **Method:** source-first. Root `README.md`, non-test `lat.md/` docs, then every cited symbol in `src/`. **Runtime-probed: none** (`bun` unavailable); claims **source-verified**.
+- **Scope:** per-field profiles only; regional storm catalogs, irrigation hardware and marketing excluded.
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md) — per-field profile vs. regional weather visibility.
-2. [Field resolution](stage-2-field-resolution.md) — regional forecast → field-level weather.
-3. [Frost and elevation](stage-3-frost-and-elevation.md) — night temperature and stand risk.
-4. [Hail exposure](stage-4-hail-exposure.md) — hail multiplier vs. same swath.
-5. [Drydown](stage-5-drydown.md) — moisture trajectory toward equilibrium.
-6. [Differential harvest](stage-6-differential-harvest.md) — sequencing fields for yield/moisture.
-7. [Profit](stage-7-profit.md) — fixed-seed consequence and NAV.
+| Stage | Doc | Verdict |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Works |
+| 2. Field resolution | [stage-2-field-resolution.md](stage-2-field-resolution.md) | Works |
+| 3. Frost and elevation | [stage-3-frost-and-elevation.md](stage-3-frost-and-elevation.md) | Works |
+| 4. Hail exposure | [stage-4-hail-exposure.md](stage-4-hail-exposure.md) | Works |
+| 5. Drydown | [stage-5-drydown.md](stage-5-drydown.md) | Works (mis-cited symbol) |
+| 6. Differential harvest | [stage-6-differential-harvest.md](stage-6-differential-harvest.md) | Partial |
+| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | Unproven |
 
-[Findings and fixes](findings-and-fixes.md) — severity-ranked, with resolved-since-prior-audit notes.
+## Primary evidence
 
-## Key docs
+- Design: `lat.md/weather#Field weather` and `#Per-field weather and soil settlement`, `lat.md/spatial-realism`, `lat.md/crops`, `lat.md/tool-domains`, `lat.md/tool-catalog`.
+- Engine: `src/farmbench/engine/weather.ts#fieldWeather` (:730), `#fieldWeatherProfileForField` (:789), `#frostPocketOffsetForProfile` (:687), `#hailDamageForField` (:1318); `src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs` (:156); `src/farmbench/engine/harvest-moisture.ts` (:30-174); `src/farmbench/engine/crop-completion.ts:1592-1603`.
+- Tools: `src/farmbench/tools/registry/observability.ts#get_field_microclimate` (:2138), `src/farmbench/tools/registry/quotes.ts#set_field_microclimate` (:929).
 
-`README.md`, `lat.md/weather.md#Field weather`, `lat.md/spatial-realism.md`, `lat.md/crops.md#Yield and harvest`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md`, `lat.md/architecture.md`, `lat.md/simulation.md`.
-
-## Key symbols traced
-
-- `src/farmbench/engine/weather.ts#FieldWeatherProfile:594`, `#fieldWeather:612`, `#fieldWeatherProfileForField:671`, `#weatherForField:685`, `#fieldLocationFromId:1132`, `#hailDamageForField:1197`, `#hailSwathIntensity:1152`.
-- `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil:34-67`.
-- `src/farmbench/engine/agronomy.ts:924-972` (hail/lodging into quality).
-- `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct:30`, `#estimateCalibratedHarvestMoisturePct:239`; `src/farmbench/engine/crop-completion.ts#estimateHarvestMoisture:363`.
-- `src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs:140`, `#hailSwathForDay:64`; `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct:489`.
-- `src/farmbench/tools/registry/observability.ts#getFieldMicroclimate:979`; `src/farmbench/engine/observe-views.ts:1230-1266`; `src/farmbench/engine/observe.ts:161-166`; `src/farmbench/tools/input-schema-fallbacks.ts:100-104`.
-
-## What works
-
-`FieldWeatherProfile` is now a real optional `FieldState` seam with neutral defaults; `weatherForField` composes regime-aware regional weather with field-local effects; hail multiplier is passed into `hailDamageForField`; the drydown-rate override reaches `estimateCalibratedHarvestMoisturePct`; `get_field_microclimate` is registered; observation and schema carry the four attributes.
-
-## What is broken / missing
-
-No opening scenario, catalog or tool ever **writes** a `microclimate` profile, so `fieldWeatherProfileForField` returns zeros/1 for every field. Hail's `Math.max(..., hailRegionalIntensity)` floor negates sheltered multipliers. Harvest-moisture weather days still come from regional `dailyWeather`. There is no agent tool to author a profile and no microclimate counterfactual.
+Full ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).

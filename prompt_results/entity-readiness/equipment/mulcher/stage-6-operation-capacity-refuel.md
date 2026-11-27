@@ -1,65 +1,52 @@
 # Stage 6 — Operation, capacity, buffers and refuel
 
-There is no seed/grain buffer on a mulcher; diesel is the consumable. The price
-stack is live, but the capacity figure is caller-controlled and the empty-tank
-guard does not apply to an unrefuelled mulcher.
+**Scope:** the single `mulcher` machine (`Mulcher`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| 120¢/L base + 15¢ delivery | `engine/fuel-pricing.ts# DIESEL_PRICE_CENTS_PER_L/#FUEL_DELIVERY_FEE_CENTS_PER_L` (10,12) | source-verified | Effective |
-| 2% at 500 L, 5% at 1,000 L bulk tiers | `fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS` (4-8), `fuelBulkDiscountRate` (15-...) | source-verified | Effective |
-| 5 L reserve floor | `machinery.ts#FUEL_TANK_RESERVE_L` (819), `fuelBurnAgainstReserve` (912-932) | source-verified | Effective |
-| Burn and dry pause are live only when `fuelTankL !== undefined` | `machinery-system.ts:192-203,253-258,276-289` | source-verified | Effective — **MUL-005** |
-| Scheduler still posts fuel at 12 L/h with no tank check | `machinery-system.ts#workOrderFuelBurnL` (432-455), `fuelRateLPerHour` (379-398), `scheduler/index.ts:1566-1585` | source-verified | Effective — **MUL-005** |
-| Mulcher catalog has null on-board fuel rate/capacity | `catalog/data/equipment.json:499,501,513` | committed-artifact | Reachable |
-| `refuel` can put a mulcher into the tank regime (100 L default) | `machinery-logistics.ts#refuelToolEntry` (182-...), `catalogFuelCapacity` (506-528), `defaultFuelCapacityL` (machinery.ts:953-968) | source-verified | Reachable |
-| Partial fields stop at a stored boundary | `work-orders.ts#advanceWorkOrder`, coverage masks (work-orders.ts:847-863) | source-verified | Executed |
-| Rate factor/condition/weather drive engine-hour accrual | `scheduler/index.ts:594-602`; `applyMachineWear` (machinery.ts:175-198) | source-verified | Effective |
-| 8 ac/h / 4.6 m not derived from catalog; caller supplies width/speed | `tools/registry-work-orders.ts:316-320` | source-verified | Effective — **MUL-003** |
+| mulcher catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema.** `refuel` (`action: refuel`, phase
-  `M/A/E`, closed schema keys `machineId`, `litres`, `source`, `grade`);
-  `start_work_order` admits `implementWidthM`/`speedKmh`; `get_machinery_status`
-  reports `fuelTankL`, `usableFuelL`, `lowFuelReserve`, `setupHint`.
-- **Registration / availability predicate.** Both tools are in
-  `machineryToolEntries` once (`machinery.ts:841,1506`), registry name index
-  enforces uniqueness (`registry.ts:432-441`); phase `M/A/E`.
-- **Handler.** `refuelToolEntry.invoke` quotes diesel through the shared
-  `dieselQuoteCentsPerL` (217-225), enforces integer litres, source/grade
-  validation, and tank capacity (240-260). `orderYardFuel` schedules
-  next-morning delivery when the yard tank is short.
-- **Engine mutation.** `refuel` stamps `fuelTankL`, `fuelCapacityL`,
-  `winterDiesel` (291-304, 377-395). `workOrderFuelBurnL` computes burn from
-  `hours × rate × (1+calibration+terrain uplift)`; the Night pass draws against
-  the reserve and pauses dry orders.
-- **Scheduler / Night caller.** `runScheduler` posts fuel cost per progressed
-  order (`scheduler/index.ts:1579-1585`); `createMachinerySystem#run` draws the
-  tank and pauses on dry (`machinery-system.ts:253-289`). Both are live callers.
-- **Persisted state + invariants.** `MachineState.fuelTankL`, `fuelCapacityL`,
-  `winterDiesel`; inventory diesel lots and `fuel_delivery` scheduled items;
-  `assertStateInvariants` checks non-negative integer money and inventory.
-- **Observation / alert.** `FUEL_RESERVE_LOW` (`machinery-system.ts#applyFuelReserveNotices`,
-  923-952), `FUEL_GELLING_RISK` (867-917), `lowFuelReserveObservation`
-  (`machinery.ts:889-905`), and the `get_machinery_status.setupHint` tells an
-  agent to refuel before winter work.
-- **Ledger / NAV settlement.** Yard source consumes inventory value and posts
-  `prepaid_expenses`/`inventory` (`machinery-system.ts:567-584`); pump source
-  posts `fuel_expense`/`cash` (`machinery-logistics.ts:274-290`).
-- **Exact symbols:** `machineFuelBurnL`, `fuelBurnAgainstReserve`,
-  `lowFuelReserveObservation`, `fuelCapacityFor`, `refuelToolEntry`,
-  `workOrderFuelBurnL`, `fuelRateLPerHour`, `fuelBulkDiscountRate`,
-  `FUEL_TANK_RESERVE_L`.
-- **Evidence class:** source-verified; catalog nulls are committed-artifact.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gate results
+## Stage notes
 
-Exposed PASS · Reachable PARTIAL (mulcher must be explicitly refuelled to enter
-the fuel regime) · Executed PASS for posted burn · Effective **FAIL for dry guard**
-(MUL-005) · Observable PASS · Settled PASS · Repeatable PARTIAL.
+- The 8 ac/h catalog row drives `areaRateAcH` (`src/farmbench/tools/registry-work-orders.ts:673-767`); capacity is invisible in `get_machinery_status` (finding S1).
+- Diesel is charged to the tractor only; 120¢/L + 15¢/L delivery and bulk tiers live in `deliveredFuelPriceCentsPerL`/`fuelDeliveryCostCents`, not `dieselQuoteCentsPerL`.
+- A dry tank pauses work before wear (`src/farmbench/engine/machinery-system.ts:353-415`) and the 5 L reserve is enforced (`src/farmbench/engine/machinery.ts:1121`).
 
-**Stage verdict: partially functional.** Findings MUL-003, MUL-005, MUL-007
-(attach hours) and MUL-012 (helper naming drift, Low).
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

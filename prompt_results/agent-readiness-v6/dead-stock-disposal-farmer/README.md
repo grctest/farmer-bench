@@ -1,21 +1,19 @@
-# Dead-stock and disposal farmer — agent readiness v6
+# Dead-stock and disposal farmer — agent readiness v6 (source-first re-audit)
 
 ## Overall verdict: Partially functional
 
-Disposal deadlines, method fees, Night compounding, death movements and pathogen coupling are live, and the disposal clock is now observed. Two vocabulary paths exist and only one records completion: `husbandry_task task=dispose` writes a care task that clears the clock, while `manage_predation action=dispose` pays a fee but never records completion, so compounding continues. Waste inspection and notice-fine helpers remain unpublished dead code. Source-only audit; no runtime success is claimed.
+Both disposal vocabularies are live: `husbandry_task task=dispose` (`renderer|compost`) records a care-ledger disposal and prices a flat lateness fine, while `manage_predation action=dispose` (`render|compost|bury`) prices method-specific cost and pathogen/predation multipliers. `realism_v1` additionally runs a Night compounding pass with a geometric fine cap, neighbour complaints and an `disposal.avian` outbreak draw. Gaps: the two vocabularies do not share a clock or method table, the compounding gate is ruleset-opt-in rather than a documented always-on mechanic, and inspection sampling is reached only through the automation system. Source-only audit; no runtime success claimed.
 
-- **Technical support:** Partially functional — the husbandry path settles, but the predation path and inspection seam are incomplete.
-- **Economic viability:** Not verifiable — no disposal-timing counterfactual; committed reference seed 1 is unprofitable.
+- **Technical support:** Partially functional — both paths execute and the `realism_v1` Night pass has a live caller; method/clock parity and observation of deadlines are incomplete.
+- **Economic viability:** Not verifiable — no authorized fixed-seed prompt-vs-late-vs-neglected counterfactual; committed reference seeds 1–3 are unprofitable (committed-artifact).
 
-## Scope
+## Scope and run parameters
 
-Persona: a mortality manager disposing promptly by severity-scaled deadlines, picking the best cost/risk method and satisfying inspectors. Out of scope: mortality prevention, disease treatment, predator control, marketing, household life. Horizon: 365 days; `standard` and `realism_v1` distinguished because compounding is ruleset-gated.
+Persona: mortality manager disposing every death by its severity-scaled 24–72 h deadline, choosing the best cost/risk method and keeping inspectors satisfied. Out of scope: mortality prevention, disease treatment, predator control, marketing, household/succession. Default `standard` ruleset (flat 15,000-cent late fine); `realism_v1` independently tested as the compounding ruleset. Horizon 365 days. Any authorized probe would use `--seed 1`; **no probe was run** — runtime behavior **not re-probed**.
 
-## Method and evidence
+## Method and evidence labels
 
-Prompt read in full; non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, and current `src/` registries, disposal/compounding engines, predation, waste, Night finance, observation and invariants were traced. Prior `agent-readiness-v4` findings were consulted only after current-source analysis as leads. No tests, check chain, CLI, scripts, probes or providers were run.
-
-Labels: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
+Prompt read in full; non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, and current `src/` registries, disposal engine, predation, waste, finance-night, sale-gate, observe and invariant code were traced. Prior audits were historical leads only. No `bun test`, check chain, CLI, provider or probe was run. Labels: **source-verified**, **committed-artifact**, **historical**. No **runtime-probed** claim.
 
 ## Severity counts
 
@@ -23,7 +21,7 @@ Labels: **source-verified**, **committed-artifact**, **historical**. No **runtim
 |---|---|
 | Critical | 0 |
 | High | 2 |
-| Medium | 4 |
+| Medium | 2 |
 | Low | 1 |
 
 ## Stage documents
@@ -32,18 +30,18 @@ Labels: **source-verified**, **committed-artifact**, **historical**. No **runtim
 |---|---|---|
 | 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
 | 2 Deadlines | Partially functional | [stage-2-deadlines.md](stage-2-deadlines.md) |
-| 3 Method choice | Not functional | [stage-3-method-choice.md](stage-3-method-choice.md) |
-| 4 Compounding | Partially functional | [stage-4-compounding.md](stage-4-compounding.md) |
+| 3 Method choice | Partially functional | [stage-3-method-choice.md](stage-3-method-choice.md) |
+| 4 Compounding | Fully functional | [stage-4-compounding.md](stage-4-compounding.md) |
 | 5 Pathogen risk | Partially functional | [stage-5-pathogen-risk.md](stage-5-pathogen-risk.md) |
-| 6 Inspection | Not functional | [stage-6-inspection.md](stage-6-inspection.md) |
+| 6 Inspection | Partially functional | [stage-6-inspection.md](stage-6-inspection.md) |
 | 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **DS-A (High):** `chooseDisposalMethod` never records a `dispose` care task, so `disposalClock`/`staleDisposalClock` never see the predation-path completion and compounding continues.
-- **DS-B (High):** waste inspection and notice-fine helpers have no live caller and no inspection tool exists.
-- **DS-C (Medium):** multiple deaths collapse to `Math.max(...deathOrdinals)`; one dispose ordinal clears all earlier deaths.
-- **DS-D (Medium):** compounding is off in default `standard` runs (opt-in flag only).
-- **DS-E (Medium):** `render`/`bury` and `renderer`/`compost` vocabularies diverge between the two tools.
+- **DS-01 (High):** `husbandry_task` disposal (`renderer|compost`) and `manage_predation` disposal (`render|compost|bury`) use different method vocabularies and different completion records; only the care-ledger task clears the clock that `disposalClock`/`staleDisposalClock` read.
+- **DS-02 (High):** late-deadline and compounding state are not published as a deadline/alert in observation, so an agent cannot see how much time remains before a fine.
+- **DS-03 (Medium):** Night compounding is gated on `rulesetId === 'realism_v1'` (or an explicit seam flag); `standard` keeps only the flat fine.
+- **DS-04 (Medium):** waste inspection sampling has a live caller only via `automation.ts`.
+- **DS-05 (Low):** no persona-specific disposal-discipline profitability counterfactual.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

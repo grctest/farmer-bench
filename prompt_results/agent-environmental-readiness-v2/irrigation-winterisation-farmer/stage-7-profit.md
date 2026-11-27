@@ -1,20 +1,16 @@
 # Stage 7 — Profit
 
-**Question:** does a fixed-seed 365-day year reward timely close-out and punish neglect, or is winterisation cosmetic?
+**Verdict: Mechanically rewarded, but not proven at season scale.** The close-out is 6,000 cents vs a 65,000-cent avoided burst, but the published fixed-seed year is unprofitable on all seeds and the dedicated counterfactual is a proxy.
 
-## What works
+**Design intent.** The prompt asks whether a fixed-seed 365-day year rewards timely close-out. `lat.md/validity.md` and `lat.md/agent-readiness.md#Counterfactual lens coverage` describe paired careful/neglect lenses.
 
-- Timely close-out avoids a real $650/field cash debit: `winterisedYearIndex`/`winterisedDay` persist, `burstPipeOutcome` returns `failed: false` when winterised, and no `burstRepairs` record is posted (`agronomy-field-weather.ts:178-199`; `agronomy.ts:1267-1286`). The charge reaches cash and NAV through the reconciled ledger.
-- The cost is observable (`observation.winterisation.burstCostEstimateCents`), so the agent can price the decision.
+**Source-verified trace (S).**
+- Economics: `WINTERISATION_COST_CENTS = 6_000` vs `BURST_PIPE_REPAIR_COST_CENTS = 65,000` and a 21-day irrigation outage (`water-rights.ts:656,659,662`); the contract is documented in `lat.md/land-water.md#Irrigation hazards and frost`.
+- Counterfactual: `runner/lifecycle-drivers-environmental.ts:979-985` registers `irrigation-winterisation-farmer` as a **`soilLens`** with published seam `soil.waterMm + N` and arms `['winterised','burst']` — it is a proxy, not the burst fee or the 21-day outage. So the paired NAV/cash delta does not price this lens' own mechanic.
+- Reference: `docs/reference/scripted-year-baseline.json` reports seed 1 `profitCents: -20,105,289`, seed 2 `-26,548,381`, seed 3 `-13,077,812`, all `profitable:false` over 365 days / 1 year. This contradicts `lat.md/agent-readiness.md:89` which claims seed 3 profitable at +1,315,119 cents — that doc line is stale relative to the committed artifact.
 
-## What is broken / missing for an agent
+**Runtime probe (R).** No full 365-day run (no `bun`); artifact values are read from the committed JSON, not produced by this audit.
 
-- **No winterisation counterfactual or driver.** `ENVIRONMENTAL_LENSES` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:6-12`) has no winterisation lens; `scenario-library.ts`/`lifecycle-drivers.ts` have no winterisation driver; `runner/scripted.ts` never irrigates or winterises, so the baseline does not even include the $650 charge.
-- Seed 1 is unprofitable (−470,673 cents in `docs/reference/scripted-year-baseline.json`), so saving at most `irrigated_fields × $650` is a rounding error against the structural loss (F-50-05).
-- Because the physical gate is dead (stage 6), neglect costs only a flat fee and cannot lose an irrigation season's crop, which would be the genuinely consequential outcome.
+**What works / gaps.** The local counterfactual is economically strict (10.8× cost ratio) and the whole loop settles cash. Gaps: (1) proxy lens means no direct profitability proof; (2) reference year is loss-making, so a winterisation-only strategy cannot be shown profitable by the shipped driver; (3) doc/artifact drift on profitability flags.
 
-## How to fix
-
-Add a `winterisation_response` driver with timely-close-out vs neglected arms on seed 1, make the scripted driver irrigate so the charge is regression-locked, and assert `timelyNav > neglectedNav` by exactly `fields × 65,000` cents (plus any crop loss once the physical gate is wired). Publish the band in the reference artifact.
-
-**Docs:** `lat.md/scoring.md#NAV and outcomes`, `lat.md/runner-scripts#Lifecycle drivers`, `lat.md/agent-readiness.md#Environmental-effect prompts`.
+**Fix.** (1) Add a priced lens that arms `winterise_irrigation` vs a skipped-close-out Night burst and reads `nav`/`cash` (`runner/lifecycle-drivers-environmental.ts`, `lensMetric`); (2) update `lat.md/agent-readiness.md` profitability figures to match `docs/reference/scripted-year-baseline.json` (doc-only change, not made by this audit).

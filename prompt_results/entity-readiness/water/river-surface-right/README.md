@@ -1,62 +1,38 @@
-# River surface right (`river_surface_right`) — agentic-readiness audit
+# River surface right (`river_surface_right`) — entity audit
 
 ## Verdicts
 
 | Dimension | Verdict |
 |---|---|
-| **Overall** | **Partially functional** |
-| Technical support | **Partially functional** — catalog identity, priced acquisition, work-order gates, energy settlement, Night hazards and NAV capital are wired to live state; the setback gate has no data producer, the drought path can persist an invalid well, winterisation is free, and several documented helpers are advisory-only. |
-| Economic viability | **Not verifiable** — no fixed-seed dispatcher probe was authorized; the published scripted-year baseline is a committed-artifact for the whole farm, not this entity. |
+| Overall | **Partially functional** |
+| Technical support | **Partially functional** — catalog identity, WR-right and acreage gate, surface drought cutoff, deterministic source selection, tariff carry-through, feasibility codes, frost/winterisation/burst/setback/drainage mechanics and once-only settlement are wired. Gaps: setback distance inputs have no producer, the NAV residual ignores purchase price, and the status cost readout shows energy only. |
+| Economic viability | **Not verifiable** — no authorized fixed-seed 365-day dispatcher probe; source-derived arithmetic only. |
 
-Method: read-only, source-first. All non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md` were read for intent; findings were formed from current `src/` and catalog data before any prior report was consulted. No `bun test`, full check chain, dispatcher probe or live model provider was run.
+## Frame / evidence labels
 
-## Entity under audit
+- Seed **7**, ruleset `standard`, opening scenario: default farm with an irrigated field and no water right, horizon 365 days / 1460 ticks. **No dispatcher probe, `bun test`, full check chain or live provider was run.**
+- **source-verified** current `src/farmbench`; **committed-artifact** design docs; **runtime-probed** none; **historical** prior audits not used for status.
 
-surface, 420 LPM, 80 ML/yr, 75% reliability, 0.9 kWh/ML at 11 c/kWh; the WR-<fieldId> right and its drought cutoff. One 365-day persona was recorded (seed 3, `standard`, canonical opening, four phases) but not executed.
+## Verified core loop (source-verified)
 
-## Evidence labels
+- Catalog: `catalog/data/water/water.json:16–25` — 420 LPM, 80 ML/yr, 75% reliability, 0.9 kWh/ML, 11¢/kWh. `parseWaterCatalog` duplicate-id guard (`catalog/water.ts:17–33`); reliable flow `0.75 × 420 = 315 LPM`.
+- Surface drought cutoff: `0.35 + (1 − reliability)·0.5 = 0.475`; availability `1 − severity/0.475` until severity ≥ 0.475 → 0 (`catalog/water.ts:76–78`). `buy_water_right` rejects an unavailable source with `VALIDATION_ERROR` + `SOURCE_UNAVAILABLE_DROUGHT` (`tools/registry/water.ts:276–305`); `selectWaterSource` excludes it (`catalog/water.ts:136–151`).
+- `acquireWaterRight` (`water-rights.ts:209–261`) mints `WR-<fieldId>` with `expiresYearIndex = year + max(1, years)`; `buy_water_right` checks acreage ≤ field acres, caps years, derives price from catalog (`annual_limit×2,500×years + max_flow×100×years + acres×1,000`), and writes `energyCostCentsPerKwh = 11` onto the right (`water.ts:251–255, 334–343`).
+- Feasibility: all seven codes in `checkIrrigationFeasibility` (`water-rights.ts:336–489`), live via `assertIrrigationOrderGates` (`field-work-irrigation-gates.ts:32–108`).
+- Selection: surface energy cost `0.9 × 11 = 9.9¢/ML` vs well `1.8 × 12 = 21.6¢/ML`; with 315 LPM deliverable the surface wins on cost at zero drought, while at severity ≥0.475 it is filtered out and the well wins — deterministic and visible via `get_water_status` (`water.ts:103–203`).
+- Settlement: `applyIrrigateCompletion` carries the right's catalog tariff into `irrigationEnergyCostCents` (`water-rights.ts:1230–1242`), applies stage weight, pivot uniformity, setback efficacy and VRI zones, and posts energy once.
+- Hazards/drainage: day-280 winterisation, 65,000¢ burst repair with once-only posting (`tools/registry/infrastructure.ts:542–625`), frost gates, `tileDrainageForSoilWater` live in `agronomy-field-weather.ts:260`, `drainedWaterloggingFactor` live in `agronomy.ts:1250`, `setDrainageOutlet` via `manage_water_ops` (`water-operations.ts:152`).
+- `fieldWaterBudgetView` has a live caller (`observability.ts:560`); `yield.ts#waterStressFactor` is advisory only. Both prompt notes are stale for the former, correct for the latter.
 
-| Label | Meaning |
-|---|---|
-| `source-verified` | Direct reading of current source/catalog with exact symbols and line numbers. |
-| `committed-artifact` | Dated prose/JSON in `lat.md/`, `README.md`, `CHANGELOG.md`; not proof of today's runtime. |
-| `runtime-probed` | Fixed-seed dispatcher run. **None in this audit.** |
-| `historical` | Prior audit claims; not used to establish status. |
+## Top findings
 
-## Severity counts
-
-| Critical | High | Medium | Low | Verdict-level |
-|---:|---:|---:|---:|---:|
-| 1 | 3 | 6 | 4 | 1 |
-
-## Top issues
-
-| ID | Sev | One-line finding |
+| ID | Sev | Summary |
 |---|---|---|
-| WF-01 | Critical | Buying a surface right during an active drought writes a zero-capacity well and crashes invariants |
-| WF-02 | High | The irrigation setback gate is wired but its three distance inputs have no producer |
-| WF-04 | High | Winterisation is free even though it avoids the 65,000 c burst bill |
-| WF-05 | High | Source selection recommends a source it cannot physically deliver |
-| WF-06 | Medium | Two electricity tariff authorities diverge |
+| RW-01 | Medium | Setback efficacy gate is consumed but its distance inputs have no producer |
+| RW-02 | Medium | Right NAV residual (1,000¢/acre) ignores the surface right's much larger purchase price |
+| RW-03 | Low | `get_water_status.costCentsPerMl` shows energy only, not right purchase amortisation |
+| RW-04 | Low | Prompt's `fieldWaterBudgetView` "no caller" note is stale |
 
 ## Stage documents
 
-| Stage | Focus | Gate bottom line |
-|---|---|---|
-| [stage-01-identity-catalog.md](stage-01-identity-catalog.md) | Identity, catalog and discovery | PASS with noted partials |
-| [stage-02-right-acquisition-cost.md](stage-02-right-acquisition-cost.md) | Right acquisition and cost | PASS with noted partials |
-| [stage-03-feasibility-gates.md](stage-03-feasibility-gates.md) | Feasibility gates | PASS with noted partials |
-| [stage-04-source-selection-drought.md](stage-04-source-selection-drought.md) | Source selection under drought | PASS with noted partials |
-| [stage-05-volume-energy-stage-weights.md](stage-05-volume-energy-stage-weights.md) | Volume, energy and stage weights | PASS with noted partials |
-| [stage-06-yield-effect-uniformity.md](stage-06-yield-effect-uniformity.md) | Yield effect and uniformity | PASS with noted partials |
-| [stage-07-frost-winterisation-burst.md](stage-07-frost-winterisation-burst.md) | Frost, winterisation and burst pipe | PASS with noted partials |
-| [stage-08-setbacks-environmental.md](stage-08-setbacks-environmental.md) | Setbacks and environmental gates | FAIL on an applicable gate |
-| [stage-09-drainage-interaction.md](stage-09-drainage-interaction.md) | Drainage interaction | PASS with noted partials |
-| [stage-10-observation-alerts.md](stage-10-observation-alerts.md) | Observation and alerts | PASS with noted partials |
-| [stage-11-ledger-nav-settlement.md](stage-11-ledger-nav-settlement.md) | Ledger, NAV and settlement | PASS with noted partials |
-| [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) | Profit, invariants and repeatability | NOT VERIFIABLE |
-
-## Supporting documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes and positive/negative regressions.
-- [verification.md](verification.md) — documents read, trace chain, caller searches, what was not probed, and the gate summary.
+The 12 existing stage files (`stage-01-identity-catalog.md` … `stage-12-profit-invariants-repeatability.md`) contain per-stage evidence matrices and complete traces. **Current-source corrections in `findings-and-fixes.md` override stale claims in those stage documents.** Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).

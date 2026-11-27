@@ -1,36 +1,20 @@
-# Step 5 — Update documentation (proposed, not applied)
+# Step 5 — Update documentation
 
-Design-doc grounding already present: `lat.md/core-primitives.md#Calendar`
-names the calendar owners; `lat.md/simulation#Absolute day and horizons` names
-the canonical helper; `lat.md/design-decisions` covers hash/comparability
-order; `lat.md/error-model` covers closed code sets; `lat.md/livestock.md#Apiary`
-covers provisional apiary rules. No `lat.md/` file needs a *new* concept — only
-narrow symbol links where a constant becomes an anchor.
+Where an extracted constant becomes an architectural anchor, the graph should carry a narrow link; otherwise no doc change is needed.
 
-## Existing backlinks (verified, keep)
+## Proposed link updates (text only; not applied)
 
-- `core/calendar.ts:1` `// @lat: [[core-primitives#Core primitives#Calendar]]`
-- `core/calendar.ts:87` `// @lat: [[simulation#Simulation core#Absolute day and horizons]]`
-- `engine/spatial/grid-tick.ts:114` `// @lat: [[spatial-realism#Spatial realism#Grid snapshots]]`
-- `engine/bees-mite-constants.ts:3` `// @lat: [[livestock#Livestock and apiary#Apiary]]`
-  — target verified present at `lat.md/livestock.md:19` (`## Apiary`).
-- Doc-side symbol links in `lat.md/*.md` (e.g. `[[src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR]]`) already resolve to named symbols; no re-inline proposed.
-
-## Proposed additions (text only)
-
-| Where | Proposed link / comment | Why |
+| New / reused constant | Proposed doc change | Target existence |
 |---|---|---|
-| `engine/credit.ts#CREDIT_RATING_CUTOFFS` (`:340`) | `// @lat: [[finance#Finance and capital#Credit and debt]]` + a narrow `[[src/farmbench/engine/credit.ts#CREDIT_RATING_CUTOFFS]]` in `lat.md/finance.md` | Provisional rating anchors now have one owner; make it discoverable and mark it distinct from `CALIBRATED_LENDERS` |
-| `engine/application-constraints.ts#SPRAYER_SETUP_HARD_BOUNDS` (new, NCE-03) | `// @lat: [[compliance-trade#Compliance and trade integrity#Application label checks]]` | Ties the shared hard envelope to the label authority; document that wind soft/hard rules are distinct |
-| `engine/bees.ts` new apiary alert constants (NCE-05) | `// @lat: [[livestock#Livestock and apiary#Apiary]]` on the group, not on each constant | Keeps backlink count low while anchoring the rule family |
-| `engine/apiary-quality.ts` new provisional bands (NCE-06) | narrow `[[src/farmbench/engine/apiary-quality.ts#HONEY_STORAGE_HEAT_LOSS_CAP_PCT]]` etc. in `lat.md/livestock.md#Apiary` | Surface estimate/low status without promoting to truth |
-| `engine/water-rights.ts#absoluteDay` (`:570`) | enrich comment (NCE-04) and add `// @lat: [[land-water#Land, leases, and water#Irrigation hazards and frost]]` | Makes the one-based coordinate explicit so no caller silently switches to `absoluteRunDay` |
-| `engine/bees-mite-constants.ts:1-4` | full Purpose/Owner/Sync (NCE-09), keep the existing `@lat:` | `CONTRIBUTING.md#Documentation comments` requires enrichment, not a paraphrase |
+| `MAX_SEED_CHARS` in `cli/args.ts` | Add to `lat.md/cli-and-operations.md#Command surface` as `[[src/farmbench/cli/args.ts#MAX_SEED_CHARS]]` — it is shared by `run` and `smoke` | Symbol is **proposed**, not present in current source; add only after implementation, then `lat check` to validate |
+| `DAYS_PER_CROP_YEAR` reuse in `catalog/crops.ts` / `engine/agronomy.ts` | No new section: `lat.md/core-primitives.md#Calendar` and `lat.md/glossary.md#Simulation terms` already own the constant | `core/calendar.ts:12` exists |
+| `OPENING_LEASE_ACRES` / `MAX_OWNER_OPERATOR_HOURS_PER_DAY` | Module-local catalog rules — no `lat.md/` section warranted (`lat.md/catalog-domains.md` already covers catalog provenance) | Symbols proposed, not present |
+| `SPRAY_DRIFT_REENTRY_DAYS` | Keep in `engine/agronomy.ts`; if a later audit makes it an anchor, add `[[src/farmbench/engine/agronomy.ts#SPRAY_DRIFT_REENTRY_DAYS]]` to `lat.md/crop-operations.md` | Symbol proposed, not present |
 
-## Validation caveat
+## Backlinks
 
-`lat check` returned only `Check failed` with no diagnostics, and `lat locate`
-returned "No sections matching query" in this environment, so link validity
-could not be machine-confirmed here. The `bees-mite-constants.ts` target was
-confirmed by reading `lat.md/livestock.md:19` directly. Any implementation must
-re-run `lat check` after adding links and fix any reported diagnostics.
+For each extraction, add a `// @lat:` comment only if the constant becomes a documented anchor. The Purpose/Owner/Sync comment proposed in [step3-extract-in-place.md](step3-extract-in-place.md) is sufficient for module-local rules. Do not duplicate an existing backlink on a neighbouring declaration.
+
+## Guardrail
+
+No `lat.md/` file was edited in this audit. Because the proposed symbols do not yet exist in source, adding wiki links now would break `lat check`; links are deferred to the implementation pass in the same change as the constants.

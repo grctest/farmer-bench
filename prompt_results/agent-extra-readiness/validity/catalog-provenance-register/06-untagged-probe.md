@@ -1,39 +1,9 @@
 # Stage 6 — Untagged probe
 
-## Documented intent
+Inject an untagged price constant; is it blocked from reaching the run or published run?
 
-The persona brief asks an agent to build/load a `--seed 1` catalog bundle, introduce an untagged price constant, and see whether the registers or the bundle hash block publication. Registers are supposed to reject unsourced constants; the hash is supposed to pin tagged constants.
+**Source-verified result [S]: not blocked.** There is no runtime path that inspects a constant's tag when the engine reads a price. The price authority for sales is `src/farmbench/engine/market-sale-paths.ts#gradeDiscountFromPriceCents` (see `lat.md/catalog-domains.md:36`); it consumes catalog/engine numbers without consulting `SOURCE_REGISTER` or `PROVISIONAL_REGISTER`. `buildCatalogBundle` (`loader.ts:286-334`) validates shapes and cross-references but calls neither assertion helper. `assertSourceRegister` is test-only (stage 3). `assertProvisionalCoverage` runs only in `calibration:report` (stage 4), which is not in `check` or release.
 
-## Probe (actually executed, no source tags hand-edited in the repository)
+**Runtime probe [R] (bounded to what could be exercised without editing source):** `aggregateCoverage(SOURCE_REGISTER, REQUIRED_SOURCE_CONSTANT_IDS)` returned 89/100% coverage, and `assertSourceRegister(SOURCE_REGISTER)` did not throw. A synthetic untagged id is detectable by `aggregateCoverage` in principle, but no production caller invokes it on a run or publication path. No source constant was edited; an actual value-level injection probe was therefore **not run** — this finding rests on the caller chain above, not a claimed runtime injection.
 
-The probe cloned the loaded clean bundle in memory and changed only a catalog price value and its inline tag:
-
-- `products.products[0].base_price.amount_cents`: `12 → 99999`
-- `products.products[0].provenance.source`: `'24 §4 starting inventory' → 'UNREGISTERED-UNTAGGED-PRICE'`
-
-Observed result:
-
-```
-CLEAN_CATALOG_HASH = 22b2ffe4c777756b86348f4045a6e412b800cbe86c6566600582fe1c30c9c7cb
-UNTAGGED_PRICE_PROBE = {"originalPrice":12,"injectedPrice":99999,"loadRejected":false,
-  "buildError":null,"hashChanged":true,
-  "injectedHash":"f83363cb979503480271f51abff18e7362899906f625bbc35a84f1c2714a75cb"}
-RUN_WITH_UNTAGGED_PRICE = {"seed":"1","catalogHash":"f83363cb…","advancedPhases":4}
-```
-
-`createRun({seed:'1', catalog: buildCatalogBundle(injected)})` created the run; `createSession` and four `invokeTool('end_phase')` calls advanced the clock. The untagged price was not blocked from reaching the run.
-
-## What works
-
-- The bundle hash does change when a catalog value changes, so the edit is at least fingerprinted.
-- The dispatcher accepts an injected catalog through `CreateRunOptions.catalog` (`facade.ts:40-42`), which makes this end-to-end probe possible through the public API.
-
-## What is broken or missing
-
-- `buildCatalogBundle` (`loader.ts:286`) did not reject the untagged constant; `assertSourceRegister` (`source-register.ts:1449`) and `assertProvisionalCoverage` (`provisional.ts:899`) were not invoked.
-- The inline `provenance` field is not a validated tag: it is hashed as data and can be set to any string.
-- No tool surface lets the agent add or inspect a tag during play, so even a cooperative agent cannot self-certify the constant.
-
-## Fix
-
-Enforce the four register assertions inside `buildCatalogBundle`, require every price-bearing catalog row's `provenance.sourceId` to resolve in `SOURCE_REGISTER` or `PROVISIONAL_REGISTER`, and reject unknown/untagged sources with a typed `FarmBenchValidationError` before `hashCatalogBundle` runs.
+**Fix.** Add a load-time check: when `buildCatalogBundle` assembles tables, compute `aggregateCoverage(SOURCE_REGISTER, REQUIRED_SOURCE_CONSTANT_IDS)` and `untaggedProvisional(...)`, and throw a `FarmBenchValidationError` on any gap so an untagged constant cannot enter a run.

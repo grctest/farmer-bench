@@ -1,41 +1,17 @@
 # Stage 4 — Holding temperature and relative humidity
 
-Verdict: **Not functional**. No persisted temperature/RH setpoints exist for a structure, no cool action moves stems through an entry gate, and grain-moisture logic is the only storage quality driver available.
 
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No temperature/RH schema arguments |
-| Reachable | Fail | No cooler structure to set |
-| Executed | Fail | No `coolBunches` handler |
-| Effective | Fail | No setpoint influences quality |
-| Observable and recoverable | Fail | No warmer-than-target alert |
-| Settled and durable | Fail | No setpoint state |
-| Repeatable and economical | Fail | No second hold to repeat |
+**Verdict: Partial (source-verified).** Setpoints are persisted per lot from the catalog, not on a cooler asset the agent can see and correct.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Weather humidity is live | `src/farmbench/engine/weather.ts#relativeHumidityForDay` | Daily RH for grain drydown; no cooler setpoint | source-verified |
-| Structure state has no setpoints | `src/farmbench/engine/state/storage-state.ts#StructureState:9` | No temperature/RH field | source-verified |
-| Drydown moisture logic is grain-specific | `src/farmbench/engine/drying.ts#safeStorageMoisture`, `#aerationEquilibriumMoisturePct` | 13–15% grain moisture bands | source-verified |
-| Stored quality uses storability records | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality:935` | Grain/forage storability, not RH/temperature curve for bunches | source-verified |
-| Design intent names holding conditions | `lat.md/crops.md:35`, `lat.md/crop-operations.md:23` | Storage quality documented generically | committed-artifact |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Setpoints are catalog-derived 2-5 C / high RH | source-verified | storage.ts:1027-1083 (`grainHandling` ornamental profile, defaults 4 C / 92% RH) |
+| Caller temperature/RH/grade/price are ignored | source-verified | storage.ts:1084-1091 (`ignoredArgs`) |
+| Setpoints stored on the lot | source-verified | storage.ts:1092-1113 (`storageQuality.holdingTempC/holdingRhPct`) |
+| No cooler-level setpoint view/correction | source-verified | no such tool in registry |
 
-## Full trace
+## Trace
 
-1. **Public tool/action + schema.** No holding-condition tool arguments.
-2. **Registration / availability.** Generic registry only.
-3. **Handler.** No cool handler.
-4. **Engine mutation.** No setpoint write.
-5. **Scheduler / Night caller.** No nightly setpoint consumption.
-6. **Persisted state + invariants.** No temperature/RH fields.
-7. **Observation / alert.** No warmer-than-target notice.
-8. **Ledger / NAV settlement.** No energy consequence.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc rows **committed-artifact**.
-
-## Findings
-
-FCOOL-02 and FCOOL-03 (Critical). Fix: add `holdingTemperatureC`/`holdingRhPct` to `StructureState:9` and a `cool_bunches` handler that validates against `storageCapacityAvailable:371`; keep grain moisture logic out of the bunch path. See `findings-and-fixes.md`.
+`holdFlowers` reads `context.catalog.grainHandling.profiles` for a `handling_class:'ornamental'` match and stores the midpoint of the safe temperature/RH band on the lot (:1069-1083). The caller cannot forge the setpoint (:1084-1091). This is a real, persisted holding condition and it drives nightly decay (stage 5), but it lives on the lot rather than on a cooler asset, so there is no agent-visible cooler hold to set or correct and no grain-moisture logic is misapplied (**F-C5**).

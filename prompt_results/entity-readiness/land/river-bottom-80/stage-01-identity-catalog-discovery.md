@@ -1,39 +1,34 @@
-# Stage 01 — Identity, catalog and discovery
+# Stage 1 — Identity, catalog and discovery — `river_bottom_80 (River bottom 80)`
 
-Entity: **river bottom 80** (`river_bottom_80`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: F-10, F-11.
+`parseParcelCatalog` loads `river_bottom_80` from parcels.json with 80 acres, soil class A, feature `flood_risk` and purchase price 520,000¢/acre and no starting lease.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | Catalog loads all six parcels with published acres/soil class/price | `catalog/data/parcels.json; catalog/parcels.ts#parseParcelCatalog` | committed-artifact + source-verified | PASS |
-| 2 | LandParcelState carries tenure/acres/soil/rent/market/mortgage fields | `engine/state/land-state.ts#LandParcelState` | source-verified | PASS |
-| 3 | Starting state seeds exactly one leased parcel (home_place_40) | `engine/scenario.ts#buildStartingState` | source-verified | PASS |
-| 4 | Soil class and rent are state-derived, not caller labels | `catalog/parcels.ts#parseParcelCatalog; scenario.ts#buildStartingState` | source-verified | PASS |
-| 5 | Parcel features are exposed by get_field_status / get_land_auctions | `tools/registry/observability.ts#get_field_status; land-auctions.ts#get_land_auctions` | source-verified | FAIL — F-10 |
-| 6 | Catalog per-acre rent quoted as annual rent | `scenario.ts#buildStartingState l.349` | source-verified | FAIL — F-11 |
+| Claim | Class | Status | Source |
+|---|---|---|---|
+| Parcel definition in catalog/data/parcels.json | source-verified | PASS | catalog/data/parcels.json |
+| `LandParcelState` carries acres/soilClass/tenure/rent/marketValue/mortgage | source-verified | PASS | state/land-state.ts:17 |
+| `parseParcelCatalog` validated load | source-verified | PASS | catalog/parcels.ts:109,113 |
+| Features exposed by status/auction tools | source-verified | PASS | observability.ts:476-538; land-auctions.ts:176-195 |
+| High-value A ground priced from catalog | source-verified | PASS | parcels.json; land-auctions.ts:176-195 |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Trace
 
-1. TOOL_REGISTRY: tools/registry.ts#TOOL_REGISTRY; one entry each for get_field_status (domain observe, phase *) and get_land_auctions (leases, *).
-2. Schema: exportToolSchemas projects closed input schemas; get_field_status admits field_ids/include_zones; get_land_auctions is read-only.
-3. Availability: availableToolsForState filters by phase and prerequisites; both are phase-* and provider-visible.
-4. Handler: observability.ts#get_field_status reads field rows; land-auctions.ts#get_land_auctions joins catalog lots.
-5. Engine mutation: none (read-only readers).
-6. Scheduler/Night: none.
-7. Observation: rows include soilClass, soil, drainage, zones, fieldHistory (get_field_status); lots include acres/reserve/rent (get_land_auctions).
-8. Ledger/NAV: none directly; soil state feeds scoring.ts#environmentalQualityBreakdown.
-9. Invariants: state/invariants.ts#assertStateInvariants validates parcel numeric fields but not feature labels.
+- **Tool/action + schema.** `get_field_status` / `get_land_auctions` (read-only), `buy_land` (parcelId/parcel_id), `sell_land`, `bid_on_land_auction` (auctionId, bidCents/bidCentsPerAcre/bid), `create_lease`, `give_lease_notice`, `request_rent_renegotiation`; required groups at registry.ts:301-318,365.
+- **Registration/availability.** Lease entries (tools/registry/leases.ts:502,739) and auction entries (land-auctions.ts:121,234) merged once into TOOL_REGISTRY (registry.ts:169,198,578-644); provider-visible; `availableToolsForState` (714-733).
+- **Handler.** buy/sell settle parcel economics (lease-engine.ts / parcel-transfers.ts); bid enforces reserve (land-auctions.ts:300-375) then calls settleLeaseAuction (lease-engine.ts:809); lease timing in lease-engine.ts.
+- **Engine mutation.** Tenure flag, NAV/mortgage, soil/history/zone/drainage state mutated by live helpers; Night posting via finance/lending-night.ts:128-129 and systems/tick.ts.
+- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → lease rent installments, notice-day renewal, renegotiation expiry (financial-lifecycle.ts:343), drainage night effects.
+- **Persisted state/invariants.** `LandParcelState` (state/land-state.ts:17), `FieldState`, lease records, landAuctions; `assertStateInvariants` (state/invariants.ts:104).
+- **Observation/alert.** `get_field_status` (observability.ts:435), `get_land_auctions` (land-auctions.ts:121), `buildObservation` (observe-views.ts:2353), MAX_OBSERVED_NOTICES/NEAR_TERM_DEADLINE_DAYS (17,20), zoneBriefingAlerts (realism/zone-observation.ts:36).
+- **Ledger/NAV.** `computeNav` (scoring.ts:744) / `computeDetailedNav` (1484), parcel closing/gain/net (parcel-transfers.ts:65,74,118,129), lien guard; scoreFarmRun (968).
+- **Exact symbols.** `parseParcelCatalog`, `LandParcelState`, `parcelClosingCostsCents`, `parcelCapitalGainCents`, `settleLeaseAuction`, `createSoil`, `withFieldHistory`, `assertFieldZones`, `tileDrainageForSoilWater`, `computeNav`, `assertStateInvariants`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Entity-specific notes
-A soil-A rent reserve would be 1.07x the rate via SOIL_RENT_MULTIPLIER, but no lot invokes it for this parcel.
-Parcel-specific: identity is verified from the committed catalog; feature-level discovery fails where the feature has no reader.
+## Gates
 
-## Stage findings
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
 
-- **F-10** (Medium) — Observation does not expose parcel-level features or auction soil class
-- **F-11** (Medium) — Starting lease rent is 12% of the catalog per-acre figure
+## Verdict
 
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Fully functional** — parcel identity is catalog-backed and state-derived.

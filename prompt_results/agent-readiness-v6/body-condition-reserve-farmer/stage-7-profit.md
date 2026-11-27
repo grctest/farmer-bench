@@ -1,38 +1,40 @@
-# Stage 7 — Profit
+# Stage 7: Profit — body-condition-reserve-farmer
 
-## Stage verdict: Not verifiable
+## Stage verdict
 
-Survival and production are live, but cull/auction value ignores body condition and no watched-vs-neglected counterfactual exists; a source-only audit cannot claim the vigilance strategy pays.
+Not verifiable (source-only).
 
 ## Scope
 
-Compare watched, neglected, frozen and under-fed herds through survival, production, cull/sale condition, inventory, cash and NAV.
+Comparing watched, neglected, frozen and under-fed herds through survival, production, cull/sale condition, inventory, cash and NAV.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | sale/cull tools, `manage_livestock`, `get_welfare_report` | source-verified |
-| Provider schema/fallback/aliases | product/head aliases normalized | source-verified |
-| Dispatcher validation | sale gates and result codes | source-verified |
-| Handler | `auctionBookValueCentsPerHead` (registry-livestock-depth.ts:107-144) prices cull value from catalog meat price × weight × 0.74 plus genetics adjustment; no BCS factor | source-verified |
-| Engine mutation | condition reaches herd NAV through `livestockNavValueCents`; mortality removes head/value | source-verified |
-| Night caller | Night herd tick updates condition, production and mortality | source-verified |
-| Persisted state/invariants | cash/ledger agreement, head/value invariants | source-verified |
-| Observation | condition trend, reserve cover, welfare report | source-verified |
-| Ledger/NAV/scoring | `livestockNavValueCents`, `welfarePremiumMultiplier`; committed reference seeds 1/2/3 = −2,095,172 / −3,531,137 / +1,315,119¢ | committed-artifact |
+| Costs | Feed/water top-ups post cash once | source-verified |
+| Benefit channel | Survival and production reach herd value via `livestockNavValueCents` | source-verified |
+| Sale pricing | `auctionBookValueCentsPerHead` uses weight and genetics only | source-verified |
+| Condition factor | No condition multiplier was found in the cull/auction sale path | source-verified |
+| Ledger / NAV | `postLedgerEntry`, `scoreFarmRun`, `computeNav` are posting/valuation authorities | source-verified |
+| Persona counterfactual | No condition/reserve lens published; reference baseline is dated and seed 1 unprofitable | committed-artifact |
+| Seed/ruleset/horizon | Intended seed 1, `standard` herd detail, 365 days; no run performed | source-verified |
 
-## Positive path
+## Positive path (proposed, not run)
 
-A watched herd keeps condition, survives, produces and sells at genetics-adjusted cull value with a welfare premium where eligible.
+A watched herd should survive with higher condition and sell above a neglected herd at equal weight — but the current sale path would pay the same.
 
-## Negative/guard path
+## Negative / guard path
 
-A neglected herd loses condition/head and NAV; no source evidence shows the condition score itself changing sale price.
+A neglected herd loses head and NAV. No arm was measured; generic reference profitability does not prove this persona's margin.
 
-## Findings
+## Exact source citations
 
-- **BC-03 (Medium):** `src/farmbench/tools/livestock/registry-livestock-depth.ts#auctionBookValueCentsPerHead` ignores BCS/condition; fix by multiplying the settled cull value by a bounded condition factor derived from `conditionScoreFromHealth`/`bodyConditionScore` and feeding the same factor into `livestockSaleGate`/welfare premium.
-- **BC-04 (Low):** no condition/reserve counterfactual or profitability floor; fix via a paired watched-vs-neglected lens in `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` and a reviewed floor.
+- src/farmbench/tools/livestock/registry-livestock-depth.ts#auctionBookValueCentsPerHead
+- src/farmbench/engine/zone-observability.ts#livestockNavValueCents
+- src/farmbench/engine/ledger.ts#postLedgerEntry
+- src/farmbench/engine/scoring.ts#scoreFarmRun#computeNav
 
-Source label: source-verified for mechanics; committed-artifact for baseline. No runtime probe was run.
+## Evidence labels
+
+**source-verified** wiring; **committed-artifact** baseline. No **runtime-probed** claim and no profitability conclusion.

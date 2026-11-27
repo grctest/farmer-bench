@@ -1,50 +1,51 @@
 # Stage 8 — Winter lay-up and cold start
 
-Scope: 8,500¢ lay-up, cross-year persistence, 0.25 summer-diesel freeze failure, 8%/6-night exposure cap, recovery, stored wet bales. Seed/ruleset/horizon: fixed seed not executed; `standard`; 365 days. Runtime **not re-probed**.
+**Scope:** the single `baler_hay_equipment` machine (`Baler + hay equipment`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-## Verdict
+**Stage verdict:** Partially functional — see notes and evidence matrix
 
-- Overall stage verdict: **Partially functional** (source-verified).
-- Technical support: lay-up, cold-start risk and exposure caps are live; cold exposure recomputes resale on the wrong basis, and stored wet bales have no combustion consequence.
-- Economic result: lay-up costs 8,500¢ once per machine per year; cold exposure can inflate NAV (BALER-006) — profitability not verifiable.
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source / artifact | Result |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `applyMachineLayUp` charges 8,500¢ and persists off-season state | source-verified | `MACHINE_LAY_UP_COST_CENTS = 8500` `machinery-system.ts:968`; `applyMachineLayUp` `:990-1057` stamps `laidUp`, `layUpYearIndex`, `layUpDay` | pass (`standard` requires explicit `lay_up_machine` opt-in, `:994-997`) |
-| Cross-year boundary survives | source-verified | `layUpYearIndex` compared to `clock.yearIndex` `:1002`; `lastColdExposureYearIndex` `:1091-1101` | pass |
-| Summer diesel in freeze → 0.25 failure | source-verified | `coldStartFailureRisk` `machinery.ts:997-1004`; Night use `machinery-system.ts:182-185` | pass |
-| Exposure loss capped 8%/night and 6 nights/year | source-verified | `machineColdExposureLossPct` `machinery.ts:1011-1028` (`Math.min(8,...)`); `exposureCount >= 6 ? 0` `machinery-system.ts:1098-1103` | pass |
-| Failed cold start has actionable recovery | source-verified | `refuel` `grade: 'winter'` swaps load and sets `winterDiesel` `tools/registry/machinery-logistics.ts:206-213,243-261`; `MACHINE_COLD_EXPOSURE` notice names lay-up (`machinery-system.ts:1124-1134`) | pass |
-| Wet bales in winter storage still trigger combustion/spoilage | source-verified partial | spoilage runs nightly `forage.ts:358-393` via `labor-system.ts:597`; **no combustion code anywhere** | **partial** (BALER-003) |
-| Exposure loss preserves consistent resale basis | source-verified | `machinery-system.ts:1111-1113` uses `fullCondition × condition`, bypassing `realisticResaleValueCents` `machinery.ts:305-315` | **fail** (BALER-006) |
+| baler_hay_equipment catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema** — `lay_up_machine` `tools/registry/machinery-logistics.ts:708-810` (order 73ish, domain `machinery`, phase `M/A/E`); hand-written `inputSchema` at `:714` with `machineId`, `fuelLitres`, `daysUntilFreeze` and `layUpRequested: true` at `:772`. `refuel` `grade: 'winter'` (`:182-345`). [source-verified]
-- **Registration / availability predicate** — lay-up tool registered once; handler decides automatic vs opt-in policy by `runConfig.rulesetId` (`machinery-system.ts:991-1001`) [source-verified].
-- **Handler** — `lay_up_machine` sets `layUpRequested`; Night pass posts 8,500¢ to `repairs`/`cash` and stamps state (`:1012-1054`) [source-verified].
-- **Engine mutation** — `applyMachineColdExposure` reduces condition and resale once per machine per freezing night, stamps counters and notices (`machinery-system.ts:1064-1135`) [source-verified].
-- **Scheduler / Night caller** — Night machinery pass `machinery-system.ts:301-309` calls `runScheduledMaintenance`, `applyMachineOdometer`, `applyMachineLayUp`, `applyMachineColdExposure`; `runTick` canonical order `tick.ts:26-43` [source-verified].
-- **Persisted state + invariants** — `MachineState.laidUp/layUpYearIndex/layUpDay/coldExposureCount/lastColdExposureDay/winterDiesel`; safe-integer bounds `state/invariants.ts:892-902` [source-verified].
-- **Observation / alert** — `get_machinery_status` exposes `laidUp`, `layUpYearIndex`, `layUpDay`, `freezing`, `coldStartRiskPct`, `winterDiesel`, `setupHint` (`tools/registry/machinery.ts:276-288`); `MACHINE_LAID_UP` and `MACHINE_COLD_EXPOSURE` notices [source-verified].
-- **Ledger / NAV settlement** — lay-up posts once (`machinery-system.ts:1012-1029`); scoring machinery bucket sums stored `resaleValueCents` (`scoring.ts:461-463`), so the cold-exposure basis error reaches NAV [source-verified].
-- **Exact source symbols** — `applyMachineLayUp`, `applyMachineColdExposure`, `MACHINE_LAY_UP_COST_CENTS`, `MACHINE_LAY_UP_NOTICE` (`machinery-system.ts:968-1135`); `coldStartFailureRisk`, `machineColdExposureLossPct`, `isFreezingSeason` (`machinery.ts:939-1028`); `lay_up_machine` (`tools/registry/machinery-logistics.ts:708-810`).
-- **Evidence class** — [source-verified] code; [committed-artifact] intent; runtime **not re-probed**.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gates
+## Stage notes
 
-| Gate | Status | Basis |
-|---|---|---|
-| Exposed | Pass | lay-up/refuel tools registered once [source-verified] |
-| Reachable | Pass | opt-in stamp and cash gate [source-verified] |
-| Executed | Pass | Night pass charges and stamps [source-verified] |
-| Effective | Partially | exposure changes condition; resale/NAV basis wrong (BALER-006); no combustion |
-| Observable + recoverable | Pass | winter-grade and lay-up recovery paths exposed [source-verified] |
-| Settled + durable | Partially | lay-up cash once; NAV can be inflated by exposure basis |
-| Repeatable + economical | Not verifiable | no fixed-seed two-year run [source-verified] |
+- Lay-up charges 8,500¢ once and cold exposure is capped (`src/farmbench/engine/machinery-system.ts:1455,1541-1640,1687-1699`).
+- Wet bales keep their combustion risk through winter: the Night forage pass still draws and posts combustion losses for lots with `combustionRiskPct > 0` (`src/farmbench/engine/forage.ts:477-544`).
 
-## Findings raised here
+## Linked findings
 
-BALER-006 (Critical), BALER-003 (Critical), BALER-014 (Medium, refuel on implements). See `findings-and-fixes.md`.
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

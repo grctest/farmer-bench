@@ -1,39 +1,28 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (not verifiable)
 
-## Stage verdict
+Cost/revenue seams exist, but no authorized disciplined-vs-overholding-vs-overpaying 365-day comparison was run.
 
-Not verifiable. Buy, cull, auction, processor and product paths post real cash/receivables in current source, but no fixed-seed 365-day turnover run was executed and committed artifacts carry no replacement-ladder band.
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | cull quote, processing fees, purchase price |
+| Reachable | Partial | source-verified | replacement pressure advisory (DC-02) |
+| Executed | Pass | source-verified | buy/cull/sell handlers and Night settlement |
+| Effective | Partial | source-verified | caller-chosen lactation inflates replacement production at flat price (DC-01) |
+| Observable | Pass | source-verified | cull/empty-stall/slot readouts |
+| Settled | Pass | source-verified | cash/ledger/inventory/NAV via `scoreFarmRun` |
+| Repeatable | Not verifiable | — | no 365-day run; committed reference seeds 1–3 unprofitable (committed-artifact) |
 
-Compare disciplined, overholding, overpaying and gate-blocked turnover through milk, cull receipts, replacement cost, inventory/receivables, cash and NAV.
+## Trace
 
-## Evidence chain
+Turnover economics require balancing milk from productive head against purchase price, cull receipts, processing fees/commissions and empty-stall time. Source-derived costs: fixed catalog price per head (default 10,000c), auction spread 0.16, processor capacity 500 head/day default. `buyLivestock` can set a mid-lactation replacement at no extra cost, so a naive comparison would overstate turnover value.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | Buy/cull/sale tools M/A/E (`TOOL_REGISTRY` livestock and markets domain entries). | source-verified |
-| Provider schema / fallback / aliases | See stages 3 and 5. | source-verified |
-| Dispatcher validation | See stages 3 and 5. | source-verified |
-| Handler | `buyLivestock`, cull/auction/processor handlers post once per accepted action. | source-verified |
-| Engine mutation | Engine-derived cull value, catalog purchase price, auction fees/spreads, processor capacity and Night receivable settlement. | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/market-system.ts:248-256`, `src/farmbench/engine/labor-system.ts#runNightDomainPasses`. | source-verified |
-| Persisted state / invariants | Unique herd/lot/scheduled ids, cash/ledger agreement through `assertStateInvariants`. | source-verified |
-| Observation | `buildObservation`, `get_herd_status`, `get_processor_queue`. | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/zone-observability.ts#livestockNavValueCents`. | source-verified |
+| Price/fees source-verified | source-verified | `registry-livestock-sales.ts:1568-1576`; `livestock-processing.ts:36,45` |
+| No counterfactual | — | no probe; `README.md:3` committed-artifact |
 
-## Positive path
-
-A disciplined season culls late/low-value cows, buys honest replacements after standstill, routes to the best net outlet and ends with higher productive-head NAV.
-
-## Negative / guard path
-
-Overpaying or overholding reduces cash/NAV; gate-blocked sales leave head unsold and stall time unproductive.
-
-## Citations
-
-`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`, `#sellLivestockProduct`; `src/farmbench/engine/livestock-processing.ts#auctionSale`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `docs/reference/scripted-year-baseline.json` (committed artifact, no turnover band).
-
-## Stage findings
-
-- **DC-05 — Low:** persona turnover economics remain unresolved without a fixed-seed counterfactual and published band.
+Finding: DC-03. No **runtime-probed** claim.

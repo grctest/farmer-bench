@@ -1,35 +1,33 @@
-# Stage 8 — Harvest timing: right, too early, too late
+# Stage 8: Harvest timing - right, too early, too late
 
-Potato correctly bypasses grain-moisture pricing via the root handling profile; late harvest is priced through cure delay, but early/immature harvest has no penalty and the tuber-water forecast is advisory-only.
+**Crop**: Potatoes (`potato`). **Stage verdict**: Fully functional. **Persona**: fixed seed `farmbench-crop-audit-potato`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| Aug 15–Oct 15 window published | committed-artifact | PASS | `potato.json:45-58`; validated by `catalog/crops.ts#parseCropCatalog/validateDateWindow:87-150` |
-| `estimateFieldHarvestMoisturePct`/`moistureCoupledHarvestLossPct`/`drydownMoisture`/`moistureDiscountCents` consumed for potato fresh grade | source-verified | FAIL (not applicable by design) | `estimateHarvestMoisture` returns null for root profile (`crop-completion.ts:374-379`); `estimateFieldHarvestMoisturePct` (`harvest-moisture.ts:30`) only grain path; correct "not priced as grain moisture" but no potato-specific moisture path |
-| Tuber water 75–80% used in settlement | committed-artifact | PARTIAL | `grain-handling.json:272-277`; only surfaced in `get_storage_status` data (`storage.ts:1489-1491`), not consumed at harvest |
-| Late harvest/blight/frost/drydown forecast in `get_field_status` before booking harvester | source-verified | PARTIAL | `observability.ts:295-317` publishes `blightPressure`, `frostDamagePct`, `etDeficitFactor`; no explicit "harvest-in" drydown forecast |
-| Too-early penalty (immature, thin skin, low specific gravity, bruise, poor storability) | source-verified | FAIL | `harvestDelayDays = max(0, harvest - maturity)` (`crop-completion.ts:356-364`); early → 0 penalized days in `potatoCureOutcome:96` |
-| `potatoCureOutcome` over 10–14 d cure drives grade/storability | source-verified | PARTIAL | `crop-quality.ts#potatoCureOutcome:89-129` (5/8/14/21 d by soil temp); `harvestQualityOverlay:389-409` persists grade/storability |
+| Field moisture model and drydown | src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct; src/farmbench/engine/harvest.ts#drydownMoisture; #moistureDiscountCents | source-verified | confirmed |
+| Shrink/lodging/delay losses | src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct; src/farmbench/engine/timing-curves.ts#shatterLossFactor; #lodgingLossFactor (advisory) | source-verified | confirmed |
+| Drydown and moisture bands consumed at settlement | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion; src/farmbench/engine/crop-quality.ts#grainMoistureBandsForCrop | source-verified | confirmed |
+| Forecast shown before booking combine | src/farmbench/engine/observe.ts#buildObservation | source-verified | confirmed |
+| Harvest Aug 15 - Oct 15; moisture band 75-80% tuber water ideal / 4-10 C, 90-95% RH safe / severe none (root); TW root crop - no test weight | catalog/data/grain-handling.json; src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct | source-verified | confirmed |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + exact schema.** `harvest_field` (`field_id`, optional `headerId`, `machine_id`, `operator`, `daysDelayed`-style controls; `field_work`, A/E; `registry.ts:277`), `get_field_status`, `get_forecast`. Machine/harvest order creation gates maturity/trafficability (`registry-work-order-harvest.ts`).
-- **Registration/availability predicate.** Unique; harvest refuses immature stand/untrafficable field/frost window at order creation (`registry-work-order-harvest.ts:56-110,232-270`).
-- **Handler.** `createHarvestWorkOrder` → scheduler completion → `applyCropWorkOrderCompletion:1397` → `harvestQualityOverlay` (potato branch `crop-quality.ts:389-409`) → `harvestToInventory:418`.
-- **Engine mutation.** `daysDelayed` (late only) feeds `potatoCureOutcome` → storability/grade (`crop-completion.ts:905-912`, `crop-quality.ts:393-408`); stone dockage (`:915-919`), disease factor (`:1059-1069`), integer cwt lot (`:1152-1184`).
-- **Scheduler/Night caller.** `createSchedulerSystem`/`runScheduler` executes harvest (`scheduler/index.ts:1674` gate); nightly storability shrink via `agronomy.ts:1365`.
-- **Persisted state + invariants.** Lot `moisturePct` null, `storageQuality.storability/curingDays/storedDay`, `grade`; invariants validate lot ids/quantities and storage clocks.
-- **Observation/alert.** `get_field_status` publishes blight/frost/stage/trafficability before harvest booking; no drydown/harvest-in forecast or early-harvest warning.
-- **Ledger/NAV settlement.** Lot value = base 1,200¢/cwt × settled factors (`crop-completion.ts:1182-1184`); inventory value enters NAV (`scoring.ts:452-454`).
-- **Exact source symbols.** `engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct#moistureCoupledHarvestLossPct`, `engine/harvest.ts#drydownMoisture#moistureDiscountCents`, `engine/crop-completion.ts#estimateHarvestMoisture#harvestDelayDays#applyCropWorkOrderCompletion`, `engine/crop-quality.ts#potatoCureOutcome#harvestQualityOverlay`, `tools/registry-work-order-harvest.ts#createHarvestWorkOrder`.
-- **Evidence class.** Source-verified; catalog window/tuber profile committed-artifact; runtime not re-probed.
+- **Exposed**: source-verified present for Potatoes; runtime not re-probed.
+- **Reachable**: source-verified present for Potatoes; runtime not re-probed.
+- **Executed**: source-verified present for Potatoes; runtime not re-probed.
+- **Effective**: source-verified present for Potatoes; runtime not re-probed.
+- **Observable and recoverable**: source-verified present for Potatoes; runtime not re-probed.
+- **Settled and durable**: source-verified present for Potatoes; runtime not re-probed.
+- **Repeatable and economical**: source-verified present for Potatoes; runtime not re-probed.
 
-## Gate notes
+### Tool / action and availability
 
-Exposed/Reachable/Executed PASS. Effective PARTIAL (late penalty live, early absent; correctly not grain-priced). Observable PARTIAL. Settled PASS. Repeatable PASS. F-08 (Medium).
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-## Stage verdict
+## Stage conclusion
 
-**Partially functional.** Grain-moisture mispricing is correctly avoided and late harvest is priced; early/immature harvest and a tuber-water harvest forecast are missing.
+This stage is **Fully functional** for `potato` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

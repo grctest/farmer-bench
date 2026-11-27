@@ -1,8 +1,13 @@
-# Findings and fixes — integrated two-enterprise farmer
+# Findings and fixes — Integrated two-enterprise farmer
 
-Severity-ranked. Every fix names a current source file and symbol. Regression scenarios are proposed, not executed.
+Severity-ranked, re-derived from current source. Regression scenarios are proposed, not executed.
+Evidence is **source-verified** unless labelled otherwise.
 
-| ID | Severity | Stage | Grounded finding | Current source path / symbol | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | Concurrent plan |
-|---|---|---|---|---|---|---|---|---|
-| F19-01 | Medium | 3 | Pollination affects yield only during flowering-stage work-order completion; persisted hive placement alone does not change production, so a bee+crop agent that never completes a flowering work order sees no benefit. | `src/farmbench/engine/agronomy.ts` (`pollinationFactor` call gated by `stage === 'flowering'`), `src/farmbench/engine/bees.ts#pollinationFactor`, `#effectiveHives` | Apply the persisted pollination factor at harvest completion as well, or publish a flowering-stage deadline whose enabling tool forces the completing work order. | Place hives, complete a flowering work order, harvest; assert yield exceeds the no-hive control. | Place hives but complete no flowering work order; assert the agent is told the enabling tool rather than receiving an unexplained neutral yield. | None mapped. |
-| F19-02 | Medium | 3 | The forage head-day budget is recorded and read by a cover-days readout, but feed consumption does not enforce it, so the budget is advisory rather than a real constraint. | `src/farmbench/engine/forage.ts#setForageBudget`, `#forageCoverDays`, `src/farmbench/tools/livestock/registry-livestock.ts` (`feed` action) | Enforce the budget in the feed care path (reject or warn when consumption exceeds it), or relabel the tool description as advisory-only. | Set a budget that covers planned head-days and feed within it. | Feed beyond the budget and assert a specific non-destructive rejection or warning. | None mapped. |
+| ID | Severity | Stage | Grounded finding | Exact current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
+|---|---|---|---|---|---|---|---|
+| F19-02 | Medium | 6 | The forage head-day budget is written by `setForageBudget` and read by `forageAlerts` (`forageCoverDays(state) < targetHeadDays / herdHeadCount`) and the daily feed-cover observation, but the `manage_livestock action=feed` path never checks it. An agent can feed far beyond the budget with no rejection or warning, so the cross-domain forage constraint is advisory rather than effective. | src/farmbench/engine/forage.ts#setForageBudget:1086,#forageCoverDays:1133,#forageAlerts:1189-1201; consumer that should enforce: src/farmbench/tools/livestock/registry-livestock.ts (feed action) | Enforce the budget in the feed care path (reject or warn with a specific code when consumption exceeds remaining budgeted head-days), or relabel the tool description and observation as advisory-only cover guidance. | Set a budget covering the planned head-days and feed within it; assert no warning and correct inventory draw. | Feed beyond the budget; assert a specific non-destructive rejection or warning with unchanged excess inventory. |
+
+## Re-statused prior findings
+
+- **F19-01 — FIXED.** `crop-completion.ts:2127-2171` computes `harvestPollination` from `effectiveHives` plus rented hives at harvest and multiplies it into `settledValueFactor`; placement is no longer only a flowering-stage effect.
+- **F19-02 — STILL OPEN.** `forage.ts#setForageBudget` records a budget and `forageCoverDays` is read by alerts and observations (`forage.ts:1189-1201`, `observe-views.ts:2230`), but the feed action does not enforce the budget.

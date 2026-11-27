@@ -1,31 +1,9 @@
 # Stage 3 — Source register check
 
-## Documented intent
+Trace asserting the source register; does it reject an unsourced constant?
 
-`lat.md/catalog-domains.md#Registers and realism data`: `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER` cites sources and `assertSourceRegister` rejects unsourced constants. `lat.md/provenance-integrity.md#Cross-linking` says catalog provenance is one bound field of a result.
+**What works [S/R].** `src/farmbench/catalog/source-register.ts#assertSourceRegister:1570-1579` iterates rows, calls `assertSourceRecord` (which validates non-empty `constantId`/`source`/`citation`, finite tolerance, confidence enum, non-empty unit/testId at `:1560-1566`) and rejects duplicate ids. `aggregateCoverage:1590-1604` compares against `REQUIRED_SOURCE_CONSTANT_IDS`. Runtime probe: `assertSourceRegister(SOURCE_REGISTER)` → no throw; `aggregateCoverage` → `required:89, covered:89, coveragePct:100, missing:[]`.
 
-## Live-caller trace (executed via grep over `src`, `scripts`, `tests`)
+**What is broken [S].** Caller grep found `assertSourceRegister` only in `tests/unit/catalog/source-register.test.ts:24` and `tests/unit/v6-counterfactual-docs.test.ts:42`. No production module calls it — not `scripts/catalog_lint.ts`, not `scripts/calibration-report.ts`, not the gate CLI, not `buildCatalogBundle`. So an unsourced or malformed row would be caught in unit tests but not at load or release time. The register is advisory in production.
 
-- `source-register.ts:40 SOURCE_REGISTER` — declared; the only production consumer is `validity/calibration.ts:1136` and `:1530` via `findSource` (`source-register.ts:1461`). Chain: `evaluateCalibrationBand` (`calibration.ts:1181`) → `assertCalibrationBand` (`:1120`) → `findSource(SOURCE_REGISTER, band.sourceId)` (`:1136`); second chain `bandSource` (`:1529`) → `findSource` (`:1530`) for report display.
-- `source-register.ts:1449 assertSourceRegister` — **zero callers**. It delegates to `assertSourceRecord` (`:1412`), which validates format only.
-- `source-register.ts:1321 REQUIRED_SOURCE_CONSTANT_IDS` — **zero callers**.
-- `source-register.ts:1469 aggregateCoverage` — **zero callers**; `source-register.ts:1486 summarizeProvenance` — **zero callers**.
-
-## Probe
-
-Direct calls: `SOURCE_ROWS=87`, `REQUIRED_SOURCE_IDS=87`, `aggregateCoverage(...)` → `{required:87, covered:87, coveragePct:100, missing:[]}`, `assertSourceRegister(SOURCE_REGISTER)` → `PASS`, `summarizeProvenance(...)` → `{total:87, low:87, medium:0, high:0, withUrl:15, withRetrievalDate:15, withTolerance:85, withUnit:87}`.
-
-## What works
-
-- The register validates structurally and has full id coverage against its own required set.
-- One narrow live path does consult it: calibration bands cannot name an unregistered `sourceId` (`calibration.ts:1136`), and reports render the cited row (`:1530`).
-
-## What is broken or missing
-
-- **The rejecting function is never invoked.** No load, tool call, or publication step calls `assertSourceRegister`; the docs' "rejects unsourced constants" is false at runtime.
-- Coverage is 100% only against a static `REQUIRED_SOURCE_CONSTANT_IDS` list that nothing uses; a new untagged constant is not in the list and is therefore invisible.
-- 72 of 87 rows have `url: null` and `retrievedAtIso: null` with `confidence:'low'`, so the register cannot support a "verified source" claim without strengthening `assertSourceRecord` (`:1412`).
-
-## Fix
-
-Call `assertSourceRegister(SOURCE_REGISTER)` and `aggregateCoverage(SOURCE_REGISTER, REQUIRED_SOURCE_CONSTANT_IDS)` from `loader.ts:286 buildCatalogBundle`; require URL + retrieval date + non-low confidence in `assertSourceRecord` for required ids; add the digest to `ValidityEvidence` (`validity/gates.ts:148`).
+**Fix.** Call `assertSourceRegister(SOURCE_REGISTER)` inside `scripts/catalog_lint.ts` and `src/farmbench/catalog/loader.ts#buildCatalogBundle:286`, and add the aggregate-coverage result to `scripts/calibration-report.ts#buildCalibrationRelease:1065` blockers.

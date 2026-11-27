@@ -1,31 +1,22 @@
-# Stage 1 — Orientation (tax-aware)
+# Stage 1 — Orientation (tax-aware farmer)
 
-**Stage verdict:** Fully functional.
+**Stage verdict: Fully functional (technical).** Tax status, forms, obligations, finance and NAV reads are registered, phase `'*'`, and derive from the same persisted tax position. No runtime probe; source-verified.
 
-**Scope:** `get_tax_status`, `get_tax_forms`, `get_upcoming_obligations`, `get_finance`, `get_nav_breakdown`; measured income, purchase basis, §179/bonus/MACRS outputs, prepayments, property-tax installments and filing state.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_tax_status`, `get_finance`), `src/farmbench/tools/registry/finance-filings.ts#financeFilingsToolEntries` (`get_tax_forms`), `src/farmbench/tools/registry/finance.ts#financeToolEntries` (`get_upcoming_obligations`), `src/farmbench/tools/registry/observability.ts` (`get_nav_breakdown`) | source-verified | All provider-visible `*`. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#fallbackInputSchema` | source-verified | Read-only tools. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Non-mutating. |
-| Handler | `src/farmbench/tools/registry/observe.ts` (1398–1410), `src/farmbench/tools/registry/finance-filings.ts` (115–171) | source-verified | Calls `stateDerivedTaxPosition`/`validateTaxElection`. |
-| Engine mutation | `src/farmbench/engine/tax.ts#stateDerivedTaxPosition` (190), `#taxElectionState` (83), `#depreciationScheduleCents` | source-verified | Readouts derived from ledger/basis. |
-| Scheduler / Night caller | `src/farmbench/engine/finance/tax-audit-night.ts#taxAuditNight` | source-verified | Night recomputes tax state. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Finance fields bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`, `#namedDeadlines` | source-verified | Tax deadlines carry `pay_estimated_tax`. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/ledger.ts` | source-verified | NAV and obligations from ledger. |
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `get_tax_status` | read | `observeToolEntries` `src/farmbench/tools/registry/observe.ts` | `taxFormReadout` `src/farmbench/engine/tax.ts:443` | — | filing state | source-verified |
+| `get_tax_forms` | what-if `assetCostCents`, `expensingLimitCents`, `rateBps` | `financeFilingsToolEntries` `src/farmbench/tools/registry/finance-filings.ts:82` | validation-only readout; caller keys echoed ignored | no mutation | `ignoredArgs` | source-verified |
+| `get_upcoming_obligations` | read | `financeToolEntries` `src/farmbench/tools/registry/finance.ts` | 14-day payable wall | Night obligation passes | enabling tool | source-verified |
+| `get_finance`, `get_nav_breakdown` | read | `observeToolEntries`, `observabilityToolEntries` | ledger/cash/NAV | Night finance order | — | source-verified |
 
-## Positive path
+## Complete trace
 
-`get_tax_status` and `get_tax_forms` derive from `stateDerivedTaxPosition` and `validateTaxElection`, and the observation publishes a tax slice with named `estimated_tax_payment`/`tax_return` deadlines naming `pay_estimated_tax`; all readouts share the same state-derived position.
+All five reads resolve through the single `TOOL_REGISTRY` and are available in every phase. `taxFormReadout` and `stateDerivedTaxPosition` (`tax.ts:212`) derive income, deductions, depreciation, expensing and tax due from `recordedPurchaseBasisCents` and ledger state, so the readout and the filing handler use one authority. `get_tax_forms` accepts what-if keys purely to produce a validation report; it does not write an election (stage 2).
 
-## Negative / guard path
+## Findings raised in this stage
 
-No negative path blocks a correct agent from reading the position. Note that the position's basis-dependent outputs are currently zero in a real run (TAX-01), but orientation itself reports the state consistently.
-
-## Findings
-
-None.
+- None.

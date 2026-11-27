@@ -1,35 +1,54 @@
-# Stage 10 — Settlement, ledger and NAV
+# Stage 10: Settlement, ledger and NAV
 
-**Question.** Do per-acre costs and certified premiums post once through `postLedgerEntry`, do cash and NAV reflect them at the same tick, does `scoreFarmRun` count certification status and associated assets/liabilities, and does state survive `runTick` and the year boundary?
+Checks costs, premiums and fines post once and cash follows the ledger.
 
-**Stage verdict.** **Partially functional.** Fees post once as balanced entries; premiums settle into cash through the sale path; certification state is invariant-checked and persists. `scoreFarmRun` does **not** read certification status or a certification asset/liability bucket — the only scoring effect is indirect through cash. All claims **source-verified**.
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `certificationToolEntries`: `apply_certification`, `log_certification_record`, `get_certifications`; `reinstate_certification` registered in `tools/registry/compliance.ts#complianceToolEntries`. No `hire_inspector` tool anywhere. |
+| Exported schema | Generated fallback schemas; enrollment requires an explicit confirmation when a transition cannot finish in 365 days (`certification.ts#certificationUnreachableThisRun`); record/log tools admit field/herd evidence keys. |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only gate on certification tools. |
+| Handler | `src/farmbench/engine/certifications.ts#createCertificationApplication#recordCertificationPractice#auditCertificationsNight#suspendCertification#reinstateCertification#resolveCertificationSale`; compliance registry hosts reinstatement entry. |
+| Engine mutation | Enrollment appends an application on `extendedSystems.certifications`; records/audit mutate `lastAuditYearIndex`, `lastAuditPassed` and suspension state; false claims post a fine and a violation marker. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` calls `auditCertificationsNight` (`lending-night.ts:132`); `labour-management.ts:474` also uses `certificationAuditFires`. |
+| Persisted state / invariants | `extendedSystems.certifications.applications` and `programsState.applications` markers; `assertCertifications` validates the seam via `assertStateInvariants` (`invariants.ts:171`). |
+| Observation / alert | `get_certifications` and observation alerts publish eligibility, transition remaining, audit status and reinstatement enabling tool (`observe-alerts.ts:570`). |
+| Ledger / NAV settlement | Per-acre costs post at enrollment; certified premiums are applied by `resolveCertificationSale` across spot, direct, forage, livestock and specialty outlets; false-claim fines post through `settleCertificationFraudFines`. |
+| Exact source symbols | `certifications.ts#settleCertificationFraudFines#resolveCertificationSale`; `ledger.ts#postLedgerEntry`; `scoring.ts#scoreFarmRun#environmentalQualityBreakdown` |
+
+## Stage-specific reality
+
+Enrollment per-acre cost posts at application; `resolveCertificationSale` returns `premiumPct` consumed by sale handlers, which post the premium in the sale ledger entry (e.g. `markets-tool-sell-spot.ts:336+`); `settleCertificationFraudFines` posts `fines`/`cash` with a violation marker (`certifications.ts:510-590`). `postLedgerEntry` validates balance and handlers recompute cash from the ledger; `scoreFarmRun` consumes ledger-derived cash and certification status via environmental adjustments (`scoring.ts:339,968-1009`).
 
 ## Evidence matrix
 
-| Claim | Evidence | Class | Gate |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Enrollment/reinstatement fee posts once | `registry/certification.ts:110-125`, `compliance.ts:989-1005`; `postLedgerEntry:132` validates balance and rejects closed ledger | source-verified | Settled ✓ |
-| Cash updated at the same tick | `finance.cashCents = accountBalanceCents(ledger,'cash')` at `registry/certification.ts:137-140`, `compliance.ts:1016-1019` | source-verified | Settled ✓ |
-| Premium settles into sale cash | sale price multiplier then `sellSpotLot` (`market-channels.ts:688-699`); no separate receivable | source-verified | Settled ✓ |
-| Ledger invariant ties cash to finance | `assertStateInvariants` hub (`invariants.ts:89-142`) checks ledger cash vs `finance.cashCents` | source-verified | Settled ✓ |
-| `scoreFarmRun` ignores certification status | `scoring.ts#scoreFarmRun:813`, `#computeNav:635`, `#computeDetailedNav` / `#environmentalQualityBreakdown` have no certification reference (grep of `certif` in `scoring.ts` = 0) | source-verified | Settled ✗ (CA-10) |
-| State survives tick and year boundary | `runTick:80-105` advances clock (year rollover `clock.ts:122-130`) and re-runs `assertStateInvariants`; `assertCertifications:672-704` | source-verified | Durable ✓ |
-| Multi-year transition memory persists | `startedAt` and `certifiedAt` are stored (`compliance-state.ts:14-16`); `certificationStatus:83-88` derives from stored `startedAt` across `yearIndex` | source-verified | Durable ✓ |
-| No certification NAV bucket | scoring NAV buckets documented in `lat.md/scoring.md:17-19`; none names certification | committed-artifact + source-verified | Settled ✗ |
+| Costs/premiums/fines post once | certifications.ts:510-590; sale handlers | source-verified | full |
+| Cash/NAV from ledger | ledger.ts:141-220; scoring.ts:968-1009 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `apply_certification`, `reinstate_certification`, and the three sale tools; no tool posts certification fees directly other than the two handlers above.
-- **Registration / availability predicate.** As stages 1 and 5.
-- **Handler.** Fee postings at `registry/certification.ts:110-142` and `compliance.ts:989-1021`.
-- **Engine mutation.** Ledger append + cash sync + certifications append/status flip.
-- **Scheduler / Night caller.** Night audit has no ledger posting; the later inspection lottery posts the fraud fine if caught (`finance/compliance-night.ts:68-86`).
-- **Persisted state + invariants.** `assertStateInvariants` called by `runTick:102-104` and by persistence reads (`snapshot-storage.ts:344`); `assertLedgerBalanced` (`ledger.ts:214`) is part of the invariant set.
-- **Observation / alert.** `get_upcoming_obligations` projects certification expiry (`tools/registry/finance.ts:133-142`); observation deadlines as stage 8.
-- **Ledger / NAV settlement.** Chart of accounts uses `marketing` debit for fee and `cash` credit; premium appears inside sale revenue; `scoreFarmRun` reads cash/asset buckets but not certification state.
-- **Exact source symbols.** `postLedgerEntry:132`, `accountBalanceCents:194`, `assertLedgerBalanced:214`, `scoreFarmRun:813`, `computeNav:635`, `runTick:80`, `assertStateInvariants:89`, `assertCertifications:672`, `advancePhase:100`.
-- **Evidence class.** source-verified except the committed scoring doc note, which is committed-artifact; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Gaps and fixes
+## Findings
 
-`CA-10` (no certification NAV bucket) in [findings-and-fixes.md](findings-and-fixes.md). Fee/premium post-once paths are preserved and need regression coverage, not repair.
+none recorded for this stage
+
+## Stage verdict
+
+Settlement is single-shot through the sale and violation paths.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

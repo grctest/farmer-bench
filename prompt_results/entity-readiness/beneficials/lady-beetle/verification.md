@@ -1,52 +1,30 @@
-# Verification record — lady_beetle
+# Verification record — Lady beetle (`lady_beetle`)
 
-## Constraints honored
+## What was actually done
 
-- Design docs read directly: relevant `lat.md/*.md`, root `README.md`, `CHANGELOG.md`. Lat semantic search returned no results, so direct reads and `grep` were used.
-- Work was source-first against current `src/farmbench`; no prior audit report was used to establish status.
-- Not run: `bun test`, full `check` chain, dispatcher probe, any live model provider. Runtime behavior is **not re-probed**; no runtime success is claimed.
-- Not modified: `src/`, `tests/`, catalogs, config, `lat.md/`, `plan-prompt/`.
+- Read the design docs named by the prompt (non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`) and the cited `src/farmbench/engine/beneficials.ts`, `agronomy.ts`, `field-work.ts`, `observe.ts`, `observe-alerts.ts`, `pests.ts`, `registry.ts`, `tool-validation.ts` files directly.
+- Traced every named symbol to a live caller. `beneficialSuppression`, `cropRelevantBeneficialSuppression` and `fieldPestSuppression` are live; `agronomy.ts.new` is a stale uncompiled duplicate, not a caller.
+- **No runtime probe was executed.** No `bun test`, full check chain, live model provider or fixed-seed dispatcher run.
 
-## Symbol existence checks (grep, source-verified)
+## Persona / seed record
 
-| Cited symbol / name | Status | Location |
+Seed 1 (recorded, not probed), standard ruleset, opening scenario: a soybean field with `soybean_aphid` pressure, opening day 1, horizon 365 days. This is a reproducibility record, not a runtime claim.
+
+## Evidence class inventory
+
+| Claim category | Class | Note |
 |---|---|---|
-| `BENEFICIAL_PROFILES` / `lady_beetle` | present | `engine/beneficials.ts:16-49` |
-| `MAX_BENEFICIAL_RELEASES_PER_FIELD` | present (=6) | `engine/beneficials.ts:55` |
-| `MIN_SUPPRESSION` | present (=0.4, module-private) | `engine/beneficials.ts:58` |
-| `beneficialSuppression` | present | `engine/beneficials.ts:192` |
-| `beneficialFieldFactor` | present | `engine/beneficials.ts:135` |
-| `cropRelevantBeneficialSuppression` | present in beneficials.ts; **no definition in agronomy.ts** (import at `agronomy.ts:20`, call at 379) | `engine/beneficials.ts:177` — F8 |
-| `fieldPestSuppression` | present | `engine/agronomy.ts:368` |
-| `fieldPestQuality` | present | `engine/agronomy.ts:464` |
-| `pests.ts#PEST_PROFILES` (soybean_aphid) | present | `engine/pests.ts:95-249` |
-| `release_beneficials` tool | present once, no placeholder | `tools/registry/field-work.ts:1243` |
-| `scout_field` tool | present | `tools/registry/field-work.ts:403` |
-| `manage_greenhouse action=beneficials` | present (second release path) | `tools/registry/greenhouse.ts:121-176` |
-| `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState` | present | `tools/registry.ts:401,541,607,519` |
-| `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool` | present | `runner/tool-validation.ts:39`, `tools/registry-types.ts:311`, `runner/dispatcher.ts:805` |
-| `runTick`, `buildObservation`, `assertStateInvariants` | present | `engine/tick.ts:80`, `engine/observe.ts:2170`, `engine/state/invariants.ts:98` |
-| `uniqueBeneficialReleaseId` | present but **no live caller** | `core/ids.ts:217` — F6 |
-| `INCOMPATIBLE_BENEFICIAL` | emitted but **absent** from `TOOL_RESULT_CODES` | `greenhouse.ts:155`, `tool-codes.ts:520-579` — F3 |
-| Provisional register entry for lady_beetle | **absent** | `catalog/provisional.ts#PROVISIONAL_REGISTER` — F7 |
-| Input-lot check in release path | **absent** | `engine/beneficials.ts:72-131` — F4 |
+| Profile, cap, expiry, suppression math | source-verified | `beneficials.ts` |
+| Release mutation & cost | source-verified | `beneficials.ts#releaseBeneficials` |
+| Live settlement path | source-verified | `agronomy.ts#fieldPestSuppression` → `#fieldPestQuality` |
+| Tool registration / schema | source-verified | `field-work.ts`, `registry.ts` |
+| Observation | source-verified | `observe-alerts.ts:2073`, `observe.ts` |
+| 365-day profitability / second season | not probed | no runtime evidence |
 
-## Committed artifacts checked (dated evidence only)
+## Source symbols checked
 
-- `docs/reference/tools/field-work-18.json`: exported `release_beneficials` schema admits `fieldId`/`field_id`, `beneficialId`/`beneficial_id`/`beneficial`, `action`; `additionalProperties: false`; no `required` group (F9).
-- `lat.md/precision-agronomy.md:41`: stale helper attribution (F8).
-- `README.md`, `CHANGELOG.md`: published reference-year and remediation context; not entity proof.
+`BENEFICIAL_PROFILES`, `MAX_BENEFICIAL_RELEASES_PER_FIELD`, `MIN_SUPPRESSION`, `beneficialInputProductId`, `isActiveBeneficialRelease`, `releaseBeneficials`, `consumeBeneficialLot`, `beneficialProvenanceId`, `activeBeneficialReleaseView`, `beneficialFieldFactor`, `cropRelevantPestIds`, `beneficialTargetsCrop`, `cropRelevantBeneficialSuppression`, `beneficialSuppression`, `fieldPestSuppression`, `fieldPestQuality`, `release_beneficials` tool entry, `exportToolSchemas`, `validateToolArgs`.
 
-## Claims classified
+## Limitations
 
-- `source-verified`: identity, registration, schema, availability, handler, ledger, min/floor math, tick, observation, invariants, cap and expiry.
-- `committed-artifact`: exported tool schema, lat.md docs, README/CHANGELOG.
-- `runtime-probed`: none.
-- `historical`: prior remediation notes in CHANGELOG/lat.md, context only.
-
-## Arithmetic sanity (source-derived, not runtime)
-
-- Cost per release = `Math.max(1, round(field.acres * 1800))` cents; 1,800 cents is per acre, not a flat charge.
-- `beneficialSuppression` returns `max(0.4, 1 - 0.35) = 0.65`; uncovered pests return 1 and `Math.min` preserves the smaller factor, so settlement uses 0.65.
-- `fieldPestQuality` at q = 0.55 gives q' = 1 - 0.45 * 0.65 = 0.7075 (uplift 0.1575).
-- `untilDay = min(365, releasedDay + 30)`; effect expires at the year boundary through the `releasedYearIndex` gate.
+A source-only audit can establish a defect or a documentation drift but cannot establish that a dispatcher path succeeds. No claim here should be read as a runtime success report.

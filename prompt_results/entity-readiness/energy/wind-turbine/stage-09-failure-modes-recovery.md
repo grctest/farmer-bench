@@ -1,31 +1,28 @@
-# Stage 09 — Failure modes and recovery — wind turbine site
+# Stage 9 — Failure modes and recovery (wind)
 
-Gate classification: **Partial**.
+**Stage verdict:** Partially functional  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+
+## Intent
+
+Failure modes and non-destructive rejection.
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: standing crop/`energyUse`/cap/cash guards | `diversified-enterprises.ts#convertFieldToEnergy:558-592` |
-| source-verified: duplicate settlement guard | `diversified-enterprises.ts#settleEnergyContracts:734-746` |
-| source-verified: caller kWh/price not accepted at tool layer | `diversification.ts:125-164,176-208` |
-| source-verified: storm damage derates but does not reject | `infrastructure-assets.ts#applyStructureWeatherDamage:699-712`, `energyCapacityFactor` |
-| source-verified: outage wipes meter, grid-down export allowed | `power-system.ts#reportGridOutage:146-163`, `#settlePowerExport:442-466` (F-02/F-03) |
-| source-verified: native schema cannot express `technology` | F-01 |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| Codes and guards | source-verified | diversified-enterprises.ts:571-601,765-773; tools/registry/diversification.ts caller args ignored | unchanged state | specific enabling tools |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/actions: `convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export`/`settle_power_export`, `report_grid_outage`, `get_power_status`.
-Schema/registration: one entry per name; guard codes `FIELD_HAS_CROP`, `ALREADY_CONVERTED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `ALREADY_SETTLED`, `NO_POWER_EXPORT`, `NOTHING_TO_SETTLE`, `VALIDATION_ERROR` are registered in `tool-codes.ts`.
-Availability: M/A/E mutations, `*` reads; no state predicate hides a rejection, so agents receive specific codes with `enablingTool` hints.
-Handler → engine mutation: every guard failure returns the original state object with no posting; success paths mutate as traced in stages 02/05/06.
-Engine mutation: storm damage lowers `structure.condition`, reducing wind kWh through `energyCapacityFactor` at settlement; non-destructive and recoverable by repair paths.
-Scheduler/Night: nightly outage via `events.ts` can erase meter totals (F-02); `advancePowerNight` alone preserves them.
-Observation/alert: enabling hints exist for crop termination, borrowing, first settlement and power status; no export-specific grid-down or lien code (F-03/F-04).
-Ledger/NAV/settlement: rejected calls post nothing; `ALREADY_SETTLED` is inert; successful export settlement vulnerable to grid-down mint and lien bypass.
-Invariants: hub runs each tick but ignores meter fields (F-10).
-Evidence class: source-verified; no runtime probe.
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Conclusion
+## Gaps and findings
 
-Conversion, cash, cap and duplicate guards are specific and recoverable. Native conversion fails schema validation (F-01), and meter corruption/mint paths remain (F-02/F-03/F-04).
+Caller kWh structurally unsupported; not runtime probed.

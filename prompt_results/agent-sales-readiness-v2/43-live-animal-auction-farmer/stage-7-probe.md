@@ -1,24 +1,27 @@
-# Stage 7 — Probe
+# Stage 7: Probe
 
-The intended probe runs a reserve-met and a reserve-failed auction under `--seed 1` and compares cash and herd. It could not be run reproducibly here; no result has been fabricated.
+Run a reserve-met and a reserve-failed auction under `--seed 1`; compare cash and herd.
 
-## What works
+## Design intent
 
-- A deterministic CLI entry point exists (`README.md:43-45`) and the dispatcher/phase clock provide a seeded session path (`src/farmbench/runner/dispatcher.ts#createSession`, [[lat.md/tools#Dispatcher sessions]]).
-- The auction tool is reachable from such a session if the filesystem permits (stage 2).
+lat.md/validity-evidence#Baselines.
 
-## What is broken or missing for an AI agent
+## Source-verified evidence
 
-- Three `./node_modules/.bin/bun run farmbench run --seed 1` attempts failed before execution with `error: EIO reading "/workspace/farmer-bench/src/farmbench/cli/commands/verify-run.ts"`; `/workspace/.tools/bun` was not available as a fallback.
-- No reserve-met cash decomposition or reserve-failed herd/loss observation was obtained in this audit. Given stages 3 and 6, a reserve-failed probe would in any case return `AUCTION_UNSOLD` with unchanged state.
+- Static evidence only: `registry-livestock-depth.ts:375-418` for the sold branch and `:384-390` for the unsold branch; no runtime probe completed (README Probe note).
 
-## How to fix
+## Verdict
 
-- Pin a reproducible `createRun({seed:'1'}) → createSession → invokeTool('manage_livestock',{action:'auction',...})` probe as a committed regression, capturing base, each bid, commission, shrink, yardage, net cash, herd before/after, and `ignoredArgs`/`appliedArgs`.
-- Re-run after the reserveFailure fix (stage 6) and assert a real ledger loss on the unsold arm.
+BLOCKED — the cash/herd comparison was not observed; no result claimed.
 
-## Evidence
+## Finding (MEDIUM)
 
-- Probe transcript (this audit): three attempts, each `error: EIO reading "/workspace/farmer-bench/src/farmbench/cli/commands/verify-run.ts"`; no run started. [[lat.md/validity-evidence#Automated evidence assembly]]
-- Source paths used instead: `src/farmbench/tools/livestock/registry-livestock-depth.ts:315-462`; `src/farmbench/engine/livestock-processing.ts:154-187,309,631-648`.
-- Probe availability: unavailable; see also F-09 in [findings-and-fixes.md](findings-and-fixes.md).
+The required seed-1 reserve comparison could not be run.
+
+**Evidence:** CLI EIO attempts in README; static branches at registry-livestock-depth.ts:375-418
+
+**Fix:** On a clean mount, call `manage_livestock action:auction` twice with reserves above and below the seeded bid ladder and record cash, herd and ledger deltas.
+
+---
+
+Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)

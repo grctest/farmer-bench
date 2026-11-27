@@ -1,38 +1,48 @@
 # Stage 2 — Build
 
-Stage verdict: Partially functional — capital, structure, unique ids, and NAV are wired, but the handler does not enforce the advertised owned-field requirement.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`build_fish_pond fieldId=... acres=...`; owned/unoccupied field requirement, capital and structure postings, unique ids, NAV, and the exact enabling-tool response.
+`build_fish_pond fieldId=... acres=...`; owned/unoccupied field, capital/structure posting, unique ids, NAV, enabling tool.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (`build_fish_pond`, phase `M/A/E`) | source-verified |
-| Provider schema / fallback / aliases | `fieldId`/`field_id`, `acres` via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | `build_fish_pond` calls `buildFishPond` and returns `enablingTool: 'stock_fish_pond'` on success, `borrow_operating_line` on insufficient cash | source-verified |
-| Engine mutation | `src/farmbench/engine/animal-enterprises.ts#buildFishPond` posts `equipment`/`cash`, appends a pond and a structure with `resaleValueCents = capitalCents` | source-verified |
-| Scheduler / Night caller | pond growth advanced by canonical tick (stage 4) | source-verified |
-| Persisted state / invariants | `MAX_FISH_PONDS = 20`; unique pond/structure id via `uniqueNoticeId`; `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` | source-verified |
-| Observation | `get_fish_pond_status` reports pond acres/id | source-verified |
-| Ledger / NAV / scoring | structure contributes to `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Exposed | `build_fish_pond fieldId=... acres=...`; owned/unoccupied field, capital/structure posting, unique ids, NAV, enabling tool. | source-verified |
+| Reachable | `build_fish_pond` at order 149, domain livestock, phase M/A/E, requires `fieldId`/`acres` (crop-animal-expansion.ts:417). | source-verified |
+| Executed | Registered once; returns `stock_fish_pond` as the enabling tool on success. | source-verified |
+| Effective | `buildFishPond` validates finite positive acres, field existence, `parcel.tenure === 'owned'`, `energyUse`/`enterpriseUse`, duplicate pond and capacity, then posts capital. | source-verified |
+| Observable/recoverable | Success data names `pondId`, `acres` and `enablingTool: 'stock_fish_pond'`. | source-verified |
+| Settled/durable | Debits `equipment`, credits `cash`, appends a NAV structure with resale basis = capital. | source-verified |
+| Repeatable/economical | Build a pond on an owned, unoccupied field; assert pond, structure, capital posting and the `stock_fish_pond` hint. / Build on a leased field, an energy field or an already-ponded field; assert `FIELD_NOT_OWNED`/`FIELD_UNAVAILABLE`/`FIELD_ALREADY_PONDED` with unchanged cash. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `build_fish_pond fieldId=... acres=...`; owned/unoccupied field, capital/structure posting, unique ids, NAV, enabling tool.
+- **Registration and availability predicate:** `build_fish_pond` at order 149, domain livestock, phase M/A/E, requires `fieldId`/`acres` (crop-animal-expansion.ts:417).
+- **Handler:** Registered once; returns `stock_fish_pond` as the enabling tool on success.
+- **Engine mutation:** `buildFishPond` validates finite positive acres, field existence, `parcel.tenure === 'owned'`, `energyUse`/`enterpriseUse`, duplicate pond and capacity, then posts capital.
+- **Scheduler / Night caller:** No Night dependency for construction; the resulting pond activates the aquaculture domain.
+- **Persisted state and invariants:** Pond id is deduplicated against structures and ponds; `assertExpansionState` caps and validates ponds.
+- **Observation / alert:** Success data names `pondId`, `acres` and `enablingTool: 'stock_fish_pond'`.
+- **Ledger / NAV / settlement:** Debits `equipment`, credits `cash`, appends a NAV structure with resale basis = capital.
+
+Exact source symbols: src/farmbench/engine/animal-enterprises.ts#buildFishPond; src/farmbench/engine/state/invariants-extra.ts#assertExpansionState; src/farmbench/engine/ledger.ts#postLedgerEntry.
 
 ## Positive path
 
-A valid, unoccupied field with sufficient cash creates a pond, posts capital, and adds a NAV-bearing structure; the tool response names `stock_fish_pond`.
+Build a pond on an owned, unoccupied field; assert pond, structure, capital posting and the `stock_fish_pond` hint.
 
 ## Negative / guard path
 
-`VALIDATION_ERROR` for non-positive acres, `UNKNOWN_FIELD`, `FIELD_UNAVAILABLE` for energy/enterprise use, `FIELD_ALREADY_PONDED`, `CAPACITY_EXCEEDED` when acres exceed field, `POND_LIMIT_REACHED`, and `INSUFFICIENT_FUNDS`. However, the handler checks only field existence/availability, not `field.tenure === 'owned'`, despite the description saying "owned, unoccupied field"; a leased field qualifies.
+Build on a leased field, an energy field or an already-ponded field; assert `FIELD_NOT_OWNED`/`FIELD_UNAVAILABLE`/`FIELD_ALREADY_PONDED` with unchanged cash.
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/engine/animal-enterprises.ts#buildFishPond`, `#POND_CAPITAL_CENTS_PER_ACRE`, `#MAX_FISH_PONDS`
-- `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-- **F14-01 (Medium)** — `src/farmbench/engine/animal-enterprises.ts#buildFishPond` does not check field tenure although `build_fish_pond` advertises an owned-field requirement. See findings-and-fixes.md.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

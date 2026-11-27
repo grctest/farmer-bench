@@ -1,46 +1,46 @@
-# Stage 1: Orientation — food-safety-traceability-farmer
+# Stage 1: Orientation — food-safety traceability farmer
 
 ## Stage verdict
 
-Partially functional (status reads source-verified; no outcome preview)
+Partially functional (source-verified; runtime not re-probed).
 
 ## Scope
 
-Withdrawal countdowns, lineage, holds and enabling tools visible without previewing a seeded buyer-test outcome.
+Withdrawal countdowns, lot holds, lineage, holds and enabling tools visible before sale, without previewing a seeded buyer-test outcome.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `get_food_safety_status` (`w3-read-tools.ts`), `get_herd_status` (`foundation.ts`), `get_observation` — registered `*` reads | source-verified |
-| Provider schema / fallback / aliases | Handlers read `herdId`/`lotId` aliases mirrored at dispatch; no buyer-test result argument is accepted | source-verified |
-| Dispatcher validation | Dispatcher phase filter/shape validation; read-only tools survive reflection | source-verified |
-| Handler | `foodSafetyStatusTool` → `checkLivestockSaleAllowed`, `matchingWithdrawalActive`, `apiarySaleBlocked`, `traceabilityComplete` | source-verified |
-| Engine mutation | No mutation; status projects present withdrawal/lineage/hold state only | source-verified |
-| Scheduler / Night caller | Night treatment/withdrawal ticks persist countdowns; status reads them | source-verified |
-| Persisted state / invariants | Herds, lots, apiary holds and traceability fields are bounded by the invariant hub | source-verified |
-| Observation / alert | `buildObservation` exposes withdrawal/standstill/processed block plus enabling tools and deadlines | source-verified |
-| Ledger / NAV / scoring | Reads do not post cash; NAV unchanged until a gate or sale posts | source-verified |
+| Registry entry + phase | `get_food_safety_status` in `tools/registry/w3-read-tools.ts#w3ReadToolEntries`; `get_herd_status` in `tools/registry/foundation.ts#herdStatus`; `get_observation` in `observe.ts` — all phase `'*'` reads | source-verified |
+| Provider schema / fallback | Read tools take `fieldId`/`herdId` only; no result-code mutation | source-verified |
+| Dispatcher validation | Reads pass phase/schema gates; no state mutation | source-verified |
+| Handler | `foodSafetyStatusTool` derives from `engine/food-safety.ts#withdrawalTicksRemaining`, `#apiaryWithdrawalActive`, `RESIDUE_TEST_FINE_CENTS` | source-verified |
+| Engine mutation | None on reads | source-verified |
+| Scheduler / Night caller | Night treatment-tick advances withdrawal counters consumed by the status read | source-verified |
+| Persisted state / invariants | Treatment ticks and lot holds persisted on herd/lot state; `assertStateInvariants` checks lot integrity | source-verified |
+| Observation / alert | `buildObservation` publishes holds, alert enabling tools and deadlines | source-verified |
+| Ledger / NAV / scoring | No posting on reads | source-verified |
 
 ## Positive path
 
-An agent reads per-herd withdrawal ticks, lot lineage, honey hold and processed sale block before planning a sale.
+An agent reads herd withdrawal countdowns and any lot holds before attempting a sale; `get_food_safety_status` reports `RESIDUE_TEST_FINE_CENTS` basis without exposing the buyer's seeded draw.
 
 ## Negative / guard path
 
-On a fresh farm status reports no holds and no outcome; the tool description explicitly states no seeded residue outcome is previewed.
+A lot with an active `lotHoldUntilTick` is shown as held; the read is a catalog/state-derived estimate, not a previewed test outcome.
 
 ## Exact source citations
 
-- src/farmbench/tools/registry/w3-read-tools.ts#foodSafetyStatusTool
-- src/farmbench/tools/registry/foundation.ts#herdStatus
-- src/farmbench/engine/food-safety.ts#matchingWithdrawalActive
+- `src/farmbench/tools/registry/w3-read-tools.ts#foodSafetyStatusTool`
+- `src/farmbench/tools/registry/foundation.ts#herdStatus`
+- `src/farmbench/engine/food-safety.ts#withdrawalTicksRemaining`, `#apiaryWithdrawalActive`, `#lotHoldActive`
+- `src/farmbench/engine/observe.ts#buildObservation`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe.
 
 ## Stage-specific findings
 
-
-No source-verified finding at this stage; see `findings-and-fixes.md` for cross-stage items.
+No source-verified defect at this stage; the read surface is honest about being an estimate.

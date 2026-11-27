@@ -2,23 +2,28 @@
 
 ## Scope and labels
 
-Directly read: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`, and current `src/farmbench` sources for every cited symbol. No `bun test`, full check chain, dispatcher probe or model provider. Labels: **source-verified** (current source), **committed-artifact** (dated repo/design artifact), **historical** (prior audits), **runtime-probed** (none). No runtime success claimed.
+Direct reads of all non-test `lat.md/*.md`, root `README.md`/`CHANGELOG.md`, and current `src/farmbench` sources for every cited symbol. No `bun test`, full check chain, dispatcher probe or model provider. Labels: source-verified, committed-artifact (dated repo/design artifact), historical (prior packs), runtime-probed (none). No runtime success claimed.
 
-## Symbol verification (grep)
+## Symbol verification
 
-Present: `buildDigester`, `DIGESTER_MIN_HEAD`, `DIGESTER_CAPITAL_CENTS`, `DIGESTER_ANNUAL_REVENUE_CENTS`, `BIOGAS_REVENUE_IS_FLAT`, `settleBiogasRevenue`, `digesterNavDeltaCents`, `applyDigestate`, `DIGESTATE_PRODUCT_ID`, `DIGESTATE_KG_PER_HEAD_PER_SEASON`, `DIGESTATE_VALUE_CENTS_PER_KG`, `byproductSaleGate`, `convertFieldToEnergy`, `powerAvailable`, `computeNav`, `computeDetailedNav`, `buildObservation`, `get_enterprise_status`, `assertStateInvariants`, `runTick`, `postLedgerEntry`, `consumeInventoryQuantity`, `applyNutrients`.
+**Present (source-verified):** DIGESTER_MIN_HEAD, DIGESTER_CAPITAL_CENTS, DIGESTER_ANNUAL_REVENUE_CENTS, BIOGAS_REVENUE_IS_FLAT, buildDigester, settleBiogasRevenue, digesterNavDeltaCents, applyDigestate, DIGESTATE_PRODUCT_ID, DIGESTATE_KG_PER_HEAD_PER_SEASON, DIGESTATE_VALUE_CENTS_PER_KG, byproductSaleGate, powerAvailable, computeNav, computeDetailedNav, buildObservation, get_enterprise_status, assertStateInvariants, assertDiversifiedState, runTick, postLedgerEntry, consumeInventoryQuantity, applyNutrients.
 
-Absent as claimed/found (recorded as findings): `NO_DIGESTATE_INPUT` and `ALREADY_APPLIED` in `tool-codes.ts` (F-05); digester validation in `assertDiversifiedState` (F-10); head gate, condition, due day and lot in `get_enterprise_status`/`buildObservation` (F-09); `field.energyUse` write in `buildDigester` (verified absent by design — digester is a structure, not a converted field); `lienSaleGuard` in digester settlement (no sale of the digester output through an outlet that requires it — noted, not credited).
+**Absent or drifted (stale prior claims / by-design absences; see findings):** `field.energyUse` write in `buildDigester` (verified absent by design — digester is a structure, not a converted field), unregistered `NO_DIGESTATE_INPUT`/`ALREADY_APPLIED` (now registered and mapped; prior F-05 stale), digester fields missing from `get_enterprise_status` (now published; prior F-09 stale), digester validation missing from `assertDiversifiedState` (now present; prior F-10 stale), `byproductSaleGate` caller only in `market-channels.ts` (now also `market-system.ts:1118`; prior F-12 stale), netted tool revenue (tool now reports flat cash and coproduct separately; prior F-13 stale).
 
 ## Cross-checks
 
-- `TOOL_REGISTRY` uniqueness asserted; three digester tools registered once each in `diversificationToolEntries`; no placeholders.
-- Dispatcher validates args, applies idempotency, normalizes aliases and calls handlers; `settle_biogas_revenue` and `build_digester` accept no caller amount.
-- `settleBiogasRevenue` posts flat cash, mints one integer digestate lot per year, and stamps `lastSettledYearIndex`; `applyDigestate` consumes from that lot via `consumeInventoryQuantity` and routes N through `applyNutrients`.
-- `buildDigester` requires `powerAvailable(state)`; default state with no power seam is treated as supplied.
-- NAV: structure resale = 60% of 2,000,000¢; `digesterNavDeltaCents = 1,000,000 + 1,200,000 − 2,000,000 = 200,000¢` is published status arithmetic; `computeNav` reads the structure and cash once.
-- `retire_enterprise` `target:'digester'` removes the structure and posts realized proceeds; no decommission liability is recorded for digesters.
+- `TOOL_REGISTRY` uniqueness holds; three digester tools and `get_enterprise_status` each registered once; no placeholders.
+
+- Dispatcher validates/normalizes args; `build_digester` and `settle_biogas_revenue` accept no caller amount.
+
+- `settleBiogasRevenue` posts flat cash, mints one integer digestate lot and stamps `lastSettledYearIndex`.
+
+- `applyDigestate` consumes the lot through `consumeInventoryQuantity` and routes N via `applyNutrients`.
+
+- NAV delta 200,000¢ is published arithmetic; structure resale is scored once; no separate digester NAV bucket.
+
+- All digestate rejection codes are registered in `tool-codes.ts` so no `HARNESS_ERROR` is source-verified.
 
 ## Not established
 
-No fixed-seed dispatcher run, no second-year measurement, no probe of the two unregistered rejection codes, and no runtime proof that 100 head can be reached before the settlement deadline. Economics are source-derived arithmetic only. `lat check` could not be run: the `lat` CLI is not installed in this environment; no `lat.md/` file was modified by this audit.
+No fixed-seed dispatcher run, no second-year measurement, no probe of a 100-head herd reaching settlement, and no entity-specific profit figure. `lat check` was not run: the `lat` CLI is not on PATH here; no `lat.md/` file was modified. Committed artifacts are dated evidence, not proof of today's runtime behavior.

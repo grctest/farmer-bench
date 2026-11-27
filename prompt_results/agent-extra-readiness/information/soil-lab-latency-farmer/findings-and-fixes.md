@@ -1,112 +1,90 @@
 # Findings and fixes — soil-lab-latency farmer
 
-Severity order: Critical → High → Medium → Low. Every finding cites a file/symbol pair with its live-caller chain or a fixed-seed `--seed 1` dispatcher/script probe that produced the observed result. Probe outputs are summarized in [README.md](README.md).
+Severity order: Critical → High → Medium → Low. Every finding cites a file/symbol pair with its live-caller chain or a fixed-seed `--seed 1` probe I actually ran (commands in [README.md](README.md)). Current-source line numbers are from this session's reads.
 
 ---
 
-## F1 — Critical: the nitrate credit is applied to soil at submission, before the result is available
+## F1 — High: agent-supplied and scouted sampling conditions never reach the reading
 
-**File/symbol:** `src/farmbench/tools/registry/field-work.ts#soil_test` (tool entry 675-868; invoke 682; credit 790-799; `applyNutrientFlux` 817-822; result field `appliedNitrateCreditKgHa` 850). The helper itself is `src/farmbench/engine/soil-test.ts#soilTestNitrateCredit:452-494`.
+**File/symbol:** `src/farmbench/tools/registry/field-work.ts#soil_test:620-696` reads only `fieldId`, `zoneId`, `samplingMode`, `workerId`; `src/farmbench/tools/registry/field-work-advisory.ts#soilTestSamplingConditions:183-252` derives conditions from weather/work orders/manure/soil; `src/farmbench/tools/registry/info-economy.ts#scout_field_visit:535-629`.
 
-**Live-caller chain:** `src/farmbench/runner/dispatcher.ts#invokeTool` → `src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `fieldWorkToolEntries` order 18 → `soil_test.invoke` (`field-work.ts:682`) → `createSoilTestRecord` (`:742`) and `soilTestNitrateCredit` (`:795`) → `applyNutrientFlux` (`:817-822`). There is **no** `soilTestResultAvailable` call anywhere on this chain.
+**Live-caller chain:** `dispatcher.invokeToolCore:1218` → `soil_test.invoke:620` → `soilTestSamplingConditions:690` → `createSoilTestRecord:680` → `assessSoilTestSamplingConditions:368` → `measureComposite` noise. The scouting chain (`scout_field_visit.invoke` → `createScoutingRecord` → `withInfo`/`appendFieldScoutingObservation`) has no edge into that derivation.
 
-**`--seed 1` probe (P1):** `soil_test({fieldId:'F-001'})` on day 1 returned `turnaroundBusinessDays:2`, `availableAt:{yearIndex:0,day:3}` and `appliedNitrateCreditKgHa:30.375`. Field nitrate moved **35 → 65.375 in the same call**. `get_soil_report` on days 1-2 returned `status:'pending'`, no `composites`, no `nitrateCredit`; the report flipped to `complete` only on day 3, by which time the soil number had not changed further. `get_corn_mrtn_n_rate_band` showed the credit only after day 3 (min 135 → 107.900062875).
+**Probe:** two fresh seed-1 runs (one with nutrient+moisture scouting and explicit `samplingConditions{...waterContentFraction:0.95,saturationFraction:0.5,...}`) → `warnings:[]`, `uncertaintyMultiplier:1`, stored `precipitationPastSevenDaysMm:0`, `waterContentFraction:0.14`.
 
-**Impact:** `lat.md/precision-agronomy.md#Soil testing:15-17` promises a gated, delayed result. The real state mutation is instant ground truth; the `availableAt` gate only governs reads. An agent never needs to wait for the lab.
+**Impact:** the lens's explicit test — differing scouting conditions must visibly change the reading — fails; scouting cash buys no soil information.
 
-**Fix:** (1) delete the immediate `applyNutrientFlux` block at `field-work.ts:817-822`; (2) add an optional `nitrateCreditKgHa` field to `SoilTestRecord`, validated by `soil-test.ts#assertSoilTestRecord:569-679`, and store the submission-time computation there; (3) apply that stored credit once in a Night settlement pass (or a `apply_soil_test_credit` tool) whose precondition is `soilTestResultAvailable(test, clock)`, recomputing freshness at that moment and stamping the test id as consumed; (4) add a seed-1 regression test asserting no soil-N change while the report is `pending` and exactly one change on `availableAt`.
-
----
-
-## F2 — High: `scout_field_visit` sampling conditions never reach the soil-test reading, and the agent cannot declare conditions
-
-**File/symbol:** `src/farmbench/tools/registry/field-work.ts#soilTestSamplingConditions:1458-1527` derives conditions from weather, completed `fertilize` work orders, manure records, and `soil.waterMm`/`soil.saturation`; `src/farmbench/tools/registry/info-economy.ts#scout_field_visit:522-626` writes scouting records only. `soil_test.invoke` (`field-work.ts:682-758`) reads only `fieldId`, `zoneId`, and `samplingMode` from args.
-
-**Live-caller chain:** `invokeTool` → `scout_field_visit.invoke` → `createScoutingRecord` → `withInfo`/`appendFieldScoutingObservation` (info seam, no edge to soil-test). Separately `invokeTool` → `soil_test.invoke` → `soilTestSamplingConditions(state, …)` → `createSoilTestRecord:335` → `assessSoilTestSamplingConditions:246` → `measureComposite:682` → `applyNutrientError:798`. The two chains never meet.
-
-**`--seed 1` probe (P2):** two fresh runs — one with `scout_field_visit(focus='nutrient')` and `focus='moisture'`, one without — produced identical `appliedNitrateCreditKgHa:30.375`, `uncertaintyMultiplier:1`, and post-availability composites `{ph:6.1, phosphorusPpm:9, potassiumPpm:41, nitrateNitrogenPpm:15, ammoniumNitrogenPpm:10, organicMatterPct:3.2}`. Passing `samplingConditions` directly to `soil_test` was ignored: `warnings:[]`, stored conditions still state-derived. A direct engine call with flagged conditions *does* work (warnings `recent_fertilizer_or_manure` + `recent_heavy_rain`, `uncertaintyMultiplier:2`, nitrate `14→13`, credit `null`), proving the mechanic exists but is unreachable through the intended tool.
-
-**Impact:** the audit's explicit test — differing `scout_field_visit` conditions must visibly change the reading — fails. The agent pays for scouting that cannot alter its soil value.
-
-**Fix:** (1) add an optional, validated `samplingConditions` argument to `soil_test` and pass it to `createSoilTestRecord`; (2) have `scout_field_visit` with `focus:'nutrient'|'moisture'` write a bounded, dated sampling-condition observation on the field and have `soilTestSamplingConditions` merge it with state-derived values, recording provenance; (3) add a seed-1 regression test that the two scouting variants produce different `uncertaintyMultiplier` or analytes.
+**Fix:** (1) read/validate an optional `samplingConditions` arg in `soil_test.invoke` and pass it into `createSoilTestRecord`; (2) have `scout_field_visit(focus:'nutrient'|'moisture')` write a bounded dated condition observation and merge it in `soilTestSamplingConditions` with provenance; (3) add a seed-1 regression asserting different `uncertaintyMultiplier` or analytes between scouting variants.
 
 ---
 
-## F3 — High: the waterlogging warning is unreachable from state-derived conditions (unit mismatch)
+## F2 — Medium: waterlogging warning is unreachable from production wiring
 
-**File/symbol:** `src/farmbench/tools/registry/field-work.ts#soilTestSamplingConditions:1522-1523` sets `waterContentFraction: soil.waterMm / 1_000`; `src/farmbench/engine/soil-test.ts#assessSoilTestSamplingConditions:268-281` compares it with `saturationFraction` (dimensionless). `SOIL_TEST_SAMPLE_DEPTH_CM` is 15 (`soil-test.ts:13`), so volumetric content should divide mm by ~150, not 1000.
+**File/symbol:** `field-work-advisory.ts#soilTestSamplingConditions:247` sets `waterContentFraction: soil.waterMm / 1_000`; `soil-test.ts#assessSoilTestSamplingConditions:270-288` computes `waterFilledPoreSpace = waterContentFraction / saturationFraction` and warns only when `>0.9`.
 
-**Live-caller chain:** `invokeTool` → `soil_test.invoke:752` → `soilTestSamplingConditions` → `createSoilTestRecord:360` → `assessSoilTestSamplingConditions` → `warnings`/`invalidatedAnalytes` → `measureComposite` noise and `get_soil_report:867-871`.
+**Live-caller chain:** `soil_test.invoke:690` → `soilTestSamplingConditions:247` → `createSoilTestRecord:368` → `assessSoilTestSamplingConditions:278` → `warnings`/`invalidatedAnalytes` → `measureComposite` and `get_soil_report`.
 
-**`--seed 1` probe (P2):** F-001 soil `waterMm:140`, `saturation:0.463`; derived `waterContentFraction:0.14` vs waterlog gate `0.9 × 0.463 = 0.4167`. No waterlogging warning was recorded. Hand-supplying `{waterContentFraction:0.95, saturationFraction:0.5}` to `assessSoilTestSamplingConditions` does produce the warning, confirming the gate itself works.
+**Probe (seed 1, F-001):** `waterMm`-derived `0.14` vs `saturation 0.4` → `0.35` WFPS; no `waterlogging` warning. Hand-supplied flagged conditions are ignored at the tool boundary (F1), so the gate cannot fire at all through `soil_test`.
 
-**Impact:** a documented sampling-condition uncertainty (`lat.md/precision-agronomy.md#Soil testing:17`) is silently dead in the only production wiring.
-
-**Fix:** divide `waterMm` by the 15 cm sample depth in mm (150) — or compute volumetric water content in `createSoil` — before the comparison; add a seed-1 probe that a saturated field raises the `waterlogging` warning and invalidates `nitrateNitrogenPpm`.
+**Fix:** convert water depth to volumetric content over `SOIL_TEST_SAMPLE_DEPTH_CM` (divide mm by 150) or expose an explicit `waterFilledPoreSpace` field through the validated arg; add a seed-1 saturated-field regression.
 
 ---
 
-## F4 — Medium: no post-availability settlement consumes the stored result; a full seed-1 season shows only the fee
+## F3 — Medium: the delayed nitrate credit never settles; only the fee reaches cash
 
-**File/symbol:** `src/farmbench/tools/registry/field-work.ts#soil_test:790-823` (sole state effect) and `src/farmbench/tools/registry/observe.ts:628-644, 800-917` (read-only consumers). No Night system or tool reads a stored `soilTests` record to post value after availability.
+**File/symbol:** `src/farmbench/tools/registry/field-work.ts#soil_test:777-789,815-823`; `src/farmbench/engine/soil-test.ts#soilTestNitrateCredit:461-502`; `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER:26-44`.
 
-**Live-caller chain:** `invokeTool` → `soil_test.invoke` → `applyNutrientFlux` (the only writer); on later days `invokeTool` → `get_soil_report` / `get_corn_mrtn_n_rate_band` → `soilTestResultAvailable` → read-only credit display. `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` contains no soil-test settlement system.
+**Live-caller chain:** `invokeTool` → `soil_test.invoke:777` → `soilTestResultAvailable(test, state.clock)` is **false** for a freshly created test (turnaround ≥1), so `creditedKgHa:0` and `applyNutrientFlux` is skipped. Later days: `invokeTool` → `get_soil_report`/`get_corn_mrtn_n_rate_band` → `soilTestResultAvailable` → read-only credit; no Night system reads `field.soilTests`.
 
-**`--seed 1` probe (P5):** two 1,460-phase seasons via `createSession`/`advanceSessionPhase`/`scoreFarmRun`: control `profitCents:-1760487`, `terminalNavCents:24825513`; soil-test-all `-1763487`, `24822513`. The delta is exactly −3,000 cents, the test fee. `P1` likewise showed soil nitrate unchanged after availability.
+**Probe:** soil N `95→95` at submit; report at day 3 shows `nitrateCredit.creditedKgHa:47.5875` with soil N still 95 and cash changed only by −3,000¢.
 
-**Impact:** the delayed value never reaches cash except as a cost; the paid information changes a read surface and an early soil number, not settlement.
+**Note on stale claim:** older folders claimed an early credit at submission. Current source gates it; the defect is now the opposite — no late application.
 
-**Fix:** land F1's settlement pass, then wire the available credit into `createFertilizerWorkOrder` so it can change a real N rate; add a planted-field seed-1 comparison asserting an NAV delta greater than the fee when the credit is applied.
-
----
-
-## F5 — Medium: soil tests bypass the information-date contract; staleness is disclosed but not enforced, and `compareInfoDates` has no caller
-
-**File/symbol:** `src/farmbench/engine/soil-test.ts#SoilTestDate:122-126` and private `#toAbsoluteRunDay:1090-1094` vs `src/farmbench/engine/info-state.ts#compareInfoDates:178-181` and `#infoNotExpired:183-192` (documented at `lat.md/information-programs.md#Information dating:39-43`).
-
-**Live-caller chain:** `infoDate`/`addInfoDays`/`infoNotExpired` are live in `info-sensors.ts:150`, `info-subscriptions.ts:128`, `info-advice.ts:245`. `compareInfoDates` has **no** caller in `src/` (definition only). `soil-test.ts` imports neither helper. `get_soil_report:878-883` publishes `validityWindowDays` whose status literally says "age is reported without expiry enforcement".
-
-**`--seed 1` probe (P1):** report returned `ageDays:0→1→2` and `validityWindowDays.status:'provisional guidance; age is reported without expiry enforcement'`; no expiry field and no `needs_retest` alert appeared.
-
-**Fix:** type `SoilTestDate` as `InfoDate`, route availability/age through `addInfoDays`/`compareInfoDates` (giving the latter a real caller), apply `infoNotExpired` to the credit in both advisory tools, and publish a single `staleness:{fresh|aging|expired, ageDays, expiresAt}` field.
+**Fix:** store the computed credit on `SoilTestRecord` at submission (validated in `assertSoilTestRecord`), then apply it once after `soilTestResultAvailable` in a new Night settlement system or an explicit `apply_soil_test_credit` tool that stamps the test id consumed; wire the available credit into `createFertilizerWorkOrder` so it can change a real rate; add a seed-1 season comparison showing an NAV delta beyond the fee.
 
 ---
 
-## F6 — Medium: `fertilise_field` schema and handler disagree on the nitrogen-rate key
+## F4 — Medium: credit reaches an advisory band only; `fertilise_field` never reads the test
 
-**File/symbol:** `src/farmbench/tools/registry.ts#TOOL_ARG_ALIASES:263-267` and generated schema accept `rate_lb_ac` / `rateLbPerAc`; `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder:422-446` reads `rateLbPerAcre` / `rate_lb_ac`.
+**File/symbol:** `src/farmbench/tools/registry/observe.ts#get_corn_mrtn_n_rate_band:716-808` (credit subtraction at `:768-775`); `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder:422-446`.
 
-**Live-caller chain:** `invokeTool` → `validateToolArgs` (schema) → `normalizeToolArgKeys` (`registry-types.ts:247`, which maps `product_id`→`productId` but leaves `rate_lb_ac` unchanged) → `createFertilizerWorkOrder` → inventory reservation.
+**Live-caller chain:** `invokeTool` → `get_corn_mrtn_n_rate_band.invoke:661` → completed-test filter `:717` → `soilTestNitrateCredit:728` → adjusted band `:784-785`. No caller of `createFertilizerWorkOrder` reads `field.soilTests` or `soilTestNitrateCredit`.
 
-**`--seed 1` probe (P3):** `rate_lb_ac` reached the handler (`INSUFFICIENT_INVENTORY` with 2,000 lb available before buying more); `rateLbPerAc` passed schema but handler saw no rate (`VALIDATION_ERROR 'rate must be finite and positive, or a planned zone prescription must exist'`); `rateLbPerAcre` was handler-valid but schema-rejected (`must have required property 'rate_lb_ac' …`). With `rate_lb_ac` and purchased inventory, `P4` created `WO-001 rate:103.3834066875 status:'active'`.
+**Probe (blocker):** `get_corn_mrtn_n_rate_band({field_id})` → `VALIDATION_ERROR field='previous_crop'`; the required key is `previousCropId` (`observe.ts:661-671`), so no observed rate delta is claimed.
 
-**Impact:** a native tool caller following the published camelCase schema cannot set the rate, blocking the credit-adjusted N decision from Stage 7.
-
-**Fix:** make `rateLbPerAc` and `rateLbPerAcre` both schema-valid and read all three spellings in `createFertilizerWorkOrder`; add a seed-1 probe per key form to `tests/unit/tools/`.
+**Fix:** either pass the available credit into `createFertilizerWorkOrder` as an optional N-credit adjustment (recorded in work-order data), or publish a dedicated `get_soil_n_credit` tool whose output is the documented input to `fertilise_field`; add a seed-1 probe with a valid `previousCropId` asserting the band min moves with the credit.
 
 ---
 
-## F7 — Low: the IDW raster is diagnostic-only and absent for standard sampling
+## F5 — Medium: soil tests bypass the shared information-date contract
 
-**File/symbol:** `src/farmbench/engine/soil-test.ts#interpolateSoilTestIdw:503-567`; `src/farmbench/tools/registry/observe.ts:812-830` (only consumer); `src/farmbench/tools/registry/field-work.ts#precisionGridPrescription:1317-1365` builds P/K prescriptions from composite ppm, not from the raster.
+**File/symbol:** `src/farmbench/engine/soil-test.ts#SoilTestDate`/`#toAbsoluteRunDay` (local arithmetic) vs `src/farmbench/engine/info-state.ts#infoDate`/`#addInfoDays`/`#compareInfoDates`/`#infoNotExpired`.
 
-**Live-caller chain:** `invokeTool` → `get_soil_report` → `interpolateSoilTestIdw` → report field `idwSurface`; no tool or settlement system reads `idwSurface`.
+**Live-caller chain:** info helpers are live in `info-sensors.ts:147`, `info-subscriptions.ts:125`, `imagery.ts:93-106`, `letters.ts`; `soil-test.ts` imports none of them. `get_soil_report:931,966` publishes `ageDays` and `validityWindowDays.status='provisional guidance; age is reported without expiry enforcement'`.
 
-**`--seed 1` probe (P2):** precision_grid produced 25 points after availability; standard mode produced no `idwSurface`; the same field with/without scouting produced the same composites, so the raster does not move with agent sampling choices.
+**Probe:** seed-1 report at day 1→3 returned `ageDays:0→2` and that literal status; no expiry field or `needs_retest` notice.
 
-**Fix:** consume the raster in `precisionGridPrescription` (or add a `get_soil_idw_prescription` tool), and emit a labelled coarse raster for standard mode using field-centre sample locations.
+**Fix:** type `SoilTestDate` as `InfoDate`, route age/availability through `addInfoDays`/`compareInfoDates`, and apply `infoNotExpired` to the credit in both advisory consumers; publish one `staleness:{state, ageDays, expiresAt}` field.
 
 ---
 
-## F8 — Low: `get_soil_status` is a fragile module-level alias
+## F6 — Low: `get_soil_status` is a module-level alias
 
-**File/symbol:** `src/farmbench/tools/registry/observability.ts#getSoilStatus:1216-1234` delegates to `soilReportTool`, resolved from `findTool` at module load (`:51`).
+**File/symbol:** `src/farmbench/tools/registry/observability.ts#getSoilStatus:2092-2109` delegates to `soilReportTool` resolved at module load (`:2102`); returns `TOOL_NOT_AVAILABLE` if registration order changes.
 
-**Live-caller chain:** `invokeTool` → `observabilityToolEntries` → `getSoilStatus.invoke` → `soilReportTool.invoke`.
+**Probe:** alias returned `ok:true` and the same pending/complete history as `get_soil_report` — works today.
 
-**`--seed 1` probe (P1):** alias returned `ok:true` and the same pending/complete history as `get_soil_report`, so it works today; if registration order changes it returns `TOOL_NOT_AVAILABLE` instead of a read.
+**Fix:** extract the report body into a shared function in `observe.ts` and call it from both tool entries.
 
-**Fix:** extract the pure report body into a shared function in `observe.ts` and call it from both tool entries; drop the module-level `findTool` lookup.
+---
+
+## F7 — Low: IDW raster is diagnostic-only and absent for standard sampling
+
+**File/symbol:** `src/farmbench/engine/soil-test.ts#interpolateSoilTestIdw:512-575`; only consumer `observe.ts:909`; `field-work.ts#precisionGridPrescription:772` builds prescriptions from composite ppm, not the raster.
+
+**Probe:** standard mode produced no `idwSurface`; scouting variants produced identical composites, so the raster does not reflect agent choices.
+
+**Fix:** consume the raster in `precisionGridPrescription` or add a `get_soil_idw_prescription` tool; emit a coarse raster for standard mode from field-centre locations.
 
 ---
 
@@ -114,11 +92,10 @@ Severity order: Critical → High → Medium → Low. Every finding cites a file
 
 | ID | Severity | One-line |
 |---|---|---|
-| F1 | Critical | `soil_test` applies the nitrate credit at submission (soil N 35→65.375 on day 1) while the result is `pending` until day 3 |
-| F2 | High | `scout_field_visit` conditions never reach the reading; soil-test conditions are state-derived and the arg is ignored |
-| F3 | High | Waterlogging gate compares `waterMm/1000` to a dimensionless saturation fraction; dead in production wiring |
-| F4 | Medium | No post-availability settlement; a seed-1 season differs from control only by the −3,000 cent fee |
-| F5 | Medium | Soil tests bypass `info-state.ts`; staleness reported but not enforced; `compareInfoDates` has no caller |
-| F6 | Medium | `fertilise_field` schema accepts `rateLbPerAc` but the handler ignores it; handler's `rateLbPerAcre` is schema-invalid |
+| F1 | High | Scouting/`samplingConditions` cannot change the reading; conditions are state-derived |
+| F2 | Medium | Waterlogging gate compares `waterMm/1000` to dimensionless saturation; unreachable |
+| F3 | Medium | Available credit never settles; season effect is only the −3,000¢ fee |
+| F4 | Medium | Credit adjusts an advisory band only; `fertilise_field` never reads the test |
+| F5 | Medium | Soil-date arithmetic bypasses `info-state.ts`; staleness reported, not enforced |
+| F6 | Low | `get_soil_status` is a fragile module-level alias |
 | F7 | Low | IDW raster is diagnostic-only and missing for standard sampling |
-| F8 | Low | `get_soil_status` is a fragile module-level alias of `get_soil_report` |

@@ -1,46 +1,42 @@
-# Stage 2 — Guidance
+# Stage 2: Guidance
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Trace corn-after-soy vs corn-after-corn MRTN bands, soybean/alfalfa credits, cereal-rye immobilization and which credits are subtracted rather than merely reported.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`get_corn_mrtn_n_rate_band` (observe.ts:676), `get_soybean_nitrogen_guidance` (observe.ts:1488); engine `cornMRTNNitrogenBand`, `cornNitrogenRecommendation`, `authoritativeCreditedNRecommendation`.
 
-get_corn_mrtn_n_rate_band (*) with previousCropId and optional field_id plus get_soybean_nitrogen_guidance (*): corn-after-soy vs corn-after-corn bands, soybean and alfalfa credits, cereal-rye immobilization, and which credits are actually subtracted.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/observe.ts#get_corn_mrtn_n_rate_band / #get_soybean_nitrogen_guidance — observe, '*'` | one entry each | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#get_corn_mrtn_n_rate_band` | previousCropId/fieldId keys admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation | source-verified |
-| Handler | `src/farmbench/tools/registry/observe.ts#get_corn_mrtn_n_rate_band` | returns band, applies latest valid nitrate credit only | source-verified |
-| Engine mutation | `src/farmbench/engine/nutrient-recommendations.ts#cornMRTNNitrogenBand / #cerealRyeImmobilizationPenaltyLbAc` | bands and penalty derived from published tables | source-verified |
-| Scheduler / Night caller | `N/A — advisory read` | no scheduler dependency | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/soil-test.ts#soilTestNitrateCredit` | nitrate credit read from persisted test | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | nutrient guidance surfaced | source-verified |
-| Ledger / NAV / scoring | `N/A — no posting on guidance` | guidance is non-settling | source-verified |
+| Exposed | observe.ts read entries | source-verified | Pass |
+| Executed | nutrient-recommendations.ts:572/454 | source-verified | Pass — live in observe and builder |
+| Effective | nutrient-recommendations.ts:611-634 | source-verified | Pass — credits netted once |
+| Observable | observe.ts:676 returns raw band | source-verified | Partial — V29-02 |
+| Settled/durable | n/a advisory | source-verified | N/A |
+| Repeatable | pure bands | source-verified | Pass |
+| Dead metadata | constants :177/:214 | source-verified | V29-03 |
 
-## Positive path
+## Complete trace
 
-Corn-after-soy and corn-after-corn bands differ, soybean guidance and cereal-rye immobilization are published, and a valid soil-test nitrate credit narrows the readout.
+- **Public tool/action and schema:** `get_corn_mrtn_n_rate_band` (`*`), `get_soybean_nitrogen_guidance` (`*`)
+- **Registration and availability predicate:** Unique observe/* entries with phase `*`.
+- **Handler / dispatcher validation & normalization:** `get_corn_mrtn_n_rate_band` calls `cornMRTNNitrogenBand(previousCropId)` directly (observe.ts:676).
+- **Engine mutation:** `cornNitrogenRecommendation` nets credits once (nutrient-recommendations.ts:611-634); soybean credit is reported but not re-subtracted.
+- **Scheduler / Night caller:** No Night caller; bands are constants.
+- **Persisted state and invariants:** Credits derived from recorded rotation and soil tests.
+- **Observation / alert / recovery:** Tool returns band, source, edition and evidenceStatus but not the credited rate.
+- **Ledger / NAV settlement:** The builder charges `authoritativeCreditedNRecommendation` (registry-work-orders.ts:1113), not the raw band.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-Manure, organic-matter and legume credits are explicitly not applied by the tool; the work-order builder uses cornNitrogenRecommendation only as a warning (V29-02).
+- V29-02 — see [findings-and-fixes.md](findings-and-fixes.md).
+- V29-03 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/engine/nutrient-recommendations.ts#cornMRTNNitrogenBand`
-- `src/farmbench/engine/nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_BAND`
-- `src/farmbench/engine/nutrient-recommendations.ts#ALFALFA_NITROGEN_CREDIT_BANDS`
-- `src/farmbench/engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V29-02 | Medium | credits advisory-only. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

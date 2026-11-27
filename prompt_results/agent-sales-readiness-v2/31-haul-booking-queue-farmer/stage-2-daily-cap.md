@@ -1,23 +1,13 @@
 # Stage 2 — Daily cap
 
-The agent deliberately overbooks a day and expects the excess to be rejected. **Ready:** `ELEVATOR_DAILY_BU_CAP` is the single 5,000 bu/day limit and both booking and haul reading paths enforce it against one canonical receiving key, so booking five thousand bushels succeeds and the next bushel is refused.
+**Status: the 5,000-bushel default is enforced, but through per-buyer bands at booking time.**
 
-## What works
+`ELEVATOR_DAILY_BU_CAP = 5000` (`src/farmbench/tools/registry/logistics.ts:103`) is the documented default. The operative limit is `receivingCapacityBu(catalog, dest)` (`:128-137`), which reads per-buyer `capacity_bu_per_day` from `catalog/data/grain-handling/receiving.json` (`:112-118`) and falls back to the 5,000 constant only when no catalog band exists.
 
-- `ELEVATOR_DAILY_BU_CAP = 5000` (`src/farmbench/tools/registry/logistics.ts:82`) is checked in `schedule_delivery` (`:753-780`), which returns `SLOT_FULL` with `booked`, `capacityBu` and a scanned `nextAvailableDay`, and in `scheduleHaulBooking` (`:355-368`).
-- `haul_load` requires a covering booking: `bookedDeliveryBu` (`:581-586`) is compared to the bushels and an uncovered load returns `SLOT_REQUIRED` naming `schedule_delivery` (`:587-599`).
-- `bookedDeliveryBu` canonicalizes the destination before filtering `state.scheduled` (`:269-285`), and `canonicalDeliveryDest` maps `spot_elevator`/`coop_contract`/`processor`/`feed_mill`/`food_hub`/`direct_csa` to `elevator` (`:108-120`), so several buyer labels cannot each claim a fresh 5,000 bu into the same lot.
+`schedule_delivery` checks `already + npcBooked + bushels > capacityBu` at `:1232-1265` and returns `SLOT_FULL` with `nextAvailableDay` (`:1236-1263`). `scheduleHaulBooking` — used internally by `sell_spot` with `scheduleHaul:true` (`tools/registry/markets-tool-sell-spot.ts:305-314`) — applies the same check at `:642-659` and returns `SLOT_FULL` with `farmBookedBu`, `npcBookedBu` and `capacityBu`.
 
-## What is broken or missing for an AI agent
+`haul_load` does not itself re-check the cap; it requires a same-day booking covering the bushels and returns `SLOT_REQUIRED` otherwise (`:960-978`), then consumes that booking after work-order creation succeeds (`:1033-1055`).
 
-- The cap is enforced against *calendar day + canonical key*, not against the physical elevator's 5,000 bu receiving capacity across all pending days; the deferral gate at settlement (`logistics.ts:927-939`) is only reachable when `queuedBu` exceeds the 5,000 bu daily unloading capacity (`src/farmbench/engine/elevator.ts:39-41`), which a well-formed single-day booking cannot do (see F-03 in stage 4).
-- No read tool exposes remaining slots, so the agent discovers `SLOT_FULL` only by attempting the overbook (stage 1, F-02).
+**Finding (low, source-verified):** the prompt's claim "`ELEVATOR_DAILY_BU_CAP` enforced by both `schedule_delivery` and `haul_load`" is only half true. The constant is a fallback; `haul_load` enforces the cap transitively through a prior booking. An agent calling `sell_spot` without delivery enforcement can still sell grain without ever touching a slot (see prompt 32 F-01). Fix: have `haul_load` re-check `receivingCapacityBu` at load time (so a booking created on a prior day or for another destination cannot be reused), or document the transitive guarantee explicitly in the tool description at `:901-902`.
 
-## How to fix
-
-1. Keep the canonical key, but publish `remainingBu` in the observation slice so the overbooking probe can be predicted rather than guessed.
-2. Add a seeded integration test asserting that a second 5,000 bu booking under a *different* catalog buyer id on the same day returns `SLOT_FULL` (the canonicalization already makes this true; lock it in).
-
-## Evidence
-
-Source-verified: `logistics.ts:82,108-120,269-285,355-368,581-599,753-780`; receiving capacity `elevator.ts:39-41`. Fixed-seed probe unavailable (F-09). [[lat.md/marketing-channels#Elevator and freight]] [[lat.md/tool-domains#Registry groups]]
+Live-caller chain: `receivingCapacityBu` (`:128`) → `schedule_delivery` (`:1234`) and `scheduleHaulBooking` (`:644`) → `sell_spot` (`markets-tool-sell-spot.ts:305`); `haul_load` booking gate (`:960`). Source-verified, not runtime-probed.

@@ -1,32 +1,18 @@
-# Stage 6 — Observation and alerts — `fertilizer-p2o5 / fertilizer-k2o`
+# Stage 06 — Observation and alerts — fertilizer-p2o5 / fertilizer-k2o
 
-Inventory, price, rate and window are disclosed via read tools; there is no dedicated P/K sufficiency/runoff alert in the daily observation.
+**Verdict: Pass (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
-|---|---|---|---|
-| `get_inventory`/`get_input_market`/`get_fertilizer_applications` live | source-verified | PASS | src/farmbench/tools/registry/observe.ts:369, :598; market-input-read.ts:21 |
-| Runoff readout in observation/observability | source-verified | PASS | src/farmbench/engine/observe-views.ts:1734; src/farmbench/tools/registry/observability.ts:2124 |
-| No dedicated P/K alert kind in `buildObservation` | source-verified | FINDING (Medium) | src/farmbench/engine/observe.ts#buildObservation:2170; observe-alerts.ts |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Quotes disclose catalog price/stock/ETA | source-verified | registry/markets.ts:1453+ `get_input_market` |
+| Field status discloses soil state | source-verified | registry/observability.ts:435 `get_field_status` |
+| Inventory lots visible in observation | source-verified | observe-views.ts:375+ storage/inventory projection |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** Read-only `get_inventory`, `get_input_market`, `get_fertilizer_applications`, `get_field_status` (phase `*`).
-- **Registration/availability.** Single provider-visible registrations.
-- **Handler.** `buildObservation:2170` composes status + alert kinds; no P/K kind.
-- **Engine mutation.** None.
-- **Scheduler/Night caller.** Refreshed per tick.
-- **Persisted state/invariants.** Reads inventory/scheduled/soil; no mutation.
-- **Observation/alert.** Gap: no proactive P/K alert; status tools required.
-- **Ledger/NAV.** `navCents` in observation.
-- **Exact source symbols.** `observe.ts:2170,369,598`; `observe-views.ts:1734`.
-- **Evidence class.** Source-verified.
+- `get_input_market` publishes catalog-derived quotes with live stock and delivery ETAs; `get_field_status` exposes the soil nutrients/pH/standing that the input changed. `buildObservation` projects graded lots and storage rows (observe-views.ts:381,3402).
+- A hidden expiry is not disclosed from persisted lot state (F-I1); an empty inventory is visible through quotes/lots.
 
-## Gate notes
-
-Exposed PASS. Reachable PASS. Executed n/a. Effective PARTIAL. Observable PARTIAL. Settled/durable PASS. Repeatable n/a.
-
-## Stage verdict
-
-**Partially functional** — status disclosure present; proactive alert absent.
+No runtime probe.

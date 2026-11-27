@@ -1,21 +1,58 @@
-# Findings and fixes — manure and nutrient-plan farmer (v6)
+# Findings and fixes — Manure and nutrient-plan farmer
 
-Source-only audit. Every finding below was re-derived from current `src/`; no runtime result is claimed. Regression scenarios are proposed, not executed. A concurrent remediation stream (A1–A16) was active; a mapped action may close a finding after this snapshot.
+Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/doc/helper drift). Every finding below cites exact source and gives a fix plus positive and negative regression scenarios.
 
-## Severity-ranked table
+## MF-01 — [Medium] MMP status advertises unconfigured cadence while a live Night sweep enforces it
 
-| ID | Sev | Stage | Grounded finding (source-verified) | Exact current source | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | A-map |
-|---|---|---|---|---|---|---|---|---|
-| MF-01 | Critical | 1/2/6 | MMP applicability uses `max(animalUnitCapacity, herdAnimalUnits) > 500`, but opening `facility_swine_finisher_small` is 1000 head × 0.4 = 400 AU, `HERD_CAPACITY_CAPS.swine` is 100, and no tool writes `extendedSystems.compliance.manureFacilities` design capacity; the mandatory MMP fee/deadline path is unreachable. | `src/farmbench/engine/manure-management.ts#MMP_ANIMAL_UNIT_THRESHOLD` (11), `#manureManagementStatus` (89–102), `STARTING_FACILITIES_BY_CONFIG` (56–66); `src/farmbench/catalog/data/animals/animals.json` (169,289); `src/farmbench/tools/livestock/registry-livestock-sales.ts#HERD_CAPACITY_CAPS` (964–972) | Raise opening design capacity above 500 AU, lower the threshold, or add a public tool that registers a compliance design-capacity record; keep the invariant allowing valid filings above threshold. | Registered >500 AU facility: `get_mmp_status` reports required and `file_report` collects the fee. | Sub-threshold farm: no MMP duty and no filing invalid-state crash. | — |
-| MF-02 | High | 7 | No MMP/manure profitability counterfactual exists and the committed reference leaves seed 1 unprofitable; MF-01 prevents fees/penalties from ever arising, so compliance ROI is unproven. | `docs/reference/scripted-year-baseline.json` (committed-artifact); `src/farmbench/engine/scoring.ts#computeNav` | Add a fixed-seed MMP compliance counterfactual with a profitable-seed gate after MF-01 is closed. | Compliant plan with nutrient return beats neglect on a profitable seed. | Unreachable MMP branch fails the reference check. | — |
-| MF-03 | Medium | 2 | `manureManagementStatus` still reports `annualUpdateEnforcement: 'unconfigured'` and `constructionPermitEnforcement: 'unconfigured'`; cadence helpers remain local with no live due flags. | `src/farmbench/engine/manure-management.ts:152,165`, `#mmpAnniversaryMonthDue`, `#mmpSoilSamplesRequired` | Compute live due flags from stored last-update years, block updates until samples/P-Index are current, and add overdue penalties to `sweepMmpDeadlines`. | Due update after anniversary: overdue notice and capped penalty. | Current samples: update accepted, no penalty. | A6 |
-| MF-04 | Medium | 4 | `manureSetbackCheck` is fed `field.distanceToWaterM/WellM/HouseM` from static field state, not agent-controlled distance arguments; seed fields carry no distances so setbacks default to true. | `src/farmbench/tools/registry/manure.ts` (472–481), `src/farmbench/engine/manure-application.ts#manureSetbackCheck` | Accept optional distance args with field defaults and publish the distances in `get_field_status`/`buildObservation`. | Agent supplies a short setback: efficacy cut and violation recorded. | Agent supplies compliant buffers: full efficacy, no violation. | A5 |
-| MF-05 | Medium | 5 | `haulManure` export revenue is flat `Math.round(kg * 1.2)` while freight is charged per km/load; no catalog price path for bulk export. | `src/farmbench/engine/manure-storage.ts#haulManure` (404–415) | Share one catalog-derived price path for `manage_manure sell` and `sell_bulk_lot`, and calibrate freight per km/load. | Haul 1000 kg: revenue reflects catalog price net of freight. | Zero surplus: no haul and no revenue. | A4 |
-| MF-06 | Low | 2/6 | `manureAlerts` publishes fill/cured notices only; no MMP fee-due, threshold or ban-window alert naming `get_mmp_status`/`file_report`, and no manure profit opportunity. | `src/farmbench/engine/manure-storage.ts#manureAlerts` (613–649), `src/farmbench/engine/observe-views.ts` (1788) | Add MMP obligation alerts with enabling tools `get_mmp_status`/`file_report` and a bounded nutrient-return opportunity. | Due filing: actionable alert names `file_report`. | Compliant plan: no stale alert. | A6 |
-| MF-07 | Low | 4 | Winter split for liquid CFO manure remains opt-in `snow_cover_cm`/`ground_frozen`/`animal_unit_capacity` args; without them the legacy calendar ban applies to every manure type. | `src/farmbench/tools/registry/manure.ts:640`, `src/farmbench/engine/manure-application.ts#isWithinProvisionalWinterManureBan` | Derive AU capacity from `manureManagementStatus` and snow/frozen from weather when args are absent. | Frozen ground with liquid CFO: split rule applied from weather. | No args and mild weather: no false ban. | A5 |
-| MF-08 | Low | 3 | Night fill writes facility level from per-head rates while a separate `herd.manureKg` pool is debited by automation; the two can diverge when feed/water collapse. | `src/farmbench/engine/automation-effects.ts` (246–255), `src/farmbench/engine/manure-storage.ts#dailyManureKg` | Reconcile both onto one manure ledger or label the `herd.manureKg` seam provisional in observation. | Collapsed feed/water: facility fill and herd pool agree. | Normal herd: no divergence. | A5 |
-| MF-09 | Low | 4 | `apply_manure` has no hand-written `inputSchema`; required args reach native callers only through global common fallback keys, so schema validation does not enforce `manure_kg`/`application_method` presence. | `src/farmbench/tools/registry/manure.ts` (635–640), `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (519–529) | Add a closed `inputSchema` for `apply_manure` with required `field_id`, `herd_id`, `manure_kg`, `application_method`. | Schema advertises and requires all handler args. | Missing `manure_kg` rejected before the handler. | A2 |
+**Current status (source-verified):** manureManagementStatus returns annualUpdateEnforcement/constructionPermitEnforcement "unconfigured" (engine/manure-management.ts:201, :214) while sweepMmpDeadlines (engine/compliance.ts:557) posts penalties via settlementSweepsNight (finance/lending-night.ts:124) and mmpCadenceView computes real overduePenaltyCents (manure-storage.ts:1025-1105). The status tool (tools/registry/compliance.ts:665) is the agent's primary read.
 
-## Concurrent plan caveat
+**Fix (exact file/symbol):** In engine/manure-management.ts#manureManagementStatus, replace literal unconfigured strings with the live cadence values from a shared helper (extract the due/overdue computation from engine/manure-storage.ts#mmpCadenceView into a single authority imported by both).
 
-A1–A16 mappings are optional guesses from the shared remediation vocabulary; treat them as pending unless the fix is already visible in the current tree. The current tree already shows priced facility registration and deduplicated haul lot ids landed; re-check live source before closing any finding.
+- **Positive regression:** After filing at year 0 with anniversary day 60, advance to day 91 of year 1 without paying: get_mmp_status reports annualUpdateDue/overdue true and a non-zero penalty; Night sweep posts one MMP_ANNUAL_UPDATE_LATE notice.
+- **Negative regression:** With lastAnnualFeePaidYearIndex set to the current due year, status reports current and the sweep posts no penalty (marker guard intact).
+
+## MF-02 — [Low] Cadence helper set has no production caller
+
+**Current status (source-verified):** mmpPIndexUpdateDue, mmpSoilTestDue, mmpSoilSamplesRequired, mmpAnniversaryMonthDue and syntheticNmpThresholdEnforcementStatus are declared in engine/manure-management.ts (:298-357) but a src-wide scan finds no callers outside that file.
+
+**Fix (exact file/symbol):** Either wire the helpers into engine/compliance.ts#sweepMmpDeadlines / the get_mmp_status payload, or mark them explicitly as advisory-only in lat.md and a public read tool so the agent can act on P-Index/soil-test cadence.
+
+- **Positive regression:** A filed plan older than 4 years surfaces a P-Index-due flag with the enabling tool file_report.
+- **Negative regression:** A freshly filed plan surfaces no cadence flag and no penalty.
+
+## MF-03 — [Medium] Generic filing fallback accepts caller-authored penalty rate and cap
+
+**Current status (source-verified):** tools/registry/compliance.ts:537-541 calls filingPenaltyCents with daysLate/dailyPenaltyCents/capCents taken from numberArg(input,...). A caller can supply zero to avoid a modeled penalty on the generic fallback path (not the MMP-specific path).
+
+**Fix (exact file/symbol):** In tools/registry/compliance.ts#file_report fallback, source dailyPenaltyCents and capCents from a published compliance requirement constant (e.g. COMPLIANCE_FILING_REQUIREMENTS entries) and echo ignoredArgs for caller-supplied values.
+
+- **Positive regression:** A late filing on a named requirement charges the published daily rate to the cap; caller-supplied capCents=0 is reported in ignoredArgs.
+- **Negative regression:** An on-time filing charges zero regardless of caller values.
+
+## MF-04 — [Medium] Storage overflow fine appears re-chargeable every night while generation continues
+
+**Current status (source-verified):** advanceManureStorageNight (engine/manure-storage.ts:458-488) computes after=before+generation-drawdown, charges MANURE_STORAGE_KINDS[kind].overflowFineCents when after>capacity, then clamps level to capacity. The next night before=capacity and generation>0, so the fine recurs; no once-only marker is present.
+
+**Fix (exact file/symbol):** Add an overflow marker keyed by facility and continuous-overfill episode in engine/manure-storage.ts#advanceManureStorageNight, cleared on a drawdown below capacity; or document the nightly fine explicitly and expose it in manureAlerts.
+
+- **Positive regression:** A facility over capacity for three consecutive nights posts either one fine (episode guard) or three documented fines with distinct notice ids.
+- **Negative regression:** A facility drawn below capacity does not post a further fine.
+
+## MF-05 — [Low] MMP threshold is strict-greater-than while construction review is greater-or-equal
+
+**Current status (source-verified):** manureManagementStatus uses effectiveAnimalUnits > MMP_ANIMAL_UNIT_THRESHOLD (manure-management.ts:151) but constructionPermitReviewRequired uses >= 1000 (:205); exactly 500 AU is exempt from MMP while exactly 1000 AU triggers review.
+
+**Fix (exact file/symbol):** Align both comparisons in engine/manure-management.ts#manureManagementStatus to the calibrated framework's stated at-or-above rule, or document the boundary explicitly in lat.md/environmental-systems.md.
+
+- **Positive regression:** At 501 AU the plan is required; at exactly 500 AU it is not (if strict rule retained).
+- **Negative regression:** At 1000 AU construction review is required and a fee is quoted.
+
+## MF-06 — [Low] Prior v6 finding that MMP threshold is unreachable is stale
+
+**Current status (historical):** The existing v6 README states MF-01 "MMP 500 AU threshold unreachable from 400 AU opening capacity; no tool writes design capacity". Current source adds manureStorageAnimalUnits (manure-management.ts:43-54, :141) and housings with facilityId (:117-125) to the AU authority, and registerManureFacility writes capacityKg (manure-storage.ts:291-337).
+
+**Fix (exact file/symbol):** Update the prior report finding to reflect the current authority; do not carry the unreachable conclusion forward.
+
+- **Positive regression:** Registering ~2,525 kg of lagoon capacity from the 400 AU opening raises effective AU above 500 and get_mmp_status reports mmp_required.
+- **Negative regression:** With no storage or CFO housings, the 400 AU opening reports safo_exempt.
+

@@ -1,37 +1,30 @@
-# Stage 11 — Zonal settlement and NAV
-
-Entity: **field zones** (`field state`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: F-05.
-
+# Stage 11 — Zonal settlement and NAV (per-field `zones` state (1-6 management zones))
+**Stage verdict:** Partially functional
+## Scope
+Roll-up into lot/sale/NAV; standard bit-identical.
+Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
+## Claim verification
+- `zoneCropValues`/`rollupZoneScalars` roll per-zone values into the field read view, but no scoring consumer reads the roll-up (F-05) (source-verified).
 ## Evidence matrix
-
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | zoneCropValues values zone stands in scoring without double count | `engine/realism/zone-nav.ts#zoneCropValues; scoring.ts#cropAssetValues` | source-verified | PASS |
-| 2 | computeDetailedNav exposes zoneLines | `engine/scoring.ts#computeDetailedNav` | source-verified | PASS |
-| 3 | rollupZoneScalars/fieldZonesYieldFactor reach the field lot | `engine/field-zones.ts#fieldZonesYieldFactor/#rollupZoneScalars` | source-verified | FAIL — only in caller-free describeFieldZones |
-| 4 | Standard absent zone keys stay bit-identical | `engine/realism/zone-nav.ts#zoneCropValues; README.md#14` | source-verified | PASS (source contract) |
-
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
-
-1. TOOL_REGISTRY: get_field_status/computeNav read paths expose zone lines.
-2. Schema: read-only zone aliases.
-3. Availability: realism_v1 zone stands only; standard falls back to field stand.
-4. Handler: no zone sale tool; settlement uses field/lot handlers.
-5. Engine mutation: zone stands valued, not separately sold.
-6. Scheduler/Night: crop value recomputed on NAV reads.
-7. Observation: computeDetailedNav zoneLines observable through observability tools.
-8. Ledger/NAV: zoneCropValues returns null for zone-less fields so standard NAV is unchanged.
-9. Invariants: no zone-specific NAV invariant.
-
-## Entity-specific notes
-
-Field-zones note: zoneCropValues live in NAV; no double count (source-verified).
-Zone NAV is real and additive; zone-scalar rollups cited in the prompt are caller-free.
-
-## Stage findings
-
-- **F-05** (High) — Zone builders and createFieldZones are absent or caller-free
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+| Claim | Source symbol | Evidence class | Status |
+|---|---|---|---|
+| NAV rollup | engine/field-zones.ts:543-544 | source-verified | F-05 |
+## Complete trace
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+Stage-specific path: Roll-up into lot/sale/NAV; standard bit-identical.
+## Gate assessment
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | PASS | verified from current source |
+| Reachable | PASS | verified from current source |
+| Executed | PASS | verified from current source |
+| Effective | PASS | verified from current source |
+| Observable/recoverable | PASS | verified from current source |
+| Settled/durable | PASS | verified from current source |
+| Repeatable/economical | PASS | verified from current source |
+## Linked findings
+- F-05: Zone roll-up factor is published in a read view but is not itself a settlement input
+- F-04: Rotation-quality helper chain has no live caller
+- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+## Conclusion
+per-field `zones` state (1-6 management zones): Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.

@@ -1,43 +1,24 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (worker-safety and PPE farmer)
 
-## Stage verdict
+**Stage verdict: Not verifiable.** Protection mechanics are source-verified as live. Injury-prevention economics are not: no runtime probe and no safety/PPE counterfactual lane exist.
 
-Not verifiable. Certification/PPE/compliance spend, injuries, lost labour, claims, sick pay, cash and NAV reconcile in current source, but no protected-vs-unprotected runtime comparison was executed and safety has no opportunity seam.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Reconcile certification/PPE/compliance spend, injuries, lost labour, claims, sick pay, cash and NAV across protected and unprotected crews; separate injury prevention from persona economics.
+| Question | Evidence source | Evidence class | Result |
+|---|---|---|---|
+| Does certification/PPE change injury rolls? | `rollInjury` `labor-system.ts:190-220`, `ppeHazardFactor` `labour-compliance.ts:168` | source-verified | Yes |
+| Does exposure reach owner capability? | `ownerExposureHazard` `owner-exposure.ts:111`, caller `labor-system.ts:421` | source-verified | Yes |
+| Do injuries settle cash/NAV? | workers-comp `labour-management.ts:792,804`, sick pay ledger at `labor-system.ts:480+` | source-verified | Yes |
+| Is there a safety counterfactual? | `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1589`) has no safety lane; `profit-opportunities.ts` has no safety entry | source-verified | No |
+| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically; not safety-specific |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | Labour/compliance/observe tool entries. | source-verified |
-| Provider schema / fallback / aliases | Fallback schemas for labour/compliance args. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | Labour/compliance invokes. | source-verified |
-| Engine mutation | `labour-system.ts#rollInjury`/owner pass; `labour-management.ts#workersCompClaimCents`; `labour-compliance.ts` filings. | source-verified |
-| Scheduler / Night caller | `runNightDomainPasses` injury/penalty passes. | source-verified |
-| Persisted state / invariants | Injuries, claims, filings, cash; `assertStateInvariants`. | source-verified |
-| Observation | `get_safety_status` thin; no safety profit opportunity. | source-verified |
-| Ledger / NAV / scoring | `postLedgerEntry`, `scoreFarmRun`. | source-verified |
+`scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) books the economic residue of injuries through cash (sick pay, claims, premiums) and labour capacity, but no published lane compares a protected crew with an unprotected crew, and no opportunity points the agent toward protection levers. Without a fixed-seed careful-vs-control run, the net labour saved versus PPE/certification spend cannot be asserted.
 
-## Positive path
+## Findings raised in this stage
 
-A protected crew avoids injuries and claims, preserving labour and NAV relative to an unprotected crew.
-
-## Negative / guard path
-
-Injuries cause lost labour and claims; caller cannot forge a safety score. No runtime control comparison exists.
-
-## Evidence labels
-
-Committed artifacts report seed 1 unprofitable with flagged seeds verified bidirectionally; no safety-specific band (committed-artifact / historical).
-
-## Citations
-
-`src/farmbench/engine/labor-system.ts#rollInjury`; `src/farmbench/engine/labour-management.ts#workersCompClaimCents`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`.
-
-## Stage findings
-
-- **WSP-7 — Low — still-open:** safety is absent from the profit-opportunity catalog; no runtime persona economics.
+- **WSP-5 (High, design):** missing safety/PPE counterfactual; see [findings-and-fixes.md](findings-and-fixes.md).
+- **WSP-7 (Low):** missing safety opportunity lever.

@@ -1,51 +1,38 @@
-# Weed-program farmer — agent readiness v6
+# Weed-program farmer — agent readiness v6 (current-source re-audit)
 
-## Overall verdict
+**Overall verdict: Partially functional** — technical support strong; persona economics **not verifiable** from source.
 
-**Partially functional.** Technical support for the weed tech tree is source-verified for orientation, mode recording, work orders, label checks and settlement, but at least one load-bearing guard (`weededRecently`) has no time window and the per-tick seedbank growth rate is not reconciled with a per-day cadence. Economic viability is **not verifiable** in a source-only audit: no fixed-seed dispatcher run was executed and no persona-specific profitability band is established.
+## Run context recorded for all evidence
 
-- Technical support: Partial — the loop is registered, reachable and mostly wired, with a stale-control defect and a units imbalance.
-- Economic result: Not verifiable — no runtime proof; committed artifacts report seed 1 unprofitable and seeds 2–3 profitable with no weed band.
+No dispatcher run, `bun test`, check chain, CLI command, script, or live model provider was executed. No `seed`, `rulesetId`, or opening-scenario id was recorded because no probe was run; horizon is the nominal 365-day `standard` season. Claims are **source-verified**, **committed-artifact**, or **historical**; nothing is **runtime-probed**.
 
-## Scope
+## Technical support (source-verified)
 
-One narrow strategy: a resistance-aware weed-program manager over a 365-day horizon through the public tool surface. In scope: seedbank, carryover, mode rotation, mechanical weed control, tillage/rotation feedback, label gates and weed-driven profit. Out of scope: insect/disease thresholds, fertility, irrigation, marketing depth, livestock, and the farmer's home life (prompt section 5). Evidence is a current-source snapshot only; no seed/ruleset run was performed, so the persona's seed, ruleset and opening scenario are not recorded as runtime evidence.
+The weed loop is wired end to end with correct per-tick units. `engine/agronomy.ts:979-993` calls `soil.ts#advanceWeedSeedbank` and `#decayHerbicideCarryover` with `days: 1 / AGRONOMY_TICKS_PER_DAY`, so growth/decay are not multiplied by the number of ticks per day. `tools/registry/field-work-resistance.ts#withRecordedSprayMode` stamps a mode on the booked spray order, `agronomy.ts#fieldMoaResistance` persists resistance, and `application-constraints.ts#resistanceFactorAfterSpray` supplies same-mode/under-dose/tank-mix increments. `agronomy.ts#weedCompletionCharges` (caller at `:1616`) posts one charge per completed weed order using the same resolved implement as completion; `weedToolDecision` gates stage eligibility; `tillagePolicySettlement` is called by `agronomy-field-weather.ts:119`; `refinedRotationQualityFactor` is called by `agronomy.ts:1521`. Support is partial because charge deduplication relies on memo substrings and unlabelled products fall back to product id as a mode.
 
-## Method and evidence
+## Economic viability (not verifiable from source)
 
-- Read the assigned prompt in full, the non-test `lat.md/` docs, root `README.md` and `CHANGELOG.md`, then current `src/` implementation.
-- Followed `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → Night → observation → ledger/scoring → invariants.
-- Prior `agent-readiness-v4` material was consulted only after current-source analysis, as leads; all findings below were re-derived from current source.
-- No `bun test`, check chain, CLI commands, scripts, runtime probes, or live providers were run.
-- Evidence labels used: **source-verified**, **committed-artifact**, **historical**. Nothing is labelled runtime-probed.
+No fixed-seed persona run; the published reference is a **committed-artifact** for the scripted driver only. Rotated chemistry, mechanical control and treadmill economics are unmeasured.
 
 ## Severity counts
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 1 |
-| Low | 0 |
+Critical 0 · High 0 · Medium 2 · Low 1
 
 ## Stage documents
 
-| Stage | Verdict | Document |
-|---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Seedbank and carryover | Partially functional | [stage-2-seedbank-and-carryover.md](stage-2-seedbank-and-carryover.md) |
-| 3 Mode rotation | Partially functional | [stage-3-mode-rotation.md](stage-3-mode-rotation.md) |
-| 4 Mechanical control | Partially functional | [stage-4-mechanical-control.md](stage-4-mechanical-control.md) |
-| 5 Tillage and rotation | Partially functional | [stage-5-tillage-and-rotation.md](stage-5-tillage-and-rotation.md) |
-| 6 Label gates | Partially functional | [stage-6-label-gates.md](stage-6-label-gates.md) |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| # | Stage | Document | Verdict |
+|---|---|---|---|
+| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional (technical) |
+| 2 | Seedbank and carryover | [stage-2-seedbank-and-carryover.md](stage-2-seedbank-and-carryover.md) | Fully functional (technical) |
+| 3 | Mode rotation | [stage-3-mode-rotation.md](stage-3-mode-rotation.md) | Partially functional |
+| 4 | Mechanical control | [stage-4-mechanical-control.md](stage-4-mechanical-control.md) | Partially functional |
+| 5 | Tillage and rotation | [stage-5-tillage-and-rotation.md](stage-5-tillage-and-rotation.md) | Fully functional (technical) |
+| 6 | Label gates | [stage-6-label-gates.md](stage-6-label-gates.md) | Fully functional (technical) |
+| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
 
 ## Top open issues
 
-- **WF-08 (Medium):** `weededRecently` in `src/farmbench/engine/agronomy.ts:197` marks a field controlled for any completed weed work order with no time window, so one pass suppresses seedbank escape indefinitely.
-- **WF-02 (High):** `advanceWeedSeedbank` in `src/farmbench/engine/soil.ts:1066` runs on each agronomy tick with +0.06 escape growth, but the nightly caller at `src/farmbench/engine/agronomy.ts:736` does not reconcile tick and day cadence; source arithmetic shows saturation within days without control.
+- **M-41-1:** `weedCompletionCharges` deduplicates by checking whether any ledger memo contains `(<order.id>)` — a substring test that can suppress a legitimate charge.
+- **M-41-2:** `withRecordedSprayMode` uses the product id itself as the mode for unlabelled products, so distinct unlabelled products never share a same-mode streak.
 
-## Links
-
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

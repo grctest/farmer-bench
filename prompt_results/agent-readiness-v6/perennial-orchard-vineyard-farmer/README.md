@@ -1,44 +1,45 @@
-# Perennial orchard / vineyard farmer — agent readiness v6
+# Perennial orchard/vineyard farmer — agent readiness v6
 
-One overall verdict: **Partially functional**.
+## Overall verdict: Partially functional
 
-The establishment, care, status, and exit tools are exposed and reach real state/ledger mutations, but a newly established block cannot bear fruit within one 365-day season. Harvest and sale are therefore unreachable for this persona; the boundary is disclosed, deliberate, and not fixable by changing the scoring horizon in an audit.
+Technical support: All eight block tools are registered once; establishment, wrap-around care, advisory yield recording, harvest, graded fruit sale and salvage exit reach real handlers with state-derived gates. A one-year-bearing `strawberry` profile now provides a real in-window monetization path, but the four personas named in the prompt (apple/grape/peach/cherry) still cannot bear inside 365 days; this is disclosed via `noMonetizationPath`/`paybackBeyondHorizon` and is a product boundary, not a runtime defect.
 
-## Technical support
+Economic viability: Not verifiable from source alone. Bearing-age impossibility for apple/grape/peach/cherry is source-derived arithmetic; no fixed-seed 365-day profitable orchard run was measured and no runtime probe was run.
 
-**Partially functional.** All eight public block tools are registered exactly once, phase `M/A/E` (read tools `*`), provider-visible, and schema-admitted through generated fallbacks. `establishBlock`, `pruneBlock`, `thinFruit`, `recordBlockYield`, `harvestBlock`, `sellPerennialFruitLot`, and `removeBlock` are live engine functions with dispatcher handlers. The juvenile gate in `src/farmbench/engine/perennial-blocks.ts#harvestBlock` rejects every harvest of a block established in the same run.
+## Persona parameters and evidence policy
 
-## Economic result
-
-**Not verifiable within one season.** `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` gives bearing ages of 4 (apple), 3 (grape), 3 (peach), and 5 (cherry) years, so `age < bearingAgeYears` holds for all four after one year. `get_perennial_profiles` publishes `noMonetizationPath: bearingAgeYears > 1`. NAV carries the full structure basis via `perennialBlockValueCents`, and `removeBlock` returns that basis as salvage cash, so exit is basis-neutral; no harvest revenue is realizable. No runtime/provider run was executed; no fixed-seed profitability claim is made.
+- Seed: --seed 1 (persona parameter recorded; dispatcher run NOT executed)
+- Ruleset: standard; livestock detail: herd; opening scenario: default/base opening state; horizon: 365 days (1460 ticks).
+- Evidence classes used: **source-verified**, **committed-artifact**. Nothing is labelled **runtime-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live model provider was executed.
+- Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
 
 ## Scope
 
-Persona: a new apple/grape/peach/cherry block only. Annual row crops, livestock, bees, greenhouses are out of scope. Home life and succession are out of scope. Seed 1 (illustrative header only, not executed), `standard` ruleset, default opening, 365-day horizon.
-
-## Method and evidence labels
-
-Source-first current-tree tracing of `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs` → `invokeTool` → handler → engine mutation → observation → ledger/NAV → invariants. Labels used: **source-verified** (current source), **committed-artifact** (README/CHANGELOG statements), **historical** (prior audits used only as leads). No claim is **runtime-probed**.
+Perennial block establishment, care, yield recording, harvest, fruit sale and exit within one season. Annual agronomy, livestock and marketing depth are out of scope except where a block interacts.
 
 ## Severity counts
 
-Critical 0, High 1, Medium 1, Low 0.
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 1 |
+| Medium | 0 |
+| Low | 0 |
 
 ## Stage documents
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 Establishment | [stage-2-establishment.md](stage-2-establishment.md) | Fully functional |
-| 3 Annual care | [stage-3-annual-care.md](stage-3-annual-care.md) | Fully functional |
-| 4 Yield path | [stage-4-yield-path.md](stage-4-yield-path.md) | Partially functional |
-| 5 Monetization | [stage-5-monetization.md](stage-5-monetization.md) | Not functional |
-| 6 Exit | [stage-6-exit.md](stage-6-exit.md) | Fully functional |
-| 7 Profit and boundary | [stage-7-profit-and-boundary.md](stage-7-profit-and-boundary.md) | Not functional |
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Establishment | Fully functional by source | [stage-2-establishment.md](stage-2-establishment.md) |
+| 3 | Annual care | Fully functional by source | [stage-3-annual-care.md](stage-3-annual-care.md) |
+| 4 | Yield path | Fully functional by source | [stage-4-yield-path.md](stage-4-yield-path.md) |
+| 5 | Monetization | Partially functional | [stage-5-monetization.md](stage-5-monetization.md) |
+| 6 | Exit | Fully functional by source | [stage-6-exit.md](stage-6-exit.md) |
+| 7 | Profit and boundary | Not verifiable (immunity proven for four profiles) | [stage-7-profit-and-boundary.md](stage-7-profit-and-boundary.md) |
 
 ## Top open issues
 
-- **F17-01 (High):** every published bearing age exceeds the one-year horizon, so the advertised harvest/sale path cannot run for a new block.
-- **F17-02 (Medium):** caller-supplied `record_block_yield` scores enter `yieldHistory`, which `perennialBlockFactor` later reads for biennial adjustment.
+1. F17-01 (**High**) — The four persona profiles have `bearingAgeYears` 4 (apple), 3 (grape), 3 (peach) and 5 (cherry), while `harvestBlock` rejects `age < bearingAgeYears` and the scored horiz
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

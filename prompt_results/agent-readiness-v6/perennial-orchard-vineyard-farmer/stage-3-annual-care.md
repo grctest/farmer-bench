@@ -1,33 +1,48 @@
 # Stage 3 — Annual care
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`prune_perennial_block` and `thin_perennial_fruit`: wrap-around windows, once-per-year stamps, cash costs, crop-load bounds, missed-window alerts, and retry without duplicate charges.
+`prune_perennial_block`, `thin_perennial_fruit`; wrap-around windows, once-per-year stamps, cash costs, crop-load bounds, missed-window alerts, retry.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` orders 148/149 | `field_work`, `M/A/E`, one each |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `#COMMON_TOOL_ARG_KEYS` | `fieldId`, `cropLoadPct` admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | numeric/string typing enforced at generated schema |
-| Handler | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` prune/thin invokes | merges `careWindowData` into success and rejection payloads |
-| Engine mutation | `src/farmbench/engine/perennial-blocks.ts#pruneBlock`, `#thinFruit`, `#applyBlockWork`, `#inWindow` | stamps `lastPruneYearIndex`/`lastThinYearIndex`, posts labour/cash ledger |
-| Scheduler / Night caller | none (synchronous paid work) | — |
-| Persisted state / invariants | `src/farmbench/engine/state/field-state.ts#PerennialBlockState` | bounded crop load and annual stamps persist |
-| Observation | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts`, `src/farmbench/engine/observe-alerts.ts#perennialPaybackAlerts` | `nextOpenDay`/`nextOpenYearIndex` enable retry next window |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents` | labour debit / cash credit once per year |
+| Exposed | `prune_perennial_block`, `thin_perennial_fruit`; wrap-around windows, once-per-year stamps, cash costs, crop-load bounds, missed-window alerts, retry. | source-verified |
+| Reachable | Both tools registered once in perennial-blocks.ts registry (field_work domain, M/A/E). | source-verified |
+| Executed | Aliases normalize `crop_load_pct`; windows wrap year boundaries via published start/end days. | source-verified |
+| Effective | `pruneBlock`/`thinFruit` charge from profile cost, stamp `lastPruneYearIndex`/thin year, and bound `cropLoadPct`. | source-verified |
+| Observable/recoverable | Overdue care and next-window dates appear in observations/alerts. | source-verified |
+| Settled/durable | Care costs post once per year to ledger/cash. | source-verified |
+| Repeatable/economical | Prune and thin inside a wrap-around window; assert quality factor rises and stamps persist. / Repeat prune in the same year or thin beyond crop-load bounds; assert a rejection with no second charge. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `prune_perennial_block`, `thin_perennial_fruit`; wrap-around windows, once-per-year stamps, cash costs, crop-load bounds, missed-window alerts, retry.
+- **Registration and availability predicate:** Both tools registered once in perennial-blocks.ts registry (field_work domain, M/A/E).
+- **Handler:** Aliases normalize `crop_load_pct`; windows wrap year boundaries via published start/end days.
+- **Engine mutation:** `pruneBlock`/`thinFruit` charge from profile cost, stamp `lastPruneYearIndex`/thin year, and bound `cropLoadPct`.
+- **Scheduler / Night caller:** No Night dependency; `perennialBlockAlerts` computes next-open-year and overdue care.
+- **Persisted state and invariants:** Annual stamps persist on the block and pass invariants.
+- **Observation / alert:** Overdue care and next-window dates appear in observations/alerts.
+- **Ledger / NAV / settlement:** Care costs post once per year to ledger/cash.
+
+Exact source symbols: src/farmbench/engine/perennial-blocks.ts#pruneBlock; src/farmbench/engine/perennial-blocks.ts#thinFruit; src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts.
 
 ## Positive path
 
-`inWindow` implements wrap-around dormancy (e.g. apple 350–70) and thinning (100–160). `pruneBlock` charges `pruneCostCentsPerAcre`, stamps `lastPruneYearIndex`/`lastPruneDay`; `thinFruit` validates 0–100, charges `thinCostCentsPerAcre`, stamps `lastThinYearIndex` and the rounded `cropLoadPct`. Each calls `applyBlockWork` once, so a second attempt in the same year returns `PRECONDITION_FAILED` without a second charge.
+Prune and thin inside a wrap-around window; assert quality factor rises and stamps persist.
 
 ## Negative / guard path
 
-`UNKNOWN_FIELD`, `NO_PERENNIAL_BLOCK`, `UNKNOWN_PRODUCT`, `PRECONDITION_FAILED` (window closed or already stamped), `VALIDATION_ERROR` (non-finite/out-of-range crop load), and `INSUFFICIENT_FUNDS`. Rejections return the original state object unchanged and include `expectedWindow`, `windowOpen`, and `nextOpenDay`.
+Repeat prune in the same year or thin beyond crop-load bounds; assert a rejection with no second charge.
 
-## Findings
+## Findings raised in this stage
 
-No stage-specific finding.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+
+## Evidence caveat
+
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

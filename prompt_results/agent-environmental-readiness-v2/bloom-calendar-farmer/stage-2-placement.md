@@ -1,22 +1,14 @@
-# Stage 2 — Placement (bloom-calendar)
+# Stage 2 — Placement
 
-**Status: working.** Placing hives beside anthesis crops raises the nectar baseline through real state.
+**Question:** does placing hives beside anthesis crops raise the nectar baseline?
 
-## Design intent
+**Source-verified chain:**
+- `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:58` — `manageBeesPlace`; `:141-151` resolves a bloom field from briefing/move plan/existing seam, checks `BLOOM_CROPS` (`apiary-quality.ts:728-735`), derives landscape geography; `:159-167` writes `placementFactor = apiaryPlacementFactor(site, catalog.near_bloom_placement_factor) × geographyForageFactor(...)`, with caller geography args echoed as ignored.
+- Catalog value: `src/farmbench/catalog/data/apiary/apiary.json` publishes `near_bloom_placement_factor = 1.15`.
+- `src/farmbench/engine/apiary-quality.ts:512-538` — `geographyForageFactor` rewards short bloom distance (floor 0.6), water proximity, shade and windbreak.
+- `src/farmbench/engine/bees.ts:1052-1113` — `placementFactor` multiplies `nectarFlow` every night during the nectar season, so placement is a persistent baseline.
+- `BLOOM_CROPS` = canola, sunflower, pumpkin, potato, alfalfa, cover_mix — all are valid `CROP_IDS` (`catalog/schemas.ts:43-66`).
 
-`lat.md/livestock.md#Apiary` documents `bloomBonusForField` over a cut window and `harvestCapacity`; prompt §3.2 asks whether `near_bloom` placement and `bloomBonusForField` raise the baseline.
+**Assessment:** Exposed, reachable and consequential; no dead constant. `assessHiveSiting` (`apiary-quality.ts:675`) separately grades hazardous sites and feeds `hazardFactor` to the same gain.
 
-## What works
-
-- `manageBeesPlace` (`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:50-233`) stores `placement`, `placementFactor` and a field seam; `apiaryPlacementFactor(site, catalog.near_bloom_placement_factor)` uses the catalog `1.15` (`catalog/data/apiary/apiary.json:28`).
-- `geographyForageFactor` (`apiary-quality.ts:512-538`) rewards short distance to bloom and water; it is applied at `registry-livestock-bees-actions.ts:135-150`.
-- The daily tick reads the seam field and calls `bloomBonusForField` with live crop/stage/cut ordinal (`src/farmbench/engine/bees.ts:915-937`); a blooming `BLOOM_CROPS` field in `flowering` or `grain_fill` returns `nectarMultiplier 1.25, blooming:true` (`apiary-quality.ts:722-735`), which multiplies daily nectar flow (`bees.ts:956-960`).
-
-## What is broken / missing
-
-- The bonus requires an `apiarySeam` with `fieldId`; a plain `site=near_bloom` with no briefing gets no field bonus. `requireStandPlan` only blocks pollination-contract colonies (`registry-apiary-upkeep.ts:118-149`), so this is a discoverability/wiring choice, not a hard block.
-- `bloomBonusForField` accepts `grain_fill` as a bloom state (`:726-728`), so the bonus can persist past anthesis.
-
-## How to fix
-
-Make `manage_bees place` accept `fieldId` as a documented first-class argument in its description, and restrict the bonus to the `flowering` stage if the calendar is meant to be anthesis-only.
+**Fix:** none.

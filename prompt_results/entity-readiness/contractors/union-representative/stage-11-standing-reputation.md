@@ -1,49 +1,54 @@
-# Stage 11 — Standing and reputation
+# Stage 11: Standing and reputation
 
-**Stage verdict: Fully functional as standing-neutral (explicitly flagged).**
-No consultation path moves buyer/lender standing or reputation bands.
+Checks whether the engagement moves a standing band.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_consultation` (order 92.6, domain `observe`, phase `M/A/E`; actions request/status/apply_advice/cancel/resolve_second_opinion) and `consult_union_rep` (order 92.65, domain `observe`, phase `M/A/E`); alias `request_consultation` → `manage_consultation` via `CONSULTATION_TOOL_ALIASES` |
+| Exported schema | `manage_consultation` has a hand-written closed schema admitting action/verb, specialistId/specialist_id, topic/subject, brief/question, requestKey/key, id variants with conditional required clauses. `consult_union_rep` declares no inputSchema; `TOOL_REGISTRY` generates a closed fallback from `fallbackArgKeysFor('consult_union_rep')` = `['action'] + COMMON_TOOL_ARG_KEYS`, which does not contain brief/question/requestKey/letterId (H-1). Dispatcher validation uses the broad open `validationInputSchema`, so direct calls still pass. |
+| Registration / availability | `consultationToolEntries` spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` throws on duplicate names at module load; no `available`/`prerequisite` filter, so both entries are provider-visible and phase-available in M/A/E. |
+| Handler | `manage_consultation` case 'request' → `requestConsultation`; case 'cancel' → `cancelConsultation`; `consult_union_rep` → `requestConsultation(state,'union_rep','labour',brief,...,requestKey)`; `pay_payroll` → `unionRepLabourBlock`. |
+| Engine mutation | Appends a `ConsultationRecord` to `extendedSystems.consultations.requests`, posts a balanced `professional_fees` debit / `cash` credit of 5,000c, and recomputes `finance.cashCents` from the ledger. |
+| Scheduler / Night caller | `advanceConsultationNight` is called from `src/farmbench/engine/finance-system.ts#createFinanceSystem` on Night; resolves due replies on the isolated `consult.reliability` stream. |
+| Persisted state / invariants | `extendedSystems.consultations.requests`; caps `MAX_CONSULTATIONS`=24 and `MAX_CONSULTS_PER_SPECIALIST`=6/year; validated by `assertConsultationState` in `invariants-extra.ts`, reached from `assertStateInvariants`. |
+| Observation / alert | `consultationAlerts` (pending/ready/expired, deadlineDay=arrivalDay) is spread into observation via `observe-views.ts#buildObservationContext`; `CONSULT_REPLY_READY` notice on resolution; `manage_consultation status` publishes fee, lag, accuracy, bias, topics, confidence, suggestion and expiry. |
+| Ledger / NAV settlement | `postLedgerEntry` debits `professional_fees` 5,000c / credits `cash`; cancel refunds by crediting `professional_fees` and debiting `cash` for union_rep; `scoreFarmRun` reads `computeNav` from ledger-derived cash. |
+| Exact source symbols | `consultation.ts#requestConsultation#advanceConsultationNight`; `reputation.ts#COUNTERPARTY#adjustReputation` |
+
+## Stage-specific reality
+
+`requestConsultation` calls `adjustReputation` only for vet, agronomist and nutritionist (`consultation.ts:466-498`); `advanceConsultationNight` likewise adjusts only those three (`:646-667`). No union_rep branch touches `COUNTERPARTY` or a reputation score. Therefore STRONG/STABLE/WATCH/RESTRICTED bands are not moved by a labour consult.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `requestConsultation` writes no community/reputation/lender state | `src/farmbench/engine/consultation.ts:246-274` | source-verified |
-| `advanceConsultationNight` writes no standing state | `consultation.ts:298-344` | source-verified |
-| Letter `consult_union_rep` dispatch calls only `requestConsultation` | `src/farmbench/tools/registry/letters.ts:44-53` | source-verified |
-| Standing/reputation writers live in separate modules with no consultation caller | `src/farmbench/engine/reputation.ts#adjustReputation`, `community.ts#adjustNeighbourStanding`, `buyer-standing.ts#getBuyerStanding`, `credit.ts#applyRatingEvent` (call scan) | source-verified |
-| STRONG/STABLE/WATCH/RESTRICTED bands are not moved by a labour consultation | source-verified absence of any writer reachable from consultation paths | source-verified |
-| Design intent: standing is earned through sale behavior and complaints | `lat.md/community-welfare.md:19-23`; `lat.md/finance.md:23` | committed-artifact |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Union-rep booking is standing-neutral | consultation.ts:466-498,646-667 | source-verified | full |
+| No cosmetic band with a live caller | repo-wide caller scan | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** No standing-related field is admitted
-  by `manage_consultation` or by the `consult_union_rep` letter route.
-- **Registration / availability predicate.** Not applicable; no standing gate
-  exists on the consultation tool.
-- **Handler.** `registry/consultation.ts:27-87`; `registry/letters.ts:44-53`.
-- **Engine mutation.** Only the consultation seam, ledger, cash, notices. No
-  call to `adjustReputation`, `adjustNeighbourStanding`, `applyRatingEvent`,
-  `recordSaleReputation`, or `creditProductAvailable` state.
-- **Scheduler / Night caller.** `finance-system.ts:139` →
-  `advanceConsultationNight`, which emits only `CONSULT_REPLY_READY` notices
-  (`consultation.ts:335-342`).
-- **Persisted state + invariants.** No standing field is written, so no
-  cross-invariant effect; `assertCommunity`/`assertReputation`
-  (`invariants.ts:130-131`) remain unaffected by a consultation.
-- **Observation / alert.** No standing readout changes after a union-rep
-  engagement. `manage_mail status` and `get_owner_status` expose unrelated
-  standing values.
-- **Ledger / NAV settlement.** The engagement has no standing-driven price or
-  terms adjustment; its only settlement effect is the fee debit (stage 10).
-- **Exact source symbols.** `requestConsultation` (`consultation.ts:183`),
-  `advanceConsultationNight` (`consultation.ts:282`), `adjustReputation`
-  (`reputation.ts`), `adjustNeighbourStanding` (`community.ts`),
-  `applyRatingEvent` (`credit.ts`).
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Findings referenced
+## Findings
 
-None requiring a fix — the absence of a standing effect is **explicitly
-verified**, not a defect: the prompt asks that standing-neutrality be flagged,
-and it is. If a future design wants union representation to affect lender or
-buyer terms, that would be a new mechanic with a new live caller, not a repair
-of existing behavior.
+none recorded for this stage
+
+## Stage verdict
+
+Standing-neutral explicitly; this is a documented product decision, not a dead helper.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

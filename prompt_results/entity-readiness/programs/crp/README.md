@@ -1,45 +1,38 @@
-# Audit pack — `crp` program (Conservation Reserve Program)
+# `crp` program (Conservation Reserve) — entity audit
 
-Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
+## Verdicts
 
-## Overall verdict
+| Dimension | Verdict |
+|---|---|
+| Overall | **Partially functional** |
+| Technical support | **Partially functional** — parcel-scoped enrolment, eligible-parcel gating, stacking conflicts, 10–15 year contract disclosure, calibrated Night rental, breach fine/unenrollment and once-only marker are live. Gaps: the advertised annual payment is a stale flat rate, the published signup window is not enforced, and the prompt's "no CRP payment at Night" premise is obsolete. |
+| Economic viability | **Not verifiable** — no authorized fixed-seed 365-day dispatcher probe; source-derived arithmetic only. |
 
-**Partially functional**.
+## Frame / evidence labels
 
-## Technical support
+- Seed **7**, ruleset `standard`, opening scenario: default farm with a `program_eligible` parcel, horizon 365 days / 1460 ticks; second-season continuity from source. **No dispatcher probe, `bun test`, full check chain or live provider was run.**
+- **source-verified** current `src/farmbench`; **committed-artifact** design docs; **runtime-probed** none; **historical** prior audits not used for status.
 
-`enroll_crp`, `unenroll_crp`, stacking conflicts, `crp_planting` violation and day-200 rental with breach/clawback are live. Enrolment ignores the `program_eligible` flag and published calibrated terms; `crpEnrollmentEffects` has no caller; `apply_grant(programId:"crp")` is a no-op receipt.
+## Critical correction to the prompt premise
 
-## Economic results
+The prompt asks to confirm "the absence of a CRP payment at Night". Current source **does** pay CRP at Night: `engine/finance/transfers-night.ts#crpRentalNight:282` is called by `engine/finance-system.ts:137`. It uses the calibrated band (`CALIBRATED_PROGRAMS.crp`: 24,500–29,000¢/acre, 5,000,000¢ annual cap, payment month 10) and a `crp_paid:<year>` once-only marker. `postFsaArcPlc` still filters only `arc_plc:`/`ARC:`/`PLC:` elections, so **that** boundary claim is correct; it is not the CRP settlement authority.
 
-Source-derived: 35-acre CRP-ready strip at 15,000c/acre pays 525,000c at day 200, below the published 24,500-29,000c/acre band and with no 10-year commitment or annual cap. No runtime claim.
+## Verified loop
 
-## Entity identity and terms
+- `enroll_crp` (`tools/registry/leases.ts:1614`) checks catalog `program_eligible`, owned-or-leased-with-active-lease, duplicate `crp:<parcel>`, and stacking conflicts; writes the application and a conservation restriction on leased parcels.
+- `apply_grant programId=crp` returns `UNSUPPORTED` with `enrollingTool:'enroll_crp'` and discloses eligible parcels (`tools/registry/programs.ts:266–289`).
+- `get_programs` publishes contract years 10–15, payment month/day, annual cap and deadline (`tools/registry/observe.ts:1288–1320`).
+- `crpRentalNight` pays on `crpPaymentDay()` or legacy day 200, withholds on planted-cover breach (`CRP_BREACH` notice + 25,000¢ fine or lease clawback), unenrolls breached parcels, and marks `crp_paid:<year>` once.
+- `crpEnrollmentEffects` is called (advisory readout) in `enroll_crp` data at `leases.ts:1719`; `allocateExtendedPrograms` has no production caller.
 
-`crp` — conservation enrolment on `crp:*` parcel keys; live payment is day-200 rental from `crpRentalNight`, not FSA day-215 settlement.
+## Top findings
 
-## Stage index
+| ID | Sev | Summary |
+|---|---|---|
+| CR-01 | High | Advertised `annualPaymentCents` (15,000¢/acre) disagrees with Night's calibrated band (≈26,750¢/acre) |
+| CR-02 | Medium | Published Sep 16–Dec 11 signup window and day-30/137 gates are not enforced by `enroll_crp` |
+| CR-03 | Low | Prompt's "no production caller / no Night payment" premises are stale |
 
-- [Stage 01 — Identity and terms](stage-01-identity-terms.md)
-- [Stage 02 — Eligibility and enrolment](stage-02-eligibility-enrolment.md)
-- [Stage 03 — Acreage, deadlines and records](stage-03-acreage-deadlines-records.md)
-- [Stage 04 — Payment computation](stage-04-payment-computation.md)
-- [Stage 05 — Night posting and once-only settlement](stage-05-night-posting.md)
-- [Stage 06 — Live path versus advisory](stage-06-live-path-advisory.md)
-- [Stage 07 — Observation and alerts](stage-07-observation-alerts.md)
-- [Stage 08 — Profit, invariants and repeatability](stage-08-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Stage documents
 
-## Findings summary
-
-- **P-02** [High] — `crpEnrollmentEffects` and `allocateExtendedPrograms` have no production caller
-- **P-03** [High] — `postFsaArcPlc` pays ARC/PLC only, never CRP
-- **P-04** [High] — CRP live path ignores published calibrated terms and the parcel eligibility flag
-- **P-05** [High] — Acreage-report day 137 is not enforced
-- **P-08** [Medium] — `get_programs` exposes the raw seam only
-- **P-09** [Medium] — Generic `crp` submission through `apply_grant` is a no-op receipt
-
-## Trace convention
-
-Every stage document carries an evidence matrix and the full trace: TOOL_REGISTRY → exported schema → `availableToolsForState` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`. Helpers with no live caller are findings. No runtime success is claimed.
+Existing per-stage matrices/traces are in `stage-01-identity-terms.md` … `stage-08-profit-invariants-repeatability.md`. **Current-source corrections in `findings-and-fixes.md` override stale stage claims** (notably stage-04's "no production caller / postFsaArcPlc is the only payment" narrative). Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).

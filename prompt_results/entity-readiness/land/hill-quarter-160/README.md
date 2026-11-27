@@ -1,26 +1,22 @@
 # Audit pack — hill quarter 160 (`land/hill-quarter-160`)
-
-This pack audits one FarmBench entity end to end against current source. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
+Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
 ## Overall verdict
 
-**Partially functional**.
-
+**Partially functional**
 ## Technical support
 
-Rent auction is reachable: engine reserve uses C-soil multiplier 0.82 and cap rate 0.032; neighbour bids and below-reserve/outbid rejections are specific. Capital-gain path and the advisory land-rights helpers remain dead.
-
+Soil, zones, drainage, lease, auction, observation and sale handlers are registered and wired to engine/Night helpers. The soil-quality NAV bucket is live for C ground; the soil rent multiplier is 0.82. Capital gain is inert in the 365-day horizon and the financed-buy down payment is caller-sized.
 ## Economic results
 
-Not established. The rent lot quotes an engine reserve well below the catalog rent_cents_per_acre (28,000c), a catalog/engine drift; no runtime settlement was probed.
+Not established. Source arithmetic shows a year-0 sale posts zero gain; the year-1 revaluation marks the parcel at 1,215,000 c/ac against a 340,000 c/ac catalog price. No fixed-seed run was probed.
+## Persona / frame
 
+AI agent evaluating cheap, weaker C-class ground for a 365-day season: lime/amendment/drainage path, lease-or-buy, erosion/runoff and NAV contribution. Seed/ruleset/horizon not probed.
 ## Entity identity
 
-160 acres, soil C, 340,000c/acre, rent auction lot auction_hill_quarter_rent (opens 250, closes 265).
-
+160 acres, soil C, 340,000 c/ac, rent auction lot `auction_hill_quarter_rent`; rent multiplier C=0.82.
 ## Stage index
-
-- [Stage 01 — Identity, catalog and discovery](stage-01-identity-catalog-discovery.md)
+- [Stage 01 — Identity, catalog and discovery](stage-01-identity-catalog-and-discovery.md)
 - [Stage 02 — Acquisition and tenure](stage-02-acquisition-and-tenure.md)
 - [Stage 03 — Lease terms and renewal](stage-03-lease-terms-and-renewal.md)
 - [Stage 04 — Soil state and quality](stage-04-soil-state-and-quality.md)
@@ -32,17 +28,15 @@ Not established. The rent lot quotes an engine reserve well below the catalog re
 - [Stage 10 — Observation and alerts](stage-10-observation-and-alerts.md)
 - [Stage 11 — Sale, capital gain and lien](stage-11-sale-capital-gain-and-lien.md)
 - [Stage 12 — Profit, invariants and repeatability](stage-12-profit-invariants-and-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
+- [findings-and-fixes.md](findings-and-fixes.md)- [verification.md](verification.md)
 ## Findings summary
-
-- **F-13** [High] — Documented land-rights and lease advisory helpers have no live caller
-- **F-02** [High] — Capital-gain path is structurally zero and land mortgage is never written
-- **F-06** [Medium] — Prompt-note defects are stale in current source
-- **F-12** [Medium] — Missed-notice renegotiation expiry uses pending status (verified live)
-- **F-10** [Medium] — Observation does not expose parcel-level features or auction soil class
+- **F-01** [High] — Capital gain is inert within the 365-day horizon; the year>=1 revaluation is an unpersisted jump
+- **F-02** [High] — Financed purchase lets the caller pick the down payment with no published LTV or lender gate
+- **F-03** [Medium] — Land-rights helpers are live only as advisory read quotes, not settlement
+- **F-04** [Medium] — Rotation-quality helper chain has no live caller
+- **F-05** [Medium] — Zone roll-up factor is published in a read view but is not itself a settlement input
+- **F-10** [Low] — Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
 
 ## Trace convention
 
-Every stage document carries an evidence matrix and the full trace: TOOL_REGISTRY → exported schema → `availableToolsForState` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`. Advisory-only helpers with no live caller are reported as findings. No runtime success is claimed.
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.

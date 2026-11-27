@@ -4,21 +4,21 @@ Question: does the agent see machine condition, fuel and freezing-season state?
 
 ## Design intent
 
-`lat.md/machinery-labor.md#Machinery wear` and `lat.md/tool-catalog.md#Machinery and labor`: machinery tools report condition/fuel; `lat.md/tools.md#Observations` publishes readiness views.
+`lat.md/tool-catalog.md#Machinery and labor` places `get_machinery_status` at order 43; `lat.md/machinery-labor.md#Machinery wear` makes condition/fuel the capacity basis.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/tools/registry/machinery.ts:185-299` (`get_machinery_status`) returns per machine: `condition`, `engineHours`, `outOfService`, `fuelTankL`, `fuelCapacityL`, `winterDiesel`, `inFuelRegime`, `usableFuelL`, `lowFuelReserve`, `freezing` (`:276`), `freezingBasis` (`:277-278`), `coldStartRiskPct` (`:279-281`, computed from the live `coldStartFailureRisk` when no stamp exists), `laidUp`/`layUpYearIndex`/`layUpDay` (`:282-284`), `weatherWearDeltaPct`/`mudWorkHours` (`:285-286`). The handler derives temperature from `weatherForRunDay` (`:192-204`).
-- `src/farmbench/engine/observe.ts#buildObservation` publishes `infrastructure.machines` with `coldStartRiskPct`, `laidUp`, `freezing`, `mudWorkHours` (`:943-951`, assembled `:1324`).
-- `src/farmbench/engine/observe-alerts.ts:882-900` emits a medium alert when `coldStartRiskPct >= 25`, plus a `laidUp` notice; `noticeEnablingTool` maps `MACHINE_BREAKDOWN` → `repair_machine` (`:1411`).
-- Fallback schemas expose `machine_id`, `field_id` etc. for `get_machinery_status` and `grade`, `litres`, `machineId` for `refuel` (`input-schema-fallbacks.json`).
+- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` registers `get_machinery_status` at order 43 (per catalog) and publishes `winterDiesel`, `coldStartRiskPct` derived from `coldStartFailureRisk(machine.winterDiesel === true, freezing)` (`:777-804`).
+- `src/farmbench/engine/observe.ts#buildObservation` publishes `infrastructure.machines[]` with `coldStartRiskPct`, `laidUp`, `freezing`, `mudWorkHours`, `condition`, `grounded`, `available`, `layUpStructureId` and optional `enablingTool` (`:1942-1954`); `observe-views.ts#projectMachineryView` stamps the same values (`:1524-1529`).
+- `src/farmbench/engine/observe-alerts.ts:1102-1108` emits a cold-start alert when `coldStartRiskPct >= 25` with an enabling hint to store or refuel with winter diesel.
+- Fallback schemas exist for `get_machinery_status`, `refuel` and `lay_up_machine` (`input-schema-fallbacks.json`), so native tool callers can express machine ids and fuel grade.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- The cold-start alert names `configure_machine` as its enabling tool (`observe-alerts.ts:889`) even though the real mitigations are `refuel(grade:'winter')` and `lay_up_machine`. A text-only agent following the alert would call an unrelated configuration tool.
-- `coldStartRiskPct` is emitted by the machinery tick only when a machine has actually worked on a freezing day (`machinery-system.ts:232,250`); before that, the tool computes it live from the current weather (`:279-281`), so the observed number can differ from the stamped one.
+- `coldStartRiskPct` is a derived status field; the actual breakdown uplift is applied only in `createMachinerySystem` (`machinery-system.ts:317-320,379`), so the status number is a risk readout, not a booked probability. No tool publishes the combined probability (base hazard + neglect + cold, capped 0.6) that will actually be rolled.
+- `winterDiesel` is shown, but the date/deadline for switching grade is not; `daysUntilFreezingSeason` (`machinery.ts:1256`) is engine-only.
 
 ## How to fix
 
-- Change the cold-start alert's `enablingTool` to `refuel` (with a secondary `lay_up_machine`).
-- Persist `coldStartRiskPct` at the first freezing night regardless of field work, so observation and settlement agree.
+- Publish `effectiveBreakdownProbabilityPct` per machine in `get_machinery_status`, mirroring `machinery-system.ts:367-380`.
+- Publish `daysUntilFreezingSeason(clock.day)` in the same status block.

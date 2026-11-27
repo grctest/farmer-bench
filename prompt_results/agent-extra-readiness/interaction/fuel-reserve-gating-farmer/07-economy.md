@@ -1,32 +1,20 @@
 # Stage 7 — Economy
 
-## Question
+Persona step: decide whether careful bulk buying and reserve management lower real cost and change throughput.
 
-Does careful bulk buying and reserve management lower real cost and change throughput?
+## Source-verified
 
-## Intended contract (docs)
+- `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`: 1000 L → 5%, 500 L → 2%, no stacking; `DIESEL_PRICE_CENTS_PER_L = 120`, `FUEL_DELIVERY_FEE_CENTS_PER_L = 15`; `fuelDeliveryCostCents(litres, price)` = `litres * (price + 15) - round(gross * discount)`.
+- `refuel` yard path uses that helper for the shortfall and posts `prepaid_expenses`/`cash` (stage 2), so bulk buying really does reduce cash outlay at delivery.
+- `postWorkOrderCosts` regime branch prices burn at base 120¢/L regardless of what was paid (stage 6), so the *operating* cost line does not reflect the discount.
+- Reserve management changes throughput: `machineCapabilityVerdict` refuses work at ≤5 L and `machinery-system.ts:466-477` pauses dry orders, so a farm that fails to refuel loses field hours. This part is live.
 
-`lat.md/machinery-labor.md#Fuel and logistics` (line 17) publishes tiered bulk discounts; `lat.md/scheduler.md#Work scheduling#Capacity` (lines 25–29) says crew, machines and trucks bound how much work a phase absorbs; `lat.md/agent-readiness.md#Agent readiness audits` (lines 3–5) defines readiness as tools reaching real state mutations across a 365-day season.
+## Runtime probe (seed 1)
 
-## What works
+Pump refuel of 60 L charged 140¢/L and posted `fuel_expense 8400/cash 8400`; a 1000 L delivery would instead use `fuelDeliveryCostCents` (5% tier). No bulk-delivery or full burn-cost reconciliation probe was run, so the saving is **source-verified** at the quote helper and pump probe, not end-to-end probe-observed.
 
-- **Bulk tiers are live and real cash.** Helper/probe values: 100 L → 13,500¢ (0%), 500 L → 66,150¢ (2%), 1000 L → 128,250¢ (5%). The 1000 L yard order debited `prepaid_expenses` 128,250¢ and credited `cash` 128,250¢; the 6,750¢ discount is visible in the response and in `discountCents`. This is a genuine saving versus 135,000¢ at list price.
-- **Reserve management changes throughput in one direction.** A 4 L tank allowed one 5.497 h till pass and then a dry pause at 86.4% (stage 5); refilling and reactivating completed the order (probe3). Without any tank, throughput was uninterrupted but physically unfuelled; with a dry tank, throughput stops until the agent intervenes.
-- **Fuel stock is consumed from inventory.** In the year probe, the opening 1000 L diesel lot fell to 440 L after eight 70 L machine fills; `fuel_expense` debits totalled 67,200¢ (8 × 70 × 120¢).
+## What works / what is broken
 
-## What is broken or missing for an AI agent
-
-- **Bulk savings do not lower the operating cost the agent is charged for work.** The scheduler still posts `hours × 12 × 100¢` regardless of what the litres cost (stage 6). A 5% delivery discount changes the `prepaid_expenses`/`inventory` posting only; the `fuel` debit is unchanged. There is no feedback loop from cheaper litres to cheaper field work.
-- **Reserve management cannot be optimised from the tools.** No burn forecast, no reserve threshold, no incoming-fuel ETA in `buildObservation` (stages 1 and 4), so "careful" buying is guesswork rather than a decision with observable inputs.
-- **A dry tank is a hard throughput trap unless the agent knows the undocumented recovery.** `resume_work_order` refuses even with a full tank (stage 5); only `activate_work_order` resumes it. An agent using the obviously named recovery tool loses the remaining 13.6% of the order until auto-cancel (`AUTO_CANCEL_PAUSED_DAYS: 21`).
-- **Full-year cash evidence is dominated by other systems.** The year probe ended at day 365 / 1456 ticks with `fuel` 49,797¢ and `fuel_expense` 67,200¢, but the tractor went `MACHINE_OUT_OF_SERVICE` around day 210 and later `refuel` calls returned `TANK_FULL` — throughput stopped from wear, not from fuel. Fuel decisions are not the binding constraint on this seed.
-
-## Fix
-
-1. Price work-order fuel from the actual litres and their paid price (stage 6 fix 1–2), so a 5% bulk tier reduces the `fuel` posting on every progressed hour.
-2. Expose reserve, burn forecast and incoming delivery ETA in the observation fuel view (stages 1/4 fixes) so the agent can compute an economic order point.
-3. Make `resume_work_order` fuel-aware (stage 5 fix 2) so avoiding a dry pause actually preserves throughput with the documented tool.
-
-## Evidence citations
-
-`src/farmbench/engine/machinery.ts#FUEL_BULK_DISCOUNT_TIERS:554-558`, `#fuelDeliveryCostCents:572-580`; `src/farmbench/tools/registry/machinery-logistics.ts#scheduleFuelDelivery:453-533`; `src/farmbench/engine/scheduler/index.ts:938-945,1158`; `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity`; `src/farmbench/engine/machinery-system.ts:189-201`; probes `fuel-probe.out2.json` fields `stage2.quoteHelpers`, `stage2.order1000`, `stage2.delivery`, `stage45.pausedOrder`; `fuel-probe2.out.json` fields `recovery`, `year.ledger`, `year.workSamples`, `year.finalDieselLots`.
+- **Works**: bulk discount is real at the delivery quote; reserve gating really changes schedulable throughput.
+- **Broken**: the discount does not flow into the scheduler's regime burn posting, so NAV/cost reports understate or misattribute the benefit depending on the path.
+- **Fix**: implement the stored-price fix from stage 6; add a short probe comparing `refuel` delivery cash with the subsequent `postWorkOrderCosts` fuel debit for the same litres.

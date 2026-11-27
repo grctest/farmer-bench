@@ -1,31 +1,23 @@
-# Stage 7 — Profit (ration / FCR)
+# Stage 7 — Profit (ration and FCR farmer)
 
-**Stage verdict:** Not verifiable.
+**Stage verdict: Not verifiable.** Feed-to-gain mechanics are source-verified as live. Feed-conversion economics are not measured by scoring and were not runtime-probed.
 
-**Scope:** reconcile feed purchases, storage loss, treatment cost, weight/condition, mortality, product/cull settlement and NAV across a full season and a second feeding cycle; separate technical support from economic viability.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current symbol / entry | Evidence | Notes |
+| Question | Evidence source | Evidence class | Result |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified | Sale/report tools M/A/E or `*`. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` | source-verified | Sale/delivery keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Settlement routes to real handlers. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`, `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | source-verified | Product/cull settlement. |
-| Engine mutation | `src/farmbench/engine/livestock-tick.ts#finalizeHerdTick` (384–419) | source-verified | Gain and health settle into persisted herd state. |
-| Scheduler / Night caller | `src/farmbench/engine/finance-system.ts#createFinanceSystem`, `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Night settlement and NAV recompute. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Ledger and inventory constraints. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` | source-verified | Read-only decision support. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `docs/reference/scripted-year-baseline.json` (committed-artifact) | source-verified / committed-artifact | Published seed profitability flags verified bidirectionally. |
+| Does ration completeness change gain? | `herdDiscipline` `livestock-husbandry.ts:290` | source-verified | Yes |
+| Are component lots debited and valued? | `registry-livestock.ts:588-660,751` | source-verified | Yes |
+| Is FCR scored in NAV? | `scoring.ts#scoreFarmRun`; `livestock-ration.ts#gainPerKgFeed/#herdRationStatus` | source-verified | No dedicated FCR bucket |
+| Is there an FCR counterfactual? | `lifecycle-drivers-environmental.ts:812` `herdLens('livestock-cold-winter-ration-farmer', 'herd feed reserve + health', HEALTHY, WEAK, ['full-ration','short-ration'])` | source-verified + committed-artifact | Only a feed-reserve/health proxy, not FCR |
+| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically |
 
-## Positive path
+## Complete trace
 
-Feed cost leaves inventory value at feed time, gain and mortality settle through the Night tick, and product/cull sales post cash through the sale gate; scoring recomputes NAV from inventory plus feed-reserve value (scoring.ts:448–456). The committed reference reports published `profitable` flags checked against recomputed profit (committed-artifact, not recomputed here).
+Feed purchases, storage loss, treatment cost, weight/condition changes and mortality post through `postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `computeNav` (`src/farmbench/engine/scoring.ts:757`). No careful-versus-wasteful feed conversion control was run, and the published ration lens transforms herd feed reserve/health rather than ration scoring, so feed efficiency margin cannot be asserted.
 
-## Negative / guard path
+## Findings raised in this stage
 
-No fixed-seed season was executed, so no persona-specific terminal NAV is observed. The committed reference leaves seed 1 unprofitable and no ration/FCR counterfactual band exists, and RF-01's declarative completeness can overstate ration-backed gain; therefore economic viability of the feed-efficiency persona is not demonstrated.
-
-## Findings
-
-- RF-02 (High): no persona profitability band; committed seed 1 unprofitable — [findings-and-fixes.md](findings-and-fixes.md).
+- **RF-02 (High, design):** missing FCR counterfactual; see findings-and-fixes.md.

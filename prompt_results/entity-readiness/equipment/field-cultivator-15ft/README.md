@@ -1,44 +1,37 @@
-# Field cultivator (15 ft) — entity readiness audit (`field_cultivator_15ft`)
+# Field cultivator (15 ft) — agent-readiness audit index
 
-Standalone, source-first audit of one tillage implement. Read-only: no source, tests, catalogs, config or `lat.md/` were modified. Dispatcher probes were **not authorized**; all runtime claims are marked `runtime not re-probed`.
+Scope: the single `field_cultivator_15ft` machine (`Field cultivator (15 ft)`), field_cultivator_15ft/T1, 150 hp, 4.6 m, catalog-derived, till, 0-day lead lead, prices 1,200,000 / 630,000 / 27,000 cents; starting state: Starting fleet row: condition 60 with a 600,000¢ resale anchor, asserted at opening (`src/farmbench/engine/scenario.ts:389-434`).. Read-only, source-first audit. Source, tests, catalogs, config, `lat.md/` and sibling audit folders were not modified.
 
-## Scope and persona
+## Persona and evidence posture
 
-- **Entity**: `field_cultivator_15ft` ("Field cultivator (15 ft)"), a tractor-mounted T1 `tillage` implement with `till` capability, 150 hp requirement, 4.6 m working width and a 0-day catalog lead (`src/farmbench/catalog/data/equipment.json:329-354`).
-- **Ruleset**: `standard` (default leaderboard ruleset; `realism_v1` seams noted where relevant).
-- **Opening scenario**: canonical `standard` opening (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`), built from `equipment.starting_fleet` in `src/farmbench/engine/scenario.ts:346-374`.
-- **Horizon**: 365 days / 1,460 ticks (`DAYS_PER_CROP_YEAR`, `src/farmbench/core/calendar.ts:12`; `SEASON_HORIZON_DAYS`, `src/farmbench/season/manager.ts:8`).
-- **Seed**: no dispatcher run executed. Seed 1 is the declared *would-be* probe seed but **no seed-1 profitability or success result is claimed**. Evidence is `source-verified`; published reference numbers are `committed-artifact`; older persona audits are `historical`.
+- Fixed inputs recorded for any evidence used: seed **3** (the only profitable published reference seed), ruleset **`standard`**, opening **`CANONICAL_OPENING_ID`** (`src/farmbench/engine/state/opening-scenarios.ts`), horizon **365 days / 1460 ticks**. No seed-1 or generic reference profitability is attributed to this entity.
+- All material claims are **source-verified**; committed reference artifacts are **committed-artifact** evidence only; prior audit claims are **historical**. **runtime-probed**: none — no dispatcher probe was authorized or run.
+- No `bun test`, full check chain, or live model provider was used.
 
-## Overall verdict
+## Verdict summary
 
-**Partially functional.**
+- **Overall: Partially functional**
+- **Technical support: Partially functional** — catalog/acquisition, configuration gates, scheduler, wear/service/repair, lay-up/cold exposure, settlement and invariants are live; the residual gaps below are notice-only, invisible-to-agent or unwired seams.
+- **Economics: Not verifiable** — no fixed-seed 365-day entity run was performed, so no entity margin or capacity-attributable profit delta is claimed.
 
-- **Technical support**: partially supported. Catalog identity, acquisition, work-order creation, trafficability/no-till gates, fuel posting, wear/breakdown, repair, lay-up, auction, ledger and NAV are wired in current source; but the implement-attachment/horsepower gate is bypassable, there is no cultivation depth or pass-count setting, no seedbed state, no tillage calibration seam, field capacity is not derived from the 4.6 m width, the catalog 600,000¢ resale anchor is not the persisted basis, and the lease-return seam is unwired.
-- **Economic result**: **Not verifiable** from a source-only audit. Runtime was not re-probed; no fixed-seed 365-day profitability for this implement is claimed. Source shows real cash costs (fuel, wear, service, repair, lay-up) and a real NAV line, but no direct seedbed/weed-flush NAV credit.
+## Stage documents (§3 of the prompt)
 
-## Stage verdicts
-
-| Stage | Document | Verdict |
+| Stage | File | Bottom line |
 |---|---|---|
-| 1 Identity, catalog, acquisition | [stage-1-identity-catalog-acquisition.md](stage-1-identity-catalog-acquisition.md) | Partially functional |
-| 2 Work enabled & compatibility | [stage-2-work-enabled-compatibility.md](stage-2-work-enabled-compatibility.md) | Partially functional |
-| 3 Best/worst field conditions | [stage-3-field-conditions.md](stage-3-field-conditions.md) | Fully functional (source) |
-| 4 Settings, depth, calibration | [stage-4-settings-depth-calibration.md](stage-4-settings-depth-calibration.md) | Not functional |
-| 5 Operation, capacity, buffers, refuel | [stage-5-operation-capacity-refuel.md](stage-5-operation-capacity-refuel.md) | Partially functional |
-| 6 Wear, service, breakdown | [stage-6-wear-service-breakdown.md](stage-6-wear-service-breakdown.md) | Partially functional |
-| 7 Repair and parts | [stage-7-repair-parts.md](stage-7-repair-parts.md) | Partially functional |
-| 8 Winter lay-up and cold start | [stage-8-layup-cold-start.md](stage-8-layup-cold-start.md) | Partially functional |
-| 9 Crop-enterprise interaction | [stage-9-crop-interaction.md](stage-9-crop-interaction.md) | Partially functional |
-| 10 Resale, auction, NAV | [stage-10-resale-auction-nav.md](stage-10-resale-auction-nav.md) | Partially functional |
-| 11 Failure modes & recovery | [stage-11-failure-recovery.md](stage-11-failure-recovery.md) | Partially functional |
-| 12 Profit, invariants, repeatability | [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) | Not verifiable |
+| 1 Identity, catalog and acquisition | `stage-1-identity-catalog-acquisition.md` | Source-verified; see stage gate matrix and notes |
+| 2 Work enabled and compatibility | `stage-2-work-enabled-compatibility.md` | Source-verified; see stage gate matrix and notes |
+| 3 Best and worst field conditions | `stage-3-field-conditions.md` | Source-verified; see stage gate matrix and notes |
+| 4 Settings, depth and calibration | `stage-4-settings-depth-calibration.md` | Source-verified; see stage gate matrix and notes |
+| 5 Operation, capacity and refuel | `stage-5-operation-capacity-refuel.md` | Source-verified; see stage gate matrix and notes |
+| 6 Wear, service and breakdown | `stage-6-wear-service-breakdown.md` | Source-verified; see stage gate matrix and notes |
+| 7 Repair and parts | `stage-7-repair-parts.md` | Source-verified; see stage gate matrix and notes |
+| 8 Winter lay-up and cold start | `stage-8-layup-cold-start.md` | Source-verified; see stage gate matrix and notes |
+| 9 Interaction with the crop enterprise it serves | `stage-9-crop-interaction.md` | Source-verified; see stage gate matrix and notes |
+| 10 Resale, auction and NAV | `stage-10-resale-auction-nav.md` | Source-verified; see stage gate matrix and notes |
+| 11 Failure modes and recovery | `stage-11-failure-recovery.md` | Source-verified; see stage gate matrix and notes |
+| 12 Profit, invariants and repeatability | `stage-12-profit-invariants-repeatability.md` | Source-verified; see stage gate matrix and notes |
 
-## Supporting documents
+## Other deliverables
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings (C/H/M/L), each with exact fix plus positive and negative regression scenarios.
-- [verification.md](verification.md) — what was checked, evidence classes, authorization statement, and remaining verification gaps.
-
-## Finding counts
-
-Critical **0**, High **5**, Medium **6**, Low **3** (14 total). Top findings: `FC-01` (attachment/hp bypass), `FC-02` (no depth/pass setting or seedbed state), `FC-03` (600,000¢ anchor not engine basis), `FC-04` (lease return unwired), `FC-14` (single-machine binding — tractor/implement chain unmodeled).
+- `findings-and-fixes.md` — severity-ranked findings with exact file/symbol fixes and positive/negative regression scenarios.
+- `verification.md` — evidence classes, gate coverage, claim classification, verdicts and explicit non-claims.

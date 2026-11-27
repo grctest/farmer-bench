@@ -1,38 +1,30 @@
-# Verification record — `sorghum` entity audit
+# Verification record: Sorghum (millet) (`sorghum`)
 
-## What was read
+**Verdict**: Partially functional. **Technical**: Partially functional - the drought-hedge claim is implemented, but as an explicit 0.65 Ky entry rather than the prompt's stated missing-entry fallback; grade ladder remains corn-centric. **Economic**: Not verifiable - no fixed-seed dispatcher probe; the hot-site vs corn economics thesis was not re-run.
 
-- Prompt: `plan-prompt/crops-06-sorghum.md` (full, 94 lines).
-- Design map (non-test `lat.md/*.md`): `crops.md`, `crop-operations.md`, `catalog.md`, `catalog-domains.md`, `catalog-loaders.md`, `weather.md`, `land-water.md`, `nutrient-herd-detail.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `scheduler.md`, `machinery-labor.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, plus root `README.md` and `CHANGELOG.md`. Excluded `lat.md/tests/**`, `lat.md/.cache/**`, `plans/`, `deferred/`.
-- Source: direct reads and targeted searches across `src/farmbench/catalog`, `src/farmbench/engine`, `src/farmbench/tools`, `src/farmbench/runner`, and catalog JSON data. Every material claim in the stage documents carries a `file:line` symbol.
-- Prior audits were not consulted for status; they were only treated as historical context via the design-map prose that summarizes them.
+## What was done
 
-## What was verified, and by which method
+- Read the cited non-test `lat.md/*.md` implementation-map docs, root `README.md` and `CHANGELOG.md`.
+- Read current source files directly (catalog JSON, `catalog/`, `engine/`, `tools/`, `core/`, `state/`) and searched every named helper for a live caller.
+- Recomputed crop identity, seed population, GDD, window/final day, moisture/test-weight bands and specialty-programme resolution from source.
+- Recorded stale citations and absent callers as findings.
 
-| Method | Result |
+## What was NOT done
+
+- No `bun test`, full check chain, live model provider, or fixed-seed public-dispatcher probe (no explicit operator authorisation).
+- No claim of runtime success; no profitability measurement for this crop. Every runtime-dependent claim is labelled **not re-probed**.
+- `plans/` and `deferred/` were not consulted for current status, per the prompt.
+
+## Evidence labels used in this audit
+
+| Label | Used for |
 |---|---|
-| Source reading (`file:line`) | All 13 stages traced: registry → schemas/provider visibility → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants. |
-| Source-derived arithmetic | Confirmations: 70,000 seeds/ac accepted; 1,300 GDD / 38 °C ceiling applied; 450¢/bu catalog market base (500 is no-catalog fallback); Jul 5 = day 186 > day 170 final planting → 0.7 void factor; sorghum curve flatter than corn's Ky overlay; 15.5% hardcoded grade vs 18% severe gate. |
-| Caller search (`grep -rn`) | `WATER_STRESS_KY`/`waterStressCropIdFor` live call sites; `settledLotPriceCents` call sites (5 outlets); Night storage rot call sites; `MULCH_BONUS_CROPS`, tillage, header scope, invariants call sites; zero-caller helpers F-11. |
-| Duplicate registration check | Key crop tools (`plant_field`, `harvest_field`, `sell_spot`, `settle_elevator`, `get_field_status`, `get_crop_guide`, `manage_storage`, `fertilise_field`, `spray_field`) each registered in exactly one file. |
-| Dispatcher probe | **Not authorized — not executed.** Runtime behaviour not re-probed. |
-| `bun test` / full check chain / live providers | **Not executed**, per prompt §2. |
+| source-verified | current source symbols, constants, callers and catalog data read directly |
+| committed-artifact | catalog yield/price reference values (dated illustration, not realised revenue) |
+| historical | prior audit text / plan text that was not used to establish current status |
+| runtime-probed | none in this audit |
 
-## Evidence-class ledger
+## Reproducibility
 
-- **source-verified**: every claim in stages 1–13 and findings F-01…F-12; all `file:line` symbols were read from the current tree.
-- **committed-artifact**: README/CHANGELOG/remediation notes about published reference profitability flags and prior golden/reference artifacts. These are dated evidence, not proof of today's runtime.
-- **historical**: prior audit folders (`agent-readiness*/`, `code-quality*/`, sales/environmental) — not used to establish status.
-- **runtime-probed**: none.
-
-## Non-claims (explicit)
-
-- No claim that any dispatcher path succeeds, that a tool call returns `ok`, or that a 365-day run reaches terminal state. A source-only audit can prove a defect or an arithmetic impossibility; it cannot prove runtime success.
-- No claim of sorghum crop profitability, nor that sorghum outperforms corn on a hot dry site in a run. The curve difference is source-derived; the economic result is **not verifiable** here.
-- Seed 3 was recorded as the persona's fixed seed only to fix parameters; no seed-3 sorghum probe was run and no profitability is inferred from it.
-- One-seed or scripted-reference results are not treated as entity evidence.
-
-## Post-task checklist note
-
-- No source, test, catalog, config, or `lat.md/` file was modified. All deliverables are confined to `entity-readiness/crops/sorghum/`; sibling folders were not touched.
-- `lat check` was attempted as required by `AGENTS.md`; the tool reported **"Check failed"** with no diagnostic detail, and the `lat` CLI is not present on `PATH` in this environment. Since this audit made no `lat.md/` changes and the prompt forbids modifying `lat.md/`, no corrective edit was made. This result is recorded here rather than suppressed.
+- Persona recorded in `README.md`: seed `farmbench-crop-audit-sorghum`, ruleset `standard`, opening `standard`, horizon 365 days.
+- To convert any "not re-probed" item to runtime-probed, run an authorised fixed-seed dispatcher playthrough and assert the exact code/state deltas listed in each finding regression scenario.

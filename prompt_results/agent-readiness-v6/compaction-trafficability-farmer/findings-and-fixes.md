@@ -1,10 +1,40 @@
-# Findings and fixes — compaction-trafficability-farmer
+# Findings and fixes — Compaction-and-trafficability farmer
 
-Severity-ranked from current source only. Fixes are proposed, not applied. Regression scenarios are proposed, not executed.
+Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/doc/helper drift). Every finding below cites exact source and gives a fix plus positive and negative regression scenarios.
 
-| ID | Severity | Stage | Grounded finding | Current source path / symbol | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | Plan map |
-|---|---|---|---|---|---|---|---|---|
-| H-59-1 | High | 1 Orientation / 2 Wait-or-go / 6 Windows | `field.trafficable` is initialised `true` at field creation and never recomputed from `field.soil` by any Night pass. `createPlantingWorkOrder`, `createOperationWorkOrder`/`workWindowGate` and `runScheduler` read that stale flag, while `get_field_status`/`observe-views` publish dynamic `soilTrafficabilityReason(field.soil)` (`frozen`/`saturated`/`trafficable`). A wet or frozen field therefore never triggers default refusal or scheduler pause from soil state. | src/farmbench/engine/scenario.ts; src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder; src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder; src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/tools/registry/observability.ts#get_field_status; src/farmbench/engine/soil.ts#isTrafficable#soilTrafficabilityReason | Add a Night soil pass that writes `field.trafficable = isTrafficable(field.soil)` (derived from dynamic WFPS and frozen threshold), or replace every gate read with `isTrafficable(field.soil)` directly; keep `trafficOverride` as the explicit override and continue charging mud wear/fuel when used. Update the work-window gate to use the same derived value. | A saturated field is refused by `plant_field` without override, pauses in `runScheduler`, and shows `TRAFFICABILITY` in work-window reads; a drained field reopens and accepts work. | Dry/frozen-neutral runs keep current behaviour; override still books work with priced mud cost; no gate flips from caller labels. | — |
-| H-59-2 | High | 4 Tillage interaction / 5 Compaction pricing | `compactionUplift` accepts an optional dynamic `waterFilledPoreSpace`, but both production callers supply only `saturation: field.soil.saturation` (a static texture constant 0.24–0.51) and no WFPS. Its `wet = wetness > 0.85` branch, and the explicit `field.soil.saturation > 0.85 ? 0.15 : 0` additions in both completion paths, are unreachable for every catalog soil. Wet-pass smearing and the value of waiting are therefore not priced. | src/farmbench/engine/soil-grading.ts#compactionUplift#compactionYieldFactor; src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion; src/farmbench/engine/soil.ts#waterFilledPoreSpace#SoilState#createSoil | Pass `waterFilledPoreSpace(field.soil)` (or `preDrainWaterFilledPoreSpace` with the day's precipitation) as `waterFilledPoreSpace` in both `compactionUplift` calls and replace the `field.soil.saturation > 0.85` conditional increments with the same dynamic measure, with a documented neutral fallback when soil state is absent. | A heavy high-pressure implement on a WFPS>0.85 field adds the wet uplift and yields lower harvest quality; the same setup on a dry field adds only the dry uplift. | Runs with neutral WFPS remain bit-identical; compaction remains a state increment with costs only from settlement. | — |
-| M-59-3 | Medium | 6 Windows | `manage_work_windows action=enable` calls `enableWorkWindows(state)` with no seed argument, so the first cached day uses the `'farmbench'` default while `advanceWorkWindowNight` (called by the owner-only Night pass) uses the run seed. A seeded run's day-1 smoke/lightning flags diverge from its own nightly truth. | src/farmbench/tools/registry/work-windows.ts#manage_work_windows; src/farmbench/engine/work-windows.ts#enableWorkWindows#workWindowForDay#advanceWorkWindowNight; src/farmbench/engine/labor-system.ts#runNightDomainPasses | Thread the invocation context seed into the `enable` handler (`enableWorkWindows(state, context?.seed)`), as `soil_test` already does; validate the seed is non-empty before caching. | Enabling windows on seed 1 caches the same day-1 flags that the first Night refresh would produce for seed 1. | Runs that never opt into windows remain bit-identical; nightly refresh behaviour is unchanged. | — |
-| L-59-4 | Low | 3 Drainage assist | `drainageNightEffects` is a published aggregate that computes drained mm, trafficability gain and blowout effects but has no production caller; live drainage runs through `tileDrainageForSoilWater` and `tileReopensField`. | src/farmbench/engine/tile-drainage.ts#drainageNightEffects#dailyTileDrainageMm#drainageTrafficabilityGain; src/farmbench/engine/agronomy-field-weather.ts; src/farmbench/engine/tile-drainage.ts#tileReopensField | Either call `drainageNightEffects` from the Night field pass as the single drainage owner, or keep it documented as advisory-only and remove the implication that a separate nightly aggregate is applied. | A tiled field's Night pass shows one canonical drainage result used by both observation and quality. | No live drainage path changes when the helper is removed from the production narrative. | — |
+## CT-01 — [Medium] Trafficability gate is not uniform across all field operations
+
+**Current status (source-verified):** planting and scheduler crop paths check field.trafficable with an explicit override (registry-work-order-planting.ts:665, :1362; scheduler/index.ts:827, :1072, :1432), while spray_field (tools/registry/field-work.ts:147-175) validates label/timing/scouting gates and work-window status separately. The prompt warns not to assume one shared gate.
+
+**Fix (exact file/symbol):** Introduce a single engine helper (e.g. engine/soil.ts#fieldOperationTrafficabilityGate) called by every field-operation tool and the scheduler, returning a specific code and enabling tool; remove duplicate inline checks.
+
+- **Positive regression:** An untrafficable field refuses planting, spray and till work orders with the same code and reason.
+- **Negative regression:** A trafficable field with trafficOverride:true proceeds through all three with extra wear/fuel.
+
+## CT-02 — [Medium] trafficOverride is caller-supplied and not bounded by an economic or risk check
+
+**Current status (source-verified):** registry-work-order-planting.ts:500/1362 accept trafficOverride===true with no cost or capability prerequisite; scheduler applies extra mud wear/fuel (:2090-2102) but does not refuse an override on severely saturated ground.
+
+**Fix (exact file/symbol):** In tools/registry-work-order-planting.ts#createPlantingWorkOrder and scheduler/index.ts#trafficOverrideFor, require a published minimum trafficability threshold or a named variance/document argument before accepting an override, and surface the extra cost in the result.
+
+- **Positive regression:** An override on frozen or severely saturated soil is refused with a specific code and enabling tool.
+- **Negative regression:** A marginally wet but trafficable field accepts an override with disclosed extra fuel/wear.
+
+## CT-03 — [Low] Tile blowout probability is seeded but repair is a separate tool with no overdue notice
+
+**Current status (source-verified):** tileBlowoutProbability/applyTileBlowout live in agronomy-field-weather.ts:154 and repairTileBlowout at infrastructure.ts:922; no work-window or field alert specifically flags a blown tile in the observed alert set for this persona.
+
+**Fix (exact file/symbol):** Add a blowout notice in engine/tile-drainage.ts#applyTileBlowout and an enablingTool repair_tile in engine/observe-alerts.ts#fieldDecisionProjection.
+
+- **Positive regression:** A blown tile produces a NOTICE-TILE-BLOWOUT naming repair_tile on the next observation.
+- **Negative regression:** A healthy tile produces no blowout notice.
+
+## CT-04 — [Low] Work-window enable state is cached by default with no explicit public reset
+
+**Current status (source-verified):** workWindowForDay/advanceWorkWindowNight/assessWorkWindow exist (work-windows.ts:50-122) and manage_work_windows exposes read|enable; no public disable/reset action was found in this pass.
+
+**Fix (exact file/symbol):** Add a disable action to workWindowToolEntries or document that enabling is terminal for the season in lat.md/weather.md.
+
+- **Positive regression:** An enabled work window can be disabled and a new window assessed the next day.
+- **Negative regression:** Repeated read calls do not change the cached window state.
+

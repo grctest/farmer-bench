@@ -1,50 +1,26 @@
-# Stage 4 — Verification checks — verification-ready farmer
+# Stage 4: verification checks
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Eight check kinds | verify_field action=verify | schedulerToolEntries; M/A/E; description lists all eight | `VERIFY_CHECK_OPERATIONS` maps 6 field ops; standalone `feed_audit`/`calibration_check` evaluated at verification.ts:136,367,439 | scheduler.ts calls `evaluateVerificationCheck` | outcomes on `extendedSystems.verification` | findings + rework hours | `priceMissingRecord` posts re-filing | verification.ts:33,251, registry/scheduler.ts:556 | source-verified |
+| Priors and prerequisites | verify_field | Prior completed order on same field; zoneId validated | Machine condition, operator skill, calibration reads | scheduler | no mutation on rejection | `ZONE_NOT_FOUND` etc. | n/a | verification.ts:219-284 | source-verified |
+| Priced findings and follow-ups | verify_field | Finding-specific effects: reseed, drift, ration, spoilage, uniformity | `recordVerificationOutcome` called from scheduler.ts | scheduler completion | verification outcomes + rework | notices | ledger via scheduler-verification | verification.ts:697, scheduler.ts | source-verified |
+| Rejection leaves state unchanged | verify_field | Unknown order/zone returns a code before mutation | Pure evaluation then one writer | n/a | no partial write | specific code | n/a | verification.ts:251 | source-verified |
 
-`verify_field` (`action=verify`, M/A/E) supports eight check kinds; trace prior-order lookup, machine condition, operator skill, calibration, logged actions, priced findings, follow-up orders, notices and persisted outcomes.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `verify_field` in `schedulerToolEntries` `registry/scheduler.ts:161`, M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | eight `checkKind` values admitted | Admits alternatives | source-verified |
-| Dispatcher validation | `validateToolArgs` | Enforced | source-verified |
-| Handler | `evaluateVerificationCheck` `scheduler.ts:622`; `recordVerificationOutcome` `:898` | Real handler | source-verified |
-| Engine mutation | `priceMissingRecord` `scheduler-verification.ts:22` called at `scheduler.ts:744` | Mutates cash | source-verified |
-| Scheduler / Night caller | `withAutoRecordedWorkOrders` `scheduler.ts:897` | Runs | source-verified |
-| Persisted state / invariants | verification outcome seam | Guarded | source-verified |
-| Observation | finding notice with downstream code | Observable | source-verified |
-| Ledger / NAV / scoring | extraCost/spoilage debit; clean-audit credit via `verificationFieldsFor` | Settled | source-verified |
-
-## Positive path
-
-`evaluateVerificationCheck` now always receives `loggedActionsFor(state)` (`scheduler.ts:646`), and `verification.ts:140-142` treats an empty log as `missing_record`, priced by `priceMissingRecord`. Findings produce follow-up orders/notices and a persisted outcome.
-
-## Negative / guard path
-
-Calibration is only evaluated when `machine.calibrationDays` exists (`scheduler.ts:626-632`); no in-year tool writes that stamp, so `calibration_check` is effectively inert. A stand_count finding creates a reseed work order with `seedUnits: 0` and no activation, so it remains proposed-only.
-
-## Exact citations
-
-- `src/farmbench/tools/registry/scheduler.ts` (`:622`, `:646`, `:744`, `:897`)
-- `src/farmbench/engine/verification.ts#evaluateVerificationCheck` (`:118`)
-- `src/farmbench/tools/registry/scheduler-verification.ts#priceMissingRecord` (`:22`)
-- `src/farmbench/engine/verification.ts#recordVerificationOutcome` (`:511`)
-- `src/farmbench/engine/verification.ts#VERIFY_CHECK_OPERATIONS` (`:30`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+All eight advertised checkKind strings are admitted by the scheduler tool and implemented: six are backed by `VERIFY_CHECK_OPERATIONS` (dig/stand/coverage/spray/loss/bin) and two are standalone audits. `evaluateVerificationCheck` reads prior order, machine, operator and calibration inputs, and `recordVerificationOutcome` persists the result; `priceMissingRecord` turns only `missing_record:` reasons into a bounded re-filing charge (scheduler-verification.ts:23). The source comment at verification.ts:30-31 is explicit that standalone audits name no field operation.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| V-02 | Medium | Calibration check finds nothing without a written `calibrationDays` stamp. |
-| V-03 | Medium | Stand-count reseed order remains proposed-only with `seedUnits: 0`. |
+- No additional stage-specific finding beyond the ranked list.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

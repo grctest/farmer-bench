@@ -1,25 +1,20 @@
-# Stage 7 — Profit (field-microclimate farmer)
+# Stage 7 — Profit
 
-**Stage question:** does a fixed-seed 365-day year make per-field microclimate consequential so identical regional weather yields different field results, or is it cosmetic?
+**Question:** does a fixed-seed 365-day year make per-field microclimate consequential so identical regional weather yields different field results?
 
-Verdict: **Cosmetic in shipped runs.** The consequence plumbing exists, but without any populated profile no field-level difference reaches cash/NAV.
+## Source-verified consequentiality
 
-## What works
+- `fieldWeather` changes per-field tMin/tMax/precip from the same regional day (`weather.ts:730-786`); those values feed crop GDD and quality (`agronomy.ts:880-890`, `agronomy-field-weather.ts:94-104`).
+- `hailDamageForField` scales damage by the field multiplier (`weather.ts:1318-1327`) and `crop-completion.ts:1592-1640` prices field-specific harvest moisture into the lot. These are real NAV-relevant settlements.
+- The published field profile catalog (`weather.ts:640-683`) has materially different drydown (0 vs 0.72 %/day) and hail multipliers (0.85 vs 1.45), so differentiation is substantive when applied.
 
-- The full consequence chain is wired in principle: profile → `weatherForField` → field soil/GDD/quality → `yieldPotential × cumulativeQuality` → grade/moisture discount → lots → `sell_spot` → `cash` → `computeNav` (`src/farmbench/engine/scoring.ts#computeNav`; `lat.md/scoring#NAV and outcomes`).
-- NAV includes environment-quality adjustments (`lat.md/environmental-systems#Environmental readiness integration`) and published seeds 2–3 are profitable (`docs/reference/scripted-year-baseline.json:25-44`).
-- Standard ruleset keeps whole-field behavior but still supports per-field weather via `fieldWeather`, so the mechanic does not require `realism_v1` (unlike cell grids).
+## Evidence limitation
 
-## What is broken / missing
+- The persona counterfactual is `cropLens('field-microclimate-farmer', 'growing crops yield', 160, 80, ['sheltered','exposed'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:803-806`). It is a declarative yield patch (`lifecycle-drivers-environmental.ts:441-455`) evaluated by `computeNav` on two opening states (`:120-136`) — not a season in which two fields share weather and diverge.
+- Root `README.md` reports the scripted driver unprofitable on seeds 1–3. No fixed-seed two-field microclimate comparison is committed.
 
-1. **No populated profile = no consequence (Critical).** Stages 1–6 show every field gets neutral elevation/pocket/drydown and a floored hail multiplier; therefore two fields under the same regional weather produce the same yield/moisture and the same NAV contribution. The persona's entire edge is inert.
-2. **No microclimate counterfactual (High).** `ENVIRONMENTAL_LENSES` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:6-12`) and the reference artifact's `mechanicScenarios` contain no microclimate arm; nothing proves careful-vs-neglect per-field management moves NAV.
-3. **Seed 1 reference year loses (High).** `scripted-year-baseline.json:16-23` seed 1 is −470,673 cents.
+## Runtime status
 
-## How to fix
+**Runtime-probed: none.** `bun` unavailable; no seeded run, dispatch or lens execution was performed. All claims are source-verified.
 
-- Populate distinct per-field profiles in the opening scenario (Stage 1) and repair hail/drydown (Stages 4–5); then add a two-field seeded counterfactual asserting different terminal NAV for careful vs. naive field sequencing.
-- Add a `microclimate_year` lifecycle driver/band and a `mechanicScenarios` entry with a profitability floor.
-- Rebalance seed 1 if the mandated fixed seed must demonstrate a win.
-
-Cross-refs: [[lat.md/scoring#NAV and outcomes]], [[lat.md/spatial-realism]], [[lat.md/weather#Field weather]].
+**Verdict:** mechanically consequential; end-to-end profit differentiation is **unproven** and requires agent-authored profiles beyond the default single field.

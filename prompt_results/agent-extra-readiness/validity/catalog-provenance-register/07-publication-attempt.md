@@ -1,41 +1,9 @@
 # Stage 7 — Publication attempt
 
-## Documented intent
+Publish with the untagged constant through the public tool surface; is it rejected?
 
-`lat.md/validity.md#Publication gates` and `lat.md/validity-evidence.md#Automated evidence assembly` say publication is evidence-driven: V1–V9 gates decide publish/no-publish from collected artifacts. `lat.md/provenance-integrity.md#Cross-linking` says catalog provenance is bound into the result.
+**What works [S].** `src/farmbench/catalog/loader.ts#buildCatalogBundle:286-334` rejects schema-invalid tables and dangling cross-references before a run starts, and `validateCatalogValue` (`src/farmbench/catalog/validate.ts`, `lat.md/catalog-domains.md:13`) uses a single strict Ajv instance. So malformed catalog *shape* is blocked. `scripts/catalog_lint.ts` is a `bun run catalog` step in `package.json:19 check` and in `scripts/release.ts#RELEASE_COMMANDS:36`.
 
-## Probe (public tool surface)
+**What is broken [S/R].** Publication rejection specifically for *provenance tags* is absent: `scripts/catalog_lint.ts` prints margins and provenance tags as a report (`lat.md/scripts-and-tooling.md:29` calls it "a report rather than a gate"), `assertSourceRegister` is not invoked there, and `calibration:report` — which does run the coverage blockers — is not a release step. `validity:gates --collect` probes showed V8 missing (`missing V1,V2,V3,V4,V5,V8`), so the evidence object carries no provenance-tag status. A price constant with no source or provisional row can enter a run and a published result provided its JSON shape is valid.
 
-Attempting to inspect the register through tools:
-
-```
-TOOL_REGISTRY name scan /register|provenance|provisional|source|catalog/
-  -> ["register_infrastructure_asset","register_species_detail"]   (unrelated)
-invokeTool('get_source_register') -> {"ok":false,"code":"UNKNOWN_TOOL"}
-```
-
-`get_observation` from `createRun({seed:'1'})` → `observationEnvelopeOk` with keys `yearIndex, day, phase, tick, date, cashCents, opportunities, domains, capacity, allowExternalLabor, crewHired, crewHint, fieldCount, workOrderCount, noticeCount, notices, workOrderIds, cashFlow, pendingInputs, finance, fields, herds, reputation, marketReport, contractor, readiness, tax, workOrders, alerts, deadlines, activity, rumours`; a regex over the whole payload for register/provisional/provenance/catalogHash/tagged returned `false`.
-
-`runCli(['catalog','check'])` output contained counts and `catalogHash` only — no coverage or tag verdict.
-
-## Source trace
-
-- `src/farmbench/validity/gates.ts:148 ValidityEvidence` has exactly `v1..v9` fields (seed set, outcomes, archives, golden, reference policy, exploits, dominance, calibration metrics, security) — **no register/provenance field**.
-- `validity/gates.ts:182 evaluateValidityGates` and `:238 validityReleaseReport` contain no register reference (grep confirmed zero matches for `register|provisional|source.?register|catalogHash|provenance` in `gates.ts`); `validity/evidence.ts` has no such field either.
-- `src/farmbench/engine/observe.ts:667 buildObservation` publishes no provenance view.
-- `src/farmbench/tools/input-schema-fallbacks.ts` includes price keys (`priceCentsPerBu` `:99`, `priceCents`/`salePriceCentsPerKg` `:193-194`) but no provenance/tag keys.
-
-## What works
-
-- Publication is genuinely evidence-driven for the nine documented gates; a hash and sealed archives are produced.
-- Unknown tool calls fail cleanly with `UNKNOWN_TOOL` rather than a crash.
-
-## What is broken or missing
-
-- There is no publication path that can reject an untagged constant. The untagged bundle from stage 6 produced a run, a `catalogHash`, a 1460-tick year and a score; nothing in the release report would surface the tag status.
-- The agent cannot request a register/coverage read, so a publication attempt cannot even be prepared.
-- Even if a helper were called, `summarizeProvenance` reports every one of the 87 rows as `low` with only 15 URLs, so there is no "verified source" tier to publish against.
-
-## Fix
-
-Add `registerEvidence` to `ValidityEvidence` (`gates.ts:148`) and have `evaluateValidityGates` (`:182`) fail V4/V8 when the register digest or coverage assertions are missing. Add the read-only `get_catalog_provenance` tool from stage 3 so the agent can prepare and verify a publication attempt.
+**Fix.** Make `catalog` gate fail on `aggregateCoverage(...).missing.length > 0` and `untaggedProvisional(...).untagged.length > 0`, and feed `buildCalibrationRelease` blockers into V8 evidence.

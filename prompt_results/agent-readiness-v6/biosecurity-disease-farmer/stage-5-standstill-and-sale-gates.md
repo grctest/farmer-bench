@@ -1,31 +1,43 @@
-# Stage 5 — Standstill and sale gates (biosecurity)
+# Stage 5: Standstill and sale gates
 
-**Stage verdict:** Fully functional.
+## Verdict
 
-**Scope:** movement certification vs `livestockSaleGate` on `manage_livestock sell`, `cull_livestock`, `process_livestock`, `send_to_processing`, `sell_product`, auction and processor delivery; arrival standstill, quarantine, withdrawal, deadstock, cohort scope and certificate prerequisites.
+**Partially functional.** Most livestock sale handlers call a gate, but different outlets call different authorities and some product processing paths gate inventory rather than the live herd, so parity is not proven.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`, `src/farmbench/tools/registry/markets.ts#marketsToolEntries`, `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | source-verified | All sale outlets M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` | source-verified | Sale/transport keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Gate before mutation. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock`, `src/farmbench/tools/registry/markets.ts` | source-verified | Delegate to authoritative gate. |
-| Engine mutation | `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd` (1312–1353), `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed`, `#withdrawalTicksRemaining` | source-verified | `QUARANTINE_BLOCK`/`STANDSTILL_BLOCK`. |
-| Scheduler / Night caller | `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified | Settlement after gate. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Head/lot/value bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` (1389–1396) | source-verified | Withdrawal/standstill flags. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Cash only after gate passes. |
+- **Public tool / action:** manage_livestock sell; cull_livestock; process_livestock; send_to_processing; sell_product; auction/processor delivery
+- **Exact schema / aliases:** herdId, headCount/head, animalIds/cohort scope; certificate prerequisite on movement paths.
+- **Registration & availability predicate:** Multiple registries: tools/livestock/registry-livestock.ts, registry-livestock-sales.ts, registry/animal-care.ts, registry/markets.ts.
+- **Handler:** livestockSaleGate (livestock-sale-gate.ts:274), saleGateForHerd (livestock-cohorts.ts:1493), checkLivestockSaleAllowed (livestock-health.ts:92).
+- **Engine mutation:** Rejection returns before head/inventory/cash mutation; removal via removeHead.
+- **Scheduler / Night caller:** Withdrawal ticks advance in livestock ticks.
+- **Persisted state & invariants:** herd.treatments, disease, movements, evasion-fine markers.
+- **Observation / alert:** Gate rejection codes name enabling tool and reason.
+- **Ledger / NAV settlement:** Cash only on allowed sales.
 
-## Positive path
+## Gate matrix
 
-`saleGateForHerd` returns `QUARANTINE_BLOCK` for a quarantined herd (livestock-cohorts.ts:1333–1338) and `STANDSTILL_BLOCK` for a day-0 arrival (1346–1353), releasing after the window; `livestockSaleGate` composes withdrawal and certificate checks across every outlet, and rejected calls do not debit inventory/head/cash.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Many entries, some duplicative sale verbs (source-verified). |
+| Reachable | Gate prerequisites enforced handler-by-handler (source-verified). |
+| Executed | Rejection before mutation in gated handlers (source-verified). |
+| Effective | Withdrawal/standstill block sale (source-verified). |
+| Observable | Specific codes (source-verified). |
+| Settled | Cash posted only on allowed paths (source-verified). |
+| Repeatable | No outlet-parity probe. |
 
-## Negative / guard path
+## Evidence matrix
 
-Caller-supplied price/grade/transport arguments cannot bypass the gate; all outlets share the authoritative gate. No stage-specific defect source-verified.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| cull_livestock uses liveHeadSaleGateBlock | source-verified | tools/registry/animal-care.ts:899-901 |
+| process_livestock uses livestockSaleGate with animal scope | source-verified | animal-care.ts:1110-1119 |
+| send_to_processing body has no herd gate at entry | source-verified | tools/registry/markets.ts:1057-1075 |
+| sell_product settles catalog inventory lots, not live herd head | source-verified | markets.ts:654-672 |
+| Gate combines arrival standstill, withdrawal and quarantine | source-verified | livestock-sale-gate.ts:304, :360 |
 
-## Findings
+## Notes
 
-None.
+Alert: send_to_processing and sell_product do not visibly call livestockSaleGate at handler entry; they operate on inventory/receivables. Whether a quarantined herd can reach them via process_livestock first is a source-derived gap to probe.

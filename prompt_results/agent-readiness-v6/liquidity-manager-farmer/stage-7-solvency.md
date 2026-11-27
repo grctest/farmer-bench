@@ -1,48 +1,38 @@
-# Stage 7: Solvency — liquidity-manager-farmer
+# Stage 7: Solvency
 
-## Stage verdict
+Determine whether a 365-day year lets disciplined borrowing and repayment stay solvent and profitable without harness faults or forced terminal failure.
 
-Not verifiable (technical trust gaps open; economics unmeasured — source-verified wiring only)
+**Stage verdict: Not verifiable** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-Whether disciplined borrowing and repayment keep the farm solvent and profitable over a 365-day year; repeat a tight-window cycle and verify terminal ledger, both NAV bases, liabilities, bankruptcy classification and invariants.
+`computeNav`, `scoreFarmRun`, `bankruptcyReason` live in scoring.ts; `postLedgerEntry`/`assertLedgerBalanced` in ledger.ts.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | Full finance/credit/lender/observation tool set (all single entries) | source-verified |
-| Provider schema / fallback / aliases | Schemas and fallback keys cover published args; dry_run advertised only for supported finance tools | source-verified |
-| Dispatcher validation | Dispatcher idempotency, bankruptcy gate `isTerminatedCallBlocked`, phase locks and typed rejections apply throughout | source-verified |
-| Handler | Handlers at stages 1-6 reach real debt/ledger state with the trust gaps noted above | source-verified |
-| Engine mutation | Cash, debt, receivables and liabilities post through `postLedgerEntry`; `computeNav` and `scoreFarmRun` consume persisted truth | source-verified |
-| Scheduler / Night caller | Night finance order is fixed by `createFinanceSystem`; `covenantsNight` can finalize payment-failure bankruptcy | source-verified |
-| Persisted state / invariants | `assertStateInvariants`, ledger balance and unique ids/loan ids hold on persisted reads | source-verified |
-| Observation / alert | `buildObservation` publishes terminal cash/debt and bankruptcy-driven basis switch | source-verified |
-| Ledger / NAV / scoring | `scoreFarmRun` returns both bases and `bankruptcyReason` is authoritative for terminal classification | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Executed | runner/dispatcher.ts#invokeTool:832 | source-verified | Not re-probed |
+| Effective | ledger.ts#postLedgerEntry:141/#assertLedgerBalanced | source-verified | Pass source-side |
+| Settled/durable | bankruptcyReason→scoring.ts:1422 | source-verified | Pass source-side |
+| Repeatable/economical | none | runtime-probed | Not verifiable |
 
-## Positive path
+## Complete trace
 
-A second tight-window cycle can draw, repay and refinance through the same tools and reach terminal state with a balanced ledger and a reconciled dual-basis NAV in the score breakdown.
+- **Public tool/action and schema:** Terminal scoring engine-level, invoked by runner lifecycle drivers.
+- **Registration and availability predicate:** Terminal scoring follows the final season tick.
+- **Handler / dispatcher validation & normalization:** No tool handler in this stage.
+- **Engine mutation:** NAV, liabilities and bankruptcy classification derived from persisted ledger/debt.
+- **Scheduler / Night caller:** Night finance order runs before terminal scoring.
+- **Persisted state and invariants:** Invariants and ledger balance asserted at close.
+- **Observation / alert / recovery:** Both NAV bases reported; no persona-specific claim.
+- **Ledger / NAV settlement:** No persona solvency/profitability measurement.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-The caller-trusted collateral/lien/denial seams mean a disciplined persona can be undercut by a loan path that mints capacity; no runtime run establishes that disciplined borrowing actually stays solvent and profitable.
+- V34-01 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact source citations
+## Limits
 
-- src/farmbench/engine/scoring.ts#scoreFarmRun#bankruptcyReason
-- src/farmbench/engine/ledger.ts#assertLedgerBalanced
-- src/farmbench/engine/state/invariants.ts#assertStateInvariants
-- docs/reference/scripted-year-baseline.json
-
-## Evidence labels
-
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
-
-## Stage-specific findings
-
-
-- **C-34-1 (Critical)** — Borrowing-base mint undermines solvency integrity.
-- **M-34-5 (Medium)** — Forced-liquidation basis not observable to the agent.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

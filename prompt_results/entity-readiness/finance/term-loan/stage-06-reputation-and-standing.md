@@ -1,26 +1,17 @@
-# Stage 6 — Reputation and standing (term loan) — FAIL
+# Stage 6 — Reputation and standing (`term loan`)
 
-Verdict: **fail** — a term-loan default is remembered as a marker and ends the run, but it does **not** downgrade the credit rating via `applyRatingEvent('defaulted_loan')` nor call `recordDefaultReputation`, so future terms are not tightened from persisted standing. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional (source-verified; TL-02).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Engine | `COUNTERPARTY` has no `lender` key (`reputation.ts:18-42`); `LENDER_REPUTATION_KEY = 'lender'` (`:80`); multipliers (`:106-126`); `recordDefaultReputation` (`:255-266`); `applyCreditRatingEvent`/`recordLoanDefaultConsequences` (`credit.ts:461-500`). |
+| Handler | `request_credit` uses `creditRatingFromApplications` and `creditRateBps(product, rating, primePct)` (`finance-credit.ts:178-181,308-312`); no reputation score read. |
+| Scheduler/Night | `interestAccrualNight` rate = prime + rating spread + step-up + package spread (`finance/lending-night.ts:78-84`) — no `reputationTermsMultiplier`. |
+| State/invariants | Default writes rating marker and lender reputation hit; remembered across later underwriting. |
+| Observation | `get_reputation` publishes score/band/multipliers. |
+| Ledger/NAV | No money from reputation multipliers in the loan path. |
+| Symbols | `reputation.ts#reputationTermsMultiplier/#recordDefaultReputation`; `credit.ts#recordLoanDefaultConsequences`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `applyRatingEvent` accepts `'defaulted_loan'` | source-verified | `credit.ts:424-448` | pass (helper only) |
-| `serviceDueTermLoans` writes `defaultedLoanId` | source-verified | `engine/finance.ts:578` | pass |
-| `applyRatingEvent('defaulted_loan')` has any caller | source-verified | grep: only the literal in `credit.ts:430,443` | **fail (F-02)** |
-| `recordDefaultReputation` called for lender default | source-verified | only `marketing-contracts.ts:941,1281` (buyer) | **fail (F-02)** |
-| Reputation multipliers affect lender rate | source-verified | `credit.ts#creditRatingFromApplications:403` | **fail (F-13)** |
-| `refinance_loan` refuses a defaulted loan | source-verified | `tools/registry/finance.ts:369-374` | pass |
+**Evidence matrix:** default remembered — source-verified; terms multiplier reaching loan rate — **source-verified absence** (TL-02; same as OL-02, distinct instrument).
 
-## Full trace
-
-- **Public tool/action + schema:** `refinance_loan`, `request_credit`, `get_lender_status`, `get_programs`.
-- **Registration/availability:** read/refi tools phase M/A/E/`*`.
-- **Handler:** `serviceDueTermLoans` default branch returns early with `finance.defaultedLoanId = loan.id`; no rating or reputation write.
-- **Engine mutation:** marker only; `bankruptcyReason` (`scoring.ts:1385`) makes it terminal, `labor-system.ts:204` adds distress.
-- **Scheduler/Night:** `covenantsNight` may also set `defaultedLoanId` after day 306 without a rating/reputation write (`lender.ts:882`).
-- **Persisted state/invariants:** defaulted loan must remain in `termLoans`.
-- **Observation/alert:** `get_lender_status.defaultedLoanId` and `COVENANT_DEFAULT` notice disclose the default.
-- **Ledger/NAV:** no rating/reputation-linked price change; NAV bankruptcy gate fires.
-- **Fix refs:** F-02, F-13.
+**Finding TL-02 (Medium):** apply the persisted lender reputation score through `reputationTermsMultiplier` in term pricing or document the multiplier as buyer-side only. **Regressions:** positive — a default raises the next term rate; negative — neutral score keeps prime + rating spread.

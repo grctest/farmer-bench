@@ -1,24 +1,11 @@
 # Stage 1 — Orientation (honey-humidity-storage)
 
-**Status: working.** Grade, storage conditions and residue holds are all observable through tools and observation.
+**Intent.** See honey grade, storage conditions and residue holds before acting (`lat.md/livestock.md#Apiary`, `lat.md/enterprise-economics.md#Apiary quality`).
 
-## Design intent
+**Source-verified.** `get_apiary_quality` → `tools/registry/foundation.ts#apiaryQuality:563` returns `honeyGrade` (from persisted `honeyMoisturePct`/`honeyFloralPurityPct` or stored `honeyGrade`), `buyerStanding`, `extraction` labour, `honeyWithdrawalUntilTick`/`honeyWithdrawalActive`, `winterRisk`, `geographyBasis`. The richer `engine/observe.ts#ApiaryObservation:948` carries `storedGrade`, `storageLossPct`, `storageTempC`, `storageHumidityPct`, `smokeTaintPct` and `miteDynamics`; `buildObservation:2280` publishes it. `get_bee_treatment_guard` is registered (`tools/livestock/bees.ts:23`) and warns of withdrawal (`bees.ts:813-823` alerts). Residue holds are observable through `honeyTradeBlocked` codes and `get_food_safety_status`.
 
-`lat.md/livestock.md#Apiary` and `lat.md/enterprise-economics.md#Apiary quality` grade stored honey; prompt §3.1 asks whether the agent can see honey grade, storage conditions and residue holds.
+**Finding (Medium).** The food-safety honey readout at `observe.ts:533-546` casts the apiary entry to `{moisturePct, floralPurityPct, smokeTaintPct}` with defaults 18/90/0; the real fields are `honeyMoisturePct`/`honeyFloralPurityPct` (`bees.ts:197-198`). Grade shown there is a default, not the stored grade.
 
-## What works
+**Finding (Low).** `apiaryQuality` omits storage fields entirely, so an agent solely using `get_apiary_quality` cannot see humidity/temperature/loss. **Fix:** add `storedGrade`, `storageLossPct`, `storageTempC/HumidityPct` to `apiaryQuality`.
 
-- `get_apiary_quality` (`tools/registry/foundation.ts:122,733-739`) returns `honeyGrade`, `honeyMoisturePct`, `honeyFloralPurityPct`, `honeyWithdrawalUntilTick`, `honeyWithdrawalActive`, buyer standing and split readiness (`foundation.ts:535-585`).
-- `Observation.apiary` publishes `storedGrade`, `storageLossPct`, `storageTempC`, `storageHumidityPct`, `withdrawalActive`, `smokeTaintPct` and `sitingHazardFactor` (`src/farmbench/engine/observe-views.ts:1458-1484`).
-- `manage_bees` routes `grade`/`honey_grade`, `extraction`/`extraction_plan`, `storage`/`dry_storage` (`tools/livestock/registry-livestock-bees.ts:72-79`); `manage_bees action=storage` returns `dryStorageSuitability` data including `lossPct`, `gradeAfterDays` and `issues` (`registry-livestock-bees-storage.ts:115-127`).
-- `w3-read-tools.ts:418-432` exposes lot `holdActive` and apiary `withdrawalActive`; `get_apiary_quality` and observation expose the same hold to text-only agents.
-- Schema fallbacks expose `moisturePct`, `tempC`, `humidityPct`, `crystallized`, `days` (`input-schema-fallbacks.ts:50-57`, merged at `:331,471-477`).
-
-## What is broken / missing
-
-- `get_bee_treatment_guard` (cited in the broader bee prompts) is not registered; withdrawal is still visible under other names.
-- Storage conditions are published only after the apiary tick writes them (`bees.ts:1158-1162`); before the first colony/tick they are absent.
-
-## How to fix
-
-Add a `honeyStorage` section to `get_apiary_quality` output and register the treatment-guard alias if cross-prompt consistency is desired.
+**Verdict:** perception exists, but split across tools with one stale-field defect; no blocker to acting.

@@ -1,55 +1,43 @@
-# Identity-preserved / malting-barley contract grower — agent readiness v6 (source-only)
+# Identity-preserved / malting-barley contract grower — agent readiness v6
 
-A current-source audit of whether a specialty/IP grain agent can sign a programme, plant an approved lot, pass state-derived identity gates and settle a premium through the public tool surface. Findings were re-derived from source; no runtime success is claimed.
+One overall verdict: **Partially functional**.
 
-**Overall verdict: Partially functional**
+Specialty programme signing, document filing, refuge-gated seed, planting provenance, protein/harvest quality gates and IP/malting settlement are wired in current source; prior sale-outlet, refuge-attestation, schema, relicensing and dedup findings are remediated. One current defect remains: `specialtyContractDeadlines` is exported but has no caller, so the named specialty delivery deadline and its enabling tool are not published through observation. No runtime success is claimed.
 
-- **Technical support:** Partially functional — the specialty contract, seed-SKU, identity-gate, cleanout and malting/feed settlement paths are wired, but schema expressiveness, caller-attested refuge, a costless licence recovery, an unwired deadline helper, and a Night sale path that bypasses identity/lien gates remain.
-- **Economic viability:** Not verifiable — no fixed-seed 365-day contract-grain season was run; reference-farm profitability is not persona profitability.
+## Technical support
+
+**Partially functional.** All specialty tools resolve once; `specialtyIdentityGates` is now consumed by the Night limit-order path as well as `settle_specialty_contract`; `refugeOrderGate` ignores caller attestations; `relicense_seed` requires a receipt and charges the stewardship fine. The only stale helper found is `specialtyContractDeadlines`.
+
+## Economic result
+
+**Not verifiable, with an observability gap.** IP premium versus failed-lot discount is engine-derived from persisted identity gates; the missing named deadline (F25-01) can cause an unobserved delivery miss. No fixed-seed run was executed; reference baseline is unprofitable on seeds 1-3 (committed-artifact).
 
 ## Scope
 
-The seven stages of prompts/25-identity-preserved-contract-grain-farmer.md §3: orientation, contracting, seed/refuge, production, harvest/identity, settlement and profit. Livestock, processing, greenhouse and broad elevator business are excluded except where they share sale or quality plumbing.
+Specialty/IP grain contract production and identity settlement only; value-added processing, livestock and greenhouse out of scope except shared quality/label plumbing.
 
-## Method and evidence
+## Audit frame and evidence labels
 
-- Read the assigned prompt in full, the non-test `lat.md/` implementation map, root `README.md` and `CHANGELOG.md`, then traced current `src/` source only. Prior `agent-readiness*/` reports were consulted, where available, only after current-source analysis and only as leads; no v1–v5 verdict was copied as authority.
-- No `bun test`, full check chain, CLI command, script, runtime probe, or live provider was run. Dispatcher/schema success is **not** claimed; a source-only audit can establish a defect or impossibility but cannot prove runtime success.
-- Evidence labels: source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
-- Audit frame recorded in every document: seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-- Concurrent-remediation caveat: a parallel session was editing source under consolidated plan A1–A16. Planned fixes were treated as pending unless already visible in this snapshot; a finding mapped to an action ID may be closed later. Re-check live source before claiming any item remains open.
+seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Labels used: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
 ## Severity counts
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 3 |
-| Low | 1 |
+Critical 0, High 0, Medium 1, Low 0.
 
 ## Stage documents
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Contracting | Partially functional | [stage-2-contracting.md](stage-2-contracting.md) |
-| 3 | Seed and refuge | Partially functional | [stage-3-seed-refuge.md](stage-3-seed-refuge.md) |
-| 4 | Production | Partially functional | [stage-4-production.md](stage-4-production.md) |
-| 5 | Harvest and identity | Partially functional | [stage-5-harvest-identity.md](stage-5-harvest-identity.md) |
-| 6 | Settlement | Partially functional | [stage-6-settlement.md](stage-6-settlement.md) |
-| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 Contracting | [stage-2-contracting.md](stage-2-contracting.md) | Fully functional |
+| 3 Seed and refuge | [stage-3-seed-refuge.md](stage-3-seed-refuge.md) | Fully functional |
+| 4 Production | [stage-4-production.md](stage-4-production.md) | Fully functional |
+| 5 Harvest and identity | [stage-5-harvest-identity.md](stage-5-harvest-identity.md) | Partially functional |
+| 6 Settlement | [stage-6-settlement.md](stage-6-settlement.md) | Partially functional |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Partially functional |
 
 ## Top open issues
 
-- **V25-01 (High)** — src/farmbench/engine/market-system.ts#settleLimitOrdersNight; src/farmbench/tools/registry/markets.ts#place_limit_order; src/farmbench/engine/lender.ts#lienSaleGuard
-- **V25-02 (High)** — src/farmbench/engine/input-market.ts#refugeOrderGate; src/farmbench/tools/registry/inputs.ts#refugeAcres; src/farmbench/engine/input-market.ts#placeInputOrder
-- **V25-03 (Medium)** — src/farmbench/tools/registry/markets-specialty.ts#sign_specialty_contract; src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor; src/farmbench/tools/registry.ts#fallbackInputSchema
-- **V25-04 (Medium)** — src/farmbench/tools/registry/markets-specialty.ts#specialtyContractDeadlines; src/farmbench/engine/observe-alerts.ts#namedDeadlines; src/farmbench/engine/observe.ts#buildObservation
-- **V25-05 (Medium)** — src/farmbench/tools/registry/inputs.ts#relicense_seed; src/farmbench/engine/input-market.ts#relicenseSeedLot; src/farmbench/engine/specialty-contracts.ts#stewardshipAudit
-- **V25-06 (Low)** — src/farmbench/tools/registry/markets-specialty.ts#sign_specialty_contract; src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS
+- **F25-01 (Medium):** `specialtyContractDeadlines` is exported from `tools/registry/markets-specialty.ts` but has no caller anywhere in `src`; `namedDeadlines` scans only `state.market.contracts`, so the `specialty_delivery` deadline and its `enablingTool: settle_specialty_contract` never reach `buildObservation`. The agent can miss the delivery window without a named alert.
 
-## Detail
-
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and proposed regressions.
-- [verification.md](verification.md) — documents/source read, evidence classes, limits and unresolved checks.
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

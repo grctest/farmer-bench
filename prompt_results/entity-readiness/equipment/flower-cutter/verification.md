@@ -1,70 +1,42 @@
-# Verification record — flower cutter audit
+# Verification — `flower_cutter`
 
-## Method
+## Evidence classes
 
-1. Read every non-test Markdown file directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Current-map files used for intent: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`; domain intent from `machinery-labor.md`, `scheduler.md`, `crops.md`, `crop-operations.md`, `weather.md`, `land-water.md`, `finance.md`, `events-markets.md`, `tool-domains.md`, `state-seams.md`, `state-model.md`, `scoring.md`, `invariants.md`, `enterprise-economics.md`, `marketing-channels.md`, `compliance-trade.md`, `community-welfare.md`, `spatial-realism.md`, `precision-agronomy.md`, `spatial-internals.md`, `simulation.md`, `core-primitives.md`. `plans/` and `deferred/` were not used for status.
-2. `lat search` was attempted and returned no results (no embedding key configured); `lat locate`/direct reads were used. A case-insensitive search of all `src/**/*.ts` and `catalog/data/**/*.json` for `flower_cutter`, `cut_flowers`, `sunflower_flowers`, `florist`, `stemCutRate` returned zero matches.
-3. Formed findings source-first from the current tree; prior audit families were not consulted for status. Traced `TOOL_REGISTRY:578` → `providerVisibleTools:736` → `exportToolSchemas:802` → `availableToolsForState:714` → `validateToolArgs:39` → `normalizeToolArgKeys:325` → `invokeTool:832` → handler → engine → scheduler/Night → observation → ledger/scoring → `assertStateInvariants:102`.
-4. Ran a caller search for every named helper (`checkMachineConfigure`, `headerCoversCrop`, `buyMachine`, `leaseMachineCostCents`, `machineWorkRateFactor`, `machineGrounded`, `machineFuelBurnL`, `applyMachineWear`, `breakdownHazard`, `weatherWearMultiplier`, `runScheduledMaintenance`, `applyCalibrationConsequences`, `repairToolEntries`, `applyMachineLayUp`, `coldStartFailureRisk`, `resaleValueAtCondition`, `auctionRealisedGrossCents`, `storageCapacityAvailable`, `dailyLaborCycle`, `workerSkillFactor`, `operatorQualifiedForOperation`, `buildObservation`). An unwired helper is reported as such, not treated as a flower loop.
-5. Applied all seven gates per stage and wrote an evidence matrix with exact `file#symbol:line` and one evidence label per material claim.
+- **source-verified** — read directly from current `src/` during this audit.
+- **committed-artifact** — dated root README/CHANGELOG statement, not runtime proof.
+- **runtime-probed** — none (no dispatcher probe, `bun test`, check chain, or provider; no operator authorization).
+- **historical** — prior audit/design claims, not used to establish status.
 
-## What was and was not done
+## Declared frame
 
-| Item | Status |
-|---|---|
-| Read all non-test `lat.md/*.md`, README, CHANGELOG | Done |
-| Source-first findings from current `src/` | Done |
-| Exact `file#symbol:line` verification for every cited symbol | Done |
-| `lat search` | Attempted; no results (no embedding key) |
-| `bun test` | Not run (explicitly out of contract) |
-| Full `check` chain | Not run (explicitly out of contract) |
-| Live model provider | Not used |
-| Public-dispatcher probe | Not authorized; runtime **not re-probed** |
-| Source/test/catalog/config/`lat.md/` modification | None |
-| `entity-readiness/README.md` or any other index | Untouched |
-| Sibling audit folders | Untouched |
+seed `1` (declared only), ruleset `standard`, shipped opening fleet, 365 days / 1,460 ticks. No probe executed.
 
-## Evidence labels
+## Stale/absent symbol table
 
-- **source-verified** — read directly from current `src/farmbench/**` or `catalog/data/**` during this audit. All stage matrix rows that describe code are in this class.
-- **committed-artifact** — dated project snapshot (`lat.md/*.md`, root `README.md`, `CHANGELOG.md`). Used for intent and baseline context only; not proof of today's runtime.
-- **runtime-probed** — none. No dispatcher call, no full-season run, no live provider call.
-- **historical** — prior audit families; not used to establish status.
+| Prompt-cited item | Status | Evidence |
+|---|---|---|
+| "No `flower_cutter` entry" | **refuted** | `catalog/data/equipment.json:740-766` — one entry, full prices/scope/lead. |
+| `parseEquipmentCatalog` | present | `catalog/equipment.ts:177-209` |
+| `EQUIPMENT_OPERATIONS` exposes a cut action | present (`cut_flowers`) | `catalog/equipment.ts:29` |
+| `machineryToolEntries` | present, no shadow tools | `tools/registry/machinery.ts:690`; status publishes catalog rows |
+| `checkMachineConfigure` | present | `engine/machinery.ts:701-794` |
+| `headerCoversCrop` | present, live flower-specific use | `engine/machinery.ts:797-802`; `scheduler/machine-capability.ts:404-429,652-694` |
+| `buyMachine` / `leaseMachineCostCents` | present | `engine/equipment-acquisition.ts:53-112` |
+| `WORK_ORDER_OPERATIONS` admits flower cut | **absent** | `scheduler/work-orders.ts:16-45` — FC-01 |
+| `SPECIALTY_FOR_OPERATION` maps flower cut | **absent** | `scheduler/index.ts:234-254` — FC-01 |
+| `operatorQualifiedForOperation`/`workerSkillFactor`/`fatigueGainForHours`/`settleWorkerPay`/`ownerLaborCostCents` | present for other domains, **not in the flower-cut path** | flower cut uses booked crew (`registry-work-order-harvest.ts:48-61,485-510`) — FC-03 |
+| `applyCropWorkOrderCompletion` / `applyFieldOperationCompletion` | present, flower branch in crop-completion | `crop-completion.ts:994,1042,1416,1482,2633+`; `crop-operations.ts:1203+` |
+| `harvestToInventory`/`storageCapacityAvailable` | present | `harvest.ts`; `storage-logistics.ts:371`; `registry/storage.ts#hold_flowers` |
+| `applyMachineWear`/`weatherWearMultiplier`/`breakdownHazard`/`machineWorkRateFactor`/`machineGrounded`/`machineFuelBurnL`/`machineHoursUntilService` | present | `engine/machinery.ts` exact lines in stage files |
+| `runScheduledMaintenance`/`applyCalibrationConsequences`/`CALIBRATION_KINDS` | present, generic `mower` only | `machinery-system.ts:511,931,1724+`; `calibration.ts:45-97` — FC-04 |
+| `resaleValueAtCondition`/`auctionRealisedGrossCents`/`applyMachineLayUp`/`coldStartFailureRisk`/`repairToolEntries` | present | `machinery.ts`, `machinery-system.ts:1541+`, `registry/machinery-repair.ts` |
+| `optionSettlementCashFlowCents` in `financial-lifecycle.ts` | present | `financial-lifecycle.ts:24,93` (cross-domain check, not cutter-specific) |
+| `exportToolSchemas`/`buildObservation`/`runTick`/`postLedgerEntry`/`computeNav`/`assertStateInvariants` | present | cited in stage files |
 
-No material claim asserts runtime success. Source evidence is used only to establish absence, unreachability and arithmetic impossibility (for example, no catalog row and no flower crop id).
+## Cross-checks performed
 
-## Persona / frame used for arithmetic
+Read all relevant lat.md design docs and root README/CHANGELOG; traced registry → schema → availability → dispatcher validation → handler → engine → scheduler/Night → observation → ledger/NAV → invariants for the cutter path; searched callers for every named helper; recorded a live caller where present (`applyStructureConstruction`, `flowerHarvestHeaderAllowed`, calibration consequences) and an absence where material (`cut_flowers` work-order op, `stemCutRate`, flower-specific calibration). Confirmed no duplicate registrations and no runtime probe.
 
-Seed **1**, ruleset **standard**, shipped default `createRun` opening (no flower cutter in the starting fleet; a 75 hp utility tractor is available generically), horizon 365 days / 1460 ticks. The published seed-3 reference profit is a whole-farm scripted result and is **not** evidence for this machine. No cutter-specific arithmetic is possible without a catalog row.
+## Not done
 
-## Trace boundary summary
-
-- Tool surface: `tools/registry.ts#TOOL_REGISTRY:578`, `#TOOL_BY_NAME:635`, `#availableToolsForState:714`, `#providerVisibleTools:736`, `#exportToolSchemas:802`.
-- Dispatch: `runner/dispatcher.ts#invokeTool:832`; `runner/tool-validation.ts#validateToolArgs:39`; `tools/registry-types.ts#normalizeToolArgKeys:325`.
-- Catalog: `catalog/equipment.ts#EQUIPMENT_OPERATIONS:8`, `#parseEquipmentCatalog:176`; `catalog/data/equipment.json:709-739` (forage cutter only); `catalog/schemas.ts#CROP_IDS:43`.
-- Machinery: `engine/machinery.ts#weatherWearMultiplier:152`, `#machineHoursUntilService:213`, `#applyMachineWear:232`, `#breakdownHazard:266`, `#machineWorkRateFactor:286`, `#GROUNDED_CONDITION:509`, `#machineGrounded:578`, `#checkMachineConfigure:701`, `#headerCoversCrop:797`, `#resaleValueAtCondition:400`, `#machineFuelBurnL:1280`, `#coldStartFailureRisk:1307`, `#auctionRealisedGrossCents:1560`.
-- Machinery systems: `engine/machinery-system.ts#applyCalibrationConsequences:931`, `#applyMachineLayUp:1541`, `#runScheduledMaintenance:1724`; `engine/calibration.ts#CALIBRATION_KINDS:45`; `tools/registry/machinery.ts#machineryToolEntries:690`; `tools/registry/machinery-repair.ts#repairToolEntries:41`.
-- Scheduler/labor: `engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS:16`; `engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION:234`, `#operatorQualifiedForOperation:270`; `engine/scheduler/machine-capability.ts#machineCapabilityVerdict:95`; `engine/workforce.ts#WORKER_SPECIALTIES:29`, `#workerSkillFactor:1114`; `engine/labor.ts#updateWorkerDay:112`, `#fatigueGainForHours:104`, `#settleWorkerPay:169`, `#assertWithholdingReconciled:221`, `#OWNER_OPERATOR_BANDS:289`, `#ownerLaborCostCents:414`, `#HOURS_PER_ORDER_PHASE_TICK:295`; `engine/labor-system.ts#dailyLaborCycle:134`.
-- Crop/storage/settlement: `engine/crop-completion.ts#applyCropWorkOrderCompletion:2394`; `engine/crop-operations.ts#applyFieldOperationCompletion:1203`; `engine/harvest.ts#harvestToInventory:538`; `engine/storage-logistics.ts#storageCapacityAvailable:371`; `engine/drying.ts#binEntryAllowed:991`; `engine/market-sale-paths.ts#GRADE_DISCOUNTS:46`; `engine/grade-discounts.ts#GRADE_DISCOUNTS:19`.
-- Observation/settlement: `engine/observe.ts#buildObservation:2280`; `engine/tick.ts#runTick:80`; `engine/ledger.ts#postLedgerEntry:141`; `engine/scoring.ts#computeNav:757`, `#computeDetailedNav:1484`, `#scoreFarmRun:968`; `engine/state/invariants.ts#assertStateInvariants:102`.
-
-## Verdict accounting
-
-| Stage | Verdict |
-|---|---|
-| 1 Identity/catalog | Not functional |
-| 2 Acquisition | Not functional |
-| 3 Crop scope/no-combine fallback | Not functional |
-| 4 Crew/per-cut labour | Not functional |
-| 5 Field conditions | Not functional |
-| 6 Settings/calibration | Not functional |
-| 7 Operation/capacity/refuel | Not functional |
-| 8 Wear/service/breakdown | Not functional |
-| 9 Repair/parts | Not functional |
-| 10 Lay-up/cold start | Not functional |
-| 11 Crop/enterprise interaction | Not functional |
-| 12 Resale/auction/NAV | Not functional |
-| 13 Failure/recovery | Not functional |
-| 14 Profit/invariants/repeatability | Not functional |
-
-Overall: **Not functional**. Technical support: **not functional** (no entity loop at all; generic analog systems have no flower caller). Economic result: **not verifiable / not demonstrated** (no cost or revenue stack for a cutter). Findings: Critical 4, High 5, Medium 3, Low 1.
+No runtime calls, tick advances, seed playthrough, tests, full check chain, live provider, or writes outside this output folder.

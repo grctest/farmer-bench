@@ -1,8 +1,40 @@
-# Findings and fixes — seedbed-plant-population-farmer
+# Findings and fixes — Seedbed and plant-population farmer
 
-Severity-ranked from current source only. Fixes are proposed, not applied. Regression scenarios are proposed, not executed.
+Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/doc/helper drift). Every finding below cites exact source and gives a fix plus positive and negative regression scenarios.
 
-| ID | Severity | Stage | Grounded finding | Current source path / symbol | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | Plan map |
-|---|---|---|---|---|---|---|---|---|
-| M-57-1 | Medium | 3 Seedbed and downforce | `plantingSeedbedFactor` passes `saturation: field.soil.saturation` into `downForceEstablishmentFactor`, but `SoilState.saturation` is a static texture constant (0.24–0.51 in `createSoil`). The wet-soil branch `saturation > 0.85 && downForcePsi > 120` is therefore unreachable for every catalog texture, so heavy downforce on a genuinely wet seedbed is never docked. Dynamic truth exists as `waterFilledPoreSpace(soil)`. | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion; src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor#downForceEstablishmentFactor; src/farmbench/engine/soil.ts#SoilState#createSoil#waterFilledPoreSpace | Pass dynamic `waterFilledPoreSpace(field.soil)` as the `saturation` argument (or add a `waterFilledPoreSpace` parameter to `plantingSeedbedFactor` and use it in `downForceEstablishmentFactor`), keeping a documented neutral fallback when soil state is absent. | Heavy downforce (>120 psi) on a field whose WFPS exceeds 0.85 earns the 0.93 seedbed factor; the same setup on a dry field does not. | Runs with no soil water state remain bit-identical; no other establishment factor changes. | — |
-| M-57-2 | Medium | 1 Orientation / 5 Early threats | `get_replant_advice` computes `remainingSeasonGdd` as `max(0, 365 - day) * 12`, while `createPlantingWorkOrder` returns replant economics using `max(0, 365 - day) * 15`. The same season can be judged infeasible by advice and priced as feasible by the planting gate, or the reverse. | src/farmbench/tools/registry/observability.ts#get_replant_advice; src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder; src/farmbench/engine/timing-curves.ts#replantFeasible | Single-source the remaining-GDD formula (one exported helper used by both the read and the gate), and expose `remainingSeasonGdd` in the advice payload so the agent sees the exact value the gate will use. | Advice and gate agree on feasibility for the same field/day/crop; the advice payload matches the gate input. | No replant is silently priced as feasible when advice reports infeasible; no other replant logic changes. | — |
+## SP-01 — [Medium] targetPopulation is advisory and capped without a binding emergence target on the completed stand
+
+**Current status (source-verified):** plantingSeedbedFactor consumes population (crop-interventions.ts:50-80) but the stand stores establishment factors, not a persisted target population that observation can compare against emerged plants; get_replant_advice derives from field stand state independently (observability.ts:2454-2456).
+
+**Fix (exact file/symbol):** In engine/crop-completion.ts#applyCropWorkOrderCompletion, persist targetPopulationPerAcre and populationFactor on the CropStand and surface both in get_field_status so the agent can verify achievement.
+
+- **Positive regression:** A planted stand reports target vs emerged population and a thin-stand flag after emergence.
+- **Negative regression:** A stand planted without a target retains no target field and emits no comparison.
+
+## SP-02 — [Medium] Plate/meter mismatch and cleanout claims are warnings, not enforced gates
+
+**Current status (source-verified):** plant_field admits seedPlateId/meterSetting/tenderCleanoutVerified (tools/registry/field-work.ts:117 and planting effect fields) but no source path refuses a mismatched plate/meter or unverified cleanout; the prompt explicitly asks that mismatches be traced beyond warnings.
+
+**Fix (exact file/symbol):** In tools/registry-work-order-planting.ts#createPlantingWorkOrder, validate seedPlateId/meterSetting against the crop seed rate and require tenderCleanoutVerified for a lot with a prior different crop, returning a specific code rather than only a warning.
+
+- **Positive regression:** A mismatched meter is refused with METER_MISMATCH before seed is charged.
+- **Negative regression:** A compatible plate/meter with verified cleanout books normally.
+
+## SP-03 — [Low] timing-curves retains a legacy wrapper that hardcodes loam
+
+**Current status (source-verified):** timing-curves.ts:224-238 comments that new work must call crustingEmergenceLossFraction directly and shows a wrapper returning 1 - crustingEmergenceLossFraction(rainMmSincePlanting, "loam"). Live callers in crop-zones.ts pass actual texture (:1445), so the wrapper appears advisory.
+
+**Fix (exact file/symbol):** Remove or explicitly mark the legacy loam wrapper in engine/timing-curves.ts as deprecated in lat.md so no agent uses it as a crop-specific authority.
+
+- **Positive regression:** A field with clay texture uses clay crusting loss in crop-zones.ts.
+- **Negative regression:** A caller of the legacy wrapper receives a clear advisory-only marker.
+
+## SP-04 — [Low] Work-order fanout must preserve plant-effect fields across zones
+
+**Current status (source-verified):** createCropStand is called in crop-completion.ts:1012 and crop-zones.ts:497; the prompt asks that plant-effect fields survive zone fanout. No invariant explicitly asserts effectData parity between full-field and zone paths was found in this pass.
+
+**Fix (exact file/symbol):** Add an invariant in engine/state/invariants-extra.ts asserting that zone stands inherit population/downforce/depth effect fields from the parent work order.
+
+- **Positive regression:** A zoned planting produces stands whose establishment factors match the parent order.
+- **Negative regression:** A single-field planting is unaffected.
+

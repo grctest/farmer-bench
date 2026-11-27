@@ -1,62 +1,52 @@
 # Stage 4 — Best and worst field conditions
 
-The persona should read trafficability and residue before committing, get a
-dry-stand mulching return, and pay extra wear in mud, frost or forced work.
-Wear/fuel multipliers are live; the mulching effect itself is condition-blind.
+**Scope:** the single `mulcher` machine (`Mulcher`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Mud ×2.5, frozen ×1.6, forced ×1.5 (forced multiplies base) | `engine/machinery.ts#MUD_WEAR_MULTIPLIER/#FROZEN_WEAR_MULTIPLIER/#FORCED_WORK_WEAR_MULTIPLIER` (79,81,89), `#weatherWearMultiplier` (95-118) | source-verified | Effective |
-| Cold-season wearFactor 2 vs 0.5 in season | `machinery-system.ts:218`; breakdown path 232 | source-verified | Effective |
-| Work-order wear also applies `weatherWearMultiplier` | `scheduler/index.ts:1577-1578` | source-verified | Effective |
-| Condition bands read from persisted state (1 ≥70; 0.8–0.9 at 40–69; grounded <40) | `machineWorkRateFactor` (machinery.ts:214-221), `machineGrounded` (401-403) | source-verified | Effective |
-| `soilTrafficabilityReason` reaches field observation and `get_field_status` | `observe-views.ts:1324`; `tools/registry/observability.ts:269,1153` | source-verified | Observable |
-| Non-trafficable ground pauses active orders; `trafficOverride` forces with priced mud fuel/wear | `scheduler/index.ts:552-558,725`; `work-orders.ts#WorkOrderEffectData trafficOverride`; `machinery-system.ts:168-180` | source-verified | Executed / Recoverable |
-| `mulch` field effect is a fixed residue ×0.6 regardless of conditions | `crop-operations.ts:1207-1215` | source-verified | Effective — **MUL-008** |
-| Immature cover yields no N but is not explicitly refused | `soil.ts#coverCropNitrogenCredit` (892-896); `crop-operations.ts:979-982` | source-verified | Observable (partial) |
+| mulcher catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema.** `get_field_status` /
-  `get_observation` (read-only, phase `*`) expose `trafficabilityReason`,
-  `residueKgHa`, `soilNitrateKgHa`, `stoneLoad`, `waterFilledPoreSpace`;
-  `start_work_order operation=mulch|terminate_cover` admits `trafficOverride`.
-- **Registration / availability predicate.** Read tools are `phase:'*'`;
-  work-order tools are `M/A/E`; both are registered once in `TOOL_REGISTRY`.
-- **Handler.** `workWeatherContext` (`machinery-system.ts:97-140`) resolves soil
-  water fraction, temperature and `soilTrafficabilityReason` from persisted
-  field state; the scheduler's `trafficOverrideFor(order)` builds the forced
-  context (`scheduler/index.ts:361-...`).
-- **Engine mutation.** `applyMachineWear` (`machinery.ts:175-198`) computes
-  `min(5, hours × wearFactor × 0.1 × weatherMultiplier)` and persists
-  `engineHours`, `condition`, `resaleValueCents`, `mudWorkHours`,
-  `weatherWearDeltaPct`. `applyFieldOperationCompletion` is the only mulch
-  mutation and it ignores weather except through the already-posted wear/fuel.
-- **Scheduler / Night caller.** Wear is posted per progressed order
-  (`scheduler/index.ts:1566-1585`) and again for completed machines (1597-1600);
-  the Night pass handles cold exposure (stage 9).
-- **Persisted state + invariants.** `FieldState.soil`, `residueKgHa`,
-  `trafficable`, `stoneLoad` survive ticks; `assertStateInvariants` checks soil
-  nutrient mass balance and non-negative bounds (`invariants.ts` soil pass).
-- **Observation / alert.** `applyFuelReserveNotices` and `weatherWearDeltaPct`
-  are read in `get_machinery_status` (`machinery.ts:285-286`); mud exposure alert
-  in `observe-alerts.ts:940-945`.
-- **Ledger / NAV settlement.** Mud/frozen fuel uplift enters
-  `fuelConsumptionPosting` (`machinery.ts:770-794`) through
-  `terrainFuelUplift` (121-140) and posts to `fuel`/`inventory`.
-- **Exact symbols:** `weatherWearMultiplier`, `terrainFuelUplift`,
-  `applyMachineWear`, `machineWorkRateFactor`, `machineGrounded`,
-  `workWeatherContext`, `soilTrafficabilityReason`, `isTrafficable`,
-  `applyFieldOperationCompletion`.
-- **Evidence class:** source-verified.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gate results
+## Stage notes
 
-Exposed PASS · Reachable PASS · Executed PASS (wear/rate) · Effective PARTIAL
-(residue outcome is condition-blind — MUL-008) · Observable PASS · Settled PASS ·
-Repeatable PASS.
+- Mud ×2.5, frozen ×1.6, forced ×1.5 wear and cold factor 2 vs 0.5 are live (`src/farmbench/engine/machinery.ts:152-175`, `src/farmbench/engine/machinery-system.ts:309-352,382`).
+- `applyFieldOperationCompletion` mulch branch penalises saturated/frozen/stony ground with lower residue incorporation and added compaction, and emits `MULCH_POOR_CONDITION` (`src/farmbench/engine/crop-operations.ts:1542-1603`).
+- `get_field_status` publishes trafficability, moisture and temperature (`src/farmbench/tools/registry/observability.ts:517-564`).
 
-**Stage verdict: partially functional.** Finding MUL-008. (The best-ground path
-itself works: a dry, trafficable cover stand returns N and residue via stage 10.)
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

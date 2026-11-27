@@ -1,48 +1,25 @@
-# Stage 5 — Stop breaches — spray-ticket writer
+# Stage 5: stop breaches
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Cutoff visible before booking | get_spray_stop_status | observability.ts:2495 | `weatherForSprayStop` reads field weather | n/a | n/a | publishes breach | n/a | spray-ticket-terms.ts:226 | source-verified |
+| Breach priced at completion | spray_field | `priceSprayStopBreach` (spray-ticket-terms.ts:266) | Caller in crop-operations.ts | After scheduler execution | violation record + rework hours | notice | labour/cash charge | crop-operations.ts:78, spray-ticket-terms.ts:266 | source-verified |
+| Retry/rebook | activate_work_order, pause/resume | schedulerToolEntries | Activation rechecks capacity/qualification | carry-over resume conditions | order status transitions | enablingTool hints | no double charge | scheduler/carry-over.ts | source-verified |
 
-Compare the ticket cutoff with observed field weather before and during execution; determine whether the agent can stop/rebook safely or only discover a worked-through breach at completion; trace violation records, complaint routing, rebook labour/cash, notices and non-destructive retry.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `get_spray_stop_status` `observability.ts:1327`, phase `*` | Exposed | source-verified |
-| Provider schema / fallback / aliases | `stopRule` with `windKphMax`, `rainRisk` admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs` | Enforced | source-verified |
-| Handler | `observability.ts:1357` computes breach preview; `crop-operations.ts:765` prices at completion | Real handler | source-verified |
-| Engine mutation | `priceSprayStopBreach` `spray-ticket-terms.ts:266`; rebook debit at `SPRAY_STOP_HOURLY_COST_CENTS` | Mutates cash | source-verified |
-| Scheduler / Night caller | `runScheduler` completion | Runs | source-verified |
-| Persisted state / invariants | `SPRAY_STOP_BREACH` notice, violation record | Guarded | source-verified |
-| Observation | breach preview + `get_spray_stop_status` alert | Observable | source-verified |
-| Ledger / NAV / scoring | rebook cost posted once | Settled | source-verified |
-
-## Positive path
-
-Before booking, `get_spray_stop_status` runs `weatherForSprayStop` and `sprayStopBreach` to preview a wind/rain stop. At completion `priceSprayStopBreach` computes a rebook debit and emits `SPRAY_STOP_BREACH`, so a worked-through breach has a persisted cost.
-
-## Negative / guard path
-
-There is no public action that stops an already-activated order mid-execution from the ticket cutoff; the agent must read the preview and avoid booking. A breach discovered only at completion is priced, not prevented, and the notice names `get_spray_stop_status` as the forward guard.
-
-## Exact citations
-
-- `src/farmbench/tools/registry/observability.ts#get_spray_stop_status` (`:1327`)
-- `src/farmbench/engine/spray-ticket-terms.ts#sprayStopBreach` (`:241`)
-- `src/farmbench/engine/spray-ticket-terms.ts#priceSprayStopBreach` (`:266`)
-- `src/farmbench/engine/crop-operations.ts` (`:765`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+The stop rule is published by `get_spray_stop_status` and `priceSprayStopBreach` is a live settlement call, so the breach is not merely advisory. However, there is no activation-time or per-advance re-evaluation: `runScheduler` completes work before `crop-operations.ts` prices the breach. The agent can rebook after the fact through pause/resume and `activate_work_order`, but cannot reliably stop a pass already in progress (T-02).
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| S-05 | Medium | No mid-execution stop action; breach is priced at completion, not prevented by a public tool. |
+- T-02: breach is discovered post-execution.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

@@ -1,29 +1,46 @@
-# Findings and fixes — spray-ticket writer farmer (v6)
+# Findings and fixes — the spray-ticket writer farmer
 
-Severity-ranked, re-derived against current source only. No runtime probe was run; every finding is **source-verified, runtime not re-probed** (reference figures are **committed-artifact**). Prior v3/v4 IDs were used only as leads. Several v4 items are visibly closed in current source and are not re-listed as open.
+Severity: **Critical** (core-loop blocker, corruption, crash, mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, agent friction) · **Low** (localized schema/document/helper drift).
 
-## Status summary
+Every finding states the exact source location, the fix, and a positive and negative regression scenario. Status is source-verified as of this audit; no runtime probe was executed.
 
-| ID | Severity | Stage | Status | One-line change |
-|---|---|---|---|---|
-| S-01 | High | 2/3 | still-open | Three ticket helpers have no live caller. |
-| S-02 | High | 6 | still-open | Applicator skill absent from spray efficacy. |
-| S-06 | High | 7 | not verifiable | No ticket profit lever; seed 1 negative. |
-| S-03 | Medium | 4 | still-open | Ticket buffer not used in drift geometry. |
-| S-04 | Medium | 1 | still-open | No consolidated ticket brief in observation. |
-| S-05 | Medium | 5 | still-open | No mid-execution stop action. |
+## T-01 — Blank and vague tickets receive the same booking path as complete tickets
 
-## Severity-ranked table
+- **Severity:** High
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** `createSprayWorkOrder` comment: "T10 spray ticket (all optional): blank tickets book and run untouched" (`tools/registry-work-orders.ts:1524-1526`); `extractSprayTicketFields` only returns an error on malformed values. `sprayTicketCompleteness` grades fields (`engine/spray-ticket-terms.ts:65`) but no booking gate requires them.
+- **Why it matters:** The ticket perfectionist's edge is documentation; if an unpapered job runs identically the persona has no enforceable advantage except a priced drift multiplier.
+- **Fix:** Add a `ticketPolicy` gate: in strict mode require `mapRef`, `bufferM`, `stopRule` and `readBack` before booking, returning `INCOMPLETE_TICKET` with `spray_field` hint; keep standard behavior for comparability.
+- **Positive regression:** A strict-policy spray call with all precision fields books with the 0.5 drift factor.
+- **Negative regression:** A blank strict-policy call returns `INCOMPLETE_TICKET` and leaves inventory/cash unchanged.
 
-| ID | Sev | Stage | Grounded finding | Current source path / symbol | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | Plan |
-|---|---|---|---|---|---|---|---|---|
-| S-01 | High | 2/3 | `applySprayTicketDriftTerm`, `sprayTicketReworkHours`, `sprayTicketsForAudit` are single-file/dead; grade changes odds only. | `src/farmbench/engine/spray-ticket-terms.ts#applySprayTicketDriftTerm` (`:167`), `#sprayTicketReworkHours` (`:201`), `#sprayTicketsForAudit` (`:331`) | Call `applySprayTicketDriftTerm` with real base complaint probability at settlement, post `sprayTicketReworkHours` for vague tickets, and pass `sprayTicketsForAudit` into `compileInspectionPacket`. | Vague ticket posts a rework debit and appears in the audit packet. | Complete ticket posts no rework and passes inspection. | — |
-| S-02 | High | 6 | `workerSkillFactor` is not read by spray completion. | `src/farmbench/engine/workforce.ts#workerSkillFactor` (`:534`), `src/farmbench/engine/crop-interventions.ts#sprayCoverageEfficacy` (`:188`) | Feed `workerSkillFactor(state, order.operatorId)` into `sprayCoverageEfficacy` inputs at `crop-operations.ts:629` and publish the factor in the completion result. | High-skill applicator yields higher efficacy/outcome. | Low-skill applicator yields lower efficacy without a validation error. | — |
-| S-06 | High | 7 | No ticket profit lever; seed 1 reference negative. | `docs/reference/scripted-year-baseline.json`, `src/farmbench/engine/scoring.ts#scoreFarmRun` | After S-01/S-03 land, add a fixed-seed ticket-lever counterfactual; keep higher floor calibration external. | Complete-ticket run has higher NAV than vague under fixed seed. | Breached pass has a posted rebook debit in the same seed. | — |
-| S-03 | Medium | 4 | Drift geometry uses label buffer, not ticket buffer. | `src/farmbench/engine/crop-operations.ts` (`:588`), `src/farmbench/engine/crop-interventions.ts` (`:240`) | Use `effectData.bufferM ?? label.bufferM ?? 0` at both sites. | A wider ticket buffer increases setback and shifts deposition target. | A blank ticket falls back to the label buffer. | — |
-| S-04 | Medium | 1 | No ticket brief in observation or tools. | `src/farmbench/engine/observe.ts#buildObservation` | Add `sprayTicketInputs` to observation and a `get_spray_ticket_brief` read composing field/weather/neighbour/label inputs and completeness. | Agent reads one brief with next enabling tool. | Invalid product yields `UNKNOWN_ID`, not a fabricated brief. | — |
-| S-05 | Medium | 5 | Stop breach priced at completion only. | `src/farmbench/engine/spray-ticket-terms.ts#priceSprayStopBreach` (`:266`), `src/farmbench/engine/crop-operations.ts` (`:765`) | Add a public stop/rebook action or a pre-activation cutoff check that refuses booking when the stop rule is already breached. | A wind breach before activation refuses with `SPRAY_STOP_BREACH`. | A clear-weather booking activates and completes without a breach debit. | — |
+## T-02 — Stop-breach consequences are discovered at completion rather than before execution
 
-## Note on closed v4 findings
+- **Severity:** High
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** `weatherForSprayStop` and `sprayStopBreach` are live only in observation and settlement (`engine/spray-ticket-terms.ts:226,241`; callers in `observability.ts` and `crop-operations.ts`); `priceSprayStopBreach` is called from `crop-operations.ts`. A queued/activated order is executed by `runScheduler` (`scheduler/index.ts:599`) before completion settlement evaluates the breach.
+- **Why it matters:** An agent cannot reliably stop or rebook mid-pass; the breach is priced after the chemical and labour are spent, so "stop discipline" is not an actionable per-phase capability.
+- **Fix:** Re-evaluate the ticket cutoff at activation and at each scheduler advance; on breach, pause with `STOP_RULE_BREACHED` and a `resume`/`activate_work_order` hint before consuming more acres.
+- **Positive regression:** A wind spike after activation pauses the order with a non-destructive resume path.
+- **Negative regression:** The same spike leaves the order running and posts the breach charge only at completion.
 
-Visibly fixed in current source and not open here: full ticket schema keys (`input-schema-fallbacks.ts`), stop-breach pricing and `get_spray_stop_status` (`observability.ts:1327`, `crop-operations.ts:765`), fractional-rate integer rounding (`crop-operations.ts:474`), `plantBackKnown` guard and standard legal mirror (`work-order-label-checks.ts:330`, `registry-work-orders.ts:1103`), and binding/violation settlement.
+## T-03 — Instruction wording is graded but is not the settlement authority
+
+- **Severity:** Medium
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** `scoreSprayTicketInstruction` (`engine/spray-ticket-terms.ts:125`) has no caller outside its module; `sprayTicketDriftMultiplier` (`:148`) calls it internally and is consumed by `crop-operations.ts:851`. Completeness, not wording, drives the priced 0.5/0.75 factors (`lat.md/compliance-trade.md:31`).
+- **Why it matters:** The prompt asks to distinguish completeness from wording quality; the engine deliberately prices the former. A reader claiming wording changes cash would be wrong.
+- **Fix:** Document wording as advisory; if wording should matter, feed `scoreSprayTicketInstruction` directly into `sprayTicketDriftMultiplier` with a published weight and a provenance tag.
+- **Positive regression:** A complete ticket with vague wording still earns the completeness factor (documented behavior).
+- **Negative regression:** A caller claiming wording alone changes the drift factor is rejected/echoed in `ignoredArgs`.
+
+## T-04 — Buffer/setup values are caller-supplied and only partially bounded at creation
+
+- **Severity:** Medium
+- **Status:** Open — source-verified in current source; runtime not re-probed.
+- **Evidence:** `createSprayWorkOrder` bounds `pressurePsi` 15–120, `boomHeightM` 0.3–1.5 and `waterVolumeLPerAc` 20–400 (`registry-work-orders.ts:1527-1548`) and validates `mapRef`/`bufferM`/`stopRule` types (`extractSprayTicketFields`), but the buffer consumed by the legal gate is the caller-overridable `legal.bufferM`/`distanceToSensitiveM` (`work-order-planning.ts:400-411,481`).
+- **Why it matters:** A stated ticket buffer can differ from the buffer used by the gate, so a "complete" ticket can misrepresent its own legal exposure.
+- **Fix:** Derive the legal buffer from neighbour geometry and persist the ticket buffer as advisory only; echo mismatches in `ignoredArgs`/notices.
+- **Positive regression:** A complete ticket whose buffer matches state geometry prices the stated factor.
+- **Negative regression:** A ticket with a larger stated than derived buffer still fails the state-derived buffer gate.
+

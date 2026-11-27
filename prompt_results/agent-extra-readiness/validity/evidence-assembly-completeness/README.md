@@ -1,28 +1,31 @@
-# Evidence-assembly-completeness audit — index
+# Evidence-assembly-completeness farmer — audit index
 
-**Audit folder:** `agent-extra-readiness/validity/evidence-assembly-completeness/`
-**Lens:** a validity evidence bundle is complete only when every section is present and passing, and release paths must honor that completeness.
-**Persona:** an agent running a fixed-seed (`--seed 1`) 365-day season through the public tool surface, then trying to publish the result.
+Persona: AI agent playing a fixed-seed 365-day season, auditing one lens — an evidence bundle is complete only when every section is present **and** release paths honor that completeness.
 
-## Scope and method
+Docs read source-first: `lat.md/validity-evidence.md#Automated evidence assembly`, `#Baselines`, `lat.md/validity.md#Publication gates`, plus all other non-test `lat.md/*.md` and root `README.md`.
 
-- Design docs read (per prompt §1): all non-test `lat.md/*.md` docs (focus: `validity-evidence.md#Automated evidence assembly`, `validity.md#Publication gates`, `validity-evidence.md#Baselines`) and root `README.md`. `plans/`, `deferred/`, `lat.md/tests/**`, `lat.md/.cache/**` were not read.
-- Live-caller traces were run for every symbol named in the prompt across `src/`, `scripts/`, `tests/`.
-- Fixed-seed/script probes were executed through the public tool surface with `/home/opencode/bun` (Bun 1.4.4). The workspace mount intermittently returned EIO on reads, so probes were run from `/var/tmp/fb-audit`, a retry-built, byte-identical snapshot (verified by sha256 for `evidence.ts`, `gates.ts`, `validity-gates.ts`, `release.ts`, `dispatcher.ts`, `cli.ts`). No source file was modified.
+- Verdict: **Partially functional.** Assembly itself fails closed correctly (absent sections are omitted and gates fail), and `--collect` exposes a specific `missing` array with a nonzero exit for partial bundles. But the two named completeness helpers have no production caller, release uses `--self-check` instead of `--collect`, and `--base` silently drops already-shaped evidence sections.
+- Evidence classes: source-verified, runtime-probed (commands recorded below), committed-artifact.
 
 ## Stage documents
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Partial — gate count documented, mandatory section list not |
-| 2. Assemble | [02-assemble.md](02-assemble.md) | Works — partial input stays partial, gates fail closed |
-| 3. Automated collection | [03-automated-collection.md](03-automated-collection.md) | Broken — `--base` can mask/override live checks |
-| 4. Completeness check | [04-completeness-check.md](04-completeness-check.md) | Works but uncalled — zero live callers |
-| 5. Missing-section report | [05-missing-section-report.md](05-missing-section-report.md) | Broken semantics — reports failing, not just missing |
-| 6. Partial-probe | [06-partial-probe.md](06-partial-probe.md) | Works — `--collect` exits 1 with specific gate ids |
-| 7. Release wiring | [07-release-wiring.md](07-release-wiring.md) | Broken — release never consults completeness |
-| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Broken — publication block is advisory only |
+| # | Stage | Doc | Result |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Docs name nine mandatory sections; the agent sees them only in source. |
+| 2 | Assemble | [02-assemble.md](02-assemble.md) | `buildValidityEvidence` omits absent sections — verified. |
+| 3 | Automated collection | [03-automated-collection.md](03-automated-collection.md) | Only V6/V7/V9 auto-filled; V1–V5/V8 opt-in. |
+| 4 | Completeness check | [04-completeness-check.md](04-completeness-check.md) | `validityEvidenceComplete` correct but has no caller. |
+| 5 | Missing-section report | [05-missing-section-report.md](05-missing-section-report.md) | Helper returns failing gate ids; unused by release. |
+| 6 | Partial probe | [06-partial-probe.md](06-partial-probe.md) | `--collect --base` exits 1 with `missing`, but `--base` shape mismatch drops sections. |
+| 7 | Release wiring | [07-release-wiring.md](07-release-wiring.md) | Release uses `--self-check`, not `--collect`; completeness never consulted. |
+| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Incomplete bundle blocks only when `--collect` is explicitly invoked. |
 
-## Bottom line
+## Findings
 
-The completeness *helpers* work in isolation: a partial bundle is reported as incomplete (`missing = V1,V2,V3,V4,V5,V8`, exit 1). The *system* does not: `validityEvidenceComplete` and `missingEvidenceSections` have no live callers, `scripts/release.ts#runReleaseWorkflow` runs nine steps none of which is a validity gate, and a `--base` file can override the live dominance/security probes or disable deterministic checks entirely. See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes.
+- [findings-and-fixes.md](findings-and-fixes.md) — 7 severity-ranked findings.
+
+## Probes actually run
+
+1. `bun run scripts/validity-gates.ts --collect --base /tmp/opencode/partial-evidence.json` where the file was `{"v2":{"outcomes":[]}}` → exit 1; `evidenceKeys=["v6","v7","v9"]`; `missing=["V1","V2","V3","V4","V5","V8"]`.
+2. Same with `{"outcomes":[]}` → exit 1; `evidenceKeys=["v2","v6","v7","v9"]`; V2 still fails because empty outcomes.
+3. Inline `bun -e`: `buildValidityEvidence({outcomes:[]})` keys `v2`; `validityEvidenceComplete` false; `missingEvidenceSections` = V1..V9; `collectAutomatedValidityEvidence()` keys `v6,v7,v9`, complete false, missing V1,V2,V3,V4,V5,V8.

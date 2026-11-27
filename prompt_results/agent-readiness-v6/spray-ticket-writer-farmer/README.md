@@ -1,4 +1,4 @@
-# Agent readiness v6 — spray-ticket writer farmer (prompt 85)
+# Agent readiness v6 — the spray-ticket writer farmer (prompt 85)
 
 ## Overall verdict
 
@@ -6,46 +6,49 @@ Partially functional.
 
 ### Technical support
 
-The public `spray_field` surface accepts the full ticket schema (setup fields plus `mapRef`, `bufferM`, `stopRule`, `rateCardId`, `readBack` with aliases), books or queues work orders, and prices stop breaches at completion via `priceSprayStopBreach`. Ticket completeness and instruction grade reach settlement through `sprayTicketDriftMultiplier`. However, three ticket helpers (`applySprayTicketDriftTerm`, `sprayTicketReworkHours`, `sprayTicketsForAudit`) remain without live callers, ticket buffer does not change drift geometry, applicator skill does not change spray efficacy, and no consolidated ticket read exists. No runtime probe was run.
+Ticket fields are parsed and priced: `extractSprayTicketFields` feeds `createSprayWorkOrder`, `sprayTicketDriftMultiplier` is consumed in `crop-operations.ts`, and `priceSprayStopBreach` is a live settlement call. The schema admits the aliases and `strict`. Blank tickets book and run untouched; instruction wording is graded but only completeness/drift fields reach settlement; stop-breach detection is largely post-hoc at completion. No runtime probe was run.
 
 ### Economic viability
 
-Not established for this persona. The committed reference is profitable on seeds 2–3 and negative on seed 1; no ticket-completeness lever is published. Source-only cannot prove a ticket-driven profit.
+Not established. No complete-vs-vague ticket A/B exists; the committed reference is unprofitable on seeds 1–3. Source-only analysis cannot prove this persona profitable.
 
 ## Scope
 
-Prompt 85 stages 1–7: orientation, ticket writing, instruction quality, drift terms, stop breaches, execution, profit. Scope is the ticket instruction loop; label legality, sprayer cleaning and marketing are out of scope.
+Prompt 85 stages 1–7; spray tickets, instruction quality, drift terms, stop breaches and execution. Label legality, sprayer cleaning and strategy are out of scope except where a ticket decision changes them.
 
 ## Method and evidence labels
 
-Read the full prompt, current non-test `lat.md/`, root `README.md`/`CHANGELOG.md`, then current `src/`. Prior v3/v4 reports were used only as leads after source tracing. Labels: **source-verified**, **committed-artifact**, **historical**; nothing is **runtime-probed**. A1–A16 remediation was treated as pending unless visible in source; several v4 items are visibly closed.
+Source-first audit of the current tree. Prior `agent-readiness*/`, `code-quality*/` and sales/environmental audits were treated as leads only. Labels: **source-verified** (traced in current source), **committed-artifact** (dated repository artifact), **historical** (prior report). Nothing is labelled **runtime-probed**; no test, check chain, script, probe or provider was run.
 
 ## Severity counts
 
-| Severity | Open | Closed in source |
-|---|---|---|
-| High | 3 | 5 |
-| Medium | 2 | 1 |
-| Info | 0 | 1 |
+| Severity | Open | Partially closed | Closed in source |
+|---|---|---|---|
+| Critical | 0 | 0 | 0 |
+| High | 2 | 0 | 0 |
+| Medium | 2 | 0 | 0 |
+| Low | 0 | 0 | 1 |
 
 ## Stage documents
 
 | Stage | File | Verdict | Top issue |
 |---|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | Ticket inputs not in observation |
-| 2 Ticket writing | [stage-2-ticket-writing.md](stage-2-ticket-writing.md) | Partially functional | Schema complete; blank-ticket behavior unpriced |
-| 3 Instruction quality | [stage-3-instruction-quality.md](stage-3-instruction-quality.md) | Partially functional | Three ticket helpers dead |
-| 4 Drift terms | [stage-4-drift-terms.md](stage-4-drift-terms.md) | Partially functional | Ticket buffer not used in geometry |
-| 5 Stop breaches | [stage-5-stop-breaches.md](stage-5-stop-breaches.md) | Partially functional | Breach priced, stop discovery late |
-| 6 Execution | [stage-6-execution.md](stage-6-execution.md) | Partially functional | Applicator skill absent from efficacy |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | No ticket lever; seed 1 negative |
+| 1 orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | T-02: stop status is observable but does not drive an execution-time stop. |
+| 2 ticket writing | [stage-2-ticket-writing.md](stage-2-ticket-writing.md) | Partially functional | T-01: blank tickets book; T-04: stated buffer is advisory. |
+| 3 instruction quality | [stage-3-instruction-quality.md](stage-3-instruction-quality.md) | Partially functional | T-03: wording quality is advisory by design; do not claim a cash effect. |
+| 4 drift terms | [stage-4-drift-terms.md](stage-4-drift-terms.md) | Partially functional | T-04: ticket buffer and gate buffer can diverge. |
+| 5 stop breaches | [stage-5-stop-breaches.md](stage-5-stop-breaches.md) | Partially functional | T-02: breach is discovered post-execution. |
+| 6 execution | [stage-6-execution.md](stage-6-execution.md) | Partially functional | See stage doc |
+| 7 profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | No finding ID: persona profitability unproven. |
 
 ## Top open issues
 
-- S-01 (High): `applySprayTicketDriftTerm`, `sprayTicketReworkHours`, `sprayTicketsForAudit` have no live callers.
-- S-02 (High): `workerSkillFactor` never feeds `sprayCoverageEfficacy`.
-- S-03 (Medium): `baseBufferM` uses the label buffer, not the ticket's `bufferM`.
+- T-01 (High): Blank and vague tickets receive the same booking path as complete tickets
+- T-02 (High): Stop-breach consequences are discovered at completion rather than before execution
+- T-03 (Medium): Instruction wording is graded but is not the settlement authority
+- T-04 (Medium): Buffer/setup values are caller-supplied and only partially bounded at creation
 
 ## Links
 
 [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+

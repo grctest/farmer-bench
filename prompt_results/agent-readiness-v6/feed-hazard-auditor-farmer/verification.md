@@ -1,21 +1,24 @@
-# Verification — feed-hazard auditor farmer (v6)
+# Verification — feed-hazard auditor farmer
 
-## Docs read
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are **historical/committed-artifact** leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain, or live provider was run — runtime behavior is **not re-probed**. Design context: 365-day horizon, four phases; no run seed/ruleset/opening scenario is claimed as evidence.
 
-`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/livestock-systems.md`, `lat.md/livestock.md`, `lat.md/crops.md`, `lat.md/compliance-trade.md`, `lat.md/land-water.md`, `lat.md/environmental-systems.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`; root `README.md` and `CHANGELOG.md`.
+## Overall verdict
+- Technical support: **Partially functional** (orientation, health cuts, condition/mortality, quarantine and mycotoxin stages pass mechanically; the refusal stage fails; recovery discoverability is partial).
+- Economic viability: **Not verifiable** — no fixed-seed 365-day run or avoided-loss measurement.
 
-## Source modules read
+## Gate summary
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | pass | tool entries at `tools/registry.ts:127,168,189` and `tools/livestock/livestock.ts:81`; quarantine sub-action hidden from schema/description (F3) |
+| Reachable | pass | `manage_livestock` requires livestock domain + herd (`livestock.ts:91-92`); storage/observability tools have no hidden prerequisites |
+| Executed | partial | feed handler executes assessment but not refusal (F1); Night tick and market passes traced with callers |
+| Effective | partial | health/feedQuality/mortality change; feed-time label caller-controlled (F2) |
+| Observable/recoverable | partial | storage risk/readouts live; hazard notice unconsumed (F4); hold/dispose work but undiscoverable |
+| Settled/durable | pass | feed/disposal ledger postings; Night shrink single writer (root lots skipped to avoid duplicate debit `market-system.ts:366-374`) |
+| Repeatable/economical | not verifiable | no probe |
 
-`src/farmbench/tools/registry.ts`, `src/farmbench/runner/dispatcher.ts` (symbol verification), `src/farmbench/tools/livestock/registry-livestock.ts`, `src/farmbench/tools/registry/inputs.ts`, `src/farmbench/tools/registry/storage.ts`, `src/farmbench/tools/registry/observability.ts`, `src/farmbench/tools/registry/foundation.ts`, `src/farmbench/tools/registry/observe.ts`, `src/farmbench/tools/registry/profit-levers.ts`, `src/farmbench/engine/livestock-depth.ts`, `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/engine/livestock-health.ts`, `src/farmbench/engine/livestock-reserves.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/livestock-tick-helpers.ts`, `src/farmbench/engine/livestock.ts`, `src/farmbench/engine/drying.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/zone-observability.ts`, `src/farmbench/engine/state/invariants.ts`.
+## Symbol-location audit
+All prompt-cited symbols were found in the current tree: `livestock-depth.ts#feedHazardTrigger:91`, `#feedHazardLotNotice:116`, `#feedHazard:205`; `livestock-ration.ts#assessFeedHazard:313`; `livestock-health.ts#feedHazardHealthFactor:149`; `livestock-reserves.ts#reserveQualityReport:295`, `#conditionDrift:136`, `#dailyMortality`; `livestock-tick.ts#advanceHerdForTick:663`; `drying.ts#mycotoxinRiskIndex:751`, `#preSaleStorageRiskView:985`; `storage-logistics.ts#advanceWetHoldingClocks:405`; `infrastructure-assets.ts#failedStorageSpoilageFactor:700`; `market-system.ts#createMarketSystem:198`; `agronomy.ts#createAgronomySystem:775`; `crop-quality.ts#advanceStoredCropQuality:1005`; `observability.ts#observabilityToolEntries:2569`; `registry-livestock.ts#manageLivestock` (via `livestock.ts:93`); `storage.ts#storageToolEntries:1502`; `inputs.ts#inputsToolEntries:136`. No stale-path finding for these; only the hidden `feedSafetyAction` seam (F3).
 
-## Evidence classes used
-
-**source-verified** for every finding and gate. The published `docs/reference/scripted-year-baseline.json` was read as a **committed-artifact** and is not used as proof of current runtime behavior. `agent-readiness-v4/feed-hazard-auditor-farmer/` was read after current-source analysis and used only as a **historical** lead; its probe claims were not adopted.
-
-## Not run
-
-No `bun test`, full check chain, CLI command, script, runtime probe, dispatcher invocation, or live model provider was run. No `lat check` was run as part of the audit (no `lat.md/` file was modified).
-
-## Caveats and unresolved checks
-
-A parallel session is editing source under a consolidated A1–A16 remediation plan; this audit is a snapshot of the working tree at audit time and assumes no pending fix landed unless it was visible in the cited lines. Findings mapped to A-actions may be closed later. Unresolved: runtime success of every stage, the 365-day screen-vs-hazard NAV A/B, persona profitability, cross-year persistence under an executed season, and whether the notice cap drops the hazard notice on busy days. The required `lat check` validation returned `Check failed` without detail; this audit modified no `lat.md/` file, so the failure is attributed to the concurrent source-editing stream or pre-existing graph state and remains unresolved here.
+## Probe limitations
+No runtime, test-chain, or provider probe was run. Seed/ruleset/opening/horizon: not re-probed; 365-day horizon is design context only. All line numbers from 2026-11-27 reads; concurrent remediation edits may shift them.

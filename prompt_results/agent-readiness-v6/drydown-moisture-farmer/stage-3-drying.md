@@ -1,46 +1,36 @@
-# Stage 3 — Drying
+# Stage 3: Drying
 
-**Stage verdict:** Not functional · **Technical:** Not functional · **Economic:** Not verifiable (source-only; no persona season run).
+Trace batch capacity, accepted/overflow bushels, target moisture, fuel/cost, heat damage and ledger; verify caller throughput/fuel/rate cannot fabricate cheaper or larger drying.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`manage_storage` (`storage/M/A/E`, actions estimate/dry/dry_batch) and `store_grain` (`storage/M/A/E`) in storage.ts.
 
-manage_storage (M/A/E, estimate/dry/dry_batch) and store_grain (M/A/E): batch capacity, accepted/overflow bushels, target moisture, fuel/cost, heat damage, grade and ledger; caller arguments must not fabricate cheaper or larger drying, partial results must not be reported as full success, and retries must not double-charge.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/storage.ts#manage_storage / #store_grain — storage, M/A/E` | one entry each | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#manage_storage` | rateCentsPerBu/capacityBuPerHour/availableHours/fuelLitresPerBu/dryingTempC admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation admits caller economics | source-verified |
-| Handler | `src/farmbench/tools/registry/storage.ts#manage_storage` | resolveDryer takes caller values without a dryer seam | source-verified |
-| Engine mutation | `src/farmbench/engine/drying.ts#planDryerBatch / #dryGrainLot / #estimateDrying` | capacity-limited shrink, heat damage and cost math | source-verified |
-| Scheduler / Night caller | `N/A — drying is synchronous` | no work order or Night caller | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/storage-state.ts#InventoryLotState` | dried quantity/moisture/grade and dryingFeePaidCents persisted | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | lot state surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | storage debit / cash credit from caller rate only; no fuel posting | source-verified |
+| Exposed | storage.ts#storageToolEntries | source-verified | Pass |
+| Executed | drying.ts#planDryerBatch:590 → storage.ts:655; #dryGrainLot:436 → storage.ts:707/833 | source-verified | Pass |
+| Caller-truth integrity | storage.ts:623-629 ignoredDryerArgs; drying.ts:616-625 hard cap | source-verified | Pass |
+| Effective | heatDamageShare storage.ts:662-668/726-730 | source-verified | Pass |
+| Observable | acceptedBu/overflowBu/ignoredArgs | source-verified | Pass |
+| Settled/durable | fuel ledger posting | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-A capacity-limited dry reports acceptedBushels/overflowBushels and prices shrink and heat damage from the lot's persisted moisture.
+- **Public tool/action and schema:** `manage_storage` (M/A/E, `estimate`/`dry`/`dry_batch`), `store_grain` (M/A/E)
+- **Registration and availability predicate:** Requires an owned lot and dryer capacity.
+- **Handler / dispatcher validation & normalization:** Inline dryer resolver uses persisted dryer state; caller `capacityBuPerHour`, `fuelLitresPerBu`, `rateCentsPerBu`, `dryingTempC`, `exposureHours` are echoed as ignored (storage.ts:623-629).
+- **Engine mutation:** `dryGrainLot` rounds to whole bushels and re-prices value; heat share applied.
+- **Scheduler / Night caller:** No deferred drying; synchronous mutation.
+- **Persisted state and invariants:** Integer quantity and unique lot IDs validated.
+- **Observation / alert / recovery:** Partial capacity returns an explicit `reason` rather than a false full success (storage.ts:955-974).
+- **Ledger / NAV settlement:** Fuel cost posted from the catalog band.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-Any caller can pass rateCentsPerBu:0, an oversized capacityBuPerHour and unlimited availableHours to dry more bushels for no cash; resolved fuel is never charged (V31-01).
-
-## Exact citations
-
-- `src/farmbench/tools/registry/storage.ts#resolveDryer`
-- `src/farmbench/engine/drying.ts#planDryerBatch`
-- `src/farmbench/engine/drying.ts#dryGrainLot`
-- `src/farmbench/engine/drying.ts#dryerBatchFuelGallons`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V31-01 | High | caller-controlled cost/capacity and uncharged fuel. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

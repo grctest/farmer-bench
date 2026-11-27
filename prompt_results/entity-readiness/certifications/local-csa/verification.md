@@ -1,33 +1,42 @@
-# Verification record — local-csa
+# Verification record — `local_csa`
 
-## Commands and limits
-- Direct reads used: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`, then `src/farmbench` source-first.
-- Symbol verification: `grep -rnw <symbol> src/farmbench --include="*.ts"` plus direct reads of every cited file; absent symbols are recorded as findings, not dropped.
-- NOT run (operator instruction): `bun test`, `bun run check` (full check chain), dispatcher probe, any live model provider. No runtime-probed claims are made.
-- `lat search` / `lat locate` returned no sections in this environment; direct reads were used as the contract permits. `lat check` returned an undetailed "Check failed" — pre-existing graph state, because no `lat.md/` file was modified by this audit.
-- Output path: operator-directed `entity-readiness/certification/local-csa/`; the prompt §6 plural folder name is superseded by the explicit operator instruction.
-- No source/test/catalog/config/`lat.md/` file was modified.
+## Method
 
-## Declared frame
-Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
+Source-first audit by direct file reads and symbol/caller searches. No `bun test`, full check chain, live model provider, or public-dispatcher execution was performed. Runtime behavior is therefore **not re-probed**; no claim in this pack is labelled `runtime-probed`.
 
-## Evidence classes used
-- source-verified: current code paths, constants and call graphs (majority of claims).
-- committed-artifact: catalog JSON values (certifications, markets, parcels, calibrated finance).
-- runtime-probed: none.
-- historical: CHANGELOG and prior-report statements, never used to establish current status.
+## Setup recorded for any future probe
 
-## Absent symbols / dead callers (recorded as findings)
-- No CSA-specific enrollment or delivery-duty tool; the status is a catalog certification used by `sell_direct`.
+Fixed seed `seed-1` (auditor-chosen, recorded only; no dispatcher probe was run), ruleset `standard`, opening scenario = shipped opening state (40-acre `home_place_40` start lease, catalog loaded via the real bundle), horizon = 365 days (yearIndex 0, days 1-365). Every material claim below is labelled by evidence class.
 
-## Stale documentation claims
+## Files/symbols actually read
 
-- None found in the current design docs for this id.
+- `src/farmbench/engine/certifications.ts` — full file (status, reachability, records, audit, sale, suspension, fee, proration).
+- `src/farmbench/catalog/data/certifications/certifications.json` — all definition rows.
+- `src/farmbench/tools/registry/certification.ts` — all three certification tools.
+- `src/farmbench/engine/observe.ts` / `observe-views.ts` / `observe-alerts.ts` — `buildObservation`, credentials slice, sales slices.
+- `src/farmbench/tools/registry/observe.ts` — `get_programs` (1216+).
+- All six `resolveCertificationSale` call sites (markets, market-channels, markets-tool-sell-spot, logistics, markets-specialty, livestock sales) plus `lending-night.ts:132`.
+- `src/farmbench/engine/reputation.ts` and `recordWelfareReputation` caller search.
+- `src/farmbench/catalog/data/markets/markets.json` — `requires_certification` rows.
+- `src/farmbench/engine/clock.ts` — day range 1-365; `catalog/data/parcels.json` — 40-acre opening field.
 
-## Representative verified-live symbols
-`TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `assertStateInvariants`, `buildObservation`, `certificationStatus`, `certificationStatusFromState`, `certificationUnreachableThisRun`, `certificationCoversCrop`, `certificationPremiumPct`, `certificationRecordsComplete`, `resolveCertificationSale`, `createCertificationApplication`, `recordCertificationPractice`, `certificationAuditFires`, `suspendCertification`, `reinstateCertification`, `certificationsWithTransitional`, `auditCertificationsNight`, `apply_certification`, `log_certification_record`, `get_certifications`.
+## Evidence-label summary
 
-## Verified advisory-only / no live caller
-`certificationReinstatementFeeCents` (live via `tools/registry/compliance.ts`), `recordWelfareReputation` (no certification caller), `notifyPollinators` (sprayer hygiene only).
+- **source-verified:** all implementation claims in the stage documents and findings.
+- **committed-artifact:** catalog JSON terms and `lat.md/` design docs, treated as dated evidence only.
+- **runtime-probed:** none — explicitly not claimed.
+- **historical:** none used to establish status; prior reports were not consulted for current state.
 
-No runtime success is claimed.
+## What was NOT verified
+
+- No fixed-seed 365-day dispatcher run, so dispatcher validation/normalization/idempotency success, economic profitability, and paired treated-vs-control deltas are **not verified**.
+- No `assertStateInvariants` runtime execution across a tick/year boundary, although the invariant code was read.
+- No tool-schema emission was executed; schema parity statements are source-derived from `REQUIRED_TOOL_ARGS`/`validationSchemaFor`/`exportToolSchemas`.
+
+## Reproduction note
+
+A later operator may re-run this audit with explicit authorization using the recorded seed/ruleset/scenario/horizon. Until then, this pack establishes defects and source-level reachability only, never runtime success.
+
+## Graph validation
+
+`node_modules/.bin/lat check` was run after the audit: **All checks passed**. No lat.md file was modified.

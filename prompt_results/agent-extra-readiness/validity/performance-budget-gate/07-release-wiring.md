@@ -1,44 +1,27 @@
 # Stage 7 — Release wiring
 
-**Question.** Is any performance/calibration failure part of `validityReleaseReport` or `scripts/release.ts#runReleaseWorkflow`?
+Intent: is any performance/calibration failure part of `validityReleaseReport` or `scripts/release.ts#runReleaseWorkflow`?
 
-## Code trace
+## Source trace (source-verified)
 
-`scripts/release.ts#RELEASE_COMMANDS` (lines 28-41) is exactly:
+- `scripts/release.ts#RELEASE_COMMANDS:30-55` now DOES include `{name:'validity-gates', command:['bun','run','validity:gates','--','--self-check','--baseline','committed']}` at `:37-48`. This corrects the older claim that release had no validity step.
+- `runReleaseWorkflow:58-99` iterates commands, fails fast on first nonzero (`:79-87`), writes `dist/release.json`.
+- `scripts/validity-gates.ts#runSelfCheck:215-243`: `harnessPass` includes `performance.pass`; top-level `pass` additionally requires `release.publishable`, `verifiersSatisfied` and `baselineGate.pass`. `main:83` exits 1 on false.
+- `gates.ts#ValidityGateId:17-27` and `GATE_NAMES:174-185` cover V1–V10; **V10 is ranked-sample sufficiency**, not performance. No performance/calibration gate id exists.
 
+## Probe actually run (runtime-probed)
+
+`bun run scripts/validity-gates.ts --self-check --baseline committed` → exit **1**:
 ```
-release-metadata   bun scripts/release-check.ts
-security           bun scripts/check-security.ts
-types              bun run types
-lint               bun run lint
-architecture       bun run arch
-catalog            bun run catalog
-golden             bun test tests/golden
-cli-help           bun run farmbench -- --help
-smoke              bun run farmbench smoke --seed 1
+harnessPass=true, performance.pass=true, release.publishable=false,
+baselineGate.pass=false
+baselineGate.failures: null:1 evidence mismatch (supplied nav=19358948 ... recomputed nav=12083605 ...),
+                      cash_out:1 evidence mismatch (...), 1 heuristic mismatch, null:1 missing heuristic, cash_out:1 missing heuristic
 ```
+So the release's validity step blocks today because of missing V1–V5/V8 evidence and a drifting operator-NAV baseline — **not** because of performance.
 
-There is **no** `validity:gates`, no `--self-check`, no `calibration:report`, and no performance command. `runReleaseWorkflow` (44-82) executes this list and sets `ok = results.length === RELEASE_COMMANDS.length && results.every(exitCode === 0)`. `package.json#check` (line 15) likewise omits `validity:gates` and `calibration:report`.
-
-`validityReleaseReport` (`src/farmbench/validity/gates.ts:238-246`) publishes on `results.every(result => result.pass)` where `results = evaluateValidityGates(evidence)`; `ValidityGateId` (lines 15-24) is only `V1`…`V9`, and `ValidityEvidence` (148-161) has only `v1`…`v9`. There is no performance/calibration-acceptance field in the evidence type; V8 is calibration *metrics*, not the acceptance gate object (stage 6).
-
-`scripts/validity-gates.ts#runSelfCheck` (150-194) computes `performance` (line 173) and `release` (line 175) **independently**: `performance.pass` only affects the script's `pass` field (186-192), while `release.publishable` comes from `evidence` that lacks performance. `--self-check` is an operator diagnostic, not a release step.
-
-## Probe evidence
-
-- Self-check: `pass=true` yet `release.publishable=false` (V1–V5 and V8 missing evidence) — the two signals are already decoupled.
-- With the inflated p95 breach (`comparePerformanceProfile.pass=false`), `validityReleaseReport` output is byte-for-byte structurally unchanged, with no perf gate id (stage 5).
-- `RELEASE_COMMANDS` grep: zero occurrences of `performance`, `calibration`, `validity:gates`, or `self-check` (file/symbol chain, `scripts/release.ts:28-41`).
-
-## Broken / missing for an agent
-
-A farmer can breach every budget and baseline, and `bun run release` will still report `ok:true` (provided the nine listed checks pass) and write `dist/release.json` with all-zero exit codes. Performance/calibration cannot block the release decision.
+## Verdict
+Performance budgets gate the release *script exit code* via `harnessPass`, but they are absent from the *publish decision object* (`validityReleaseReport`). The committed **performance** baseline (`PERFORMANCE_BASELINE`) is never consulted; the `--baseline committed` flag refers to `baselines.ts#COMMITTED_BASELINE_GATE_INPUT` (operator NAV/hash sentinels, `:110-133`), a different baseline.
 
 ## Fix
-
-- Add a release step in `scripts/release.ts#RELEASE_COMMANDS`, e.g.
-  `{name:'validity-performance', command:['bun','run','validity:gates','--','--self-check']}`
-  (or a dedicated `--release` mode that also collects V1–V9 evidence), and keep the fail-fast loop at lines 64-69.
-- Make `validityReleaseReport` actually depend on performance/calibration via the `v10`/`v8.acceptanceGate` evidence additions in stages 3, 4, and 6, so the new step is meaningful.
-- Add `bun run validity:gates` and `bun run calibration:report` to `package.json#check` so the aggregate `bun run check` cannot pass with a breached budget.
-- Add an injectable-runner test in `tests/unit/scripts/...` asserting that a simulated nonzero `validity-performance` exit makes `runReleaseWorkflow().ok === false` and stops the loop.
+Rename the CLI flag to avoid conflating baselines (`--nav-baseline`), add a `V11` performance gate fed by F1/F2, and keep `baselineGate` failures distinct from performance failures in the emitted JSON.

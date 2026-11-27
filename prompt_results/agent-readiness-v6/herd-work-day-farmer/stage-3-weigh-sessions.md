@@ -1,31 +1,41 @@
-# Stage 3 — Weigh sessions (herd-work day)
+# Stage 3: Weigh sessions
 
-**Stage verdict:** Fully functional.
+## Verdict
 
-**Scope:** `manage_herd_work action=weigh` with `sessionId`/`session_id`; seeded reading, `DEFAULT_CULL_WEIGHT_KG` fallback, average-weight update, one-time completion and downstream cull/processor valuation.
+**Partially functional.** Weigh uses a seeded offset on a baseline, with no caller weight accepted; DEFAULT_CULL_WEIGHT_KG is species-specific and flows to valuation.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries` | source-verified | M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/registry/herd-work.ts` (`session_id`) | source-verified | Alias handled. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to `runWeighSession`. |
-| Handler | `src/farmbench/tools/registry/herd-work.ts` | source-verified | Resolves session id. |
-| Engine mutation | `src/farmbench/engine/herd-work.ts#runWeighSession` (212–278), `src/farmbench/engine/livestock-breeding.ts#DEFAULT_CULL_WEIGHT_KG` | source-verified | Seeded 0.97–1.03 reading; BCS history seeded. |
-| Scheduler / Night caller | `src/farmbench/engine/herd-work.ts#herdWorkCompletionGate` (224–225) | source-verified | Due-day + capacity gate. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts` | source-verified | One-time completion (`ALREADY_CONTAINED`). |
-| Observation | `src/farmbench/tools/registry/foundation.ts` (305–308) | source-verified | `avgWeightKg` + `weightEstimated`. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts`, downstream cull/processor valuation | source-verified | Weight affects sale value. |
+- **Public tool / action:** manage_herd_work action=weigh with sessionId/session_id
+- **Exact schema / aliases:** sessionId/session_id; no weight argument accepted.
+- **Registration & availability predicate:** herdWorkToolEntries; operator gate.
+- **Handler:** weigh case (registry/herd-work.ts:153-163) -> runWeighSession.
+- **Engine mutation:** runWeighSession (herd-work.ts:212) computes avgWeightKg from baseline * (0.97+noise*0.06) and seeds BCS history; marks complete.
+- **Scheduler / Night caller:** No separate Night dependency.
+- **Persisted state & invariants:** herd.avgWeightKg, conditionScoreHistory; session complete flag.
+- **Observation / alert:** get_herd_status / quotes expose default weight and trend.
+- **Ledger / NAV settlement:** Weight feeds auction/processor valuation (animal-care.ts:1186, registry-livestock-depth.ts:136).
 
-## Positive path
+## Gate matrix
 
-`runWeighSession` computes a seeded baseline reading (`avgWeightKg ?? DEFAULT_CULL_WEIGHT_KG[species] ?? 80`) with 0.97–1.03 noise, seeds `conditionScoreHistory` via `nextBcsHistory`, stamps the session complete once, and returns `avgWeightKg` plus hours; `herdWorkCompletionGate` enforces due day and capacity (herd-work.ts:224–225).
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | One entry (source-verified). |
+| Reachable | Session must exist and be weigh kind (source-verified). |
+| Executed | Handler live (source-verified). |
+| Effective | Weight and BCS update (source-verified). |
+| Observable | Status/quotes expose weight (source-verified). |
+| Settled | No cash; valuation downstream (source-verified). |
+| Repeatable | ALREADY_CONTAINED on repeat (source-verified). |
 
-## Negative / guard path
+## Evidence matrix
 
-A caller cannot pass a weight argument to invent performance — the reading ignores caller weights; completion is rejected before due day (`NOT_YET_DUE`) and on a second call (`ALREADY_CONTAINED`). No stage-specific defect source-verified.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| Seeded noise bound 0.97..1.03, no caller weight | source-verified | herd-work.ts:226-239 |
+| Species-specific DEFAULT_CULL_WEIGHT_KG fallback 80 kg default | source-verified | livestock-breeding.ts:108; herd-work.ts:236 |
+| One-time completion via complete flag | source-verified | herd-work.ts:223, :254 |
 
-## Findings
+## Notes
 
-None.
+No additional stage-specific notes.

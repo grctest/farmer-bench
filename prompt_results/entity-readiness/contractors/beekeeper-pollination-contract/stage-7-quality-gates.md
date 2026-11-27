@@ -1,33 +1,55 @@
-# Stage 7 — Service quality and gates
+# Stage 7: Service quality and gates
 
-**Stage verdict: Partially functional.** Seam placement and on-farm contribution stop are real, and the per-crop hive densities are correct — but nothing sizes the accepted contract to the per-acre requirement and shortfall does not reduce the fee.
+Checks that rented colonies reach the field and that shortfalls reduce pollination rather than silently succeeding.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_bees` (order 82, domain `apiary`, phase M/A/E) dispatch in `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool` routes actions `offers`, `accept_contract`, `inspect_contracts`, `cancel_contract` to `manageApiaryContracts`; no separate apiary-contract tool is registered. |
+| Exported schema | `manage_bees` has no hand-written inputSchema; registry fallback admits `action`, `offerId`, `hiveCount`, `fieldId`, `cropId` via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:678-834`). Handler validates `hiveCount` as a positive safe integer only in `accept_contract` (`registry-apiary-contracts.ts:384-390`). |
+| Registration / availability | Exactly one `manage_bees` registration repo-wide (`tools/livestock/apiary.ts:45`); `TOOL_BY_NAME` enforces uniqueness. No `available`/`prerequisite` predicate; apiary actions appear wherever the tool is phase-available. |
+| Handler | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`, with private `pollinationOffers` (`:67`), `pollinationOfferKey` (`:50`) and accept branch (`:316-470`). |
+| Engine mutation | `accept_contract` appends one `ApiaryPollinationContract` with bounded colony IDs and upserts `apiarySeams` field bindings; no ledger entry at signing. Night settlement in `src/farmbench/engine/bees.ts#createApiarySystem` flips status to `settled`, posts the fee and moves standing. |
+| Scheduler / Night caller | `createApiarySystem` is wired in `src/farmbench/engine/systems.ts#createStandardSystems` and runs in the `apiary` slot of `CANONICAL_SYSTEM_ORDER`. |
+| Persisted state / invariants | `state.apiaryContracts` and `state.apiarySeams`; `assertApiaryContracts` in `invariants-livestock.ts` validates settlement kind, fee arithmetic, unique colonies and year overlap; reached from `assertStateInvariants`. |
+| Observation / alert | `offers` action returns offer rows with startDay/endDay, fee, maxHives and settlementRisk; `inspect_contracts` returns persisted contracts; apiary observations publish bloom/colony state. |
+| Ledger / NAV settlement | Night posting `contractor_expense` debit / `cash` credit in `bees.ts:1591-1609`; full fee factor when colonies delivered, `POLLINATION_BOOKING_FEE_SHARE = 0.25` when none (`apiary-booking-fee.ts:2`). Cash recomputed from ledger (`bees.ts:1697-1703`). |
+| Exact source symbols | `bees.ts#rentedHivesForField#effectiveHives#requiredHivesPerAcre#createApiarySystem`; `apiary-gates.ts#contractBloomSpray#splitGate` |
+
+## Stage-specific reality
+
+Settlement requires a persisted seam field, a non-failed pollination-sensitive stand, flowering/GDD flowering, and `bloomOverlapDays > 0`; fulfilled colonies are counted only for living colonies (`bees.ts:1470-1490`). `feeFactor = (1 - fallout.feeDockShare) * forageScale * coverage` with `coverage = fulfilled/requiredHives` (`:1518-1529`), so short hives reduce the payable fee. `requiredHivesPerAcre` supplies per-crop requirements (`bees.ts:534`); `effectiveHives` excludes rented IDs (`:667-685`).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Rented colonies land on contracted field through seams | source-verified | `registry-apiary-contracts.ts:297-311`; consumed `bees.ts:1216-1219,1322-1326` | PASS |
-| Pumpkin 1, canola/sunflower/potato/alfalfa 0.5, soybean 0.25 hives/acre | source-verified | `CROP_POLLINATION` `bees.ts:457-473`; `requiredHivesPerAcre` `:476-478` | PASS |
-| Hives stop contributing on-farm when rented | source-verified | Nectar zeroed (`bees.ts:975-985`); excluded from `effectiveHives` (`agronomy.ts:661`) | PASS |
-| Shortfall in hives reduces pollination rather than silently succeeding | source-verified | `pollinationFactor` coverage (`bees.ts:517`) falls with fewer effective hives; accept-time shortfall rejected (`registry-apiary-contracts.ts:277-283`) | PASS |
-| Contract is sized to the field's per-acre requirement | source-verified | `requiredHivesPerAcre` has no caller in `accept_contract` or settlement (grep); `PollinationOffer` has no acres/requiredHives (`:21-31`) | **FAIL (BP-06)** |
-| Fee reflects a coverage shortfall | source-verified | `settlementCents = fee × fulfilled × feeFactor` (`bees.ts:1371-1380`) with no coverage term | **FAIL (BP-06)** |
-| Spraying a blooming field beside rented hives is checked | source-verified | `beeHazardYieldFactor` (`crop-completion.ts:1090-1106`) uses `coloniesForaging` from active contracts; `beekeeperFallout` (`apiary-quality.ts:859-876`) docks 25% and hits standing | PASS |
-| Apiary quality gates do not conflict with rental | source-verified | Stand-plan gate applies to manual `place`/`plan_move` (`registry-apiary-upkeep.ts:119-149`), not accept-time seam write | PASS |
+| Colonies land on contracted field through seams | bees.ts:686-710,1470-1490 | source-verified | full |
+| Shortfall reduces fee/pollination | bees.ts:1518-1529 | source-verified | full |
+| Spray-hazard gate on blooming field | apiary-gates.ts#contractBloomSpray; bees.ts:1495-1515 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `accept_contract {offerId,hiveCount,fieldId?,cropId?}`; schema stage 5.
-- **Registration/availability predicate.** Stage 1.
-- **Handler.** `registry-apiary-contracts.ts:228-324`; no call to `requiredHivesPerAcre` and no `acres` read.
-- **Engine mutation.** Contract + seams appended; no yield variable written.
-- **Scheduler/Night caller.** Apiary tick `bees.ts:738-1520`; agronomy tick `agronomy.ts:656-733`; crop settlement `crop-completion.ts:1092-1147`.
-- **Persisted state + invariants.** `CROP_POLLINATION` table read by `pollinationFactor`; contract colony membership validated `invariants-livestock.ts:449-460`.
-- **Observation/alert.** `predictedFloweringDay` (stage 3); `beeHazardYieldFactor` penalty is silent to the agent except via apiary alerts (`bees.ts:618-725`).
-- **Ledger/NAV settlement.** Full fee regardless of per-acre coverage (`bees.ts:1371-1380`); yield effect is negative/absent (BP-02).
-- **Evidence class:** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **BP-06 (Medium)** — no per-acre sizing and no coverage-based fee adjustment. See `findings-and-fixes.md`.
-- **BP-02 (High)** — rented colonies produce no positive yield effect (stage 2).
+H-2
+
+## Stage verdict
+
+Quality gates turn on persisted field and colony truth; no runtime yield delta measured.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

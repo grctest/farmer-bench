@@ -1,38 +1,25 @@
-# Stage 01 — Identity and catalog
+# Stage 1 — Identity and catalog (`pollinator_friendly`)
 
-Entity: **`pollinator_friendly` certification**. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: C-02.
+**Evidence frame:** seed `farmbench`, ruleset `standard`, 365-day horizon, yearIndex 0. Source-only; no runtime probe.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | Catalog definitions load with published terms and `get_certifications` exposes them | `catalog/data/certifications/certifications.json; tools/registry/certification.ts#definitionsFrom#get_certifications` | committed-artifact + source-verified | PASS |
-| 2 | `certificationsWithTransitional` appends the engine-only profile only when absent | `engine/certifications.ts#certificationsWithTransitional#ORGANIC_TRANSITIONAL_DEFINITION` | source-verified | PASS |
-| 3 | Catalog sets transition_years=2, premium_pct=6 and "no apiary-standing effect" (committed-artifact). | `catalog/data/certifications/certifications.json; tools/registry/certification.ts#definitionsFrom#get_certifications` | committed-artifact + source-verified | PASS |
-| 4 | Single registry entry, provider-visible, no placeholder/shadow | `tools/registry.ts#TOOL_REGISTRY#providerVisibleTools#TOOL_BY_NAME` | source-verified | PASS |
-| 5 | Fees and fines post once through `postLedgerEntry` | `engine/certifications.ts#settleCertificationFraudFines; engine/ledger.ts#postLedgerEntry` | source-verified | PASS |
-| 6 | Gate failures recorded for this stage: 1- and 2-year certifications are also unreachable inside one run | `findings-and-fixes.md#C-02` | source-verified | FAIL — C-02 |
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Catalog loads `pollinator_friendly` once with a habitat-based premium | `src/farmbench/catalog/data/certifications/certifications.json:112-131` (`id`, `category:"pollinator"`, `premium_pct:6`, `fee_cents_per_acre:1000`, `transition_years:2`, `annual_record_requirement:1`, 7 eligible crops) | source-verified | Present |
+| Definitions reach tools with a one-season profile appended | `certifications.ts#certificationsWithTransitional:164-173`; `tools/registry/certification.ts#definitionsFrom:32-38` | source-verified | Present; only `organic_transitional` is appended |
+| `get_certifications` exposes the program and a reachability flag | `tools/registry/certification.ts#get_certifications:347-437` (`availablePrograms`, `reachableThisRun`) | source-verified | Present |
+| 365-day reachability claim is honest | `certifications.ts#certificationUnreachableThisRun:176-181`; catalog `transition_years:2` | source-verified | **False for this entity** |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Complete trace
 
-1. TOOL_REGISTRY: `tools/registry.ts#TOOL_REGISTRY` (line 401) merges `certificationToolEntries` once; `apply_certification` (order 75), `log_certification_record` (76), `get_certifications` (77); `TOOL_BY_NAME` throws on a duplicate name.
-2. Schema: generated closed `inputSchema` from `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`; `exportToolSchemas` publishes provider-visible entries; dispatcher uses the broader `tools/registry.ts#validationSchemaFor` through `runner/tool-validation.ts#validateToolArgs` (see finding C-05).
-3. Availability: `tools/registry.ts#availableToolsForState` filters phase `M/A/E` or `*` and domain prerequisites; these entries declare no `available` predicate, so cash/acres are checked in the handler, not by availability.
-4. Handler: `tools/registry/certification.ts#apply_certification` / `#log_certification_record` / `#get_certifications`; `runner/dispatcher.ts#invokeToolCore` validates and `normalizeToolArgKeys` mirrors snake_case ids before invocation.
-5. Engine mutation: `engine/certifications.ts#createCertificationApplication`, `#recordCertificationPractice`, `#resolveCertificationSale`, `#suspendCertification`, plus `engine/ledger.ts#postLedgerEntry` for fees and fines.
-6. Scheduler/Night: `engine/finance/lending-night.ts#settlementSweepsNight` calls `#auditCertificationsNight` (marker `certificationNightAuditKey`) from `engine/finance-system.ts#advanceFinanceSystem`; sales call `#resolveCertificationSale` synchronously.
-7. Observation: `engine/observe-views.ts#buildObservationTail` credentials slice; `engine/observe-alerts.ts#programAlerts` reinstatement/expiry/transition deadlines; `tools/registry/certification.ts#get_certifications`.
-8. Ledger/NAV: application fee posts `marketing` debit / `cash` credit; fraud fine posts `fines` debit and `cash`/`accounts_payable` credit; `engine/scoring.ts#computeNav` adds `application.feeCents` when `certificationStatusFromState` is certified and subtracts it when suspended.
-9. Invariants: `engine/state/invariants.ts#assertStateInvariants` calls `engine/state/invariants-extra.ts#assertCertifications` (unique ids, dated records, bounded arrays) on every tick and snapshot read.
+- **Exposed:** one registry entry is needed for the read tool, not one per certification; `certificationToolEntries` registers `get_certifications` once (`certification.ts:340-439`) and `TOOL_REGISTRY` asserts unique names (`tools/registry.ts:634-644`). Provider visibility holds via `providerVisibleTools()` (`registry.ts:736-738`).
+- **Reachable:** `get_certifications` is `phase:'*'`, read-only, with no domain prerequisite (`certification.ts:341-344`), so an agent can read the program on day 1.
+- **Executed:** handler derives everything from `definitionsFrom(context)` (catalog + transitional profile) and `state.clock`; no caller input affects the catalog row.
+- **Effective:** the tool publishes `transitionYears`, `premiumPct`, `feeCentsPerAcre`, `eligibleCrops` and `reachableThisRun` (`certification.ts:356-370`).
+- **Impossibility (source arithmetic):** `certificationUnreachableThisRun` returns `transition_years*365 > 365 - clock.day`. For `pollinator_friendly` this is `730 > 365 - day`, true for every `day >= 1`. `certificationStatus` (`certifications.ts:69-95`) reaches `certified` only when `startedAt + 730 days` has elapsed, i.e. yearIndex 1 day ~1 at the earliest, outside a 365-day run. The prompt's scope-guardrail sentence "This certification is in-year reachable" is not supported by current source.
+- **Observable:** `get_certifications` correctly reports `reachableThisRun:false` and `unreachableThisRun:true` on each application row (`certification.ts:366-369,396-399`). The honest disclosure is present; the advertised economic loop is not.
 
-## Entity-specific notes
+## Verdict
 
-Stage 01 focuses on identity and catalog for `pollinator_friendly` — Pollinator Friendly, 6% premium, 1,000c/acre, 1 record, 15% audit, 2-year transition.
-
-## Stage findings
-
-- **C-02** (High) — 1- and 2-year certifications are also unreachable inside one run
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Partially functional.** Identity, catalog load and disclosure are source-verified; the in-year reachability claim is false (`PF-01`). A committed-artifact reading of `lat.md/agent-readiness.md` describes the same class of horizon limit for `organic` (3 years) and does not rescue `pollinator_friendly`.

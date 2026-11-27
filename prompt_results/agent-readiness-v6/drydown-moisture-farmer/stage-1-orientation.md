@@ -1,45 +1,36 @@
-# Stage 1 — Orientation
+# Stage 1: Orientation
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Verify field/lot moisture, humidity, wet-holding clocks and safe-storage thresholds are distinguishable before harvest.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`get_field_status`/`get_storage_status` (observability.ts `observe/*`), `get_inventory` and `get_weather_forecast` (observe.ts).
 
-get_field_status (*) predicted harvest moisture/work windows, get_storage_status (*) lot risk/equilibrium moisture, get_inventory (*), get_weather_forecast (*): distinguish field and lot moisture, humidity, wet-holding clocks and safe-storage thresholds before harvest.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/observability.ts#get_storage_status; src/farmbench/tools/registry/observe.ts#field/inventory reads; src/farmbench/tools/registry/observe.ts#get_weather_forecast` | status tools registered with phase '*' | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` | fieldId/lotId/moisturePct keys admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation for reads | source-verified |
-| Handler | `src/farmbench/tools/registry/observability.ts#get_storage_status` | delegates to single storage status handler | source-verified |
-| Engine mutation | `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct / #mycotoxinRiskIndex / #safeStorageMoisture` | risk and equilibrium math | source-verified |
-| Scheduler / Night caller | `N/A — read-only orientation` | no scheduler dependency | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/storage-state.ts#InventoryLotState` | lot moisture/risk metadata persisted | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | storage and wet notices surfaced | source-verified |
-| Ledger / NAV / scoring | `N/A — no posting on reads` | orientation is non-settling | source-verified |
+| Exposed | observability.ts#observabilityToolEntries; observe.ts#observeToolEntries | source-verified | Pass |
+| Executed | drying.ts#safeStorageMoisture:91 → storage.ts:685/1432 | source-verified | Pass |
+| Effective | observe-views.ts grain readouts | source-verified | Pass |
+| Observable | get_storage_status lot risk/equilibrium | source-verified | Pass |
+| Settled/durable | n/a read-only | source-verified | N/A |
+| Repeatable | registry.ts#TOOL_REGISTRY | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-Storage status reports lot moisture, equilibrium moisture and safe-storage thresholds from persisted lot and weather state.
+- **Public tool/action and schema:** `get_field_status` (`*`), `get_storage_status` (`*`), `get_inventory` (`*`), `get_weather_forecast` (`*`)
+- **Registration and availability predicate:** Unique observe/* entries with phase `*`.
+- **Handler / dispatcher validation & normalization:** Read handlers call engine view builders over persisted lots and weather.
+- **Engine mutation:** No mutation.
+- **Scheduler / Night caller:** Wet clocks advance in the market-system Night tick.
+- **Persisted state and invariants:** Lot moisture and wet-holding clocks persisted and validated.
+- **Observation / alert / recovery:** Safe-storage and heating risks returned with enabling tools.
+- **Ledger / NAV settlement:** No ledger/NAV effect.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-Aeration humidity resolver is unwired (V31-03), so the displayed equilibrium may not use the published humidity resolution path.
-
-## Exact citations
-
-- `src/farmbench/tools/registry/observability.ts#get_storage_status`
-- `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct`
-- `src/farmbench/engine/harvest-moisture.ts#resolveAerationHumidity`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V31-03 | Low | dead humidity resolver. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

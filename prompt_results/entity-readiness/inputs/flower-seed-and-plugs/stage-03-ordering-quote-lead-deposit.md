@@ -1,36 +1,32 @@
-# Stage 3 — Ordering, quote, lead time and deposit
+# Stage 3 — Ordering, quote, lead time and deposit — `flower_seed_and_plugs`
 
-**Gate result:** Exposed ✓ (generic order tools) · Reachable ✗ · Executed ✗ · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional** (SEED-01, SEED-03).
-
-## Persona
-
-Seed `1`, `standard`, default opening, 365-day horizon. **source-verified** current code; **committed-artifact** intent from `lat.md/events-markets.md`, `lat.md/finance.md`. Runtime not re-probed.
+Supplier quote, macro adjustment, bulk discount, stock caps and deposit are live callers on the `order_input` path.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Supplier quote composes index/shock effects from source truth | `input-market.ts#supplierQuotedUnitPriceCents:191`, `#macroAdjustedUnitPriceCents:101` | source-verified | Effective ✓ (generic) |
-| COD requirement and bulk discounts are live | `input-market.ts#supplierRequiresCashOnDelivery:216`, `#bulkDiscountCents:241` | source-verified | Effective ✓ (generic) |
-| Seed deposit is 10% and charged inside the prepaid total | `input-market.ts#SEED_ORDER_DEPOSIT_PCT:293`, `#seedOrderDepositCents:296-300`, use at `:938` | source-verified | Effective ✓ (seed only) |
-| `placeInputOrder` debits deposit once and schedules delivery | `input-market.ts#placeInputOrder:532`, `:600-680`, `:938` | source-verified | Executed ✓ (generic) |
-| Lead time/ETA and catch-up delivery are live | `input-market.ts#inputDeliveryEtaTick:954`, `#deliverDueInputOrders:976` | source-verified | Executed ✓ (generic) |
-| Stock caps, supplier standing and shocks constrain quantity | `input-market.ts#INPUT_STOCK_CAPS:256`, `#inputAvailability:158`, `#supplierConstrainedQuantity:168` | source-verified | Effective ✓ (generic) |
-| Plug SKU with non-`seed` category receives zero deposit | `input-market.ts#isSeedProductId:453`, `#seedOrderDepositCents:296` | source-verified | **Effective ✗** (SEED-03) |
-| No flower SKU reaches any pricing path | `catalog/data/products/`; `catalog/economics.ts#findSeedProduct:239` | source-verified | Reachable ✗ (SEED-01) |
+| Quote/macro/COD/bulk helpers | source-verified | PASS | input-market.ts:191,101,216,241 (called at 706,724,742) |
+| Deposit 10% + supplier lead 1/7/3 days | source-verified | PASS | input-market.ts:285-302,570-575 |
+| Stock cap / supplier constraint | source-verified | PASS | input-market.ts:256,158,168,612-628 |
 
-## Full trace
+## Trace
 
-- **Public tool / action + schema.** `order_input` (inputs domain) at `tools/registry/inputs.ts#inputsToolEntries`; generated closed schema merged by `tools/input-schema-fallbacks.ts:881`, validated at `runner/tool-validation.ts:39`, normalized at `tools/registry-types.ts:325`. No flower product id in schema/catalog.
-- **Registration / availability predicate.** `tools/registry.ts:578,714`; `placeInputOrder:532` requires a resolvable `InputProduct` and supplier; no flower product.
-- **Handler.** `placeInputOrder` applies `supplierQuotedUnitPriceCents:191`, `bulkDiscountCents:241`, stock caps (`:609-620`), supplier standing (`:622-626`) and shocks (`:653-660`), then posts deposit/cash (`:938`). No flower call.
-- **Engine mutation.** Generic order writes `state.scheduled`/`finance.cashCents`/prepaid; no flower order.
-- **Scheduler / Night caller.** `inputDeliveryEtaTick:954` sets ETA; `deliverDueInputOrders:976` completes on Morning ticks.
-- **Persisted state and invariants.** `state.scheduled` rows with `inventoryLotId`; duplicate delivery throws (`:971-980`); `assertStateInvariants:102`.
-- **Observation / alert.** `inputOrdersInTransitCents:1068` and `buildObservation:2280` show on-order cash for known SKUs; no flower rows.
-- **Ledger / NAV settlement.** `postLedgerEntry:141` posts deposit/prepaid once; no flower posting.
-- **Exact symbols.** `input-market.ts:101,158,168,191,216,241,256,293,296,532,609,938,954,976,1068`; `registry/inputs.ts`.
+- **Tool/action + schema.** `order_input` (product, quantity, supplier, variety, seed-lot options) and `plant_field` (field_id, crop, seed_units, seedLotId); closed schemas with required groups at registry.ts:271-415.
+- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
+- **Handler.** inputs.ts:148-470 validates catalog product, variety crop match, refuge and COD before placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
+- **Engine mutation.** placeInputOrder (input-market.ts:532) posts deposit/prepaid once; deliverDueInputOrders (976) mints one inventory lot with seedLot identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
+- **Scheduler/Night caller.** inputDeliveryEtaTick (954) and market-system.ts:715 deliver at Morning; runTick (tick.ts:19); crop-completion.ts:1012 creates the stand.
+- **Persisted state/invariants.** `state.inventory` lots keyed `seed-<crop>`; `inputMarketSeedConsumption.workOrderIds` dedupes; assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), shortage alerts (1421), REFUGE_ENABLING_TOOL (1084).
+- **Ledger/NAV.** Deposit/prepaid at order, inventory debit at delivery, seed expense at planting; seedCostCentsPerAcre (economics.ts:76) and scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `loadProductCatalog`, `CROP_IDS`, `FLOWER_CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`, `relicenseSeedLot`, `buildObservation`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Defects
+## Gates
 
-SEED-03 (High): a plug SKU would bypass seed deposit/lot handling. SEED-01 (Critical): no flower SKU to order.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
+
+## Verdict
+
+**Fully functional** — order pricing comes from source truth, not caller labels.

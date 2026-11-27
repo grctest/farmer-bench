@@ -1,39 +1,28 @@
-# Stage 4 — Copper assessment and consequence
+# Stage 4 — Copper assessment and consequence (partially functional)
 
-## Stage verdict
+Sheep × cattle-mineral dosing books toxicity, health/head loss and vet cost with a 100-head attribution cap; the read-side assessment is provisional and does not share a result object with the commit path.
 
-Partially functional. `assess_copper_risk` is an honest dry-run and committing sheep × cattle-mineral dosing books toxicity, health/head loss, veterinary cost, 28-day withdrawal and a 100-head attribution cap; the read and commit paths call the same pure assessment (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `assess_copper_risk` (`w3-read-tools.ts:543`), `assessCopperRisk` (`livestock-nutrition.ts:615`) |
+| Reachable | Pass | source-verified | read tool; commit via `manage_livestock action=minerals` |
+| Executed | Pass | source-verified | `assessCopperPoisoning` (:503) and `applyCopperPoisoning` (:681); commit path calls them at `registry-livestock-followups.ts:667-690` |
+| Effective | Pass | source-verified | `COPPER_POISONING_MORTALITY_SHARE=0.2`, `INFECTED_SHARE=0.5`, `VET_BASE=5000`, `VET_PER_HEAD=750` cents; 28-day withdrawal; health/head/value debits |
+| Observable | Pass | source-verified | `outcome`, `warning`, per-head/capped/deaths counts returned |
+| Settled | Pass | source-verified | veterinary cash posting in dosing handler |
+| Repeatable | Pass | source-verified | seeded |
 
-Use read-only `assess_copper_risk`, then commit via `manage_livestock action=minerals`: sheep × cattle-mineral toxicity, health/head loss, veterinary cost, individual stamps or group treatment and the 100-head cap.
+## Trace
 
-## Evidence chain
+`assessCopperRisk` wraps `assessCopperPoisoning` and returns `provisional:true` plus a `recommendedProductId` for `sheep × mineral-mix`. The commit path calls `assessCopperPoisoning` again with the same inputs rather than consuming the read result, so the two are independent evaluations (currently identical inputs). `COPPER_DOSING_PER_HEAD_CAP=100`; a flock above the cap uses a group-level treatment and reports capped status.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `assess_copper_risk` (`src/farmbench/tools/registry/w3-read-tools.ts:496-549`, phase `*`, read-only); `manage_livestock action=minerals` (stage 2). | source-verified |
-| Provider schema / fallback / aliases | W3 tool admits `herdId`, `productId`, `quantityKg`; `manage_livestock` accepts `inventoryLotId`/`quantityKg`. | source-verified |
-| Dispatcher validation | `validateToolArgs` requires positive quantity and known product/herd on the read tool. | source-verified |
-| Handler | `assessCopperRiskTool` uses `assessCopperPoisoning` directly (:528-543) with `mutatesState:false`; `mineralsFollowup` calls the same assessment after inventory debit (:554-567). | source-verified |
-| Engine mutation | `src/farmbench/engine/livestock-nutrition.ts#assessCopperPoisoning` (:463-534: 160 mg/kg, 50 mg/head saturation, 20% mortality, 5,000 + 750/head vet, 112-tick withdrawal); `#applyCopperPoisoning` (:641+) stamps up to `COPPER_DOSING_PER_HEAD_CAP=100` individuals or writes a group treatment. | source-verified |
-| Scheduler / Night caller | `applyCopperPoisoning` is synchronous; `src/farmbench/engine/labor-system.ts#runNightDomainPasses` advances SEIR clocks for stamped individuals. | source-verified |
-| Persisted state / invariants | Individual `diseaseId:'copper_toxicity'` stamps or group `TreatmentRecord`; `assertLivestock` and `assertStateInvariants`. | source-verified |
-| Observation | Read tool returns `band`, `severity`, `doseMgPerHead`, `recommendedProductId`; commit result returns `deathsHead`, `dosedHead`, `capped`, `withdrawalDays`. | source-verified |
-| Ledger / NAV / scoring | Veterinary cost posted once via `postLedgerEntry` (`veterinary` debit, `cash` credit); head loss reduces `livestockNavValueCents`. | source-verified |
+| Provisional advisory helper | source-verified | `livestock-nutrition.ts#assessCopperRisk` :615-635 |
+| Commit path separate | source-verified | `registry-livestock-followups.ts:667-690` |
 
-## Positive path
-
-An agent assesses a sheep herd before dosing, sees `severe`, selects `sheep-mineral`, and commits a clean dose; an accidental cattle-mineral dose books the predicted toxicity and vet bill.
-
-## Negative / guard path
-
-Non-sheep or copper-free SKU returns a clean assessment; unknown herd/product → rejection; the commit never silently refuses a sheep/cattle-mineral mismatch.
-
-## Citations
-
-`src/farmbench/tools/registry/w3-read-tools.ts:496-549`; `src/farmbench/tools/livestock/registry-livestock-followups.ts:550-631`; `src/farmbench/engine/livestock-nutrition.ts#assessCopperRisk`, `#assessCopperPoisoning`, `#applyCopperPoisoning`, `#COPPER_TOXICITY_WITHDRAWAL_DAYS`, `#COPPER_DOSING_PER_HEAD_CAP`.
-
-## Stage findings
-
-- No wiring defect confirmed; severity, mortality, cost and cap are all state-derived and the read/commit paths share one pure assessment.
+Finding: MN-02. No runtime probe.

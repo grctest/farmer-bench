@@ -1,33 +1,42 @@
-# Stage 5 — Rosters (crew-development)
+# Stage 5: Rosters
 
-**Stage verdict:** Partially functional.
+## Verdict
 
-**Scope:** `manage_workforce` `roster`/`run_round`/`gaps`; `setStandingDuty`/`advanceStandingDuties` into materialized duties and seeded attendance inside `advanceDelegationNight`/`createLaborSystem`, owner-only farms, overdue alerts and retry without duplicate completion.
+**Partially functional.** Standing duties materialize into attendance completions at Night with seeded attendance and a real capacity claim; owner-only execution detail is source-verified.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/workforce.ts#workforceToolEntries` | source-verified | M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` (`dutyCode`, `task`) | source-verified | Keys exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to roster cases. |
-| Handler | `src/farmbench/tools/registry/workforce.ts` (roster/run_round/gaps cases) | source-verified | Calls `setStandingDuty`. |
-| Engine mutation | `src/farmbench/engine/workforce.ts#setStandingDuty`, `#advanceStandingDuties` (293–315), `src/farmbench/engine/care.ts#CARE_TASKS` (15–27) | source-verified | Rotation from `completions.length`. |
-| Scheduler / Night caller | `src/farmbench/engine/delegation.ts#advanceDelegationNight`, `src/farmbench/engine/labor-system.ts#createLaborSystem`, `src/farmbench/engine/task-assignments.ts#rollWorkerReliabilityNight` (437–472) | source-verified | Attendance rolls into reliability. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertStandingDutiesState` | source-verified | Duties/completions bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#crewPayRampProjection` (1400+) | source-verified | Payroll/ramp readouts. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Care ledger stamped only for present worker. |
+- **Public tool / action:** manage_workforce action=roster|run_round|gaps (M/A/E)
+- **Exact schema / aliases:** duty id/task/intervalDays/assignees; action aliases.
+- **Registration & availability predicate:** workforceToolEntries; registry/workforce.ts:103.
+- **Handler:** setStandingDuty (workforce.ts:296), advanceStandingDuties (:635).
+- **Engine mutation:** Writes/extends extendedSystems.standingDuties; completes or no-shows duties.
+- **Scheduler / Night caller:** advanceDelegationNight (delegation.ts:379-383) via createLaborSystem (labor-system.ts:686, :775, :791).
+- **Persisted state & invariants:** standingDuties.duties/completions; dutyHoursReservedForState (:877).
+- **Observation / alert:** Overdue duty alerts; gaps tool.
+- **Ledger / NAV settlement:** Absence/no-show affects reliability, not direct cash.
 
-## Positive path
+## Gate matrix
 
-`advanceStandingDuties` seeds attendance via `rollTaskAttendance`, records a completion, and stamps the care ledger only when the worker is present/not late (workforce.ts:293–315); `rollWorkerReliabilityNight` folds present/late/no_show into reliability (task-assignments.ts:437–472), and owner-only farms run through `createLaborSystem`.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | One entry with roster actions (source-verified). |
+| Reachable | Employed assignees (source-verified). |
+| Executed | Night caller live (source-verified). |
+| Effective | Duties materialize and claim capacity (source-verified). |
+| Observable | gaps + alerts (source-verified). |
+| Settled | No double completion by seeded rounding (source-verified). |
+| Repeatable | No probe. |
 
-## Negative / guard path
+## Evidence matrix
 
-A `no_show` or `late` has no direct incident count, unpaid-day payroll adjustment or morale hit on the duty path — only the reliability EWMA moves. `setStandingDuty` accepts only `CARE_TASKS` values, but the `manage_workforce` description does not enumerate them. Rotation uses the whole-seam `completions.length % duty.assignees.length` rather than a per-duty counter.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| Roster reserves real crew hours in capacity | source-verified | workforce.ts:877-885; scheduler/capacity.ts:194 |
+| advanceStandingDuties called from advanceDelegationNight | source-verified | delegation.ts:383 |
+| Owner-only path executes delegation Night | source-verified | labor-system.ts:775, :791 |
+| assertStandingDutiesState in invariants | source-verified | invariants-extra.ts:1426; invariants.ts:131 |
 
-## Findings
+## Notes
 
-- CD-02 (Medium): duty attendance has no direct consequence — [findings-and-fixes.md](findings-and-fixes.md).
-- CD-03 (Low): roster task vocabulary undiscoverable — [findings-and-fixes.md](findings-and-fixes.md).
-- CD-05 (Low): global rotation counter — [findings-and-fixes.md](findings-and-fixes.md).
+No additional stage-specific notes.

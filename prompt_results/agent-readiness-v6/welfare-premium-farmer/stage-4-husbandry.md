@@ -1,31 +1,21 @@
-# Stage 4 — Husbandry (welfare-premium)
+# Stage 4 — Husbandry (welfare-premium farmer)
 
-**Stage verdict:** Fully functional.
+**Stage verdict: Fully functional (technical).** Breeding/assistance/parturition, routine procedures and shearing are live with state-derived operator skill, Night dystocia, paid complications and an annual wool-clip guard. No runtime probe; source-verified.
 
-**Scope:** `manage_livestock` actions `breed`, `assist_birth`, `parturition`/`calving`, routine procedures and `husbandry_task task=shear`; `dystociaAtCalving` at Night, `dystociaRisk` in immediate assistance, state-derived operator skill, paid complications, shearing relief and annual wool-clip guard.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` | source-verified | M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` | source-verified | `task`/`skill` keys; skill ignored at handler. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes husbandry/husbandry_task. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry`, `src/farmbench/tools/registry/animal-care.ts` (321–337) | source-verified | Shear guard `woolLastShearYearIndex`. |
-| Engine mutation | `src/farmbench/engine/livestock-husbandry.ts#dystociaAtCalving`, `#shearReliefActive` (1269), `src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure`, `src/farmbench/engine/animal-enterprises.ts` (161–168) | source-verified | Calving loss/dam health, one clip/year. |
-| Scheduler / Night caller | `src/farmbench/engine/livestock-tick.ts` (579–590, 278) | source-verified | Night dystocia and shear relief applied. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Breed/calving seams bounded. |
-| Observation | `src/farmbench/tools/registry/foundation.ts` (239,309–336) | source-verified | `dystociaRisk` and severity published in `get_herd_status`. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Complication/vet fees post. |
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `manage_livestock breed\|assist_birth\|parturition` | action aliases | husbandry layer | `dystociaRisk` `livestock-ration.ts`; immediate assistance | `dystociaAtCalving` `livestock-husbandry.ts` at Night | notices | source-verified |
+| `husbandry_task task=shear` | task | `animalCareToolEntries` | `shearingYield`, `shearReliefActive` | annual clip guard | care status | source-verified |
+| `applyRoutineProcedure` | engine helper | `routine-husbandry.ts` | state-derived operator skill (`routineOperatorSkill`), fee postings | Night | no double-credit | source-verified |
 
-## Positive path
+## Complete trace
 
-Night calving uses `dystociaAtCalving` (livestock-tick.ts:579) and immediate inspection publishes a state-derived `damSideDystociaRisk` (foundation.ts:239); `shearReliefActive` is consumed in `herdDiscipline` (livestock-husbandry.ts:278,394), and `animal-enterprises.ts` guards one wool clip per year by `woolLastShearYearIndex`.
+`routineOperatorSkill` derives skill from state, so a caller cannot lower-cost their way past a skill gate (v4 remediation). `dystociaAtCalving` applies the Night consequence while `dystociaRisk` is the immediate assistance input; the two paths share one authority so a complication is not double-charged. `woolLastShearYearIndex` is shared between the two shearing paths, so one annual clip cannot be credited twice.
 
-## Negative / guard path
+## Findings raised in this stage
 
-Caller-supplied `skill` on routine procedures is ignored in favor of `routineOperatorSkill` (state-derived), so a low-skill worker cannot bypass the procedure gate. No stage-specific defect source-verified.
-
-## Findings
-
-None.
+- None.

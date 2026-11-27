@@ -1,49 +1,25 @@
-# Stage 2 — Lifecycle duties — verification-ready farmer
+# Stage 2: lifecycle duties
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Execute duties with domain tools | husbandry_task, assign_task, domain actions | Registered in labor.ts/foundation.ts; no generic duty tool | Duty costs through `chainTimeCostMinutes` and domain handlers | Scheduler for work-order duties | operator minutes/cash on worker seam | alerts name enabling tool | ledger on paid duties | lifecycle-chains.ts:473, foundation.ts | source-verified |
+| record_chain_audit validity | record_chain_audit | Accepts `chainId`/`dutyId` and `status=complete\|missing\|waived` | `recordChainAudit` persists bounded row | None | chain seam; invariant on bounds | n/a | n/a | chain-audit.ts:115, invariants.ts | source-verified |
+| Night window notices | get_observation | `chainSeasonStage` and `lifecycleChainNotices` wired to events.ts | `createEventSystem` called by systems.ts | Night events | dedup by notice id | notices in observation | n/a | lifecycle-chains.ts:33,62, events.ts:290 | source-verified |
 
-Execute the actual tools named by each duty (e.g. `husbandry_task`, `assign_task`, domain actions); use `record_chain_audit` only with a valid `chainId`/`dutyId` and status; trace operator-minute/cash costs and Night notices. Do not invent a generic duty-execution tool.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `record_chain_audit` `foundation.ts:163`, M/A/E; `get_lifecycle_duties` `w3-read-tools.ts:557` | Exposed | source-verified |
-| Provider schema / fallback / aliases | `chainId`, `dutyId`, `status`, `evidenceTool`, `note` validated | Admits keys | source-verified |
-| Dispatcher validation | `allDuties()`/`LIFECYCLE_CHAINS` validation `foundation.ts:753-777` | Enforced | source-verified |
-| Handler | `recordChainAudit` `chain-audit.ts:95` | Real handler | source-verified |
-| Engine mutation | bounded row append; chain time via `chainTimeCostMinutes` | Mutates | source-verified |
-| Scheduler / Night caller | `lifecycleChainNotices` `events.ts:445`; `chainSeasonStage` | Runs | source-verified |
-| Persisted state / invariants | chain audit rows; `assertStateInvariants` | Guarded | source-verified |
-| Observation | `get_chain_audit` reports latest row per duty | Observable | source-verified |
-| Ledger / NAV / scoring | duty minute cost published, not charged as cash | Partial | source-verified |
-
-## Positive path
-
-A valid `chainId`/`dutyId` pair passes `allDuties()` validation and `recordChainAudit` persists a bounded row; domain tools (e.g. `husbandry_task`) perform the real work and are named as duty tools.
-
-## Negative / guard path
-
-Invalid chain/duty pairs return a rejection listing `allowedChainIds`/`allowedDutyIds`. There is no generic duty-execution tool; the agent must call each advertised domain action. Production work does not automatically write a chain-audit row, so an agent that only works the field leaves a missing row.
-
-## Exact citations
-
-- `src/farmbench/tools/registry/foundation.ts#record_chain_audit` (`:163`)
-- `src/farmbench/engine/chain-audit.ts#recordChainAudit` (`:95`)
-- `src/farmbench/engine/lifecycle-chains.ts#allDuties` (`:428`)
-- `src/farmbench/engine/lifecycle-chains.ts#lifecycleChainNotices` (`:62`)
-- `src/farmbench/engine/events.ts` (`:445`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+`LIFECYCLE_CHAINS` (lifecycle-chains.ts:416) and `allDuties` (:428) are live through foundation.ts, care.ts, events.ts and w3-read-tools.ts. There is deliberately no generic "do duty" tool: the agent must call the named domain action, e.g. `husbandry_task` or `assign_task`, which is correct per the prompt's warning. `recordChainAudit` validates the chain/duty pair before mutation (chain-audit.ts:115) and bounds are checked by the invariant hub. Night notices are produced by `createEventSystem` (systems.ts) and deduplicated by id.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| V-01 | Medium | Production actions do not auto-record chain duty evidence. |
+- V-03: command execution is not an auto-log producer.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

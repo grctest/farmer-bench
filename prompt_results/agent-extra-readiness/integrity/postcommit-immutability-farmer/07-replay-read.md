@@ -1,35 +1,17 @@
 # Stage 7 — Replay read
 
-## Question
+**Design claim.** `lat.md/runner-internals.md#Replay timelines and perturbation` and `lat.md/persistence-formats.md#Snapshot storage module`: a reload of committed state reproduces the original rows exactly.
 
-Does a reload of committed state reproduce the original rows exactly?
+**Source-verified chain.**
+- `run-store.ts#readSnapshotStates` (`:582-607`) selects `state_json, state_hash` ordered by `id` with `LIMIT/OFFSET`, and each row goes through `parseSnapshotRow` (`:599`) which recomputes the digest. Identical committed bytes yield identical parsed states.
+- `run-store.ts#readRun` (`:355-388`) returns meta + `readLatestSnapshotImpl`; `readOpeningStateImpl` (`:876-888`) reads the immutable v8 `run_opening` row, also via `parseSnapshotRow`. Retention `pruneSnapshots` (`snapshot-storage.ts:30-58`) deletes old `state_snapshot` rows but cannot touch `run_opening` (migration v8, `migrations.ts:156-169`), so the scoring baseline survives pruning — covered by `tests/unit/persistence/run-store.test.ts:368`.
+- Ledger/event evidence reload: `readLedgerRows`/`readEventRows` order by `tick, posting_id` / `start_tick, event_id` (`snapshot-storage.ts:268-284`) so row order is deterministic.
+- Replay frame assembly: `src/farmbench/runner/replay-cursor.ts#buildFullReplayTimeline` (`:225-242`) merges day logs, events and transcript, sorting by `tick → seq → id` (`:237-241`); its live caller is `cli/commands/timeline.ts:78-82`.
 
-## Intended contract (docs)
+**What works.** Reload reproduces committed state and evidence in a deterministic order; a modified row is caught before it can enter a replay frame. The "same-state scoring shares one NAV fold" path (`engine/scoring.ts:981-993`) also makes same-input scoring bit-stable.
 
-`lat.md/persistence-formats.md#Persistence formats:3-5` says "every read re-validates and re-hashes." `lat.md/simulation#Determinism:19-23` says seed-addressed draws make replays bit-identical. `lat.md/cli-and-operations.md#Replay and reporting:19-23` says replay steps persisted runs and `run-store.ts#readSnapshotStates` returns every snapshot state in commit order. `lat.md/runner-internals.md#Replay timelines and perturbation:73-77` says replay frames expose committed state for inspection.
+**What is broken/missing.** Replay timeline construction is read-only and deterministic, but there is no agent-facing `replay`/`get_replay_frame` tool in the dispatcher tool registry — `buildFullReplayTimeline` is reached only through the CLI `timeline` command. The persona can verify replay only out-of-band, not via the public tool surface. Also, no fixed-seed re-run was executed in this audit (bun unavailable), so bit-identity is a code-level claim only.
 
-## What works
+**Fix.** Expose a read-only `get_replay_frame` tool that returns the canonical frame hash for a requested tick, built from `snapshot(run).stateHash` and `buildFullReplayTimeline`.
 
-- **Small-run full replay is exact.** `persistence.ts` committed 12 phases (13 snapshots) and reported `replayOk:true`, `replayHashesMatch:true`, with all 13 rows readable through `readSnapshotStates`.
-- **Full-season retained frames are exact.** `full-year-v2.ts` (1460 ticks) reported `framesReadable:8`, `framesHashConsistent:true`; `replay-check.ts` confirmed frame ticks `[1453…1460]`, posting counts `[391,391,391,392,392,392,392,393]`, event count 3 on every frame, and `readLatestSnapshot`/`readRun` both returning tick 1460 with 393 postings and 3 events. The terminal reload reproduces the committed rows.
-- **Commit ordering is stable.** `writeSnapshotImpl:73-74` serializes once with `canonicalStringifyCached(state)` and hashes exactly those bytes with `sha256HexUtf8`, so the hash is bound to the bytes actually stored (`persistence-formats.md#Snapshot storage module:43-47`).
-- **Pruning is bounded and ordered.** `pruneSnapshots:31-60` keeps the newest `retention` snapshot rows and removes dependent tasks/memory/grid rows; the retention-8 probe still exposed the newest 8 frames in ascending commit order.
-- **Legacy migration is fail-closed.** `backfillOpeningStates:881-918` skips a store whose earliest snapshot is not tick 0, so an invented opening cannot silently change replay identity.
-
-## What is broken or missing for an AI agent
-
-- **Replay verifies only the snapshot row.** `parseSnapshotRow` hashes `state_json`; it does not recompute the `ledger`/`events` table rows. A tampered normalized row therefore survives replay without a mismatch (stage 6). The claim "reload reproduces the original rows exactly" holds for `state_json`-embedded postings/events but is **not enforced** for the durable normalized tables.
-- **A measurement artifact worth recording:** the first full-year probe's `terminalPostingsReproduce:false` was caused by comparing `JSON.stringify` of canonicalized parsed state (sorted keys) against in-memory insertion order. Value-level checks (counts, ids, clocks, hashes) all passed. Future probe scripts must compare canonical forms, not raw `JSON.stringify`.
-- **No replay tool for the agent.** Replay is exposed only through operator CLI commands (`cli/commands/replay.ts#runReplay`, `#runReplayDiff`, `cli/commands/timeline.ts#runTimeline`); no dispatcher tool returns a frame or a diff. An agent cannot confirm a reload itself.
-- **Retention hides history.** With `snapshotRetention:8`, only 8 of 1460 committed frames remain readable; pruning intentionally drops earlier evidence even though `truncateRunAfter` retains ledger/event rows by design (`run-store.ts:151-164`).
-
-## Fix
-
-1. Verify normalized row hashes on replay too: `readSnapshotStates` should call the stage-6 `verifyCommittedRows` once per run before returning frames, so replay fails closed on any table-row tamper.
-2. Add a read-only `get_replay_frame`/`get_snapshot_integrity` dispatcher tool returning frame tick, state hash, posting/event counts, and verification status.
-3. Document the retention tradeoff in `lat.md/persistence-formats.md#Snapshot storage module`: retained snapshots are bounded, so a full 1460-frame replay requires `snapshotRetention:0`.
-4. Standardize probe comparisons on `canonicalStringify` to avoid false negatives from key ordering.
-
-## Evidence citations
-
-`src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow:242-258`, `#pruneSnapshots:31-60`, `#writeSnapshotImpl:64-99`; `src/farmbench/persistence/run-store.ts#readSnapshotStates:573-598`, `#truncateRunAfter:151-164`, `#backfillOpeningStates:881-918`; `src/farmbench/cli/commands/replay.ts#runReplay`; probes `persistence.ts`, `full-year-v2.ts`, `replay-check.ts`.
+**Evidence class:** source-verified. No runtime probe run.

@@ -1,44 +1,43 @@
-# Stage 4: Rinsate — sprayer-hygiene-farmer
+# Stage 4: Rinsate — sprayer-hygiene farmer
 
 ## Stage verdict
 
-Partially functional (legal/illegal paths real; record bounds and detection source-verified)
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-`manage_sprayer action=rinsate`: legal paid disposal versus illegal seeded detection/fine, bounded records, unique ids, cash/ledger posting and recovery after insufficient funds or record-cap rejection.
+Legal paid disposal versus illegal seeded detection and fine, bounded records, unique ids, cash/ledger posting, default behaviour, aliases and recovery.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `manage_sprayer` rinsate action — single registered handler at M/A/E | source-verified |
-| Provider schema / fallback / aliases | Fallback JSON includes `legal`; handler defaults `legal = input['legal'] !== false` | source-verified |
-| Dispatcher validation | Dispatcher validates keys; cash gate and record cap checked before posting | source-verified |
-| Handler | `disposeRinsate` runs a seeded `bernoulli(RINSATE_DETECTION_PROBABILITY,...)` only for illegal disposal | source-verified |
-| Engine mutation | Posts `costCents + fineCents` to `crop_protection`/`cash`, appends a bounded `RINSE-` record with `detected`/`fineCents` | source-verified |
-| Scheduler / Night caller | No Night caller; detection is resolved synchronously at the call | source-verified |
-| Persisted state / invariants | `MAX_RINSATE_RECORDS=12`; ids include year/day/sequence; `assertSprayerHygieneState` validates records | source-verified |
-| Observation / alert | Status reports rinsate record count; notices are emitted by compliance paths for violations | source-verified |
-| Ledger / NAV / scoring | Fine posts `fines`/`cash` once; NAV reflects the cash outflow and any linked violation | source-verified |
+| Registry entry + phase | `manage_sprayer action=rinsate` (`field_work`, `M/A/E`) | source-verified |
+| Provider schema / aliases | `legal`, `machineId`, `machine_id` in fallback; default `legal=true` because handler uses `input['legal'] !== false` (line 86) | source-verified |
+| Handler | `tools/registry/sprayer-hygiene.ts:84-114` passes handler-derived `legal` into engine and returns `id`, `legal`, `costCents` | source-verified |
+| Engine mutation | `engine/sprayer-hygiene.ts#disposeRinsate` (466-518): 1,500 cents legal; 25,000-cent fine on detected illegal roll (`RINSATE_DETECTION_PROBABILITY=0.25`); bounded at 12 | source-verified |
+| Scheduler / Night caller | No Night caller; the action is synchronous at invocation | source-verified |
+| Persisted state / invariants | `id = RINSE-<year>-<day>-<length+1>` (line 496); no deletions exist in the seam, so ids stay unique while records are retained; `assertSprayerHygieneState` bounds the list | source-verified |
+| Observation / alert | `status` reports `rinsateRecords` count (line 192) | source-verified |
+| Ledger / NAV / scoring | `pay()` posts one balanced entry for `cost+fine` and recomputes cash from the ledger (507-512) | source-verified |
 
 ## Positive path
 
-Legal disposal posts 1500c and records a legal entry; illegal disposal with a detected roll posts 25000c fine plus a violation record with a unique id.
+With `legal` omitted or true, the handler defaults to legal disposal, charges 1,500 cents once and stores a bounded record with a deterministic unique id.
 
 ## Negative / guard path
 
-Insufficient cash returns `INSUFFICIENT_FUNDS` with no record or fine; a 13th record returns `RECORD_CAP_EXCEEDED`; an unregistered sprayer returns `NOT_FOUND` with an enabling tool.
+Illegal disposal with a failed detection roll posts no fine; a detected roll requires `cost+fine` cash or returns `INSUFFICIENT_FUNDS` with pristine state. Unregistered machine → `NOT_FOUND` plus enabling tool; 13th record → `RECORD_CAP_EXCEEDED`; retry after adding cash or registering succeeds.
 
 ## Exact source citations
 
-- src/farmbench/engine/sprayer-hygiene.ts#disposeRinsate#RINSATE_DETECTION_PROBABILITY#ILLEGAL_RINSATE_FINE_CENTS
+- `src/farmbench/engine/sprayer-hygiene.ts#disposeRinsate`, constants at lines 40-42
+- `src/farmbench/tools/registry/sprayer-hygiene.ts#manage_sprayer`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe. The seeded detection probability is a source constant, not a probed outcome.
 
 ## Stage-specific findings
 
-
-No source-verified finding at this stage; see `findings-and-fixes.md` for cross-stage items.
+No source-verified defect at this stage. A test-only observation is that the rinsate id uses `length+1` while the notice id uses `length` (line 535); both remain unique because neither list has a removal path.

@@ -1,17 +1,11 @@
 # Stage 2 — Correlated storm draw
 
-**Design intent.** `lat.md/weather.md#Field weather` states convective-rain correlation decays as `exp(-d/8.5 km)` (`SPATIAL_WEATHER_CORRELATION`); the previous audit called it test-only.
+**Verdict: FUNCTIONAL in the standard per-field path; NOT distance-decayed in the grid path.**
 
-**Exposed / reachable / functional**
+- `src/farmbench/engine/calibrated-weather.ts#convectiveRainCorrelation` (`:244-251`) returns `exp(-distanceKm / convectiveRainDecayKm)` with decay 8.5 km (`SPATIAL_WEATHER_CORRELATION`:237-241). `src/farmbench/engine/weather.ts` re-exports it (`:12-16`) and imports it into `fieldWeather` (`:23`).
+- Daily cell centroid and intensity: `weather.ts#convectiveCellForDay` (`:280-296`) draws x/y in ±10,000 m and intensity from the isolated `weather` stream, so nearby fields sample a common storm centre.
+- Per-field `fieldWeather` (`:750-758`) computes distance from the field centroid to the cell, then sets `precipFactor = stratiformShare × residual + convectiveShare × (0.2 + 1.6 × correlation)`. On a convective wet day a field near the cell gets up to ~1.8× regional rain and a distant field ~0.2× — genuine correlated exposure.
+- **Finding:** in the promoted `realism_v1` grid, `src/farmbench/engine/spatial/weather-field.ts#cellDelta:127-128` sets `precipFactor = 0.9 + 0.2 × uniform(...)` per cell — an independent jitter with no distance term. `cellWeatherInputs` (`:156-171`) then applies that factor. The grid therefore does **not** reproduce the calibrated distance decay even though the docs cite `cellWeatherInputs` for field weather (`lat.md/weather.md#Field weather`).
+- No tool exposes the cell centroid or correlation value; `src/farmbench/tools/registry/quotes.ts:904` uses `convectiveRainCorrelation` only to price a contract quote, not to report rain exposure.
 
-- **Live in standard runs.** `convectiveCellForDay` (`src/farmbench/engine/weather.ts:280-296`) draws a seeded cell centroid and intensity on the `weather` stream each day; `fieldWeather` (`:612-668`) computes field-to-cell distance and calls `convectiveRainCorrelation(distanceKm)` (`:634`, definition `src/farmbench/engine/calibrated-weather.ts:243-250`).
-- The correlation actually scales rain: `precipFactor = stratiformShare*residual + convectiveShare*(0.2 + 1.6*correlation)` (`weather.ts:638-640`), so nearby fields receive similar convective rain and distant fields diverge; `convectiveCellIntensity` is published on `DailyWeather` (`:400`).
-- `fieldWeather` is called by `settleFieldWeatherAndSoil` (`src/farmbench/engine/agronomy-field-weather.ts:61-67`) on every field tick and by `agronomy.ts:1244-1250` for zones, so it is not dead code.
-
-**Broken / missing for an AI agent**
-
-- `SPATIAL_WEATHER_CORRELATION.minimumTemperatureCorrelation/minimumSolarCorrelation` (0.98; `calibrated-weather.ts:236-240`) have **no production consumer** (`spatialCorrelationPasses` at `:253-262` is test-only), so the countywide part of the calibration is inert.
-- The cell centroid/intensity used by settlement are not published in `buildObservation` or `get_field_microclimate`; the agent sees resulting field rain but cannot verify the draw or plan a diversified footprint from the storm geometry.
-- `weatherForField` (`weather.ts:685-708`) — the convenience composition of regional + field weather — is used only in a read tool (`registry/observability.ts:1007`), not in settlement; settlement calls `weatherForRunDay` then `fieldWeather` directly. They agree today, but there is no single enforced choke point.
-
-**Fix.** Publish `convectiveCellIntensity` and per-field correlation in the weather view, wire `spatialCorrelationPasses` into a calibration/read check, and route settlement through `weatherForField`.
+Design intent: `lat.md/weather.md#Field weather` (convective correlation decays as exp(-d/8.5 km)).

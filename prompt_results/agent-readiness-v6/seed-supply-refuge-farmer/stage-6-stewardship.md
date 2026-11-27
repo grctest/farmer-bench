@@ -1,38 +1,44 @@
-# Stage 6 — Stewardship
+# Stage 6: Stewardship — seed-supply-refuge-farmer
 
-## Stage verdict: Partially functional
+## Stage verdict
 
-Saved seed, trait licence flags, germination testing, stewardship audit, planting refusal/fine and `relicense_seed` are live; refuge share is not verified at planting.
+Partially functional (source-verified).
 
 ## Scope
 
-Trace `savedSeed`, `traitLicensed`, `germTested`, named seed lots, `relicense_seed`, planting refusal/fine and stewardship audit settlement.
+`savedSeed`, `traitLicensed`, `germTested`, named seed lots, `relicense_seed`, planting refusal/fine and stewardship audit settlement.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `order_input` seed-lot args, `relicense_seed` inputs (inputs.ts:33, 389); planting tools | source-verified |
-| Provider schema/fallback/aliases | `savedSeed`/`saved_seed`/`farmSaved`, `traitLicensed`/`trait_licensed`, `germTested`/`germ_tested`, `germinationPct`, `vigor`, `purity`, `storageCondition` admitted | source-verified |
-| Dispatcher validation | seed-lot args rejected on non-seed products (inputs.ts:240-248) | source-verified |
-| Handler | `seedLotArgs` built and passed to `placeInputOrder`; saved defaults `traitLicensed:false` (input-market.ts:465, 700-705) | source-verified |
-| Engine | `stewardshipAudit(savedTraitSeed)` blocks with `LICENSE_REQUIRED` and a fine (specialty-contracts.ts:358-367); `postStewardshipFine` posts `fines`/`cash` (specialty-contracts.ts:550-575) | source-verified |
-| Planting caller | `registry-work-order-planting.ts:562-563` and `registry-work-order-activation.ts:340-341` call `postStewardshipFine` when `lot.seedLot.traitLicensed === false` | source-verified |
-| Night caller | speciality settlement reads `stewardshipAuditPassed` (specialty-contracts.ts:794-811) | source-verified |
-| Persisted state/invariants | `seedLot` identity on lots, trait flag typed by `assertInvariants` | source-verified |
-| Observation | `get_input_market` publishes `refugeTerms` and shortage alerts | source-verified |
-| Ledger/NAV/scoring | fine debits `fines`, credits cash; failed IP lots fall back to `failedLotPriceCents` | source-verified |
+| Identity gates | `specialtyIdentityGates` checks approved SKU, isolation, cleanout, off-type, refuge and audit | source-verified |
+| Trait licensing | Saved/unlicensed trait seed is refused at sale/planting gates with specific codes | source-verified |
+| Relicensing | `relicense_seed` is a registered tool that posts a fee and stamps the lot/herd identity | source-verified |
+| Audit settlement | `stewardshipAudit` and `postStewardshipFine` settle seeded failures; fees derive from state | source-verified |
+| Named lots | Inventory lots carry ids and optional `specialtyIdentity` | source-verified |
+| Refuge seam | `refuge_record` is recognised by identity gates, but no programme publishes the document (**M-64-2**) | source-verified |
+| Invariants | `assertAdvancedSystemsState` bounds advanced-system records | source-verified |
+| Ledger / NAV | Fines/fees post once and appear in obligations/cash | source-verified |
 
 ## Positive path
 
-Saved trait seed is flagged `traitLicensed:false`; planting is fined and refused until `relicense_seed` marks it licensed; a certified lot with a germination test settles a premium lot.
+A licensed, named seed lot with a clean audit passes identity gates; an unlicensed saved seed lot is refused with a clear enabling tool.
 
-## Negative/guard path
+## Negative / guard path
 
-A clean dealer lot passes the audit; a missing refuge document does not block seed at planting (stage 3 finding SS-05).
+The refuge portion of stewardship cannot be exercised in standard play because the requirement source is empty.
 
-## Findings
+## Exact source citations
 
-- **SS-05 (Medium):** no planting-side refuge verification. Fix: in `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`, call `refugeComplianceMet` against the field's persisted `specialtyIdentity.refugeAcres` and return `REFUGE_SHORTFALL` with `enablingTool:'order_input'` when below `REFUGE_REQUIRED_PCT`.
+- src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates#stewardshipAudit#postStewardshipFine#REFUGE_REQUIRED_PCT
+- src/farmbench/tools/registry/documents.ts#relicense_seed
+- src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState
 
-Source label: source-verified throughout. No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+- **M-64-2 (Medium):** the refuge branch of stewardship is inert.

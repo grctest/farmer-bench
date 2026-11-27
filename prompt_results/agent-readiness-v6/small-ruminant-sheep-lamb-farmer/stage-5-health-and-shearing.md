@@ -1,41 +1,48 @@
 # Stage 5 — Health and shearing
 
-Stage verdict: Partially functional — FEC drench, vaccines, treatments, and herd-work sessions are wired, but `shear_wool` never writes the care stamp that `shearReliefActive` reads.
+Stage verdict: **Partially functional**.
 
 ## Scope
 
-`husbandry_task vaccinate`, `manage_livestock treat` with withdrawal, FEC/drench/programme_status, herd-work weigh/drench, `shear_wool` and `husbandry_task shear`, shared `woolLastShearYearIndex`, and `shearReliefActive` without double-clipping.
+`husbandry_task vaccinate`, `manage_livestock treat`, `fec_test`/`drench`/`programme_status`, herd-work `weigh`/`drench`, `shear_wool`, `husbandry_task shear`, shared `woolLastShearYearIndex` and `shearReliefActive`.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` (`husbandry_task`), `src/farmbench/tools/livestock/registry-livestock-parasites.ts#handleParasiteActions`, `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries`, `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (`shear_wool`) | source-verified |
-| Provider schema / fallback / aliases | FEC/product/withdrawal aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | parasite handler uses state-derived `fecEpg`/plan; treatment records withdrawal; both shear handlers check the annual gate | source-verified |
-| Engine mutation | `src/farmbench/engine/animal-enterprises.ts#shearWool` (mints WOOL lot, sets `woolLastShearYearIndex`); `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` shear writes `care.lastShear*` via `src/farmbench/engine/care.ts#recordCareTask`; `src/farmbench/engine/livestock-husbandry.ts#shearReliefActive`, `#shearingYield` | source-verified |
-| Scheduler / Night caller | FEC/programme state persisted across ticks; herd-work Night via `advanceHerdWorkNight` | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock`; one wool lot per year via shared gate | source-verified |
-| Observation | `get_species_status`, `get_welfare_report`, treatment/withdrawal records | source-verified |
-| Ledger / NAV / scoring | wool lot `valueCents` in inventory; heat relief affects condition/health in tick and NAV | source-verified |
+| Exposed | both shear paths and parasite/herd-work actions registered once | source-verified |
+| Reachable | sheep species and annual gate enforce arrival | source-verified |
+| Executed | handlers mutate state and mint lots/records | source-verified |
+| Effective | FEC uses state truth; relief only from care stamp | source-verified |
+| Observable/recoverable | due/withdrawal data observable; specific ALREADY_SHEARED | source-verified |
+| Settled/durable | one WOOL lot per year, inventory value in NAV | source-verified |
+| Repeatable/economical | second clip rejected; relief path defective | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `husbandry_task vaccinate`, `manage_livestock treat`, `fec_test`/`drench`/`programme_status`, herd-work `weigh`/`drench`, `shear_wool`, `husbandry_task shear`, shared `woolLastShearYearIndex` and `shearReliefActive`.
+- **Registration and availability predicate:** Parasite actions (`handleParasiteActions`), `husbandry_task`, `manage_herd_work`, `shear_wool` (crop-animal-expansion.ts:148).
+- **Handler:** One entry each; FEC aliases normalised; sheep/wool gates enforced in both shear paths.
+- **Engine mutation:** `handleParasiteActions` uses state FEC/resistance; treat records withdrawal; `shearWool` mints one integer-lb WOOL lot; `husbandry_task shear` calls `recordCareTask`.
+- **Scheduler / Night caller:** `advanceHerdWorkNight` runs sessions; fridge/withdrawal state persists across ticks.
+- **Persisted state and invariants:** `shearReliefActive` reads `care.lastShear*`, not `woolLastShearYearIndex`; both shear paths share the annual gate (assertLivestock bounds lots).
+- **Observation / alert:** Treatment records, FEC status and shear due dates are observable; both paths reject a second clip.
+- **Ledger / NAV / settlement:** Wool lot value sits in inventory and enters NAV; heat relief reaches live condition math when the care stamp exists.
+
+Exact source symbols: src/farmbench/engine/animal-enterprises.ts#shearWool; src/farmbench/engine/livestock-husbandry.ts#shearReliefActive; src/farmbench/engine/livestock-husbandry.ts#shearingYield; src/farmbench/engine/care.ts#recordCareTask; src/farmbench/tools/livestock/registry-livestock-parasites.ts#handleParasiteActions; src/farmbench/tools/registry/animal-care.ts.
 
 ## Positive path
 
-`perform FEC test` writes a burden; drench uses state `fecEpg` and resistance (`handleParasiteActions`); `husbandry_task shear` (sheep, unshorn this year) calls `recordCareTask(..., 'shear', ...)`, writing `care.lastShearYearIndex/lastShearDay`, so `shearReliefActive` returns true within the 120-day window; `shearingYield` mints 8 lb/head.
+FEC-directed drench plus `husbandry_task shear` yields one woOL lot, a care stamp and active heat relief.
 
 ## Negative / guard path
 
-`shearWool` and `husbandry_task shear` share `woolLastShearYearIndex`, so a second clip in the same year returns `ALREADY_SHEARED`. However `shearWool` writes only that field, not `care.lastShear*`; a farm that shears via `shear_wool` gets a wool lot but never receives advertised heat/flystrike relief, and the shared gate blocks the path that would set it.
+Shear via `shear_wool` in heat: a WOOL lot appears but `shearReliefActive` stays false and the alternate shear path is blocked by the shared gate (F12-02); shear via `husbandry_task` leaves wool unsaleable until a collect call (F12-03).
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/engine/animal-enterprises.ts#shearWool`
-- `src/farmbench/engine/livestock-husbandry.ts#shearReliefActive`, `#shearingYield`, `#SHEAR_RELIEF_DAYS`
-- `src/farmbench/engine/care.ts#recordCareTask`
-- `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`
-- `src/farmbench/tools/livestock/registry-livestock-parasites.ts#handleParasiteActions`
+F12-02, F12-03. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-- **F12-02 (Medium)** — `src/farmbench/engine/animal-enterprises.ts#shearWool` does not write `herd.care.lastShearYearIndex`/`lastShearDay`, leaving `shearReliefActive` false after `shear_wool` and blocking the alternate shear path via the shared annual gate. See findings-and-fixes.md.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

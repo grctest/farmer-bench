@@ -1,16 +1,10 @@
 # Stage 2 — Weather-driven mineralization
 
-**Design intent.** `lat.md/crops.md#Soil` says warm wet days release N into the plant-available pool; the prompt requires a real flux, not a constant.
+**Verdict: FUNCTIONAL — warm, wet days release N into the plant-available pool.**
 
-**Exposed / reachable / functional**
+- `src/farmbench/engine/soil.ts#dailyNitrogenMineralizationKgHa` (`:793-841`) returns `active × rate(0.005) × temperatureFactor(2^((T−20)/10), capped 2.5) × waterFactor`. Water factor is 0 below wilting point, linear to field capacity, then tapers to 0.5 at saturation; zero below 0 °C.
+- It is called on the live daily path at `soil.ts:563-570` inside `updateSoilWithFlux`, and its result is applied to `activeOrganicNitrogenKgHa` (decrease), `ammoniumNitrogenKgHa` and `nitrogenKgHa` (increase) at `:594-601`. This is a real pool mutation, not advice.
+- Observation publishes the instantaneous value as `nitrogenProcessFlux.mineralizationKgHa` (`observe-views.ts:1866-1876`), using the same helper with live soil temperature and water.
+- **Caveat:** a second, independent mineralization credit exists in `src/farmbench/engine/crop-nutrients.ts:245-250` (`max(0, OM% − 3) × 0.125 kg/ha/day`) credited to demand but not to the pool; the two paths are not reconciled in one displayed budget.
 
-- `updateSoilWithFlux` (`src/farmbench/engine/soil.ts:438-557`) is called on every field tick from `settleFieldWeatherAndSoil` (`src/farmbench/engine/agronomy-field-weather.ts:203-211`) with `airTempC` from real field weather and ET/precip from the same source.
-- It calls `dailyNitrogenMineralizationKgHa` (`soil.ts:510-517`, definition `:741-789`) with live soil temperature, water content relative to wilting point/field capacity/saturation, and moves active organic N → ammonium and total N (`soil.ts:541-546`). Temperature factor `2**((T-20)/10)` and a water factor make warm, moist days mineralize faster.
-- `SOIL_NITROGEN_BASELINES.activeOrganicNitrogenKgHa` (2,500 for loam, `soil.ts:116-122`) provides a real, depletable source pool.
-
-**Broken / missing for an AI agent**
-
-- Mineralization flux is reported only inside `SoilUpdateResult.nitrogenProcessFlux` (`soil.ts:551-555`) and discarded by the caller (`agronomy-field-weather.ts:212` uses only `.soil`); it never reaches an observation or tool, so the agent cannot see that warm wet days are releasing N.
-- No calibration check ties the 0.005/day rate (`soil.ts:754`) to a measured Iowa mineralization band.
-
-**Fix.** Store `nitrogenProcessFlux` on the field stand/soil seam, accumulate it through `accumulateNitrogenProcessFlux`, and expose it in `get_nitrogen_balance` and `buildObservation`.
+Design intent: `lat.md/crops.md#Soil`; `lat.md/nutrient-herd-detail.md#Uptake shapes`.

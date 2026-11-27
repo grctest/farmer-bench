@@ -1,37 +1,38 @@
-# Stage 12 — Failure modes and recovery
+# Stage 12 — Failure modes and recovery (Lime-capable spreader)
 
-**Stage verdict:** Partially functional (`LCS-001`, `LCS-002`, `LCS-003`, `LCS-005`, `LCS-008`, `LCS-011`, `LCS-015`). All evidence `source-verified`; runtime `not re-probed`.
+**Verdict:** Partially functional (source-only verification)  
+**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+
+## Scope
+
+Guard codes and non-destructive returns are source-verified; no failure probe was executed.
+
+Traceable guards: seven-day lead not cleared (`MACHINE_NOT_DELIVERED`), `LEAD_TIME_EXCEEDS_HORIZON`, `FACTORY_OPTION_CAPABILITY_MISMATCH` (kit without `fertilize`), `VALIDATION_ERROR` for a `fertilize` order without a `lime_soil`/`fertilize_soil` plan (`registry-work-orders.ts:513-524`), `CROP_SCOPE_MISMATCH`, mud/frost pause, `MACHINE_GROUNDED`, `DUE_SERVICE`, cold start, rejected quote/sale.
 
 ## Evidence matrix
 
-| Guard | Source symbol / location | Evidence class | Result |
-|---|---|---|---|
-| Seven-day lead not cleared | `tools/registry-work-order-activation.ts:129-141` → `MACHINE_NOT_DELIVERED` with `availableDay`/`availableYearIndex`; `machine-capability.ts:81-98` for auto-dispatch; buy-time rejection missing (`LCS-005`) | `source-verified` | Specific, non-destructive at activation; accepted at buy time (gap) |
-| No kit where 400 kg required | no hopper requirement exists; `MACHINE_FACTORY_OPTIONS` kit is optional and the lime gate checks only `kind === 'spreader'` (`registry-work-order-lime.ts:121-159`); `machineCapabilityVerdict` ignores `fertilize` (`LCS-001`, `LCS-002`, `LCS-003`) | `source-verified` | **Fail** — kit-less/non-spreader path allowed |
-| No lime inventory | `createLimeWorkOrder:88-98` → `INSUFFICIENT_INVENTORY` with requested/available; completion throws if overdrawn (`crop-operations.ts:355-359`) | `source-verified` | Pass — specific and non-destructive |
-| Mud / frost / forced | `scheduler/index.ts:552-558` pauses with `field not trafficable`; `trafficOverride` opts in with priced wear/fuel (`:361-365,1563-1578`) | `source-verified` | Pass |
-| Unqualified operator | `registry-work-order-activation.ts:150-189` → `NO_OPERATOR` / `OPERATOR_EXHAUSTED`; qualification `scheduler/index.ts#operatorQualifiedForOperation` | `source-verified` | Pass |
-| Dry tank | `machinery-system.ts:253-257,276-288` → `pausedReason 'machine refuel — tank dry'`, `FUEL_RESERVE_LOW` notice, `refuel` recovery (but synthetic for implements — `LCS-011`) | `source-verified` | Pass for in-regime machines |
-| Grounded machine | `machineGrounded` gate `machine-capability.ts:76-85` and `registry-work-order-activation.ts:116-128` → `MACHINE_OUT_OF_SERVICE reason grounded_until_serviced` | `source-verified` | Pass |
-| Overdue service | `machineHoursUntilService`/neglect uplift raises breakdown (`machinery.ts:416-426`); `MAINTENANCE_DEFERRED` when cash short (`machinery-system.ts:1165-1188`) | `source-verified` | Pass for hours; 500 km unimplemented (`LCS-010`) |
-| Cold start | `coldStartFailureRisk` adds ≤0.25 risk (`machinery-system.ts:182-185,215`), `FUEL_GELLING_RISK` notice; inverted status readout (`LCS-014`); no un-lay (`LCS-008`) | `source-verified` | Partial |
-| Rejected quote | `machinery-repair.ts` returns unchanged state on every rejection (`:45-71,72-79,99-114,123-156,197-199`) | `source-verified` | Pass |
-| Sale / lien | `lienSaleGuard` → `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool:'release_lien'` (`machinery.ts:526-540`, `machinery-auction.ts:158-173`); leased guard dead (`LCS-009`) | `source-verified` | Partial |
-| No cash mint / duplicate asset / half-applied lime | buy posts once with `cashAlreadyPosted`; duplicate machine id refused; lime overdraft throws before state commit; zoned lime still routes to `applyFieldOperationCompletion` (`fertilize` absent from `ZONE_COMMITTABLE_OPS`, `zone-commit.ts:24-32`) so inventory is consumed once | `source-verified` | Pass in the standard path |
+| Gate | Evidence class | Exact source symbol | Observation | Verdict |
+|---|---|---|---|---|
+| Specific rejections | source-verified | tool-codes.ts#TOOL_RESULT_CODES; handlers cited in analysis | Each guard returns an unchanged state with a specific code and, where modelled, an enabling tool. | Pass |
+| No mint / no half-apply | source-verified | effects.ts:115; ledger.ts#postLedgerEntry (141-180) | Balanced postings only; work-order pauses do not settle partial production. | Pass |
+| Invariants | source-verified | engine/tick.ts:103; effects.ts:115 | Asserted at effect and tick boundaries; not per tool handler (COMMON-09). | Pass (with COMMON-09) |
+| Retry | source-verified | runner/dispatcher.ts#invokeTool (832-870) | Idempotency cache returns the cached result for identical calls; guards are non-destructive. | Pass |
 
-## Full end-to-end trace
+## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
 
-- **Public tool / action + exact schema:** failing tools are `buy_machine`, `configure_machine`, `apply_lime`, `activate_work_order`, `refuel`, `lay_up_machine`, `repair_machine`, `sell_machine`, `list_machine_auction`; all generated closed schemas except `lay_up_machine` (hand-written). Rejection codes are specific: `MACHINE_NOT_DELIVERED`, `INSUFFICIENT_INVENTORY`, `IMPLEMENT_INCOMPATIBLE`, `NO_OPERATOR`, `OPERATOR_EXHAUSTED`, `MACHINE_OUT_OF_SERVICE`, `TANK_FULL`, `TANK_CAPACITY`, `INSUFFICIENT_FUNDS`, `SALE_REQUIRES_LIEN_RELEASE`.
-- **Registration / availability predicate:** `TOOL_REGISTRY` uniqueness (`registry.ts:432-441`), provider visibility (`:519-522`), phase/state filters (`:498-517`); enabling-tool integrity `engine/enabling-tool-integrity.ts#validateRegisteredToolReference` validates advertised enabling tools against provider-visible names.
-- **Handler / rollback:** `invokeToolCore` (`runner/dispatcher.ts:881-`) validates (`tool-validation.ts:39-71`), normalizes aliases (`:1387`), charges rounds, records transcript; `invokeBatch` snapshots and restores mutable state (`runner/session-snapshot.ts`); rejection branches return the original `state` object.
-- **Engine mutation on recovery:** `activateWorkOrder` binds qualified machine/operator; `refuel` swaps winter grade or schedules delivery; `repair_machine` sets `readyTick`, `completeReadyRepairs` clears `outOfService`; `runScheduledMaintenance` restores condition; `configure_machine` rebinds attachments.
-- **Scheduler / Night caller:** `runScheduler` pauses/resumes (`scheduler/carry-over.ts#autoResumeDecision`), `createMachinerySystem` Night passes repair completion/lay-up/cold exposure/delivery; `assertStateInvariants` runs every tick (`tick.ts#runTick`) and on snapshot read.
-- **Persisted state + invariants:** `workOrders[].status`/`pausedReason`, `machine.outOfService`/`readyTick`, `state.inventory`, `state.scheduled`, ledger; invariants `state/invariants.ts:475-535,795,842,896-975`.
-- **Observation / alert:** `observe-alerts.ts#noticeEnablingTool` maps notices to real tools; `buildObservation` surfaces paused order with `activate_work_order`, machine-breakdown pause with `repair_machine` + `activate_work_order`; `lockedUntilPhase` for 3-strike locks (`tools.md`).
-- **Ledger / NAV settlement:** rejected actions post nothing; successful recovery posts exactly once (`repairs`/`cash`, `fuel`/`inventory`, `equipment`/`cash`); NAV machinery bucket `scoring.ts:461-462`.
-- **Exact source symbols / evidence class:** all `source-verified`; runtime `not re-probed`; no guard path executed here.
-- **Callers / rollback / duplicates / units:** all named helpers have live callers except `applyMachineLayUp`'s standard automatic path (guarded by `layUpRequested`, which the public tool sets); duplicate notice ids deduplicated by `core/ids.ts#uniqueNoticeId`; no path found that mints cash in the standard flow.
+- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
+- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
+- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
+- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
+- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
+- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
+- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
+- **Entity identity:** `lime_capable_spreader` ('Lime-capable spreader'), spreader / T1, 75 hp, 12.2 m, (catalog publishes no ac/h), capabilities `fertilize`, crop scope (no crop scope published); prices 2,400,000¢ / 1,260,000¢ / 54,000¢ and 7 days lead (source-verified from `catalog/data/equipment.json`).
 
-## Finding references
+## Entity-specific analysis
 
-- `LCS-001`, `LCS-002`, `LCS-003`, `LCS-005`, `LCS-008`, `LCS-011`, `LCS-015` are the live guard gaps; all other forced guards hold at source level.
+Traceable guards: seven-day lead not cleared (`MACHINE_NOT_DELIVERED`), `LEAD_TIME_EXCEEDS_HORIZON`, `FACTORY_OPTION_CAPABILITY_MISMATCH` (kit without `fertilize`), `VALIDATION_ERROR` for a `fertilize` order without a `lime_soil`/`fertilize_soil` plan (`registry-work-orders.ts:513-524`), `CROP_SCOPE_MISMATCH`, mud/frost pause, `MACHINE_GROUNDED`, `DUE_SERVICE`, cold start, rejected quote/sale.
+
+## Findings for this stage
+
+No stage-specific finding. All applicable gates are source-verified with no drift from the prompt claim.

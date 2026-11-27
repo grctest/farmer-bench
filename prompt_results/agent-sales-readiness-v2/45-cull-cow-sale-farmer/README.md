@@ -1,39 +1,37 @@
 # Cull-cow-sale farmer — agentic readiness audit (v2)
 
-This folder audits one narrow lens: an agent inspects herd status, selects a cull, checks the engine price curve and standstill gate, respects transport welfare, calls the cull-sale tool, and verifies settled cash. The persona does not chase crop marketing, grain grades or home life; cull-to-cash transmission is the whole edge.
+**Lens.** Cull animals sell through a no-counterparty path with engine price curves and standstill gates. Scope is cull-to-cash transmission only; crop marketing, grain grades, dairy components and home life are out of scope.
 
-## Scope and method
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- Grounded in `README.md` and non-test docs, especially [[lat.md/livestock]], [[lat.md/livestock-systems#Welfare and husbandry]], [[lat.md/marketing-channels]], [[lat.md/community-welfare#Animal care]], [[lat.md/compliance-trade#Food safety]], [[lat.md/tool-catalog]], [[lat.md/tool-domains]], [[lat.md/agent-readiness]], [[lat.md/simulation]], [[lat.md/validity]] and [[lat.md/validity-evidence]].
-- Traced every section-4 symbol and all callers across `src/` and `tests/`: `sellLivestock`, `defaultCullPriceCentsPerHead`, `cullPriceCurve`, `saleGateForHerd`, `transportWelfare`, plus the newer state-derived cull quote, schema fallbacks, observation slices and the committed cull mechanic scenario.
-- One fixed-seed (`--seed 1`) CLI probe was attempted three times and blocked by injected `EIO reading .../src/farmbench/cli/commands/verify-run.ts`. No live model provider was invoked; findings rest on source-verified caller chains and the committed baseline, with probe unreproducibility recorded as Info.
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
 ## Verdict
 
-**Partially ready.** The suspected dead/advisory seam is not dead: engine price curve, gates and transport are live in `sellLivestock`, and the v1 NAV double-count, caller-asserted cull class and hidden schema gaps are now fixed. The remaining core gap is that the two cull sale outlets price and gate the same animal differently — `sellLivestock` uses a state-derived class curve and reputation, while the season-evidenced `cull_livestock` uses a flat engine price with no reputation — and the observation quote is not sourced from either curve.
+**Partially ready (source-verified).** The suspected dead/advisory seam is mostly closed: the engine cull curve, standstill/withdrawal gate and transport welfare are live callers of settlement, and cash, herd state and buyer reputation really move. Two gaps remain: (1) the observation cull quote is a stand-alone formula pointing at `send_to_processing`, not at the sale tool, and (2) a second cull outlet settles at a flat price with no buyer standing.
+
+## Grounding
+
+Read root `README.md` and the non-test docs, especially `lat.md/livestock.md#Herds`, `lat.md/livestock-systems.md#Welfare and husbandry`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md#Animal care`, `lat.md/compliance-trade.md#Food safety`, `lat.md/events-markets.md#Markets and prices`, `lat.md/scoring.md#NAV and outcomes`, `lat.md/tool-catalog.md#Field and animals`, `lat.md/tool-plumbing.md#Livestock sales and processing`, `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/agent-readiness.md#Sales and valuation prompts`, `lat.md/simulation.md#Phase clock` (4 phases x 365 days, `src/farmbench/engine/clock.ts#PHASE_WINDOWS`).
 
 ## Document index
 
-| Stage | Document | One-line status |
+| Stage | Document | Status |
 |---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Herd/cull attributes are partly observable, but the advertised quote is a crude formula and points at the wrong tool. |
-| 2. Cull selection | [stage-2-cull-selection.md](stage-2-cull-selection.md) | `cullQuoteForHerd`/`cullClassForHerd` now derive class and lateness from state. |
-| 3. Engine price curve | [stage-3-engine-price-curve.md](stage-3-engine-price-curve.md) | Curve and default price have live callers; two outlets apply them differently. |
-| 4. Standstill gate | [stage-4-standstill-gate.md](stage-4-standstill-gate.md) | Gate blocks real sales; still duplicated and not pre-observable in `get_observation`. |
-| 5. Transport welfare | [stage-5-transport-welfare.md](stage-5-transport-welfare.md) | Payout multiplier and violation are live; mortality and one shrink figure are not settled. |
-| 6. Sale call | [stage-6-sale-call.md](stage-6-sale-call.md) | `sellLivestock` is routed and caller prices are rejected; schema now exposes cull class inputs. |
-| 7. Settlement ticket | [stage-7-settlement-ticket.md](stage-7-settlement-ticket.md) | Balanced cash posting, book-value removal and reputation are live. |
-| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | A cull mechanic scenario exists, but it exercises the other sale path. |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked F-01…F-09 with gaps resolved since v1. |
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Cull attributes surface; quote is a different formula and names the wrong tool. |
+| 2. Cull selection | [stage-2-cull-selection.md](stage-2-cull-selection.md) | `cullClassForHerd` is state-derived and re-readable. |
+| 3. Engine price curve | [stage-3-engine-price-curve.md](stage-3-engine-price-curve.md) | Curve authoritative in `sellLivestock`; `cull_livestock` flat. |
+| 4. Standstill gate | [stage-4-standstill-gate.md](stage-4-standstill-gate.md) | Real block via `livestockSaleGate`; not pre-observable. |
+| 5. Transport welfare | [stage-5-transport-welfare.md](stage-5-transport-welfare.md) | Payout multiplier and violation live; mortality echo-only. |
+| 6. Sale call | [stage-6-sale-call.md](stage-6-sale-call.md) | Routed; caller prices and premium class assertions rejected. |
+| 7. Settlement ticket | [stage-7-settlement-ticket.md](stage-7-settlement-ticket.md) | Balanced cash posting, value removal and reputation live. |
+| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Source-verified; no season probe; reference lens exists. |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked F-01..F-04. |
 
-## Cross-cutting facts
+## Cross-cutting source facts
 
-- `sellLivestock` is defined at `src/farmbench/tools/livestock/registry-livestock.ts:1255-1583`, reached via `manage_livestock action='sell'` → `LIVESTOCK_ACTION_HANDLERS.sell` (`:1576-1582`, registered at `src/farmbench/tools/livestock/livestock.ts:8-21`).
-- `defaultCullPriceCentsPerHead` (`src/farmbench/engine/livestock-breeding.ts:136`) has live callers at `src/farmbench/tools/registry/animal-care.ts:749` and via `cullQuoteForHerd` (`registry-livestock.ts:1213-1237`); `cullPriceCurve` (`src/farmbench/engine/livestock-ration.ts`) is called at `registry-livestock.ts:1232,1313` and `registry-livestock-followups.ts:1010-1014`.
-- `cullQuoteForHerd` (`:1213-1237`) calls `cullClassForHerd` (`src/farmbench/engine/livestock-cohorts.ts:1245`), which is also used by the observation culls slice (`src/farmbench/engine/observe-views.ts:544-565`).
-- `saleGateForHerd` is defined at `src/farmbench/engine/livestock-cohorts.ts:1287` and called at `registry-livestock.ts:1389` with `(herd, treatments, ticks, animalIds)` — **without** the optional `gateContext`; standstill is instead checked separately via `arrivalStandstill` (`:1346`, defined at `src/farmbench/engine/livestock-husbandry.ts:942`). [[lat.md/compliance-trade#Food safety]]
-- `transportWelfare` is called at `registry-livestock.ts:1474`; `mortalityHead` is echoed at `:1569` but not removed from the herd, and `recordSaleReputation` is now called at `:1533`.
-- Book value is removed at `registry-livestock.ts:1514-1519` (`unitValue × head`, `herdValueRemovedCents` echoed at `:1560`) — the v1 NAV double count is fixed.
-- The fallback schema for `manage_livestock` now includes `cullClass`, `monthsLate`, `head`, `unit` and `standstillDays`, but the tool description (`src/farmbench/tools/livestock/livestock.ts:13-18`) still does not advertise `cull_advice`. [[lat.md/tool-domains#Schema fallbacks]]
-- `cull_livestock` is a second outlet at `src/farmbench/tools/registry/animal-care.ts:620-812`: it uses `defaultCullPriceCentsPerHead` only (no class curve), the unified `livestockSaleGate`, `removeHead` and no reputation call, and is the tool exercised by the committed `livestock_cull_auction` scenario (`docs/reference/scripted-year-baseline.json:211-218`).
-- Clock: 4 phases × 365 days (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`). [[lat.md/simulation#Phase clock]]
+- `sellLivestock` is defined at `src/farmbench/tools/livestock/registry-livestock.ts:2151`, routed by `LIVESTOCK_ACTION_HANDLERS.sell` (`:2502`) from `manage_livestock action='sell'` (`:2469-2493`). Earlier audit line numbers (`:1255-1583`) are stale.
+- `cullQuoteForHerd` (`:2028-2066`) calls `defaultCullPriceCentsPerHead` (`src/farmbench/engine/livestock-breeding.ts:140`) and `cullPriceCurve` (`src/farmbench/engine/livestock-ration.ts:1228`); both are also called in `sellLivestock` at `:2175` and `:2211`.
+- `saleGateForHerd` (`src/farmbench/engine/livestock-cohorts.ts:1493`) is called by `livestockSaleGate` (`src/farmbench/engine/livestock-sale-gate.ts:360`) and by the milk handler (`registry-livestock.ts:1265`); `sellLivestock` reaches it via `liveHeadSaleGateBlock` (`:2082` -> `:2252`).
+- `transportWelfare` (`src/farmbench/engine/livestock-welfare.ts:320`) is called at `registry-livestock.ts:2323` and `src/farmbench/tools/registry/animal-care.ts:908`.
+- Second outlet `cull_livestock` at `animal-care.ts:855-960` shares the gate but not the curve or reputation call.

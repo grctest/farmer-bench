@@ -1,7 +1,12 @@
-# Findings and fixes — regenerative no-till / cover-crop farmer
+# Findings and fixes — Regenerative no-till / cover-crop crop farmer
 
-Severity-ranked. Every fix names a current source file and symbol. Regression scenarios are proposed, not executed.
+Severity-ranked current-source findings. All paths/symbols were resolved in the current tree at audit time. Fixes and regression scenarios are **proposed only**; none was executed. Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days.
 
-| ID | Severity | Stage | Grounded finding | Current source path / symbol | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | Concurrent plan |
+| ID | Severity | Stage | Grounded finding (source-verified) | Current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) | Concurrent plan |
 |---|---|---|---|---|---|---|---|---|
-| F22-01 | Medium | 2, 7 | `cropPlanBudget` is computed from caller-supplied cost/yield assumptions and only surfaced through plan/`get_field_budget` readouts; it never reconciles against realized ledger costs or harvested lot value. | `src/farmbench/engine/crop-plan.ts#cropPlanBudget`, `src/farmbench/engine/crop-plan.ts#recordCropPlan`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`get_field_budget` invoke) | Add a harvest-time variance computation comparing plan budget to posted ledger costs and realized lot value, or mark the budget explicitly advisory in the tool description and observations. | Record a plan, harvest, and observe a realized-vs-plan variance that matches the ledger. | Supply an inflated caller budget and assert it cannot change realized yield, cash, or NAV. | None mapped. |
+| F22-01 | Medium | 2 Policy/plan; 7 Profit | `cropPlanLedgerVariance` sums debits from postings whose `memo` string contains `plan.fieldId`. Field ids are not structured posting fields, so unrelated postings whose memo mentions the id are counted and relevant postings without it are omitted; the realized-cost and margin variances shown by `get_field_budget` can be wrong. | src/farmbench/engine/crop-plan.ts#cropPlanLedgerVariance; src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries (get_field_budget) | Add a structured `fieldId` (or posting tag) to ledger postings and filter on that field instead of `posting.memo.includes(plan.fieldId)`; fall back to marking the variance advisory when no structured link exists. | Record a plan, perform work on its field, and assert realized cost equals exactly the postings tagged with that field id. | Create two fields whose ids are substrings of each other and assert each plan variance includes only its own field costs. | None mapped |
+
+## Historical / remediated leads (not current findings)
+
+- Prior finding V22-01 is remediated: `cropPlanBudget` returns `assumptionOnly: true` and `get_field_budget` exposes a ledger/inventory variance rather than only caller assumptions.
+- `rotationPenaltyForFieldZone` is used by `rotationAcceptance`, which is consumed by `crop-zones.ts`; it is not a dead helper.

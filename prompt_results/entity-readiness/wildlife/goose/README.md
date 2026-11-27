@@ -1,35 +1,32 @@
-# FarmBench individual-entity audit — `goose` vertebrate pressure (Geese)
+# Goose/Geese pressure — individual-entity audit index
 
-**Target.** One entity: `goose` (Geese, peak day 120, spread 90, active days 0–45, 0.03 damage/animal-day). Scope excludes unrelated crops, weather, machinery and finance except where a wildlife action directly depends on them.
+**Overall verdict: Partially functional.** Technical support for `goose` pressure is source-verified end to end (seeded pressure -> optional field seam -> persisted crop quality -> control and observation tools). The prompt's published constants/formula are stale against current source, the economic payback gate is advisory by default, and no runtime dispatcher run was authorized or performed.
 
-**Bottom line.** Seeded pressure, opt-in damage, control purchase, ledger posting, scouting and night alerts are wired in current source, and damage reaches persisted crop quality and lot value. Catalogue discovery, suppression wording, observation freshness and the economic decision are not fully aligned with the contract.
+- Technical support: **source-verified present** with defects (see below).
+- Economic result: **not established**; source-only arithmetic plus published provisional costs, no fixed-seed run.
+- Evidence classes used: source-verified (all claims here), historical (prior audit folders, not consulted for status), runtime-probed (none).
 
-## Persona / evidence policy
+## Persona / opening scenario
 
-- Fixed seed: **1001** (analytical frame only; no runtime result asserted). Ruleset: `standard`. Opening: canonical standard opening (`F-001`, 40 acres, 10,000,000¢ cash). Horizon: 365 days; second season assessed analytically only.
-- Design docs read directly: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`; `plans/`/`deferred/` not used. `lat search` returned no results (no key); direct reads used.
-- Source-first; no prior readiness/copy audit used to establish status.
-- Labels: **source-verified** (current `src/`), **committed-artifact** (dated docs only), **runtime-probed** (none), **historical** (none as proof).
-- Not done: no `bun test`, no full check chain, no dispatcher probe, no live model provider, no edits to `src/`, `tests/`, catalogs, config or `lat.md/`.
-
-## Verdicts
-
-- **Overall: Partially functional.**
-- **Technical support: partially supported.** Three tools registered once, provider-visible, reachable in M/A/E (status `*`), dispatch through validation/normalization/idempotency, post balanced ledger entries and feed `agronomy.ts#fieldPestQuality`. Seam-absent damage is exactly 1. Catalogue discovery, freshness semantics, suppression naming and per-species economics are defective.
-- **Economic results: not verifiable (source-only).** On 40 acres, netting 136,000¢ / repellent 36,000¢; maximum single-day loss 3%; cap unreachable. No `goose` counterfactual or entity profit is published; generic reference profitability is not entity profitability.
+Fixed analysis seed `farmbench-audit-049-goose`, ruleset `standard`, opening scenario: planted `corn, soybean, wheat` host field with cash and no wildlife seam; horizon 365 days / four phases. No probe executed.
 
 ## Stage index
 
-| Stage | Document | Bottom line |
+| Stage | File | Verdict |
 |---|---|---|
-| 1 Identity and profile | [stage-01-identity-profile.md](stage-01-identity-profile.md) | profile live; catalogue unobservable |
-| 2 Seeded seasonal pressure | [stage-02-seeded-seasonal-pressure.md](stage-02-seeded-seasonal-pressure.md) | stream-addressed and reproducible; season gaps |
-| 3 Economic threshold floor | [stage-03-economic-threshold-floor.md](stage-03-economic-threshold-floor.md) | live damage floor + advisory readout; no install gate |
-| 4 Live damage path | [stage-04-live-damage-path.md](stage-04-live-damage-path.md) | seam-absent = 1; damage reaches yield; cap unreachable |
-| 5 Control installation | [stage-05-control-installation.md](stage-05-control-installation.md) | cost/cap/decay live; suppression wording inverted |
-| 6 Observation and alerts | [stage-06-observation-alerts.md](stage-06-observation-alerts.md) | noisy bounded sightings and alerts; stale gate absent |
-| 7 Failure modes and recovery | [stage-07-failure-recovery.md](stage-07-failure-recovery.md) | cash/cap guarded; other guards absent |
-| 8 Profit, invariants, repeatability | [stage-08-profit-invariants-repeatability.md](stage-08-profit-invariants-repeatability.md) | invariants hold; entity economics unmeasured |
+| 1 Identity and profile | stage-01-identity-profile.md | Partially functional (prompt constants stale) |
+| 2 Seeded seasonal pressure | stage-02-seeded-seasonal-pressure.md | Functional with doc drift |
+| 3 Economic threshold floor | stage-03-economic-threshold-floor.md | Partially functional (two thresholds; advisory gate) |
+| 4 Live damage path | stage-04-live-damage-path.md | Functional (reaches persisted crop quality) |
+| 5 Control installation | stage-05-control-installation.md | Functional with advisory payback |
+| 6 Observation and alerts | stage-06-observation-alerts.md | Functional |
+| 7 Failure modes and recovery | stage-07-failure-recovery.md | Functional (specific codes) |
+| 8 Profit, invariants, repeatability | stage-08-profit-invariants-repeatability.md | Not verified economically |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and positive/negative regressions.
-- [verification.md](verification.md) — grep verification of every cited symbol, evidence classes and non-claims.
+## Top findings
+
+1. `MAX_WILDLIFE_DAMAGE_SHARE` is **0.18**, not the prompt's 0.4 (wildlife.ts:147) — Medium.
+2. `wildlifePressure` is `uniform draw x triangular seasonal band`, not `0.25 + 0.75x(...)` (wildlife.ts:216-222) — High (stale spec).
+3. Tool-disclosed payback threshold differs from the live damage floor and payback is advisory-only in the dispatcher (wildlife.ts:386,445-455; tools/registry/wildlife.ts:117-122) — Medium/High.
+
+See `findings-and-fixes.md` and `verification.md`.

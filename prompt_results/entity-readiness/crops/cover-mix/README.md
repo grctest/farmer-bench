@@ -1,48 +1,45 @@
-# FarmBench individual-entity audit: `cover_mix` (Cover crop mixes — crimson clover / rye / radish)
+# Cover mix (cover_mix) — individual-entity agentic-readiness audit
 
-Standalone, source-first audit of one crop entity against the prompt at `plan-prompt/crops-15-cover-mix.md`. Scope is the `cover_mix` life cycle and the systems it directly depends on: catalog identity and seed, soil/weather, the interseeding/grazing/termination seams, the 38 lb/ac N credit, the +2% rotation quality / -0.05 weed-pressure carryover, the 5,000¢/ac soil-service credit, residue handling, and the following crop. Livestock, bees, orchard, greenhouse, processing and other crops are out of scope except where cover mixes touch them (grazing seam, following crop).
+**Overall verdict:** Partially functional
 
-## Audit configuration (recorded, not executed)
+**Technical support:** the unsellable-by-design loop is coherently wired. `cover_mix` is the only `interseed_allowed` crop, the three species populations load, `plant_intercrop`/`graze_cover_crop`/`terminate_intercrop` are real handlers, and termination requires a bound `terminate_cover` work order before biomass N and residue reach soil. `harvestToInventory` throws UNSELLABLE_CROP for `cover_crop` handling or null base price. No sale path can mint cash from a null-price crop. Gaps: the 5,000c/ac service credit has no dedicated posting caller found, and grazing is gated behind the livestock domain.
 
-| Item | Value |
-|---|---|
-| Entity | `cover_mix` / `Cover crop mixes (crimson clover / rye / radish)` |
-| Seed | 3 (fixed seed recorded; seed-1 profitability not assumed representative) |
-| Ruleset | `standard` (leaderboard default; `realism_v1` zoned seams noted where relevant) |
-| Opening scenario | shipped default opening farm (fertile limed loam, starting fleet) |
-| Horizon | 365 days / 1460 ticks, four phases |
-| Persona goal | interseed rye 70 + crimson clover 16 + oilseed radish 7 lb/ac, terminate/graze in spring, bank 38 lb/ac N + +2% quality + -0.05 weed + 5,000¢/ac service into the next crop; never a saleable lot |
-| Provider / dispatcher probes | **not authorized — runtime not re-probed** |
-| Evidence classes used | `source-verified`, `committed-artifact`, `historical`; **no `runtime-probed` success claims** |
+**Economic viability:** not established at runtime. The economic loop is the 5,000c/ac service credit plus biomass-driven 38 lb/ac N, +2% quality and -0.05 weed pressure on the successor; no fixed-seed season was executed and no service-credit posting caller was located in source.
 
-Status is derived from current `src/` first; prior audits (`agent-readiness*/`, `code-quality*/`, sales/environmental) were not used to establish current status. All non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md` were read for intent; `plans/` and `deferred/` were not used for status. No source, test, catalog, config or `lat.md/` file was modified.
+## Audit posture
 
-## Verdicts
+Persona recorded: proposed fixed seed 'farmbench-audit-cm', ruleset standard, opening scenario field needing N and weed suppression, horizon 365 days, interseed then terminate in spring. No dispatcher probe run; no prior audit used as evidence.
 
-- **Overall: Not functional.** The two headline economic seams are absent from the live code: the 5,000¢/ac soil-service credit is read and discarded, and the 38 lb/ac N credit cannot be delivered through any public termination tool. Two further carryover/interseeding seams are unwired.
-- **Technical support: Not functional (source-verified).** Identity/catalog, soil and weather physics and generic stand advance exist, but the cover-mix-specific life cycle does not close: no interseeding tool accepts `cover_mix`, public termination credits zero N, rotation carryover never reaches `fieldHistory`, and no tool publishes biomass, N-credit potential or a termination deadline.
-- **Economic viability: Not functional / Not verifiable.** No service credit posts to ledger or NAV and no sale exists by design; a source-only audit cannot demonstrate a profitable cover-mix season. No fixed-seed cover-mix NAV counterfactual was run, so no runtime profitability claim is made.
+Evidence labels: **source-verified** = read from current source at the cited file/symbol; **committed-artifact** = prior report or dated artifact; **runtime-probed** = actually executed (none in this audit); **historical** = stale premise from the prompt or an older report.
+
+## Stage verdicts
+
+| # | Stage | Verdict | Doc |
+|---|---|---|---|
+| 1 | Identity, catalog and discovery | Partially functional | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) |
+| 2 | Site and soil | Fully functional (source) | [stage-02-site-and-soil.md](stage-02-site-and-soil.md) |
+| 3 | Nutrition: N credit and P/K | Fully functional (source) | [stage-03-nutrition.md](stage-03-nutrition.md) |
+| 4 | Weather and climate | Partially functional | [stage-04-weather-and-climate.md](stage-04-weather-and-climate.md) |
+| 5 | Management: interseed, graze, terminate | Fully functional (source) | [stage-05-management-practices.md](stage-05-management-practices.md) |
+| 6 | Planting calendar | Partially functional | [stage-06-planting-calendar.md](stage-06-planting-calendar.md) |
+| 7 | Growth and monitoring | Partially functional | [stage-07-growth-and-monitoring.md](stage-07-growth-and-monitoring.md) |
+| 8 | Harvest means termination | Fully functional (source) | [stage-08-harvest-timing.md](stage-08-harvest-timing.md) |
+| 9 | Harvest execution and 'grading' | Fully functional (source) | [stage-09-harvest-execution-and-grading.md](stage-09-harvest-execution-and-grading.md) |
+| 10 | Sale economics: no sale | Fully functional (source) | [stage-10-sale-economics.md](stage-10-sale-economics.md) |
+| 11 | Storage: residue, no grain bin | Fully functional (source) | [stage-11-storage-residue.md](stage-11-storage-residue.md) |
+| 12 | Unsellable and failed output | Fully functional (source) | [stage-12-unsellable-and-failed-output.md](stage-12-unsellable-and-failed-output.md) |
+| 13 | Profit, invariants and repeatability | Not verifiable (runtime) | [stage-13-profit-invariants-repeatability.md](stage-13-profit-invariants-repeatability.md) |
 
 ## Findings summary
 
-Counts: **Critical 2 / High 4 / Medium 6 / Low 2**. See `findings-and-fixes.md` for IDs, exact file/symbol fixes and positive/negative regression scenarios.
+| ID | Severity | Finding |
+|---|---|---|
+| CM-01 | High | No live caller found for the 5,000c/ac soil-service credit |
+| CM-02 | Medium | Grazing seam is domain-gated behind livestock |
+| CM-03 | Low | Soil-temperature gate is 4 C while the GDD base is 0 C |
 
-Top findings: `CM-01` (5,000¢/ac soil-service credit read then discarded — no posting), `CM-02` (public termination credits zero N; the 38 lb/ac path is behind an `UNPRICED_CROP` rejection), `CM-03` (cover_mix never enters `fieldHistory`, so +2%/-0.05 carryover is dead), `CM-04` (`interseed_allowed` flag has no reader; no tool can interseed cover_mix), `CM-05` (no biomass/N-credit/termination-deadline observation).
+## Scope and limits
 
-## Documents
+Scope is cover_mix and the termination/grazing seams plus the following crop that receives N/quality/weed effects. Livestock is only a capacity input for grazing. No source, test, config or lat.md modified.
 
-- `stage-1-identity-catalog-discovery.md` — catalog identity, 3 seed rows, 70/16/7 blend, 0/25/750 GDD, null price/yield, credit fields
-- `stage-2-site-soil.md` — best/worst ground, soil/trafficability reads, rotation interval 0, carryover attribution
-- `stage-3-nutrition.md` — 38 lb/ac N credit, uptake shapes, fixation, manure/setbacks
-- `stage-4-weather-climate.md` — GDD base/upper, crusting, waterlogging, ET/Ky, frost/hail, forecast
-- `stage-5-management-practices.md` — interseeding/grazing/termination seams, seedbed, residue retention
-- `stage-6-planting-calendar.md` — Sep 1–Oct 5 window, soil-temp gate, final planting, replant
-- `stage-7-growth-monitoring.md` — stand advance, stages, biomass, N-credit potential, next tool
-- `stage-8-harvest-timing.md` — termination window, machine/operator binding, grazing alternative
-- `stage-9-harvest-execution-quality.md` — no combine/grade/moisture, lot-mint guard, rollback
-- `stage-10-sale-economics-by-grade.md` — unsellable by design, no-sale enforcement across outlets, service credit
-- `stage-11-storage-spoilage-price.md` — no grain bin, residue decay, inapplicable grain spoilage helpers
-- `stage-12-unsellable-failed-output.md` — no cash path, failure paths reduce credit rather than mint cash
-- `stage-13-profit-invariants-repeatability.md` — 365-day reconciliation, NAV/invariants, guard paths, second season
-- `findings-and-fixes.md` — ranked findings with exact fixes and positive/negative regression scenarios
-- `verification.md` — method, evidence policy, coverage and what was/was not verified
+Runtime behaviour was **not re-probed** (no explicit operator authorization; prompts forbid `bun test`, the full check chain and live model providers). Source-only reasoning can prove an impossibility or a dead helper but cannot prove a dispatcher call succeeds.

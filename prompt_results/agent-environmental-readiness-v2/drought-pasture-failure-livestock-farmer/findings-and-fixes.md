@@ -1,43 +1,27 @@
 # Findings and fixes — drought-pasture-failure livestock farmer
 
-Severity: Critical > High > Medium-High > Medium > Low.
+Severity-ranked; all claims **source-verified**, no runtime probe.
 
-## F-01 — High: drought water penalty has no cash bite (free top-ups)
+## F1 — HIGH — Drought authority split: tick vs observation vs forage
 
-`manage_livestock action=water` adds `quantityL` to `waterReserveL` with no ledger posting or price (`src/farmbench/tools/livestock/registry-livestock.ts:1154-1156`), while the 1.5× demand (`livestock-tick-helpers.ts:319`) and 0.035 shortfall mortality (`livestock.ts:241-245`) are real. **Blocks:** the central drought preparation decision costs nothing, so a profit-maximising agent can ignore water economics. **Fix:** route water purchases through a priced ledger entry (per-litre cost or `water-rights.ts#irrigationEnergyCostCents`).
+`src/farmbench/engine/livestock.ts:354` reads only `isEventActive(state.events,'drought')`; `src/farmbench/engine/observe-views.ts:2213-2215` reads only `climateRegime?.kind === 'drought'`; `src/farmbench/engine/forage.ts:592-594` and `bees.ts:908-918` read event **or** regime (plus bee dry-streak). A declared drought event under a neutral regime therefore raises water demand and withers pasture while the agent's observation reports `droughtForageFactor = 1` ("no drought"); a regime-only drought does the reverse for livestock demand.
+**Fix:** add `droughtActiveForState(state, clock)` in `src/farmbench/engine/events.ts` returning `isEventActive(...) || state.climate?.regime?.kind === 'drought'` and use it at all four sites, with the bee dry-streak override layered separately.
 
-## F-02 — High: no drought survival driver or NAV counterfactual
+## F2 — MEDIUM — Water-shortfall notice ignores the 1.5× multiplier
 
-`ENVIRONMENTAL_LENSES` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:6-12`) has no drought/reserve lens; `lifecycle-drivers.ts` has no drought driver; seed 1 profit is −470,673 cents (`docs/reference/scripted-year-baseline.json`). **Blocks:** no fixed-seed year proves the strategy profitable. **Fix:** add a `drought_survival` careful/control driver, a published NAV delta and a profitability-floor gate.
+`src/farmbench/engine/livestock-tick-helpers.ts:330` applies `× (drought ? 1.5 : 1)` to `waterNeedPerHead`, but `src/farmbench/engine/livestock-tick.ts:372` computes notice demand as `head × daily_water_l_per_head / 4` with no multiplier. A thirsty herd can show no `STOCK_WATER_*` warning.
+**Fix:** inject `drought` into `herdHasTickReserves` and scale `waterNeedL` with the same shared helper.
 
-## F-03 — High: observed drought factor disagrees with the engine
+## F3 — LOW — Disaster-aid validation errors lose structured reasons
 
-`herdDecisionProjection` (`tools/registry/foundation.ts`) derives `droughtForageFactor` from `state.climate?.regime?.kind === 'drought'`, while the tick uses `isEventActive(state.events, 'drought', ticks)` (`livestock.ts:328-333`, `:399`; `livestock-tick.ts:910`). **Blocks:** the agent can be told pasture is healthy while the engine withers it, or vice versa. **Fix:** compute the observed factor from both signals with the event taking precedence.
+`src/farmbench/tools/registry/disaster-aid.ts:148-169` catches any `RangeError` from `evaluateDisasterAid` and returns generic `VALIDATION_ERROR` with only `errorMessage`, hiding which day/c acres was invalid.
+**Fix:** validate `lossDay`/`reportedDay` bounds in the tool before calling, and echo the field path in `data`.
 
-## F-04 — Medium-High: mortality and condition not priced into NAV
+## F4 — LOW — No realized drought mortality readout
 
-`collectRawSums` values livestock at unchanged `herd.valueCents` (`scoring.ts:392-395`); `updateLivestock` never scales it (`livestock.ts:291-304`). **Fix:** scale herd value with surviving head and condition, or add a signed reserve/cover NAV adjustment.
+Losses are posted but not attributed to drought in observation, so an agent cannot verify that preparation paid off.
+**Fix:** add `droughtMortalityCents` and `droughtForageFactor` sourced from the F1 helper to the herd view.
 
-## F-05 — Medium: no pre-claim aid eligibility view
+## Working mechanics
 
-Prerequisites and document requirements surface only on `DISASTER_PREREQUISITE_MISSING`/`VALIDATION_ERROR` (`registry/disaster-aid.ts:174-187`), and the 30-day notice clock is not published before filing. **Fix:** add `get_disaster_aid_status` and a proactive alert with `enablingTool: 'file_disaster_aid_documents'`.
-
-## F-06 — Medium: no event-linked cover-days alert
-
-`reserveAlerts` (`observe-alerts.ts:1211`) fires on low reserves but does not name the drought aid path or the water-cost tradeoff. **Fix:** add a drought-specific alert with `enablingTool: 'claim_disaster_aid'`.
-
-## F-07 — Low: stale dead-code banner
-
-`housing-grazing.ts:2-7` still describes its helpers as having no tick/tool callers and no parcel with pasture; both are now false. **Fix:** update or remove the banner.
-
-## Resolved since the prior audit
-
-- Drought never withered pasture → `DROUGHT_FORAGE_FACTOR`/`droughtForageFactor` now wired (`grazing.ts:106-111`, `:150-171`; `livestock.ts:399`).
-- `pastureAcres` had no writer → `manage_pasture assign` (`field-work.ts:978`), `assign_pasture` (`housing.ts:622`), `lease_pasture` (`leases.ts:627`).
-- 1.5× water demand wired at `livestock-tick-helpers.ts:319`.
-- Disaster aid caller-trusted and horizon-crossing → filing verification (`disaster-aid.ts:210-235`), acre cap (`:236-249`), dueDay clamp (`:268`), enabling tool (`registry/disaster-aid.ts:256-258`).
-- Detailed reserve/mortality helpers now live via `dailyMortality` (`livestock-tick-helpers.ts:416-424`) and `reserveQualityReport` observation (`observe-alerts.ts:1342-1381`).
-
-## Recommended fix order
-
-F-01 → F-02 → F-03 → F-04 → F-05 → F-06 → F-07.
+`isEventActive` drought flag wired into the herd tick (`livestock.ts:354`); 1.5× water need (`livestock-tick-helpers.ts:330`); `isPastureGrowingSeason`/`paddockGrowthKgHa` 0.1× drought growth (`grazing.ts:133,151,108`); `reserveCoverageDays`/`conditionDrift`/`dailyMortality` (`livestock-reserves.ts`) with `settleMortality` integer head loss (`livestock-tick.ts:1195`); `FORAGE_DISASTER_EVENTS` + `evaluateDisasterAid` (`disaster-aid.ts:12,147`) and settled `claim_disaster_aid` with `file_acreage_report`/`enroll_insurance` enabling tools (`registry/disaster-aid.ts:43,205`).

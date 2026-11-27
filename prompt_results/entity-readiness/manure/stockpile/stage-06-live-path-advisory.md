@@ -1,37 +1,24 @@
-# Stage 06 — Live path versus advisory — manure stockpile
+# Live path versus advisory — Manure stockpile (`stockpile`)
 
-Gate classification: **Executed Pass; helpers Partial (F-11)**.
+Evidence matrix (stage 6 of 9). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Night callers live | finance-system.ts:147; lending-night.ts:166, :124; automation.ts:318 | source-verified | present |
+| Reconciliation/safe have callers | manure-storage.ts:455/:552/:962; :947; registry/manure.ts:595 | source-verified | present (prior claim stale) |
+| Helper only re-exported | public/engine.ts:622; engine-operations.ts:243 | source-verified | re-export plus live internal callers |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: live Night fill | `finance-system.ts:53,147` |
-| source-verified: zero-call reconciliation | `manure-storage.ts#manureReconciliation:297-316` |
-| source-verified: re-export-only safety helper | `public/engine.ts:622`, `public/engine-operations.ts:243` |
-| source-verified: uncalled cadence helpers | `manure-storage.ts:773-854` |
-| source-verified: real enforcement owner | `compliance.ts#sweepMmpDeadlines:562` |
+- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
+- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
+- **Engine mutation:** entity Manure stockpile (`stockpile`): `MANURE_STORAGE_KINDS.stockpile = { label: "Solid stockpile", overflowFineCents: 8_000 }` (`manure-storage.ts:78-82`); `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY.stockpile = 0.4` (`:266-272`) — the cheapest capacity and the smallest overflow fine among the three kinds. `registerManureFacility` accepts `kind:"stockpile"` (`tools/registry/manure-storage.ts:48`).
+- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
+- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
+- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
+- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
+- **Evidence class:** source-verified throughout; no runtime probe run.
 
-## Full implementation trace
-
-Public tool/action: none for Night; `manage_manure action:status` read.
-
-Schema/registration: n/a for Night.
-
-Availability: facility required.
-
-Handler → engine mutation: fill/fine/cure/snapshot persisted.
-
-Scheduler/Night: confirmed live after lending sweeps.
-
-Observation/alert: status + alerts only; no cadence view.
-
-Ledger/NAV/settlement: overflow fine posts; cadence helper posts nothing.
-
-Invariants: `assertManureStorageState` each tick.
-
-Evidence class: source-verified; no runtime probe.
-
-## Conclusion
-
-The live path is real; the documented-but-uncalled helpers are identified and not credited as implemented loops.
+## Stage-specific trace — live path vs advisory
+- Live: `advanceManureStorageNight` ← `finance-system.ts:147`; `advanceWasteNightTick` ← `finance/lending-night.ts:166`; `sweepMmpDeadlines` ← `finance/lending-night.ts:124`; `wasteInspectionOutcome` ← `automation.ts:318`.
+- Advisory/status-only: `dailyManureKg` is read by `manage_manure action:status` and `daysToFull` only. `manureReconciliation` and `manureStorageSafe` **do** have live callers in current source (`manure-storage.ts:455`, `:552`, `:962`; `:947`; `registry/manure.ts:595`) — the prior "no production callers" claim is **historical/stale**. `mmpCadenceView` is live via `manureAlerts` (`:972`).
+- `MANURE_PROFILE_BANDS` (`manure-application.ts:37-66`) has no `stockpile` key; `WASTE_DUTY_REGULATIONS` (`waste-system.ts:552-604`) has `manure_storage`, not `stockpile`. The prompt identity clause is only partly accurate (**source-verified**).

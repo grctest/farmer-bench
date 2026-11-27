@@ -1,73 +1,21 @@
-# Verification — food-safety-traceability-farmer
+# Verification — food-safety traceability farmer
 
-Current-source snapshot produced without executing the benchmark.
+## Method
 
-## lat.md documents read
+Read the assigned prompt in full; read the non-test `lat.md/` implementation-map and focus docs plus root `README.md`/`CHANGELOG.md`; traced current `src/` from `TOOL_REGISTRY` through schema fallback, dispatcher, handlers, engine gates, Night settlement, observation, ledger/scoring and invariants. Prior audit folders were not used as authority.
 
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md`
-- `lat.md/tool-catalog.md`
-- `lat.md/tool-plumbing.md`
-- `lat.md/tool-domains.md`
-- `lat.md/tools.md`
-- `lat.md/navigation.md`
-- `lat.md/crop-operations.md`
-- `lat.md/crops.md`
-- `lat.md/machinery-labor.md`
-- `lat.md/scheduler.md`
-- `lat.md/community-welfare.md`
-- `lat.md/finance.md`
-- `lat.md/scoring.md`
-- `lat.md/invariants.md`
-- `lat.md/validity-evidence.md`
-- `README.md`
-- `CHANGELOG.md`
+## Read list (exact paths)
 
-## Source modules read (or symbol-verified in current tree)
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/tool-catalog.md`, `lat.md/compliance-trade.md`, `lat.md/livestock-systems.md`, `lat.md/marketing-channels.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
+- `src/farmbench/tools/registry.ts`, `tools/input-schema-fallbacks.ts` (incl. generated JSON), `tools/registry/w3-read-tools.ts`, `tools/registry/foundation.ts`, `tools/registry/markets.ts`, `tools/registry/logistics.ts`, `tools/registry/food-safety-residue-lab.ts`, `tools/registry/value-added-processing.ts`
+- `src/farmbench/tools/livestock/registry-livestock-husbandry.ts`, `registry-livestock-sales.ts`, `registry-livestock.ts`
+- `src/farmbench/engine/food-safety.ts`, `livestock-health.ts`, `livestock-sale-gate.ts`, `value-added-processing.ts`, `postharvest.ts`, `elevator.ts`, `market-system.ts`, `operations-log.ts`, `verification.ts`, `chain-audit.ts`, `lifecycle-chains.ts`, `ledger.ts`, `scoring.ts`, `observe.ts`, `state/invariants.ts`
 
-- `src/farmbench/tools/registry.ts`
-- `src/farmbench/tools/registry/w3-read-tools.ts`
-- `src/farmbench/tools/registry/foundation.ts`
-- `src/farmbench/tools/registry/scheduler.ts`
-- `src/farmbench/tools/livestock/registry-livestock-husbandry.ts`
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts`
-- `src/farmbench/tools/livestock/registry-livestock.ts`
-- `src/farmbench/tools/registry/markets.ts`
-- `src/farmbench/tools/registry/logistics.ts`
-- `src/farmbench/tools/input-schema-fallbacks.ts`
-- `src/farmbench/runner/tool-validation.ts`
-- `src/farmbench/runner/dispatcher.ts`
-- `src/farmbench/engine/livestock-health.ts`
-- `src/farmbench/engine/food-safety.ts`
-- `src/farmbench/engine/livestock-sale-gate.ts`
-- `src/farmbench/engine/value-added-processing.ts`
-- `src/farmbench/engine/postharvest.ts`
-- `src/farmbench/engine/elevator.ts`
-- `src/farmbench/engine/market-system.ts`
-- `src/farmbench/engine/verification.ts`
-- `src/farmbench/engine/chain-audit.ts`
-- `src/farmbench/engine/operations-log.ts`
-- `src/farmbench/engine/lifecycle-chains.ts`
-- `src/farmbench/engine/ledger.ts`
-- `src/farmbench/engine/scoring.ts`
-- `src/farmbench/engine/state/invariants.ts`
+## Evidence labels and limitations
 
-## Evidence classes used
-
-**source-verified** for registry/gate/Night/settlement rows; **committed-artifact** for the reference baseline; **historical** for prior audit leads. Nothing is **runtime-probed**.
-
-## No runtime work performed
-
-No `bun test`, full check chain, CLI command, script, runtime probe, or live model provider was run. Dispatcher success is never claimed from source reading alone; all execution-stage verdicts are limited to source-verified wiring and state effects.
-
-## Snapshot caveat
-
-A parallel A1-A16 remediation wave is editing source; findings were re-derived from the tree read for this audit and treated as pending. No source was edited. Re-open the cited symbols before treating an item as open.
-
-## Unresolved checks
-
-- No fixed-seed dispatcher run; blocked-versus-clean cycle cash and NAV are unmeasured.
-- Whether a concurrent wave fixed residue draw stability, gate ordering, processed withdrawal matching or chain-audit status is unresolved against live source.
-- Buyer-test lot stability was read in `residueTestOutcome`, not executed across two days.
-- `cleanAuditCreditCents` scoring effect was read in `stewardshipSignals`, not observed in a run.
+- **source-verified**: every cited line/symbol was read directly in the current tree.
+- **committed-artifact**: `docs/reference/scripted-year-baseline.json` is dated evidence for the scripted driver only.
+- **historical**: prior audit findings were not used to establish status; prior IDs appear only in the index for continuity.
+- **runtime-probed**: none. No `bun test`, check chain, CLI, script, dispatcher probe or provider was run, so no claim of runtime success is made.
+- No seed, rulesetId or opening scenario was executed; horizon is the nominal 365-day standard season.
+- Concurrent agents were editing the working tree during this audit; several reads returned transient `Input/output error`. Each affected symbol was re-read or cross-checked before being cited. A clean full-tree caller scan was used for negative (absent-caller) claims, and any symbol first reported missing was re-verified before inclusion.

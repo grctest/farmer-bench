@@ -1,4 +1,4 @@
-# Agent readiness v6 — rotation-planner farmer (prompt 89)
+# Agent readiness v6 — the rotation-planner farmer (prompt 89)
 
 ## Overall verdict
 
@@ -6,47 +6,49 @@ Partially functional.
 
 ### Technical support
 
-Core planning and settlement work: `record_crop_plan`, `record_farm_plan` with `amend:true`, `set_tillage_system`, planting/harvest work orders and graded lot settlement all reach state. Rotation acceptance and refined rotation quality now have live callers in the zone/agronomy paths, and the continuous-corn factor is consumed in yield. But `rotationDiversityIndex` and `withPlantingHistoryQuality` remain without callers, so diversity and cross-season history do not change production; `record_crop_plan` does not forward `amend` or snake_case numeric aliases; and no rotation readout tool exists. No runtime probe was run.
+Rotation history is written by field/zone completion and consumed by daily crop quality through `refinedRotationQualityFactor` and `zonedRotationPenaltyFactor`. But `rotationAcceptance` never refuses a planting, `rotationDiversityIndex` has no settlement caller (only a scripted proxy lane), the live harvest call omits the continuous-corn rotation context, and `record_crop_plan` drops `amend`. No runtime probe was run.
 
 ### Economic viability
 
-Not established for this persona. The committed reference is profitable on seeds 2–3 and negative on seed 1; no diverse-versus-tight rotation A/B was executed.
+Not established. No diverse-versus-tight rotation A/B season is published; the committed reference is unprofitable on seeds 1–3. The v6 lane marks rotation diversity `proxy: true`.
 
 ## Scope
 
-Prompt 89 stages 1–7: orientation, planning, acceptance, diversity, penalties, amendment, profit. Out of scope: fertility, pest control, enterprise pivots and marketing except where a rotation decision changes them.
+Prompt 89 stages 1–7; planned rotation discipline across fields and zones. Fertility, pest control, enterprise pivots and marketing are out of scope except where a rotation decision changes them.
 
 ## Method and evidence labels
 
-Read the full prompt, current non-test `lat.md/`, root `README.md`/`CHANGELOG.md`, then current `src/`. Prior v3/v4 reports used only as leads after source tracing. Labels: **source-verified**, **committed-artifact**, **historical**; nothing **runtime-probed**. A1–A16 remediation treated as pending unless visible.
+Source-first audit of the current tree. Prior `agent-readiness*/`, `code-quality*/` and sales/environmental audits were treated as leads only. Labels: **source-verified** (traced in current source), **committed-artifact** (dated repository artifact), **historical** (prior report). Nothing is labelled **runtime-probed**; no test, check chain, script, probe or provider was run.
 
 ## Severity counts
 
-| Severity | Open | Closed in source |
-|---|---|---|
-| High | 3 | 3 |
-| Medium | 3 | 0 |
-| Low | 1 | 0 |
+| Severity | Open | Partially closed | Closed in source |
+|---|---|---|---|
+| Critical | 0 | 0 | 0 |
+| High | 2 | 0 | 0 |
+| Medium | 2 | 0 | 0 |
+| Low | 1 | 0 | 0 |
 
 ## Stage documents
 
 | Stage | File | Verdict | Top issue |
 |---|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | No rotation readout tool |
-| 2 Planning | [stage-2-planning.md](stage-2-planning.md) | Partially functional | Numeric aliases / amend forwarding |
-| 3 Acceptance | [stage-3-acceptance.md](stage-3-acceptance.md) | Partially functional | Advisory acceptance |
-| 4 Diversity | [stage-4-diversity.md](stage-4-diversity.md) | Partially functional | Diversity index dead |
-| 5 Penalties | [stage-5-penalties.md](stage-5-penalties.md) | Partially functional | Zone history unwired |
-| 6 Amendment | [stage-6-amendment.md](stage-6-amendment.md) | Partially functional | Silent crop-plan replace |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | No rotation A/B; seed 1 negative |
+| 1 orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | R-01: acceptance is not a gate. |
+| 2 planning | [stage-2-planning.md](stage-2-planning.md) | Partially functional | R-04: per-field amend is dropped by the handler. |
+| 3 acceptance | [stage-3-acceptance.md](stage-3-acceptance.md) | Partially functional | R-01: no planting gate; R-05: related pure helpers are unreachable. |
+| 4 diversity | [stage-4-diversity.md](stage-4-diversity.md) | Partially functional | R-03: diversity is advisory/proxy by design. |
+| 5 penalties | [stage-5-penalties.md](stage-5-penalties.md) | Partially functional | R-02: continuous-corn ceiling is unpriced on the live harvest path. |
+| 6 amendment | [stage-6-amendment.md](stage-6-amendment.md) | Partially functional | R-04: per-field amendment is not exposed. |
+| 7 profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | R-02/R-03: unpriced ceiling and advisory diversity; no persona A/B. |
 
 ## Top open issues
 
-- R-01 (High): no `get_field_rotation` tool or rotation fields in observation; `rotationDiversityIndex` has no caller.
-- R-02 (High): `withPlantingHistoryQuality` is dead, so harvest history never feeds next planting quality.
-- R-03 (High): no diverse-versus-tight rotation counterfactual; seed 1 negative.
-- R-04 (Medium): `record_crop_plan` handler cannot forward `amend` and reads numeric args camelCase-only.
+- R-01 (High): `rotationAcceptance` is advisory and never refuses a planting
+- R-02 (High): The live harvest path drops the continuous-corn ceiling context
+- R-03 (Medium): Diversity is a readout with a scripted proxy consumer, not a settlement path
+- R-04 (Medium): `record_crop_plan` does not forward `amend` or revision fields
 
 ## Links
 
 [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+

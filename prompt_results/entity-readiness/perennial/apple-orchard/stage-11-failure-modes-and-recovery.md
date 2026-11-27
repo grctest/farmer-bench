@@ -1,31 +1,22 @@
-# Stage 11 — Failure modes and recovery (`apple`)
+# Failure modes and recovery — Apple orchard block (`apple`)
 
-**Stage verdict: Partially functional.** Most rejections are specific and non-destructive; two collisions are not recoverable within a year.
+Evidence matrix (stage 11 of 12). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
-
-| Failure | Class | Source symbol / location | Behaviour |
+| Claim | Source symbol / location | Evidence class | Result |
 |---|---|---|---|
-| Non-empty field (existing block) | S | `src/farmbench/engine/perennial-blocks.ts:220–222` | `PRECONDITION_FAILED`; also planted field not rejected (P-05) |
-| Insufficient cash | S | `src/farmbench/engine/perennial-blocks.ts:224–226`, `:299–301`, `:344–346` | `INSUFFICIENT_FUNDS`, state unchanged |
-| Out-of-window prune/thin | S | `src/farmbench/engine/perennial-blocks.ts:289–291`, `:334–336` | `PRECONDITION_FAILED` + `expectedWindow`, `nextOpenDay` |
-| Repeated work in one year | S | `src/farmbench/engine/perennial-blocks.ts:292–294`, `:337–339` | `PRECONDITION_FAILED`, state unchanged |
-| `NOT_BEARING` harvest | S | `src/farmbench/engine/perennial-blocks.ts:449–450` | original state, specific code |
-| Low grade | S | `src/farmbench/engine/perennial-blocks.ts:467–477` | sample lot at 0.65×, no cash mint |
-| Lien-blocked sale | S | `src/farmbench/engine/perennial-blocks.ts:536–539` | `SALE_REQUIRES_LIEN_RELEASE`; no mutation — but sale also fails when unliened (P-01) |
-| Stale structure after removal | S | `src/farmbench/engine/perennial-blocks.ts:619–621` | structure filtered; repeated removal returns `NO_PERENNIAL_BLOCK` |
-| Advisory record then harvest same year | S | `src/farmbench/engine/perennial-blocks.ts:414`, `:451` | `ALREADY_HARVESTED` — not recoverable in-year (P-02) |
-| Remove/re-establish/harvest same year | S | `src/farmbench/engine/perennial-blocks.ts:480`, `invariants.ts:1014` | duplicate lot id → invariant failure next tick (P-03) |
+| Specific rejects | :216-294, :297-381, :463-548, :555-645 | source-verified | non-destructive |
+| Advisory score bound | registry/perennial-blocks.ts:386 vs invariants-extra.ts:459 | source-verified | CRITICAL gap |
 
-## Full trace
+- **Public tool/action + schema:** `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `record_block_yield`, `remove_perennial_block`, `get_perennial_profiles`, `get_perennial_status` — all in `tools/registry/perennial-blocks.ts#perennialBlockToolEntries:117-555`, registered once via `TOOL_REGISTRY` (`tools/registry.ts:151`). Establish and thin carry declared `inputSchema` (`:127-179`, `:261-288`); others use generated schemas from `input-schema-fallbacks.json`. Provider-visible (no `placeholder`) and exported via `exportToolSchemas()` (`tools/registry.ts:736-738`, `:802-859`).
+- **Registration/availability:** orders 147–150.85, domain `field_work`, phase `M/A/E` (`*` for the two read tools); `availableToolsForState` phase filter at `tools/registry.ts:714-733`. No hidden prerequisite gates the tools.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates/normalizes (`runner/dispatcher.ts:1218`, `:1436`) → registry invoke → engine function.
+- **Engine mutation:** `PERENNIAL_PROFILES.apple` (`perennial-blocks.ts:37-52`): chillHours 900, dormant 350-70 (wrap), thin 100-160, bearingAgeYears **4**, biennialStrength **0.18**, targetCropLoadPct 65, establishment 1,800,000¢/acre, prune 24,000¢/acre, thin 32,000¢/acre, 20,000 lb/acre at bearing, 45¢/lb.
+- **Scheduler/Night:** paid actions are synchronous, with `perennialCapacityGate`/`chargePerennialHours` using `PERENNIAL_OWNER_HOURS` and `OWNER_OPERATOR_BANDS.maxHoursPerDay` (`tools/registry/perennial-blocks.ts:31-87`); the gate is a no-op when `extendedSystems.wellbeing` is absent. Night `structuresWearNight` decays `PERENNIAL-*` structures (`finance/household-night.ts`).
+- **Persisted state/invariants:** `field.perennialBlock` (cropId, trainingSystem, establishedYearIndex/Day, cropLoadPct, yieldHistory ≤`MAX_BLOCK_YIELD_HISTORY=4`, lastPrune/lastThinYearIndex), `structures` entry `PERENNIAL-<fieldId>`, `inventory` lot `FRUIT-<fieldId>-<year>`. `assertCropAnimalCareState` (`invariants-extra.ts#assertCropAnimalCareState:382-464`, called `invariants.ts:118`) enforces crop id/training system, `establishedDay 1..365`, `cropLoadPct 0..100`, `yieldHistory.length ≤ 4` and **every `score ≤ 1`** (`:456-460`).
+- **Observation/alert:** `perennialBlockAlerts` (`perennial-blocks.ts:818-880`) joined at `observe-views.ts:2876`; `perennialBlockView` + `perennialQualityFactorForField` on compact field status (`tools/registry/observability.ts:504-516`); `perennialPaybackAlerts` at `observe-views.ts:2877`.
+- **Ledger/NAV settlement:** `establishBlock` debits `equipment`/credits `cash` once (`perennial-blocks.ts:259-271`); work debits `labor` (`:396-403`); sale debits `cash`/credits `crop_sales` (`:602-614`); removal debits `cash`/credits `equipment` at structure resale (`:675-687`). Structure basis enters `computeNav` via `structures` bucket (`scoring.ts:559-565`, `:276-282`).
+- **Evidence class:** source-verified; no runtime probe run.
 
-- **Tool/action** — all nine perennial tools; rejection envelopes are produced by `invokeTool` (`dispatcher.ts:1412–1429`) or by the handler returning the original state.
-- **Registration/availability** — unchanged across stages; guard paths do not require extra tools.
-- **Handler** — every engine failure returns `{ok:false, code}`; handlers echo `fieldId`/`cropId` and, for care, window data, so the rejection is actionable.
-- **Engine mutation** — failed actions never post a ledger entry or mint a lot; the only mutations are on the success branch of `establishBlock`, `applyBlockWork`, `harvestBlock`, `sellPerennialFruitLot` and `removeBlock`.
-- **Scheduler/Night** — no queued recovery path; failures are retry-by-day rather than work-order activation (P-07).
-- **Observation** — `careWindowData` and alerts tell the agent when to retry; `lienSaleGuard` callers elsewhere name `release_lien`, but `sellPerennialFruitLot` returns only the bare code (`perennial-blocks.ts:538`).
-- **Ledger/NAV** — no failed-action cash movement; the sale defect fails before posting.
-- **Invariants** — hold on every non-destructive rejection; P-03 is the one path that corrupts a later tick.
-
-Guard-path coverage is good except for advisory/harvest collision, duplicate lot identity and the missing planted-field precondition.
+## Stage-specific — failure/recovery
+- `UNKNOWN_FIELD`, `NO_PERENNIAL_BLOCK`, `UNKNOWN_PRODUCT`, `PRECONDITION_FAILED` (empty field / window / repeat), `FIELD_OCCUPIED`, `INSUFFICIENT_FUNDS`, `NOT_BEARING`, `ALREADY_HARVESTED`, `DUPLICATE_LOT`, `SALE_REQUIRES_LIEN_RELEASE`, `NO_SUCH_LOT`, `INVALID_SALE` are all specific and non-destructive (handlers return the original state). A low grade lowers value but still mints a lot; no failed action mints cash or a lot.
+- Critical: `record_block_yield` (`tools/registry/perennial-blocks.ts:383-399`) accepts any finite `yieldScore ≥ 0`; `recordBlockYield` persists it (`:451-455`) while `assertCropAnimalCareState` (`invariants-extra.ts:456-460`) requires `score ≤ 1`. A caller score of e.g. 5 survives the action and makes the **next tick throw** (source-verified).

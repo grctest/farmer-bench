@@ -1,39 +1,45 @@
-# Stage 3 — Intake
+# Stage 3: Intake — bin/silo steward farmer
 
 ## Stage verdict
 
-Partially functional. Store/move handlers enforce catalog class, capacity, unit conversion and moisture-spread rejection; no runtime replay of overflow recovery was executed (source-verified; runtime not re-probed).
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-Verify `store_grain` and `manage_storage action=move`: catalog handling class, bushel/root units, destination capacity, transfer semantics, moisture-spread rejection, overflow recovery and duplicate/idempotent moves.
+`store_grain` and `manage_storage action=move`; handling class, bushel/root units, capacity, transfer semantics, moisture-spread rejection, overflow recovery and duplicate moves.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `store_grain`, `manage_storage` in `src/farmbench/tools/registry/storage.ts#storageToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `quantity`, `unit`, `structureId`, `lotId` keys in fallback schemas. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `storageToolEntries` store/move invokes; moisture rejection returns `BIN_MOISTURE_SPREAD` at `storage.ts:1222`. | source-verified |
-| Engine mutation | `src/farmbench/engine/storage-logistics.ts#transferGrainLot` (:382) idempotent when lot already in destination, throws on unknown lot or insufficient capacity; `#rootQuantityCwt` (:73); `#binMixingDecision` (:571); `#storageCapacityAvailable`. | source-verified |
-| Scheduler / Night caller | Intake is synchronous; no Night requirement. | source-verified |
-| Persisted state / invariants | `state.inventory` lots with `storageStructureId`, integer quantities; `assertBinEntryState`, `assertStateInvariants`. | source-verified |
-| Observation | `get_storage_status` capacity/prep view. | source-verified |
-| Ledger / NAV / scoring | No cash on a pure transfer; `scoreFarmRun` reads inventory. | source-verified |
+| Registry entry + phase | `store_grain`, `manage_storage action=move` (`tools/registry/storage.ts`) | source-verified |
+| Provider schema / fallback | `lotId`, `structureId`, `quantity`, `unit`, `action` keys registered | source-verified |
+| Dispatcher validation | `rootQuantityCwt` converts root units; `storageCapacityAvailable` gates destination capacity | source-verified |
+| Handler | `storage-logistics.ts#transferGrainLot` (515) called by the registry; `#binMixingDecision` (743) gates moisture spread | source-verified |
+| Engine mutation | Lot quantity/structure assignment changes once per move; overflow returns a specific rejection | source-verified |
+| Scheduler / Night caller | Night shrink reads the resulting structure assignment | source-verified |
+| Persisted state / invariants | `assertBinEntryState` validates lot/structure ids and integer quantities | source-verified |
+| Observation / alert | `get_storage_status` reports occupancy and capacity | source-verified |
+| Ledger / NAV / scoring | Transfers do not post cash; grade/settlement later | source-verified |
 
 ## Positive path
 
-An agent stores a graded lot into a prepped bin of sufficient capacity; `binMixingDecision` accepts the moisture spread and `transferGrainLot` writes `storageStructureId` once.
+A compatible lot moves into a structure with room and acceptable moisture spread; an overflow or wet-load mismatch is rejected without losing the lot.
 
 ## Negative / guard path
 
-A moisture spread above 2 points returns `BIN_MOISTURE_SPREAD`; over-capacity transfer throws; re-issuing the same move is idempotent (no second mutation).
+A moisture spread above the published decision threshold returns a specific code; re-issuing the same move is idempotent at the lot level.
 
-## Citations
+## Exact source citations
 
-`src/farmbench/tools/registry/storage.ts#storageToolEntries` (:1222); `src/farmbench/engine/storage-logistics.ts#transferGrainLot`, `#rootQuantityCwt`, `#binMixingDecision`, `#storageCapacityAvailable`.
+- `src/farmbench/tools/registry/storage.ts#storageToolEntries`
+- `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `#transferGrainLot`, `#binMixingDecision`, `#rootQuantityCwt`
+- `src/farmbench/engine/bin-entry.ts#assertBinEntryState`
 
-## Stage findings
+## Evidence labels
 
-No stage-specific defect confirmed (source-verified). Earlier mixing/root-unit gaps are closed in current source.
+**source-verified**; no runtime probe.
+
+## Stage-specific findings
+
+No source-verified defect at this stage.

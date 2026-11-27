@@ -1,20 +1,24 @@
 # Stage 3 — Blowout
 
-**Question:** does a blowout actually reduce drainage capacity (`applyTileBlowout`)?
+Question: does a blowout actually reduce drainage capacity and mutate state?
 
-## What works
+## Design intent
 
-- `applyTileBlowout` (`src/farmbench/engine/tile-drainage.ts:442-458`) sets `tileBlowout: true`, clears the outlet block, multiplies `tileCondition` by 0.6 and `waterwayCondition` by 0.7, and returns an engine-derived `repairCostCents` (`tileBlowoutRepairCostCents:432-439`).
-- The capacity math is real: `effectiveDrainageCoefficientMmPerDay` (`:117-133`) applies a 0.15 blowout factor, condition, outlet and control factors, so a blown run drops from the design coefficient to 15% of it. `tileReopensField` (`:276+`) then keeps a saturated field closed longer.
-- The blowout notice `TILE_BLOWOUT` is emitted once per field/day with `repair work queued` text (`agronomy-field-weather.ts:115-128`), and the roll uses a dedicated `weather` stream draw keyed by field and day (`:105-112`).
+`lat.md/land-water.md#Drainage` says `applyTileBlowout` prices failure and erosion; `lat.md/weather.md#Per-field weather and soil settlement` describes the roll and notice.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- Capacity loss does **not reach yield**. `drainedWaterloggingFactor` (`tile-drainage.ts:193-219`) only returns <1 when water-filled pore space exceeds 0.85, with at most a 0.05 relief share. The live caller passes a *dynamic* WFPS (`src/farmbench/engine/agronomy.ts:848` via `crop-zones.ts#dynamicWaterFilledPoreSpace:1157-1167` = `waterMm / (saturation*1000)`), but `waterMm` is capped near field capacity (120–260 mm, `soil.ts:157-173`) while `saturation*1000` is 240–510 mm — WFPS tops out around 0.5–0.7 in shipped physics. The 0.85 threshold is therefore unreachable and `drainedWaterloggingFactor` returns 1 for tiled, untiled and blown fields alike (F-49-01).
-- This means the only live consequence of a blowout is delayed trafficability reopening and a negligible erosion change; harvested yield, lot value and NAV are unchanged by tile condition.
+- `src/farmbench/engine/tile-drainage.ts#applyTileBlowout(field)` (`:555-571`) validates the drainage record, computes `repairCostCents = field.acres * installCostCentsPerAcre * 0.08` (`:545-552`), sets `tileBlowout: true`, clears `outletBlocked`, multiplies `tileCondition` by 0.6 and `waterwayCondition` by 0.7. This is a genuine field-state mutation.
+- `effectiveDrainageCoefficientMmPerDay` (`:178-195`) multiplies design coefficient by condition × `blowout ? 0.15 : 1` × `outletBlocked ? 0.25 : 1` × outlet control × `assetServiceFactor`; `dailyTileDrainageMm` (`:199-208`) caps soil-water drainage by it, so a blowout reduces real soil-water flux, WFPS and trafficability reopening.
+- `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil:153-196` applies the blowout, emits a single `TILE_BLOWOUT` notice and queues a `repair_tile` work order via `planOperation`/`createWorkOrder` with `effectData.repairCostCents`.
+- Drainage results feed erosion/trafficability through `tileReopensField` (`tile-drainage.ts:373`) and the soil-water flux (`agronomy-field-weather.ts:273-292`), so capacity loss is consequential.
+
+## What is broken / missing for an AI agent
+
+- `applyTileBlowout` always clears `outletBlocked` (`:565`), silently discarding a controlled-drainage setting the agent may have paid to establish (`manage_water_ops` block/unblock). No notice mentions the lost setting.
+- `repairTileBlowout` restores `tileCondition` to at least 0.9 (`:580`) but never restores `waterwayCondition` reduced by the blowout (`:567`), so sediment exposure stays degraded after a "successful" repair.
 
 ## How to fix
 
-Re-scale `drainedWaterloggingFactor` to the same plant-available-water domain used by `isTrafficable` (e.g. trigger above 0.95 PAWF rather than 0.85 WFPS), or pass `waterMm / fieldCapacityMm` and retune the band. Add a seeded counterfactual asserting that a blown field's `physicalQuality`, harvested yield and NAV are strictly lower than a repaired control on the same field.
-
-**Docs:** `lat.md/crops.md#Soil`, `lat.md/land-water.md#Drainage`.
+- Preserve `outletBlocked`/`outletControl` through blowout, or emit a `DRAINAGE_SETTING_LOST` notice with `manage_water_ops` as enabling tool.
+- Restore `waterwayCondition` (or at least half the loss) in `repairTileBlowout`.

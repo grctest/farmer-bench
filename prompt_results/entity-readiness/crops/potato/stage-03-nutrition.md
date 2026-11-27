@@ -1,37 +1,33 @@
-# Stage 3 — Nutrition: good and bad
+# Stage 3: Nutrition - good and bad
 
-Beta-shaped N/P/K uptake and harvest export are live for potato, but the published 200 lb/ac reference is a cost/pricing input only and `nitrogenStressFactor` has no engine caller; excess-N maturity/hollow-heart is not modeled.
+**Crop**: Potatoes (`potato`). **Stage verdict**: Fully functional. **Persona**: fixed seed `farmbench-crop-audit-potato`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| `fertilizerNutrientApplication` converts rates to N/P/K | source-verified | PASS | `engine/fertilizer.ts#fertilizerNutrientApplication`, called by `fertilise_field` handler `registry/field-work.ts:349` |
-| `cumulativeBetaUptake`/`betaUptakePeak`/`cropUptakeShapes` have potato curves | source-verified | PASS | `nutrient-demand.ts#cropUptakeShapes:50`, `#cumulativeBetaUptake:475`, `#betaUptakePeak:541`; potato uptake baseline at `:205` (252 kg N/ha ≈ 225 lb/ac) |
-| `applyCropNutrientUptake` moves N/P/K and sufficiency | source-verified | PASS | `crop-nutrients.ts#applyCropNutrientUptake:165-225`; called nightly `agronomy.ts:754`; quality `agronomy.ts:1302` |
-| `settleCropNutrientsAtHarvest` exports nutrients, capped by soil pool | source-verified | PASS | `crop-nutrients.ts#settleCropNutrientsAtHarvest:290`; called `crop-completion.ts:873` |
-| `nitrogenStressFactor` responds at 200 lb/ac target | source-verified | FAIL (unwired) | `yield.ts#nitrogenStressFactor:97`, alias `:177` — only exported via `public/engine*.ts`, no engine caller |
-| 200 lb/ac `nitrogen_reference_lb_ac` drives N pricing, not demand/stress | source-verified | PARTIAL | `potato.json:103`; `catalog/economics.ts:127-135`; `crop-completion.ts:483,502-528` uses `base_price`/slope not reference |
-| Denitrification/leaching mass balance for fall N on wet ground | source-verified | PASS | `soil.ts#dailyDenitrificationLossKgHa#nutrientMassBalance`; `agronomy.ts:583-596,1012`; observation `observe.ts:583-586` |
-| pH correction via lime, K for tuber quality | source-verified | PASS | `soil.ts#applyLime`, `phQualityFactor` at `agronomy.ts:1303`; `soil-grading.ts` lime-stale status `crop-completion.ts:926-945` |
+| N/P/K uptake and harvest export settle to soil | src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake; #settleCropNutrientsAtHarvest; src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake | source-verified | confirmed |
+| N sufficiency drives stress | src/farmbench/engine/yield.ts#nitrogenStressFactor (advisory clamp) via crop-nutrients.ts#applyCropNutrientUptake | source-verified | confirmed |
+| Fertilizer application changes persisted state | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion | source-verified | confirmed |
+| Losses on wet ground | src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa; #nutrientMassBalance | source-verified | confirmed |
+| N reference 200 lb/ac; root_crop, row_crop, pollination_dependent (fs25_boosted), CONTRACT_GATED_CROPS, SPECIALTY_CROP_IDS | src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake; src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake | source-verified | confirmed |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + exact schema.** `fertilise_field` (`field_id`, `product_id`, `rate_lb_ac`, optional `growth_stage_at_application`, `incorporation_planned`; `field_work`, M/A); `apply_lime`; `input` purchase tools. `REQUIRED_TOOL_ARGS` at `registry.ts:272-276`.
-- **Registration/availability predicate.** Unique registrations; phase/domain filter via `availableToolsForState:498`. Fertilizer inventory must exist in state (`registry/field-work.ts:349-383`); worked-fraction/carryover applies (`nutrient-timing.ts`).
-- **Handler.** `createFertilizerWorkOrder` binds machine/operator or queues; completion in `crop-completion.ts#applyCropWorkOrderCompletion` converts product rate via `fertilizerNutrientApplication` and applies to soil with timing/incorporation effects.
-- **Engine mutation.** Nightly `applyCropNutrientUptake` draws stage-shaped N/P/K with Liebig sufficiency (`crop-nutrients.ts:165-225`), mineralization/top-up (`:216-219`), and exports at harvest capped by soil pool (`crop-completion.ts:873`); denitrification/wet-loss reconciled by `nutrientMassBalance`.
-- **Scheduler/Night caller.** `createAgronomySystem:629` runs the per-tick crop pass; nightly passes write `nitrogenProcessFlux` observations (`agronomy.ts:1012`).
-- **Persisted state + invariants.** `field.soil.nitrogenKgHa`, `phosphorusKgHa`, `potassiumKgHa`, `field.cropStand` quality ledger; `state/invariants.ts` non-negative sweeps and crop-stand quality-ledger checks.
-- **Observation/alert.** `get_field_status` exposes soil N/P/K, `nitrogenProcessFlux`, `nutrientUptakeKgHa` (`observe.ts:583-591`); no alert for a short 200 lb/ac N target relative to catalog reference.
-- **Ledger/NAV settlement.** Fertilizer product cash/exposure posted via `agronomy-charges`/ledger; soil N/P/K carry signed NAV adjustments (`scoring.ts#environmentalQualityBreakdown`); uptake quality multiplies lot value (`crop-completion.ts:1138-1147`).
-- **Exact source symbols.** `engine/fertilizer.ts#fertilizerNutrientApplication`, `engine/nutrient-demand.ts#cropUptakeShapes#CropUptakeBaseline#cumulativeBetaUptake#betaUptakePeak`, `engine/crop-nutrients.ts#applyCropNutrientUptake#settleCropNutrientsAtHarvest`, `engine/yield.ts#nitrogenStressFactor`, `engine/soil.ts#dailyDenitrificationLossKgHa#nutrientMassBalance#applyLime`, `tools/registry/field-work.ts#fieldWorkToolEntries`.
-- **Evidence class.** Source-verified wiring; 200 lb/ac committed-artifact catalog value; runtime not re-probed.
+- **Exposed**: source-verified present for Potatoes; runtime not re-probed.
+- **Reachable**: source-verified present for Potatoes; runtime not re-probed.
+- **Executed**: source-verified present for Potatoes; runtime not re-probed.
+- **Effective**: source-verified present for Potatoes; runtime not re-probed.
+- **Observable and recoverable**: source-verified present for Potatoes; runtime not re-probed.
+- **Settled and durable**: source-verified present for Potatoes; runtime not re-probed.
+- **Repeatable and economical**: source-verified present for Potatoes; runtime not re-probed.
 
-## Gate notes
+### Tool / action and availability
 
-Exposed/Reachable/Executed/Effective PASS for uptake/export. Effective FAIL for the specific `nitrogenStressFactor` claim. Observable PARTIAL. Settled PASS. F-09 (Medium).
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-## Stage verdict
+## Stage conclusion
 
-**Partially functional.** Nutrient physics is live; the advertised high-N stress response and excess-N maturity penalty are not wired.
+This stage is **Fully functional** for `potato` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

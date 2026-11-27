@@ -1,25 +1,17 @@
-# Stage 5 — Drydown (field-microclimate farmer)
+# Stage 5 — Drydown
 
-**Stage question:** does drydown rate change how fast a field's grain moisture falls toward equilibrium after rain?
+**Question:** does drydown rate change how fast a field's grain moisture falls toward equilibrium after rain?
 
-Verdict: **Wired override, but no field-specific rate or field-specific weather in the live estimate.**
+## Source-verified mechanics — and symbol correction
 
-## What works
+- **Prompt-cited `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct` exists** (`:642-657`) but takes only `(airTemperatureC, relativeHumidityPct)`; it estimates an equilibrium moisture for **aeration air** and never reads `drydownRatePctPerDay`. It is not the standing-crop drydown driver. **This is a finding, not a broken symbol.**
+- The live field drydown path is `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` (`:30-54`): each weather day applies `drydownRatePctPerDay × temperatureFactor × vpdFactor`, where rain sets `vpdFactor = 0` and re-adds moisture up to a 35% ceiling. The humidity-aware variant at `:136-174` uses VPD from RH, capped at 1.5.
+- `src/farmbench/engine/crop-completion.ts:1592-1603` reads `field.microclimate?.drydownRatePctPerDay` and passes it into `estimateHarvestMoisture` at harvest settlement; the settled moisture then prices the lot (`crop-completion.ts:1611-1640`).
+- `set_field_microclimate` bounds the rate to 0..10 %/day (`quotes.ts:979-987`) and `get_field_microclimate` reports it.
 
-- `estimateFieldHarvestMoisturePct` (`src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct:30-54`) implements a real trajectory: each day's drydown = `rate × temperatureFactor × vpdFactor`, with rain pausing drying and a rewetting term bounded by `FIELD_REWET_CEILING_PCT`.
-- `estimateCalibratedHarvestMoisturePct` (`:239-269`) accepts `drydownRateOverridePctPerDay`, so a per-field rate can override the crop/catalog default (`:254-257`), and uses humidity-aware moisture when available.
-- `crop-completion.ts#estimateHarvestMoisture:363-409` now passes `fieldMicroclimate?.drydownRatePctPerDay` as that override (`:400-402`), reading `field.microclimate` at `:822-826`. `aerationEquilibriumMoisturePct` (`drying.ts#aerationEquilibriumMoisturePct:489`) drives real bin-aeration moisture/grade changes (`drying.ts:902`, exposed at `tools/registry/observability.ts:158`).
+## Gaps / broken
 
-## What is broken / missing
+- Harvest settlement reads the **explicit** `field.microclimate` seam, not `fieldWeatherProfileForField`'s resolved default (which is 0). Fields without an explicit profile therefore get no field-specific drydown, even though other field-weather paths use resolved defaults.
+- `calibrated-weather.ts` publishes `CALIBRATED_DRYDOWN` / `calibratedDrydownRatePctPerDay` (`:397-425`), but the field-specific rate is agent-authored rather than derived from the field location profile unless `scenario.ts` seeded it.
 
-1. **Override is always undefined (High).** With no field profile, `drydownRateOverridePctPerDay` is never supplied, so every field uses the catalog/calibrated crop rate. Two fields of the same crop dry identically.
-2. **Weather days are regional and regime-blind (High).** `estimateHarvestMoisture` builds its `weatherDays` from `dailyWeather(seed, ((maturityOrdinal+index)%365)+1)` (`crop-completion.ts:390-393`), bypassing `weatherForRunDay`/`weatherForField`. So even a field-specific rate would be driven by regional, non-regime weather, not the field's actual rain/temperature history.
-3. **Aeration is a different mechanic (Medium).** `aerationEquilibriumMoisturePct` is bin storage aeration (air temp/RH), not standing-crop drydown; it cannot substitute for the field rate.
-
-## How to fix
-
-- Populate `drydownRatePctPerDay` per field (Stage 1) so the override is real.
-- Replace `dailyWeather(...)` at `crop-completion.ts:392` with a field-resolved helper (`weatherForField({ seed, climate: state.climate, yearIndex, day, fieldId, profile })`) so drydown reflects the field's actual weather.
-- Add a two-field counterfactual asserting different harvest moisture/grade for slow vs fast drydown fields after the same rain.
-
-Cross-refs: [[lat.md/crops#Yield and harvest]], [[lat.md/weather#Daily weather]], [[lat.md/crops#Crop development]].
+**Verdict:** drydown is real and consequential, but the cited symbol governs a different mechanism and the harvest path requires an explicit seam. **Runtime-probed: none.**

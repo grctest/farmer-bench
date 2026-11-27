@@ -1,30 +1,34 @@
-# Verification — greenhouse / specialty-crop farmer (v6)
+# Verification — greenhouse / protected high-value crop farmer
 
-## Documents read
+## Probes executed
 
-- `prompts/07-greenhouse-specialty-crop-farmer.md` (full).
-- Non-test `lat.md/*.md`, notably `crops.md`, `crop-operations.md`, `precision-agronomy.md`, `compliance-trade.md`, `marketing-channels.md`, `weather.md`, `environmental-systems.md`, `finance.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md`.
-- `README.md`, `CHANGELOG.md`.
-- Current source traced: `engine/greenhouse-climate.ts`, `engine/protected-cultivation.ts`, `engine/transplants.ts`, `engine/postharvest.ts`, `engine/beneficials.ts`, `engine/application-constraints.ts`, `engine/market-sale-paths.ts`, `engine/specialty-contracts.ts`, `engine/state/invariants-extra.ts`, `tools/registry/greenhouse.ts`, `tools/registry/crop-animal-expansion.ts`, `tools/registry/market-channels.ts`, `tools/registry/markets-specialty.ts`, `tools/registry-work-order-planting.ts`, `tools/registry-work-order-harvest.ts`, `engine/labor-system.ts`, `engine/scheduler/index.ts`, `engine/observe.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/crop-completion.ts`.
-- Prior `agent-readiness-v5/greenhouse-specialty-crop-farmer/` and `v4` consulted only after current-source analysis, as leads.
+None. No fixed-seed dispatcher probe, `bun test`, full check chain or live model provider was run (no explicit operator authorization). Runtime behavior is **not re-probed**.
 
-## Evidence classes used
+## Evidence classes
 
-- **source-verified** for findings and evidence-chain rows; symbols confirmed in the current tree.
-- **committed-artifact** for the published baseline.
-- **historical** for reused prior IDs only after independent confirmation.
-- **source-derived arithmetic** not used for profit; no runtime claim.
+| Label | Use in this pack |
+|---|---|
+| source-verified | Current `src/` symbols and readable non-test `lat.md/` docs |
+| committed-artifact | Published reference only as dated context (`README.md:3–5`) |
+| runtime-probed | Nothing |
+| historical | Prior audit claims used only as leads |
 
-## Explicit non-execution
+## Symbol checks (source-verified present)
 
-No `bun test`, check chain, CLI command, script, runtime probe or live provider was run. No repository file outside `agent-readiness-v6/greenhouse-specialty-crop-farmer/` was modified.
+`enableGreenhouseClimate` (`engine/greenhouse-climate.ts:90`), `setGreenhouseClimate` (`:148`), `advanceGreenhouseNight` (`:313`), `scoutGreenhouse`, `greenhouseDiseaseFactor` (`:196`), `greenhouseDiseaseFactorForDay` (`:215`), `greenhouseToolEntries` (`tools/registry/greenhouse.ts:38`), `buildProtectedStructure` (`engine/protected-cultivation.ts:209`), `advanceProtectedNight` (`:289`), `protectedYieldFactor` (`:126`), `frostBufferC` (`:92`), `cropAnimalExpansionToolEntries` (`tools/registry/crop-animal-expansion.ts:63`), `raiseTransplants`/`useTransplantBatch` (`engine/transplants.ts`), `createPlantingWorkOrder` (`tools/registry-work-order-planting.ts:494`), `applyCropWorkOrderCompletion` (`engine/crop-completion.ts:2633`), `buildPostharvestLine` (`engine/postharvest.ts:320`), `processHarvestLot` (`:397`), `settledLotPriceCents` (`engine/market-sale-paths.ts:205`), `marketChannelsToolEntries` (`tools/registry/market-channels.ts:137`), `specialtyMarketToolEntries` (`tools/registry/markets-specialty.ts:396`), `assertGreenhouseState` (`engine/state/invariants-extra.ts:1006`), `buildObservation` (`engine/observe.ts:2280`), `postLedgerEntry` (`engine/ledger.ts:141`), `scoreFarmRun` (`engine/scoring.ts:968`), `createLaborSystem` (`engine/labor-system.ts:719`).
 
-## Source-snapshot caveat
+Live callers confirmed: `advanceGreenhouseNight` from `labor-system.ts:698`; `advanceProtectedNight` from `automation.ts:634` → `runNightAutomations` → `runScheduler` (`scheduler/index.ts:1858`); `useTransplantBatch` from `createPlantingWorkOrder`; `frostBufferC`/`protectedYieldFactor` from `agronomy.ts:1274,1349`; `settledLotPriceCents` from specialty/market handlers.
 
-Uncommitted `src/` changes (e.g. `engine/market-sale-paths.ts`, `engine/markets.ts`, `tools/registry/markets-specialty.ts`) indicate active concurrent remediation; findings reflect the working tree at read time. Re-check live source before treating them as open.
+Stale-citation finding GRH-02 records that the prompt's cited owner (`createLaborSystem`) is not the current caller for `advanceProtectedNight`; the symbol itself is present and live via the scheduler automations path. No stale or absent cited symbol beyond this ownership drift was found.
 
-## Unresolved checks
+## Filesystem limitation
 
-- No fixed-seed protected run was executed; payback, maturity, disease and year-boundary invariants remain unobserved here.
-- Prior findings not independently confirmed in current source (e.g. pumpkin harvest implement coverage) were not re-reported.
-- Lint, typecheck and `lat check` were not run per the source-only instruction.
+`lat.md/navigation.md` returned `Input/output error` and was not used. A stable research mirror of `src/farmbench` was used for reads; heavily cited originals matched workspace sizes. Citations use workspace paths.
+
+## Design-doc coverage
+
+Read every readable non-test Markdown file directly under `lat.md/`, focusing on `crops.md`, `crop-operations.md`, `precision-agronomy.md`, `compliance-trade.md`, `marketing-channels.md`, `weather.md`, `environmental-systems.md`, `finance.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `v6-remediation.md`, plus root `README.md` and `CHANGELOG.md`. `plans/`, `deferred/`, tests and cache were excluded.
+
+## Non-modification
+
+No source, test, catalog, configuration, golden/reference or `lat.md/` file was modified. Deliverables exist only in `prompt_results/agent-readiness-v6/greenhouse-specialty-crop-farmer/`.

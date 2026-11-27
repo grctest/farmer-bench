@@ -1,21 +1,18 @@
 # Step 2 — Pick the suite
 
-This document implements prompt §3.2. Each gap is assigned to the suite that matches the contract it protects; fast pure logic goes in `tests/unit/`, generated-input invariants in `tests/property/`. No live-provider (`tests/integration/`) test is proposed — no operator authorization was given.
+Per `lat.md/testing.md#Test layout`: fast pure logic → `tests/unit/`, generated inputs → `tests/property/`, live-provider checks → `tests/integration/` (opt-in), whole-run identity → `tests/golden/`.
 
-| Finding | Suite | Target file | Rationale |
+| Proposed test | Suite | File | Why |
 |---|---|---|---|
-| F-01 `firstOrThrow` named failure | `tests/unit/core/` | `tests/unit/core/first.test.ts` (new) | Pure synchronous helper with an exact thrown message; fastest possible feedback for a fail-loud contract documented in `lat.md/core-primitives.md`. |
-| F-02 `roundHalfEvenRatio` non-tie branches | `tests/unit/core/` | `tests/unit/core/money.test.ts` (extend) | Deterministic bigint arithmetic; belongs beside the existing tie tests under the same `// @lat:` block. |
-| F-03 canonical typed rejections | `tests/unit/core/` | `tests/unit/core/canonical.test.ts` (extend) | Each rejection is a fixed input → fixed `TypeError` message; no generation needed. |
-| F-04 `blockedAlternatives` crew branch | `tests/unit/tools/` | `tests/unit/tools/boundary.test.ts` (extend) | Pure set-filter helper in `tool-codes.ts`; the boundary suite already owns result-code taxonomy tests. |
-| F-04 (integration cross-check, optional) | `tests/unit/` (not `integration/`) | `tests/unit/agent-readiness-v2-crew-solo.test.ts` or a new `tests/unit/runner/injured-owner-alternatives.test.ts` | If an end-to-end assertion is wanted, use a dispatcher session with an injured owner plus an employed worker; still provider-free and seed-addressed. |
-| F-05 prompt late trims | `tests/unit/providers/` | `tests/unit/providers/p0-prompt-pipeline.test.ts` or `provider-paths.test.ts` (extend) | `buildDayPrompt` is pure given a session + max chars; an oversized observation fixture is deterministic with a fixed seed. |
-| F-06 unseeded property tests | `tests/property/` | all `tests/property/**/*.test.ts` with bare `fc.assert` | Invariant family is already correctly placed; the fix is adding `{ seed: 1 }`, not moving tests. |
-| F-07 calendar boundary rejects | `tests/unit/core/` | `tests/unit/core/calendar.test.ts` (extend) | Pure coordinate validation; belongs beside existing `RangeError` assertions. |
-| F-08 accepted defensive gaps | none | n/a | Documented in the coverage ledger; no test added. |
+| `persistScoredRun` writes snapshot/score/manifest/archive; storage failure logs `warn` and keeps exit 0 | unit (CLI) | `tests/unit/cli/run-command.test.ts` (extend existing file if present) | Uses injectable `writeOutput`/`writeError` and environment map; no live provider. Needs a temporary data dir supplied through `FarmBenchEnvironment`, not a golden fixture. |
+| `applyHarvestCompletion` cover-termination, stone-damage draw and three-posting order | unit (engine) | `tests/unit/engine/crop-completion.test.ts` (new) | Pure state function; fixed seed `'1'`; no harness. |
+| `invokeToolCore` guard order including external-labor gate | unit (runner) | `tests/unit/runner/dispatcher-guard-order.test.ts` (extend `tests/unit/runner/dispatcher.test.ts` if its spec allows) | Dispatcher already has injected session factories; no provider needed. |
+| `orchestrateSeason` rejects non-positive `maxParallel` / `daysPerAttempt` | unit (season) | `tests/unit/season/orchestration.test.ts` (extend) | Validation happens before any adapter call. |
+| Apiary draw-address regression (if function-size split lands) | unit (engine) | extend `tests/unit/engine/bees.test.ts` | Already has `@lat:` at :25; fixed-seed assertions only. |
 
-## Suite conventions to preserve
+## Explicitly not proposed
 
-- Every test file ends with a `Compile-time type contracts` block using `expect-type` (see `lat.md/testing.md:37-40`). Proposed contracts are in [step-4-add-type-guards.md](step-4-add-type-guards.md).
-- Each top-level `describe` carries exactly one `// @lat:` backlink to a leaf section under `lat.md/tests/**` (`require-code-mention: true`). For extensions, reuse the existing backlink and bump the "Covers … with N tests" count; for new describes, add a leaf section with a one-sentence description first.
-- Fixed seed for every stateful test (`createRun({ seed: '<stable-name>' })`); no wall-clock time, no live provider.
+- No new property suite: the gaps are concrete branch/error paths, not generated-input invariants (`tests/property/core` already covers RNG and numeric invariants).
+- No integration test: none of the gaps needs a live provider; `tests/integration/providers-live.test.ts` stays opt-in.
+- No golden fixture edit: adding a unit test must not change `tests/golden/**`; `scripts/check-golden-updates.ts#validateGoldenUpdate` would require a trailer and changelog note.
+- No duplicate of `errorMessage`, `canonicalToolCode`, `uniform` or `runTick` tests — those are already spec-backed (see step 1).

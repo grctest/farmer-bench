@@ -1,26 +1,18 @@
-# Stage 4 — Hail exposure (field-microclimate farmer)
+# Stage 4 — Hail exposure
 
-**Stage question:** does a field's hail-risk multiplier change damage from the same swath?
+**Question:** does a field's hail risk multiplier change damage from the same swath?
 
-Verdict: **Wired but neutralized.** The multiplier is now passed into `hailDamageForField`, but a `Math.max` floor against regional intensity erases sheltered-field protection.
+## Source-verified caller chain
 
-## What works
+`agronomy.ts:1219` → `hailDamageForField({ regionalIntensity, swathIntensity, hailRiskMultiplier })` (`src/farmbench/engine/weather.ts:1318-1327`) → `region * swath * max(0, multiplier)` clamped to [0,1].
 
-- `hailSwathIntensity` (`src/farmbench/engine/weather.ts#hailSwathIntensity:1152-1194`) produces a seeded banded footprint using each field's centroid and wind direction; `hailDamageForField` (`weather.ts#hailDamageForField:1197-1206`) multiplies `regionalIntensity × swathIntensity × hailRiskMultiplier`.
-- `agronomy.ts:934-963` derives `hailRegionalIntensity` from active event severity (`HAIL_EVENT_INTENSITY`), computes `swathIntensity01` with the field's `microclimate.locationM`, and passes `microclimate.hailRiskMultiplier` into `hailDamageForField` (`:954-961`). The resulting `hailQualityFactor` flows into crop quality (`:964-972`).
-- Observation surfaces `hailDamagePct` and an alert with `enablingTool: 'get_field_microclimate'` (`src/farmbench/engine/observe.ts:172`; `src/farmbench/engine/observe-alerts.ts:833-835`).
-- In `realism_v1`, `hailSwathForDay` is applied per cell in `src/farmbench/engine/spatial/grid-tick.ts:547`.
+- `hailSwathIntensity` (`weather.ts:1273-1315`) is a seeded band: perpendicular offset ±3,000 m, along-track ±10,000 m, default 600 m width (min 50 m), returning 0 outside the band and 0–1 inside.
+- `fieldLocationFromId` (`:1253-1265`) supplies the field centroid, so two fields kilometres apart can take different swath intensities from the same storm day.
+- `observe-alerts.ts:1028-1038` publishes a hail-damage alert with `enablingTool: 'get_field_microclimate'`, and `FieldObservation.hailDamagePct` exposes realized damage (`observe-views.ts:2017-2019`).
 
-## What is broken / missing
+## Gaps / broken
 
-1. **Regional floor negates the multiplier (Critical).** `agronomy.ts:962` takes `Math.max(hailFieldIntensity, hailActive ? hailRegionalIntensity : 0)`. Since `hailFieldIntensity = regional × swath(≤1) × multiplier`, any sheltered field (multiplier < 1) is floored back up to `regionalIntensity`; a field outside the swath also gets full regional damage. Only an *exposed* field with multiplier > 1 and a strong swath can exceed the floor. So the persona's shelter/exposure differentiation is mostly erased — a progression of the previously flagged "intensity floor" problem.
-2. **Multiplier is neutral in shipped state (Critical).** No field has a profile, so `fieldWeatherProfileForField:679` returns `hailRiskMultiplier: 1`; both fields take the same damage.
-3. **`hailRegionalIntensity` defaults to 1 (Medium).** `agronomy.ts:950-953` uses 1 when `hailSeverity` is undefined, so an active hail event with no parsed severity gives every field intensity 1 before the floor.
+- The hail multiplier is consumed by `hailDamageForField`, but `standardCellWeatherFor` (`spatial/weather-field.ts:193-251`) does not read it, so grid-level hail exposure is not multiplier-adjusted.
+- `hailDamageForField` clamps the final product to [0,1] but does not validate the multiplier's provenance; a caller-set multiplier of 0 via `set_field_microclimate` (bounded 0..3, `quotes.ts:988-996`) can zero hail damage entirely at a price. That is an intentional priced lever, but it is not calibration-constrained.
 
-## How to fix
-
-- Remove the `Math.max(..., hailRegionalIntensity)` floor at `agronomy.ts:962` and let `hailDamageForField` (including swath geometry and multiplier) determine the field's intensity; derive a real regional intensity from event severity instead of defaulting to 1.
-- Populate `hailRiskMultiplier` per field (Stage 1).
-- Add a two-field counterfactual: multipliers 0.2 vs 2.0 under one swath must yield different `hailDamagePct`/quality.
-
-Cross-refs: [[lat.md/weather#Field weather]], [[lat.md/crops#Yield and harvest]], [[lat.md/events-markets#Event magnitude and breadth]].
+**Verdict:** works for field-level damage. **Runtime-probed: none.**

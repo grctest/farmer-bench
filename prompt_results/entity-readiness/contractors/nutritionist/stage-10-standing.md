@@ -1,32 +1,48 @@
-# Stage 10 — Standing and reputation consequences
+# Stage 10: Standing and reputation consequences — Nutritionist
 
-**Verdict: not functional.** Counterparty reputation is persisted and read throughout the engine, but the consultation path neither reads nor updates it, and `COUNTERPARTY` has no nutritionist key. The conflict flag is durable and observable through the status tool, but reliability is applied to a confidence scalar with no standing effect.
+Verdict: **Partially functional** (source-only). Scope: the single paid `nutritionist` specialist ("Nutritionist").
+
+Standing is read with `getReputationScore` and written with `adjustReputation` (`reputation.ts:141-156,199-242`); no caller can supply a score, band or multiplier.
+
+
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| Counterparty standing is persisted state read and updated by the consultation | No `reputation` import or `adjustReputation` call in `src/farmbench/engine/consultation.ts` (imports at `:9-13`); no consult branch in reputation callers | source-verified | Effective | Fail (NUT-004) |
-| `COUNTERPARTY` covers the specialist | `src/farmbench/engine/reputation.ts:18-28` — keys: elevator, processor, landlord, vet, contractor, workers, regulator, coop, input_supplier; no nutritionist | source-verified | Exposed | Fail |
-| Reliability 0.82 / bias 0.10 applied consistently | `consultation.ts:36-39,299,307-315`; no reputation multiplier applied (`reputation.ts:61-69` unused here) | source-verified | Effective | Partial |
-| Conflict flag durable and observable, not caller-supplied | Written from catalog (`consultation.ts:244`), read by resolver (`:320`), status (`tools/registry/consultation.ts:79`), invariant does not verify against catalog (`invariants-extra.ts:1026-1039`, NUT-007) | source-verified | Observable / Settled | Pass (path), Partial (invariant) |
-| `consult.reliability` stream reflects recorded accuracy | `uniform(seed,'consult.reliability',clock.day,'reply:'+id,0)` (`consultation.ts:300-306`); stream published (`core/rng.ts:81`) | source-verified | Effective | Pass (draw), Fail (no downstream effect) |
-| Second-opinion path exists when conflict disclosed | None for `nutrition` topic (`consultation.ts:99-108`; only crop consumer at `tools/registry/field-work-resistance.ts:140-153`) | source-verified | Observable+recoverable | Fail (NUT-002) |
+| Claim | Source symbol / line | Evidence class |
+|---|---|---|
+| Published specialist profiles (fee/lag/accuracy/bias/conflict) | `src/farmbench/engine/consultation.ts#SPECIALISTS (30-79)` | source-verified |
+| Topic routing; out-of-scope rejected | `src/farmbench/engine/consultation.ts#SPECIALIST_TOPICS (153-162); #requestConsultation (311-326)` | source-verified |
+| Caps 24 total / 6 per specialist per year; brief ≥ 12 chars | `src/farmbench/engine/consultation.ts#MAX_CONSULTATIONS (90), #MAX_CONSULTS_PER_SPECIALIST (96), #MIN_BRIEF_CHARS (98); gates (341-388)` | source-verified |
+| briefQuality = clamp(0.6 + len/200, 0.5, 1) | `src/farmbench/engine/consultation.ts#requestConsultation (423)` | source-verified |
+| Fee posted once to professional_fees / cash | `src/farmbench/engine/consultation.ts#requestConsultation (441-465); src/farmbench/engine/ledger.ts#postLedgerEntry (141-196)` | source-verified |
+| Reply lag via addInfoDays; horizon guard | `src/farmbench/engine/consultation.ts#requestConsultation (404-420)` | source-verified |
+| Reply resolution on consult.reliability; confidence/suggestion | `src/farmbench/engine/consultation.ts#advanceConsultationNight (516-669)` | source-verified |
+| Bounded suggestion set | `src/farmbench/engine/consultation.ts#CONSULT_SUGGESTIONS (164-173)` | source-verified |
+| Night caller wired | `src/farmbench/engine/finance-system.ts:145` | source-verified |
+| CONSULT_REPLY_READY notice | `src/farmbench/engine/consultation.ts#advanceConsultationNight (630-640)` | source-verified |
+| Alerts wired into observation | `src/farmbench/engine/consultation.ts#consultationAlerts (1215-1291); src/farmbench/engine/observe-views.ts:2888` | source-verified |
+| Standing read/written from persisted state | `src/farmbench/engine/reputation.ts#COUNTERPARTY (18-42), #adjustReputation (199-242)` | source-verified |
+| Consultation seam invariant | `src/farmbench/engine/state/invariants-extra.ts#assertConsultationState (1266-1330)` | source-verified |
+| Tick invariant pass | `src/farmbench/engine/tick.ts#runTick (70-104)` | source-verified |
+| Single registry entry; alias resolves to it | `src/farmbench/tools/registry/consultation.ts#consultationToolEntries (34-305), #CONSULTATION_TOOL_ALIASES (29-31); src/farmbench/tools/registry.ts#findTool (673-676)` | source-verified |
 
-## Full trace
+## Complete trace
 
-- **Public tool / action + exact schema.** `manage_consultation` status returns `conflictOfInterest`, `confidence`, `suggestion` (`tools/registry/consultation.ts:64-83`) but no standing/reputation fields. Request schema has no `counterpartyId` argument.
-- **Registration / availability predicate.** Single M/A/E entry (`tools/registry.ts:130`); no reputation-based availability gate (`tools/registry.ts:498-517`).
-- **Handler.** `requestConsultation` imports only rng/clock/info-state/ledger/state types (`consultation.ts:9-13`); no reputation module in the handler or engine path.
-- **Engine mutation.** Consultation writes `extendedSystems.consultations`, ledger and cash (`consultation.ts:263-274`); Night writes confidence/suggestion and notices (`:331-344`). `adjustReputation` (`reputation.ts` export) is never called on this path.
-- **Scheduler / Night caller.** `finance-system.ts:139` Night pass; no reputation Night pass tied to consultations (`finance-system.ts:112-143` lists passes).
-- **Persisted state + invariants.** `assertConsultationState` (`invariants-extra.ts:1006-1044`) validates structural fields but not standing. Community/reputation invariants are separate (`lat.md/invariants.md:23`, committed-artifact; `invariants-community.ts`).
-- **Observation / alert.** Standing readouts exist via other tools (`get_reputation`-style surfaces documented in `lat.md/community-welfare.md`, committed-artifact), but no consult alert names them (`consultation.ts:354-367`).
-- **Ledger / NAV settlement.** Reputation is explicitly not valued into NAV (`reputation.ts:7`, source comment); the consult fee affects cash only (`stage 9`).
-- **Exact source symbols / evidence class.** Source-verified. The expectation that consultations affect standing comes from the audit prompt, not from current design docs (`lat.md/information-programs.md:53-55`, committed-artifact) — recorded as a gap, not a regression.
-- **Runtime status.** Not re-probed.
+| Layer | Current-source trace |
+|---|---|
+| Public tool / schema | `manage_consultation` (`domain:"observe"`, `action:"manage_consultation"`, phase `M/A/E`) at `src/farmbench/tools/registry/consultation.ts:34-305`; declared schema admits `action|verb`, `specialistId|specialist_id`, `topic|subject`, `brief|question`, `id|requestId|requestKey|key|consultationId` (`:42-135`). |
+| Registration / availability | Single entry; `request_consultation` is an alias resolved by `findTool` (`src/farmbench/tools/registry.ts#CONSULTATION_TOOL_ALIASES:29-31`, `#findTool:673-676`) and is not a separate `exportToolSchemas` row (`:801-860`). |
+| Handler / engine mutation | `requestConsultation` (`src/farmbench/engine/consultation.ts:295-503`) validates topic/brief/caps/cash, posts the fee and writes a `ConsultationRecord`; `advanceConsultationNight` (`:516-669`) resolves the reply. |
+| Scheduler / Night caller | `src/farmbench/engine/finance-system.ts:145` calls `advanceConsultationNight` inside the ` finance` Night system, which `runTick` runs in canonical order (`src/farmbench/engine/tick.ts:70-104`). |
+| Persisted state / invariants | `state.extendedSystems.consultations.requests`, `state.ledger`, `state.finance.cashCents`, `state.reputation`, plus derived `programsState.applications` / `contractReview`; `assertConsultationState` at `src/farmbench/engine/state/invariants-extra.ts:1266-1330`. |
+| Observation / alert | `consultationAlerts` (`consultation.ts:1215-1291`) is spread into observation at `src/farmbench/engine/observe-views.ts:2888`; `CONSULT_REPLY_READY` notice at `consultation.ts:630-640`; status action at `registry/consultation.ts:184-236`. |
+| Ledger / NAV settlement | `postLedgerEntry` (`src/farmbench/engine/ledger.ts:141-196`) debits `professional_fees` and credits `cash` once at request time; `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968-998`) derives NAV from ledger cash. |
 
-## Gaps
+## Findings touching this stage
 
-- NUT-004 (High): add a `COUNTERPARTY.nutritionist` (or `specialist`) key and an `adjustReputation` call on booking / response, with an invariant and status readout.
-- NUT-002 (Critical): conflict disclosure recommends an unavailable second opinion.
+- **S-02** — see findings-and-fixes.md.
+
+## Regression expectation (source-derived, not probed)
+
+- Positive: a correctly-formed call with the documented service/specialist, real field/herd, adequate capacity/cash and a valid enabling path is structurally routed to the named handler and mutation in the trace above.
+- Negative: the guard paths named in the trace reject with the cited codes before any money or field state moves. Neither outcome was executed in this audit.

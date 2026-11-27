@@ -1,34 +1,32 @@
 # Stage 1 — Identity and catalog — `crop protection SKUs`
 
-`catalog/data/products/crop_protection.json` supplies five validated catalog SKUs. The prompt-cited `applySpray` symbol does not exist; the live symbols are `applySprayWorkOrder` and `applySprayLabelChecks`.
+`crop_protection.json` supplies 5 catalog SKUs with validated integer-cent price and unit; identity is source-backed.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| `crop_protection.json` supplies 5 SKUs with prices/units/provenance | source-verified | PASS | src/farmbench/catalog/data/products/crop_protection.json:4-55 |
-| `ProductCatalogSchema`/`loadProductCatalog`/`CROP_IDS` validate identity | source-verified | PASS | src/farmbench/catalog/products.ts:177, :211; schemas.ts:43 |
-| `spray_field` registration single and provider-visible | source-verified | PASS | src/farmbench/tools/registry/field-work.ts:134; registry.ts:541 |
-| Prompt-cited `applySpray` absent; real handler `applySprayWorkOrder` | source-verified | FINDING (Low) | src/farmbench/engine/crop-operations.ts#applySprayWorkOrder:965; grep: no standalone `applySpray` |
-| `applySprayLabelChecks` is the label authority | source-verified | PASS | src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks:91 |
+| 5 SKUs with provenance | source-verified | PASS | catalog/data/products/crop_protection.json |
+| ProductCatalogSchema validation | source-verified | PASS | products.ts:73-103,177-193 |
+| Label table keyed by product | source-verified | PASS | application-constraints.ts:518-609 |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `spray_field` (field_work, M/A/E) requires field/product/rate alternatives (`registry.ts#REQUIRED_TOOL_ARGS:281-285`); optional growth stage, machine/operator, zones, nozzle/pressure/boom/water volume, tank mix.
-- **Registration/availability.** `TOOL_REGISTRY:401`, `TOOL_BY_NAME:453`, `providerVisibleTools:541`, `exportToolSchemas:607`, `availableToolsForState:519`.
-- **Handler.** `invokeTool` (`dispatcher.ts:805`) → validate/normalize → `createSprayWorkOrder` (`registry-work-orders.ts:1337`).
-- **Engine mutation.** `applySprayWorkOrder:965` → `applySprayWorkOrderCore:532` debits inventory and mutates field/crop/resistance state.
-- **Scheduler/Night caller.** `runTick:80`, `systems.ts:144`, completion at `crop-completion.ts:2364`.
-- **Persisted state/invariants.** `field.cropStand`, `workOrders[].effectData`, inventory, ledger, resistance; invariants validate spray effectData.
-- **Observation/alert.** `scout_field`, `get_field_status`, spray-stop/withdrawal readouts.
-- **Ledger/NAV.** Catalog price × caller rate, posted at completion from consumed lot value.
-- **Exact source symbols.** `crop_protection.json`; `crop-operations.ts#applySprayWorkOrder:965`, `#applySprayWorkOrderCore:532`; `work-order-label-checks.ts#applySprayLabelChecks:91`; `registry-work-orders.ts#createSprayWorkOrder:1337`.
-- **Evidence class.** Source-verified; runtime not re-probed.
+- **Tool/action + schema.** `spray_field` (field_id, product_id, rate_l_ac + aliases; optional nozzle/pressure/tank-mix/read-back/strictLabelMode) and `order_input` for catalog SKUs; required alternatives at registry.ts:281-285.
+- **Registration/availability.** field-work tool entries (registry/field-work.ts:142) merged once into TOOL_REGISTRY (registry.ts:145,578-644); provider-visible; phase M/A/E.
+- **Handler.** registry/field-work.ts:152-208 checks label rate, duplicate spray, threshold, then createSprayWorkOrder; work order may be QUEUED with activation path.
+- **Engine mutation.** `applySprayWorkOrderCore` (crop-operations.ts:532-900) consumes spray inventory (578-622,845) and posts ledger; efficacy/resistance consumed by agronomy (agronomy.ts:393) via resistanceFactorAfterSpray (application-constraints.ts:1527).
+- **Scheduler/Night caller.** crop-completion.ts:2662 dispatches to applySprayWorkOrder; runTick → crop completion; Night efficacy reads completed orders.
+- **Persisted state/invariants.** Completed spray work orders carry effectData.kind `spray_field`; PHI/REI/plant-back stamps persisted (application-constraints.ts:343-493); assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** observe-alerts.ts:1998,2102 spray alerts with enablingTool; application label checks published in observation.
+- **Ledger/NAV.** Inventory debit at completion; expense posted once; scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `CROP_PROTECTION_LABELS`, `checkApplicationLabel`, `labelRateExceeded`, `duplicateSprayForField`, `applySprayWorkOrder`, `resistanceFactorAfterSpray`.
+- **Evidence class.** source-verified; runtime not probed.
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled/durable PASS. Repeatable PASS. Finding: absent cited symbol.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS (structural).
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — catalog identity live; citation drift for handler name.
+**Fully functional** — catalog identity and price are state-derived.

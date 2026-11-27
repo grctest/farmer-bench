@@ -1,23 +1,30 @@
 # Verification — worker-safety and PPE farmer
 
-## Documents and source read
+## What was run
 
-- Prompt: `prompts/46-worker-safety-ppe-farmer.md` (full).
-- Design docs: non-test `lat.md/` inventory and `lat.md/agent-readiness.md`; root `README.md` and `CHANGELOG.md` consulted.
-- Source modules read or symbol-verified: `src/farmbench/tools/registry.ts`, `src/farmbench/runner/tool-validation.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/tools/registry-types.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/registry/observe.ts` (`observeToolEntries` :1152-1185, `hazards` :1162), `src/farmbench/tools/registry/compliance.ts` (`complianceToolEntries`), `src/farmbench/tools/registry/labor-training.ts`, `workforce.ts`, `labor.ts`, `labor-payroll.ts`, `operations.ts`, `storage.ts` (enter_bin :382), `src/farmbench/tools/registry-work-order-activation.ts`, `src/farmbench/engine/workforce.ts` (`attemptCertification`), `src/farmbench/engine/safety.ts` (`evaluateWorkSafety`, `scheduleSafetyInspection` :225, `completeSafetyInspection` :260), `src/farmbench/engine/task-assignments.ts` (`cdlGateForHaul`), `src/farmbench/engine/labor-system.ts` (`rollInjury` :102-135, heat :714, `runNightDomainPasses`), `src/farmbench/engine/labour-compliance.ts` (`buyPPE`, `ppeHazardFactor`, `fileLabourFiling`, `advanceLabourComplianceNight`), `src/farmbench/engine/safety-system.ts` (`safetyIncidentRate`, `heatInjuryFactor`, `ergonomicInjuryRate`), `src/farmbench/engine/wellbeing-system.ts`, `src/farmbench/engine/owner-exposure.ts`, `src/farmbench/engine/bin-entry.ts` (`performBinEntry`, `recordBinEntry`, `assertBinEntryState`), `src/farmbench/engine/drying.ts` (`binEntryAllowed`), `src/farmbench/engine/labour-management.ts` (`workersCompPremiumCents`, `workersCompClaimCents`), `src/farmbench/engine/observe-alerts.ts` (:539), `src/farmbench/engine/profit-opportunities.ts` (no safety case), `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/state/invariants.ts`.
+No application execution: no `bun test`, no check chain, no CLI command, no dispatcher probe, no live provider. **Runtime behavior is not re-probed.** All findings are **source-verified**; generic reference statements are **committed-artifact**/**historical**.
 
-## Evidence classes used
+## Source-verified checks
 
-- **source-verified** for registry, handler, Night roll, bin-entry choke, thin status envelope and unwired inspection helpers.
-- **committed-artifact** for published profitability flags.
-- **historical** for prior v4 material used only as leads.
-- No claim is labelled **runtime-probed**.
+| Check | Result | Citation |
+|---|---|---|
+| Registry uniqueness / visibility / schemas | Pass | `src/farmbench/tools/registry.ts:578,635,714,736,802` |
+| Dispatcher validation, alias normalization, idempotency | Pass | `dispatcher.ts:832,1416-1438`; `tool-validation.ts:39`; `registry-types.ts:325` |
+| All section-3 status/action tool names registered | Pass | `tools/registry/{observe,compliance,labor,labor-training,workforce,operations,storage,infrastructure}.ts` |
+| Certification allowlist + seeded exam + caps | Pass | `src/farmbench/engine/workforce.ts:957+` |
+| Safety inspection tools registered | Pass (WSP-2 closed) | `src/farmbench/tools/registry/labor.ts:2083,2161` |
+| PPE stock/cost/hazard authority | Pass | `src/farmbench/engine/labour-compliance.ts:441,168` |
+| PPE + cert reach injury rolls | Pass (WSP-4 closed) | `src/farmbench/engine/labor-system.ts:190-220`; `safety-system.ts:24` |
+| Safety status exposes PPE/heat/strain | Pass (WSP-6 closed) | `src/farmbench/tools/registry/observe.ts:1359-1387` |
+| Bin-entry dual-path parity | Pass | `tools/registry/{operations,storage}.ts`; `engine/bin-entry.ts:160,270,361` |
+| Owner wellbeing tick symbol | Fail (stale citation) | `wellbeing-system.ts:71` (`advanceOwnerWellbeing`); prompt's `advanceOwnerWellbeingTick` absent |
+| Safety opportunity / counterfactual | Fail | `profit-opportunities.ts`; `lifecycle-drivers-environmental.ts:1589` |
 
-## What was not run
+## Symbol status
 
-No `bun test`, full check chain, CLI commands, scripts, dispatcher probes, or live providers were executed. No seed/ruleset/opening scenario was played.
+All other section-4 named symbols were found in current source: `TOOL_REGISTRY`, `providerVisibleTools`, `availableToolsForState`, `exportToolSchemas`, `TOOL_ARG_KEYS_BY_NAME`, `fallbackArgKeysFor`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `observeToolEntries`, `complianceToolEntries`, `laborTrainingToolEntries`, `workforceToolEntries`, `attemptCertification`, `evaluateWorkSafety`, `activateOperationWorkOrder`, `cdlGateForHaul`, `rollInjury`, `buyPPE`, `ppeHazardFactor`, `safetyIncidentRate`, `heatInjuryFactor`, `ergonomicInjuryRate`, `ownerInjuryProbability`, `ownerExposureHazard`, `performBinEntry`, `recordBinEntry`, `assertBinEntryState`, `fileLabourFiling`, `advanceLabourComplianceNight`, `workersCompPremiumCents`, `workersCompClaimCents`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`. Only `advanceOwnerWellbeingTick` is stale (WSP-8).
 
-## Caveats and unresolved checks
+## Limitations
 
-- A parallel remediation stream (A1–A16) may have changed source after this snapshot; re-check before treating WSP-2/4/6/7 as open.
-- Injury-rate arithmetic, rotation exposure deltas and persona economics are unresolved without a runtime probe.
+- Source-only analysis can establish missing discovery lanes and stale citations; it cannot prove a full-season injury outcome.
+- Filesystem reads intermittently returned `Input/output error`; every cited line was re-read until a clean read. No claim rests on a failed read.

@@ -1,9 +1,17 @@
 # Stage 2 — Fly pressure
 
-**Design intent.** `lat.md/livestock-systems.md#Welfare and husbandry` describes paid husbandry routines that change herd health; `programmePenalties` is the chronic-drain routine for fly season.
+**Question:** do hot months drive fly-strike penalties, and are they live?
 
-**Exposed / reachable / functional.** `herdDiscipline` passes `flySeason: isFlySeason(weather.tMaxC)`, `currentFlyWindowId: flyWindowId(yearIndex, tMaxC)`, `flyWindowId` from the programme and `flyControlDay` into `programmePenalties` (`livestock-husbandry.ts:250-279`). The penalty (`livestock-husbandry.ts:558-573`) adds 0.2 health/day plus 0.0004 mortality for non-sheep, or 0.4/0.001 for unshorn sheep (eased to 0.15/0 when shorn), only when `flySeason && flyWindowId !== currentFlyWindowId && !flyControlFresh`. `FLY_WINDOW_DAYS = 90`; `manage_livestock action=fly_control` stamps `flyControlWindowId`, `flyControlDay` and `validThroughDay` (`registry-livestock-parasites.ts:242-295`), so control genuinely cancels the penalty for a season. The penalty reaches `adjustedHealthPct` via `dHealth` (`livestock-tick.ts:559, 411-423`) and fractional mortality via `dMortality/4` (`livestock-tick-helpers.ts:437-455`).
+**Design intent:** `lat.md/livestock-systems.md:45` pins `FLY_SEASON_MIN_TEMP_C = 27`; `lat.md/livestock-systems.md:41` cites `shearReliefActive` as heat relief.
 
-**Broken for the agent.** The strike penalty appears only in Night `HUSBANDRY_DISCIPLINE` notices — there is no forward signal that a hot window is opening, so an agent cannot time `fly_control` before the first loss. The 0.0004 daily strike rate is small: at 60 head that is 0.024 head/day, accumulated as debt, so a season of unmanaged fly pressure costs roughly a handful of head at most. `fly_control` requires a `chemical` product in the handler (`registry-livestock-parasites.ts:186` for footbath; fly branch reads product at `:242-295`), but `chemical` is absent from both `COMMON_TOOL_ARG_KEYS` and `V3_HANDLER_ARG_KEYS` (`input-schema-fallbacks.ts`), so a native tool caller cannot send rotation/product choices explicitly.
+**Source-verified mechanics:**
+- `src/farmbench/engine/livestock-husbandry.ts:758-764` — `isFlySeason(tMaxC)` and `flyWindowId(yearIndex, tMaxC)` (`FLY-<year>-summer|off`).
+- `src/farmbench/engine/livestock-husbandry.ts:801-821` — inside `programmePenalties`: when `flySeason` and the recorded `flyWindowId` differs from the current one and no fresh control (`FLY_WINDOW_DAYS = 90`, `:752`), strike penalty is `0.4` (unshorn sheep), `0.15` (shorn sheep), `0.2` (other species); mortality `0.001` unshorn sheep / `0.0004` other.
+- `src/farmbench/engine/livestock-husbandry.ts:416-443` — when there is **no** `parasiteProgramme` and `sheepFlySeason` is true, an explicit worst-case call applies those bands to sheep and emits the enabling hint `manage_livestock action=fly_control`.
+- `src/farmbench/engine/livestock-tick.ts:722,743-744` — `dHealth = night ? discipline.healthPenalty : 0`, `dMortality = night ? discipline.mortalityRate / 4 : 0`; both feed `finalizeHerdTick` and `settleMortality`.
 
-**Fix.** Publish `flySeason`/`flyWindowId`/`flyControlDay`/`daysToFlyWindowExpiry` in the herd observation view with `enablingTool: 'manage_livestock action=fly_control'`; add `chemical`/`product` to the fallback schema or a hand-written closed schema; consider raising the strike mortality band so a long unmanaged hot season is measurably costly.
+**Assessment:** Live and consequential *for sheep*; for cattle the penalty requires the `parasiteProgramme` seam (which `dip_footbath` also creates — see F1 in findings). The strike bands are real health/mortality terms, not notices.
+
+**Broken / missing (MEDIUM):** the `else if (sheepFlySeason)` branch at `:416` is species-gated, so a beef/dairy herd in fly season with no programme takes zero fly penalty, contradicting the "hazards are never opt-in" doc claim at `lat.md/livestock-systems.md:45`.
+
+**Fix:** widen the unmanaged worst-case branch to all ruminants, with `strike` selected by species and `shornSheep` only affecting sheep.

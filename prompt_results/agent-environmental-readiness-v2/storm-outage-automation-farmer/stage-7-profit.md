@@ -4,22 +4,20 @@ Question: does a fixed-seed 365-day year reward continuity and punish unhandled 
 
 ## Design intent
 
-`README.md` defines the published fixed-seed reference; `lat.md/scoring.md` defines NAV as the single source of truth; the prompt asks whether storms are cosmetic.
+`lat.md/environmental-systems.md#Environmental readiness integration` says storm outages settle through the power seam and are compared with careful-vs-neglect counterfactuals; `lat.md/season-workflows.md` fixes 365 days.
 
-## What works
+## What works (source-verified)
 
-- Outages have real cash consequences: fuel is posted to `utilities`/`cash` (`power-system.ts:185-201`), skipped automation means no work orders are created (`automation.ts:194-220`), and `respond_to_incident` posts containment costs (`emergency-response.ts:180-230`). Power availability also gates `buildDigester` (`diversified-enterprises.ts:853-863`) and irrigation.
-- `src/farmbench/engine/scoring.ts#computeAvailabilityFactor` (`:662-677`) computes a power × asset-condition factor (0..1) from `powerAvailable` and `energyCapacityFactor(asset.conditionPct)`, so uptime is modelled somewhere in scoring.
-- There is a harness scenario `compound-disaster-year` (`scenario-library.ts:168-175`) that arms a storm campaign at day 90, giving the benchmark a storm year to score.
+- The engine makes outages costly: automation skip (stage 4), generator fuel posting (stage 3), `power_outage` incident loss 12,000 cents/day (`emergency-response.ts:77-93`) and a NAV write-down on automation capital (`scoring.ts:449-456`).
+- A lens id `storm-outage-automation-farmer` exists with arms `['grid-up','outage']` (`lifecycle-drivers-environmental.ts:933-939`).
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- `computeAvailabilityFactor` is a readiness factor, **not a NAV bucket**: `collectRawSums`/`assembleNav` (`scoring.ts:370-538`) has no power/continuity line, so keeping the grid up does not add NAV and going dark does not subtract it except through skipped work and fuel costs.
-- `docs/reference/scripted-year-baseline.json` has no storm-outage or continuity scenario; seed 1 is −470,673 c and a read-only seed-1 year probe produced no outage. No paired careful-vs-neglect continuity counterfactual exists.
-- `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:6-12`) has no power/continuity lens.
+- **High:** the lens is `powerLens(...)` (`:522-559`) — it patches `availabilityFactor` (1 vs 0.4) plus a synthetic electricity lot and never reports a grid outage, burns fuel, skips a rule, or responds to an incident. `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` (`:788`) defaults to `days = 1`; `runAllLensCounterfactuals` (`:830-838`) uses that default. No 365-day continuity profit evidence exists.
+- The campaign outage-step gap (stage 5) means even a driver that arms a storm campaign would not cut power through that step.
+- `lifecycle-drivers.ts` has no continuity driver comparing generator-refuelled vs unhandled outages across a season.
 
 ## How to fix
 
-- Add a `powerContinuityCents` bucket to `computeDetailedNav`/`assembleNav` derived from `computeAvailabilityFactor`, uptime nights and critical-load losses, so continuity has a scored payoff.
-- Publish a `storm_year` driver/scenario on seeds 1-3 with repaired-vs-neglected generator arms and record profit in the reference artifact.
-- Add a `power_continuity` lens to `ENVIRONMENTAL_LENSES`.
+- Add a 365-day `storm_continuity` driver that reports a bounded outage on a fixed seed, refuels/responds in the careful arm, and compares realized NAV, fuel cost, incident losses and automation executions.
+- Fix the campaign `power_outage` mapping before using campaigns as evidence.

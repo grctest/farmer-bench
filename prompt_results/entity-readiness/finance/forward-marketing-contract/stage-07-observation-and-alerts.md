@@ -1,25 +1,23 @@
-# Stage 7 — Observation and alerts (forward contract) — FAIL
+# Stage 07 — Observation and alerts
 
-Verdict: **fail** — contract deadlines are published, but `get_contract_settlement` advertises `settle_forward_contract`, which is not registered anywhere in `src`. Evidence: source-verified; runtime not re-probed.
+**Verdict: Partial (FWD-01/FWD-02/FWD-03).**
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| `namedDeadlines` publishes delivery/payment dates | source-verified | `observe-alerts.ts:399-421` | pass |
-| `get_contract_terms` names registered enabling tools | source-verified | `quotes.ts:616,632` (`roll_forward_contract`, `cancel_forward_contract`) | pass |
-| `get_contract_settlement` names `settle_forward_contract` | source-verified | `quotes.ts:668` | **fail (F-14)** |
-| `settle_forward_contract` registered | source-verified | grep: only the literal above; 0 `name:` entries | **fail (F-14)** |
-| Alert enabling tools validated against registry | source-verified | `enabling-tool-integrity.ts#validateRegisteredToolReference:118` (observation only) | pass |
+| `get_contract_terms` discloses position, terms, deadline, enabling tool | `tools/registry/quotes.ts#getContractTerms:639-683` | Filters by `contractId` or `status==='open'`; publishes `offerCents`, `feeBands`, `claim`, enabling tools | S |
+| `buildObservation` discloses deadlines and alerts | `finance.ts#namedDeadlines:219-235`, `engine/observe.ts#buildObservation` | Contract delivery and appeal deadlines in 60-day wall (FWD-03 year gate) | S |
+| State-derived vs caller labels | `quotes.ts:658-671` | `spot = marketPrice(state.market,'corn')` for every contract; `forceMajeureClaimStatus({filed: input.filed===true, inspectorSignoff:..., weatherRecord:...})` takes caller booleans | S |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + schema:** `get_contract_settlement`, `get_contract_terms`, `get_observation`.
-- **Registration/availability:** read tools phase `*`; settlement is automatic, not a tool.
-- **Handler:** `quotes.ts#getContractSettlementTool:645-670` returns `enablingTool: 'settle_forward_contract'` per row.
-- **Engine mutation:** none on the read path.
-- **Scheduler/Night:** `settleDueForwardContracts` posts automatically; no tool required.
-- **Persisted state/invariants:** validation applies to observation alerts, not arbitrary tool-result strings.
-- **Observation/alert:** the agent is directed to a nonexistent tool — a recoverability failure.
-- **Ledger/NAV:** no direct effect, but an agent may stall waiting for a tool that never runs.
-- **Fix refs:** F-14.
+- **Tool / schema**: `get_contract_terms` (`'*'`, readOnly), `get_contract_settlement` (`'*'`, readOnly); `contractId`/`contract_id` alias accepted.
+- **Handler / engine read**: `quotes.ts:649-681`; no mutation.
+- **Scheduler / Night caller**: none (observation rebuilt per provider round).
+- **Persistence / invariants**: read-only.
+- **Observation / alert**: `CONTRACT_DEFAULT` notice with appeal deadline (`finance.ts:228-235`).
+- **Ledger / NAV**: settlement ticket read (`get_contract_settlement:685-720`).
+- **Finding FWD-02 (Medium)**: the claim block in `get_contract_terms` is a caller-labeled hypothetical. Fix: derive from persisted `programsState.applications` / notice stamps (CA `marketing-contracts.ts#appealEvidenceSatisfied`) and echo any caller flags under `ignoredArgs`.
+- **Positive regression**: a filed, signed-off, weather-recorded state yields `not_denied`; negative: caller flags without state stamps yield `not_filed` and are echoed as ignored.
+- **Evidence class**: S; no runtime probe.

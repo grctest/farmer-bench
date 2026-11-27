@@ -1,24 +1,19 @@
 # Stage 7 — Quality payoff
 
-The persona wants a broken-vs-intact shell revenue gap under seed 1. The code supports a real gap (0.6 vs 1.0 multiplier gives a 40% base-revenue difference), but there is no committed counterfactual and no probe was possible here.
+Check: Under `--seed 1`, compare broken and intact shells; the revenue gap must be real.
 
 ## What works
 
-- `eggShellQualityMultiplier` returns 0.5–1 based on the bird-weighted shell percentage (`registry-livestock-sales.ts:170-187`); the unit test `tests/unit/engine/agent-readiness-wave-g.test.ts:115-116` asserts 1 for intact and ≈0.6 for poor shells.
-- The multiplier reaches `baseRevenueCents` at `:704-709`, so a 60% shell flock earns 60% of the intact-shell revenue before other factors — a genuine, monotonic gap.
-- `sellLivestockProduct` settles that revenue into cash and reputation (`:827-877`), so the gap is monetary rather than cosmetic.
+Source-verified: shell 60% gives `eggShellQualityMultiplier` 0.6 vs 96% gives 0.96 (`registry-livestock-sales.ts:213-230`), both multiplied into `baseRevenueCents` (`:975-982`) and posted to cash (`:1159-1201`), a ~37.5% revenue difference before other factors. Housing adds 1.12 vs 1.0 (`:240-254`).
 
 ## What is broken or missing for an AI agent
 
-- No committed `broken_shell` vs `intact_shell` mechanic scenario in `docs/reference/scripted-year-baseline.json`; the artifact's scenarios are crop/futures/insurance oriented.
-- Guide/range premiums (stages 4-5) are inert, so the *housing* half of the quality payoff is zero even though the shell half is real — an agent investing in free-range gets feed/predation costs with no egg premium.
-- No runtime probe: `bun` absent (exit 127) and mount EIO (F-07).
+No seed-1 runtime comparison was executed, so no cash figure is claimed. Egg lots can be repriced by current flock shell quality rather than their own collection-time quality (see Stage 2).
 
 ## How to fix
 
-Add a seed-1 pair of scenarios with registered poultry cycles at shell 60% and 96%, settle identical egg lots, and assert a positive cash delta; wire the guide/range premium before claiming a housing payoff.
+Freeze shell quality per lot and add a seed-1 broken-vs-intact counterfactual with named receipt lines.
 
 ## Evidence
 
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts:170-187,703,827-877`; `tests/unit/engine/agent-readiness-wave-g.test.ts:115-116`; `docs/reference/scripted-year-baseline.json` mechanicScenarios.
-- Probe unavailable (F-07). [[lat.md/validity-evidence#Baselines]]
+Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.

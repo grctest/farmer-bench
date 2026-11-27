@@ -1,39 +1,26 @@
-# Stage 04 — Sale or payment resolution
+# Stage 4 — Sale or payment resolution (`pollinator_friendly`)
 
-Entity: **`pollinator_friendly` certification**. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Not functional**. Stage-specific findings: C-02, C-07.
+**Evidence frame:** seed `farmbench`, ruleset `standard`, 365-day horizon. Source-only; no runtime probe.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | `resolveCertificationSale` pays the best covering premium only when records are complete | `engine/certifications.ts#resolveCertificationSale#certificationPremiumPct` | source-verified | PASS |
-| 2 | Sale handlers pass state-derived cropId, saleUnits and outlet flag | `tools/registry/markets-tool-sell-spot.ts; tools/registry/market-channels.ts; tools/registry/logistics.ts; tools/livestock/registry-livestock-sales.ts` | source-verified | PASS |
-| 3 | `engine/sprayer-hygiene.ts#notifyPollinators` is a separate seam with no certification reader (source-verified). | `engine/sprayer-hygiene.ts#notifyPollinators` | source-verified | PASS |
-| 4 | Single registry entry, provider-visible, no placeholder/shadow | `tools/registry.ts#TOOL_REGISTRY#providerVisibleTools#TOOL_BY_NAME` | source-verified | PASS |
-| 5 | Fees and fines post once through `postLedgerEntry` | `engine/certifications.ts#settleCertificationFraudFines; engine/ledger.ts#postLedgerEntry` | source-verified | PASS |
-| 6 | Gate failures recorded for this stage: 1- and 2-year certifications are also unreachable inside one run; Certification premium is not applied at every sale outlet | `findings-and-fixes.md#C-02,C-07` | source-verified | FAIL — C-02, C-07 |
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| `resolveCertificationSale` applies premium only with complete records | `certifications.ts#resolveCertificationSale:884-1048`; `certificationPremiumPct:223-266` (`requireRecords:true` at `966`) | source-verified | Present |
+| Premium applies only on eligible outlets/crops | `certificationCoversCrop:183-191`; `certificationOutletMatches:432-440`; sale filter `904-921` | source-verified | Present (local_csa-specific outlet rule) |
+| Caller cannot claim a premium without recorded status | `activeCertifications:193-217` reads `extendedSystems.certifications` + derived status; no caller-supplied status argument | source-verified | Present |
+| Every sale outlet enforces the gate | Callers: `tools/registry/markets.ts:609`, `markets-tool-sell-spot.ts:336`, `logistics.ts:1708`, `markets-specialty.ts:1710`, `tools/livestock/registry-livestock-sales.ts:716`, `market-channels.ts:916` | source-verified | Six production call sites found |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Complete trace
 
-1. TOOL_REGISTRY: `tools/registry.ts#TOOL_REGISTRY` (line 401) merges `certificationToolEntries` once; `apply_certification` (order 75), `log_certification_record` (76), `get_certifications` (77); `TOOL_BY_NAME` throws on a duplicate name.
-2. Schema: generated closed `inputSchema` from `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`; `exportToolSchemas` publishes provider-visible entries; dispatcher uses the broader `tools/registry.ts#validationSchemaFor` through `runner/tool-validation.ts#validateToolArgs` (see finding C-05).
-3. Availability: `tools/registry.ts#availableToolsForState` filters phase `M/A/E` or `*` and domain prerequisites; these entries declare no `available` predicate, so cash/acres are checked in the handler, not by availability.
-4. Handler: `tools/registry/certification.ts#apply_certification` / `#log_certification_record` / `#get_certifications`; `runner/dispatcher.ts#invokeToolCore` validates and `normalizeToolArgKeys` mirrors snake_case ids before invocation.
-5. Engine mutation: `engine/certifications.ts#createCertificationApplication`, `#recordCertificationPractice`, `#resolveCertificationSale`, `#suspendCertification`, plus `engine/ledger.ts#postLedgerEntry` for fees and fines.
-6. Scheduler/Night: `engine/finance/lending-night.ts#settlementSweepsNight` calls `#auditCertificationsNight` (marker `certificationNightAuditKey`) from `engine/finance-system.ts#advanceFinanceSystem`; sales call `#resolveCertificationSale` synchronously.
-7. Observation: `engine/observe-views.ts#buildObservationTail` credentials slice; `engine/observe-alerts.ts#programAlerts` reinstatement/expiry/transition deadlines; `tools/registry/certification.ts#get_certifications`.
-8. Ledger/NAV: application fee posts `marketing` debit / `cash` credit; fraud fine posts `fines` debit and `cash`/`accounts_payable` credit; `engine/scoring.ts#computeNav` adds `application.feeCents` when `certificationStatusFromState` is certified and subtracts it when suspended.
-9. Invariants: `engine/state/invariants.ts#assertStateInvariants` calls `engine/state/invariants-extra.ts#assertCertifications` (unique ids, dated records, bounded arrays) on every tick and snapshot read.
+- **Exposed / reachable:** resolution has no dedicated tool; it is invoked inside sale handlers. Each caller supplies state-derived crop id and sale volume; no caller-supplied premium percentage is accepted.
+- **Executed:** `resolveCertificationSale` filters active applications to those covering the sold crop (`904-921`), computes an "eligible" premium without the record gate (`945-959`) and a paid premium with `requireRecords:true` (`960-975`), then withholds whenever the eligible premium is positive but the record-gated premium is zero (`1006-1029`). A caught audit suspends the claim and zeroes the premium (`976-1005`); `paidPct = fraudCaught ? 0 : premiumPct` (`1006`).
+- **Effective:** sale handlers multiply price by `(1 + certificationPremiumPct/100)`, e.g. `markets.ts:620-622` and `markets-tool-sell-spot.ts:562`; specialty uses `Math.round(payableCents * (1 + premiumPct/100))` (`markets-specialty.ts:1727`). The percentage is always engine-derived.
+- **Anti-forgery:** `certificationPremiumPct` reads only `state.extendedSystems.certifications` and catalog definitions (`237-241`). There is no argument for a caller-declared certification status, premium or outlet flag; `outletCertification` is passed from the catalog channel by the caller handler.
+- **Proration (Low):** when `saleUnits` is supplied the premium is scaled by `min(1, application.acres / saleUnits)` (`certificatePremiumPct:258-263`) and the basis is disclosed in the sale result (`prorationBasis`, `927-930,1046`). The enrolled acreage originates from the agent's `apply_certification` argument, bounded by total field acres (`certification.ts:100-115`).
+- **Settled and durable:** the premium is a price adjustment inside the sale handler's own ledger posting; `resolveCertificationSale` adds only notices, suspensions and (on fraud) a fine posting. No second cash leg is minted here.
+- **Reality for this entity:** because `activeCertifications` requires derived status `certified` (`certifications.ts:211`), and `pollinator_friendly` reaches that status only ~730 days after enrolment, every in-season sale returns `active.length === 0` (`931-943`) with `premiumPct: 0` and no withholding notice. The gate is correctly implemented but has no in-horizon subject (`PF-01`).
 
-## Entity-specific notes
+## Verdict
 
-Stage 04 focuses on sale or payment resolution for `pollinator_friendly` — Pollinator Friendly, 6% premium, 1,000c/acre, 1 record, 15% audit, 2-year transition.
-
-## Stage findings
-
-- **C-02** (High) — 1- and 2-year certifications are also unreachable inside one run
-- **C-07** (Medium) — Certification premium is not applied at every sale outlet
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Partially functional.** Sale-time gating is source-verified at six outlets, with no caller-controlled premium. The premium is unreachable for `pollinator_friendly` in a 365-day run, and the effective fraction depends on agent-chosen enrolled acres and sale volume.

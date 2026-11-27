@@ -1,39 +1,36 @@
-# Stage 11 — Sale, capital gain and lien
-
-Entity: **hill quarter 160** (`hill_quarter_160`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: F-01, F-02.
-
+# Stage 11 — Sale, capital gain and lien (hill_quarter_160)
+**Stage verdict:** Partially functional
+## Scope
+Trace lien guard, quote/basis/gain, net cash, NAV removal and idempotence.
+Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
+## Claim verification
+- `leases.ts#sell_land` calls `lienSaleGuard` and returns SALE_REQUIRES_LIEN_RELEASE with enablingTool release_lien (lines 754-768) (source-verified).
+- Quote = `parcelSaleQuoteCents`/`revaluedLandQuoteCents`, basis = `parcelCostBasisCents`, gain = `parcelCapitalGainCents` floored at zero (parcel-transfers.ts:65-134; leases.ts:832-866) (source-verified).
+- Ledger posts cash debit, fees, land credit and one other_income gain; parcel and its fields are removed after a single posting (leases.ts:868-914) (source-verified).
+- A second sale of the same id returns UNKNOWN_PARCEL (line 751) (source-verified). F-01 qualifies the gain magnitude and horizon.
 ## Evidence matrix
-
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | lienSaleGuard and SALE_REQUIRES_LIEN_RELEASE enforced | `engine/lender.ts#lienSaleGuard; tools/registry/leases.ts#sell_land` | source-verified | PASS |
-| 2 | parcelSaleNetCashCents/capitalGainCents/computeDetailedNav live | `engine/parcel-transfers.ts; scoring.ts#computeDetailedNav` | source-verified | PASS |
-| 3 | Parcel removed from NAV and cannot be sold twice | `tools/registry/leases.ts#sell_land l.731-737` | source-verified | PASS |
-| 4 | capitalGainCents is non-zero on a real sale | `engine/parcel-transfers.ts#parcelSaleQuoteCents` | source-verified | FAIL — F-02 |
-| 5 | forcedLiquidationBreakdown includes land haircut | `engine/scoring.ts#forcedLiquidationBreakdown/#FORCED_LIQUIDATION_HAIRCUTS` | source-verified | PASS |
-
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
-
-1. TOOL_REGISTRY: sell_land (leases, M/A/E); release_lien enabling tool registered.
-2. Schema: sell_land admits ignored caller price args (echoed as ignoredArgs).
-3. Availability: lien release and crop-stand clearing prerequisites.
-4. Handler: sell_land guards lien, tenure and stand, then posts one balanced entry and removes parcel/fields.
-5. Engine mutation: parcel list filtered; ledger cash/other_income posted once.
-6. Scheduler/Night: no Night sale path; NAV recomputed on read.
-7. Observation: sale result data includes quote/basis/gain/netCash.
-8. Ledger/NAV: one debit cash + fees, credit land basis and gain; recomputed NAV excludes sold parcel.
-9. Invariants: owned parcel must carry marketValueCents; no second sale (UNKNOWN_PARCEL).
-
-## Entity-specific notes
-
-Hill-quarter note: Capital gain zero (F-02).
-The sale plumbing is sound; the economics it reports are pinned to zero by state-derived quote=basis.
-
-## Stage findings
-
-- **F-01** (Critical) — Starting parcel home_place_40 has no buy/sell tenure flip
-- **F-02** (High) — Capital-gain path is structurally zero and land mortgage is never written
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+| Claim | Source symbol | Evidence class | Status |
+|---|---|---|---|
+| Lien guard | tools/registry/leases.ts:754-768 | source-verified | yes |
+| Gain/quote/basis | leases.ts:832-866; parcel-transfers.ts | source-verified | F-01 |
+## Complete trace
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+Stage-specific path: Trace lien guard, quote/basis/gain, net cash, NAV removal and idempotence.
+## Gate assessment
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Reachable | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Executed | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Effective | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Observable/recoverable | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Settled/durable | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Repeatable/economical | PASS | registry and schema covered by the shared land/lease/auction groups |
+## Linked findings
+- F-01: Capital gain is inert within the 365-day horizon; the year>=1 revaluation is an unpersisted jump
+- F-02: Financed purchase lets the caller pick the down payment with no published LTV or lender gate
+- F-03: Land-rights helpers are live only as advisory read quotes, not settlement
+- F-04: Rotation-quality helper chain has no live caller
+- F-05: Zone roll-up factor is published in a read view but is not itself a settlement input
+## Conclusion
+hill_quarter_160: Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.

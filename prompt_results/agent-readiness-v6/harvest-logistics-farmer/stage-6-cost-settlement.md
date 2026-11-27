@@ -1,50 +1,35 @@
-# Stage 6: Cost settlement — harvest-logistics-farmer
+# Stage 6: Cost settlement
 
-## Stage verdict
+Reconcile crew bookings, contractor expenses, scheduler fuel/wear, repair/downtime and harvested value to one ledger and NAV without duplicate charges.
 
-Partially functional (immediate charges real; future/deferred settlement dead — source-verified)
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-Reconcile crew charges, contractor expenses, scheduler fuel/wear, repair/downtime and harvested quantity/value to one ledger and NAV; trace every Night caller.
+`settleDueContractorBookings` (coop-system.ts:886 → labor-system.ts:702), `machineFuelBurnL` (machinery.ts:1280 → machinery-system.ts:347), `applyMachineWear`.
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | Mutation tools `manage_harvest`, `hire_contractor`, `repair_machine`, `refuel_tank`; read tools `get_nav_breakdown`, `get_financial_report` | source-verified |
-| Provider schema / fallback / aliases | Finance and field_work are in `DRY_RUN_DOMAINS`; `dry_run` keys injected at export and validated at dispatch | source-verified |
-| Dispatcher validation | Dispatcher enforces phase locks, `dry_run` support, idempotency and `requireToolResultCode` on every posting tool | source-verified |
-| Handler | `bookCustomCrew` → `postLedgerEntry`; immediate `hire_contractor` → `postLedgerEntry` plus `machineFuelBurnL`/`applyMachineWear` charges; `settleDueContractorBookings` is a helper only | source-verified |
-| Engine mutation | Ledger entries debit `contractor_expense`, `fuel`/`repairs` and credit `cash`; `finance.cashCents` recomputed from `accountBalanceCents(ledger,'cash')` | source-verified |
-| Scheduler / Night caller | `createFinanceSystem`/`settlementSweepsNight` runs many Night helpers but not `settleDueContractorBookings`; scheduler posts fuel/wear per tick | source-verified |
-| Persisted state / invariants | Ledger balance invariant ties `accountBalanceCents` to `finance.cashCents`; scheduled booking ids are unique | source-verified |
-| Observation / alert | `buildObservation` exposes `cashFlow`, payables, `contractor.bookings` and previous-day postings | source-verified |
-| Ledger / NAV / scoring | `computeNav`/`scoreFarmRun` include cash, inventory, growing crops, machinery, obligations and liabilities; `bankruptcyReason` gates terminal state | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Executed | labor-system.ts:702 Night settlement | source-verified | Pass |
+| Executed | machinery-system.ts:347 fuel; :368 wear | source-verified | Pass |
+| Effective | bookCustomCrew immediate charge once | source-verified | Pass |
+| Settled/durable | ledger balanced + NAV | source-verified | Pass source-side |
+| Observable | finance report contractor expense | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-An immediate crew hire posts one balanced entry, scheduler harvest converts a mature stand to graded inventory, and NAV rises by lot value less the contractor/fuel/wear charges; `assertLedgerBalanced` and the cash invariant hold after a tick.
+- **Public tool/action and schema:** Engine-only stage reached through hire/booking and harvest work orders.
+- **Registration and availability predicate:** No additional tool prerequisites.
+- **Handler / dispatcher validation & normalization:** No handler in scope.
+- **Engine mutation:** Scheduled contractor items settle at Night; fleet pass charges fuel/wear once.
+- **Scheduler / Night caller:** `createSchedulerSystem` and `createMachinerySystem` run in canonical order.
+- **Persisted state and invariants:** Ledger and work-order state validated.
+- **Observation / alert / recovery:** Finance reports expose contractor expense.
+- **Ledger / NAV settlement:** Immediate vs deferred costs separated; no duplicate charge.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-A future booking leaves a payable obligation but never posts cash or creates work; if cash is short at a due booking the helper would defer it, but since the helper is dead no deferral notice is produced in current source.
-
-## Exact source citations
-
-- src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/coop-system.ts#settleDueContractorBookings
-- src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight
-- src/farmbench/engine/scheduler/index.ts#createSchedulerSystem
-- src/farmbench/engine/machinery.ts#machineFuelBurnL
-- src/farmbench/engine/machinery.ts#applyMachineWear
-- src/farmbench/engine/scoring.ts#scoreFarmRun
-
-## Evidence labels
-
-**source-verified** for all registry, handler, mutation, Night, observation and scoring rows; **historical** for any prior `agent-readiness*/` lead; **committed-artifact** for the published reference baseline. No row is **runtime-probed**: no dispatcher run, test, script, provider or seed probe was executed.
-
-## Stage-specific findings
-
-
-- **H-33-1 (High)** — Future booking settlement is helper-only; no Night caller posts or releases it.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

@@ -1,39 +1,27 @@
-# Stage 02 — Enrolment and eligibility
+# Stage 2 — Enrolment and eligibility (`pollinator_friendly`)
 
-Entity: **`pollinator_friendly` certification**. Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Not functional**. Stage-specific findings: C-02, C-03.
+**Evidence frame:** seed `farmbench`, ruleset `standard`, 365-day horizon, yearIndex 0. Source-only; no runtime probe.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | `apply_certification` validates definition, prior enrolment, acres and cash before posting the fee | `tools/registry/certification.ts#apply_certification#createCertificationApplication` | source-verified | PASS |
-| 2 | A rejection returns state unchanged with a specific code | `tools/registry/certification.ts#apply_certification#ALREADY_ENROLLED#INSUFFICIENT_FUNDS` | source-verified | PASS |
-| 3 | `certificationUnreachableThisRun` evaluates 730 > 364 at day 1 and stays true (source-derived). | `engine/certifications.ts#certificationUnreachableThisRun` | source-verified | PASS |
-| 4 | Single registry entry, provider-visible, no placeholder/shadow | `tools/registry.ts#TOOL_REGISTRY#providerVisibleTools#TOOL_BY_NAME` | source-verified | PASS |
-| 5 | Fees and fines post once through `postLedgerEntry` | `engine/certifications.ts#settleCertificationFraudFines; engine/ledger.ts#postLedgerEntry` | source-verified | PASS |
-| 6 | Gate failures recorded for this stage: 1- and 2-year certifications are also unreachable inside one run; `apply_certification` has no commodity/welfare/grazing/habitat gate | `findings-and-fixes.md#C-02,C-03` | source-verified | FAIL — C-02, C-03 |
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Exactly one exposed `apply_certification` action with full schema | `tools/registry/certification.ts:42-207` (`apply_certification`, phase `M/A/E`, aliases `certification`/`certificationId`/`certification_id`/`program`, `acres`, `confirm`, `answers`, `notes`) | source-verified | Present |
+| Enrolment gates on documented habitat/spray records | `certifications.ts#certificationPracticeReady:312-379` (pollinator branch `355-371`) | source-verified | **Not as documented** |
+| State-gated by acres/crops/history/prior enrolment | `certification.ts:85-115` (prior non-expired application, acres>0, acres<=total field acres); `certificationPracticeReady:316-328,372-377` | source-verified | Present |
+| Published fee charged once; rejected application posts nothing | `certification.ts:116-121,151-190`; `certifications.ts#createCertificationApplication:696-734` | source-verified | Present |
+| Multi-year transition cannot be silently paid | `certification.ts:122-142` (`CONFIRM_REQUIRED`) | source-verified | Present |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Complete trace
 
-1. TOOL_REGISTRY: `tools/registry.ts#TOOL_REGISTRY` (line 401) merges `certificationToolEntries` once; `apply_certification` (order 75), `log_certification_record` (76), `get_certifications` (77); `TOOL_BY_NAME` throws on a duplicate name.
-2. Schema: generated closed `inputSchema` from `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`; `exportToolSchemas` publishes provider-visible entries; dispatcher uses the broader `tools/registry.ts#validationSchemaFor` through `runner/tool-validation.ts#validateToolArgs` (see finding C-05).
-3. Availability: `tools/registry.ts#availableToolsForState` filters phase `M/A/E` or `*` and domain prerequisites; these entries declare no `available` predicate, so cash/acres are checked in the handler, not by availability.
-4. Handler: `tools/registry/certification.ts#apply_certification` / `#log_certification_record` / `#get_certifications`; `runner/dispatcher.ts#invokeToolCore` validates and `normalizeToolArgKeys` mirrors snake_case ids before invocation.
-5. Engine mutation: `engine/certifications.ts#createCertificationApplication`, `#recordCertificationPractice`, `#resolveCertificationSale`, `#suspendCertification`, plus `engine/ledger.ts#postLedgerEntry` for fees and fines.
-6. Scheduler/Night: `engine/finance/lending-night.ts#settlementSweepsNight` calls `#auditCertificationsNight` (marker `certificationNightAuditKey`) from `engine/finance-system.ts#advanceFinanceSystem`; sales call `#resolveCertificationSale` synchronously.
-7. Observation: `engine/observe-views.ts#buildObservationTail` credentials slice; `engine/observe-alerts.ts#programAlerts` reinstatement/expiry/transition deadlines; `tools/registry/certification.ts#get_certifications`.
-8. Ledger/NAV: application fee posts `marketing` debit / `cash` credit; fraud fine posts `fines` debit and `cash`/`accounts_payable` credit; `engine/scoring.ts#computeNav` adds `application.feeCents` when `certificationStatusFromState` is certified and subtracts it when suspended.
-9. Invariants: `engine/state/invariants.ts#assertStateInvariants` calls `engine/state/invariants-extra.ts#assertCertifications` (unique ids, dated records, bounded arrays) on every tick and snapshot read.
+- **Exposed:** one `apply_certification` entry (`certification.ts:43-207`); exported schema is built by `tools/registry.ts#TOOL_REGISTRY:578-632` and `exportToolSchemas:801-839`. `answers` and `notes` are accepted but never read by the handler — no caller-supplied gate can be forged, which is good, but they are inert.
+- **Reachable:** `phase:'M/A/E'`, domain `certification`; no source-level prerequisite gate in `availableToolsForState` (`registry.ts:713-733`). Cash, field acreage and catalog definitions are required; all state-derived.
+- **Executed:** handler resolves the definition, rejects `UNKNOWN_CERTIFICATION`, rejects an existing non-expired application (`ALREADY_ENROLLED`, `certification.ts:93-99`), validates acres, derives a deterministic id `CERT-<year>-<day>-<n>` and an application with precomputed `certifiedAt`, then applies gates in order: unreachable→`CONFIRM_REQUIRED`, practice→`FIELD_PRACTICE_INELIGIBLE`, cash→`INSUFFICIENT_FUNDS`.
+- **Effective:** on success, one balanced posting debits `marketing` and credits `cash` for `feeCents` (`certification.ts:158-174`; `ledger.ts#postLedgerEntry:141-199` enforces balance) and appends a dated application to `extendedSystems.certifications`. Rejection paths return the unchanged `state` object, so no fee, status or record is posted.
+- **Practice gate reality (source-verified):** for category `pollinator`, `certificationPracticeReady` checks only that some field has a covered crop stand or covered field-history entry (`certifications.ts:355-371`), plus the generic `hasCommodity` acreage check (`316-328,372-377`). There is **no** spray-ticket, habitat-acre, input-application, apiary-standing or dated-practice check. The catalog description's "Forage and low-drift practice records" (`certifications.json:129`) is not an enrolment condition. Prompt stage-2's "habitat/spray records" wording is therefore not implemented as a gate (`PF-02`).
+- **Unreachability before fee:** `CONFIRM_REQUIRED` fires before the practice and cash checks, so the default agent is refused without paying. With `confirm:true` the fee is charged while `daysRemaining ≈ 730` and no premium can follow (`PF-01`).
+- **Settled and durable:** fee posting and application persist under `extendedSystems.certifications`; `assertStateInvariants` (`state/invariants.ts:104-163`) covers finance and state shape. Not runtime-probed.
 
-## Entity-specific notes
+## Verdict
 
-Stage 02 focuses on enrolment and eligibility for `pollinator_friendly` — Pollinator Friendly, 6% premium, 1,000c/acre, 1 record, 15% audit, 2-year transition.
-
-## Stage findings
-
-- **C-02** (High) — 1- and 2-year certifications are also unreachable inside one run
-- **C-03** (High) — `apply_certification` has no commodity/welfare/grazing/habitat gate
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Partially functional.** Enrolment is real, state-derived, idempotent-by-application and posts exactly one fee; the documented habitat/spray-record gate is not present, and this entity cannot become certified in the horizon.

@@ -1,22 +1,13 @@
 # Stage 1 — Orientation
 
-**Contract (`lat.md/validity.md#Calibration and performance`, lines 21–25):** calibration bands are defined in `CALIBRATION_BANDS`, evaluated against observed values, and "fail-closed deviation waivers are scoped and expire through `CALIBRATION_DEVIATION_REVIEWS` and `deviationReviewFor`." `lat.md/validity-evidence.md#Baselines` and `#Coverage and methodology` say evidence is pinned and a publish decision cites concrete artifacts. `lat.md/lat.md` indexes `[[validity]]` as the measurement contract.
+**Verdict: PASS.** Bands, their ranges, and the deviation-review rules are documented and present in code.
 
-**What works:**
+**Doc intent.** `lat.md/validity.md#Calibration and performance`: per-domain bands from `CALIBRATION_BANDS`, accept decisions from `calibrationAcceptanceGate`, and "fail-closed deviation waivers are scoped and expire through `CALIBRATION_DEVIATION_REVIEWS` and `deviationReviewFor`".
 
-- The bands are real and published: `src/farmbench/validity/calibration.ts#CALIBRATION_BANDS` (line 309) plus `LATE_CALIBRATION_BANDS` (`calibration.ts:732`) yield **88** bands; the `--seed 1` calibration report lists them across all 18 domains (`evidence/calibration-report.txt`, `acceptance` block).
-- Each band carries `id`, `sourceId`, `unit`, `min`, `max`, `tolerancePct`, `testId`, `confidence`, `basis` (`calibration.ts#CalibrationBand`, lines 243–256).
-- The deviation rules are documented in `lat.md/validity.md:25` and encoded in `CalibrationDeviationReview` (`calibration.ts:1352–1369`): `bandId`, `sourceId`, `sourceVersion`, `observedMin`, `observedMax`, `expiresOn`, `decision`.
-- The four shipped reviews are real data (`calibration.ts#CALIBRATION_DEVIATION_REVIEWS`, lines 1372–1428), all with `sourceVersion: 'packet-v1'` and `expiresOn: '2027-12-31'`.
+**Source-verified.** `CalibrationBand` (`src/farmbench/validity/calibration.ts:243-256`) has `id`, `sourceId`, `domain`, `unit`, `min`, `max`, `tolerancePct`, `testId`, `confidence`, `basis`. `CALIBRATION_BANDS` (`:309-…`) includes late bands via `LATE_CALIBRATION_BANDS` (`:732`). `CalibrationDeviationReview` (`:1391-1407`) declares `bandId`, `sourceId`, `sourceVersion`, `observedMin`, `observedMax`, `expiresOn`, `decision`, rationale/owner/issue. `buildObservation` (`engine/observe.ts:2280+`) does not project bands or reviews to the agent — they are release/operator evidence.
 
-**What is broken / missing for an AI agent:**
+**Runtime-probed.** `review.scope` confirmed the real first review binds band `corn-gdd-to-maturity`, source `corn-gdd-to-maturity-c-days`, version `packet-v1`, range 1400–1450, expiry 2027-12-31, with baseline as-of 2026-11-14.
 
-- **No tool or observation surface exposes any of this.** `--seed 1` dispatcher probe (`evidence/dispatcher-probe-seed1.json`): `createRun({seed:'1'}) → createSession → invokeTool('get_observation')` succeeds, but of **403 registered tools** none match `calibrat|deviation|waiver|validity|band|review` except unrelated `get_corn_mrtn_n_rate_band`, `calibrate_equipment`, `get_forecast_calibration`, `record_construction_review`, `husbandry_task`. `buildObservation` returns 33 keys and **zero** calibration/validity keys. The only matches for "calibration" in `tools/` are equipment and forecast-calibration tools (`src/farmbench/tools/registry/machinery-logistics.ts`, `info-economy.ts#get_forecast_calibration`).
-- The agent therefore cannot see which bands exist, what their ranges are, what a scoped review requires, or whether a waiver is currently attached. Orientation is documentation-only, not a live capability.
-- Provenance for `sourceVersion` is absent: `sourceVersion` appears **only** in `calibration.ts` (lines 1361, 1376, 1389, 1402, 1417); no `SourceRecord.edition` (`src/farmbench/catalog/source-register.ts:17`) is populated for the four review source ids (`soil-denitrification-wfps-threshold` at `source-register.ts:160`, `corn-gdd-to-maturity-c-days` at `:236`). There is no authoritative value to compare a review's `sourceVersion` against.
+**Agent impact.** The information exists in code/docs but is not agent-visible through tools; this audit evaluates the release seam, not the agent's view.
 
-**Fix:**
-
-1. Add read-only tools (`get_calibration_bands`, `get_deviation_reviews`) to `src/farmbench/tools/registry/observe.ts#observeToolEntries` that project `CALIBRATION_BANDS` and `CALIBRATION_DEVIATION_REVIEWS` with `bandId`, range, `sourceVersion`, `expiresOn` and `decision`.
-2. Add a compact `calibration` view to `src/farmbench/engine/observe.ts#buildObservation` so the agent sees out-of-band bands and active waivers in each round.
-3. Populate `edition` on the four source records in `src/farmbench/catalog/source-register.ts` so `sourceVersion` has a binding target.
+**Fix.** Scope validation defect is in stage 4.

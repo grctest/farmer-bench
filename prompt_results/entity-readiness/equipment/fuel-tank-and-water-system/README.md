@@ -1,54 +1,46 @@
-# Fuel tank / well water system — individual-entity audit
+# Fuel tank and water system — individual-entity readiness audit
 
-Audit target: the two fixed utilities `fuel_tank` (yard diesel) and `water_system` (farmstead well/stock water) in FarmBench's single-entity readiness series.
-
-## Scope and persona
-
-- **Prompt**: `plan-prompt/equipment-37-fuel-tank-and-water-system.md`, executed once, standalone.
-- **Fixed persona parameters recorded for all evidence**: seed `farmer-bench-audit-ftw-37` (chosen, not seed 1), ruleset `standard`, opening scenario `standard` (`CANONICAL_OPENING_ID = 'standard'`), horizon 365 days / 1460 ticks.
-- **Evidence label contract**: every material claim below is tagged `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`. No dispatcher probe was authorized, so **runtime is not re-probed** and no runtime success is claimed. Source-derived impossibility findings are permitted.
-- **Status source**: `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` plus all other non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used for status. Prior audits were not used to establish current status.
+Entity: `fuel_tank / water_system` — a 2000 L tank at cond 80 / 300000¢ and one farmstead water system at cond 70 / 500000¢ (`engine/scenario.ts:109-123`); diesel priced by `machinery.ts#dieselQuoteCentsPerL`.
 
 ## Verdicts
 
-| Dimension | Result |
+- **Overall: Partially functional.** utility loops are live; two prompt-cited symbol locations are stale and one readout is livestock-owned.
+
+- **Technical support: Partial — identity, quote tiers, reserve gating, next-morning delivery, freeze refusal, storm/flood, repair and sale are live; tool-name/symbol-location drift remains.**
+
+- **Economic viability: Not verifiable from source-only.** No fixed-seed dispatcher probe was run; no entity-specific season profitability is claimed.
+
+
+## Persona / evidence basis (all stages)
+| Item | Value |
 |---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partial** — identity, pricing, delivery, refuel, repair and sale tools mutate real state, but core advertised seams are phantom, advisory-only, or caller-priced |
-| Economic viability | **Not verifiable** — source-only; no fixed-seed 365-day dispatcher probe, and two caller-controlled value paths are source-verified |
+| Seed | None executed. Runtime **not re-probed** (no dispatcher probe authorized). Reference seeds in `docs/reference/` are committed artifacts only. |
+| Ruleset | `standard` (default) per `engine/run-config.ts#parseRulesetId`; `realism_v1` noted where it changes a path. |
+| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`). |
+| Horizon | 365 days, 4 phases, 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). |
+| Evidence labels | `source-verified` (current `src/`), `committed-artifact` (catalog / reference JSON), `historical` (prior audits, IDs only), `runtime-probed` (**none** in this audit). |
 
-Finding counts: **Critical 1, High 7, Medium 6, Low 2**.
+## Stage documents
 
-Top findings: `FTW-01` (phantom fuel observation), `FTW-02` (caller-priced water repair/fill/thaw), `FTW-03` (no `waterSystemStatus`; failed system does not stop stock water in the tick), `FTW-05` (live diesel quote is 118¢/L catalog base, not advertised 120¢/L), `FTW-06` (resale figure double-discounted).
+| Stage | File | Bottom line |
+|---|---|---|
+| Identity, catalog, acquisition | `stage-1-identity-catalog-acquisition.md` | Tank and water system are distinct persisted assets. |
+| Capability and compatibility | `stage-2-capability-compatibility.md` | Fuel authority live; water readout not surfaced as its own action. |
+| Best and worst conditions | `stage-3-best-worst-conditions.md` | Prices, delivery and freeze live; cited symbols stale. |
+| Settings and calibration | `stage-4-settings-calibration.md` | Published price tiers and reserve enforced by live code. |
+| Operation and capacity | `stage-5-operation-capacity.md` | Litres conserved and deliveries dated. |
+| Wear, service, breakdown | `stage-6-wear-service-breakdown.md` | Failure effects live; cited repair slice is doc-only. |
+| Repair and parts | `stage-7-repair-parts.md` | Repair live with repeat guard. |
+| Winter, cold, storm | `stage-8-winter-storm.md` | Winter freeze and flood/storm paths live. |
+| Crops, livestock, storage | `stage-9-crops-storage.md` | Fuel/water effects reach work and herd; readout stale. |
+| Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Sale source-truth; catalog anchors are book values. |
+| Failure modes and recovery | `stage-11-failure-recovery.md` | Specific rejections and conservation live. |
+| Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Persistence holds; economics not verifiable from source-only. |
 
-## Documents
+## Supporting documents
+- `findings-and-fixes.md` — ranked findings with exact file/symbol fixes and positive/negative regression scenarios.
+- `verification.md` — what was checked, evidence classes and explicit non-probes.
 
-| File | Contents |
-|---|---|
-| `stage-1-identity-catalog-acquisition.md` | STRUCTURES identity, persisted assets, acquisition |
-| `stage-2-capability-compatibility.md` | Diesel storage, stock-water supply, cross-entity gates |
-| `stage-3-best-worst-conditions.md` | Full/cool tank, bulk buys, elevator fill, frozen water |
-| `stage-4-settings-calibration.md` | 120/15/2%/5%/+20¢ and scheduling settings |
-| `stage-5-operation-capacity.md` | Integer burn, 5 L reserve, next-morning queue, capacity |
-| `stage-6-wear-service-breakdown.md` | Condition decay, damage, failure gate, service |
-| `stage-7-repair-parts.md` | `repair_structure`, cost, delay, idempotency |
-| `stage-8-winter-storm-flood.md` | Freeze, heated troughs, rotation, storm/flood mitigation |
-| `stage-9-crop-livestock-storage-interaction.md` | Field-work gating, herd refusal, shared-litre integrity |
-| `stage-10-resale-auction-nav.md` | Disposal price, cash/NAV, scoring |
-| `stage-11-failure-modes-recovery.md` | Guard codes and recovery paths |
-| `stage-12-profit-invariants-repeatability.md` | 365-day reconciliation, invariants, second year |
-| `findings-and-fixes.md` | Ranked findings with exact fixes and regression scenarios |
-| `verification.md` | Method, label ledger, gate summary, reproduction boundary |
 
-## Symbol-path corrections (source-verified)
-
-Several paths named in the prompt do not resolve in the current tree; the live equivalents are traced instead:
-
-| Prompt name | Current source |
-|---|---|
-| `engine/fuel-pricing.ts#dieselQuoteCentsPerL` | `engine/machinery.ts#dieselQuoteCentsPerL` (`fuel-pricing.ts` holds the tiers/constants) |
-| `engine/machinery-logistics.ts#scheduleFuelDelivery` | `tools/registry/machinery-logistics.ts#scheduleFuelDelivery` (private handler helper) |
-| `engine/water.ts#waterSystemStatus` | **absent**; live gate is `tools/livestock/registry-livestock.ts#waterLivestock` |
-| `tools/registry/machinery-repair.ts#repairStructureToolEntries` | `repairToolEntries` with its `repair_structure` entry |
-| utility resale via `resaleValueAtCondition` / `auctionRealisedGrossCents` | `tools/registry/structures.ts#structureSaleGrossCents` + `auctionSettlement` (machine helpers are not on the structure path) |
-| `engine/scenario.ts#STRUCTURES` | present but module-private (`const STRUCTURES`, `scenario.ts:60`) |
+## Scope guardrails observed
+No source, test, catalog, config or `lat.md/` file was modified. Sibling entity folders were not touched. No `bun test`, full check chain, live provider or dispatcher probe was run. Prior audits were consulted only after source findings were formed, and only for ID/probe context.

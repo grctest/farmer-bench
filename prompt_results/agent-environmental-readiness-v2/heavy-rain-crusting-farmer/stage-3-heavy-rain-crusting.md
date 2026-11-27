@@ -1,17 +1,21 @@
 # Stage 3 — Heavy-rain crusting
 
-**Design intent.** `lat.md/crops.md#Planting timing and weather losses` and `lat.md/weather.md#Daily weather` define a >25 mm / 48 h crusting event on loam/clay-loam that cuts emergence 20-35% (`CRUSTING_EMERGENCE`, `timing-curves.ts:352-389`). The prompt requires a real emergence loss, not a notice.
+**Question**: does a post-planting heavy-rain day actually apply emergence loss, or only print a notice?
 
-**Exposed / reachable / functional**
+## What works (source-verified + runtime-probed)
 
-- The calibrated helper is **live**: `crustingEmergenceLossFraction` is imported and called in `cropWeatherStress` (`src/farmbench/engine/crop-zones.ts:1288`), which `createAgronomySystem` calls on every field tick (`src/farmbench/engine/agronomy.ts:848-865`). Threshold `rainMmWithin48h > 25` on textures `loam|clay_loam` (`timing-curves.ts:369-388`); the canonical opening is loam (`src/farmbench/engine/scenario.ts:45`), so the texture gate is reachable.
-- `dailyWeather` (`src/farmbench/engine/weather.ts:319`) produces real rain from the wet/dry Markov chain and Gamma amount bands (`weather.ts:336-353`, `calibrated-weather.ts#WET_DRY_MARKOV` :138, `#PRECIPITATION_GAMMA` :185), capped at 150 mm/day (`weather.ts:180`). The accumulator `prev*0.875 + precip/4` can cross 25 mm in a wet spell or on a strong convective day.
-- The loss is **functional**: `emergedPlants = priorEmerged*(1-crustLossFraction)` and `crustEmergenceFactor = emerged/prior` floor 0.35 (`crop-zones.ts:1298-1305`); it multiplies `physicalQuality` (`agronomy.ts:1000-1003`), which feeds cumulative quality and harvest yield. Telemetry (`crustLossPct`, `emergedPlantsPerAcre`, `crustRain48hMm`) is written to the stand through `withStandTelemetry` (`agronomy.ts:1155-1169`, `crop-zones.ts:1243`) and surfaced by `get_field_status`.
+- **Rain events exist at crusting intensity**: runtime probe of `dailyWeather('1', day)` for days 1-365 found 4 days with ≥25 mm — day 45 (31.5 mm), 135 (26.5 mm), 151 (46.0 mm), 178 (25.9 mm). `lat.md/weather.md#Daily weather` documents the Gamma bands and scaling that produce these.
+- **Calibrated curve**: `timing-curves.ts#CRUSTING_EMERGENCE` (lines 438-449) sets a 25 mm / 48 h threshold on `loam` and `clay_loam`, with 20-35 % emergence loss rising linearly to 75 mm; `#crustingEmergenceLossFraction` (lines 452-479) implements it.
+- **Live consumption**: `crop-zones.ts#cropWeatherStress` (lines 1422-1472) builds `crustRain48hMm` from `field.rainMmLast24h + dayRainMm`, requires `preEmergence` (stage `planted`/`emergence`) and `newCrustEvent` (>0.5 mm increase), then applies the loss curve to `emergedPlantsPerAcre`. `agronomy.ts:1103-1110,1450-1463` writes `crustLossPct`, `emergedPlantsPerAcre`, `crustRain48hMm`, `replantRecommended` into stand telemetry.
+- **Yield effect**: `agronomy.ts:1279` multiplies physical quality by `crustEmergenceFactor`. This is a real state mutation and settlement input, not a notice.
+- **Deprecation handled**: `timing-curves.ts#crustingStandFactor` (lines 220-239) delegates to `crustingEmergenceLossFraction`, so published callers share one curve.
 
-**Broken / missing for an AI agent**
+## What is broken / missing
 
-- The accumulator is a synthetic recursive decay, not the actual 48 h rainfall the observation publishes (`crop-zones.ts:1279` vs `agronomy.ts:817`); the >25 mm "48 h" label is therefore not a literal 48 h sum.
-- Only the **first** pre-emergence event applies: once `stand.crustLossPct` is set, `crustLossFraction` is forced to 0 (`crop-zones.ts:1286-1289`), so multiple crusting days cannot compound.
-- Legacy `crustingStandFactor` (`timing-curves.ts:193-205`) has no production caller; it is dead duplicate code beside the live emergence-loss curve.
+- `crustingStandFactor` hard-codes soil texture `'loam'` (line 238), so any caller still using the legacy name gets loam behavior on a clay-loam or sandy field. Low impact because no live engine caller uses it (grep found only docs/tests), but it is a documented published symbol.
+- The fallback accumulator at `crop-zones.ts:1435-1437` when `field.rainMmLast24h === undefined` uses `stand.crustRain48hMm * 0.875 + dayRainMm / 4` — a 12.5 % decay and quarter-rain weight that does not match the 24 h + 48 h accumulator semantics in `weather.ts#nextFieldRainAccumulator`. Before the first night update this understates the crusting window.
+- `crop-operations.ts:1634-1671` rolling tool can halve both `crustRain48hMm` and `crustLossPct` when `earnsBonus`, or add 5 mm / 5 pp when rolling too wet — a second, independent crust state writer. Both writers are deterministic but use different curves; document the interaction or unify.
 
-**Fix.** Replace the recursive accumulator with `field.rainMmLast48h` and apply incremental loss until emergence ends; delete or explicitly re-export `crustingStandFactor` as an alias of the live curve to remove the dead seam.
+## Fix
+
+Route the fallback through `nextFieldRainAccumulator` rather than the ad-hoc 0.875/0.25 weights; make `crustingStandFactor` accept an optional soil texture (default `'loam'`) rather than hard-coding it.

@@ -2,16 +2,15 @@
 
 ## Overall verdict
 
-**Partially functional.** Technical support: **Partially functional**. Economic viability: **Not verifiable** (source-only; no modeled benefit seam for this kind and no runtime season was executed).
+**Partially functional.** Technical support: **Partially functional** (registration, inspection, seeded Night failure, repair and NAV are source-verified; construct-based restoration, storm damage to the asset, the structured scheduler block and full observation disclosure have gaps). Economic viability: **Not verifiable** by source alone — no fixed-seed 365-day dispatcher run was executed, and no runtime claim is made.
 
-The registered lifecycle (register → inspect → seeded Night failure → generic field/pasture block → direct repair) is source-verified and bounded by invariants. Four advertised capabilities are not implemented for this kind: construct-based condition restoration, storm/flood damage to the asset, an entity-specific service consumer, and a NAV asset bucket/write-down. A source-only audit must not claim runtime success.
+The audited question is whether ONE generator asset is simulated end to end. Source verification shows a live loop for register -> inspect -> Night-fail -> field block -> repair -> NAV, plus a live service consumer for this kind (backup power for automation and critical loads). Four advertised capabilities are not fully wired for this kind (see findings). Source-derived arithmetic cannot prove a dispatcher path succeeds, so no runtime success is asserted.
 
 ## Persona and evidence basis
 
-Fixed seed: a run seed is required by `inspect_infrastructure_asset` and supplied to `advanceInfrastructureNight` by `runNightAutomations` (default `'farmbench'`). Ruleset: `standard`. Opening scenario: canonical opening, which registers only `grain_bin` and `silo`; `generator` must be registered by the agent. Horizon: 365 days / 4 phases. No dispatcher probe, `bun test`, live provider or full check chain was run, so all behavioral claims are **source-verified** or **committed-artifact**; no claim is **runtime-probed**.
+Fixed seed: run seed is required by `inspect_infrastructure_asset` (tools/registry/infrastructure.ts:199-205) and supplied to `advanceInfrastructureNight` by `runNightAutomations` (automation.ts:374-385, default `'farmbench'`). Ruleset: `standard`. Opening scenario: canonical opening registers only structures (scenario.ts:83-130; `perimeter_fence` is a structure, not an infrastructure asset) — the generator asset must be registered by the agent. Horizon: 365 days / four phases. **No dispatcher probe, `bun test`, live model provider or full check chain was run.** All behavioral claims are **source-verified**; committed artifacts are treated as dated evidence only, never as proof of today's source behavior. No claim is **runtime-probed**.
 
 ## Stage index
-
 1. [Stage 01 — Identity, registration and discovery](stage-01-identity-registration-discovery.md)
 2. [Stage 02 — Inspection and condition decay](stage-02-inspection-condition-decay.md)
 3. [Stage 03 — Night failure and notices](stage-03-night-failure-notices.md)
@@ -31,20 +30,23 @@ Fixed seed: a run seed is required by `inspect_infrastructure_asset` and supplie
 
 | Gate | Result | Basis |
 |---|---|---|
-| Exposed | Pass | one provider-visible entry per tool; generated closed fallback schema |
-| Reachable | Pass | phase `M/A/E`/`*`, cash gate, no prerequisite; seed supplied by dispatcher context |
-| Executed | Pass | dispatcher validation/normalization/idempotency → real handler; Night caller live |
-| Effective | Partial | generic field/pasture block live; entity-specific service absent (pump partial) |
-| Observable and recoverable | Partial | raw status + failed notice hint; no overdue days or due-notice hint |
-| Settled and durable | Partial | ledger cash and invariants durable; no NAV bucket for this asset |
-| Repeatable and economical | Partial | state persists; year-boundary overdue bug; economics not verifiable |
+| Exposed | Pass | one provider-visible entry per tool; engine-derived due day; required args declared |
+| Reachable | Pass | phase `M/A/E` / `*`, cash gate, no hidden prerequisite; seed from dispatcher context |
+| Executed | Partial | direct handlers and Night caller live; construct work-order path not reachable for this kind |
+| Effective | Partial | generic field block + service consumer live; storm damage and structured gate incomplete |
+| Observable and recoverable | Partial | status tool rich; observation view omits assets; due/kind notices lack enabling-tool map |
+| Settled and durable | Partial | single NAV bucket, ledger and invariants live; divergent unused NAV helper |
+| Repeatable and economical | Not verifiable | state persists across year boundary in source; no runtime season executed |
 
 ## Top findings
 
-- **F-01 [High]** `construct` work orders cannot restore any of these assets
-- **F-02 [High]** Storm/flood damage never reaches these infrastructure assets
-- **F-03 [High]** No NAV bucket for these assets; registration is a sunk NAV loss and failure/repair do not write NAV down or restore it
-- **F-04 [High]** No live consumer of this asset condition for its advertised service
-- **F-05 [Medium]** Overdue days do not accumulate across a year boundary for a never-inspected asset at Night
+(F-G1 applies only to the generator entity; the four infrastructure entities share F-01..F-05.)
 
-Evidence labels used in the stage documents: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Stage documents contain the full TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants trace.
+- **F-01 [High]** `construct` work orders cannot restore this asset through the normal order path
+- **F-02 [High]** Storm damage reaches structures/machines but not this infrastructure asset
+- **F-03 [Medium]** Scheduler field-block pause reports a generic weather reason, not the named asset
+- **F-04 [Medium]** Observation view omits infrastructure assets; due/kind notices have no enabling tool
+- **F-05 [Medium]** `protect_flood_assets` rejects infrastructure asset ids
+- **F-G1 [Medium]** (generator only) registering the infrastructure generator does not create power capacity/fuel
+
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Stage documents carry the full TOOL_REGISTRY -> schema -> availability -> handler -> engine mutation -> Night/observation -> NAV -> invariants trace.

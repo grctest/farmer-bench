@@ -1,24 +1,21 @@
-# Stage 6 — Reputation and standing (collateral and lien)
+# Stage 06 — Reputation and standing
 
-Verdict: **partial** — reputation/standing machinery exists and feeds sale prices, but lien release is driven by payoff markers and never by counterparty standing; lender terms are not reputation-derived. Evidence: source-verified; runtime not re-probed.
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| `COUNTERPARTY` + multipliers + `recordDefaultReputation` | source-verified | `reputation.ts:18,75,81,93,209` | pass |
-| `LIEN_RELEASED`/`COVENANT_*` notices name `get_lender_status` | source-verified | `observe-alerts.ts:2031-2056` | pass |
-| Lien release derived from payoff marker, not standing | source-verified | `finance-credit.ts:755-768` (`hasLienPayoff`) | pass (state-derived) |
-| Standing changes lender terms / lien approval | source-verified | `credit.ts#creditRatingFromApplications:403`; no `reputation*` in `lender.ts` | **fail (F-13)** |
+| `COUNTERPARTY` | `engine/reputation.ts#18-42` | Closed counterparty keys including `landlord`, `contractor`, `regulator`, `coop` | S |
+| Multipliers applied from persisted score | `reputation.ts#reputationPriceMultiplier:106`, `#reputationTermsMultiplier:112`, `#reputationServiceFeeMultiplier:124`; `options.ts#standingPriceFactor`; `market-system.ts#futuresMaintenanceFloorCents:968` | Terms widen/tighten from score; neutral 50 = 1.0 | S |
+| Default remembered | `reputation.ts#recordDefaultReputation:255-267`; `credit.ts#applyRatingEvent` | -25/-30 hit plus `defaults++`; lender rating events persisted | S |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + schema:** `get_lender_status`, `release_lien`, `pay_off_lien`, `get_programs`.
-- **Registration/availability:** read/mutation tools phase M/A/E/`*`.
-- **Handler:** `reputation.ts#counterpartyReputationMultipliers`, `lender.ts#lenderStandingBand`, `finance-credit.ts#releaseLienTool`.
-- **Engine mutation:** reputation records separate from pledge/release markers.
-- **Scheduler/Night:** `applyOverdraftDistress` downgrades credit rating after 3 negative-cash days; no reputation call.
-- **Persisted state/invariants:** separate seams validated independently.
-- **Observation/alert:** `standingBand`/`rating` published by `get_lender_status`; multipliers by `observe-views.ts:961`.
-- **Ledger/NAV:** no standing-linked lien price effect.
-- **Fix refs:** F-13, F-02 (term-loan default consequence).
+- **Tool / handler**: `request_credit`, `refinance_loan`, `pledge_collateral`, `release_lien` (`finance-credit.ts`); `get_reputation`; `get_lender_status`.
+- **Engine mutation**: `adjustReputation`, `applyRatingEvent` on adverse credit outcomes (CA `finance.md#Credit and debt`).
+- **Night caller**: `lending-night.ts#covenantsNight` promotes default on uncured breach; `credit.ts#applyOverdraftDistress`.
+- **Persisted state / invariants**: `state.reputation`, `programsState.applications` rating events.
+- **Observation / alert**: `get_lender_status` exposes `rating`, `standingBand`, `defaultedLoanId` (`finance.ts:1154-1174`).
+- **Ledger / NAV**: standing changes rates/access only, not a NAV bucket (`reputation.ts:6-7`).
+- **Evidence class**: S/CA; no runtime probe.

@@ -1,45 +1,22 @@
-# Documentation-state reconciliation — v2 audit index
+# Documentation-state reconciliation — analysis-only audit
 
-Analysis-only, read-only audit of FarmBench's human-facing documentation against the **current** source and shipped artifacts. No repository file outside this folder was created, edited, renamed, or deleted. Every "fix" below is proposed text with evidence for a later, separately authorized implementation pass.
+Read-only reconciliation of human-facing documentation against current source (audited 2026-11-27). No repository file was edited; proposed prose edits are text-only in [findings-and-fixes.md](findings-and-fixes.md).
 
-This is an original, source-verified re-audit. The earlier `code-quality/documentation-state-reconciliation/` folder was consulted only as a light cross-check; several of its findings are now fixed in the tree, and new drift has appeared since it was written.
+Role adopted: documentation owner whose job is accuracy, not optimism. Grounding docs read first: `README.md`, `lat.md/lat.md`, `lat.md/cli-and-operations.md`, `lat.md/cli-commands.md`, `lat.md/validity.md`, `lat.md/validity-evidence.md`, `lat.md/testing-readiness.md`, plus the rest of the non-test `lat.md/` corpus. `plans/`, `deferred/`, generated instruction files and audit folders were not edited.
 
-## Scope and method
+## Index
 
-- Read in full: `README.md`; all 61 non-test `lat.md/*.md` docs (with focus on `lat.md/lat.md`, `cli-and-operations.md`, `cli-commands.md`, `validity.md`, `validity-evidence.md`, `scoring.md`, `remediation-state.md`, `code-quality-improvements.md`, `testing-readiness.md`, `agent-readiness.md`, `navigation.md`).
-- Excluded per the prompt: `lat.md/tests/**`, `lat.md/.cache/**`, `plans/**`, `deferred/**`, generated instruction files, and all audit-output folders.
-- Verified against entry points, not other prose: `src/farmbench/cli.ts`, `cli/commands/{run,play,leaderboard,report,verify-run}.ts`, `runner/play.ts`, `runner/results.ts`, `runner/rankability.ts`, `validity/gates.ts`, `validity/methodology.ts`, `engine/facade.ts`, `engine/tick.ts`, `season/cli.ts`, `scripts/check-reference-year.ts`, `scripts/check-golden-updates.ts`, `package.json`, `.opencode/plugins/lat.ts`, and `docs/reference/scripted-year-baseline.json`.
-- Fixed seed `1` (plus committed seeds `2`/`3`). No live model provider was invoked.
-- Because the workspace is a flaky 9p mount (intermittent `EIO` on reads), read-only validation commands were executed against a byte-for-byte local snapshot under `/var/tmp/docstate-fb` populated from the tracked files plus `node_modules`; the repository itself was never modified to make a check pass.
+| Document | Prompt §3 step |
+|---|---|
+| [step-1-claim-inventory.md](step-1-claim-inventory.md) | Claim checklist with implemented / partial / planned status |
+| [step-2-evidence-check.md](step-2-evidence-check.md) | Trace each claim to a source symbol or test |
+| [step-3-rewrite-stale-claims.md](step-3-rewrite-stale-claims.md) | Reword intent-as-shipped claims |
+| [step-4-section-hygiene.md](step-4-section-hygiene.md) | Leading paragraphs and empty headings |
+| [step-5-link-continuity.md](step-5-link-continuity.md) | Wiki-link validity and navigation updates |
+| [step-6-validation.md](step-6-validation.md) | `lat check` / `bun run check` / CLI evidence |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked documentation fixes |
+| [verification.md](verification.md) | Command ledger and blockers |
 
 ## Verdict
 
-Command surface, no-op/scripted driver split, settings/logging, replay/verify commands, methodology checks, phase clock, and the reference-year gate are accurately documented and work at seed 1. Three material drifts remain:
-
-1. Published profit figures in `README.md`, `lat.md/validity-evidence.md`, and `lat.md/agent-readiness.md` no longer match `docs/reference/scripted-year-baseline.json`.
-2. The gate set is documented as V1–V9 in three docs, while `ValidityGateId` / `GATE_NAMES` now include V10.
-3. The README presents the golden-update checker as an enforced pull-request gate, but it is not wired into `package.json#check` or any repository CI.
-
-`lat check` cannot produce diagnostics (`lat` CLI absent); manual structural and link scans pass. `bun run check` passes all non-test gates but the test stage has a reproducible failure and cannot complete in this environment.
-
-## Document index
-
-| Step | Document | Result |
-|---|---|---|
-| 1. Claim inventory | [step-1-claim-inventory.md](step-1-claim-inventory.md) | 55 behavioral/readiness claims extracted. |
-| 2. Evidence check | [step-2-evidence-check.md](step-2-evidence-check.md) | Status checklist: 42 implemented, 4 partial, 8 stale/planned, 1 out-of-scope. |
-| 3. Rewrite stale claims | [step-3-rewrite-stale-claims.md](step-3-rewrite-stale-claims.md) | 9 exact proposed replacement passages (text only). |
-| 4. Section hygiene | [step-4-section-hygiene.md](step-4-section-hygiene.md) | 61 docs scanned; 0 violations; prior violation now fixed. |
-| 5. Link continuity | [step-5-link-continuity.md](step-5-link-continuity.md) | 0 broken links; prior two broken links now fixed; `navigation.md` needs no change. |
-| 6. Validation | [step-6-validation.md](step-6-validation.md) | `lat check` unavailable; `bun run check` non-test gates green, test stage blocked. |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked, in-scope doc fixes separated from out-of-scope blockers. |
-| Raw evidence | [validation-evidence.md](validation-evidence.md) | Actual command outputs and reproduction steps. |
-
-## Cross-cutting facts
-
-- `docs/reference/scripted-year-baseline.json` records profit cents `-470,673 / +883,993 / +1,511,275` for seeds `1/2/3`; the docs still say `-478,835 / +945,707 / +1,469,650`.
-- `scripts/check-reference-year.ts:13` pins `PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1`; `:41-52` enforces the published flag bidirectionally. `bun run reference:check` passes.
-- `src/farmbench/validity/gates.ts:17-27` includes `V10`; `:174-185` names it `Ranked sample sufficiency`; `:240-242` evaluates it when ranking evidence is supplied.
-- `scripts/check-golden-updates.ts` is a standalone script; no `package.json` script or CI workflow invokes it.
-- `tests/unit/zz-todo-v3-contracts.test.ts:758-799` fails reproducibly: `runLeaderboard` writes a rankability warning to the error sink that the test asserts must be empty.
-- No source, test, config, `lat.md/`, `README.md`, `plans/`, `deferred/`, or generated file was modified by this audit.
+**Partial.** Most README readiness claims are accurate and conservative, but two structural claims are stale: V10 is described as always returning a gate result although `evaluateValidityGates` omits it when evidence is absent, and the new scored-run persistence path for `scripted_farm_year` is absent from the CLI docs. `lat check` passes; `bun run check` and CLI probes could not run because `bun` is not installed.

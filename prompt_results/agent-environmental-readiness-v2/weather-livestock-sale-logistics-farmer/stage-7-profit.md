@@ -1,9 +1,14 @@
 # Stage 7 — Profit
 
-**Design intent.** `lat.md/scoring.md#NAV and outcomes` makes NAV the single source of truth; `README.md:3-5` publishes the reference year and its profitability flags.
+**Question:** does a fixed-seed 365-day year reward timing sales around weather and punish missed pickups?
 
-**What reaches cash.** Missed pickups and discounts are not cosmetic: `livestock.ts:615-634` cuts the scheduled receivable by 10–20 % and delays it three days, and `adjustReputation` docks processor standing (`:652-659`). `processorTransportSettlement` (`livestock-processing.ts:599+`) multiplies payouts by welfare/transport scores. So a well-timed sale genuinely collects more cash in a fixed-seed year.
+**Status:** source-derived prediction; **no runtime probe was executed**, no provider invoked.
 
-**What breaks the profit proof.** (1) No `sale_logistics` driver exists in `lifecycle-drivers.ts`; `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:6-12`) has no logistics lens, so no published counterfactual shows timing pays. (2) The processor standing penalty is economically cosmetic for livestock sales: `reputationPriceMultiplier` is imported by `market-sale-paths.ts:2,130` and `observe-views.ts:318,696` (elevator/crop), but not by `registry-livestock-sales.ts`, so repeated misses do not worsen future sale prices. (3) Heat-forced misses are unreachable on seed 1 (probe: max 32.8 °C vs 38 °C trigger), so the heat side of the strategy cannot earn anything. (4) Reference profitCents seed 1 = −470,673, seeds 2/3 = +883,993/+1,511,275; the scripted driver is crop-and-layer only and never calls `sell_product` with `schedulePickup` or `send_to_processing`.
+**Source-verified profit levers:**
+- Punish: forced misses at ≥28 mm or ≥35 °C (`livestock-health.ts:319`) cut the receivable 10–20% (`:353-355`), push payment +3 days (`livestock.ts:651-668`), and dock buyer standing up to 6 points (`:699-704`). Standing feeds `buyerStanding`-priced paths (`apiary-quality.ts#buyerStanding`, `community-welfare.md#Counterparty reputation`).
+- Reward: selling through `spot`/`auction` on a flyable/dry day avoids the processing pickup entirely (`registry-livestock-sales.ts:423-480`); catalog price authority and quality gates settle the cash (`registry-livestock-sales.ts:975-990`).
+- `README.md` warns the scripted driver is not an AI evaluation; no published sale-logistics counterfactual appears in `lat.md/`.
 
-**Fix.** Add a `sale_logistics` careful/control driver with a published NAV delta; wire processor reputation into livestock sale pricing; recalibrate the heat trigger; have the scenario driver exercise timed pickups.
+**Verdict:** The year is consequential — a missed pickup is a real cash and standing loss — but the agent cannot see the risk in advance (F1/F2), so "timing around weather" is not actionable through the advertised observation surface. The mechanic is live; the *early warning* is not.
+
+**Fix:** implement the stage-6 observation fix, then add a paired `weather_timed_sales` vs `naive_sales` fixed-seed lens.

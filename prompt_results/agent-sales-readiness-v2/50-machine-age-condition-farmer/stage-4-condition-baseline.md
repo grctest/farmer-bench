@@ -1,25 +1,13 @@
 # Stage 4 — Condition baseline
 
-`fullConditionValueCents` is a stable, stamped basis: wear and repair recompute resale from that basis in one canonical write, so hours accrual cannot drag the baseline down and low-condition repairs cannot compound NAV from an already-scaled resale value.
+**Question.** Do `fullConditionValueCents` and `USED_MACHINE_CONDITION` stay stable as hours accrue? **Verdict: WORKS.**
 
-## What works
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- `fullConditionValueCents` (`src/farmbench/engine/machinery.ts:256-263`) returns the stamped `machine.fullConditionValueCents`, falling back to `resaleValueCents × 100 / condition` only for legacy machines without the field.
-- `resaleValueAtCondition` (`:266-278`) = `basis × clamp(condition,0,100)/100`, and `withRecomputedResale` (`:286-296`) is the single condition-write site used by `applyMachineWear` (`:175-198`), `repairMachine` (`:244-253`), machinery-system wear (`:1105-1106`) and shop jobs.
-- Opening fleet stamps the basis (`src/farmbench/engine/scenario.ts:361-363`), as does used `buy_machine` (`tools/registry/machinery.ts:438-440`). `USED_MACHINE_CONDITION = 58` (`machinery.ts:316`) is applied once at arrival (`:434`).
-- `auctionSettlement` uses the basis as hammer book (`machinery-auction.ts:179`), so condition is applied exactly once in the hammer.
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
-## What is broken or missing for an AI agent
+- `[SV]` `USED_MACHINE_CONDITION = 58` (`machinery.ts:512`) is the used-market arrival condition; `assetFullConditionValueCents` (`:386-392`) reads a stamped `fullConditionValueCents`/`fullResaleValueCents` first and only derives from `resaleValueCents/condition` as fallback.
+- `[SV]` `withRecomputedResale` (`:453-466`) explicitly re-stamps `fullConditionValueCents: fullCondition` while recomputing `resaleValueCents`, so hours/condition changes do not drift the basis.
+- `[SV]` Live callers of `fullConditionValueCents`: `machinery.ts:459,1528`, `src/farmbench/engine/shop.ts:271`, `registry/machinery.ts:1614`, `machinery-auction.ts:185`, `quotes.ts:499`, `non-crop-insurance.ts:521`.
 
-- **Fallback can still drift.** For a legacy machine without a stamped basis, `fullConditionValueCents` divides current resale by current condition; repeated condition writes keep the reconstructed basis numerically stable, but it is not a catalog-anchored value.
-- **Basis is not observable in the main `Observation`.** `infrastructureView.machines` omits it (`observe-views.ts:1075-1084`); only `get_machinery_status`/`assetSales` expose it.
-- **Two sale paths use different derived values**: `machineSaleQuoteCents` (condition once + hours/age/haircut) vs `auctionRealisedGrossCents` (condition once + hours/age/noise), so "full-condition value" does not imply a single realizable price.
-
-## How to fix
-
-- Stamp the basis for every machine at creation and assert it in `assertStateInvariants` so the fallback is unreachable in live runs.
-- Expose `fullConditionValueCents` in `infrastructureView.machines` and echo the derived quote in both sale results.
-
-## Evidence
-
-Source-verified: `machinery.ts:256-296,175-198,244-253,316,1105-1106`; `scenario.ts:361-363`; `tools/registry/machinery.ts:434-445`; `machinery-auction.ts:179`; `observe-views.ts:1075-1084`. Runtime probe unavailable (F-08).
+No defect.

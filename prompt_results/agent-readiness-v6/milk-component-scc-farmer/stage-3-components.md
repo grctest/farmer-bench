@@ -1,39 +1,28 @@
-# Stage 3 — Components
+# Stage 3 — Components (partially functional)
 
-## Stage verdict
+Fat/protein derivation and Class III settlement math are live; the advertised persisted-worker-skill factor has no caller.
 
-Partially functional. Fat/protein are derived from persisted lactation and udder state, Class III-adjusted and applied once at milk settlement; no live caller overrides the component inputs. Runtime price realization remains unprobed (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `deriveMilkComponents` `dairy-operations.ts:577`, `milkComponentPricing` :727, `milkSettlementValueCents` :674 |
+| Reachable | Pass | source-verified | called from collect and sell handlers |
+| Executed | Pass | source-verified | `deriveMilkComponents` = base fat 3.2 + stage*0.8 − mastitis*0.15 − sccDrag, protein 2.9 + stage*0.25 − mastitis*0.08 − sccDrag/2, clamped |
+| Effective | Pass | source-verified | `milkSettlementValueCents = round(max(0,collect)*max(0,netMultiplier))` |
+| Observable | Pass | source-verified | `milkGrade` grade returned in sale data |
+| Settled | Pass | source-verified | component multiplier applied once at sale |
+| Repeatable | Pass | source-verified | deterministic from persisted components |
 
-Trace fat/protein derivation, Class III bases, component premiums/penalties and grade thresholds into lot value and cash.
+## Trace
 
-## Evidence chain
+`MILK_CLASS_III_BASE_CENTS_PER_CWT` is the midpoint of `CALIBRATED_DAIRY.classIiiBaseCentsPerCwt`. `milkSettlementMultiplier` combines component and SCC adjustments; `milkComponentPricing` wraps it and optionally multiplies by `skillFactor` clamped to [0.5, 1.25]. Repo-wide search found `skillFactor` only in `dairy-operations.ts` itself (declaration/use) and `task-assignments.ts` (different domain), with no caller in the milk collect/sale handlers — so the skill price effect is dead.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | Component pricing has no direct tool; it is consumed by `manage_livestock action=collect` and `sell_product product=milk` (both M/A/E). | source-verified |
-| Provider schema / fallback / aliases | `sell_product` fallback admits `product`, `qty`/`quantity`, `channel`; price-like keys are filtered by `REJECTED_PRICE_ARG_KEYS`. | source-verified |
-| Dispatcher validation | `validateToolArgs`; caller price fields rejected by `sellLivestockProduct` (`PRODUCT_PRICE_ARGS`). | source-verified |
-| Handler | `registry-livestock.ts:784-792` computes components at collect; `registry-livestock-sales.ts:686-703` recomputes at sale. | source-verified |
-| Engine mutation | `src/farmbench/engine/dairy-operations.ts#deriveMilkComponents` (:450-478), `#milkSettlementMultiplier` (:487-530) using `proteinPriceAdjustmentCentsPerCwt`/`butterfatPriceAdjustmentCentsPerCwt` on `MILK_CLASS_III_BASE_CENTS_PER_CWT`, `#milkGrade` (:305-328), `#milkSettlementValueCents` (:547-555). | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/livestock-tick.ts:1057` derives components nightly for observation; no Night cash posting for components. | source-verified |
-| Persisted state / invariants | Lots carry base collect value; component multiplier is recomputed from herd state at sale, not stored on the lot; safe-integer inventory quantities enforced. | source-verified |
-| Observation | `get_herd_status.milkFatPct/milkProteinPct`; collect result data includes `fatPct`, `proteinPct`, `componentMultiplier`, `netPriceMultiplier`, `milkGrade`. | source-verified |
-| Ledger / NAV / scoring | Collect posts inventory/debt to `livestock_sales` at catalog value; `sellLivestockProduct` books the multiplier-adjusted cash once (`registry-livestock-sales.ts:704-754,817+`). | source-verified |
+| Component derivation and pricing | source-verified | `dairy-operations.ts#deriveMilkComponents` :577, `#milkComponentPricing` :727 |
+| `skillFactor` has no caller | source-verified | grep: only `dairy-operations.ts` declares/uses it |
 
-## Positive path
-
-High-fat/high-protein low-SCC herds derive a net multiplier above 1; collect books a neutral-value lot and sale credits the premium-adjusted cash.
-
-## Negative / guard path
-
-Caller-supplied `priceCents*` is rejected as `INVALID_SALE`; sub-reference components produce a multiplier below 1 without a second grade discount.
-
-## Citations
-
-`src/farmbench/engine/dairy-operations.ts#deriveMilkComponents`, `#milkComponentPricing`, `#milkSettlementMultiplier`, `#milkGrade`, `#milkSettlementValueCents`; `src/farmbench/tools/livestock/registry-livestock.ts:784-808`; `src/farmbench/tools/livestock/registry-livestock-sales.ts:666-754`.
-
-## Stage findings
-
-- No wiring defect confirmed for component derivation/settlement; economics remain runtime-unverified (MC-05).
+Finding: MC-02. No runtime probe.

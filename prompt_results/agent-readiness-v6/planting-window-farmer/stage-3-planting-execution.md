@@ -1,44 +1,41 @@
-# Stage 3 — Planting execution
+# Stage 3: Planting execution
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Trace `plant_field` from proposal to active work order, seed consumption, establishment factors, intended day and scheduler completion.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`plant_field` in `fieldWorkToolEntries` (field-work.ts, `field_work/*`); `createPlantingWorkOrder` (registry-work-order-planting.ts), `maybeActivateCropWorkOrder` (registry-work-orders.ts), `activate_work_order` (scheduler.ts:328), `applyCropWorkOrderCompletion` (crop-completion.ts).
 
-plant_field (*) with real seed units, machine and operator; proposed/queued/active states, activate_work_order, seed consumption, establishment factors, intended planting day and scheduler completion.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/field-work.ts#plant_field; src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | entries present with declared phases | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#plant_field` | seedUnits/seedLotId/machineId/operatorId/intended day aliases admitted | source-verified |
-| Dispatcher validation | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` | plant_field required alternatives present | source-verified |
-| Handler | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` | validates seed/SKU/frost/final-date and binds or queues | source-verified |
-| Engine mutation | `src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder` | real seed inventory gating | source-verified |
-| Scheduler / Night caller | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | activation binds qualified resources; creates work order | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | completion writes stand and intendedPlantingDay | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | proposed orders surface activate_work_order enabling tool | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | seed/input cost posted once on consumption | source-verified |
+| Exposed | field-work.ts#fieldWorkToolEntries plant_field | source-verified | Pass — single entry |
+| Reachable | registry-work-order-planting.ts:255-267 | source-verified | Pass — warning, not hard gate |
+| Executed | registry-work-orders.ts#maybeActivateCropWorkOrder; scheduler.ts:328 | source-verified | Pass — activation path |
+| Effective | crop-completion.ts:758-775 | source-verified | Partial — V28-01 |
+| Observable | work-order status reads | source-verified | Pass |
+| Settled/durable | crop-completion.ts#applyCropWorkOrderCompletion | source-verified | Pass |
+| Repeatable | registry.ts#TOOL_REGISTRY | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-A bound plant order consumes the exact qualified seed lot once and completes into a stand with intendedPlantingDay; a queued order stays executable via activate_work_order.
+- **Public tool/action and schema:** `plant_field` (`*`), `activate_work_order` (scheduler.ts:328, M/A/E-era activation gate)
+- **Registration and availability predicate:** One registry entry per tool; activation requires bound machine and operator and passes `machineGrounded` (registry-work-order-activation.ts:189).
+- **Handler / dispatcher validation & normalization:** Dispatcher validates/normalizes then calls `createPlantingWorkOrder`; it stores `finalPlantingOverride` from camel or snake key (registry-work-order-planting.ts:986-993, 1066).
+- **Engine mutation:** `applyCropWorkOrderCompletion` computes `plantingJanDay` (:756), `plantingFitness` (:758-764) and `lateInsuranceFactor` (:768-775).
+- **Scheduler / Night caller:** `maybeActivateCropWorkOrder` and `activateOperationWorkOrder` activate proposed/queued orders; completion runs in the scheduler system set.
+- **Persisted state and invariants:** Stand, seed inventory and work-order status persisted; invariants validated on Night close.
+- **Observation / alert / recovery:** `past_final_planting` warning and enabling tools on rejection; non-destructive.
+- **Ledger / NAV settlement:** Seed cost and establishment factor flow to lot yield/value at completion.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-INSUFFICIENT_INVENTORY prevents a booked order from paying for absent seed; rejected frost/SKU gates return specific codes without mutating seed inventory.
+- V28-01 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`
-- `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder`
-- `src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder`
-- `src/farmbench/engine/phenology.ts#createCropStand`
-
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

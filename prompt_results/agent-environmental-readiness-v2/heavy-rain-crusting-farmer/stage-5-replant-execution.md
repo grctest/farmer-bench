@@ -1,17 +1,27 @@
 # Stage 5 — Replant execution
 
-**Design intent.** `lat.md/tool-domains.md#Work-order tools` and `lat.md/scheduler.md#Work orders` describe planting work orders that bind resources and settle real cost; the prompt asks for a fresh stand with second seed/labor cost and new window effects.
+**Question**: can the agent actually replant a crust-thinned stand, with second seed and labor cost, through public tools?
 
-**Exposed / reachable / functional**
+## What works (source-verified)
 
-- `plant_field` accepts `replant: true` (generated schema key present in `input-schema-fallbacks.json`; parsed at `src/farmbench/tools/registry-work-order-planting.ts:263-266`, `:992-995`). A failed stand without the flag is refused with `REPLANT_REQUIRED` and priced `replantEconomics` advice (`:275-296`).
-- `applyPlantCompletion` explicitly supports replanting: `effectData.replant === true && (stand.stage === 'failed' || stand.replantRecommended === true)` clears the prior stand, re-books seed/population and re-runs window/germination factors (`src/farmbench/engine/crop-completion.ts:435-475`, `:580-646`).
-- A scheduler path can mint a replant order from advice (`src/farmbench/tools/registry/scheduler.ts:752-770`), and realism zones have `replantZone` + `canReplantZone` GDD feasibility (`src/farmbench/engine/crop-zones.ts:663-784`, `crop-zone-commit.ts:198-205`).
-- Seed/labor costs are real ledger postings through the scheduler (`lat.md/scheduler.md:35`, `src/farmbench/engine/scheduler/index.ts`), not notices.
+- `tools/registry-work-order-planting.ts:592-628`: on a **failed** stand, a `plant` call without `replant: true` returns `REPLANT_REQUIRED` with `replantEconomics()` (remaining GDD, surviving fraction, yield fraction 0.75, second seed cost from `provisionalCropSeedCostCents`). With `replant: true`, the work order carries `replant` (line 1058).
+- `tools/registry/scheduler.ts:845-889` can generate a replant work order when `replantFeasibleForDay(...)` holds.
+- Engine settlement honors the trigger: `engine/crop-completion.ts:711-712` allows a plant order when `replant === true` and the stand is `failed` **or** `replantRecommended === true`. A fresh stand is created with its own planting-day/window effects (`phenology.ts`).
+- Trafficability gating exists (`FIELD_NOT_TRAFFICABLE` at planting.ts:666/1363, harvest.ts:148/587), so a saturated post-rain field genuinely delays the second pass.
 
-**Broken / missing for an AI agent**
+## What is broken (source-verified)
 
-- Because the population trigger rarely fires (stage 4), the practical replant route requires the stand to be **failed** by frost/drought/drown/hail (`agronomy.ts:1060-1121`) rather than thinned by crusting; a crust-thinned but living stand cannot be replanted through `plant_field` without the hard trigger.
-- `get_replant_advice` advertises `enablingTool: 'plant'` (`observability.ts:1317`), but the registered tool name is `plant_field` (`field-work.ts:91`). A literal tool-name-following agent will call a nonexistent tool.
+**Field-level tool blocks the exact stand the engine is prepared to replant.** `registry-work-order-planting.ts:596-603`:
 
-**Fix.** Accept `replant: true` for any stand below a published thin-stand fraction (not only `replantRecommended`/`failed`), and change the advisory's `enablingTool` to `plant_field`.
+```
+const failedStand = field.cropStand?.stage === 'failed';
+if (field.cropStand !== undefined && !failedStand) return { code: 'FIELD_OCCUPIED', ... };
+```
+
+Crusting reduces emerged plants and sets `replantRecommended` but does **not** set `stage: 'failed'` (failed stage comes from `agronomy.ts:1417-1427` heat/disease paths and `crop-zones.ts:575-590` helpers). Therefore a crust-thinned stand with `replantRecommended === true` is rejected by the field-level `plant` tool with `FIELD_OCCUPIED` regardless of `replant: true`, while `crop-completion.ts` would accept it.
+
+The **zone-level** plant path (`registry-work-order-planting.ts:1358,1525`) has no `FIELD_OCCUPIED` check and forwards `replant: true` unconditionally — so the action is reachable only through zone tooling, and that path also lacks the failed/recommended precondition. This is an inconsistent public contract: the documented field path dead-ends for crust, the zone path is permissive.
+
+## Fix
+
+Change line 596 to `const failedStand = field.cropStand?.stage === 'failed' || field.cropStand?.replantRecommended === true;` so the field-level tool matches `crop-completion.ts#applyPlantWorkOrder`. Keep the `REPLANT_REQUIRED` economics branch for both cases, and add the same precondition to the zone-level path so a healthy stand cannot be overwritten. Add a tool-level test that plants a crust-thinned stand with `replant: true` and asserts a work order is created.

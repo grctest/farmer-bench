@@ -1,52 +1,54 @@
-# Stage 13 — Invariants, guard paths and 365-day durability
+# Stage 13: Invariants, guard paths and 365-day durability
 
-**Stage verdict: Partially functional.** Guard paths are specific and fail safely (validation errors, unknown ids, zone/machine/operator checks, range check on machine condition), effect-data coupling is invariant-checked, and verification state is bounded and carried through `runTick`. However the verification seam itself has no invariant validator, the incomplete-work-order guard is missing, repeated ISSUE costs are not de-duplicated, and no fixed-seed 365-day run was executed, so terminal durability and money-minting absence cannot be proven at runtime. Runtime was not re-probed.
+Checks verification and credit state survive ticks and year boundaries.
 
-## Gates
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | Same tool (source-verified). |
-| Reachable | Pass | Guard rejection codes exist (source-verified). |
-| Executed | Pass | Evaluator range check throws `RangeError` for condition outside [0,100], mapped to a rejected envelope by the dispatcher (source-verified). |
-| Effective | Partial | Missing incomplete-work guard; caller-controlled readings (source-verified). |
-| Observable+recoverable | Pass | Specific rejection codes and notices (source-verified). |
-| Settled+durable | Partial | State persists; credit has no invariant and no cash posting (source-verified). |
-| Repeatable+economical | Not verifiable | No fixed-seed 365-day probe (no runtime evidence). |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `verify_field` (order 16, domain `scheduler`, phase M/A/E) in `tools/registry/scheduler.ts#schedulerToolEntries`; `verify_ecosystem_credits` (order 124, domain `ecosystem_markets`, phase '*') in `tools/registry/advanced-systems.ts`. |
+| Exported schema | `verify_field` has a hand-written closed schema with `checkKind`/`check_kind`/`check` enum over all eight kinds, work-order ids, zone, machine/operator and caller reading overrides; `verify_ecosystem_credits` requires `recordId` and admits fieldId/loggedActions/practice. |
+| Registration / availability | Both names registered once; `TOOL_BY_NAME` duplicate guard; no livestock-only prerequisite. |
+| Handler | `src/farmbench/tools/registry/scheduler.ts#verify_field` invokes `src/farmbench/engine/verification.ts#evaluateVerificationCheck` and `recordVerificationOutcome`; ecosystem tool invokes `verifyEcosystemCreditsFromState`. |
+| Engine mutation | Records an outcome on `extendedSystems.verification.outcomes`, creates/completes a `*-V` work order, prices rework/follow-ups, and may pay the clean-audit credit with a ledger posting. |
+| Scheduler / Night caller | `priceMissingRecord` posts a `labor`/`cash` entry at check time; `advanceProcessingNight` and other night passes consume verification-adjacent seams; verification itself is synchronous in the tool handler. |
+| Persisted state / invariants | `extendedSystems.verification.outcomes`, `traceabilityCreditCents`, `creditSettlementYearIndex`; `assertVerificationState` validates and enforces credit-vs-gate agreement (`invariants-extra.ts:1812`), reached from `assertStateInvariants`. |
+| Observation / alert | `verificationFieldsFor` publishes checks/issues/missingRecords/reworkHours/auditReady; `get_records_status` exposes the credit; observations surface operations-log gaps. |
+| Ledger / NAV settlement | `recordVerificationOutcome` posts 5,000c `cash` debit / `other_income` credit when all gates are clean and `creditSettlementYearIndex` is unset (`verification.ts:740-772`); rework costs post through `priceMissingRecord` and follow-up handlers. |
+| Exact source symbols | `invariants-extra.ts#assertVerificationState`; `invariants.ts#assertStateInvariants`; `tick.ts#runTick`; `verification.ts#verificationKey#recordVerificationOutcome` |
+
+## Stage-specific reality
+
+`assertVerificationState` validates record keys/days/findings and enforces `verification.traceabilityCreditCents === cleanAuditCreditCents(state)` when outcomes exist (`invariants-extra.ts:1780-1815`); it is called from `assertStateInvariants` (`invariants.ts:135`). `runTick` validates after each tick (`tick.ts:80-105`). `verificationKey` and `creditSettlementYearIndex` carry year ordinals, so a year boundary does not duplicate a check. Low-condition, low-skill, wet-bin, missing-evidence and wrong-phase paths fail safely. No 365-day run was executed.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol (file:line) | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| `assertStateInvariants` is the single hub, run on every validated tick and persisted read | source-verified | `src/farmbench/engine/state/invariants.ts:89`; `src/farmbench/engine/tick.ts:80` | Pass |
-| Work-order operation/effect-data coupling validated | source-verified | `invariants.ts:468-496` | Pass |
-| Check kind validated against `EFFECT_VERIFY` | source-verified | `src/farmbench/engine/state/invariants-foundation.ts:803` | Pass |
-| Verification seam has no dedicated invariant | source-verified | no `verification` reference in any `invariants*.ts` (only `lastVerificationYearIndex` in `invariants-advanced-systems.ts:939-940`) | Partial |
-| Outcomes bounded at 24 | source-verified | `src/farmbench/engine/verification.ts:537-559` | Pass |
-| Credit is binary 0/5000 | source-verified | `verification.ts:540`, `622-624` | Pass |
-| Low-condition path fails safely with specific reason | source-verified | `verification.ts:165-170` | Pass |
-| Low-skill / wet-bin / missing-evidence paths produce specific reasons | source-verified | `verification.ts:212-214,284-286,381-383`; `317-324`; `175-178`; `ecosystem-markets.ts:349-370` | Pass |
-| Wrong-phase path fails at dispatcher | source-verified | `src/farmbench/tools/registry.ts:452-468`; `src/farmbench/engine/clock.ts` phase windows; `dispatcher.ts` `PHASE_NOT_ALLOWED` | Pass |
-| RangeError on invalid condition becomes a typed rejection, not a harness crash | source-verified | `verification.ts:165-167`; `src/farmbench/core/errors.ts#classifyToolError`; `dispatcher.ts:1390-1407` | Pass |
-| Verification state survives year boundary | source-verified | `verification.ts:548-555` stamps year/day; `extendedSystems` persisted by `runTick` (`tick.ts:80`) | Pass (source-only) |
-| Fixed-seed 365-day run reaches terminal state without harness faults or minting | not verified | no dispatcher probe authorized; no `bun test` / full check chain run | Not verifiable |
+| Credit-vs-gate invariant on every tick | invariants-extra.ts:1812; invariants.ts:135 | source-verified | full |
+| Fixed-seed 365-day run | not executed | runtime-probed | not performed |
 
-## Full operational trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** As stage 1; phase `M/A/E` for `verify_field`, `*` for `verify_ecosystem_credits`, with dispatcher night mutation rejection (source-verified).
-- **Registration / availability predicate.** `registry.ts:498-517`, `452-468`; `isToolAvailableInPhase`.
-- **Handler.** `scheduler.ts:520-948`; all guard returns are non-destructive (`state` unchanged).
-- **Engine mutation.** Bounded outcome append (`verification.ts:556-559`), credit recompute (`564-574`), ISSUE cost postings; no unbounded arrays or caller-controlled money amounts in the verification path (source-verified).
-- **Scheduler/Night caller.** `runTick` (`tick.ts:80`) runs the canonical system order and asserts invariants; no verification tick system. Year-boundary handling is generic state persistence, not verification-specific.
-- **Persisted state + invariants.** Invariant hub (`invariants.ts:89`) covers cross-cutting id/money/ledger/operation rules and delegates domain checks; verification seam is carried but unvalidated. Work-order effect coupling (`invariants.ts:478-491`, `invariants-foundation.ts:803`).
-- **Observation/alert.** Guard rejections surface as tool codes; ISSUE notices (`scheduler.ts:904-917`); no verification status tool (FVI-05).
-- **Ledger/NAV settlement.** Costs post through `ledger.ts:132`; `assertLedgerBalanced` is part of the invariant hub (documented in `lat.md/finance.md:11`); credit has no posting (FVI-01).
-- **Exact source symbols.** `invariants.ts#assertStateInvariants` (89), verify coupling (478-491); `invariants-foundation.ts` verify whitelist (803); `verification.ts#MAX_VERIFICATION_OUTCOMES` (538), `#recordVerificationOutcome` (543), `#evaluateVerificationCheck` (144), `#BIN_PROBE_MOISTURE_LIMIT_PCT` (104); `tick.ts#runTick` (80); `errors.ts#classifyToolError`; `dispatcher.ts` guard path (1154-1179, 1390-1407); `scoring.ts#scoreFarmRun` (813).
-- **Evidence class.** All **source-verified** except the explicitly labelled "not verified" row. `lat.md/invariants.md:7-18` is **committed-artifact**. No **runtime-probed** evidence; no seed/ruleset/opening/horizon executed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Findings raised
+## Findings
 
-- **FVI-10 (Medium)** — verification seam lacks an invariant validator.
-- **FVI-04 (High)** — no incomplete-work guard allows a check to pass before work occurs.
-- **FVI-07 (Medium)** — repeated ISSUE costs are not de-duplicated across rounds.
-- **FVI-08 (Medium)** — ISSUE records cannot be cleared by successful rework.
+none recorded for this stage
+
+## Stage verdict
+
+Structural durability is source-verified; terminal-state reachability is not runtime-proven.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

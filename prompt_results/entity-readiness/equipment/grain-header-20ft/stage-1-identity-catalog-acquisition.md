@@ -1,40 +1,41 @@
 # Stage 1 — Identity, catalog and acquisition
 
-**Verdict:** Partially functional. `grain_header_20ft` resolves as a distinct 6.1 m combine-mounted header with six-crop scope and three distinct price fields; the 7-day lead produces a dated delivery gate. The published 800000¢ opening resale is **not** the persisted value.
+**Entity:** `grain_header_20ft` · **Verdict: Mostly functional**
 
 ## Persona basis
-Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 1460 ticks. Header opening condition 60 per catalog. Evidence: source-verified + committed-artifact; arithmetic from source.
+
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
 | Trace element | Source symbol / location | Evidence class |
 |---|---|---|
-| Public tool + schema | `buy_machine` (`tools/registry/machinery.ts:309-505`); generated schema keys `equipmentId/equipment_id`, `machineId/machine_id`, `used`, `financed`, `optionIds` in `tools/input-schema-fallbacks.json` (`buy_machine`) | source-verified |
-| Registration / availability | `TOOL_REGISTRY` uniqueness asserted (`tools/registry.ts:380-441`); `availableToolsForState` phase `M/A/E` (`tools/registry.ts:498-517`); `providerVisibleTools`/`exportToolSchemas` (`:520-522`, `:586-609`) | source-verified |
-| Handler | `buy_machine` invoke: catalog lookup `:317-330`, used/new price `:333-354`, lead time `:355`, duplicate machine id `:359-363`, financed path `:364-417`, cash check `:418-424`, machine record `:430-462`, posting `:463-480`, `buyMachine(..., cashAlreadyPosted:true)` `:481-483` | source-verified |
-| Engine mutation | `engine/equipment-acquisition.ts#buyMachine`; `applyEffects` posts equipment debit/cash credit once (`engine/effects.ts#applyEffects`) | source-verified |
-| Scheduler / Night | `machineDelivered` gate consumed at activation (`engine/scheduler/machine-capability.ts:93-104`) and capacity (`engine/scheduler/capacity.ts:65,91`); tick system `machinery` in `engine/tick.ts:35` | source-verified |
-| Persisted state + invariants | `machine.machineId`, `equipmentId`, `condition`, `resaleValueCents`, `fullConditionValueCents`, `availableDay/availableYearIndex`, `leadTimeDays` (`machinery.ts:430-462`); unique machine IDs + non-negative resale in `engine/state/invariants.ts:795,896-902` | source-verified |
-| Observation / alert | `get_machinery_status` publishes `headerId`, `resaleValueCents`, `fullConditionValueCents`, `conditionAtResaleCents` (`tools/registry/machinery.ts:184-300`); pending deliveries via observation `pendingInputs`-style view (`engine/observe.ts`) | source-verified |
-| Ledger / NAV settlement | Equipment/cash post `machinery.ts:463-480`; scoring machinery bucket sums `machine.resaleValueCents` (`engine/scoring.ts:461-462,510,549`) | source-verified |
-| Catalog identity | `catalog/equipment.ts#parseEquipmentCatalog` (`:164-196`) validates unique IDs, starting fleet references, orphan implements; `validateMachine` enforces `kind==='header' ⇒ mount==='combine'` (`:201-204`) | source-verified |
+| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
+| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
+| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
 ## Evidence matrix
 
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Exactly one `grain_header_20ft` entry, distinct from `corn_header_8row` | `catalog/data/equipment.json:658-690` vs `:692-717`; duplicate-ID throw `catalog/equipment.ts:171-174` | committed-artifact + source-verified | Exposed | PASS |
-| Name "Grain header (20 ft)", kind `header`, mount `combine`, width 6.1 m | `equipment.json:658-665` | committed-artifact | Exposed | PASS |
-| Six-crop scope soybean/winter_wheat/oats/barley/canola/dry_bean | `equipment.json:676-683` | committed-artifact | Effective | PASS |
-| 2,800,000 / 1,470,000 / 63,000 are distinct fields, not aliases | `equipment.json:672-674` (`purchase_price_cents`, `used_price_cents`, `lease_cents_per_month`) | committed-artifact | Exposed | PASS with label caveat (F-09): 63,000 is a **monthly** lease over 12 months (`tools/registry/machinery.ts:683+`), not "daily hire"; 1,470,000 is used price, not "replacement/finance". |
-| 7-day lead creates dated queued delivery | `equipment.json:688`; `machinery.ts:355,425-460`; `machineDelivered` at `machine-capability.ts:93-104` | source-verified + committed-artifact | Executed / Effective | PASS |
-| Starting condition 60 persisted | `equipment.json:907-910`; `engine/scenario.ts:346-364` | committed-artifact + source-verified | Settled | PASS |
-| Published 800000¢ resale at condition 60 persisted | `equipment.json:910` vs `scenario.ts#STARTING_FLEET_VALUE_FACTOR=0.6` (`:42`), resale `= 800000*60*0.6/100 = 288000` (`scenario.ts:356-361`) | source-verified arithmetic | Effective / Settled | **FAIL (F-01)** — persisted resale is 288000¢; full-condition basis 480000¢. Not a runtime claim. |
-| Second purchase cannot mint unpriced header / bypass lead | duplicate-id check `machinery.ts:359-363`; lead recomputed from catalog `:355,425-429`; `used:true` documented immediate-delivery path `:331-341` | source-verified | Effective | PASS (with documented used-market immediacy) |
-| Cash debited once | `applyEffects` single post `machinery.ts:463-480`; `buyMachine` `cashAlreadyPosted` `:481-483` | source-verified | Settled | PASS |
+| One unambiguous 6.1 m combine header entry | `equipment.json:768-800`; duplicate-ID guard `catalog/equipment.ts:183-189` | source-verified | Exposed | PASS |
+| Three distinct price figures | 2800000 / 1470000 / 63000 at `equipment.json:782-784` | committed-artifact | Effective | PASS |
+| 7-day lead produces a dated queue | `lead_time_days: 7` (`equipment.json:798`); `machinery.ts#leadTimeDaysFor` `:539` | source-verified | Executed | PASS |
+| Condition 60 / 800000¢ persisted | `scenario.ts:400,401-404` with invariant `:419-434` | source-verified | Settled | PASS |
+| Cash debited once / unique ID | `tools/registry/machinery.ts` buy path + `invariants.ts:104` | source-verified | Settled | PASS |
 
 ## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL (F-01, F-09) · Observable PASS · Settled PARTIAL (F-01) · Repeatable PARTIAL (lead-time basis).
+Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PARTIAL (GH-04).
 
 ## Findings
-F-01 (High), F-09 (Medium). See `findings-and-fixes.md`.
+
+- **GH-04 (Medium)** — Published resale anchor is not the cash realisation for the 20 ft header. Exact fix and regression scenarios: `findings-and-fixes.md`.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

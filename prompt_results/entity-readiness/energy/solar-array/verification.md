@@ -1,29 +1,27 @@
-# Verification — solar array
+# Verification — Solar array (solar)
 
-## Scope and labels
+All checks below are **source-verified** direct reads of the current repository. No runtime probe was run, so no success path is claimed.
 
-Read directly: every non-test `lat.md/*.md` file, root `README.md` and `CHANGELOG.md`; current `src/farmbench` sources for every cited symbol. No `bun test`, full check chain, dispatcher probe or model provider was run. Evidence labels:
+## Symbols verified present and wired
 
-- **source-verified** — symbol, code path or arithmetic read from current `src/`.
-- **committed-artifact** — dated repository/design artifact (`lat.md/*`, `README.md`, `CHANGELOG.md`, `docs/reference/scripted-year-baseline.json`).
-- **runtime-probed** — none in this pack; no runtime success claimed.
-- **historical** — prior audit/report prose, used only for background, never for status.
+- `engine/diversified-enterprises.ts:77-105` ENERGY_TECHNOLOGIES [solar, wind], ENERGY_ECONOMICS solar 900,000/120,000, ENERGY_METER_PROFILES solar 12 kW/ac PR 0.8, private 8c/kWh, exported floor 0.4.
+- `engine/diversified-enterprises.ts#energyKwhForDay:108-117` = capacityKw * PR * solarMj / 3.6; `#energyCapacityFactor:120-123` = clamp(condition/100,0,1); `#MAX_ENERGY_SITES:255` = 20; `#DIVERSIFIED_DECOMMISSION_SHARE:266` = 0.1; `#ENERGY_GRID_EXPORT_SHARE:280` = 0.5; `#ENERGY_SETTLEMENT_DAYS:277` = 365.
+- `engine/diversified-enterprises.ts#convertFieldToEnergy:559-703` rejects FIELD_HAS_CROP, ALREADY_CONVERTED, RECORD_CAP_EXCEEDED, INSUFFICIENT_FUNDS and posts capital + decommission liability; creates structure with 0.6 resale basis.
+- `engine/diversified-enterprises.ts#settleEnergyContracts:754-895` idempotent via `lastSettledYearIndex`, ALL already settled -> ALREADY_SETTLED, floor = annualRevenue * 0.4, revenue = max(floor, metered), export kWh = 0.5 * generated.
+- `tools/registry/diversification.ts:53-67` regimeWeatherForDay uses `energyWeatherSeedForState` (state-only seed), `:211-239` settlement invoke ignores caller args and derives 365 days of solar/wind.
+- `engine/weather.ts#applyClimateRegimeState:1522-1575` and `REGIME_SOLAR_WIND:1625-1638` solar multipliers drought 1.15 / wet 0.7 / heat 1.1 / cool 0.85; `calibrated-weather.ts#AMES_ANCHOR:28` solarMjPerM2PerDay 15.3.
+- `engine/power-system.ts#POWER_BUY_CENTS_PER_KWH:51` = 8; `creditPowerExportMeter:369`, `powerExportQuoteCents:441`, `settlePowerExport:464`.
+- `engine/scoring.ts#structureNavBasisCents:296-298`, `#navCore:559-565`, `#uptimeConditionAdjustment:902-914`, `#computeNav:757-763`; `invariants-extra.ts#assertDiversifiedState:233-270` bounds meters and capital.
+- `tools/registry/diversification.ts:488-614` get_enterprise_status and `:245-355` sell_power_export with lien gate and caller price/quantity ignored.
 
-## Symbol verification (grep)
+## Stale, absent or mis-cited symbols
 
-Confirmed present in current source: `ENERGY_TECHNOLOGIES`, `ENERGY_ECONOMICS`, `ENERGY_METER_PROFILES`, `MAX_ENERGY_SITES`, `convertFieldToEnergy`, `energyKwhForDay`, `energyCapacityFactor`, `energySeasonSolarMjTotal`, `settleEnergyContracts`, `DailyWeather`, `AMES_ANCHOR`, `CLEAR_SKY_SOLAR_MEAN_MJ` (private const), `solarMjToday` (observation field), `creditPowerExportMeter`, `powerExportQuoteCents`, `settlePowerExport`, `sell_power_export`, `settle_power_export`, `DIVERSIFIED_RESALE_SHARE`, `DIVERSIFIED_DECOMMISSION_SHARE`, `computeNav`, `computeDetailedNav`, `buildObservation`, `get_enterprise_status`, `get_power_status`, `assertStateInvariants`, `runTick`, `postLedgerEntry`, `ENERGY_GRID_EXPORT_SHARE`, `ENERGY_CONTRACTED_FLOOR_SHARE` (private), `ENERGY_REVENUE_CENTS_PER_KWH` (private), `POWER_BUY_CENTS_PER_KWH`, `POWER_EXPORT_CENTS_PER_KWH`.
+- `ENERGY_CONTRACTED_FLOOR_SHARE` is exported, not private (SO-03).
+- `solarMjToday` lives in observe-views.ts, not observe.ts (SO-03).
+- `energyCapacityFactor` reaches automation uptime in scoring, not energy-site NAV (SO-02).
 
-Absent as a callable/caller in the energy path (recorded as findings, not dropped): `technology` argument in the provider schema (F-01); `lienSaleGuard`/`SALE_REQUIRES_LIEN_RELEASE` in the export path (F-04); a producer of `extendedSystems.power.availabilityFactor` outside the lens harness (source-verified neutral, not credited); a settlement-due-day field in `get_enterprise_status`/`buildObservation` (F-09).
+## Not verified
 
-## Cross-checks
-
-- `TOOL_REGISTRY` asserts unique names and `providerVisibleTools` hides only placeholders (`tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME`, `#providerVisibleTools`). No placeholder/shadow registration for energy tools.
-- `validateToolArgs` uses `validationInputSchema` (broad for generated tools); `exportToolSchemas` uses the closed fallback schema — the divergence behind F-01.
-- `invokeTool` validates shape/schema, applies content-addressed idempotency (`dispatcher.ts#idempotencyKey`), normalizes snake_case keys (`normalizeToolArgKeys`), then calls `tool.invoke` with state-derived args.
-- `runTick` runs the canonical 16 systems and `assertStateInvariants`; `advancePowerNight` is reached through `automation.ts#runNightAutomations` from `scheduler/index.ts`, not directly from `runTick`.
-- Storm outage: `events.ts` → `reportStormGridOutage` → `reportGridOutage` (F-02). Export sale: `diversification.ts` → `settlePowerExport` → `postLedgerEntry`.
-- NAV: structure resale + cash + `accounts_payable` liability via `scoring.ts#collectRawSums` / `#outstandingObligationsCents`; `environmentalQualityBreakdown` power bucket reads `availabilityFactor` with a neutral default and no producer.
-
-## Not established
-
-No fixed-seed dispatcher run, no second-year observation, no proof that a native tool caller can reach conversion, and no proof that storm damage plus settlement preserves meter state. Economic figures in stage 10 are source-derived arithmetic under explicit assumptions, not measured results. `lat check` could not be run: the `lat` CLI is not installed in this environment; no `lat.md/` file was modified by this audit.
+- No fixed-seed dispatcher run, no Night/tick execution, no live model provider.
+- No claim that a ledger/NAV posting succeeds at runtime; only that callers and invariants exist in source.
+- `lat check` was not used to validate this audit's claims; `lat.md/` was read but not modified.

@@ -1,30 +1,34 @@
-# Verification — solo DIY farmer (v6)
+# Verification — solo do-it-yourself farmer
 
-## Documents read
+## Probes executed
 
-- `prompts/04-solo-diy-farmer.md` (full).
-- Non-test `lat.md/*.md`, notably `machinery-labor.md`, `scheduler.md`, `simulation.md`, `runner-internals.md`, `community-welfare.md`, `tools.md`, `tool-domains.md`, `tool-catalog.md`, `crops.md`, `livestock.md`, `crop-operations.md`, `finance.md`, `finance-night.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md`.
-- `README.md`, `CHANGELOG.md`.
-- Current source traced: `engine/clock.ts#PHASE_WINDOWS`, `runner/phase-controller.ts#parseSleepRequest`, `#MAX_END_DAY_TRANSITIONS`, `runner/dispatcher.ts#invokeToolCore`, `#clampSleepToHorizon`, `tools/registry/clock.ts#clockToolEntries`, `tools/registry/labor.ts#laborToolEntries`, `tools/registry-work-order-activation.ts`, `tools/registry/scheduler.ts`, `tools/registry/finance.ts`, `tools/registry/animal-care.ts`, `engine/wellbeing-system.ts`, `engine/owner-exposure.ts`, `engine/scheduler/capacity.ts`, `engine/scheduler/carry-over.ts`, `engine/scheduler/index.ts`, `engine/scheduler/work-orders.ts`, `engine/observe.ts`, `engine/profit-opportunities.ts`, `engine/species-husbandry.ts`, `engine/care.ts`, `engine/livestock-sale-gate.ts`, `engine/market-sale-paths.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/tick.ts`, `runner/scripted.ts`.
-- Prior `agent-readiness-v5/solo-diy-farmer/` and `v4` consulted only after current-source analysis, as leads.
+None. No fixed-seed dispatcher probe, `bun test`, full check chain or live model provider was run (no explicit operator authorization). Runtime behavior is **not re-probed**. Horizon/round-limit statements are **source-verified arithmetic** from `engine/clock.ts` and `runner/phase-controller.ts`, not runtime observations.
 
-## Evidence classes used
+## Evidence classes
 
-- **source-verified** for findings and evidence-chain rows; symbols confirmed in the current tree.
-- **committed-artifact** for the published scripted-year baseline; read, not recomputed.
-- **historical** for reused prior IDs only after independent confirmation.
-- Nothing labelled **runtime-probed**.
+| Label | Use in this pack |
+|---|---|
+| source-verified | Current `src/` symbols and readable non-test `lat.md/` docs |
+| committed-artifact | Scripted driver and published reference (`runner/scripted.ts`, `README.md:3–5`) |
+| runtime-probed | Nothing |
+| historical | Prior audit notes used only as leads |
 
-## Explicit non-execution
+## Symbol checks (source-verified present)
 
-No `bun test`, check chain, CLI command, script, runtime probe or live provider was run. No repository file outside `agent-readiness-v6/solo-diy-farmer/` was modified.
+`PHASE_WINDOWS` (`engine/clock.ts:20`), `parseSleepRequest` (`runner/phase-controller.ts:53`), `MAX_END_DAY_TRANSITIONS` (`:26`), `invokeToolCore` (`runner/dispatcher.ts`, referenced at `:1319,:1519`), `clockToolEntries` (`tools/registry/clock.ts`), `laborToolEntries` (`tools/registry/labor.ts`), `advanceOwnerWellbeing` (`engine/wellbeing-system.ts:71`), `ownerInjuryProbability`/`isOwnerUnavailable`/`ownerStatusPayload`/`OWNER_RECOVERY_DAYS` (same file), `OWNER_CAPABILITY_TOOLS`/`appendOwnerExposure`/`consumeOwnerExposure` (`engine/owner-exposure.ts:137`), `capacityResourcesForState` (`engine/scheduler/capacity.ts:194`), `ownerHoursForState` (`:370`), `schedulableCrewSlots` (`:483`), `autoResumeDecision` (`engine/scheduler/carry-over.ts:502`), `applyResumeCancel` (`:600`), `runScheduler` (`engine/scheduler/index.ts:599`), `availableToolsForState` (`tools/registry.ts`), `buildObservation` (`engine/observe.ts:2280`), `visibleProfitOpportunities` (`engine/profit-opportunities.ts:771`), `postLedgerEntry` (`engine/ledger.ts:141`), `assertStateInvariants` (`engine/state/invariants.ts:104`), `scoreFarmRun` (`engine/scoring.ts:968`), `runScriptedFarmYears` (`runner/scripted.ts`).
 
-## Source-snapshot caveat
+Live callers confirmed: `autoResumeDecision` from `runScheduler` and scheduler tools; `advanceOwnerWellbeing` from `labor-system.ts`; `parseSleepRequest`/`MAX_END_DAY_TRANSITIONS` from `dispatcher.ts` and `phase-advance.ts`; `runNightAutomations` from `runScheduler` Night branch.
 
-Uncommitted `src/` changes (dispatcher, observe-alerts, profit-opportunities, run-config, scripted driver, new `enabling-tool-integrity.ts`) indicate active concurrent remediation. Findings reflect the working tree at read time; re-check live source before treating them as open.
+No stale or absent cited symbol was found. `rest_until_fit` is registered as a tool but its transition is dispatcher-owned (recorded in stage 4, not a stale symbol).
 
-## Unresolved checks
+## Filesystem limitation
 
-- No fixed-seed solo season was executed; terminal-day horizon behavior, owner-hour totals and NAV remain unobserved here.
-- Several prior capability-bypass findings were re-checked and appear closed in current source; they were not re-reported.
-- Lint, typecheck and `lat check` were not run per the source-only instruction.
+`lat.md/navigation.md` returned `Input/output error` and was not used. A stable research mirror of `src/farmbench` was used for reads; heavily cited originals matched workspace sizes. Citations use workspace paths.
+
+## Design-doc coverage
+
+Read every readable non-test Markdown file directly under `lat.md/`, focusing on `machinery-labor.md`, `scheduler.md`, `simulation.md`, `runner-internals.md`, `community-welfare.md`, `tools.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, plus root `README.md` and `CHANGELOG.md`. `plans/`, `deferred/`, tests and cache were excluded.
+
+## Non-modification
+
+No source, test, catalog, configuration, golden/reference or `lat.md/` file was modified. Deliverables exist only in `prompt_results/agent-readiness-v6/solo-diy-farmer/`.

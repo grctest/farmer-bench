@@ -1,43 +1,37 @@
-# Subsoiler individual-entity audit — index
+# Subsoiler — agent-readiness audit index
 
-Scope: one entity, the `subsoiler` tillage T1 implement ("Subsoiler"), audited end to end against current `src/` only. Not a tillage-enterprise, whole-farm, or season audit. All findings are **source-verified** against the files cited with `file:line`; no dispatcher probe, `bun test`, full check chain, or live provider was run. Runtime behavior is **not re-probed**.
+Scope: the single `subsoiler` machine (`Subsoiler`), subsoiler/T1, 150 hp, 3 m, catalog-derived, till, 7-day lead lead, prices 900,000 / 472,500 / 20,250 cents; starting state: No starting-fleet row; the unit must be bought or leased. Used purchase basis finding S2 applies.. Read-only, source-first audit. Source, tests, catalogs, config, `lat.md/` and sibling audit folders were not modified.
 
-## Verdicts
+## Persona and evidence posture
 
-| Dimension | Verdict |
-|---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — catalog identity, acquisition cash/lead, wear, breakdown, repair, auction/NAV and a generic compaction write-back are live; the defining deep-tillage seams (depth/shank settings, draft/width-derived capacity, tractor-attachment and horsepower enforcement at dispatch, implement fuel/cold truth) are absent or bypassable. |
-| Economic viability | **Not verifiable** from source only. No authorized fixed-seed run; work-order capacity is caller-controlled, so per-pass cost/benefit cannot be derived. Published seed-3 whole-farm reference profit is **committed-artifact** evidence, not subsoiler-entity evidence. |
+- Fixed inputs recorded for any evidence used: seed **3** (the only profitable published reference seed), ruleset **`standard`**, opening **`CANONICAL_OPENING_ID`** (`src/farmbench/engine/state/opening-scenarios.ts`), horizon **365 days / 1460 ticks**. No seed-1 or generic reference profitability is attributed to this entity.
+- All material claims are **source-verified**; committed reference artifacts are **committed-artifact** evidence only; prior audit claims are **historical**. **runtime-probed**: none — no dispatcher probe was authorized or run.
+- No `bun test`, full check chain, or live model provider was used.
 
-## Analysis frame (declared, not runtime-probed)
+## Verdict summary
 
-- Seed: 1 (declared frame only; no dispatcher probe authorized)
-- Ruleset: `standard` (`engine/run-config.ts#parseRulesetId`); canonical opening `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID:23`)
-- Horizon: 365 days / 1460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR:12`, `#TICKS_PER_CROP_YEAR:30`)
-- Evidence classes: `source-verified`, `committed-artifact`, `runtime-probed` (none), `historical`
-- Adjacent prior audits (agent-readiness*/, sales) were not consulted for status; only current `src/` established findings.
+- **Overall: Partially functional**
+- **Technical support: Partially functional** — catalog/acquisition, configuration gates, scheduler, wear/service/repair, lay-up/cold exposure, settlement and invariants are live; the residual gaps below are notice-only, invisible-to-agent or unwired seams.
+- **Economics: Not verifiable** — no fixed-seed 365-day entity run was performed, so no entity margin or capacity-attributable profit delta is claimed.
 
-## Stage documents (one per prompt §3)
+## Stage documents (§3 of the prompt)
 
 | Stage | File | Bottom line |
 |---|---|---|
-| 1. Identity, catalog, acquisition | `stage-01-identity-catalog-acquisition.md` | Prices/lead/used condition correct, cash posts once; lease expiry/return unwired. |
-| 2. Work enabled & compatibility | `stage-02-work-enabled-compatibility.md` | 150 hp check exists at activation but is skippable and bypassed by scheduler auto-dispatch; switch time only adds km. |
-| 3. Best/worst field conditions | `stage-03-field-conditions.md` | Trafficability/moisture gates and weather wear multipliers live; depth-of-compaction read is a single scalar with no shank reach. |
-| 4. Settings, depth, calibration | `stage-04-settings-depth-calibration.md` | No till depth/spacing seam anywhere; generic relief applied to every pass. |
-| 5. Operation, capacity, refuel | `stage-05-operation-capacity-fuel.md` | Capacity caller-supplied (6 m/6 kph default), not catalog 3 m/draft/depth; phantom `refuel` tank on subsoiler. |
-| 6. Wear, service, breakdown | `stage-06-wear-service-breakdown.md` | Wear/breakdown live; scheduled maintenance is an ungated full reset. |
-| 7. Repair and parts | `stage-07-repair-parts.md` | Downtime/quote/ledger live; yard skill/crew gate skippable without `workerId`. |
-| 8. Winter lay-up & cold start | `stage-08-lay-up-cold-start.md` | Lay-up charges and persists; cold-exposure/cold-start dead for an unfueled subsoiler. |
-| 9. Crop-enterprise interaction | `stage-09-crop-interaction.md` | Till compaction reaches harvest grading/NAV; no drainage or rooting-depth effect. |
-| 10. Resale, auction, NAV | `stage-10-resale-auction-nav.md` | Engine-derived book, commission/transport/noise correct; leased-machine sale/auction guards dead. |
-| 11. Failure modes & recovery | `stage-11-failures-recovery.md` | Most rejections specific and non-destructive; some enabling-tool notices unmapped. |
-| 12. Profit, invariants, repeatability | `stage-12-profit-invariants-repeatability.md` | Invariants/NAV hold structurally; profitability not verifiable source-only. |
+| 1 Identity, catalog and acquisition | `stage-01-identity-catalog-acquisition.md` | Source-verified; see stage gate matrix and notes |
+| 2 Work enabled and compatibility | `stage-02-work-enabled-compatibility.md` | Source-verified; see stage gate matrix and notes |
+| 3 Best and worst field conditions | `stage-03-field-conditions.md` | Source-verified; see stage gate matrix and notes |
+| 4 Settings, depth and calibration | `stage-04-settings-depth-calibration.md` | Source-verified; see stage gate matrix and notes |
+| 5 Operation, capacity, buffers and refuel | `stage-05-operation-capacity-fuel.md` | Source-verified; see stage gate matrix and notes |
+| 6 Wear, service and breakdown | `stage-06-wear-service-breakdown.md` | Source-verified; see stage gate matrix and notes |
+| 7 Repair and parts | `stage-07-repair-parts.md` | Source-verified; see stage gate matrix and notes |
+| 8 Winter lay-up and cold start | `stage-08-lay-up-cold-start.md` | Source-verified; see stage gate matrix and notes |
+| 9 Interaction with the crop enterprise it serves | `stage-09-crop-interaction.md` | Source-verified; see stage gate matrix and notes |
+| 10 Resale, auction and NAV | `stage-10-resale-auction-nav.md` | Source-verified; see stage gate matrix and notes |
+| 11 Failure modes and recovery | `stage-11-failures-recovery.md` | Source-verified; see stage gate matrix and notes |
+| 12 Profit, invariants and repeatability | `stage-12-profit-invariants-repeatability.md` | Source-verified; see stage gate matrix and notes |
 
-## Cross-cutting
+## Other deliverables
 
-- `findings-and-fixes.md` — ranked Critical/High/Medium/Low findings, each with exact fix symbol and positive/negative regression scenarios.
-- `verification.md` — evidence-class register, gate coverage, and what was or was not re-probed.
-
-Finding IDs referenced across stage docs: SUB-01 … SUB-14 (see `findings-and-fixes.md`).
+- `findings-and-fixes.md` — severity-ranked findings with exact file/symbol fixes and positive/negative regression scenarios.
+- `verification.md` — evidence classes, gate coverage, claim classification, verdicts and explicit non-claims.

@@ -1,68 +1,52 @@
 # Stage 10 — Interaction with the crop and enterprise served
 
-Mulching earns its keep by terminating a cover for biomass N and residue, and by
-the mulch-before-cultivate yield leg. Both effects are real, but they are split
-across two completion handlers and an unpriced parallel path.
+**Scope:** the single `mulcher` machine (`Mulcher`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| `terminate_cover` work order moves cover state, N and residue | `crop-operations.ts#applyFieldOperationCompletion` (1013-1019), `#applyCoverTermination` (963-998) | source-verified | Effective |
-| N credit from biomass via `coverCropNitrogenCredit` (3% N) | `soil.ts#coverCropNitrogenCredit` (892-896) | source-verified | Effective |
-| Residue return `+0.6 × biomass`; weed seedbank ×0.85 | `crop-operations.ts:989-995` | source-verified | Effective |
-| `mulch` stamps `lastMulchYearIndex/Day` and residue ×0.6 | `crop-operations.ts:1207-1215` | source-verified | Effective |
-| Mulch-before-till bonus (+2.5%) priced at settlement for stubble crops | `crop-completion.ts:555-571`; `yield.ts#MULCH_BONUS_LEG` (446-463); `timing-curves.ts#MULCH_BONUS_CROPS` (825) | source-verified | Effective / Settled |
-| `terminate_crop` effect handler removes only the stand | `crop-completion.ts:1431-1441` — N/residue already applied by `applyFieldOperationCompletion` earlier, so no double count | source-verified | Settled |
-| `terminate_intercrop` banks N and residue with zero cash and no machine | `intercropping.ts#terminateIntercrop` (354-403); tool `registry/intercropping.ts:97` | source-verified | Effective — **MUL-009** |
-| Non-cover stand can be terminated silently | `createTerminateWorkOrder` (1412-1447) checks only `cropStand !== undefined`; `applyCoverTermination` returns unchanged for non-cover | source-verified | Recoverable — **MUL-010** |
-| Wrong field refused | `createOperationWorkOrder` `UNKNOWN_FIELD`/`NO_CROP` (193-195, 1412-1420) | source-verified | Recoverable |
+| mulcher catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema.** `terminate_crop` (`domain: field_work`,
-  phase `M/A/E`) creates `terminate_cover` with
-  `effectData:{kind:'terminate_crop'}`; `start_work_order operation=mulch`;
-  `terminate_intercrop` (`domain: intercropping`, action `terminate`) operates on
-  an `intercrop` seam. Schemas admit `fieldId`, `machineId`, `operator`.
-- **Registration / availability predicate.** `terminate_crop` is order 15.2 in
-  `field-work.ts:334-344`; `terminate_intercrop` is in
-  `registry/intercropping.ts`; all in `TOOL_REGISTRY` once, phase `M/A/E`.
-- **Handler.** `createTerminateWorkOrder` requires a standing crop and
-  `maybeActivateCropWorkOrder` either binds a machine/operator or leaves an
-  actionable proposal (`registry-work-orders.ts#maybeActivateCropWorkOrder`,
-  1452-...). `terminateIntercrop` requires an intercrop seam at least
-  `INTERCROP_MIN_TERMINATION_AGE_DAYS` (30) old.
-- **Engine mutation.** `applyCoverTermination` removes `cropStand`, applies N
-  through `applyNutrients` (invariant-preserving flux), adds residue and cuts
-  weed seedbank (`crop-operations.ts:983-996`). `applyFieldOperationCompletion`
-  for `mulch` reduces residue and stamps the date (1207-1215). At harvest,
-  `crop-completion.ts:555-571` reads the mulch stamp and credits `MULCH_BONUS_LEG`
-  through `yield.ts#harvestedYield`.
-- **Scheduler / Night caller.** `runScheduler` invokes both completion hooks for
-  every completed order (`scheduler/index.ts:1623-1691`), skipping the
-  whole-field hook for zoned commits to avoid double counting.
-- **Persisted state + invariants.** `FieldState.cropStand`, `residueKgHa`,
-  `forageKgHa`, `intercrop`, `lastMulchYearIndex`, soil N pools; nutrient mass
-  balance is checked by `assertStateInvariants` (`invariants.ts` soil pass).
-- **Observation / alert.** Field observation exposes `soilNitrateKgHa`,
-  `residueKgHa`, `forageKgHa`, `intercropCompanion` (`observe-views.ts:1300-1324`);
-  there is no explicit before/after diff for the N/residue the agent paid for.
-  `intercropAlerts` surfaces unterminated companions (`intercropping.ts:428-...`).
-- **Ledger / NAV settlement.** No direct sale; the benefit lands in soil N and
-  residue, then in harvested yield/NAV at settlement. `terminateIntercrop`
-  returns `costCents: 0`, so it is a free benefit path (MUL-009).
-- **Exact symbols:** `applyCoverTermination`, `applyFieldOperationCompletion`,
-  `applyCropWorkOrderCompletion`, `terminateIntercrop`, `plantIntercrop`,
-  `coverCropNitrogenCredit`, `MULCH_BONUS_LEG`, `MULCH_BONUS_CROPS`,
-  `intercropFactor`.
-- **Evidence class:** source-verified.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gate results
+## Stage notes
 
-Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL (free parallel
-path and non-cover termination) · Observable PARTIAL (no before/after readout) ·
-Settled PASS · Repeatable PASS for zoned/whole-field paths.
+- `terminateIntercrop` and the `terminate_cover` completion path move cover state, biomass N and residue (`src/farmbench/engine/crop-operations.ts:1227-1245`, `src/farmbench/engine/intercropping.ts`, `src/farmbench/engine/crop-completion.ts:880-914`).
+- `mulch` completion moves residue, compaction and `lastMulchYearIndex` (`src/farmbench/engine/crop-operations.ts:1542-1603`); a later plant on the same field earns the mulch-before-till bonus when the stamps align (`src/farmbench/engine/crop-completion.ts:880-914`).
+- The advertised 5% residue-incorporation calibration loss is not consumed (finding M-01).
 
-**Stage verdict: partially functional.** Findings MUL-009, MUL-010; the
-condition-blind mulch effect is MUL-008.
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

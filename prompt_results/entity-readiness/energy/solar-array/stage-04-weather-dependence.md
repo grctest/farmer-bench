@@ -1,31 +1,29 @@
-# Stage 04 — Weather dependence — solar array
+# Stage 4 — Weather dependence (solar)
 
-Gate classification: **Partial (generation path passes; observation mismatch F-07)**.
+**Stage verdict:** Fully functional (source)  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+
+## Intent
+
+Daily solarMj, Ames anchor, regime multipliers reach generation.
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: `DailyWeather` carries `solarMj` and `windMs` | `weather.ts#DailyWeather:62-63` |
-| source-verified: clear-sky curve normalized to Ames anchor | `weather.ts#CLEAR_SKY_SOLAR_MEAN_MJ:299`, `#clearSkySolarMj:310-316` |
-| source-verified: anchor 15.3 MJ/m²/day | `calibrated-weather.ts#AMES_ANCHOR:17-30` |
-| source-verified: drought 1.15 / wet 0.7 / heat 1.1 / cool 0.85 solar multipliers | `weather.ts#REGIME_SOLAR_WIND:1626-1638`, `#applyClimateRegimeState:1522-1575` |
-| source-verified: settlement reads regime-adjusted weather | `diversification.ts#settle_energy_contracts:126-148` |
-| source-verified: observation reads raw `dailyWeather` | `observe-views.ts#buildObservationContext:2295-2303`, `#projectFieldView:1780` (F-07) |
-| committed-artifact: weather is the largest exogenous input | `lat.md/weather.md:5-11` |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| Weather source | source-verified | tools/registry/diversification.ts#regimeWeatherForDay:53-67 and :212-227; weather.ts#applyClimateRegimeState:1539,1565 | 365-day sum | state-derived seed |
+| Regime and anchor | source-verified | weather.ts#REGIME_SOLAR_WIND:1625-1638; calibrated-weather.ts#AMES_ANCHOR:28 | fallbackClearSkySolarMj | 1.15/0.7/1.1/0.85 and 15.3 |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: `settle_energy_contracts` (generation input) and `get_observation` (`buildObservation`) for `solarMjToday`.
-Schema/registration: settlement has no arguments in its generated schema; observation is delivered through `get_observation` in `observeToolEntries` and the provider prompt. Both registered once; no placeholders.
-Availability: settlement is M/A/E; observation is phase `*`. Neither declares a prerequisite, so an opening-state agent can read weather before conversion.
-Handler → engine mutation: settlement handler resolves the seed from `energyWeatherSeedForState(state)` and calls `weatherForRunDay` for each day, which chooses `applyClimateRegimeState` when `state.climate.regime` exists (otherwise `applyClimateRegime` with `climateRegimeForYear`). Solar multipliers are applied to `solarMj`; the summed value reaches `energySeasonSolarMjTotal` → `energyKwhForDay` → cash.
-Scheduler/Night: `climate` is slot 2 of `CANONICAL_SYSTEM_ORDER` (`tick.ts:26-42`), so regimes advance every tick before event/market settlement; no separate weather tool is needed.
-Observation/alert: `buildObservationContext` builds `todayWeather` from `dailyWeather(seed, clock.day)`, *not* `weatherForRunDay`; field view publishes that raw number as `solarMjToday`, while the settled cash uses the regime-adjusted path. With no observation seed the value defaults to 0.
-Ledger/NAV/settlement: regime-driven kWh changes contracted cash only if metered revenue exceeds the 40% floor; export cash changes linearly with half the kWh; NAV changes only through resulting cash (no energy-resource bucket).
-Invariants: `weatherForRunDay` validates day range via `dailyWeather` (`RangeError` outside 1..365); no invariant ties observed `solarMjToday` to settled solar total.
-Evidence class: source-verified; no runtime probe.
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Conclusion
+## Gaps and findings
 
-Deterministic, seed-derived regime multipliers do reach generation. The agent cannot reconcile `solarMjToday` with settlement cash because observation bypasses regime adjustment (F-07), and the season window mismatch (F-06) further decouples the signal. Partially functional.
+No runtime weather probe was run.

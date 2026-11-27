@@ -1,28 +1,34 @@
-# Verification — collateral and lien
+# Verification record — collateral and lien
 
-## Method
+## Scope performed
 
-Source-first; read `lat.md/*.md` (non-test) + root `README.md`/`CHANGELOG.md`; verified citations with `grep -rnw`/`grep -n` against `src/farmbench`. No `bun test`, full check chain, dispatcher probe or live provider. No source/test/catalog/config/`lat.md/`/`plan-prompt/` modification.
+- Read all non-test `lat.md/*.md` plus root `README.md`/`CHANGELOG.md`; focus docs `finance.md`, `finance-night.md`, `information-programs.md`, `events-markets.md`, `enterprise-economics.md`, `marketing-channels.md`, `scoring.md`, `invariants.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`.
+- Source verified: `engine/lender.ts`, `engine/reputation.ts`, `engine/market-system.ts`, `engine/markets.ts`, `engine/insurance-engine.ts`, `engine/options.ts`, `engine/negotiation.ts`, `engine/tick.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/credit.ts`, `tools/registry/finance.ts`, `tools/registry/finance-credit.ts`, `tools/registry/schema-extras.ts`, `tools/input-schema-fallbacks.ts`, `tools/tool-codes.ts`, `tools/registry/markets.ts` and the other 14 lien call-site files enumerated in stage 03.
 
-## Symbol/tool verification
+## Not performed
 
-| Cited | Result | Evidence |
-|---|---|---|
-| `LENDER_COVENANTS`, `COVENANT_THRESHOLDS`, `COVENANT_CHECK_DAY`, `GUARANTEE_FEE_BPS` | present | `engine/lender.ts:55,69,77,965` |
-| `lienSaleGuard`, `SALE_REQUIRES_LIEN_RELEASE`, `pledgedSaleAllowed` | present | `lender.ts:650,663,668` |
-| Live `lienSaleGuard(...)` call sites | 16 (not 17) | enumeration in stage 3 → F-08 |
-| `recordCollateralPledge`, `recordLienRelease`, `hasLienPayoff` | present | `lender.ts:490,602,542` |
-| `record_collateral_pledge`, `record_lien_release` tool names | **absent** | 0 hits → F-15 |
-| `pledge_collateral`, `release_lien`, `pay_off_lien`, `get_lender_status` | one registration each | `finance-credit.ts:640,730,808`; `finance.ts:933` |
-| `loanId` in fallback schema | **absent** | 0 hits → F-01 |
-| `COUNTERPARTY`, `reputation*` | present | `reputation.ts:18,75,81,93` |
-| `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState`/`validateToolArgs`/`normalizeToolArgKeys`/`invokeTool`/`buildObservation` | present | as in operating-line pack |
-| `runTick`, `postLedgerEntry`, `computeNav`, `assertStateInvariants` | present | `tick.ts:80`, `ledger.ts:141`, `scoring.ts`, `state/invariants.ts` |
+- No `bun test`, no full check chain, no live provider, no dispatcher probe, no `lat` semantic search. All claims S/CA, none R.
 
-## Trace completion
+## Evidence ledger
 
-Registry → schema → availability → dispatcher → handler → `lender.ts`/`finance-credit.ts` → `finance/lending-night.ts` → `observe.ts` → `ledger.ts`/`scoring.ts` → `state/invariants.ts` traversed. Gaps: F-01, F-08, F-09, F-13, F-15, F-16.
+| Class | Use |
+|---|---|
+| S | All wiring, alias, schema and call-site enumeration; LIEN-01/02 |
+| CA | Night ordering, LC-16 lien-agnostic scoring, invariant hub |
+| R | 0 |
+| H | 0 |
 
-## Claims not made
+## Symbol status
 
-No runtime success, no profit figure, no second-year persistence assertion. Reference/changelog statements are **committed-artifact**/**historical** only.
+| Cited symbol | Status |
+|---|---|
+| `LENDER_COVENANTS`, `COVENANT_THRESHOLDS`, `COVENANT_CHECK_DAY`, `GUARANTEE_FEE_BPS` | `lender.ts:66,80,88,983` (S) |
+| `lienSaleGuard`, `SALE_REQUIRES_LIEN_RELEASE` | `lender.ts:661,679`; 16 live call sites (S) |
+| `record_collateral_pledge`, `record_lien_release` | `finance-credit.ts:1168,1180`, forwarders live (S) |
+| Schema aliases | partial — LIEN-01 (S) |
+| `COUNTERPARTY`, `reputationPriceMultiplier`, `reputationTermsMultiplier`, `reputationServiceFeeMultiplier`, `recordDefaultReputation` | `reputation.ts:18,106,112,124,255` (S) |
+| `runTick`, `postLedgerEntry`, `computeNav`, `assertStateInvariants` | present/live (S) |
+
+## Conclusion
+
+Technical support: **Partially functional**. Economic viability: **Not verifiable (source-only)**. LIEN-01 is a source-proven schema-parity defect; LIEN-02 is a disclosure ambiguity; LIEN-03 documents the verified sale-outlet enumeration. No runtime success claimed.

@@ -1,34 +1,28 @@
-# Stage 4 — First cut (flower farmer)
+# Stage 4: First cut — The cut-flower farmer (annual repeat-cut bunch enterprise)
 
-**Stage verdict:** Not functional. Seed 1 (header only, **not executed**), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-**Scope:** `harvest_field` into inventory; verify the cut consumes the correct stand fraction, mints a unique provenance lot, uses a stem/bunch unit rather than `bu`, and leaves the stand open for another cut.
+**Stage verdict:** Partially functional.
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | Pass (source) | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`). |
+| Reachable | Partial | catalog identity present but some persona prerequisite missing |
+| Executed | Pass (source) | handler mutation traced to persisted state |
+| Effective | Partial | generic path reaches state but persona-specific lever absent |
+| Observable/recoverable | Partial | generic observation only |
+| Settled/durable | Pass (source) | Ledger posting is `postLedgerEntry` (`engine/ledger.ts`); NAV counts every inventory lot through `lot.valueCents` (`engine/scoring.ts:540-542`, `lotNavLines` in `scoring-nav-helpers.ts`). `assertStateInvariants` enforces flower cut-ledger shape and bounds (`engine/state/invariants.ts:894-927`); `assertHistoryAndGradedLots` (`engine/state/invariants-extra.ts:1910`) has no flower-specific branch, and `engine/state/nav.ts` has no dedicated flower NAV bucket (generic lot value covers it). |
+| Repeatable/economical | Not verifiable | no runtime probe |
 
 ## Evidence matrix
 
-| Link | Current source (file#symbol:line) | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` (harvest work order), `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries:108` (`harvest_field`) | source-verified | Harvest registered once. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas:802`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:226` | source-verified | `lot_id`/`quantity` aliases admitted. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool:832`; `src/farmbench/runner/tool-validation.ts#validateToolArgs:39` | source-verified | Quantity/unit validated. |
-| Handler | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion:2394`, `#applyHarvestCompletion:1209` | source-verified | Settlement handler for completed harvest orders. |
-| Engine mutation | `src/farmbench/engine/yield.ts#harvestedYield:75`, `#yieldPotential:17`; `src/farmbench/engine/harvest.ts#harvestToInventory` | source-verified | Biological yield → graded inventory lot. |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler:599` | source-verified | Harvest work order runs via scheduler. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants:102`; `src/farmbench/engine/state/invariants-extra.ts#assertHistoryAndGradedLots:1910` | source-verified | Unique lot ids; safe-integer quantities. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation:2280` | source-verified | Ready-to-harvest opportunities. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry:141`; `src/farmbench/engine/scoring.ts#scoreFarmRun:968` | source-verified | Harvest posts real cash and inventory value. |
-| Unit authority | `src/farmbench/engine/crop-completion.ts:481-486` (`yieldUnit === 'bu'/'lb'/'cwt'`), `src/farmbench/engine/state/storage-state.ts#InventoryLotState:35-39` | source-verified | Lot unit is a catalog native unit, never stem/bunch. |
+| Item | Public tool/action | Registration & availability | Handler / engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Book a cut | harvest_field(fieldId) | REQUIRED_TOOL_ARGS harvest_field registry.ts:279; registry-work-order-harvest.ts | booking gate uses flowerStandHarvestReady (registry-work-order-harvest.ts:131-141) | scheduler activates qualified work order | work order queued/bound; operatorId | CROP_NOT_MATURE with day when out of window | n/a | tools/registry-work-order-harvest.ts:14,131; engine/phenology.ts:313 | source-verified |
+| First cut settlement | harvest_field → applyCropWorkOrderCompletion | harvest work order single entry | applyFlowerHarvestCompletion: re-check gate, unit bunch, grade from overlay, lot L-<order.id>, bushels 0, stand reset or cleared | scheduler/index.ts:2228; errors → failCropSettlement (no crash) | inventory lot unit=bunch, handlingClass=ornamental; stand cut counter | harvest report + lot in get_inventory | lot.valueCents enters NAV via scoring.ts:540 | engine/crop-completion.ts:1250-1435; engine/harvest.ts:harvestToInventory | source-verified |
 
-## Positive path
+## Complete trace
 
-Harvest is a complete generic loop: a harvest work order runs through `runScheduler`, `applyHarvestCompletion` settles it, `harvestedYield` computes biological yield from `yieldPotential × cumulativeQuality`, and `harvestToInventory` mints a unique provenance lot that the ledger prices and invariants validate. Unique lot ids are enforced at the invariant hub (`invariants.ts:102`).
-
-## Negative / guard path
-
-The first cut cannot be expressed. There is no `cutStemLot`/`manage_flower` action (no such symbol exists in current source), so the only way to harvest is a grain-style `harvest_field` that settles the whole stand through `applyHarvestCompletion:1209` using a native `bu`/`lb`/`cwt` unit (`crop-completion.ts:481-486`). `harvestedYield:75` returns a weight/volume, not a stem count; `InventoryLotState.unit: string` (`storage-state.ts:39`) has no stem/bunch value published anywhere. The stand is consumed by harvest settlement rather than left open, so even if a flower id were added, a "first cut" would still terminate the enterprise after one event. This is an evidence-of-absence trace, not a generic-path success.
-
-## Findings
-
-- **FF-02 (Critical):** no stem/bunch inventory unit — add a published unit and converter at `src/farmbench/engine/state/storage-state.ts#InventoryLotState:39` and `src/farmbench/catalog/schemas.ts:101-107`.
-- **FF-03 (Critical):** no repeat-cut stand semantics — add a per-cut fraction and cut counter at `src/farmbench/engine/phenology.ts#createCropStand:293`/`src/farmbench/engine/crop-completion.ts#applyHarvestCompletion:1209`.
-- **FF-06 (Critical):** no cut-stem work order/tool.
+The first cut is a genuine repeat-cut settlement, not a grain harvest: booking and completion share `flowerStandHarvestReady`, the lot is bunch-denominated with null grain moisture/test weight, the harvest log records `bushels: 0`, and the stand is reset (not terminated) unless this is the final cut. Discovery: catalog-backed reads expose both flower ids and seed SKUs; the agent can identify a bloom crop, a `bunch` unit and a florist channel before spending cash. Enabling: `order_input` fills seed inventory and `plant_field` books a plant work order through the normal work-order planner. Execution: the scheduler completes the order and `applyCropWorkOrderCompletion` creates a stand carrying a `FlowerCuttingState`. Bloom: `advanceCropStandTick` holds the stand at `flowering` inside catalog cut windows. Cut: `harvest_field` gates booking and completion with the same `flowerStandHarvestReady` helper, mints a `bunch` lot with an ornamental handling class and a state-derived grade, and either resets the stand for another cut or clears it on the final cut. Grading and holding: `process_harvest_lot` and `hold_flowers` preserve the grade and add cold-chain state without a dedicated cooler prerequisite. Sale: `sell_direct` enforces unit, grade, capacity and standing gates, ignores caller prices, and consumes the lot once into cash. Durability: ledger/NAV/invariants consume persisted state; the annual cut allowance renews at the day-365 Night boundary. Repeatability across a second cycle and a full 365-day season is **not runtime-probed**.

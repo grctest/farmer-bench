@@ -1,39 +1,31 @@
 # Findings and fixes — thermal-index-early-warning farmer
 
-Severity: Critical > High > Medium-High > Medium > Low.
+Severity-ranked; all claims **source-verified**, no runtime probe.
 
-## F-01 — High: heat THI warnings do not align with live heat loss
+## F0 — RESOLVED: "no live tick or tool caller" hypothesis is false
 
-`stressIsDangerous(thi,'heat')` is computed in observation/tools (`observe-views.ts:1361`, `foundation.ts:387`) but `heatStressIndex` has **no tick caller**; live heat damage uses raw `tMaxC >= 32/35` bands (`livestock-ration.ts:799-804`, `livestock-husbandry.ts:391`). Seed-1 probe: 37 THI-danger days, only 3 with `tMaxC >= 32`, 34 false warnings. **Blocks:** responding to heat warnings cannot avoid losses. **Fix:** drive the tick heat penalty from `heatStressIndex`/`stressIsDangerous` or recalibrate `HEAT_DANGER_THI` to the shipped humidity distribution; add a warned-vs-ignored counterfactual test.
+`heatStressIndex` / `heatStressDanger` / `heatStressThresholdForHumidity` are called in `src/farmbench/engine/observe-views.ts:2105-2123` (`projectHerdBlocks` → `buildObservationContext:2406` → `buildObservation:2280`); `coldStressIndex` / `stressIsDangerous` are called there **and** in the live nightly tick at `src/farmbench/engine/livestock-tick.ts:205-206`, where wind-chill changes health and mortality. `src/farmbench/engine/livestock.ts:711-727` re-exports them. Recorded explicitly so the stale hypothesis is not reintroduced.
 
-## F-02 — Medium-High: no proactive thermal alert with enabling tool
+## F1 — MEDIUM — Warnings have no enabling tool
 
-`environmentalReadinessAlerts` (`observe-alerts.ts:738`) has no thermal branch; indices appear only inside herd views (`observe-views.ts:1350-1362`, `foundation.ts:376-388`). **Fix:** add heat/cold danger alerts with `enablingTool: 'manage_livestock'` and an `action: 'shelter'` hint.
+`observe-views.ts:2113-2124` emits bare `heatDanger` / `coldDanger` booleans. The mitigation levers (`shelterKind`, `ventilationAirflowHours`, heated troughs) are persisted seams (`livestock-tick.ts:207-249`), but the observation does not name the tool that sets them.
+**Fix:** add `enablingTool: 'manage_livestock shelter'` / `'manage_water_ops heat_trough'` to the danger rows.
 
-## F-03 — Medium: thermal notice codes unmapped
+## F2 — LOW — Duplicated thermal projections
 
-`COLD_STRESS_DANGER`, `THERMAL_SHELTERED` (`livestock-tick.ts:211, 221`) and `HUSBANDRY_DISCIPLINE` (`:571`) are absent from `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts:1407-1432`), so surfaced notices lack enabling tools. **Fix:** map them to `manage_livestock`/`get_herd_status`.
+`observe.ts:896-900` declares the fields, `observe-views.ts:2102-2124` computes them for `buildObservation`, and `tools/registry/foundation.ts:395-410` recomputes them for `get_herd_status`. Values agree today because both call the same `livestock-depth.ts` helpers, but a future drift would create two "official" indices.
+**Fix:** export a single `thermalObservationFor(weather)` helper from `observe-views.ts` and call it in `foundation.ts`.
 
-## F-04 — Medium: observation indices can diverge from tick weather
+## F3 — LOW — Two heat-danger definitions in one payload
 
-Observation uses `todayWeather` (`observe-views.ts:1346`), the tick uses `weatherForRunDay(seed, climate, …)` (`livestock-tick.ts:172, 180`); climate regimes add up to +2.5 °C (`weather.ts:815`), so a warned day and the realised loss can disagree. **Fix:** compute observation indices from the same regime-aware weather source.
+`stressIsDangerous(thi,'heat')` uses fixed `HEAT_DANGER_THI = 80` (`livestock-depth.ts:303`), while `heatStressDanger(tMax,rh)` uses the humidity-aligned threshold (`:281`); the observation publishes both as `heatDanger` and `thermalThreshold` without explanation.
+**Fix:** publish `heatDangerFixed80` and `heatDangerHumidityAligned` separately, or pick one authority and document it in `lat.md/nutrient-herd-detail.md#Body condition and hazards`.
 
-## F-05 — Medium: no thermal driver or NAV consequence
+## F4 — LOW — No dedicated thermal advisory tool
 
-No `thermal` lens (`lifecycle-drivers-environmental.ts:6-12`) or driver; herd NAV fixed at `herd.valueCents` (`scoring.ts:392-395`). **Fix:** add a `thermal_warning` careful/control driver, NAV delta and profit floor; price health/condition into NAV.
+Delivery is observation-only; `input-schema-fallbacks.ts` carries advisory keys (`airTemperatureC`, `relativeHumidityPct`, `ventilationOn`) but no tool returns an index payload.
+**Fix:** document observation-only delivery in `lat.md/information-programs.md` or add a read-only `get_thermal_status` in `registry/observability.ts`.
 
-## F-06 — Low: cold notice fires without added penalty
+## Working mechanics
 
-`COLD_STRESS_DANGER` is emitted on `coldDanger` alone (`livestock-tick.ts:215-224`) even when `windChillC >= tMinC` and no added penalty applies (`:182`). **Fix:** gate the notice on the same condition as the penalty.
-
-## Resolved since the prior audit
-
-- Helpers had zero callers → live callers at `livestock-tick.ts:180-181`, `observe-views.ts:1350-1362`, `foundation.ts:376-388`, public barrels and `api-manifest.json`.
-- Thresholds published → `HEAT_DANGER_THI = 80`, `COLD_DANGER_WINDCHILL_C = -12` (`livestock-depth.ts:243, 245`); seed-1 probe found 37 heat and 57 cold danger days with real humidity/wind (max wind 11.9 m/s).
-- No index in observation/tools → `thi`, `windChillC`, both danger flags and thresholds in herd views and `get_herd_status`.
-- Cold warning is consequential → wind-chill overlay adds health/mortality with shelter relief (`livestock-tick.ts:182-196`).
-- Response tool exists and mutates state → `manage_livestock action=shelter` (`registry-livestock-followups.ts:792-848`).
-
-## Recommended fix order
-
-F-01 → F-02 → F-03 → F-04 → F-05 → F-06.
+Seeded weather (`weather.ts#dailyWeather/#weatherForRunDay`); NWS-style THI and wind chill (`livestock-depth.ts:267,289`); live danger flags in observation and tick (`observe-views.ts:2105`, `livestock-tick.ts:205`); shelter/ventilation/water mutations that change next-tick loss (`livestock-tick.ts:207-249`); exports from `livestock.ts:711-727`.

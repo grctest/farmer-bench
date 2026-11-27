@@ -1,28 +1,16 @@
 # Stage 10 — Profit, invariants and repeatability (`skid_loader_blade`)
 
-**Stage verdict:** Partially functional / economic results **not verifiable** from a source-only audit. Generic machinery invariants and scoring persist across ticks and a second cycle is structurally possible; no fixed-seed dispatcher season was executed, and the source-derived buy/sell arithmetic shows a steep haircut. Evidence `source-verified` for mechanics, `not re-probed` for runtime.
+**Stage verdict: Not verifiable for economics; technical support partially functional.**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Cash stack (source) | Catalog buy/lease prices (`registry/machinery.ts:923-925,1736-1765`); switch time only at configure; 5 L/h from blade's stamped 70 L tank (`machinery-system.ts:100-106`); service fee (`runScheduledMaintenance`); repair quote (`repairQuoteCents`); resale less 3% commission and 15,000¢ transport. |
+| Construction value (source) | One construct completion restores 10 condition points to a structure (`infrastructure-assets.ts:89,940-1008`); structure condition/resale is priced in scoring's structure bucket. No blade-specific grading or snow rate exists (BLF-05). |
+| Invariants | Tick and persisted-read invariant hub (`invariants.ts:1084,1271-1279`); balanced ledger postings (`ledger.ts:141-168`). |
+| Year-2 persistence | Hours/condition/fuel/lay-up/construct stamps are persisted fields with no year reset found — source-plausible, not probed. |
+| Harness faults | No run executed; none observed. |
+| Economic evidence | `README.md:3-5` limits the scripted-year artifact to reproducibility evidence; no blade-specific driver or profit figure. |
 
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| Machine ids unique; money non-negative; work orders bound | `engine/state/invariants.ts#assertStateInvariants:1003,1074,1190-1200` | source-verified | Durable | Pass |
-| Ledger balanced; NAV reconciles | `engine/ledger.ts#assertLedgerBalanced`; `engine/scoring.ts#reconcileNavBreakdown` | source-verified | Settled | Pass |
-| Machine state survives tick/year boundary | `engine/facade.ts#endPhase`, `engine/tick.ts#runTick`, `engine/scoring.ts#computeDetailedNav:546-548` | source-verified | Durable | Pass |
-| Second season path (hours/condition persist) | `applyMachineWear` accumulates `engineHours`; service resets only on due maintenance | source-verified | Repeatable | Pass structurally |
-| Fixed-seed 365-day run reaches terminal state without harness faults | no dispatcher probe run | not re-probed | Repeatable | Not verifiable |
+**Evidence matrix:** cost stack state-derived — source-verified; condition/hours continuity — source-derived, not probed; entity profit — **not verifiable**; guard failures — source-verified codes only.
 
-## Source-derived (not runtime) economics
-
-| Path | New | Used | Lease 12 mo |
-|---|---|---|---|
-| Cash out at acquisition | 180,000¢ | 90,000¢ | 57,600¢ (month 1 now + 11 scheduled) |
-| Resale basis at zero wear | 135,000¢ | 19,575¢ (58 cond / 2000 h / 2 yr / 25% haircut) | 0 (leased kit carries no equity) |
-| Net after 3% commission + 15,000¢ transport | 115,950¢ | 3,988¢ | n/a |
-| Construct value delivered | 10 condition pts per completed order (`CONSTRUCT_CONDITION_GAIN_PCT`), no entity-specific rate (SLBLADE-007) | same | same |
-
-These figures are arithmetic from published constants (`engine/machinery.ts`, `engine/transaction-friction.ts#appraisalResaleCents`, `engine/machinery.ts#auctionSettlement`), **not** a realised P&L. Construction revenue is not entity-priced, so profitability for `skid_loader_blade` is **not verifiable**; generic reference-year profitability (seed 3 in `docs/reference/scripted-year-baseline.json`, a committed artifact) does not establish it. Runtime success is not claimed.
-
-## Finding references
-
-- SLBLADE-001 (High), SLBLADE-002 (High), SLBLADE-007 (Low); economic verdict not verifiable.
+**Finding BLF-03 (Medium):** add a seed-1 entity driver/lens publishing recomputed blade margin and year-2 continuity. **Regressions:** positive — lens shows positive entity margin with persistent hours; negative — caller price/gain overrides cannot alter it.

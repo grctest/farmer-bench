@@ -1,23 +1,11 @@
 # Stage 1 — Orientation
 
-The agent needs to see due collections, buyer reputation and default markers before forcing a default. **Partly ready:** standing, blacklist and notices are readable through dedicated tools and result data, but `buildObservation` has no due-collection, marker or default-alert slice.
+**Status: works via market reads and notices.**
 
-## What works
+`get_market_standing` (`src/farmbench/tools/registry/market-channels.ts:311-330`) returns `defaults`, `blacklistedBuyers`, `counterpartyStanding` and `directSales` from `extendedSystems.marketSalePaths`. Contract state (including `status:'defaulted'`, `shortfallQuantity` and the `receipt`) is persisted on `market.contracts` (`engine/marketing-contracts.ts:1336-1363`). `settleDueForwardContracts` emits `NOTICE-BUYER-DEFAULT` (`:894-903`), `NOTICE-BUYER-DEFAULT-WRITEOFF` (`:916-927`) or `COLLECTION_PENDING` (`:904-915`), and `sell_spot`/`settle_elevator` expose buyer standing and blacklist gates (`tools/registry/markets-tool-sell-spot.ts:157-171`, `tools/registry/logistics.ts:1430-1443`).
 
-- `get_market_standing` (`src/farmbench/tools/registry/market-channels.ts:222-242`) returns `defaults`, `blacklistedBuyers`, `counterpartyStanding` and `directSales`; `get_programs` reads `programsState.applications`, where `buyer_default:<contractId>` markers live (`src/farmbench/engine/marketing-contracts.ts:104-106,1173-1177`).
-- `get_reputation` (`src/farmbench/tools/registry/community.ts`) and `buildObservation`'s reputation view (`src/farmbench/engine/observe.ts:1138-1147,1263`) surface the priced counterparty score. [[lat.md/community-welfare#Counterparty reputation]]
-- Default and write-off notices are emitted with codes `BUYER_DEFAULT`, `BUYER_DEFAULT_WRITE_OFF`, `COLLECTION_PENDING` and `CONTRACT_DEFAULT` (`src/farmbench/engine/marketing-contracts.ts:853-886,1201-1211`).
+`buildObservation` (`engine/observe.ts:2280`) does not include a due-collections slice; the agent must call `get_market_standing` and read notices.
 
-## What is broken or missing for an AI agent
+**Finding (low, source-verified):** no single read surfaces "due collections + buyer reputation + default markers" together. Fix: add a `collections` slice to observation with `dueCents`, `dueDay`, `buyer`, `defaultMarker`, `blacklisted`, `standing` and `enablingTool:'appeal_contract_default'`.
 
-- **F-02:** `buildObservation` (`observe.ts:1179-1249`) has no due-collection schedule, `buyer_default:` marker or default-alert slice; the agent must call several tools and infer the marker from raw program applications.
-- Two standing stores disagree: `counterpartyStanding` (`market-channels.ts:235-236`) versus `reputation.counterparties[id].score` (`reputation.ts:95-112`); neither tool reconciles them.
-
-## How to fix
-
-1. Add `dueCollections`, `buyerDefaultMarkers`, `blacklist` and `reputationScore` to `buildObservation` with an enabling link to `appeal_contract_default`.
-2. Publish a single reconciled buyer-standing view used by both `get_market_standing` and `get_reputation`. [[lat.md/tool-catalog#Observation and memory]]
-
-## Evidence
-
-Source-verified: `market-channels.ts:222-242`; `marketing-contracts.ts:104-106,853-886,1173-1177,1201-1211`; `observe.ts:1138-1147,1179-1249,1263`; `reputation.ts:95-112`. Fixed-seed probe unavailable (F-06). [[lat.md/marketing-channels#Forward contracts and collections]]
+Live-caller chain: `get_market_standing` (`market-channels.ts:311`) → `extendedSystems.marketSalePaths` written by `settleDueForwardContracts` (`marketing-contracts.ts:875-941`). Source-verified, not runtime-probed.

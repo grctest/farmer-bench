@@ -1,24 +1,13 @@
 # Stage 2 — Cull selection
 
-The agent must identify a cullable animal and read back the attributes the price depends on. Class and lateness are now state-derived rather than caller-asserted — the v1 "silent prime default" gap is closed.
+**Question.** Can the agent identify a cullable animal and read back price inputs? **Verdict: WORKS.**
 
-## What works
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- `cullClassForHerd` (`src/farmbench/engine/livestock-cohorts.ts:1245`) returns a `CullClassAssessment` with `cullClass`, `monthsLate` and `reason` from herd state (age/breeding/lactation/condition). It is called by `cullQuoteForHerd` (`src/farmbench/tools/livestock/registry-livestock.ts:1221`) and the observation slice (`src/farmbench/engine/observe-views.ts:545`).
-- `cullQuoteForHerd` (`:1213-1237`) combines `defaultCullPriceCentsPerHead` with `cullPriceCurve` to publish class, lateness, reason and price — a read-only quote kept separate from the mutation.
-- In `sellLivestock`, a caller may only **discount** further: `callerDiscount >= stateDiscount` is rejected into `rejectedCullArgs`, and `callerMonthsLate < quoted.monthsLate` is rejected (`:1288-1310`). A caller cannot upgrade to `prime` to mint value. The result echoes `cullClassSource:'state'` (`:1562`). [[lat.md/livestock-systems#Genetics and breeding]]
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
-## What is broken or missing for an AI agent
+- `[SV]` `cullClassForHerd` (`src/farmbench/engine/livestock-cohorts.ts:1383-1420+`) derives class from persisted state: poultry age/condition/health (`:1387-1398`), feedlot weight/days-on-feed (`:1400-1420`), other species health/condition/daysOpen. No caller label.
+- `[SV]` `cullQuoteForHerd` (`registry-livestock.ts:2028-2066`) re-reads that assessment (`:2047`) and returns class, lateness, reason and curve price; observation mirrors class/lateness (`observe-views.ts:859-870`).
+- `[SV]` Settlement permits a caller to assert only a *worse* class/later date (`:2189-2210`); upgrades are rejected via `rejectedCullArgs`.
 
-- `cullQuoteForHerd` has only one production caller (`sellLivestock` at `:1290`); no read tool exposes its price. The observation quote comes from a different formula (stage 1) and `cull_advice` still needs a caller-supplied base price.
-- The `prime` class remains a silent full-price default when `cullClassForHerd` finds no reason to cull — correct, but the agent gets no "not cull-ready" advisory before calling the sale.
-- `cullClassForHerd` operates at herd level, not per animal; individual cull eligibility is only checked after the sale starts via `animalIds`/deadstock guards (`registry-livestock.ts:1394-1440`).
-
-## How to fix
-
-- Expose `cullQuoteForHerd` through a read tool (or make `cull_advice` state-derived) and surface `cullReady:boolean` in the observation slice.
-
-## Evidence
-
-- `src/farmbench/engine/livestock-cohorts.ts:1245`; `src/farmbench/tools/livestock/registry-livestock.ts:1213-1237,1288-1310,1394-1440,1562`; `src/farmbench/engine/observe-views.ts:545`. [[lat.md/livestock-systems#Genetics and breeding]]
-- Probe availability: `--seed 1` blocked by EIO; class derivation is source-verified.
+No functional defect; only the quote-discoverability gap of stage 1. **Fix (optional):** echo `cullQuoteForHerd(...).priceCentsPerHead` in `slices.culls`.

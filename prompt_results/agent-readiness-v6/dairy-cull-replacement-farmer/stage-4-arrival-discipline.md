@@ -1,39 +1,28 @@
-# Stage 4 — Arrival discipline
+# Stage 4 — Arrival discipline (fully functional)
 
-## Stage verdict
+Purchased arrivals carry a six-day standstill, movement history and a certificate prerequisite; every live-animal outlet funnels through one authoritative gate.
 
-Partially functional. Purchases append a movement record that drives a six-day arrival standstill and the authoritative sale gate; quarantine/withdrawal/certificate prerequisites are identical across outlets, but caller-forged certificate labels remain possible (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `manage_livestock action=movement`; `cull_livestock`, `send_to_processing`, `manage_livestock action=auction\|sell\|processor_delivery` |
+| Reachable | Pass | source-verified | livestock domain; phase M/A/E |
+| Executed | Pass | source-verified | `arrivalStandstill` (`livestock-husbandry.ts`), `certificateForHerd` (`livestock-movements.ts:383`), `livestockSaleGate` (`livestock-sale-gate.ts`) |
+| Effective | Pass | source-verified | gate returns `STANDSTILL_BLOCK`, `CERTIFICATE_REQUIRED` etc. before any cash/inventory change |
+| Observable | Pass | source-verified | `daysRemaining`, `enablingTool` on the gate result |
+| Settled | Pass | source-verified | non-destructive rejection; no posting on block |
+| Repeatable | Pass | source-verified | ordinal arithmetic |
 
-Trace purchase movements, six-day arrival standstill, quarantine, withdrawal and movement-certificate prerequisites before resale or processing.
+## Trace
 
-## Evidence chain
+`livestockSaleGate` order: arrival standstill → quarantine → control zone → withdrawal (`saleGateForHerd`) → deadstock → certificate → broiler maturity. Each branch returns a structured code plus `livestockSaleEnablingTool(code)` (e.g. `manage_livestock action:standstill_status`, `manage_livestock action:movement`). `arrivalStandstill` reads `herd.movements` and `purchaseOnFile`.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `manage_livestock action=standstill_status`/`movement` via `src/farmbench/tools/livestock/registry-livestock-followups.ts#manageLivestockFollowups`; sale tools M/A/E. | source-verified |
-| Provider schema / fallback / aliases | `manage_livestock` admits `certificateId`, `toPremisesId`, `counterpartyId`, `unreported`, `head`/`headCount`; aliases mirror snake_case ids. | source-verified |
-| Dispatcher validation | `validateToolArgs`; gate rejections return specific codes via `toolStatusForCode`. | source-verified |
-| Handler | `buyLivestock` appends a `kind:'purchase'` movement (:1171-1190); `movementFollowup` issues a certificate (:108-289). | source-verified |
-| Engine mutation | `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`; `src/farmbench/engine/livestock-reportable.ts#orderStandstill`, `#standstillStatus`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (:121-197) checks arrival → quarantine → withdrawal → certificate in order. | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` advances disease/reportable clocks Nightly. | source-verified |
-| Persisted state / invariants | Movement records bounded at 256 (`HERD_MOVEMENT_CAP`); certificate lookup via `certificateForHerd`; `assertLivestock`. | source-verified |
-| Observation | `get_herd_status.standstill`, `get_livestock_movements`, `get_observation` standstill alerts. | source-verified |
-| Ledger / NAV / scoring | Unreported evasion posts a bounded fine; blocked sales post nothing. | source-verified |
+| One authoritative gate with enabling tools | source-verified | `livestock-sale-gate.ts#livestockSaleGate`, `#livestockSaleEnablingTool` |
+| Earliest purchase retained under cap | source-verified | `lat.md/livestock-systems.md#Movement, processing, and reportables` |
 
-## Positive path
-
-A bought herd cannot be resold or processed until the standstill expires and a certificate is on file; after release, the gate returns `OK` with a `certificateId`.
-
-## Negative / guard path
-
-Early sale → `STANDSTILL_BLOCK` with `daysRemaining`; quarantine → `QUARANTINE_BLOCK`; withdrawal → `WITHDRAWAL_BLOCKED`; missing certificate → `CERTIFICATE_REQUIRED`; rejection leaves state unchanged apart from a possible evasion fine.
-
-## Citations
-
-`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`; `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`; `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate`, `#certificateForHerd`; `src/farmbench/tools/livestock/registry-livestock-sales.ts:1171-1190`.
-
-## Stage findings
-
-- No new source-verified standstill defect for this persona; the caller-forged certificate label belongs to scenario 74 (MV-02) and is not duplicated here.
+No finding at this stage. No runtime probe.

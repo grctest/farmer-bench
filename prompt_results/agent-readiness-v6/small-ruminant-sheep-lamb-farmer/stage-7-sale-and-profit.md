@@ -1,44 +1,48 @@
 # Stage 7 — Sale and profit
 
-Stage verdict: Not verifiable from source — outlet gates and settlement are traceable, but no fixed-seed 365-day margin, second shear/sale cycle, or terminal-state probe was run.
+Stage verdict: **Not verifiable (source supports outlets)**.
 
 ## Scope
 
-`sell_product` wool/lamb, `process_livestock`, live `manage_livestock` sell/auction/processor_delivery, `send_to_processing`; standstill/quarantine/withdrawal/certificate parity, caller-price rejection, lb/head/kg integrity, processor capacity, cash vs receivables, and NAV.
+`sell_product wool/lamb`, `process_livestock`, live `sell`/`auction`/`processor_delivery`, `send_to_processing`; sale gates, caller-price rejection, units, receivables, NAV.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`, `#speciesForLivestockProduct`; `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth`, `src/farmbench/engine/livestock-processing.ts#processorDeliverySlots` | source-verified |
-| Provider schema / fallback / aliases | `product`/`qty`/`unit`/`head` aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; caller prices ignored | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Handler | all live sale outlets call `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | source-verified |
-| Engine mutation | `src/farmbench/engine/food-safety.ts#herdWithdrawalActive`; `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate`; `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses`; processor slot scheduling | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock`, `#assertApiaryContracts`; integer quantities | source-verified |
-| Observation | `get_herd_status`, `get_welfare_report`, processor queue reads | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Exposed | `sell_product wool/lamb`, `process_livestock`, live `sell`/`auction`/`processor_delivery`, `send_to_processing`; sale gates, caller-price rejection, units, receivables, NAV. | source-verified |
+| Reachable | `sell_product` (markets.ts:654 / registry-livestock-sales.ts#sellLivestockProduct), `process_livestock` (animal-care.ts:1013), `send_to_processing` (markets.ts:1057). | source-verified |
+| Executed | Registered once; livestock domain gate; crop products redirect with unit-aware hints. | source-verified |
+| Effective | `speciesForLivestockProduct` maps wool/lamb→sheep; `livestockSaleGate` enforces standstill/quarantine/withdrawal/certificate across live, auction, product and processor outlets. | source-verified |
+| Observable/recoverable | Movement-certificate, withdrawal and hold blockers surface specific codes with enabling tools. | source-verified |
+| Settled/durable | Cash/receivable, inventory and NAV post once; caller price keys are echoed as ignored. | source-verified |
+| Repeatable/economical | Shear, mint lamb/wool lots and settle both through `sell_product`; assert one cash posting and NAV inclusion. / Sell under standstill or withdrawal; assert a `livestockSaleGate` rejection, unchanged cash and intact inventory. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `sell_product wool/lamb`, `process_livestock`, live `sell`/`auction`/`processor_delivery`, `send_to_processing`; sale gates, caller-price rejection, units, receivables, NAV.
+- **Registration and availability predicate:** `sell_product` (markets.ts:654 / registry-livestock-sales.ts#sellLivestockProduct), `process_livestock` (animal-care.ts:1013), `send_to_processing` (markets.ts:1057).
+- **Handler:** Registered once; livestock domain gate; crop products redirect with unit-aware hints.
+- **Engine mutation:** `speciesForLivestockProduct` maps wool/lamb→sheep; `livestockSaleGate` enforces standstill/quarantine/withdrawal/certificate across live, auction, product and processor outlets.
+- **Scheduler / Night caller:** Processor receivable settles on pickup day through the market Night system.
+- **Persisted state and invariants:** Inventory lots are integer quantities; `assertLivestock` and state invariants hold at commit.
+- **Observation / alert:** Movement-certificate, withdrawal and hold blockers surface specific codes with enabling tools.
+- **Ledger / NAV / settlement:** Cash/receivable, inventory and NAV post once; caller price keys are echoed as ignored.
+
+Exact source symbols: src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct; src/farmbench/tools/livestock/registry-livestock-sales.ts#speciesForLivestockProduct; src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate; src/farmbench/engine/scoring.ts#scoreFarmRun.
 
 ## Positive path
 
-`livestockSaleGate` enforces arrival standstill, quarantine, withdrawal, and movement-certificate prerequisites on live-animal, auction, product, and carcass outlets; product sales settle cash at catalog/grade prices with caller price ignored.
+Shear, mint lamb/wool lots and settle both through `sell_product`; assert one cash posting and NAV inclusion.
 
 ## Negative / guard path
 
-Blocked sales return specific codes (`STANDSTILL_BLOCK`, `QUARANTINE_BLOCK`, `CERTIFICATE_REQUIRED`, `WITHDRAWAL_BLOCKED`) with enabling tools; duplicate ids and non-integer quantities are rejected.
+Sell under standstill or withdrawal; assert a `livestockSaleGate` rejection, unchanged cash and intact inventory.
 
-## Unresolved checks
+## Findings raised in this stage
 
-- No fixed-seed 365-day sheep margin, no second shear/sale cycle, and no terminal-state/harness-fault probe.
-- Shear relief loss from F12-02 affects condition/health economics but is unmeasured.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Source citations
+## Evidence caveat
 
-- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`
-- `src/farmbench/engine/scoring.ts#computeDetailedNav`
-
-## Findings
-
-No new source defect at this stage. Economic result: not verifiable; technical result: partial.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

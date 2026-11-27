@@ -1,43 +1,23 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (maintenance-shop farmer)
 
-## Stage verdict
+**Stage verdict: Not verifiable.** Technical support for parts, scheduling, repair and wear is source-verified. Uptime-per-dollar economics are not: no runtime probe and no shop-specific counterfactual lane exist.
 
-Not verifiable. Parts, service, repair, fuel, labour, downtime and resale are posted to cash and NAV in current source, but no fixed-seed preventive/reactive/no-maintenance comparison was executed and `standard` versus `realism_v1` differences remain partly hidden.
+**Recorded context (not probed):** seed `1` example, `standard` and `realism_v1`, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Reconcile parts, service, repair, fuel, labour, downtime, avoided breakdown loss, resale basis, cash and NAV across preventive, reactive and no-maintenance controls; report `standard` and `realism_v1` differences separately.
+| Question | Evidence source | Evidence class | Result |
+|---|---|---|---|
+| Do parts/service/repair post real cash? | `orderParts`, `openRepairJob`, `completeRepairJob`, `postLedgerEntry` | source-verified | Yes |
+| Does breakdown avoidance change production? | `createMachinerySystem` → `applyMachineWear`/`rollBreakdown` → paused orders | source-verified | Yes |
+| Does condition reach NAV? | `machinery.ts#withRecomputedResale` (one caller), `events.ts:507` (bypass) | source-verified | Partially; event damage stale (MSH-12) |
+| Is there a preventive-vs-reactive counterfactual? | `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1589`) has no shop lane | source-verified + committed-artifact | No |
+| Is seed 1 profitable? | committed reference checker | committed-artifact / historical | Seed 1 unprofitable generically; not shop-specific |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `shopToolEntries`, `machineryToolEntries`, `repairToolEntries`, `financeToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | Fallback schemas for shop/machinery args. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | Shop/machinery invokes. | source-verified |
-| Engine mutation | `shop.ts#orderParts/#completeRepairJob`; `machinery-system.ts#createMachinerySystem`; `machinery.ts#withRecomputedResale`. | source-verified |
-| Scheduler / Night caller | Night service, wear and odometer/lay-up passes (`realism_v1`-only for odometer at `machinery-system.ts:303`). | source-verified |
-| Persisted state / invariants | Cash, machine condition/resale, parts; `assertStateInvariants`. | source-verified |
-| Observation | `get_upkeep` realism gate; `shopAlerts`. | source-verified |
-| Ledger / NAV / scoring | `postLedgerEntry`, `scoreFarmRun`. | source-verified |
+`scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) reads machinery resale/condition through its NAV buckets; because event damage leaves resale stale, the score overstates terminal asset value after a breakdown event. Cash parts/service/repair debits post once through `postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) with balanced ledgers. No careful-vs-reactive control was run, and no published lane prices a shop mechanic, so uptime economics cannot be asserted.
 
-## Positive path
+## Findings raised in this stage
 
-A preventive season keeps machines out of breakdowns, posts planned costs and preserves resale/NAV better than a reactive season.
-
-## Negative / guard path
-
-Reactive repairs pay dealer premiums and downtime; standard-ruleset upkeep debt is not observable (MSH-06). No runtime comparison executed.
-
-## Evidence labels
-
-Committed artifacts report seed 1 unprofitable with flagged seeds verified bidirectionally; no shop-specific band (committed-artifact / historical).
-
-## Citations
-
-`src/farmbench/engine/shop.ts#completeRepairJob`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#applyMachineOdometer` (:303); `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`.
-
-## Stage findings
-
-- **MSH-10 — High (design) — not verifiable:** persona economics cannot be established in a source-only audit.
+- **MSH-10 (High, design):** missing shop-specific counterfactual; see [findings-and-fixes.md](findings-and-fixes.md).

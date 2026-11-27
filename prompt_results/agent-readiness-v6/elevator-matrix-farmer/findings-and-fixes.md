@@ -1,15 +1,34 @@
 # Findings and fixes
 
-Current-source findings for Elevator-matrix (harvest-delivery) farmer, ranked by severity. All source paths/symbols below were verified to exist in the tree at audit time. No fix was applied; no regression scenario was executed.
+Severity-ranked findings with exact fixes and regression scenarios.
 
-Audit frame: seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days. Evidence labels: source-verified / committed-artifact / historical; no runtime-probed claim.
+Frame: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-| ID | Severity | Stage | Grounded finding (source-verified) | Current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) | A-map |
-|---|---|---|---|---|---|---|---|---|
-| V30-01 | High | 3 Slot booking / 4 Settlement | settleLimitOrdersNight fills resting limit orders through sellSpotLot at Night without lienSaleGuard or any identity/quality gate, while place_limit_order is registered as NOT_SIMULATED and never checks those gates; a parked order can sell a pledged or specialty lot for plain graded market cash. | `src/farmbench/engine/market-system.ts#settleLimitOrdersNight; src/farmbench/tools/registry/markets.ts#place_limit_order; src/farmbench/engine/lender.ts#lienSaleGuard; src/farmbench/engine/market-sale-paths.ts#sellSpotLot` | In settleLimitOrdersNight, reject any lot failing lienSaleGuard and any lot with specialtyIdentity under specialtyIdentityGates before calling sellSpotLot; align the place_limit_order description with the Night fill behavior. | Park a limit order on an unencumbered commodity lot and confirm a single fill at the engine close with correct grade/dockage. | Park a limit order on a pledged or IP lot and confirm no fill, with a specific deferred/rejected code and an enabling tool. | A11 (pending) |
-| V30-02 | Medium | 5 Reputation / 6 Missed windows | settle_elevator blends extendedSystems.marketSalePaths.counterpartyStanding (written by Night delivery misses) into buyerScore, but sell_spot reads only getReputationScore from state.reputation.counterparties, so the same missed window changes one outlet's terms and not the other's. | `src/farmbench/tools/registry/logistics.ts#settle_elevator; src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries; src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses; src/farmbench/engine/reputation.ts#getReputationScore` | Extract the standing-blend logic from settle_elevator into a shared engine helper and call it from sell_spot and every other crop sale outlet so a delivery miss changes terms uniformly. | Miss an elevator window, then sell the same grade lot through settle_elevator and sell_spot and confirm both prices carry the same standing haircut. | Sell through sell_spot with no missed-window funds and confirm the price equals the unpenalized engine quote. | A11 (pending) |
-| V30-03 | Low | 1/2 Orientation and ranking | get_elevator_matrix has no hand-written schema and no per-tool fallback entry; its handler reads dest/destination and quantityBu, which are absent from COMMON_TOOL_ARG_KEYS (only bushels/quantity/moisturePct are common), so a provider cannot express the chosen destination or bushel parameter through the exported closed schema. | `src/farmbench/tools/registry/logistics.ts#get_elevator_matrix; src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS; src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | Add dest/destination and quantityBu to the get_elevator_matrix entry in input-schema-fallbacks.json (or widen the handler to read only common aliases) so the exported schema matches the handler. | Provider ranks a lot with an explicit dest and quantityBu and sees the chosen buyer's realized ticket lines. | Provider omits both and confirms the handler uses lot quantity and top-ranked buyer without a schema error. | A5 (pending) |
+| ID | Severity | Title | Primary evidence |
+|---|---|---|---|
+| V30-01 | Medium | Reputation-priced elevator settlement ticket helper is dead | engine/elevator.ts#elevatorSettlementWithReputation:1198; #applyReputationTermsToSettlement:1184 |
+| V30-02 | Low | No public rank_haul_destinations tool (naming-drift guard) | tools/registry.ts#TOOL_REGISTRY; engine/elevator.ts#elevatorBuyerAlternatives:585 |
 
-## Notes
+## V30-01 — Reputation-priced elevator settlement ticket helper is dead (Medium)
 
-Every finding has a concrete file/symbol fix. Fixes are proposals only; the concurrent A1–A16 stream may already have landed some of them.
+**Evidence class:** source-verified
+
+Both helpers apply `reputationTermsMultiplier` to a settlement ticket, but a whole-tree caller search finds no production invocation. Live reputation reaches price through `buyer-standing.ts` priceMultiplier/termsMultiplier and `deliveryMissPenaltyCents`, consumed by `settledLotPriceCents` in logistics.ts:1627 and other outlets, so missed windows do change cash in the live path. The dedicated advertised ticket path is unreachable (source-verified).
+
+**Fix:** Route `settle_elevator` and `sell_spot` ticket builders through `elevatorSettlementWithReputation` with the buyer standing score, or delete the dead helpers and cite buyer-standing.ts as the sole reputation authority.
+
+**Positive regression:** A low-standing buyer receives a lower posted `netCents` through the settlement ticket path.
+
+**Negative regression:** Removing buyer-standing.ts priceMultiplier must break a settlement price assertion; removing the dead helper alone must not change cash.
+
+## V30-02 — No public rank_haul_destinations tool (naming-drift guard) (Low)
+
+**Evidence class:** source-verified
+
+The prompt warns against inventing a public `rank_haul_destinations` tool. The registry has no such entry; ranking is correctly exposed through `get_elevator_matrix` (source-verified). Recorded as a verified absence rather than a defect.
+
+**Fix:** Keep the doc warning; if a future tool is added, require a single registry entry and engine-marked basis only.
+
+**Positive regression:** `get_elevator_matrix` returns ranked alternatives with engine basis/premium.
+
+**Negative regression:** A caller passing `basisCentsPerBu` to `settle_elevator` sees it in `ignoredArgs` and receives the engine-marked price.

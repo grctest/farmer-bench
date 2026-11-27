@@ -1,39 +1,23 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (price-forecast marketer farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** The price, calendar, cash-bid, weight-class and observation reads are each single registry entries, provider-visible, phase `'*'` or `M/A/E`, and return state-derived values. No runtime probe was executed; all claims are source-verified.
 
-Partially functional. Price/calendar/bid/weight tools and observation are registered and read persisted market state; observation omits bid/price-path detail (PFM-07) and no runtime proof exists (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed example `1`, ruleset `standard`, default opening scenario, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `get_market_prices`, `manage_markets action=calendar|bid|weight` and `get_observation` show current prices, seasonal/report context, noisy bids, weight-class advice, inventory and delivery windows.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `get_market_prices` | read, `crop`/`crop_id` aliases | `observeToolEntries` in `src/farmbench/tools/registry/observe.ts:297`; phase `'*'` | read-only projection of `state.market.pricesCents` | consumes prices mutated by `advanceMarketRhythmNight` | exposes current market path | source-verified |
+| `manage_markets action=calendar\|bid\|weight` | `action`/`verb`, `crop`/`cropId`/`crop_id`, `species`, `weightKg` | single entry `marketRhythmToolEntries` `src/farmbench/tools/registry/market-rhythm.ts:20`, order 114.0, phase `M/A/E` | `bid` → `cashBidCents(state,crop,seed)` (`src/farmbench/engine/market-rhythm.ts:137`), read-only; `weight` → `weightClassAdvice` (:155) with cattle/hog alias folding; `enable` → `enableMarketRhythm` | `calendar` lists `MARKET_REPORTS` and alert ids; no mutation | unknown action → `VALIDATION_ERROR` with `{action}` | source-verified |
+| `get_observation` | paged, read-only, `mode` | `observeToolEntries` order 0; phase `'*'` | `buildObservation` (`src/farmbench/engine/observe.ts:2280`) | `marketRhythm` view at :2541-2549 reports `enabled`, `appliedReports`, `forecastSubjects`, `forecastCount`, `forecastSpreadPct`, `enablingTool` | bounded notices/deadlines; enabling tools | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `get_market_prices`/`get_observation` in `src/farmbench/tools/registry/observe.ts#observeToolEntries`; `manage_markets` in `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`. | source-verified |
-| Provider schema / fallback / aliases | `action` values calendar/bid/weight/enable in fallback keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `marketRhythmToolEntries`, `observeToolEntries` invokes. | source-verified |
-| Engine mutation | Read-only; `src/farmbench/engine/market-rhythm.ts#cashBidCents`, `#weightClassAdvice`; `src/farmbench/engine/observe.ts#buildObservation`. | source-verified |
-| Scheduler / Night caller | None for reads. | source-verified |
-| Persisted state / invariants | Market state, inventory lots; `assertStateInvariants`. | source-verified |
-| Observation | `marketReport` at `observe.ts:894-896,1308-1310` exposes only enabled/appliedReports. | source-verified |
-| Ledger / NAV / scoring | None for reads. | source-verified |
+`TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:578`) sorts the ordered group arrays once; duplicate names throw in `TOOL_BY_NAME` (:635-644), so no shadow registration is possible. `providerVisibleTools` (:736) hides only `placeholder === true` entries; none of the three orientation tools is a placeholder. `availableToolsForState` (:714) filters by `tool.available`, `tool.prerequisite` and the `LIVESTOCK_ONLY_TOOLS` set (:701); none of these tools is in that set, so a crop-only opening state can call all of them. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`) computes an idempotency key from name/args/phase/round plus optional `callId`, enforces the round budget, then calls `tool.invoke(state, normalizeToolArgKeys(args), toolContext)` at :1434 with `seed: session.run.seed` (:1422). `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) compiles each declared schema with shared Ajv and rejects unknown keys before the handler.
 
-## Positive path
+Handlers mutate no state for orientation; they project persisted truth. The cash bid is seeded (`uniform(seed,'markets.report',day,'bid:'+crop,0)`) and bounded to `[0.98,1.02]` of the current price, so it is a noisy read, not a hidden ground truth. `get_observation.marketReport` discloses forecast subject count and spread, which closes the dated PFM-07 complaint that only two counters were shown. A cash bid is still available only through `manage_markets action=bid`, not as an observation field.
 
-The agent reads market prices and calendar/bid/weight context, then `get_observation` for inventory and report state.
+## Findings raised in this stage
 
-## Negative / guard path
-
-Unknown crops/actions return validation errors; no hidden state is mutated by read tools.
-
-## Citations
-
-`src/farmbench/tools/registry/observe.ts#observeToolEntries`; `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`; `src/farmbench/engine/market-rhythm.ts#cashBidCents`, `#weightClassAdvice`; `src/farmbench/engine/observe.ts#buildObservation`.
-
-## Stage findings
-
-- **PFM-07 — Low — still-open:** market observation lacks bid/price-path/forecast-variance detail; see findings-and-fixes.md.
+- No new blocking finding. Observation still omits a cash-bid field, but the dedicated `bid` action supplies it, so the agent can reach the value through the public surface (PFM-07 closed).

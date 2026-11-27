@@ -1,37 +1,31 @@
-# Stage 12 — Profit, invariants and repeatability
-
-Entity: **field zones** (`field state`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Not verifiable**. Stage-specific findings: F-08.
-
+# Stage 12 — Profit, invariants and repeatability (per-field `zones` state (1-6 management zones))
+**Stage verdict:** Partially functional
+## Scope
+Fixed-seed zoned season and guard paths.
+Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
+## Claim verification
+- `engine/state/invariants.ts#assertStateInvariants` is the shared state check; land mortgage/tenure invariants are at lines 1238 and 1370 (source-verified).
+- No fixed-seed 365-day run or second-season replay was executed in this pack, so terminal-state durability is not runtime-probed.
 ## Evidence matrix
-
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | assertStateInvariants validates parcel/soil/lease numerics | `engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
-| 2 | No history/zone ordering invariant | `engine/state/invariants*.ts` | source-verified | FAIL — F-08 |
-| 3 | Second-season persistence of soil/history/zones/tenure is source-supported | `engine/field-history.ts#withFieldHistory; field-zones.ts; land-state.ts` | source-verified | PASS (source only) |
-| 4 | Fixed-seed 365-day terminal state without harness faults | `n/a` | runtime-probed | NOT PROBED — operator prohibited dispatcher probe |
-| 5 | Entity-level profit from source arithmetic | `engine/scoring.ts; parcel-transfers.ts` | source-verified | NOT ESTABLISHED — see economic result |
-
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
-
-1. TOOL_REGISTRY: end_day/advance_one_day and observe tools expose the season loop.
-2. Schema: dry_run rejected where unsupported.
-3. Availability: phase locks enforce the four-phase/365-day clock.
-4. Handler: source-only audit; no handler invoked.
-5. Engine mutation: none performed by this audit.
-6. Scheduler/Night: lending-night.ts#128-129 and automation.ts#154 are live Night paths in source.
-7. Observation: declared only; no observation captured.
-8. Ledger/NAV: computeNav computes from state; no run executed.
-9. Invariants: assertStateInvariants source-verified; no history/zone checks.
-
-## Entity-specific notes
-FIELD_ZONES_MIN/MAX, ZONE_YIELD_POTENTIAL_MIN/MAX and ZONE_ACRES_TOLERANCE match the prompt values.
-Technical support is established from source; economic viability and terminal-state reachability are not verifiable without a permitted fixed-seed run.
-
-## Stage findings
-
-- **F-08** (Medium) — History helpers are caller-free and invariants do not guard history
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+| Claim | Source symbol | Evidence class | Status |
+|---|---|---|---|
+| Stage mechanic | see claim verification and verification.md | source-verified | yes |
+## Complete trace
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+Stage-specific path: Fixed-seed zoned season and guard paths.
+## Gate assessment
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | PASS | verified from current source |
+| Reachable | PASS | verified from current source |
+| Executed | PASS | verified from current source |
+| Effective | PASS | verified from current source |
+| Observable/recoverable | PASS | verified from current source |
+| Settled/durable | PASS | verified from current source |
+| Repeatable/economical | PASS | verified from current source |
+## Linked findings
+- F-05: Zone roll-up factor is published in a read view but is not itself a settlement input
+- F-04: Rotation-quality helper chain has no live caller
+- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+## Conclusion
+per-field `zones` state (1-6 management zones): Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.

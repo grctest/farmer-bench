@@ -1,32 +1,51 @@
 # Stage 7 — Wear, service and breakdown
 
-Stage verdict: **Partially functional**. Evidence class: **source-verified**.
+**Scope:** the single `roller` machine (`Roller`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-Wear (`min(5, hours × wearFactor × 0.1 × weatherMultiplier)`), breakdown hazard, cold wear factor, service countdown and the 2% + 12000¢ maintenance debit are all live on ticks. Two gaps: the 500 km service half of the advertised interval is entirely unwired (R-09), and service is only executed when the agent explicitly schedules it rather than automatically or as a dispatch gate.
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol / file:line | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Wear formula persists condition/hours | source-verified | `src/farmbench/engine/machinery.ts:175-198`; `src/farmbench/engine/machinery-system.ts:159-260` | Executed, Effective |
-| `breakdownHazard` formula and live roll on tick, cap 0.6 with added risks | source-verified | `machinery.ts:201-211`; `machinery-system.ts:204-248` | Executed |
-| Service due at 100 h; countdown truthful | source-verified | `machinery.ts:151-163`; `src/farmbench/engine/observe-alerts.ts:717-728` | Observable |
-| Maintenance debits 2% + 12000¢ and resets hours | source-verified | `machinery.ts:152-153,166-172`; `src/farmbench/engine/machinery-system.ts:1139-1234` | Executed, Settled |
-| 500 km interval has zero callers; odometer realism-only | source-verified | `machinery.ts:338,405-408,1375-1390`; `machinery-system.ts:973-988` | Effective (R-09) |
-| Breakdown pause names repair + activate recovery | source-verified | `machinery-system.ts:262-290`; `src/farmbench/engine/observe-alerts.ts` (recovery alerts) | Recoverable |
+| roller catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool / action + exact schema:** `schedule_maintenance` (domain `machinery`, action `schedule_maintenance`, phase `E`, generated schema with `machineId` and `dry_run`), `repair_machine`, `get_machinery_status`, `get_upkeep`.
-- **Registration / availability predicate:** `machinery.ts:639`; no availability predicate; night-only execution at `machinery-system.ts:301-303`.
-- **Handler:** `schedule_maintenance.invoke` `machinery.ts:645-676` (sets `maintenanceScheduled`); `runScheduledMaintenance` `machinery-system.ts:1139`.
-- **Engine mutation:** `applyMachineWear` `machinery.ts:175`; `rollBreakdown` `machinery.ts:224`; `repairMachine` `machinery.ts:244`; `withRecomputedResale` `machinery.ts:286`; paused work orders `machinery-system.ts:262-290`.
-- **Scheduler / Night caller:** `createMachinerySystem.run` `machinery-system.ts:149-374`; Night-only `runScheduledMaintenance`, `applyMachineOdometer`, `applyMachineLayUp`, `applyMachineColdExposure` at `:301-309`.
-- **Persisted state + invariants:** `condition`, `engineHours`, `lastServiceEngineHours`, `mudWorkHours`, `weatherWearDeltaPct`, `outOfService`, `readyTick`, `partsStatus`, `workshopJobId`; safe-integer sweep `invariants.ts:89`.
-- **Observation / alert:** `hoursUntilService`/`dueInHours` `machinery.ts:245-246`; `due_service` deadline with `enablingTool: 'schedule_maintenance'` `observe-alerts.ts:717-728`; breakdown/recovery notices `machinery-system.ts:262-290`.
-- **Ledger / NAV settlement:** wear posted as `repairs` debit in `postWorkOrderCosts` `scheduler/index.ts:1237-1248`; maintenance posts `repairs` debit / `cash` credit `machinery-system.ts:1196-1213`.
-- **Exact source symbols:** `MACHINE_SERVICE_INTERVAL_HOURS` `machinery.ts:151`; `machineHoursUntilService` `machinery.ts:156`; `applyMachineWear` `machinery.ts:175`; `breakdownHazard` `machinery.ts:201`; `COLD_WEAR_MULTIPLIER` `machinery.ts:83`; `MACHINE_SERVICE_DISTANCE_KM` `machinery.ts:338`; `runScheduledMaintenance` `machinery-system.ts:1139`.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Result
+## Stage notes
 
-The hour-based wear/breakdown loop is live and settles. The advertised 500 km service interval is a dead constant (R-09 Medium) and overdue service is not a dispatch gate.
+- `applyMachineWear` is `min(5, hours × wearFactor × 0.1 × weatherMultiplier)` (`src/farmbench/engine/machinery.ts:232-255`); service at 100 h/500 km (`:208,515`) and Night charge at 2% + 12,000¢ (`src/farmbench/engine/machinery-system.ts:1724-1839`).
+- `breakdownHazard = min(0.25, 0.01 + 0.15 × ((100−condition)/100) × min(1, hours/10))` (`:266-276`) with the separate 0.6 Night cap (`:367-381`); alerts are emitted on Night.
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

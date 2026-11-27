@@ -1,36 +1,32 @@
-# Stage 10 — Resale, auction and NAV value
+# Stage 10 — Resale, auction and NAV value — Self-propelled sprayer (`sprayer_self_propelled`)
 
-**Stage verdict: Partially functional** (source-verified; runtime not re-probed).
-
-`sell_machine`, `list_machine_auction`, `settle_machine_auction` and `relist_machine_auction` all exist, use engine-derived economics (3% commission, 15,000¢ transport, ±10% noise, 4%/yr depreciation to 0.4 floor, 7,500¢ relist), enforce the lien-release gate, post cash/receivable/equipment once, and reject caller-supplied prices. A leased sprayer can still be listed/sold because `lease_machine` never stamps `leased: true` (F-04). Auction hammer uses `fullConditionValueCents` while direct sale uses `realisticResaleValueCents`, so the two outlets price the same machine on different bases.
+Gate classification: **Fully functional**.
 
 ## Evidence matrix
 
-| Gate | Evidence | Exact source symbols / lines | Class | Result |
-|---|---|---|---|---|
-| Exposed | Four machinery tools, one registration each, phases `M/A/E`, provider-visible; closed fallback schemas expose `machineId`, `listingId`, `reservePriceCents` | `tools/registry/machinery.ts:511-633`; `tools/registry/machinery-auction.ts:25-428`; `tools/input-schema-fallbacks.json` | source-verified | Pass |
-| Reachable | Lien release gate; no active work order binding; leased guard (dead for leased machines); auction limit; reserve integer validation | `tools/registry/machinery.ts:526-547`; `tools/registry/machinery-auction.ts:44-75, 158-173, 348-363` | source-verified | Partial |
-| Executed | Seller paths post balanced entries, remove the machine, stamp listing status | `tools/registry/machinery.ts:548-630`; `tools/registry/machinery-auction.ts:223-315, 388-424` | source-verified | Pass |
-| Effective | `resaleValueAtCondition`, `realisticResaleValueCents`, `machineSaleQuoteCents`, `auctionRealisedGrossCents`, `auctionSettlement` | `engine/machinery.ts:266-315, 1151-1153, 1195-1248, 1300-1319` | source-verified | Pass |
-| Observable/recoverable | `assetSales.machines` quote/book, `auctions.machines` reserve/book/gross estimate, `SALE_REQUIRES_LIEN_RELEASE` names `release_lien`, `NEEDS_RELIST` names relist | `engine/observe.ts:1086-1097, 1206-1227`; `tools/registry/machinery.ts:530-539`; `tools/registry/machinery-auction.ts:138-147` | source-verified | Pass |
-| Settled/durable | Cash debit, equipment credit, gain/loss once; listing status `not_sold`/`sold`/`relisted`; NAV machinery bucket from `resaleValueCents` | `tools/registry/machinery.ts:559-610`; `tools/registry/machinery-auction.ts:270-295`; `engine/scoring.ts:461-462` | source-verified | Pass |
-| Repeatable/economical | No buyer price argument; integer cents; relist fee charged once per relist; noise stream-addressed by seed/machine/day | `engine/machinery.ts#auctionRealisedGrossCents:1195-1248`; `tools/registry/machinery-auction.ts:381-424` | source-verified | Pass |
+| Claim (label) | Source |
+|---|---|
+| source-verified: condition-only and realistic resale | `engine/machinery.ts#resaleValueAtCondition:400, #realisticResaleValueCents:477` |
+| source-verified: auction gross/noise/fees | `engine/machinery.ts#auctionRealisedGrossCents:1560, #auctionSettlement:1711` |
+| source-verified: auction tools | `tools/registry/machinery-auction.ts#list_machine_auction:28, #settle_machine_auction:114, #relist_machine_auction:369` |
+| source-verified: lien gate | `engine/lender.ts#lienSaleGuard` |
 
-## Complete trace
+## Full implementation trace
 
-- **Public tool/action + exact schema.** `sell_machine` (`M/A/E`); `list_machine_auction` with optional `reservePriceCents`/`reserve_price_cents`; `settle_machine_auction` with `listingId`/`listing_id`/`id`; `relist_machine_auction` with optional new reserve. No `priceCents`/`grossCents` accepted by any seller handler.
-- **Registration / availability predicate.** `auctionToolEntries` spread at `tools/registry/machinery.ts:634`; `sell_machine` at `:511`; no placeholder/availability predicate. Machinery domain dry-run wrapper applies (`tools/registry.ts:198-209`).
-- **Handler.** `sell_machine.invoke:517-631`: `lienSaleGuard` → `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool:'release_lien'`; `boundMachineIds` → `MACHINE_IN_USE`; `grossCents = machineSaleQuoteCents(machine)`; `auctionSettlement(gross)` nets 3% + 15,000¢; `machineBookValueCents` caps basis by equipment ledger balance; balanced entries; `sellMachine(...,{cashAlreadyPosted:true})`. Auction handlers: `list_machine_auction:35-109` (opens listing, leased guard, in-use guard, duplicate-open guard); `settle_machine_auction:121-315` (lien, seeded `auctionRealisedGrossCents`, `auctionHammerWithReserve`, `not_sold` or `sold` with balanced posting and machine removal); `relist_machine_auction:327-425` (`not_sold` only, 7,500¢ `contractor_expense`/`cash`).
-- **Engine mutation.** `engine/machinery.ts#resaleValueAtCondition:266-278`, `#realisticResaleValueCents:305-315` (condition → hours/age depreciation → 0.75 haircut), `#fullConditionValueCents:255-263`, `#machineAgeYears:1130-1136`, `#auctionRealisedGrossCents:1195-1248` (condition × hours factor `1/(1+h/4000)` × `max(0.4, 1 − 0.04×age)` × `(1+noise±10%)`), `#auctionMeetsReserve:1251-1265`, `#auctionHammerWithReserve:1271-1288`, `#auctionSettlement:1300-1319`, `#AUCTION_COMMISSION_RATE:1107` (0.03), `#AUCTION_TRANSPORT_CENTS:1109` (15,000), `#AUCTION_MARKET_NOISE_PCT:1112`, `#AUCTION_RELIST_COST_CENTS:1115` (7,500), `#AUCTION_AGE_DEPRECIATION_PER_YEAR:1121` (0.04), `#AUCTION_MIN_AGE_FACTOR:1123` (0.4).
-- **Scheduler/Night caller.** No Night system settles auctions; all four are synchronous tool handlers. The only Night interaction is `applyDeliveryNotices`/cold/lay-up, not sale.
-- **Persisted state + invariants.** `machineAuctions` seam with `id`, `machineId`, `status`, `reservePriceCents`, `realisedPriceCents`, `relistCostCents`; machine removed from `machinery.machines`; invariants enforce unique ids and non-negative money (`engine/state/invariants.ts:795-842, 896-905`).
-- **Observation/alert.** `Observation.auctions.machines` exposes listing status/reserve/book/gross estimate/enabling tool (`engine/observe.ts:1086-1097`); `assetSales.machines` exposes quote and book (`:1222-1227`); `quote_machine` tool publishes an engine estimate (`tools/registry/quotes.ts:431-447`).
-- **Ledger/NAV settlement.** Direct: cash debit + equipment credit + gain/loss; auction: same; relist: one 7,500¢ debit. NAV machinery bucket is `sum(resaleValueCents)` with forced-liquidation haircut 0.75 (`engine/scoring.ts:549, 658, 686`); no receivable is created for a buyer because settlement is cash-immediate.
-- **Exact source symbols.** `tools/registry/machinery.ts#sell_machine.invoke:517`; `tools/registry/machinery-auction.ts#auctionToolEntries:25`, `#settle_machine_auction.invoke:121`; `engine/machinery.ts#machineSaleQuoteCents:1151`, `#auctionRealisedGrossCents:1195`, `#auctionSettlement:1300`; `engine/lender.ts#lienSaleGuard`; `engine/scoring.ts#computeNav:461`.
-- **Evidence class.** **source-verified**; constants are source-pinned (**committed-artifact**). No **runtime-probed** claim.
+**Public tool/action.** `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`.
 
-## Notes / caveats
+**Schema/registration.** One entry per tool; closed schemas admit reserve aliases and `dry_run`; no caller price field reaches the quote.
 
-- **F-04:** `lease_machine` stores `purchaseCostCents: 0`, `resaleValueCents: 0`, `fullConditionValueCents: 0` and never writes `leased: true` or expiry onto the machine (`tools/registry/machinery.ts:785-811`); `list_machine_auction`'s `machine.leased === true` guard (`:44-50`) therefore never fires, and leased kit can be auctioned for zero book.
-- Direct sale quotes `realisticResaleValueCents` (haircut applied) while auction hammer quotes `fullConditionValueCents` × condition × hours × age × noise (`tools/registry/machinery-auction.ts:179-198`). Both are engine-derived and caller-proof, but they are not the same basis; this is a consistency caveat, not a money mint.
-- Lien release is enforced identically on `sell_machine`, `settle_machine_auction`, and `relist_machine_auction` (`lienSaleGuard` in each).
+**Availability.** Leased machines are refused by `machine.leased === true` gates; lien release is required via `lienSaleGuard` with `SALE_REQUIRES_LIEN_RELEASE`.
+
+**Engine mutation.** `auctionRealisedGrossCents` = book × condition × hours × age × market-day noise (registered RNG stream); `auctionSettlement` nets 3% commission + 15,000¢ transport; failed reserve posts 7,500¢ once and relisting adds nothing; `sellMachine` removes the asset and credits proceeds once.
+
+**NAV.** `scoreFarmRun` reads the persisted resale basis; NAV debits the true cost once and no buyer label can alter it.
+
+**Observation.** Realised hammer, commission, transport and net are returned in tool data; `NEEDS_RELIST` maps to `relist_machine_auction`.
+
+## Conclusion
+
+Sale/auction prices are state-derived, caller-proof and NAV-consistent. Fully functional.
+
+Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.

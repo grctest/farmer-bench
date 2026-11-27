@@ -1,49 +1,31 @@
 # Findings and fixes — rainfall-regime farmer
 
-## Severity-ranked findings
+Severity-ranked, source-verified findings. Fixes name the exact file and symbol.
 
-### H-1 (High) — Anchor-gap readout compares one day's rain to a cumulative expectation
-**Evidence:** `src/farmbench/engine/observe-views.ts:1021-1024` calls `amesPrecipitationAnchorGapForSeason(todayWeather.precipMm, clock.day)`; the helper prorates the 959 mm annual anchor by `day/365` (`src/farmbench/engine/calibrated-weather.ts#amesPrecipitationAnchorGapForSeason` :53-66, `#AMES_ANCHOR` :17-30).
-**Why it blocks:** Stage 3's "realized versus anchor" decision is made from a number that is almost always a large spurious deficit; the agent cannot tell whether the season is tracking wet or dry.
-**Fix:** Persist season-to-date precipitation on `FarmState` and pass that accumulated value to the helper; publish `anchorGapMm` in `buildObservation` weather and `get_climate`.
+## H-1 (High) — Weather-view anchor gap compares one day's rain to a cumulative expectation
+**Evidence:** `src/farmbench/engine/observe-views.ts:1472-1475` passes `todayWeather.precipMm` to `amesPrecipitationAnchorGapForSeason` (`src/farmbench/engine/calibrated-weather.ts:54-67`), which subtracts a day-prorated 959 mm anchor. The field view at `observe-views.ts:1838-1844` correctly passes `field.seasonPrecipMm`.
+**Why blocking:** stage 3's realized-vs-anchor decision is made from a near-permanent spurious deficit.
+**Fix:** add a season-to-date precipitation accumulator to the weather view (source it from `weather.ts#nextFieldRainAccumulator` / `agronomy.ts:1060-1062`) and pass that value; rename the outputs to `dailyAnchorGapMm` and `seasonAnchorGapMm` so they cannot be confused.
 
-### M-1 (Medium-High) — `amesPrecipitationAnchorGapMm` is dead; no season-scale anchor tool
-**Evidence:** `calibrated-weather.ts#amesPrecipitationAnchorGapMm` (`:38-40`) has no production caller; `amesSolarAnchorGapForRun` (`weather.ts:1519-1526`) is read-only/test-facing. `get_field_status` exposes raw `seasonPrecipMm` (`observability.ts:285-287`) but no gap.
-**Why it blocks:** The design docs cite these helpers as the anchor-gap mechanism, but an agent cannot call them through the public tool surface.
-**Fix:** Wire them into a new `get_weather_regime_status` tool (or `get_climate` fields) returning realized mm, expected mm and signed gaps.
+## M-1 (Medium-High) — Anchor-gap helper has no production caller; no season-scale regime tool
+**Evidence:** `calibrated-weather.ts#amesPrecipitationAnchorGapMm` (`:39-41`) and `#amesSolarAnchorGapForRun` (`weather.ts:1641-1647`) have no callers in `src/` outside tests/validity. `get_climate` (`advanced-systems.ts:1794-1820`) publishes regime/history only.
+**Fix:** wire a `get_weather_regime_status` read tool that returns realized mm, day-prorated expected mm, signed precipitation gap and solar gap, backed by the two helpers.
 
-### M-2 (Medium-High) — Wet/dry spell structure is not regime-conditioned
-**Evidence:** `dailyWetStatesForSeed` seeds only on `(seed, weather stream)` (`weather.ts:228-260`); regime multiplier is applied afterward in `applyClimateRegimeState` (`weather.ts:1401-1455`, precip at `:1438`).
-**Why it blocks:** A "wet" regime increases amounts but not the probability or length of wet runs, so stage 4's spell-sequencing read and the regime label can disagree; the agent's wet/dry planning is only half-driven by the regime.
-**Fix:** Derive `pWet` from a regime-conditioned `wetProbability(season, previousDayWet, regime)` and test realized wet-day fraction against `wetDayStationaryProbability`.
+## M-2 (Medium-High) — Wet/dry spells are not regime-conditioned
+**Evidence:** `weather.ts#dailyWetStatesForSeed:228-260` seeds only on `(seed, season)`; regime multipliers are applied after the chain in `#applyClimateRegimeState:1522-1575` and `#applyClimateRegime:1104-1184`.
+**Fix:** derive `pWet` from `wetProbability(season, previousDayWet, regime)` and add a metamorphic test that a wet regime raises realized wet-day fraction toward `wetDayStationaryProbability` (`calibrated-weather.ts:168`).
 
-### M-3 (Medium) — Provisional Markov convention and undocumented forecast band
-**Evidence:** `WET_DRY_MARKOV` interpretation is flagged "provisional ... flagged for source confirmation" (`calibrated-weather.ts:131-148`); `get_weather_forecast` returns point/confidence but not `band`, `wetStreakDays`, `dryStreakDays` (`registry/observe.ts:461-480`, `weather.ts:553-581`).
-**Why it blocks:** An agent cannot reason about which Gamma band is active or verify spell coherence from the tool output.
-**Fix:** Resolve the transition convention and add `band`/streak fields to the forecast response and `buildObservation`.
+## M-3 (Medium) — Provisional Markov convention and missing band/streak fields in forecast output
+**Evidence:** `calibrated-weather.ts:132-138` flags the transition interpretation "provisional"; `get_weather_forecast` (`observe.ts:515-549`) returns point/confidence but no `band`, `wetStreakDays` or `dryStreakDays` although `DailyWeather` publishes them (`weather.ts:394-400`).
+**Fix:** resolve the source convention and add the three fields to the forecast response and `buildObservation` weather view.
 
-### M-4 (Medium) — No profitability proof; example seed loses money
-**Evidence:** `docs/reference/scripted-year-baseline.json:16-21` seed 1 `profitCents: -470673, profitable: false`; `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts:6-12`) omits any rainfall-regime lens.
-**Why it blocks:** No fixed-seed year demonstrates that reading/using the regime pays.
-**Fix:** Add a regime counterfactual driver and publish a profitable seed for the lens.
+## M-4 (Medium) — No profitability proof for the lens
+**Evidence:** `docs/reference/scripted-year-baseline.json` seed 1 `profitCents: -20105289`, `profitable: false`; no rainfall-regime counterfactual driver in the seed/lens registry.
+**Fix:** add a deterministic regime-aware driver and publish a profitable fixed-seed season with and without regime adaptation.
 
-### L-1 (Low) — Stale `get_climate` description
-**Evidence:** `src/farmbench/tools/registry/advanced-systems.ts:1674-1676` says the tool returns an empty regime in "neutral year zero", while `createClimateSystem` (`weather.ts:944`) now sets a real regime.
-**Why it blocks:** The agent may ignore a live regime signal based on the tool description.
-**Fix:** Update the description to match live behavior.
+## L-1 (Low) — Stale `get_climate` description
+**Evidence:** `src/farmbench/tools/registry/advanced-systems.ts:1800` still claims an empty regime in "neutral year zero"; `weather.ts#advanceClimateState:1011-1055` installs a real regime.
+**Fix:** rewrite the description to match live behavior.
 
-## Resolved since the prior audit
-
-- **Calibrated precipitation was test-only; now live.** `AMES_ANCHOR`, `WET_DRY_MARKOV`, `PRECIPITATION_GAMMA`, `wetProbability`, `gammaPrecipMm` and `coherentRegimeSequence` are imported and consumed by `weather.ts:14-34`, `:228-260`, `:337-353`, `:759-779`.
-- **Year 0 forced neutral; now real.** `createClimateSystem` / `advanceClimateState` (`weather.ts:890-980`) install a catalog-backed regime; `get_climate` publishes it (`advanced-systems.ts:1670`).
-- **`forecastWeather.ts` absent; now reachable.** `forecastWeatherWithConfidence` is in `weather.ts:553` and exposed by `get_weather_forecast` (`registry/observe.ts:421-464`).
-- **No perception; now present.** `buildObservation` exposes regime, wet day, `pWetTomorrow`, `amesAnchorGapMm` (`observe-views.ts:1000-1066`).
-
-## Recommended fix order
-
-1. H-1 (correct anchor-gap computation) — the central "realized vs anchor" stage.
-2. M-1 (wire a season-scale regime/anchor read tool).
-3. M-2 (regime-conditioned spell probability).
-4. M-3 (confirm Markov convention; enrich forecast output).
-5. M-4 (counterfactual profit proof).
-6. L-1 (description cleanup).
+## Verified as working (not findings)
+Ames anchor, Markov chain and Gamma bands are consumed by `weather.ts:314`, `:235-250`, `:337-353`; whiplash suppression runs on annual regimes (`weather.ts:893, 1033`); `forecastWeatherWithConfidence` is reachable at `observe.ts:518` despite the absent `forecastWeather.ts` file; cumulative gap is correct in the field view.

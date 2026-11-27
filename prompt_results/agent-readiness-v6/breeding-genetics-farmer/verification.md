@@ -1,23 +1,29 @@
 # Verification — breeding and genetics farmer
 
-## Documents and source read
+## What was run
 
-- Prompt: `prompts/47-breeding-genetics-farmer.md` (full).
-- Design docs: non-test `lat.md/` inventory and `lat.md/agent-readiness.md`; root `README.md` and `CHANGELOG.md` consulted.
-- Source modules read or symbol-verified: `src/farmbench/tools/registry.ts`, `src/farmbench/runner/tool-validation.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/tools/input-schema-fallbacks.ts` (:209-214, :788-792), `src/farmbench/tools/registry/advanced-systems.ts` (`advancedSystemsToolEntries`), `src/farmbench/tools/registry/advanced-reproduction.ts` (`advancedReproductionToolEntries`), `src/farmbench/tools/registry/foundation.ts` (`foundationToolEntries`), `src/farmbench/tools/livestock/livestock.ts` (`manage_livestock`), `src/farmbench/tools/livestock/registry-livestock-depth.ts` (`getGeneticsStatus`, `manageLivestockDepth`, `matingRecommendations` :725, `parseBreedingCandidates`, :136/:281, :690-720), `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`breedLivestock`, :1424), `src/farmbench/tools/livestock/registry-livestock-sales.ts`, `src/farmbench/tools/registry/markets.ts` (`send_to_processing`), `src/farmbench/engine/livestock-genetics.ts` (`selectMatings` :197, `selectionIndex`, `inbreedingCoefficient` :158, `pedigreeInbreedingPct` :366, `resolveCalvingGenetics` :405, `ledgerBreedingCandidates` :453-493, `geneticsBookValueAdjustment` :525, `replacementRate` :261/:509), `src/farmbench/engine/livestock-breeding.ts` (`breedingReady`, `advanceHerdGestation`, `defaultCullPriceCentsPerHead` :136), `src/farmbench/engine/advanced-reproduction.ts` (`scheduleSyncProtocol`, `transferEmbryo` :271-324, `advanceReproductionNight`, `breedable` :99-105), `src/farmbench/engine/livestock-ration.ts` (`conceptionProbability`), `src/farmbench/engine/livestock-cohorts.ts` (`GENETICS_LEDGER_CAP`, `appendGeneticsRecord` :864, `ensureIndividuals` :224, `writeHerdCalvingGenetics` :1175), `src/farmbench/engine/livestock-detail-tick.ts:298`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/livestock-husbandry.ts` (`arrivalStandstill`), `src/farmbench/engine/observe-alerts.ts:1342-1374`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/scoring.ts` (no genetics bucket), `src/farmbench/engine/state/invariants.ts`.
+No application execution: no `bun test`, no check chain, no CLI command, no dispatcher probe, no live provider. **Runtime behavior is not re-probed.** Findings are **source-verified**; generic reference statements are **committed-artifact**/**historical**.
 
-## Evidence classes used
+## Source-verified checks
 
-- **source-verified** for registry, handler, pedigree math, calving-genetics writers, ET donor validation, caller-candidate override and absence of a scoring bucket.
-- **committed-artifact** for published profitability flags.
-- **historical** for prior v4 material used only as leads.
-- No claim is labelled **runtime-probed**.
+| Check | Result | Citation |
+|---|---|---|
+| Registry uniqueness / visibility / schemas | Pass | `src/farmbench/tools/registry.ts:578,635,714,736,802` |
+| Dispatcher validation, alias normalization, idempotency | Pass | `dispatcher.ts:832,1416-1438`; `tool-validation.ts:39`; `registry-types.ts:325` |
+| Livestock-only availability gate | Pass | `registry.ts#availableToolsForState:701-732` |
+| Ledger-derived candidates isolate caller overrides | Pass (BG-15 closed) | `livestock-genetics.ts#ledgerBreedingCandidates:553` |
+| Donor genotype stamped on ET pregnancy | Pass (BG-07 closed) | `advanced-reproduction.ts#donorGeneticsStamp:288` |
+| Breeding/Night gestation caller | Pass | `livestock-breeding.ts#advanceHerdGestation:233` |
+| All-outlet sale gate | Pass | `livestock-sale-gate.ts#livestockSaleGate:274` |
+| Ledger cap and paging | Pass | `livestock-cohorts.ts:72,878`; `registry-livestock-depth.ts:700-751` |
+| Timed-AI alert enabling tool | Fail (BG-16) | `advanced-reproduction.ts:431-466` |
+| Genetics NAV bucket / lane | Fail (BG-14) | `scoring.ts#scoreFarmRun`; `lifecycle-drivers-environmental.ts:1589` |
 
-## What was not run
+## Symbol status
 
-No `bun test`, full check chain, CLI commands, scripts, dispatcher probes, or live providers were executed. No seed/ruleset/opening scenario was played.
+All section-4 named symbols were found in current source except `sellLivestock` (BG-17). In particular `selectMatings`, `selectionIndex`, `inbreedingCoefficient`, `pedigreeInbreedingPct`, `breedingReady`, `advanceHerdGestation`, `scheduleSyncProtocol`, `advanceReproductionNight`, `transferEmbryo`, `conceptionProbability`, `resolveCalvingGenetics`, `geneticsBookValueAdjustment`, `appendGeneticsRecord`, `GENETICS_LEDGER_CAP`, `expressEpd`, `saleGateForHerd`, `livestockSaleGate`, `arrivalStandstill`, `defaultCullPriceCentsPerHead`, `sellLivestockProduct`, `advancedReproductionAlerts`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` all resolve.
 
-## Caveats and unresolved checks
+## Limitations
 
-- A parallel remediation stream (A1–A16) may have changed source after this snapshot; re-check before treating BG-07/BG-14/BG-15 as open.
-- Genetic-gain economics, full-gestation cycles and large-herd ledger paging are unresolved without a runtime probe.
+- A source-only audit can prove a scoring bucket is absent; it cannot prove a within-season genetic gain settles profitably.
+- Filesystem reads intermittently returned `Input/output error`; every cited line was re-read until clean. No claim rests on a failed read.

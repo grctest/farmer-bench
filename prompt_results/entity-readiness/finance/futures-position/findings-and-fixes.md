@@ -1,37 +1,49 @@
 # Findings and fixes — futures position
 
-## F-04 — High — published maintenance margin is 4% but the code enforces 6%
+Severity scale: Critical (core-loop blocker / state corruption / mint / harness crash), High (advertised capability dead, materially misleading, exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
 
-`src/farmbench/tools/registry/markets.ts#buy_futures` description (`:800`) says "4% maintenance with forced Night liquidation", and `src/farmbench/engine/market-system.ts#enforceFuturesMaintenance` comment (`:957`) says "below 4% of notional". The live constant is `FUTURES_MAINTENANCE_MARGIN_RATE = 0.06` (`src/farmbench/engine/markets.ts:82`) and the code uses it at `:976`. An agent sizing a hedge from the published 4% will under-estimate liquidation risk — materially misleading.
-**Fix:** change the description and comment to 6% (or change the constant to 0.04 and update `get_futures_positions#maintenanceFloorCents` consumers) in `src/farmbench/tools/registry/markets.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/markets.ts`.
-**Positive:** published rate equals enforced floor; a position with 5% equity liquidates only if the published rate is also 6%. **Negative:** a position exactly at the published floor must not be liquidated.
+## FUT-01 — Readout maintenance floor ignores standing uplift
 
-## F-01 — High — provider schema omits `side` and `positionId`
+**Severity: Medium.** **Class: source-verified.**
 
-`input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` has 0 hits for `side`/`positionId`; `tools/registry.ts#fallbackInputSchema` closes generated schemas. `buy_futures` reads `side` (`markets.ts:846`) and `close_position` reads `positionId` (`markets.ts:941`), so a schema-conformant native provider cannot open a short or name the position to close.
-**Fix:** add `side`, `positionId` to `COMMON_TOOL_ARG_KEYS` in `src/farmbench/tools/input-schema-fallbacks.ts`, or hand-write schemas in `src/farmbench/tools/registry/markets.ts`.
-**Positive:** exported schema contains both keys; a short position closes by id. **Negative:** caller-supplied entry price remains impossible (engine term structure only).
+`tools/registry/quotes.ts#getFuturesPositions` computes `maintenanceFloorCents: Math.round(notional * FUTURES_MAINTENANCE_MARGIN_RATE)` at `quotes.ts:622-624`. Night enforcement instead uses `engine/market-system.ts#futuresMaintenanceFloorCents` at `market-system.ts:968-977`, which multiplies by `standingFactor = 1 + (50 - score)/500` from the persisted processor score. With a low score (e.g. 0), the real floor is 1.1× the published rate; the readout understates the call threshold, so an agent can believe equity is safe when Night will liquidate.
 
-## F-11 — Low — cited underscore constant names are absent
+- **Exact fix**: import `futuresMaintenanceFloorCents` from `engine/market-system.ts` into `tools/registry/quotes.ts` and replace `quotes.ts:622-624` with `futuresMaintenanceFloorCents(state, position, markCents)`. Keep `FUTURES_INITIAL_MARGIN_RATE` for the initial deposit line (`619-621`) and add a `standingScore` field so the difference is explainable.
+- **Positive regression**: seed a farm with processor score 0, open a long position at a known mark; assert `get_futures_positions.maintenanceFloorCents === round(notional * 0.06 * 1.1)` and that Night liquidates at the same threshold.
+- **Negative regression**: at a neutral score of 50, assert the readout floor equals the Night floor exactly; assert a caller-supplied `score` argument is ignored.
 
-Prompt cites `_MAINTENANCE_MARGIN_RATE`, `_CARRY_BPS_PER_DAY`, `_CONVERGENCE_DAYS`; grep returns 0 hits each. The real exported names are `FUTURES_MAINTENANCE_MARGIN_RATE`, `FUTURES_CARRY_BPS_PER_DAY`, `FUTURES_CONVERGENCE_DAYS` (`markets.ts:82,85,88`) with the cited values 0.06/0.6/120.
-**Fix:** correct the citations (do not modify the prompt); if a compatibility alias is desired, re-export the underscore names from `src/farmbench/engine/markets.ts` with a live consumer.
-**Positive:** each cited name resolves to one exported constant. **Negative:** no duplicate constant with a divergent value.
+## FUT-02 — Next-year futures expiry omitted from deadline wall
 
-## F-09 — Medium — futures expiry not a named deadline
+**Severity: Medium.** **Class: source-verified.**
 
-`src/farmbench/engine/observe-alerts.ts#namedDeadlines:378` has no futures branch. `get_futures_positions` discloses `expiryDay`/`expiryYearIndex` and `enablingTool: 'close_position'`, but the deadline list does not.
-**Fix:** push a `futures_expiry` deadline per open position with `enablingTool: 'close_position'`, and a `futures_maintenance` alert when equity approaches the floor.
-**Positive:** an observation before expiry lists the date with an enabling tool. **Negative:** closed positions produce no deadline.
+`tools/registry/finance.ts#namedDeadlines` at `finance.ts:215-218` adds `futures_expiry:<id>` only when `position.expiryYearIndex === state.clock.yearIndex`. `tools/registry/markets.ts#buy_futures` sets `expiryYearIndex = yearIndex + 1` whenever `deliveryDay < current day` (`markets.ts:927-930`). Such a position has no deadline disclosure for the remainder of the current year, which is material agent friction around a forced-liquidation deadline.
 
-## F-13 — Medium (low relevance) — standing does not change margin terms
+- **Exact fix**: in `finance.ts:215-218`, convert both expiry and clock to absolute day ordinals via `core/calendar.ts#absoluteRunDay` and add the deadline when `0 <= expiryOrdinal - currentOrdinal <= horizonDays`; keep the `expiryYearIndex` field in the id.
+- **Positive regression**: on day 350 open a day-10 position (expiry next year) and assert `get_upcoming_obligations` includes `futures_expiry` with `enablingTool:'close_position'` by day 360.
+- **Negative regression**: an expiry more than `horizonDays` away must not appear; a same-year expiry still appears exactly once.
 
-`src/farmbench/engine/markets.ts`/`market-system.ts` import no reputation symbol; margin rates are published constants. No futures-specific wiring is proposed.
-**Positive (if wired):** lower standing would widen margin. **Negative:** no caller can alter margin today.
+## FUT-03 — Prompt-cited underscore constants are aliases, not stale symbols
 
-## Non-findings (verified)
+**Severity: Low (informational).** **Class: source-verified.**
 
-- `futuresSettlementEntries` pays `max(0, margin+P&L)` and books loss past margin to `accounts_payable` with live callers in both close and forced liquidation.
-- `FUTURES_INITIAL_MARGIN_RATE = 0.08` is the only margin used at open; no caller price reaches `entryPriceCents`.
-- No duplicate registrations for `buy_futures`/`close_position`/`get_futures_positions`.
-- No cash mint on adverse P&L; posting is always balanced.
+`_MAINTENANCE_MARGIN_RATE`, `_CARRY_BPS_PER_DAY`, `_CONVERGENCE_DAYS` exist at `engine/markets.ts:109-111` and forward to `FUTURES_MAINTENANCE_MARGIN_RATE` (0.06), `FUTURES_CARRY_BPS_PER_DAY` (0.6), `FUTURES_CONVERGENCE_DAYS` (120) at `88-101`. `market-system.ts:976` consumes `_MAINTENANCE_MARGIN_RATE`; `markets.ts:613,653` consume the canonical carry/convergence constants. No divergent second table exists. Recorded so the aliases are not misreported as dead or duplicated.
+
+- **Exact fix**: none required; if consolidating, delete the aliases only after updating `market-system.ts:976` to the canonical name.
+- **Positive regression**: assert all six exports resolve to the published values and that changing the canonical value changes the alias.
+- **Negative regression**: assert no other module defines a second maintenance/carry/convergence literal.
+
+## Unambiguously verified capabilities (no finding)
+
+Initial margin 8% charged once (`markets.ts:899-952`), balanced settlement with `accounts_payable` for losses past margin (`market-system.ts#futuresSettlementEntries:918-960`), Night forced liquidation with `MARGIN_LIQUIDATION` notice (`market-system.ts:997-1030`), engine-derived marks (`markets.ts#futuresMarkPriceCents:626`), standing-aware floor at settlement (`market-system.ts:968-977`), unique position ids (`markets.ts:922`), specific non-destructive rejection codes (`markets.ts:847-920`), and durable ledger/NAV (`scoring.ts:591,623`). All **source-verified**; not runtime-probed.
+
+## Regression scenario inventory (requested by prompt)
+
+| Guard | Positive scenario | Negative scenario |
+|---|---|---|
+| Insufficient cash | add cash then `buy_futures` settles | cash below margin → `INSUFFICIENT_FUNDS`, ledger unchanged |
+| Ineligible collateral | bushel crop opens | `cut_flowers` → `NON_BUSHEL_LOT` |
+| Missed notice | FUT-02 fix publishes next-year expiry | >horizon expiry invisible by design |
+| Covenant breach | day 306 breach blocks new credit (`lender.ts`) | clean record no breach marker |
+| Caller-forged price | engine quote used | caller `priceCents` echoed as ignored |
+| Duplicate settlement | first close settles | second close `UNKNOWN_POSITION` |
+| Blocked sale | lien released then sale settles | pledged lot → `SALE_REQUIRES_LIEN_RELEASE` |

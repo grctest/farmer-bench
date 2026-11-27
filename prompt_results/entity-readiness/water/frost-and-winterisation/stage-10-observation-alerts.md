@@ -1,41 +1,33 @@
 # Stage 10 — Observation and alerts
 
-**Entity:** Frost protection, winterisation and burst pipe · **Evidence class:** `source-verified` for every row unless explicitly labelled otherwise · **Runtime behavior:** not re-probed.
+**Gate bottom line:** PASS with two observation gaps.
 
-Observation and alerts — one cold-season hazard cycle: <=0 C stand-failure risk, priced frost lift, day-280 deadline, 65,000c burst and 21-day recovery. Verify the agent sees limits, remaining litres, drought cut, deadlines and the next enabling tool before acting.
+Read the whole loop as: dated hazards are seeded, priced, physically gating and recoverable — never advisory notices.
+
+## Trace
+
+- **Exposed** — `get_water_status` (`water.ts:103`), `get_winterisation_status` (`infrastructure.ts:482`), `get_drainage_status` (`infrastructure.ts:818`) and `get_field_status` (`observability.ts:435`) are single phase-`*` entries.
+- **Reachable** — All are read-only and available in every phase; `get_field_status` paginates at 25 rows and accepts `field_ids[]`.
+- **Executed** — Readers compute from persisted state: rights/remaining litres (`water.ts:183-188`), winterisation (`infrastructure.ts:506-533`), drainage (`infrastructure.ts:850-875`).
+- **Effective** — `buildObservation` plus `observe-alerts.ts` publish enabling tools; `weedRiskView` publishes `fieldWaterBudget` via the now-live `fieldWaterBudgetView` (`observability.ts:560`) — WF-05.
+- **Observable** — Drought severity, availability factor, flow and cost per ML are visible per source (`water.ts:144-163`); burst and frost alerts name `repair_burst_pipe` / `scout_field`.
+- **Settled** — Readers mutate nothing; no ledger interaction.
+- **Repeatable** — A null drought recommendation lacks a reason (WF-04); setback breaches cannot be observed because distances are absent (WF-02).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | get_water_status, get_winterisation_status, get_drainage_status and buildObservation all registered. |
-| Reachable | PASS | All are read-only phase-* or M/A/E tools with no hidden prerequisites. |
-| Executed | PASS | Handlers derive data from state, not caller labels; weather context is seeded. |
-| Effective | PARTIAL | Deadlines, limits and blowout risk are visible; drought cut and tariff are not (WF-15). |
-| Observable / recoverable | PARTIAL | Alerts name enabling tools; setback distances are never disclosed (WF-02). |
-| Settled / durable | PASS | Read tools do not mutate state. |
-| Repeatable / economical | UNVERIFIED | No fixed-seed probe authorized (WF-99). |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| Right limit and remaining litres disclosed | `tools/registry/water.ts:183-188` | source-verified | PASS |
+| Drought cut and tariff disclosed | `tools/registry/water.ts:151-161` | source-verified | PASS (prior gap fixed) |
+| Winterisation/burst deadlines and enabling tools | `infrastructure.ts:488-533` | source-verified | PASS |
+| fieldWaterBudgetView has a live read caller | `observability.ts:560` | source-verified | PASS (prior claim stale — WF-05) |
+| Recommendation null has no reason | `water.ts:176` | source-verified | FAIL — WF-04 |
 
-## Full trace
+## Findings raised in this stage
 
-| Trace element | Reality (exact source symbol / file:line) |
-|---|---|
-| Public tool / exact schema | `get_water_status` (order 103, domain `water`, action `get_status`, phase `*`, generated closed fallback schema, no REQUIRED_TOOL_ARGS) — tools/registry/water.ts:41-91; `buy_water_right` (order 104, M/A/E, generated fallback admits acres/sourceId/years/fieldId/allowCapacityRegression) — :92-217; `test_well` (order 105, M/A/E) — :218-290; `irrigate_field` (field_work, action `irrigate`, M/A/E, required alternatives field_id|fieldId and mm|depthMm|depth_mm) — tools/registry/field-work.ts:152-263; `winterise_irrigation` — :268-273; `inspect_pivot` — :277-334; `install_tile` (phase `*`) — :918-1062; `manage_water_ops` (water, action `manage_water`, M/A/E, fallback action/verb/fieldId/herdId/mode) — tools/registry/water-operations.ts:23-188; `get_winterisation_status` (operations, `*`) — tools/registry/infrastructure.ts:373-432; `repair_burst_pipe` (M/A/E) — :434-531; `get_drainage_status` (`*`) — :709-787; `repair_tile` (M/A/E) — :790-839; `schedule_irrigation` and `set_variable_irrigation` — tools/registry/crop-animal-expansion.ts:196-285. |
-| Registration / availability | `TOOL_REGISTRY` built once from orderedTools (water groups spread at tools/registry.ts:196-197), sorted and schema-wrapped at :401-450; duplicate names throw at :452-462; `providerVisibleTools` hides only placeholders at :541-543; `exportToolSchemas` projects provider schemas at :607-...; phase index at :473-489; `availableToolsForState` filters phase, `available`, `prerequisite` and livestock-only sets at :519-538. Water is not in DRY_RUN_DOMAINS (:210-222). No water tool declares a placeholder or duplicate registration. |
-| Dispatch validation / normalization | `validateToolArgs` uses validationInputSchema (broad for generated tools) — runner/tool-validation.ts:39-71; `normalizeToolArgKeys` with TOOL_ARG_ALIASES mirrors source_id->sourceId and field_id->fieldId — tools/registry-types.ts:215-...; `invokeTool` (runner/dispatcher.ts:805), `invokeToolCore` (:888), validation at :1191, catalog passed in context at :1390, handler invoked at :1409, idempotency keyed on name+args+phase+round at :805-828. |
-| Handler | Water catalog/status/purchase: tools/registry/water.ts#waterToolEntries:41-291 (sourceToEngine:21-37 drops reliability_pct and tariff; cost formula :124-128; capacity :140-146; acquire :167-175; ledger :176-194). Irrigation/work orders: tools/registry/field-work.ts#irrigate_field:155-263, #winterise_irrigation:268-273, #inspect_pivot:280-334, #install_tile:920-1062. Ops/hazards/drainage reads: tools/registry/water-operations.ts#waterOpsToolEntries:23-188, tools/registry/infrastructure.ts#get_winterisation_status:376-432 / #repair_burst_pipe:436-531 / #get_drainage_status:712-787 / #repair_tile:778-839. Scheduling: tools/registry/crop-animal-expansion.ts#schedule_irrigation:245-283. |
-| Engine mutation | engine/water-rights.ts#acquireWaterRight:203-252, #wellCapacityMm:256-268, #droughtSeverityForState:271-273, #checkIrrigationFeasibility:328-457, #irrigationVolumeLitres:460-468, #irrigationEnergyKwh:471-483, #irrigationEnergyCostCents:486-502, #IRRIGATION_STAGE_WEIGHTS:505-518, #irrigationStageWeight:525-535, #irrigationWindowAdvice:549-562, #pivotUniformityFactor:569-587, #walkPivotInspection:590-610, #winterisationStatus:634-650, #burstPipeOutcome:666-685, #applyBurstToField:698-707, #burstActive:710-718, #clearBurstFromField:726-733, #applyWinteriseCompletion:795-817, #frostPlantingGate:856-908, #frostProtectionOutcome:911-921, #fieldWaterSetbackCheck:936-972, #applyIrrigateCompletion:978-1249, #frostGuardActiveOn:1261-1270, #fieldWaterBudgetView:1290-1350. Tile: engine/tile-drainage.ts#DEFAULT_TILE_SYSTEM:52-57, #installTile:95-102, #effectiveDrainageCoefficientMmPerDay:119-135, #tileDrainageForSoilWater:155-170, #drainedWaterloggingFactor:218-255, #drainageTrafficabilityGain:293-305, #tileReopensField:312-339, #stormTileBlowoutProbability:426-465, #applyTileBlowout:478-494, #repairTileBlowout:497-505, #decayTileCondition:508-521, #tileAnnualMaintenanceCents:567-571, #waterwayAnnualMaintenanceCents:574-578, #drainageNightEffects:643-677. Night ops: engine/water-operations.ts#armFrostProtection:235-280, #advanceWaterOpsNight:283-328, #setDrainageOutlet:475-512, #setDrainageBlocked:515-545. |
-| Scheduler / Night caller | engine/water-rights.ts#applyIrrigateCompletion and #applyWinteriseCompletion are called from engine/crop-completion.ts#applyCropWorkOrderCompletion:2366-2370. engine/water-operations.ts#advanceWaterOpsNight is called by engine/labor-system.ts:647. Burst is seeded in engine/agronomy-field-weather.ts:199-245, stamped in engine/agronomy.ts:1477-1490 and billed by engine/agronomy-charges.ts#settleAgronomyCharges:12-58. Tile Night runs via engine/automation.ts#advanceDrainageNight:143-232 called from runNightAutomations:318,330, which runScheduler invokes at engine/scheduler/index.ts:1847. engine/tick.ts#runTick:80-103 asserts invariants on every tick. |
-| Persisted state + invariants | engine/state/water-state.ts#WaterAllocationState:8-21, #WellCapacityState:24-35, #IrrigationEventState:44-53, #WaterState:56-62; field burst/winterisation/VRI/setback/drainage seams in engine/state/field-state.ts:177-208; engine/state/invariants.ts#assertStateInvariants:98 delegates at :162; water bounds in engine/state/invariants-sensing-marketing-water.ts#assertWater:350-423 (well.capacityLpm > 0 at :375, event IDs and integer cents at :401-421); called from tick.ts:103, engine/effects.ts:115, scheduler/index.ts:1257, persistence/snapshot-storage.ts:344. |
-| Observation / alert | get_water_status data tools/registry/water.ts:57-87; get_winterisation_status tools/registry/infrastructure.ts:382-429 (deadline 280, 65,000 c, enablingTool); get_drainage_status :716-786; engine/observe.ts#FieldObservation.waterBudget:772-778 populated at engine/observe-alerts.ts:1848-1861, winterisation forecast block engine/observe.ts:1865-1872; winterisation overdue alert engine/observe-alerts.ts:906-923; burst notice engine/agronomy-field-weather.ts:239-245; water-ops alerts engine/water-operations.ts#waterOpsAlerts:563-599. |
-| Ledger / NAV settlement | engine/ledger.ts#postLedgerEntry:141-... with #validateEntries:398-416 (positive safe integer, balanced). Right purchase ledger tools/registry/water.ts:176-194; well test :252-263; irrigation energy water-rights.ts:1232-1248 (utilities debit / cash credit); burst agronomy-charges.ts:44-58 (repairs debit); tile install field-work.ts:1001-1026 (structures debit); tile repair infrastructure.ts:795-826; tile/waterway annual maintenance automation.ts:172-212 (utilities debit, day 1). NAV engine/scoring.ts#waterRightCapitalCents:227-232 at 1,000 c/acre :202, summed at :578 and in computeDetailedNav:1446; obligation basis :1001 and liquidation :1324. No water-source capital bucket; tile cost lands in structures. |
-| Evidence class | All rows are source-verified from direct reads of current src/ and catalog files on 2026-11-26. No runtime-probed claim: no dispatcher probe, bun test, check chain or live model was run. Published reference economics are committed-artifact only; no historical prior-report claim establishes status. |
-| Observation surface | get_water_status exposes raw rights/wells/events plus recommendedSourceId and per-field windowAdvice (tools/registry/water.ts:57-87) but not drought severity or tariffs (WF-15). get_winterisation_status exposes deadline 280, 65,000 c, daysUntil, overdue, burstActive, burstUntilDay and enablingTool (infrastructure.ts:382-429). get_drainage_status exposes effectiveDrainageMmPerDay, tileConditionPct, blowoutProbability and enablingTool 'repair_tile' (:716-786). buildObservation adds per-field waterBudget (observe.ts:772-778, observe-alerts.ts:1848-1861) and a winterisation forecast block (observe.ts:1865-1872); the overdue alert at observe-alerts.ts:906-923 names winterise_irrigation. Setback distances are never disclosed because they are never set (WF-02). |
+- **WF-04 (Medium)** — A drought with no deliverable catalog source yields a null recommendation with no reason See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-02 (Medium)** — The setback gate is live at order and settlement but its three distance inputs have no producer See [findings-and-fixes.md](findings-and-fixes.md).
+- **WF-05 (Low)** — Several documented "dead helper" claims are stale in the current source See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Findings at this stage
-
-- **WF-02 (High)** — The irrigation setback gate is wired but its three distance inputs have no producer. Full fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
-
-## Positive / negative regression scenarios (proposed, not executed)
-
-Positive: get_winterisation_status reports dueDay 280, daysUntil, 65,000 c and enablingTool winterise_irrigation. Negative: a burst-active field reports enablingTool repair_burst_pipe and get_water_status shows the drought severity that drove its recommendation.
+No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

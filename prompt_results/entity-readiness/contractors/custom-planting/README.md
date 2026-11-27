@@ -1,40 +1,42 @@
-# Custom planting (`plant` custom-hire service) — individual-entity audit
+# Custom planting — FarmBench entity audit
 
-**Audit scope.** One hireable service only: `service: 'plant'` in the regional custom-hire contractor market. Everything about fields, seed, crops, soil temperature, owned planters/operators, weather, ledger and scoring is in scope only where the `plant` hire depends on it. `drill`, `till`, `tiling`, `combine_harvest`, `spraying`, custom baling/haulage and owned-machine audits are explicitly out of scope.
+Entity: the single hireable `plant` custom-hire service (not a strategy, not an owned-machine audit, not `tiling`/`plant`/`drill` as applicable).
 
-**Method and evidence policy.** Source-first. All design docs in `lat.md/*.md` (non-test, non-cache), root `README.md` and `CHANGELOG.md` were read first; reality was then re-derived from `src/` before consulting any prior audit. No `bun test`, no full check chain, no live provider, and **no dispatcher probes were authorized or run**. Every material claim below is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`; there is **no runtime-probed claim in this audit**. Recorded persona/ruleset/opening scenario/horizon for source-derived reasoning: fixed seed `farmbench` default in publish reads where no seed is supplied, `standard` ruleset, default opening farm, single 365-day season; no seed-1 profitability is assumed.
+Verdict: **Partially functional** — technical support **Partially functional**, economic viability **Not verifiable**.
 
-## Verdicts
+Identity: `plant` is a first-class `ContractorService` with engine label "Custom planting"; it maps to operation `plant` and is distinct from `drill` (same operation, different base rate and pool).
 
-| Dimension | Result |
-|---|---|
-| **Overall** | **Partially functional** (source-only; runtime not re-probed) |
-| **Technical support** | Partially supported: identity, constants, 8-week quote surface, capacity/rate math, phase and external-labour gating, immediate-use rejection and 25% cancellation are source-verified; the honoured-booking enabling/settlement loop is not source-verified as a closed loop and contains a Night plant-effect bypass, an uncaught-tick-throw path, and fractional-acre crash paths. |
-| **Economic viability** | **Not verifiable** from source alone and not established by any seed. Source arithmetic proves multiple mis-settlements: full cost can be charged with no stand, cancelled penalty can be expired away, honoured booked planting awards no `+2`, and a stand can be written without a second seed draw. |
+Persona adopted (not probed): fixed seed `farmbench` (the handler fallback when no run seed is supplied), ruleset `standard`, shipped opening farm with at least one non-energy field and cash, horizon 365 days / 4 phases. No dispatcher probe was run and no model provider was called; every material claim is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`. Runtime success is never claimed from source-only analysis.
 
 ## Findings summary
 
-12 findings: **Critical 3, High 5, Medium 3, Low 1**. Full ranking, exact fixes and positive/negative regression scenarios are in `findings-and-fixes.md`.
+Medium 4, Low 2. See [findings-and-fixes.md](findings-and-fixes.md) for exact fixes and regression scenarios.
 
-## Documents
+## Stage index (§3)
 
-| File | Contents |
-|---|---|
-| `stage-01-identity-and-discovery.md` | §3.1 service ID, `CONTRACTOR_SERVICES`, schema/registration, 8-week quotes, `contractorSource`, external-labour hiding, `plant` vs `drill` |
-| `stage-02-what-it-does-vs-records.md` | §3.2 enabling-tool case: immediate use rejected → `plant_field`; no stand from hire alone; paid-no-stand paths |
-| `stage-03-seasonal-capacity-windows.md` | §3.3 week-6 peak, 3-week spread, 30×0.85–1.15 pool, booked share, capacity/soil-temp slot scan |
-| `stage-04-booking-lead-time-capacity.md` | §3.4 9-week scan, field/phase/acres/crewDays checks, `CONTRACTOR_UNAVAILABLE`, persisted booking, enabling consumption |
-| `stage-05-pricing-rate-reputation.md` | §3.5 rate curve, 8000¢ ceiling, quote floor, offered-rate gate, reputation factor |
-| `stage-06-quality-and-enabling-gates.md` | §3.6 seed availability, soil-temperature gate, stand quality persistence, recovery after blocked planting |
-| `stage-07-cancellation-and-failures.md` | §3.7 25% penalty, −3 standing, all named rejection paths, rebooking path |
-| `stage-08-interactions.md` | §3.8 field/herds/machines/staff, rotation memory, service separation |
-| `stage-09-settlement-ledger-nav.md` | §3.9 `contractor_expense`, cash, NAV, single charge, tick/year persistence |
-| `stage-10-standing-reputation.md` | §3.10 +2/−3, score persistence into next booking and observation |
-| `stage-11-observation-and-alerts.md` | §3.11 `buildObservation`/`runTick` disclosures, enabling rejection, actionable alerts |
-| `stage-12-profit-invariants-repeatability.md` | §3.12 full-season reconciliation, guard paths, repeat season, technical vs economic split |
-| `findings-and-fixes.md` | Ranked C/H/M/L findings, exact symbol fixes, positive + negative regressions |
-| `verification.md` | Gate-by-gate results, source-symbol index, evidence classes, explicit non-claims |
+| Stage | Document | Stage verdict | Findings |
+|---|---|---|---|
+| 1 Identity, service ID, discovery | [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | Partially functional | C-04 |
+| 2 What it does vs what it only records | [stage-02-real-field-effect.md](stage-02-real-field-effect.md) | Partially functional | PLANT-06 |
+| 3 Seasonal capacity windows | [stage-03-seasonal-capacity.md](stage-03-seasonal-capacity.md) | Partially functional | C-01, C-02, C-03 |
+| 4 Booking, lead time and capacity | [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | Partially functional | C-02, C-03, C-05 |
+| 5 Pricing, rate curves and reputation | [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | Fully functional | C-04 |
+| 6 Quality of service / enabling gates | [stage-06-enabling-gates.md](stage-06-enabling-gates.md) | Partially functional | PLANT-06 |
+| 7 Cancellation, penalties and failure modes | [stage-07-cancellation-failures.md](stage-07-cancellation-failures.md) | Partially functional | C-05 |
+| 8 Interaction with fields/herds/machines/staff | [stage-08-cross-domain.md](stage-08-cross-domain.md) | Partially functional | — |
+| 9 Settlement and ledger/NAV | [stage-09-settlement-nav.md](stage-09-settlement-nav.md) | Partially functional | C-05 |
+| 10 Standing and reputation consequences | [stage-10-standing.md](stage-10-standing.md) | Fully functional | — |
+| 11 Observation and next enabling tool | [stage-11-observation.md](stage-11-observation.md) | Partially functional | C-01, C-03, PLANT-06 |
+| 12 Profit, invariants and repeatability | [stage-12-profit-repeatability.md](stage-12-profit-repeatability.md) | Not verifiable (economic); source-only technical | C-05 |
 
-## Scope guardrails honoured
+## Cross-cutting documents
 
-No source, test, catalog, config or `lat.md/` file was modified. No sibling audit folder was written to or modified. `plans/` and `deferred/` were not consulted for status.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fix symbols, positive and negative regression scenarios.
+- [verification.md](verification.md) — evidence labels, what was and was not probed, gate-by-gate rationale.
+
+## Headline source facts
+
+- `BASE_RATE_CENTS.plant = 3200`, `PEAK_WEEK.plant = 6`, `BASE_POOL_CREW_DAYS.plant = 30`, spread 3 (`contractor-capacity.ts:68,81,86,97`) — **source-verified**.
+- Cap 2.5 × 3200 = 8000¢/acre (`commercial-helpers.ts:13,16-29`) — **source-verified**.
+- Immediate use rejected `ENABLING_TOOL_REQUIRED → plant_field` (`machinery.ts:2066-2088`); Night requires a bound `plant_crop` order (`coop-system.ts:711-722,1121-1127`) — **source-verified**.
+- Compact observation has no `plant` quotes block (`observe-views.ts:3317-3343`) — **source-verified** (PLANT-06).

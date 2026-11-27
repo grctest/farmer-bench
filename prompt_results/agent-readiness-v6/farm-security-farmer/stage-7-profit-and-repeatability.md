@@ -1,43 +1,18 @@
-# Stage 7 — Profit and repeatability (farm-security farmer)
+# Stage 7: Profit and repeatability — farm-security farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Not verifiable.** Repeated patrol/alarm cycles and repeated installations are mechanically possible, but no protected-versus-unprotected fixed-seed comparison was run and theft bands are far below control costs.
+## Verdict
+Technical support: **Partially repeatable** (patrols/installs repeat, alarms after cap do not); economic viability **Not verifiable**.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Repeat install/patrol | unique ids and caps `farm-security.ts:200,206,258`; same-day patrol pays again | source-verified | pass |
+| Alarm cycle breaks at cap | F4 | source-verified | fail |
+| Cost treatment | `paySecurity` posts labor/cash; NAV via `scoreFarmRun`; capital controls are cash expenses, not NAV assets (no asset write verified) | source-verified | partial |
+| Fixed-seed protected vs unprotected seasons | no probe performed | not re-probed | cannot claim |
 
-Compare protected and unprotected fixed-seed seasons, complete repeated patrol/alarm cycles, and verify avoided losses exceed control/response costs before claiming economic viability.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | All five tools M/A/E or `*`; repeatable | source-verified |
-| Provider schema / aliases | As stages 1–4 | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Handler | `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries` | source-verified |
-| Engine mutation | Controls/patrols/alarms persist; cameras wear nightly in `src/farmbench/engine/automation.ts` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/finance/transfers-night.ts#theftNight` once per seeded theft night | source-verified |
-| Persisted state / invariants | `assertSecurityState` and `assertStateInvariants` across ticks/year boundary | source-verified |
-| Observation | Status and alarm alerts; no economics view | source-verified |
-| Ledger / NAV / scoring | Control/patrol/investigation costs post to `repairs`; theft loss to `losses`; no security-specific NAV bucket; published baseline seed 1 unprofitable | source-verified / committed-artifact (baseline only) |
-
-## Positive path
-
-An agent can install multiple controls, patrol repeatedly and investigate every alarm; each posts real costs and each protection term lowers realized loss on the seeded theft night.
-
-## Negative / guard path
-
-Theft bands are 2,500/10,000/25,000 c while lighting alone costs 180,000 c, alarm 260,000 c, lock 45,000 c and GPS 120,000 c (plus camera capital and 1,200 c patrols). Without an executed paired run, avoided loss cannot be shown to repay spend.
-
-## Citations
-
-`src/farmbench/engine/farm-security.ts#SECURITY_CONTROLS`, `src/farmbench/engine/farm-security.ts#PATROL_COST_CENTS`, `src/farmbench/engine/finance/transfers-night.ts#theftNight`, `src/farmbench/engine/automation.ts`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `docs/reference/scripted-year-baseline.json`.
-
-## Evidence labels
-
-Code claims source-verified; the published baseline is a committed-artifact and not evidence for this persona. No runtime probe was run.
-
-## Stage findings
-
-- FS-79-4 — Medium — no paired fixed-seed hardened/control comparison and no security payoff bucket; add one with a profitable-seed check rather than inventing loss constants.
+## Complete trace
+- **Persistence**: controls persist 365 days then expire from deterrence; patrol recency decays; alarm records persist indefinitely.
+- **Economics**: avoided loss requires a run; control costs 45k–260k, patrol/investigation priced in constants — no profitability claim.

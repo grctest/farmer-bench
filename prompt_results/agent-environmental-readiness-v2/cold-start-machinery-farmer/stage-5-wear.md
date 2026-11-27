@@ -4,21 +4,21 @@ Question: is cold-season wear genuinely doubled rather than flat?
 
 ## Design intent
 
-`lat.md/machinery-labor.md#Machinery wear`: machines accumulate hours, lose condition and need service; the prior audit found no temperature input to `applyMachineWear`.
+`lat.md/machinery-labor.md#Machinery wear` lists `applyMachineWear` and a winter wear multiplier; `lat.md/crops.md#Crop development` notes GDD only while trafficable, so winter work is a deliberate choice.
 
-## What works
+## What works (source-verified + runtime-probed)
 
-- `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER = 2` (`:83`) is exported and imported by `machinery-system.ts:17`.
-- `src/farmbench/engine/machinery-system.ts:217` sets `wearFactor = freezing ? COLD_WEAR_MULTIPLIER : 0.5` using the temperature-aware `isFreezingSeason` verdict (`:180`). Both the normal wear apply (`:248`) and the breakdown wear (`:231`) use this factor. So working a machine in freezing conditions doubles its condition loss — the previously missing mechanic is now live.
-- `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` (`:992-1009`) adds a separate nightly loss for unstored machines, scaled by `(2 °C - temperature)/10`, cold-start risk and an 8% cap.
-- `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` (`:1058-1109`) applies that loss nightly (max six charges/year, `:1097`), reduces `condition` and `resaleValueCents` from `fullConditionValueCents`, and records `coldStartRiskPct`, `lastColdExposureDay`, `coldExposureCount`.
+- `src/farmbench/engine/machinery.ts#applyMachineWear` (`:232-255`) uses `wearPoints = min(5, hours * wearFactor * 0.1 * weatherWearMultiplier(weather))` and decrements condition through `withRecomputedResale` (`:244`).
+- `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER = 2` (`:140`); `createMachinerySystem` sets `wearFactor = freezing ? COLD_WEAR_MULTIPLIER : 0.5` (`machinery-system.ts:382`), so a freezing working day accrues **4×** the non-freezing baseline wear points (2 vs 0.5), not merely 2× the `applyMachineWear` default. **Runtime-probed:** `COLD_WEAR_MULTIPLIER = 2`.
+- `weatherWearMultiplier` (`:152-175`) adds frozen-ground 1.6× and forced-work 1.5× on top of the caller-supplied factor; **runtime-probed:** `weatherWearMultiplier({temperatureC:0}) = 1.6`, `weatherWearMultiplier({waterFraction:0.9,temperatureC:12}) = 2.5`.
+- `machinery-system.ts:239-265` pauses active orders on frozen soil unless `trafficOverride`, so wear from frozen work is only booked when the agent deliberately forces it.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- Double wear still requires actual work hours; the separate cold-soak loss is the consequence for idle machines. An agent comparing "worked in cold" vs "parked in cold" sees two different curves with no unified readout.
-- `applyMachineWear` itself (`machinery.ts:47-62`) still has no season input; the multiplier is applied by the caller, so any other caller of `applyMachineWear` (e.g. harvest downtime) would not double in cold.
+- The "doubled wear" claim is ambiguous: the published `COLD_WEAR_MULTIPLIER` is 2, but in `createMachinerySystem` it replaces a 0.5 baseline, yielding 4× the wear points of a mild day. Observation shows `coldStartRiskPct` and `mudWorkHours` but not the applied wear multiplier, so an agent cannot reconcile condition loss with the advertised constant.
+- `applyMachineWear` accepts `weather` but not an explicit `COLD_WEAR_MULTIPLIER`; the constant is applied by the caller, so direct tool/engine callers of `applyMachineWear` in a freeze see only `weatherWearMultiplier`'s 1.6×.
 
 ## How to fix
 
-- Pass an explicit `season`/`temperature` option into `applyMachineWear` so the multiplier is applied at the single source of truth.
-- Publish `weatherWearDeltaPct` and cumulative `coldExposureCount` in `get_machinery_status` (the former is already returned at `tools/registry/machinery.ts:286`).
+- Publish `appliedWearMultiplier` on the machine status row and document the 0.5→2 switch as a 4× seasonal delta.
+- Move the cold decision inside `applyMachineWear` (or add a `coldWork` flag) so all callers share one authority.

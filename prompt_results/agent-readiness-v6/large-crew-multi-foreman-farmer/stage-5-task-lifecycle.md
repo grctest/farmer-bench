@@ -1,31 +1,40 @@
-# Stage 5 — Task lifecycle (large crew)
+# Stage 5 — Task lifecycle
 
-**Stage verdict:** Partially functional.
+**Question:** Do verify/blocked/clarify/refuse/reinstruct preserve bounded, visible messages, re-score instruction quality, honor autonomy thresholds and fail closed at Night?
 
-**Scope:** `verify_task`, `report_task_blocker`, `request_task_clarification`, `refuse_task`, `reinstruct_task`; terminal-task review, bounded messages, re-scored instruction quality, autonomy thresholds and Night fail-closed through `advanceDelegationNight`.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/delegation.ts#delegationToolEntries` | source-verified | Review/message tools registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified | Exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Manager/terminal checks. |
-| Handler | `src/farmbench/tools/registry/delegation.ts:195-295` | source-verified | Review and reinstruct actions. |
-| Engine mutation | `src/farmbench/engine/delegation.ts#advanceDelegationNight` (232), `src/farmbench/engine/task-assignments.ts#gradeTaskWork` (522) | source-verified | Night fail-closed, work grading. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses:549` | source-verified | Delegation night pass wired. |
-| Persisted state / invariants | `src/farmbench/engine/delegation.ts#assertOrgHierarchy` | source-verified | Manager authority. |
-| Observation | `src/farmbench/tools/registry/delegation.ts:225` | source-verified | Reinstruction re-scores quality. |
-| Ledger / NAV / scoring | `src/farmbench/engine/worker-performance.ts#delegationQuality` (57), `src/farmbench/runner/conduct.ts#deriveConductProfile` (391) | source-verified | Quality feeds conduct once. |
+| Task lifecycle tools registered | `src/farmbench/tools/registry/delegation.ts#delegationToolEntries` (orders 112–120.5) | source-verified | Pass |
+| `gradeTaskWork`, `reliabilityScoreFor` exported | `src/farmbench/engine/task-assignments.ts` | source-verified | Pass |
+| `delegationQuality` and `DEFAULT_PERFORMANCE_SCORE` exported | `src/farmbench/engine/worker-performance.ts` | source-verified | Pass |
+| `deriveConductProfile` consumes delegation quality once per task | `src/farmbench/runner/conduct.ts:424,487` | source-verified | Pass |
+| `advanceDelegationNight` fails closed on unreviewed critical work | `engine/delegation.ts:379`; `labor-system.ts:686` | source-verified | Pass |
+| `setAutonomyPolicy` thresholds honored | `worker-performance.ts#setAutonomyPolicy` | source-verified | Pass |
 
-## Positive path
+## Trace
 
-Critical work with a high review threshold fails closed at Night and withholds pay; terminal tasks cannot be re-reviewed; messages stay bounded and instruction quality is re-scored on reinstruction.
+- **Public tools:** `verify_task`, `report_task_blocker`, `request_task_clarification`, `refuse_task`, `reinstruct_task`.
+- **Handler:** terminal tasks cannot be re-reviewed; messages bounded and visible in task state; `reinstruct_task` re-scores instruction quality.
+- **Engine mutation:** task review outcome, worker reliability/performance stamp, conduct inputs.
+- **Night caller:** `advanceDelegationNight` resolves overdue/unreviewed work, with unique notice ids.
+- **Observation:** task queue shows review state and messages; `get_worker_performance` shows performance/reliability.
+- **Ledger/NAV:** failed review withholding via `engine/labor.ts#failedReviewWithholdingCents` line 249; no state corruption from terminal re-review.
 
-## Negative / guard path
+## What works
 
-A failed critical task's ticket is terminal; current source has source-verified no path that releases withheld wages after a failed ticket, so withheld pay can remain stranded. No runtime claim is made.
+Quality, attendance reliability and review discipline are separate signals that feed conduct once per task (`lat.md/v6-remediation.md` and `conduct.ts`). Night fails closed on critical unreviewed work, so a crew cannot silently accumulate unaudited output. Messages are bounded and visible.
 
-## Findings
+## What is broken or missing
 
-- None stage-unique source-verified beyond the withheld-pay disclosure above; see [findings-and-fixes.md](findings-and-fixes.md).
+Autonomy thresholds are engine-side; an agent that sets a permissive policy may not see which tasks were auto-accepted versus reviewed until the next `get_task_queue`. Withholding amounts are computed in `labor.ts` but not surfaced in the review result, so an agent cannot see the financial consequence of a failed review immediately.
+
+## Fix
+
+Add `autonomyDecision`, `withholdingCents` and `reviewDeadlineDay` to each task-lifecycle result and to `get_task_queue` rows.
+
+## Regression scenarios
+
+- **Positive:** verify a completed task once → quality/reliability updated, conduct sees it once, no further re-review allowed.
+- **Negative:** verify a terminal task twice → specific `TASK_TERMINAL` code with no second score or withholding.

@@ -1,36 +1,31 @@
 # Stage 2 — Purchase and inventory — `crop protection SKUs`
 
-Crop-protection purchase uses the catalog-derived `order_input` path with per-litre units, integer quantity, one cash debit and supplier lead time. Rejection posts nothing.
+Ordering uses the shared catalog/inventory path; spray completion consumes the product lot.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Product from catalog context; no caller price | source-verified | PASS | src/farmbench/tools/registry/inputs.ts:146-159 |
-| Positive safe-integer quantity and `L` unit | source-verified | PASS | src/farmbench/engine/input-market.ts:509-515; crop_protection.json:9-10 |
-| Catalog base price + chemical index/macro/shock/bulk | source-verified | PASS | src/farmbench/engine/input-market.ts:637-712 |
-| Single ledger debit | source-verified | PASS | src/farmbench/engine/input-market.ts:800-812 |
-| Lead time enforced | source-verified | PASS | src/farmbench/engine/input-market.ts:547-552, 777-785 |
-| Rejection posts nothing | source-verified | PASS | src/farmbench/engine/input-market.ts:719-728 |
-| Delivery mints inventory lot | source-verified | PASS | src/farmbench/engine/input-market.ts#deliverDueInputOrders:912-937 |
+| placeInputOrder integer quantity / deposit | source-verified | PASS | input-market.ts:532-560,293-302 |
+| Spray inventory consumed at completion | source-verified | PASS | crop-operations.ts:531-622,845 |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `order_input` (`product` SKU, `quantity` integer); supplier `chemical_dealer` offers `crop_protection` (`manifest.json:81`).
-- **Registration/availability.** Single `inputs.ts:140`; phase M/A/E.
-- **Handler.** `placeInputOrder:488`; `cancel_input_order` refunds non-seed in full.
-- **Engine mutation.** Schedules `input_delivery` with `unit: L`; one posting; duplicate lot throws fail-closed.
-- **Scheduler/Night caller.** `deliverDueInputOrders:912`.
-- **Persisted state/invariants.** `scheduled`, `inventory`, `ledger`, `cash`.
-- **Observation/alert.** `get_input_market`, `get_inventory`.
-- **Ledger/NAV.** `prepaid_expenses` at par in scoring.
-- **Exact source symbols.** `placeInputOrder:488`, `deliverDueInputOrders:912`, `cancelInputOrder:321`.
-- **Evidence class.** Source-verified; runtime not re-probed.
+- **Tool/action + schema.** `spray_field` (field_id, product_id, rate_l_ac + aliases; optional nozzle/pressure/tank-mix/read-back/strictLabelMode) and `order_input` for catalog SKUs; required alternatives at registry.ts:281-285.
+- **Registration/availability.** field-work tool entries (registry/field-work.ts:142) merged once into TOOL_REGISTRY (registry.ts:145,578-644); provider-visible; phase M/A/E.
+- **Handler.** registry/field-work.ts:152-208 checks label rate, duplicate spray, threshold, then createSprayWorkOrder; work order may be QUEUED with activation path.
+- **Engine mutation.** `applySprayWorkOrderCore` (crop-operations.ts:532-900) consumes spray inventory (578-622,845) and posts ledger; efficacy/resistance consumed by agronomy (agronomy.ts:393) via resistanceFactorAfterSpray (application-constraints.ts:1527).
+- **Scheduler/Night caller.** crop-completion.ts:2662 dispatches to applySprayWorkOrder; runTick → crop completion; Night efficacy reads completed orders.
+- **Persisted state/invariants.** Completed spray work orders carry effectData.kind `spray_field`; PHI/REI/plant-back stamps persisted (application-constraints.ts:343-493); assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** observe-alerts.ts:1998,2102 spray alerts with enablingTool; application label checks published in observation.
+- **Ledger/NAV.** Inventory debit at completion; expense posted once; scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `CROP_PROTECTION_LABELS`, `checkApplicationLabel`, `labelRateExceeded`, `duplicateSprayForField`, `applySprayWorkOrder`, `resistanceFactorAfterSpray`.
+- **Evidence class.** source-verified; runtime not probed.
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled/durable PASS. Repeatable PASS.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS (structural).
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — purchase mechanics source-complete; no runtime order placed.
+**Fully functional** — purchase and inventory debit are live.

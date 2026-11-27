@@ -1,9 +1,16 @@
 # Stage 3 — Introductions
 
-**Design intent.** `lat.md/events-markets.md#Events` says events are rolled/staged/revealed and scored; `lat.md/livestock-systems.md#Predation and barn hygiene` maps disposal to a single disease-introduction multiplier.
+**Question:** do introductions/disease and fox_raid/wildlife flags wire into the herd system?
 
-**Exposed / reachable / functional.** `createLivestockSystem` calls `isEventActive` for `wildlife` and `fox_raid` (`livestock.ts:333-342`) and `livestock_disease` (`:343-348`), threading them into the tick context (`livestock-tick.ts:130-134, 504`). The legacy fox-raid channel applies head loss in `advanceHerdForTick` when `herd.housing === 'range'` (guarded by `foxProtected`), and wildlife shifts disease pressure. `predationIntroductionMultiplier` (`predation.ts:562-575`) converts bedding/pest/disposal into a multiplier that is applied to `introductionMultiplier` in `advanceHerdDisease` (`livestock-tick.ts:694`). The disposal table is now correctly oriented: `render` has `predationFactor 0.85`, `diseaseFactor 0.75`, `compost` and `bury` following (`predation.ts:113+`), so choosing rendering measurably reduces both channels.
+**Design intent:** `lat.md/livestock-systems.md#Disease and health` says `annualRisk × introductionMultiplier`; `lat.md/events-markets.md#Events` lists fox raids and wildlife introductions.
 
-**Broken / missing (critical reachability).** The `buy_livestock` handler reads `housing` to set `herd.housing = 'range'` (`tools/livestock/registry-livestock-sales.ts:1062-1074`), but `housing` appears nowhere in `input-schema-fallbacks.ts` and `fallbackArgKeysFor('buy_livestock')` does not include it. With `additionalProperties: false` on generated schemas (`tools/registry.ts:247`), a native tool caller **cannot express the range choice**, so the fox-raid head-loss gate remains unreachable from the public surface. No other tool writes `herd.housing`. This is the main residual form of the prior "range housing unreachable" finding.
+**Source-verified chain:**
+- `src/farmbench/engine/livestock.ts:357-373` — `createLivestockSystem.run` resolves `wildlife = isEventActive(...,'wildlife')`, `foxRaid = isEventActive(...,'fox_raid')`, `diseaseOutbreak = isEventActive(...,'livestock_disease')`.
+- `src/farmbench/engine/livestock-tick.ts:110,906` — `predationIntroductionMultiplier(herd)` is passed into the disease path (`advanceHerdDisease`); `predation.ts:718-737` maps poor bedding/pests/uncollected carcasses and disposal method into the multiplier.
+- `src/farmbench/engine/livestock-tick.ts:697-703` — `applyFoxRaid` on ranging herds takes `FOX_RAID_TAKE_SHARE = 0.03`/night during an active fox_raid event; confined herds are safe (`housing.ts:182,198,214...`).
+- `src/farmbench/engine/livestock-tick.ts:1241` — `wildlife` is passed to `productUnitsPerHead` as a production pressure.
+- `src/farmbench/engine/predation.ts:739-...` — `predationAlerts` reports outstanding guarding/hygiene work.
 
-**Fix.** Add `housing`/`housing_kind` to `COMMON_TOOL_ARG_KEYS` or a hand-written `buy_livestock` schema (values `confined|range`), and mirror it in the herd observation view.
+**Assessment:** Both event flags are genuinely wired — `fox_raid` causes real integer head loss on range/pasture, and `wildlife` affects production, while hygiene/carcasses amplify disease via `predationIntroductionMultiplier`. The disease multiplier reaches `settleMortality` through health, not an extra kill draw.
+
+**Finding (LOW):** the observation `predationRiskBand` does not reflect these event flags; `get_events` must be consulted separately. **Fix:** fold active `fox_raid`/`wildlife` into the observed band.

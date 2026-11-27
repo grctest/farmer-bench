@@ -1,4 +1,4 @@
-# Agent readiness v6 — seasonal-hiring farmer (prompt 87)
+# Agent readiness v6 — the seasonal-hiring farmer (prompt 87)
 
 ## Overall verdict
 
@@ -6,47 +6,49 @@ Partially functional.
 
 ### Technical support
 
-Hiring, ramp, morale, payroll and emergency helpers are registered and most reach persisted state: `hire_worker` settles hiring cost, `onboardingRampDays` now feeds task planning and an observation readout, Night quit rolls use `resignationRisk`, workers-comp premiums are priced on the covered share, and `payrollPenaltyNight` posts incremental penalties. However, `seasonPhase` is caller-supplied with no calendar derivation, the ramp is a fixed skill-gated window with no elapsed-day completion, overdue payroll can drop out of the payable wall, hired hands add no guaranteed scheduler slot, and emergency resolution is caller-invoked only. No runtime probe was run.
+Hiring, onboarding, morale, payroll and workers-comp are live: `hire_worker` uses a seeded pool with a skill ceiling, `onboardingRampDays` has a remaining-days completion helper, `payrollPenaltyNight` is in the Night finance composer, and comp claims are priced. But the Night emergency resolver has no Night caller, and reliability/no-show are caller-authored inside a band without a market ceiling. No runtime probe was run.
 
 ### Economic viability
 
-Not established for this persona. The committed reference is profitable on seeds 2–3 and negative on seed 1; no staffed-crew NAV reference exists.
+Not established. No thin-versus-timely crew A/B season is published; the committed reference is unprofitable on seeds 1–3.
 
 ## Scope
 
-Prompt 87 stages 1–7: orientation, market timing, onboarding, morale/retention, payroll, emergencies, profit. Out of scope: skill training, specialty assignment and production planning except where a hiring decision changes them.
+Prompt 87 stages 1–7; hiring timing, onboarding ramps, morale/retention, payroll and emergency cover. Skill training, specialties and production planning are out of scope except where a hiring decision changes them.
 
 ## Method and evidence labels
 
-Read the full prompt, current non-test `lat.md/`, root `README.md`/`CHANGELOG.md`, then current `src/`. Prior v3/v4 reports used only as leads after source tracing. Labels: **source-verified**, **committed-artifact**, **historical**; nothing **runtime-probed**. A1–A16 remediation treated as pending unless visible.
+Source-first audit of the current tree. Prior `agent-readiness*/`, `code-quality*/` and sales/environmental audits were treated as leads only. Labels: **source-verified** (traced in current source), **committed-artifact** (dated repository artifact), **historical** (prior report). Nothing is labelled **runtime-probed**; no test, check chain, script, probe or provider was run.
 
 ## Severity counts
 
-| Severity | Open | Closed in source |
-|---|---|---|
-| High | 4 | 2 |
-| Medium | 2 | 0 |
-| Info | 1 | 0 |
+| Severity | Open | Partially closed | Closed in source |
+|---|---|---|---|
+| Critical | 0 | 0 | 0 |
+| High | 2 | 0 | 0 |
+| Medium | 1 | 0 | 0 |
+| Low | 0 | 0 | 1 |
 
 ## Stage documents
 
 | Stage | File | Verdict | Top issue |
 |---|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | No payroll/ramp readout in readiness |
-| 2 Market timing | [stage-2-market-timing.md](stage-2-market-timing.md) | Partially functional | Caller-supplied season phase |
-| 3 Onboarding | [stage-3-onboarding.md](stage-3-onboarding.md) | Partially functional | Fixed ramp, no elapsed-day completion |
-| 4 Morale and retention | [stage-4-morale-and-retention.md](stage-4-morale-and-retention.md) | Partially functional | Capacity slot not guaranteed |
-| 5 Payroll | [stage-5-payroll.md](stage-5-payroll.md) | Partially functional | Overdue item can leave payable wall |
-| 6 Emergencies | [stage-6-emergencies.md](stage-6-emergencies.md) | Partially functional | No Night hazard generator |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | No staffed reference; seed 1 negative |
+| 1 orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional | See stage doc |
+| 2 market timing | [stage-2-market-timing.md](stage-2-market-timing.md) | Partially functional | H-02: reliability/no-show are caller-authored without a market ceiling. |
+| 3 onboarding | [stage-3-onboarding.md](stage-3-onboarding.md) | Partially functional | H-03: ramp completion is not observable. |
+| 4 morale and retention | [stage-4-morale-and-retention.md](stage-4-morale-and-retention.md) | Partially functional | See stage doc |
+| 5 payroll | [stage-5-payroll.md](stage-5-payroll.md) | Partially functional | See stage doc |
+| 6 emergencies | [stage-6-emergencies.md](stage-6-emergencies.md) | Partially functional | H-01: no Night trigger for the emergency resolver. |
+| 7 profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable | No finding ID: persona profitability unproven. |
 
 ## Top open issues
 
-- SH-01 (High): `hire_worker`/`get_hire_market` read `seasonPhase` only from args, defaulting to `normal`.
-- SH-02 (High): `onboardingRampDays` returns a constant 14/16 days by skill, no hire-day input.
-- SH-03 (High): `upcomingObligationItems` skips stamped payroll items before the window; `payroll-now` fallback fires only with no due stamp.
-- SH-07 (High): no staffed-crew counterfactual; seed 1 negative.
+- H-01 (High): `resolveNightEmergency` has no Night caller; it is a caller-invoked public tool path
+- H-02 (High): Reliability and no-show odds are caller-authored without a market ceiling
+- H-03 (Medium): `onboardingRampDays` is live but the ramp is only an input to task/attendance planning
+- H-04 (Low): Emergency reserve helpers are wired internally but not surfaced as a state readout
 
 ## Links
 
 [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+

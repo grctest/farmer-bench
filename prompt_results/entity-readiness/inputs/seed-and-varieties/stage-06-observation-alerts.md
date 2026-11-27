@@ -1,33 +1,32 @@
 # Stage 6 — Observation and alerts — `seed-* / variety ids`
 
-Seed shortage, variety availability and price are disclosed through read tools and alerts; population bands and variety lists are published by read-only tools.
+Observations disclose seed lots, shortages and enabling tools; variety/population are not published in the briefing.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| `inputMarketObservation` emits `SEED_INVENTORY_SHORTAGE` alerts with enabling tool | source-verified | PASS | src/farmbench/engine/input-market.ts#inputMarketObservation:1379-1410 |
-| Variety lists exposed by observability/info tools | source-verified | PASS | src/farmbench/tools/registry/observability.ts:1445; info-economy.ts:728 |
-| Population band exposed by `w3-read-tools` | source-verified | PASS | src/farmbench/tools/registry/w3-read-tools.ts:97,380 |
-| `rankVarieties` advisory output exposed by observe tool | source-verified | PASS | src/farmbench/tools/registry/observe.ts:1396 |
+| inputMarketObservation | source-verified | PASS | input-market.ts:1443 |
+| Shortage alert enables order_input | source-verified | PASS | input-market.ts:1421; REFUGE_ENABLING_TOOL at 1084 |
+| Population/variety briefing | source-verified | FAIL (partial) | no population field in observation |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `get_input_market`, `get_inventory`, variety/population read tools (phase `*`).
-- **Registration/availability.** Provider-visible reads.
-- **Handler.** `buildObservation:2170` composes alerts; shortage alerts from `inputMarketObservation`.
-- **Engine mutation.** None.
-- **Scheduler/Night caller.** Refreshed per tick.
-- **Persisted state/invariants.** Reads inventory/workOrders/stand.
-- **Observation/alert.** Shortage alerts name `order_input` as enabling tool.
-- **Ledger/NAV.** `navCents` in observation.
-- **Exact source symbols.** `input-market.ts#inputMarketObservation:1379`; `observability.ts:1445`; `w3-read-tools.ts:97,380`; `observe.ts:1396`.
-- **Evidence class.** Source-verified; runtime not probed.
+- **Tool/action + schema.** `order_input` (product/item, quantity/qty, supplier, variety, seed-lot options) and `plant_field` (field_id, crop/crop_id, seed_units); schemas closed with required alternatives in registry.ts:271-415.
+- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
+- **Handler.** inputs.ts:148-470 validates product against catalog, variety crop match, refuge, COD then calls placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
+- **Engine mutation.** placeInputOrder (input-market.ts:532) debits deposit/prepaid once; deliverDueInputOrders (976) mints inventory lot with `seedLot` identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
+- **Scheduler/Night caller.** inputDeliveryEtaTick (954) schedules morning delivery; market-system.ts:715 calls deliverDueInputOrders; runTick (tick.ts:19) drives phases.
+- **Persisted state/invariants.** `state.inventory` lots with productId `seed-<crop>` and optional `seedLot`; `inputMarketSeedConsumption.workOrderIds` dedupes consumption; assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), input seed shortage alerts (1421).
+- **Ledger/NAV.** Deposit/prepaid at order; inventory debit at delivery (postLedgerEntry); expense at planting; scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `ProductCatalogSchema`, `loadProductCatalog`, `CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Gate notes
+## Gates
 
-Exposed PASS. Reachable PASS. Executed n/a. Effective PASS. Observable PASS. Settled/durable PASS. Repeatable n/a.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled PASS. Repeatable PASS (structural).
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — seed observation source-complete; no runtime probe.
+**Partially functional** — inventory is observable; population claim is not (F-02).

@@ -1,27 +1,15 @@
 # Stage 3 — Facade hash
 
-Does `stateHash` delegate to canonical hashing with no divergent path?
+**Design claim.** `lat.md/provenance-integrity.md#Canonical hashing`: `stateHash` hashes whole farm state and should delegate to canonical hashing with no divergent path.
 
-## Intent
+**Source-verified implementation.** `src/farmbench/engine/facade.ts#stateHash` (`:397-399`) is a one-line delegate: `return canonicalHashCached(state);` — and `canonicalHashCached` (`core/canonical.ts:53-55`) is itself `return canonicalHash(value);`. There is no alternate serializer, no cache identity check, and no environment-dependent input. `snapshot` (`:385-393`) calls `stateHash(run.state)` and pairs it with `navSnapshot(run)` (`:372-383`), whose basis is `isBankrupt(run.state) ? 'forced' : 'holding'` (`:375`).
 
-`lat.md/provenance-integrity.md#Canonical hashing` names `src/farmbench/engine/facade.ts#stateHash` as the whole-farm-state hash; `lat.md/design-decisions.md#Immutable state` says `snapshot` caches by state identity because state is immutable; `lat.md/design-decisions.md#Hash order` says everything reaching a hash has fixed order.
+**Live callers of `stateHash`.** `engine/nightly-harness.ts:188,206` (determinism and snapshot-hash checks), `season/attempt.ts:239,610,682`, `runner/scripted.ts`, `public/engine.ts:849`, `public/engine-core.ts:80`. The persisted snapshot hash (`snapshot-storage.ts:72-73`) uses the same primitive directly: `sha256HexUtf8(canonicalStringify(state))` — same bytes, with the version prefix omitted but the underlying canonical string identical (see note below).
 
-## What works
+**What works.** The facade hash is a pure delegate; two equal states always produce equal hashes, and an in-place mutation is visible.
 
-- `src/farmbench/engine/facade.ts#stateHash:328-330` is a one-line delegate to `canonicalHashCached(state)` — there is no separate serializer or hashing algorithm in the facade.
-- `src/farmbench/engine/facade.ts#snapshot:312-324` builds `RunSnapshot` with `stateHash(run.state)` plus a cached NAV view, keyed by state identity in `SNAPSHOT_CACHE`.
-- **Probe (seed 1, probe A):** on the opening state `canonicalHash = canonicalHashCached = stateHash = snapshot.stateHash = 42f76096…` (`allEqual: true`). On a freshly created seed-1 run (probe C) the opening hash was `fb1aed98…` and all four paths agreed. So delegation is real on a non-mutated state.
+**What is broken/missing.** Two hash *families* coexist: `canonicalHash` prefixes `farmbench-canonical-json-v1\0` (`core/canonical.ts:41`), while persisted snapshot/opening hashes use bare `sha256HexUtf8(canonicalStringify(state))` (`snapshot-storage.ts:73`, `run-store.ts:864`). The docs state this explicitly (`provenance-integrity.md:7`), so it is not a divergence in bytes, but a caller comparing a manifest `stateHash` to a persisted snapshot `state_hash` directly will get different values. There is no shared comparison helper.
 
-## What is broken or missing
+**Fix.** Add `canonicalStateDigest(state)` that produces the persisted form and use it in both places, or document a `hashDomain` field alongside every stored hash and validate it on read.
 
-- **Delegate diverges after mutation.** Because `stateHash` calls the identity-cached `canonicalHashCached`, it stops tracking the true canonical bytes once any code mutates a hashed object in place. `createSession` (`src/farmbench/runner/dispatcher.ts:366-377`) is a live production caller of such mutation, and it is invoked by `runDispatcherNoopYears` (`src/farmbench/runner/dispatcher.ts` caller at `dispatcher-scripted.ts:78`) and season attempt execution. **Probe D (seed 1):** `stateHash` returned stale `7952f8be…` while `canonicalHash` returned `fb1aed98…` after `createSession` — `cachedStale:true`, `equalAfter:false`.
-- The facade therefore violates the "single deterministic serialization feeds the state hash" guarantee in a reachable path: two consumers (facade snapshot vs manifest/replay) can disagree about the same live state. The docs' immutability premise (`lat.md/design-decisions.md#Immutable state`) is the only thing preventing it, and `createSession` breaks that premise itself.
-- `navSnapshot` (`facade.ts:300-310`) deliberately omits the hash for prompt callers; that is fine, but it means an agent's NAV-only observation cannot carry the hash needed for orientation (see [01-orientation.md](01-orientation.md)).
-
-## Fix
-
-1. Change `stateHash` to `canonicalHash(state)` (uncached) or make `canonicalHashCached` invalidation-safe; add a regression test that `stateHash(s) === canonicalHash(s)` after `createSession(s)`.
-2. Convert `createSession`'s `extendedSystems` patch into an immutable state replacement so the documented cache-by-identity contract holds.
-3. If performance requires caching, key the hash cache by a content revision (e.g., state `schemaVersion`/tick) instead of object identity.
-
-See finding F2 in [findings-and-fixes.md](findings-and-fixes.md).
+**Evidence class:** source-verified. No runtime probe run.

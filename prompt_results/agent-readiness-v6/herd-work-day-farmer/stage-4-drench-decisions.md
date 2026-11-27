@@ -1,31 +1,42 @@
-# Stage 4 — Drench decisions (herd-work day)
+# Stage 4: Drench decisions
 
-**Stage verdict:** Partially functional.
+## Verdict
 
-**Scope:** `manage_herd_work action=drench` with `sessionId`, `product`/`product_id`, optional `fecEpg`/`daysSinceFec`; derived FEC fallback, caller overrides, `drenchEfficacy`, compounding resistance, `recordTreatment`, withdrawal ticks, product gates and session completion.
+**Partially functional.** Caller FEC fields are explicitly ignored in favor of a diagnostic-derived value; resistance is seeded and withdrawal is recorded.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries` | source-verified | M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/registry/herd-work.ts` (40–48,148), `src/farmbench/tools/input-schema-fallbacks.ts` (`product_id`, `fecEpg`) | source-verified | Herd-derived FEC default. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to `runDrenchDecision`. |
-| Handler | `src/farmbench/tools/registry/herd-work.ts` | source-verified | Resolves product/FEC args. |
-| Engine mutation | `src/farmbench/engine/herd-work.ts#runDrenchDecision` (311–340+), `src/farmbench/engine/livestock-husbandry.ts#drenchEfficacy`, `#TREATMENT_PRODUCT_RULES` (674), `src/farmbench/engine/livestock-health.ts#recordTreatment` | source-verified | Known products species-checked. |
-| Scheduler / Night caller | `src/farmbench/engine/herd-work.ts#herdWorkCompletionGate` (327–328) | source-verified | Due-day + capacity gate. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Treatment/session ids unique. |
-| Observation | `src/farmbench/tools/registry/foundation.ts` (drench resistance/last product) | source-verified | Resistance read. |
-| Ledger / NAV / scoring | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Withdrawal blocks sale. |
+- **Public tool / action:** manage_herd_work action=drench with sessionId, product/product_id, optional fecEpg/daysSinceFec
+- **Exact schema / aliases:** product aliases; fecEpg/fec_epg and daysSinceFec/days_since_fec accepted but reported in ignoredArgs.
+- **Registration & availability predicate:** herdWorkToolEntries; operator gate.
+- **Handler:** drench case (registry/herd-work.ts:176-222) -> derivedFec (:25) -> runDrenchDecision.
+- **Engine mutation:** drenchEfficacy (livestock-husbandry.ts:865), resistance clamp, recordTreatment with 56 withdrawal ticks (herd-work.ts:367-375).
+- **Scheduler / Night caller:** Resistance/withdrawal consumed at subsequent ticks and sale gate.
+- **Persisted state & invariants:** extendedSystems.herdWork.drenchResistance/lastDrenchProduct; herd.treatments.
+- **Observation / alert:** PRECONDITION_FAILED names enablingTool run_herd_diagnostic; ignoredArgs disclosed.
+- **Ledger / NAV settlement:** Treatment recorded; costCents 0 for session, product cost via other paths.
 
-## Positive path
+## Gate matrix
 
-`runDrenchDecision` derives FEC/herd state by default, rotates the wormer against `lastDrenchProduct`, computes `drenchEfficacy`, compounds `drenchResistance`, records a treatment with `sessionId` and withdrawal ticks, and returns `product`/`rotated`/`efficacy`/`resistanceRisk`/`withdrawalTicks`; a known product on an unlisted species is rejected `PRODUCT_SPECIES_MISMATCH` (herd-work.ts:333–338).
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | One entry (source-verified). |
+| Reachable | Diagnostic prerequisite (source-verified). |
+| Executed | Handler live (source-verified). |
+| Effective | Efficacy/resistance/treatment mutate (source-verified). |
+| Observable | ignoredArgs and enabling tool (source-verified). |
+| Settled | Treatment persisted once (source-verified). |
+| Repeatable | One-time completion (source-verified). |
 
-## Negative / guard path
+## Evidence matrix
 
-`runDrenchDecision` validates only that `product.length > 0` and checks `TREATMENT_PRODUCT_RULES` when a rule exists; an unrecognized product string passes with no rule, so any arbitrary product can be recorded for any species with a default withdrawal. A caller-supplied `fecEpg` override is used as a label but is exposed in the result.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| derivedFec requires parasite programme or completed fec diagnostic | source-verified | tools/registry/herd-work.ts:25-76 |
+| Caller FEC arguments ignored and disclosed | source-verified | tools/registry/herd-work.ts:180-190 |
+| Product species mismatch rejected | source-verified | herd-work.ts:333-338 |
+| Withdrawal ticks hard-coded 14*4=56 | source-verified | herd-work.ts:367 |
 
-## Findings
+## Notes
 
-- HW-02 (Low): unknown drench product accepted for any species — [findings-and-fixes.md](findings-and-fixes.md).
+No additional stage-specific notes.

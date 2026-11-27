@@ -1,21 +1,26 @@
 # Stage 4 — Spray decision
 
-See [README.md](README.md). This stage asks whether the agent can hold or proceed on a spray work order using computed drift risk rather than only a binary gate. **Core broken stage.**
+**Verdict: No continuous hold-or-proceed gate under the default policy.** The binary label gate and the continuous drift geometry are separate; wind/drift are hard blockers only in strict mode.
 
-## What works
+## Design intent
 
-- Work-order creation now has a **hard gate for the work window**: `workWindowGate` (`src/farmbench/engine/work-windows.ts:183-201`) is called in `src/farmbench/tools/registry-work-orders.ts:213-234` for spray/harvest, returning `SMOKE_RESTRICTED`/`LIGHTNING_WINDOW` with `enablingTool` and `restartDelayHours`. A windy-but-clear day still books and sprays.
-- The spray stop-rule read tool (`src/farmbench/tools/registry/observability.ts#get_spray_stop_status`, `:1327-1384`) gives the agent a per-field work-window verdict and a `sprayStopBreach` result for a caller-supplied `stopRule` (`windKphMax`, `rainRisk`).
+`lat.md/tool-domains#Work-order tools` states the default refusing set is `PHI`, `REI`, `PLANT_BACK`, `BUFFER`, `CROP_UNLABELED`; strict mode adds wind, drift, rainfast, inversion and pollinator rules, while default books a violation plus a priced warning. The persona wants to hold or proceed on a computed drift risk.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. **No drift-based hold/proceed gate.** `applySprayLabelChecks` (`src/farmbench/tools/work-order-label-checks.ts:177-187`) only records violations/warnings; `BLOCKING_LABEL_REASONS` is `PHI/REI/PLANT_BACK/BUFFER` (`:226-227`), excluding drift and wind, and `distanceToSensitiveM` is never populated so even BUFFER cannot fire. Drift is priced only *after* the spray completes via efficacy and complaints.
-2. **The stop-rule hold/proceed tree is advisory-only.** `spray-ticket-terms.ts#priceSprayStopBreach` (`:266-316`) and `#applySprayTicketDriftTerm` (`:167-194`) have no production caller; `sprayStopBreach` is used only by the read tool. `stopRule.windKphMax` is inert metadata for dispatch. [[lat.md/tool-domains#Work-order tools]]
-3. `driftOverride` is in the `spray_field` fallback schema (`input-schema-fallbacks.json`) but no handler reads it — the agent cannot even opt into an explicit-risk spray.
-4. Three competing risk helpers are dead or advisory: `complaintLikely` (`application-constraints.ts:291`, only public barrels), `sprayDriftExposureFactor` (`:939`, no callers), `community.ts#driftComplaintRisk` (only `get_drift_risk`).
+`createSprayWorkOrder` → `work-order-label-checks.ts#applySprayLabelChecks` (`lat.md/tool-domains#Work-order tools`) → `checkApplicationLabel`/`driftOffTarget` (`application-constraints.ts:285-291`) → default: violation + warning; strict: `LABEL_VIOLATION` refusal.
+
+## What works (source-verified)
+
+- `driftOffTarget(windMph, windTowardSensitive)` refuses only when a moderate wind blows toward a flagged sensitive target (`application-constraints.ts:285-291`), so a direction-aware gate exists in strict mode.
+- A dry-run wrapper exists for mutation tools (`lat.md/tool-domains#Dry run`, `tools/dry-run.ts#withDryRun`), so an agent can preview a spray plan.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- `get_drift_risk` returns `driftComplaintRisk` but no threshold decision; no tool compares it to a risk tolerance and returns `HOLD`/`PROCEED` with a reason. The default policy will let a high-risk spray proceed with a warning, so drift exposure is an externality the agent absorbs rather than a gate it can act on.
+- `driftOffTarget` and `complaintLikely` take a caller-supplied boolean `windTowardSensitive` (`application-constraints.ts:287,296`), not the seeded wind direction and neighbour bearings that `driftComplaintRisk` uses; the decision gate and the settlement consequence can disagree.
+- `DRIFT_MIN_WIND_MPH = 5` mph vs the geometry's 5 m/s knee (Stage 2) creates a boundary mismatch.
 
 ## How to fix
 
-- Add a `DRIFT_HOLD` domain rejection (canonical code in `src/farmbench/tools/tool-codes.ts`) emitted from `applySprayLabelChecks`/`createSprayWorkOrder`, driven by the wind-scaled setback and real neighbour geometry, with `enablingTool:'get_drift_risk'` and an explicit `driftOverride` path.
-- Wire `priceSprayStopBreach` into `applySprayWorkOrderCore` so a stop-rule breach costs real labour, and consume `driftOverride` in the handler.
-- Consolidate on one risk kernel (`driftDepositionFactor`) and delete or fold `complaintLikely`/`sprayDriftExposureFactor`.
+Add a `sprayDriftDecision` helper that consumes `get_drift_risk`'s continuous output plus a published tolerance and returns `HOLD`/`PROCEED`, wired into a spray preflight tool and the default label gate. Derive `windTowardSensitive` from geometry instead of a caller flag, and unify the wind threshold units.

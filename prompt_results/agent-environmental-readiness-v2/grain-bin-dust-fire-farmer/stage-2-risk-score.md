@@ -1,21 +1,16 @@
 # Stage 2 — Risk score
 
-**Question:** does hot humid grain raise a real, actionable score (`binDustFireRisk`)?
+**Verdict: Works.** Hot humid grain raises a real, bounded score built on the same mycotoxin curve the sale gate uses.
 
-## What works
+**Design intent.** `lat.md/environmental-systems.md#Worker safety` and `lat.md/compliance-trade.md` expect one dust/mould response so advisory and loss gates never disagree.
 
-- `binDustFireRisk` (`src/farmbench/engine/bin-entry.ts:45-59`) computes `mycotoxinRiskIndex(moisturePct, grainTemperatureC, wetHoldingHours)` and multiplies by a humidity factor (1.15 when RH ≥ 70%, 0.9 when RH < 40%, else 1), clamped to 100. So hot, wet, long-held grain in humid air genuinely reads higher.
-- Thresholds are published: advisory >40 (`bin-entry.ts:32,160`), loss >60 (`BIN_DUST_FIRE_LOSS_THRESHOLD`, `:30,161`), sale suspicion ≥50 (`drying.ts#...SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`, used at `markets-tool-sell-spot.ts:391` and `registry/logistics.ts:1026`).
-- The score is consumed by both consequences: `performBinEntry` passes it to `recordBinEntry` (`bin-entry.ts:86-103`), and `get_bin_safety_status`/`binDustRisk` expose it before entry.
+**Source-verified trace (S).**
+- `engine/bin-entry.ts#binDustFireRisk` (`:143-157`): `base = mycotoxinRiskIndex(lot.moisturePct ?? 14, grainTemperatureC, lot.wetHoldingHours ?? 0)`, then `humidityFactor = RH>=70 ? 1.15 : RH<40 ? 0.9 : 1`, capped at 100. The comment at `:137-141` explicitly keeps the mycotoxin curve as the shared basis.
+- `drying.ts#mycotoxinRiskIndex` (`:751-795`): `wetness = max(0, moisture-14) × warmth = max(0, temp-10) × storageHours × 0.02`, optionally catalog-profile-adjusted (`mycotoxinCoefficientForProfile:723-743`) and field-DON-composed (`donAdjustedMycotoxinRisk`).
+- `BIN_DUST_FIRE_ADVISORY_THRESHOLD = 40` (`bin-entry.ts:130`), `BIN_DUST_FIRE_LOSS_THRESHOLD = 60` (`:128`); `binSafetyStatus` surfaces both flags (`:256-257`).
 
-## What is broken / missing for an agent
+**Runtime probe (R).** `mycotoxinRiskIndex(20,20,24)=28.8`; with RH 85 the dust score was `33.12`, below both 40 and 60. `mycotoxinRiskIndex(15,20,2)=0.4`. Scaling hours to 48 gives `57.6`, crossing the sale-grade 50 threshold.
 
-- Dust-fire risk is **not an independent model**: it is a humidity scalar on the mycotoxin curve (`bin-entry.ts:51-58`; `drying.ts#mycotoxinRiskIndex:539+`). The docstring acknowledges this ("the mycotoxin curve remains the shared underlying response"), but the persona's two distinct hazards (dust explosion vs mold) are not differentiated — an ideal dust-fire driver would include drying/aeration state and confined-space loading, not just moisture/temperature.
-- Sale and observation paths still hardcode `grainTemperatureC = 20` (`markets-tool-sell-spot.ts:386-389`; `observe-views.ts:340-344`), so a hot bin's risk is understated at the moment of sale, even though the entry path uses lot temperature when present (F-51-02).
-- No `riskUnavailable` state: missing moisture/wet hours silently score low via `?? 14` / `?? 0` (`bin-entry.ts:51-55`), which an agent could misread as safe.
+**What works / gaps.** Score is live, monotonic in moisture/temperature/hours and humidity-linked. Gap: the module comment at `drying.ts:681-686` claims 20%/20 °C reaches ≥50 within a "24–48 h" window, but at 24 h the runtime value is 28.8; the threshold is only crossed near 42 h. That is a calibration/doc mismatch, not a missing mechanic.
 
-## How to fix
-
-Persist `grainTemperatureC`/`grainHumidityPct` on the lot/structure seam (augment `InventoryLot`) and use them at sale and in observation; split `binDustFireRisk` into an independent dust-loading curve with a documented threshold set; return `riskUnavailable: true` when probe data is missing.
-
-**Docs:** `lat.md/crops.md#Yield and harvest`, `lat.md/environmental-systems.md#Worker safety`.
+**Fix.** Correct the `mycotoxinRiskIndex` doc comment to state the ~42 h crossing at 20%/20 °C, or raise `MYCOTOXIN_RISK_COEFFICIENT` (`:687`) if the intended onset is 24 h (engine/drying.ts, with a matching golden/reference review).

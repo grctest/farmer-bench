@@ -1,31 +1,40 @@
-# Stage 6 — Manure and compliance (cow)
+# Stage 6 — Manure and compliance
 
-**Stage verdict:** Partially functional.
+**Question:** Do MMP status, field application, storage/compost and waste duties reconcile nutrient units, facility volume, winter/setback gates, alerts and Night fees?
 
-**Scope:** `get_mmp_status`, `apply_manure`, `manage_manure register/status/haul/sell/pile/turn/apply`, waste/dead-stock duties, setbacks, winter bans, Night fees, nutrient units, facility volume, application records, alerts and penalties.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/manure.ts#manureToolEntries`, `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries`, `src/farmbench/tools/registry/compliance.ts#get_mmp_status` (phase `*`) | source-verified | All registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified | Exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Phase gate. |
-| Handler | `src/farmbench/tools/registry/compliance.ts:662-675` | source-verified | MMP status read; filing charges fee only when late. |
-| Engine mutation | `src/farmbench/engine/manure-management.ts#manureManagementStatus`, `src/farmbench/engine/manure-application.ts#manureSetbackCheck`, `#manureWinterSpreadAssessment`, `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight` | source-verified | Nutrient units and storage. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Storage/manure night passes present. |
-| Persisted state / invariants | `src/farmbench/engine/state/manure-invariants.ts#assertManureApplicationRecords` | source-verified | Application records bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | MMP/dead-stock notices. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Haul and filing fees post. |
+| `manureManagementStatus`, annual fee and cadence | `src/farmbench/engine/manure-management.ts#manureManagementStatus` line 107, `#manureManagementAnnualFeeCents` line 219; `MMP_ANIMAL_UNIT_THRESHOLD = 500` | source-verified | Pass |
+| Winter-ban and setback checks are engine-derived | `engine/manure-application.ts#manureWinterSpreadAssessment` line 205, `#manureSetbackCheck` line 630 | source-verified | Pass |
+| Storage/compost paths and Night advance | `engine/manure-storage.ts#advanceManureStorageNight` line 444; `COMPOST_TURNS_REQUIRED = 3`, `COMPOST_CURE_DAYS = 60` | source-verified | Pass |
+| Tool registries are distinct | `src/farmbench/tools/registry/manure.ts#manureToolEntries` line 730; `registry/manure-storage.ts#manureStorageToolEntries` line 27 | source-verified | Pass |
+| Application records invariant-checked | `engine/state/manure-invariants.ts#assertManureApplicationRecords` line 17 | source-verified | Pass |
+| MMP overdue penalty is live at Night | `mmpOverduePenaltyCents` (`manure-storage.ts:1101`) via finance Night sweeps | source-verified | Pass |
 
-## Positive path
+## Trace
 
-MMP status is reachable on a cattle-only run, setbacks and winter-spread assessments reject invalid applications, and storage/haul actions charge and persist records.
+- **Public tools:** `get_mmp_status`, `apply_manure`, `manage_manure` (register/status/haul/sell/pile/turn/apply), storage tools.
+- **Handler:** application handler calls `calculateManureNutrients` (`manure-application.ts:456`) with `MANURE_NUTRIENT_UNITS`, validates profile and units (`validateManureApplicationRecordUnits` line 388), enforces winter/setback before persisting.
+- **Engine mutation:** application records, storage volumes, compost windrows, haul records, fee/penalty ledger lines.
+- **Night caller:** `advanceManureStorageNight` in the labor Night pass list; MMP fee sweep in finance Night (`settlementSweepsNight`).
+- **Observation:** `manureAlerts` (`manure-storage.ts:919`), `mmpCadenceView` (`:1025`), `get_mmp_status`.
+- **Ledger/NAV:** facility registration cost, haul/sale revenue, overdue penalties; stored manure is not a NAV asset unless sold.
 
-## Negative / guard path
+## What works
 
-MMP applicability is derived from scenario-installed CFO design capacity (`compliance.ts:661`), not from the agent's cattle head, so a cattle-only run can report applicability driven by unrelated opening facilities. `file_labour_compliance` charges a penalty only when a filing is already late; a never-filed obligation produces no Night charge in current source.
+The four distinct paths are implemented and separately registered: MMP filing/status, field application with winter/setback rejection, storage/compost with a real Night pass, and hauling/sale. Nutrient units are validated and invariant-checked, so an agent cannot apply a phantom nutrient load.
 
-## Findings
+## What is broken or missing
 
-- No new stage-unique source-verified defect; compliance framing is partial and disclosed above.
+A single manure liability is visible across three surfaces (`get_mmp_status`, `manage_manure status`, `manage_storage status`), with no merged view of due filings, facility fill percentage and application records. The synthetic NMP threshold enforcement is explicitly `disabled` (`manure-management.ts:81`), so a plan can be syntactically valid without enforcing nutrient limits — a disclosed product decision, not a bug. No runtime probe confirmed that an overdue MMP fee posts exactly once.
+
+## Fix
+
+Add a `manureReadiness` view to observation combining `mmpCadenceView`, `daysToFull` per facility and outstanding application records with enabling tools, and keep `SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT` disclosed in `get_mmp_status`.
+
+## Regression scenarios
+
+- **Positive:** an application inside the setback and outside the winter ban posts an invariant-valid record and debits the correct N/P/K units.
+- **Negative:** a winter-ban application returns a specific code with `enablingTool` and no record, cash or facility mutation.

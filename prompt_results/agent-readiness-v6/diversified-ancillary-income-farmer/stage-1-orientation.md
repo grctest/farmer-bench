@@ -1,33 +1,48 @@
 # Stage 1 — Orientation
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`get_enterprise_status`, `get_non_crop_insurance`, `get_upcoming_obligations`, `get_nav_breakdown`, `get_power_status`, and `get_profit_levers`: disclose offerings, sites/digesters, policy prerequisites, capital, and decommission liabilities before investment.
+`get_enterprise_status`, `get_non_crop_insurance`, `get_upcoming_obligations`, `get_nav_breakdown`, `get_power_status`, `get_profit_levers`.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` order 136 (`*`), `src/farmbench/tools/registry/observe.ts#observeToolEntries`, `src/farmbench/tools/registry/finance.ts#financeToolEntries`, `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries` | status reads are registered once |
-| Provider schema / fallback / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | no-arg reads admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | no required args |
-| Handler | `get_enterprise_status` invoke in `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` | returns `diversified`, `apiary`, `energyEconomics`, `decommissionLiabilityCents`, `offerings` |
-| Engine mutation | none (read-only) | — |
-| Scheduler / Night caller | not applicable | — |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertDiversifiedState` | diversified records validated |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts` | `settle_power_export` named as enabling tool |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#computeDetailedNav`, `#scoreFarmRun` | obligations and NAV readouts available |
+| Exposed | `get_enterprise_status`, `get_non_crop_insurance`, `get_upcoming_obligations`, `get_nav_breakdown`, `get_power_status`, `get_profit_levers`. | source-verified |
+| Reachable | Enterprise status (diversification.ts:488), non-crop insurance (insurance.ts:730), NAV (observability.ts:1251), power (operations.ts:996). | source-verified |
+| Executed | Registered once each, phase `'*'` or M/A/E; power-export alias is disclosed in results. | source-verified |
+| Effective | Views derive from diversified state, policies, payables and structures. | source-verified |
+| Observable/recoverable | Published offerings, sites/digesters and decommission liabilities are observable before investment. | source-verified |
+| Settled/durable | No ledger write from reads. | source-verified |
+| Repeatable/economical | Read offerings, current sites, policy state and NAV before committing capital. / A missing non-crop policy is reported by `get_non_crop_insurance` rather than assumed active. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `get_enterprise_status`, `get_non_crop_insurance`, `get_upcoming_obligations`, `get_nav_breakdown`, `get_power_status`, `get_profit_levers`.
+- **Registration and availability predicate:** Enterprise status (diversification.ts:488), non-crop insurance (insurance.ts:730), NAV (observability.ts:1251), power (operations.ts:996).
+- **Handler:** Registered once each, phase `'*'` or M/A/E; power-export alias is disclosed in results.
+- **Engine mutation:** Views derive from diversified state, policies, payables and structures.
+- **Scheduler / Night caller:** No mutation; obligations come from `upcomingObligationItems`.
+- **Persisted state and invariants:** Diversified seams pass `assertDiversifiedState` and expansion invariants.
+- **Observation / alert:** Published offerings, sites/digesters and decommission liabilities are observable before investment.
+- **Ledger / NAV / settlement:** No ledger write from reads.
+
+Exact source symbols: src/farmbench/tools/registry/diversification.ts#diversificationToolEntries; src/farmbench/engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS; src/farmbench/engine/observe-views.ts; src/farmbench/engine/state/invariants-extra.ts#assertDiversifiedState.
 
 ## Positive path
 
-`get_enterprise_status` publishes `ENERGY_TECHNOLOGIES` with `paybackYears`/`navDeltaCentsPerAcre`, `decommissionLiabilityCents` from `diversifiedDecommissionLiabilityCents`, and the published `AGRITOURISM_OFFERINGS`. Insurance and obligations reads expose the policy prerequisite for large events and the payable wall.
+Read offerings, current sites, policy state and NAV before committing capital.
 
 ## Negative / guard path
 
-Empty extended state yields zeroed collections and no offerings side effects. `get_profit_levers` is read-only. No capital commitment occurs in orientation.
+A missing non-crop policy is reported by `get_non_crop_insurance` rather than assumed active.
 
-## Findings
+## Findings raised in this stage
 
-No stage-specific finding.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+
+## Evidence caveat
+
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

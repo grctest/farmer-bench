@@ -1,21 +1,27 @@
 # Stage 1 — Orientation
 
-See [README.md](README.md). This stage asks whether the agent sees continuous wind speed, direction, and neighbour locations.
+**Verdict: Exposed and reachable.** Continuous wind speed/direction, neighbour positions and a drift-risk read are on the public tool surface; the prior "direction hardcoded to 225°" gap is resolved.
 
-## What works
+## Design intent
 
-- `Observation.weather.windMs` and `relativeHumidityPct` are published at `src/farmbench/engine/observe-views.ts:1006-1008`; `get_field_microclimate` returns per-field local wind (`src/farmbench/tools/registry/observability.ts:1026-1034`); `get_weather_forecast` returns wind speed with a confidence band (`src/farmbench/tools/registry/observe.ts:460-490`).
-- `get_community` publishes neighbours with `distanceKm`, `bearing`, `sensitiveCrop`, `kind`, and `standing` through `community.ts#communityReport` (`:197-213`). [[lat.md/community-welfare#Community standing]]
-- A seed-1 pure-function probe: wind spans `2.0–11.9 m/s` with 221 distinct bearings, so the continuous drivers are real and cross the 5 m/s knee.
-- `get_drift_risk` is registered (`src/farmbench/tools/registry/community.ts:739-768`) and returns `windMs`, `windDirectionDeg`, `driftComplaintRisk` and the neighbour list; `get_spray_stop_status` (`src/farmbench/tools/registry/observability.ts:1327-1384`) returns a work-window verdict plus a stop-rule breach check.
+`lat.md/weather#Field weather` describes wind-driven drift; `lat.md/community-welfare#Community standing` describes neighbour exposure; the persona reads continuous wind and neighbour locations before spraying.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. **Wind direction is absent from every observation/read path.** `weatherView` (`observe-views.ts:1000-1044`), `get_field_microclimate` local weather (`observability.ts:1026-1034`) and `get_weather_forecast` (`registry/observe.ts:427-500`) expose only `windMs`. The engine derives direction from `dailyWeather(...).windDirectionDeg` internally, but the agent cannot see it.
-2. **`get_drift_risk` substitutes a constant bearing.** `registry/community.ts:749` uses `numberArg(input, 'windDirectionDeg', 225)` — default 225° regardless of the seed's actual wind — while `windMs` defaults to the real `weather.windMs`. An agent that omits the direction gets a risk number for the wrong bearing; one that supplies it has no way to know the true value.
-3. `communityReport.bearing` is cardinal-only (`north/east/south/west`), limiting distance/bearing reasoning to 4 directions.
+`get_field_status`/`get_climate` → `observe-views.ts#projectWeatherView:1450-1459` (`windMs`, `windDirectionDeg`); `get_drift_risk` → `tools/registry/community.ts:1629-1664` → `driftComplaintRisk` (`community.ts:571-609`) → `communityReport(state).neighbours`.
+
+## What works (source-verified)
+
+- Weather view publishes continuous `windMs` and `windDirectionDeg` (`observe-views.ts:1456-1457`) derived from `dailyWeather`, which generates direction as a seeded 0–360° draw (`weather.ts:377-379`).
+- `get_drift_risk` (`registry/community.ts:1629-1664`) now defaults `windDirectionDeg`/`windMs` from `dailyWeather(seed, state.clock.day)` rather than a hardcoded value, and returns `driftComplaintRisk`, neighbour rows and `enablingTool: 'spray_field'`.
+- `[runtime-probed]` Seed `"1"` produces 221 distinct wind directions across 365 days and a maximum wind of 11.9 m/s, so both axes vary continuously.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- No `setbackM` or `depositionFactor` field in `get_drift_risk`'s response (`:1646-1661`) — the agent must infer them; `driftSetbackDistanceM`/`driftDepositionFactor` are engine-only.
+- `get_climate` is registered (`advanced-systems.ts:1794`) but absent from `input-schema-fallbacks.json#tools`.
+- The observation uses `dailyWeather` rather than field-resolved `weatherForField`/regime-aware weather, so a gust from the regime path is not reflected in the risk read.
 
 ## How to fix
 
-- Add `windDirectionDeg` to `weatherView`, `get_field_microclimate.localWeather`, and the forecast data; default `get_drift_risk`'s direction to `dailyWeather(seed, state.clock.day).windDirectionDeg` instead of 225.
-- Replace cardinal `NeighbourState.bearing` with degrees or neighbour coordinates, keeping a cardinal display alias for compatibility.
+Add `setbackM`, `depositionFactor` (for a given target field) and `cropId`-specific exposure to `get_drift_risk`, sourced from `driftSetbackDistanceM`/`driftDepositionFactor`; add `get_climate` to the fallback JSON; use the same field-resolved weather authority as the spray settlement.

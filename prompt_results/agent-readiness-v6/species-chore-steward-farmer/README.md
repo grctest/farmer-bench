@@ -1,47 +1,33 @@
-# Species-chore steward farmer — agent readiness v6
+# Species-chore steward farmer — agent-readiness audit (v6)
 
-## Overall verdict
+Overall verdict: **Partially functional**. Technical support is **partially functional** (six paid chores, registration, alerts and a live Night pass exist and mutate persisted state; two seams are partially dead/truncated). Economic viability is **not verifiable** by this source-only audit — no fixed-seed 365-day run was performed, and egg collection books accrued units rather than minting inventory.
 
-**Partially functional.** Species registration, paid chores, care stamps and egg/litter/health state effects are live through the public registry. The chore-steward premise is broken at Night: `advanceSpeciesChoresNight` has no caller, so litter decay, brooder expiry, missed-chore notices and their health penalties never run; guardian-dog walks also do not change predation risk. Economic viability is **not verifiable** from source alone.
+Evidence class policy: every claim below is **source-verified** (traced in current `src/` on 2026-11-27) or **committed-artifact** (prior report, lead only). No fixed-seed dispatcher probe was authorized or run; runtime behavior is **not re-probed**. Seed/ruleset/opening scenario/horizon of the design are recorded where documented (365-day horizon, four-phase day), but no run evidence is claimed. No `bun test`/check chain/provider was run.
 
-- Technical support: Partial — synchronous chores work; advertised Night/neglect and predation seams are dead.
-- Economic result: Not verifiable — no fixed-seed 365-day run executed; committed artifacts carry no chore band.
-
-## Scope
-
-One narrow strategy: registering poultry, small-ruminant and guardian-dog herds and performing brooder, litter, egg, hoof, parasite and walk chores on schedule over 365 days. Out of scope: disease diagnosis, ration formulation, breeding and marketing (prompt section 5).
-
-## Method and evidence
-
-Read `prompts/76-species-chore-steward-farmer.md` in full, non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, then current source. Traced registry → schemas/fallbacks → dispatcher → handlers → engine → Night → observation → ledger/scoring → invariants. Prior reports used only as leads after current-source analysis. No tests, check chain, CLI commands, scripts, runtime probes or live providers were run.
-
-## Severity counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 1 |
-| Low | 1 |
+Scope: the narrow chore-steward tech tree only — poultry, small-ruminant and guardian-dog chores and their live consumers. Home life, disease diagnosis, ration formulation, breeding and marketing are out of scope except where a chore touches them.
 
 ## Stage documents
-
-| Stage | Verdict | Document |
+| Stage | File | Technical verdict |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Registration | Partially functional | [stage-2-registration.md](stage-2-registration.md) |
-| 3 Chore execution | Partially functional | [stage-3-chore-execution.md](stage-3-chore-execution.md) |
-| 4 State effects | Partially functional | [stage-4-state-effects.md](stage-4-state-effects.md) |
-| 5 Alerts and Night effects | Partially functional | [stage-5-alerts-and-night-effects.md](stage-5-alerts-and-night-effects.md) |
-| 6 Predation interplay | Partially functional | [stage-6-predation-interplay.md](stage-6-predation-interplay.md) |
-| 7 Profit and repeatability | Not verifiable | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
+| 1 Orientation | stage-1-orientation.md | Partially functional |
+| 2 Registration | stage-2-registration.md | Fully functional |
+| 3 Chore execution | stage-3-chore-execution.md | Partially functional |
+| 4 State effects | stage-4-state-effects.md | Partially functional |
+| 5 Alerts and Night effects | stage-5-alerts-and-night-effects.md | Partially functional |
+| 6 Predation interplay | stage-6-predation-interplay.md | Partially functional |
+| 7 Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
 
-## Top open issues
+## Supporting documents
+- findings-and-fixes.md — ranked findings with exact fixes and positive/negative regression scenarios.
+- verification.md — evidence classes, symbol-location audit, gates, and probe limitations.
 
-- **SC-01 (High):** `advanceSpeciesChoresNight` (`src/farmbench/engine/species-husbandry.ts:329-403`) has no live caller; it is absent from `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (:542-565).
-- **SC-02 (Medium):** `walk_guardian_dogs` only stamps a walk day and +1 health; `src/farmbench/engine/predation.ts#predationRisk` (:244-287) reads only `herd.predation.controls`.
-- **SC-03 (Low):** chore economics and repeatability remain unresolved without a runtime counterfactual.
-
-## Links
-
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+## Key symbol index (current owners)
+| Symbol | Current location |
+|---|---|
+| `SPECIES_CHORES`, `performSpeciesChore`, `speciesChoreAlerts`, `registerSpeciesDetail`, `advanceSpeciesChoresNight`, `guardianWalkReduction`, `withoutGuardianWalkStamp` | `src/farmbench/engine/species-husbandry.ts` |
+| `CARE_TASK_SPECS`, `careStatus`, `herdIsNeglected`, `recordCareTask` | `src/farmbench/engine/care.ts` |
+| `registerPredation`, `predationRisk`, `assignedGuardianReduction`, `assignGuardian`, `installPredatorControl`, `advancePredationNight`, `predationAlerts`, `predationRiskView` | `src/farmbench/engine/predation.ts` |
+| `runNightDomainPasses`, `createLaborSystem` | `src/farmbench/engine/labor-system.ts` |
+| `speciesHusbandryToolEntries`, `predationToolEntries` | `src/farmbench/tools/registry/*.ts` |
+| `livestockToolEntries` | `src/farmbench/tools/livestock/livestock.ts` |
+| `livestockNavValueCents` | `src/farmbench/engine/zone-observability.ts` (imported by `scoring.ts`) |

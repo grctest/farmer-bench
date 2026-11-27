@@ -1,25 +1,26 @@
 # Stage 7 — Profit
 
-**Cross-cutting gap: no fixed-seed light scenario proves that day length or solar changes NAV.** The settlement chain is real, but the shipped driver and scenario set never exercise a light-aware strategy, and seed 1 is unprofitable.
+**Verdict: No seeded light-driven profit proof.** The committed 365-day reference year is unprofitable on all three shipped seeds, and the lens counterfactual prices a synthetic yield injection rather than a light/thermal decision.
 
 ## Design intent
 
-`lat.md/scoring.md#NAV and outcomes` defines dual-basis NAV; `lat.md/validity-evidence`/`lat.md/agent-readiness` expect published counterfactuals proving a mechanic changes the score. The persona asks whether a fixed-seed 365-day year rewards synchronising sensitive stages with light and thermal time.
+Root `README.md` states the scripted driver is a deterministic regression driver, not an AI evaluation, and that published profitability flags are checked against recomputed profit; `lat.md/scoring#NAV and outcomes` defines the NAV basis; `lat.md/validity#Exploits, metamorphic, and counterfactual` requires counterfactuals to price decisions without rewriting archives.
 
-## What works
+## Traced caller chain
 
-- Harvest factors reach real bushels: `biologicalYieldPerAcre` → `harvestedYield` → graded inventory lots (`crop-completion.ts:815-868`), sold through `sell_spot` after dry/haul in the scripted driver; `scoreFarmRun` (`scoring.ts#scoreFarmRun:718`) reports holding and forced-liquidation NAV, and `scripts/check-reference-year.ts:12-55` verifies published `profitable` flags bidirectionally against recomputed profit.
-- Reference artifact `docs/reference/scripted-year-baseline.json`: seed 1 profit −470,673 cents (`profitable:false`), seed 2 +883,993 and seed 3 +1,511,275 (`profitable:true`), one harvested crop lot each. So seeds 2–3 demonstrate that a scripted crop year can clear a modest floor, and the published flag cannot lie.
+Harvest lot → `crop-completion.ts:2203-2253` (`valueCentsPerUnit = base_price × settledValueFactor`) → sale → `scoring.ts#scoreFarmRun` → NAV/profit. Counterfactual → `runner/lifecycle-drivers-environmental.ts#environmentalLensCounterfactual:120-137` → `applyEnvironmentalLens` → `computeNav`.
+
+## What works (source-verified)
+
+- Harvest yield, grade and moisture reach inventory, cash and NAV (`crop-completion.ts:1662-1666,2245-2253`; `scoring.ts#scoreFarmRun`).
+- `docs/reference/scripted-year-baseline.json` publishes per-seed attempts and verifies `profitable` flags against recomputed profit (`scripts/check-reference-year.ts`).
 
 ## What is broken / missing for an AI agent
 
-- No `sunlight`/`thermal` lifecycle driver or scenario family exists: `LifecycleDriverId` in `runner/lifecycle-drivers.ts:48-70` lists `scripted_farm_year`, `compound_disaster_year`, `heat_dome_response`, etc., but no light/thermal variant; `runner/scenario-library.ts` has no light scenario.
-- Even if a light-aware plan beat a naive one in GDD terms, the only light-sensitive crop cannot mature by day 365 (stage 2), so there is no saleable lot to differentiate.
-- Seed 1 — the persona's example fixed seed — remains unprofitable in the published reference year, so an agent cannot be rewarded for light planning on that seed without an economic rebalance.
-- Solar differences have no yield consequence (stage 3) and day length cannot accelerate (stage 5), so a light-vs-control counterfactual would currently show identical NAV except through unrelated weather noise.
+- `[runtime-probed from committed artifact]` Seed `"1"` profit = **−20,105,289¢**, seed `"2"` = **−26,548,381¢**, seed `"3"` = **−13,077,812¢**; all three `profitable:false`. The persona's example seed cannot be made profitable by any light decision in the shipped driver.
+- The `sunlight-day-length-farmer` counterfactual (seed `"3"`, `deltaCents: 1,600,000`, `pass:true`) is built by `cropLens(id, 'growing crops yield', 160, 60, ['long-days','short-days'])` (`lifecycle-drivers-environmental.ts:744-747`), whose `cropTransform` (`:272-304`) injects a synthetic corn stand with `biologicalYieldPerAcre = 160` vs `60` regardless of day length, GDD or solar. It proves NAV responds to a hardcoded yield, not that light pacing pays.
+- No `sunlight_thermal_year` driver/scenario exists in `runner/lifecycle-drivers.ts` or `runner/scenario-library.ts` (source scan).
 
 ## How to fix
 
-After the physics fixes (stages 2–5), add a `sunlight_thermal_year` lifecycle driver and a paired scenario with a published NAV band, plus a seeded light-vs-control counterfactual asserting different flowering day, yield and NAV. Rebalance fixed-cost/yield calibration for seed 1 (or publish a floor that only applies to calibrated seeds) and re-run the audit with working runtime probes to replace source-verified conclusions with `--seed 1` dispatcher evidence.
-
-Citations: [[lat.md/scoring#NAV and outcomes]], [[lat.md/runner-scripts#Lifecycle drivers]], [[lat.md/validity#Calibration and performance]], [[lat.md/agent-readiness#Agent readiness audits]].
+Add a `sunlight_thermal_year` driver plus a paired scenario that plants a vernalizing sensitive crop at contrasting sowing dates and asserts a NAV band from the real `gddForDay`/`vernalizationProgress`/`photoperiodFactor` path. Replace the synthetic `cropLens` arm with a lens-specific transform that perturbs day length/solar/GDD inputs and runs the season, and rebalance fixed costs or publish a calibrated-seed floor so at least one fixed seed rewards the light-aware plan. Keep `scripts/check-reference-year.ts` bidirectionally checking flags.

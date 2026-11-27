@@ -1,37 +1,29 @@
-# Stage 6 — Complication costs
+# Stage 6 — Complication costs (partially functional)
 
-## Stage verdict: Partially functional
+Complications post a second balanced ledger entry, add a treatment with a 56-tick withdrawal, cut health by 5 points and record a due day — but the due day never becomes an alert and repeated same-day work is guarded only at the handler.
 
-Complications create a treatment, withdrawal, follow-up day, extra posted cash and health loss, but the follow-up deadline is not alerted or sold as a recovery path.
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | complication returned in `OK.data` and stored on record |
+| Reachable | Pass | source-verified | `context?.seed ?? 'farmbench'` |
+| Executed | Pass | source-verified | `applyRoutineProcedure` :200 |
+| Effective | Pass | source-verified | `complicationCostCents = max(1, round(costCents*0.5))`; `healthPct` −5; withdrawal 56 ticks |
+| Observable | Fail | source-verified | `followUpDueDay` has no consumer (repo-wide search) |
+| Settled | Pass | source-verified | second `postLedgerEntry` debit veterinary / credit cash; cash recomputed |
+| Repeatable | Partial | source-verified | handler idempotency key `{action,yearIndex,day}`; engine record id collides only if engine called directly twice |
 
-Trace treatment records, follow-up deadlines, withdrawal, health/condition loss, extra cash postings and recovery paths.
+## Trace
 
-## Evidence chain
+Seeded draw uses the `husbandry.routine` stream with index `kept.length+1`, so a later distinct action in the same night shifts the draw index — deterministic but order-dependent. Complication adds `complicationCostCents`, `withdrawalTicks`, `followUpDueDay = clock.day + 14` on the record, and a `recordTreatment` row. The 20-record cap keeps history bounded. `assertExpansionState`/`invariants-extra.ts:516` enforce the cap.
 
-| Gate | Finding | Evidence |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `manage_livestock` procedure actions `*`; `treat` action for recovery | source-verified |
-| Provider schema/fallback/aliases | action and herd/operator aliases | source-verified |
-| Dispatcher validation | standard | source-verified |
-| Handler | complication result drives a second ledger posting and `ignoredArgs` disclosure (registry-livestock-husbandry.ts:1340-1354) | source-verified |
-| Engine | `complicationCostCents = round(cost*0.5)`, `withdrawalTicks = 14*4`, `recordTreatment`, record fields `followUpDueDay`/`withdrawalTicks`/`complicationCostCents`, `healthPct -= 5` (routine-husbandry.ts:210-281); `COMPLICATION_WITHDRAWAL_DAYS=14` (136) | source-verified |
-| Night caller | withdrawal ticks consumed by `advanceHerdForTick`/sale gates | source-verified |
-| Persisted state/invariants | bounded records and treatment ids under `assertLivestock` | source-verified |
-| Observation | no `followUpDueDay` alert | source-verified |
-| Ledger/NAV/scoring | both postings debit `veterinary`, credit `cash`; cash derived from ledger | source-verified |
+| Extra cash posting on complication | source-verified | `routine-husbandry.ts:~275` |
+| 56-tick withdrawal shared | source-verified | `COMPLICATION_WITHDRAWAL_DAYS` :172, `recordTreatment` :255 |
+| No follow-up alert | source-verified | `followUpDueDay` only at :19,:268 |
 
-## Positive path
-
-A complication is priced, recorded and treated; the operator can call `treat` to close the follow-up and wait out withdrawal before sale.
-
-## Negative/guard path
-
-A complicated procedure leaves `healthPct` lower and a 56-tick withdrawal on the product; the due day is not surfaced to the agent.
-
-## Findings
-
-- **RP-03 (Medium):** add `routineProcedureAlerts` reading `followUpDueDay` to `src/farmbench/engine/routine-husbandry.ts` and spread into `buildObservation`, naming `manage_livestock action=treat` as the enabling path.
-
-Source label: source-verified throughout. No runtime probe was run.
+Finding: RP-02. No runtime probe.

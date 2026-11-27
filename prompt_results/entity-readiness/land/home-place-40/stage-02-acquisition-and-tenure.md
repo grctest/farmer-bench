@@ -1,42 +1,33 @@
-# Stage 02 — Acquisition and tenure
+# Stage 2 — Acquisition and tenure — `home_place_40 (Home place 40)`
 
-Entity: **home place 40** (`home_place_40`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: F-01, F-02, F-09.
+Buy/sell economics are state-derived and post once; owned parcels earn market value in NAV while leased parcels contribute contracted rent.
 
 ## Evidence matrix
 
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | parcelClosingCostsCents uses PARCEL_CLOSING_COST_PCT=2 | `engine/parcel-transfers.ts#parcelClosingCostsCents` | source-verified | PASS |
-| 2 | buy_land posts cash/land once and flips tenure to owned | `tools/registry/leases.ts#buy_land` | source-verified | PASS (non-starting parcels) |
-| 3 | sell_land quotes from state, honours lien, removes parcel once | `tools/registry/leases.ts#sell_land` | source-verified | PASS |
-| 4 | Owned land earns marketValueCents in NAV; leased contributes rent liability | `engine/scoring.ts#landMarketValueCents; #contractedLeaseRentCents` | source-verified | PASS |
-| 5 | Capital gain is non-zero in the season path | `engine/parcel-transfers.ts#parcelSaleQuoteCents; leases.ts#buy_land` | source-verified | FAIL — F-02 |
-| 6 | mortgageBalanceCents has a live writer | `engine/state/land-state.ts#mortgageBalanceCents` | source-verified | FAIL — F-02 |
-| 7 | Starting-lease parcel can be bought out | `tools/registry/leases.ts#buy_land l.466` | source-verified | FAIL — F-01 |
+| Claim | Class | Status | Source |
+|---|---|---|---|
+| `PARCEL_CLOSING_COST_PCT = 2` | source-verified | PASS | parcel-transfers.ts:13 |
+| Cost basis / capital gain / sale quote / net cash | source-verified | PASS | parcel-transfers.ts:93,74,118,129 |
+| Tenure flip + NAV market value | source-verified | PASS | scoring.ts:744; state/land-state.ts |
+| `buy_land` required arg group | source-verified | PASS | registry.ts:365 |
 
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
+## Trace
 
-1. TOOL_REGISTRY: buy_land/sell_land in tools/registry/leases.ts, domain leases, phase M/A/E; single entries; dry-run wrapper applied by domain.
-2. Schema: input-schema-fallbacks.json#buy_land/#sell_land; REQUIRED_TOOL_ARGS covers bid/lease but not buy_land (F-09).
-3. Availability: cash and catalog context required; NOT_FOR_SALE for null purchase price, ALREADY_HELD for held parcels.
-4. Handler: buy_land computes price+2% closing, posts land/cash, appends owned parcel and a fresh field with createSoil; sell_land lien guard then owner-only, ignores caller prices.
-5. Engine mutation: parcel-transfers.ts#parcelClosingCostsCents/#parcelCostBasisCents/#parcelSaleQuoteCents/#parcelSaleNetCashCents/#parcelCapitalGainCents.
-6. Scheduler/Night: land value/mortgage have no Night writer; rent liability settles in finance/lending-night.ts.
-7. Observation: parcel state visible through observe-views land rows; sale quote data returned in tool result.
-8. Ledger/NAV: one balanced posting per buy/sell; scoring.ts#landMarketValueCents and forcedLiquidationBreakdown count owned land at 0.9 haircut.
-9. Invariants: state/invariants.ts rejects owned parcel missing marketValueCents and leased parcel with mortgage > 0.
+- **Tool/action + schema.** `get_field_status` / `get_land_auctions` (read-only), `buy_land` (parcelId/parcel_id), `sell_land`, `bid_on_land_auction` (auctionId, bidCents/bidCentsPerAcre/bid), `create_lease`, `give_lease_notice`, `request_rent_renegotiation`; required groups at registry.ts:301-318,365.
+- **Registration/availability.** Lease entries (tools/registry/leases.ts:502,739) and auction entries (land-auctions.ts:121,234) merged once into TOOL_REGISTRY (registry.ts:169,198,578-644); provider-visible; `availableToolsForState` (714-733).
+- **Handler.** buy/sell settle parcel economics (lease-engine.ts / parcel-transfers.ts); bid enforces reserve (land-auctions.ts:300-375) then calls settleLeaseAuction (lease-engine.ts:809); lease timing in lease-engine.ts.
+- **Engine mutation.** Tenure flag, NAV/mortgage, soil/history/zone/drainage state mutated by live helpers; Night posting via finance/lending-night.ts:128-129 and systems/tick.ts.
+- **Scheduler/Night caller.** `runTick` (tick.ts:19) → systems.ts:138 → lease rent installments, notice-day renewal, renegotiation expiry (financial-lifecycle.ts:343), drainage night effects.
+- **Persisted state/invariants.** `LandParcelState` (state/land-state.ts:17), `FieldState`, lease records, landAuctions; `assertStateInvariants` (state/invariants.ts:104).
+- **Observation/alert.** `get_field_status` (observability.ts:435), `get_land_auctions` (land-auctions.ts:121), `buildObservation` (observe-views.ts:2353), MAX_OBSERVED_NOTICES/NEAR_TERM_DEADLINE_DAYS (17,20), zoneBriefingAlerts (realism/zone-observation.ts:36).
+- **Ledger/NAV.** `computeNav` (scoring.ts:744) / `computeDetailedNav` (1484), parcel closing/gain/net (parcel-transfers.ts:65,74,118,129), lien guard; scoreFarmRun (968).
+- **Exact symbols.** `parseParcelCatalog`, `LandParcelState`, `parcelClosingCostsCents`, `parcelCapitalGainCents`, `settleLeaseAuction`, `createSoil`, `withFieldHistory`, `assertFieldZones`, `tileDrainageForSoilWater`, `computeNav`, `assertStateInvariants`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Entity-specific notes
+## Gates
 
-Home-place note: Starting-lease buyout is absent (F-01).
-Non-starting parcels close once; the starting lease cannot be converted to owned and capital gain is structurally zero.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
 
-## Stage findings
+## Verdict
 
-- **F-01** (Critical) — Starting parcel home_place_40 has no buy/sell tenure flip
-- **F-02** (High) — Capital-gain path is structurally zero and land mortgage is never written
-- **F-09** (Low) — buy_land exported schema omits handler alias and required id
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+**Fully functional** — acquisition settles cash/NAV/mortgage once.

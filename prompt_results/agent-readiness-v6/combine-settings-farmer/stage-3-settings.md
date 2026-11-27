@@ -1,47 +1,41 @@
-# Stage 3 — Settings
+# Stage 3: Settings
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Pass cylinderConcaveMm, fanRpm, groundSpeedKph, rotorSpeedRpm and sieveOpeningMm to harvest_field; prove which helper live settlement consumes.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Partially functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`harvest_field` (field-work.ts:343-350, `field_work/*`); handler `createHarvestWorkOrder` (registry-work-order-harvest.ts:93).
 
-cylinderConcaveMm, fanRpm, groundSpeedKph, rotorSpeedRpm and sieveOpeningMm passed to harvest_field (*): bounds, aliases, persisted effect data, rotor loss, cracked grain and downstream dockage; identify which helper live settlement consumes.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/field-work.ts#harvest_field — field_work, '*'` | one registered harvest entry | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#harvest_field` | all five settings plus snake_case aliases admitted | source-verified |
-| Dispatcher validation | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` | harvest_field requires fieldId | source-verified |
-| Handler | `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` | validates and persists settings in effectData | source-verified |
-| Engine mutation | `src/farmbench/engine/harvest.ts#combineLossFromSettings` | live completion writer for rotor loss and cracked grain | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | second Night writer for rotor/cracked loss | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/crop-completion.ts#effectData settings fields` | settings persisted on work order | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | combine settings and notices surfaced | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` | cracked/downgraded grade reaches price | source-verified |
+| Exposed | field-work.ts:343-350 | source-verified | Partial — no inputSchema (V32-01) |
+| Executed | registry-work-order-harvest.ts:312-345; crop-completion.ts:1873 | source-verified | Pass |
+| Effective | crop-completion.ts:1886-1896 | source-verified | Pass |
+| No double count | crop-completion.ts:2217; machinery-system.ts:1236 | source-verified | Pass |
+| Observable | settings echoed on order | source-verified | Pass |
+| Settled/durable | lot value dockage | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-Bounded settings are persisted on the harvest work order and combineLossFromSettings has a live completion caller that reduces quantity and grades cracked grain.
+- **Public tool/action and schema:** `harvest_field` (`*`) accepts the five settings plus snake aliases.
+- **Registration and availability predicate:** Phase `*` with mature crop; work-order activation prerequisites.
+- **Handler / dispatcher validation & normalization:** Dispatcher `validateToolArgs` returns ok when schema is undefined (tool-validation.ts:54-57); handler bounds-checks concave 0-30, fan 400-1500, ground speed 2-12 (registry-work-order-harvest.ts:354-395).
+- **Engine mutation:** `combineLossFromSettings` supplies rotorLossPct and dockageCentsPerBu; `combineRotorLossPct`/`crackedGrainDockPct` in machinery-system.ts apply only to unflagged lots.
+- **Scheduler / Night caller:** Completion then fleet Night pass; flagged lots skipped.
+- **Persisted state and invariants:** `combineLossApplied` flag prevents a second haircut.
+- **Observation / alert / recovery:** Bad settings reflected in loss fields on the order/lot.
+- **Ledger / NAV settlement:** Dockage reaches lot value and sale cash.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-combineSettingsInBounds has no caller (V32-03) and a second Night writer double-applies loss (V32-01).
+- V32-01 — see [findings-and-fixes.md](findings-and-fixes.md).
+- V32-02 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`
-- `src/farmbench/engine/harvest.ts#combineLossFromSettings`
-- `src/farmbench/engine/harvest.ts#combineSettingsInBounds`
-- `src/farmbench/engine/machinery.ts#combineRotorLossPct`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V32-01 | High | double-counted loss. |
-| V32-03 | Low | dead bounds helper. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

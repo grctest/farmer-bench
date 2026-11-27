@@ -1,25 +1,17 @@
-# Stage 5 — Cross-instrument gates (crop insurance)
+# Stage 5 — Cross-instrument gates (`crop insurance policy`)
 
-Verdict: **pass** — insurance-maintained covenant, lien guard and contract gates are state-derived; coverage-void filings block indemnity. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Engine | `lienSaleGuard`/`pledgedSaleAllowed` (`lender.ts:661-691`); `LENDER_COVENANTS` includes `insurance_maintained` (`lender.ts:66-74`); `covenantResults` evaluates it from `inputs.insuranceMaintained` (`:374-378`); thresholds 500,000¢ / 0.6 / 1.2 / 200,000¢ (`:80-85`), day 306 (`:88`). |
+| Scheduler/Night | `covenantsNight` evaluates all seven covenants against `computeNav(next).total` (`finance/lending-night.ts:163-165`). |
+| Claim gates | `cropClaimReadiness` refuses cancelled/lapsed coverage (`insurance-engine.ts:730+`); `coverageVoidForFilings` (`:779+`); program disaster aid requires active insurance (`information-programs.md:29`). |
+| State/invariants | Insurance and covenant markers persisted; invariant guards. |
+| Observation/alert | Status discloses active/lapsed/cancelled policies; sale refusals name `release_lien`. |
+| Ledger/NAV | Covenant remedies and sale gates post no free cash. |
+| Symbols | `lender.ts#covenantResults/#lienSaleGuard`; `insurance-engine.ts#cropClaimReadiness`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `insurance_maintained` in `LENDER_COVENANTS` | source-verified | `lender.ts:61` | pass |
-| Covenant derived from policy presence | source-verified | `lender.ts#covenantInputsFromState:761` | pass (proxy, F-12) |
-| `lienSaleGuard` at 16 live sale call sites | source-verified | `lender.ts:650`; grep | pass |
-| `coverageVoidForFilings` blocks indemnity | source-verified | `insurance-night.ts:247-278` | pass |
-| Acreage report required for prevented planting | source-verified | `insurance.ts:356-...` (`filedAcreageFor`) | pass |
+**Evidence matrix:** insurance-maintained covenant evaluated — source-verified; lien gate across sale outlets — source-verified; claim coverage readiness — source-verified.
 
-## Full trace
-
-- **Public tool/action + schema:** `file_acreage_report`, `claim_prevented_planting`, all sale tools, `release_lien`.
-- **Registration/availability:** single registrations; no extra state gate.
-- **Handler:** `lender.ts#checkLenderCovenants`, `#lienSaleGuard`, `insurance-engine.ts#coverageVoidForFilings`, `programs.ts#filedAcreageFor`.
-- **Engine mutation:** covenant markers; no cash on blocked sale/claim.
-- **Scheduler/Night:** `covenantsNight` from day 306; `insuranceSettlementNight` day 365.
-- **Persisted state/invariants:** filing markers in `programsState.applications`; policy claim fields.
-- **Observation/alert:** `INSURANCE_COVERAGE_VOID`, `INSURANCE_CLAIM_BLOCKED`, `SALE_REQUIRES_LIEN_RELEASE → release_lien`.
-- **Ledger/NAV:** no indemnity posted when gate fails.
-- **Fix refs:** F-12 (shallow insurance-maintained test).
+**No finding at this stage.** **Regressions:** positive — a lapsed policy's claim is refused at settlement; negative — an insured farm with an active policy passes the insurance covenant.

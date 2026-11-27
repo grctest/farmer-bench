@@ -1,33 +1,26 @@
 # Stage 1 — Orientation
 
-## Question
+Question: before binding an order, can an agent see operator skill, authority, fatigue and daylight windows through the public tool surface?
 
-Does the agent see operator skill, authority, fatigue and daylight windows before binding orders?
+## What works [source-verified]
 
-## Intended contract (docs)
+`src/farmbench/engine/observe-views.ts#workOrderGateView:1310-1347` is the per-order gate view. It resolves the bound operator (owner → `state.extendedSystems?.wellbeing?.fatigue`, hired hand → `worker.fatigue`), then publishes:
 
-`lat.md/tools.md#Observations` (line 23) promises a compact `readiness` view with each hand's role, skill, fatigue and certifications. `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters` (line 59) publishes `WORKER_SPECIALTIES` with skill floors and `setSpendLimit` for bounded authority. `lat.md/core-primitives.md#Calendar` (line 29) supplies `daylightHoursForRunDay`. `lat.md/scheduler.md#Scheduling loop` (line 35) says the scheduler enforces qualification and fatigue rules.
+- `operatorQualified` from a **live call** to `operatorQualifiedForOperation(state, operatorId, order.operation, order)` (`observe-views.ts:1332`);
+- `operatorFatigue` when a fatigue source exists (`observe-views.ts:1338`);
+- `daylightLegal` from `phaseCapacity(state.clock, capacityResourcesForState(state)).fieldHours > 0` (`observe-views.ts:1340-1342`);
+- `automation.loadKw` / `withinBackup` (`observe-views.ts:1343-1346`) and, for a bound machine, `serviceHours` (`observe-views.ts:1326-1327`).
 
-## What works
+`src/farmbench/engine/observe.ts#WorkOrderObservation:1196-1199` declares these fields, and `buildObservation` carries `workOrders` (`observe.ts:2176`). The registered read `get_work_orders` (`src/farmbench/tools/registry/observe.ts:413-427`, domain `observe`, phase `*`) returns them, and `observe-views.ts:2778-2780` turns a false flag into an actionable alert line (`operator not qualified`, `no field daylight`).
 
-- `buildObservation` publishes a `readiness.crew` array: probe `out-01` shows `W-1` with `skill: 0.3`, `fatigue: 0`, `certifications: []`, `spendLimitCents: null`, and a `qualifiedOperations` list. Source: `src/farmbench/engine/observe.ts#buildObservation:1517-1537`, placed at `readiness.crew` at line 2043.
-- `date.daylightHours` is published (`11.0` on run day 1, probe `out-01`): `src/farmbench/engine/observe.ts#resolveDate:2109-2127`.
-- All nine gate tools are provider-visible (427/427 registered tools visible, probe `out-01`): `hire_worker`, `manage_workforce`, `delegate_work_order`, `activate_work_order`, `start_work_order`, `get_work_orders`, `get_observation`, `end_phase`, `assign_task`.
-- `qualifiedOperations` is computed from the live `operatorQualifiedForOperation` helper (`observe.ts:1532-1534`), so the agent can see which operations a hand is *declared* qualified for.
+`src/farmbench/engine/observe-views.ts#workerView:2564-2600` additionally publishes worker fatigue and two more live `operatorQualifiedForOperation` calls for milking/operation readiness.
 
-## What is broken or missing for an AI agent
+## What is broken or missing [source-verified]
 
-- **`qualifiedOperations` is misleading for a low-skill hand.** Probe `out-01`: the skill-0.3, no-certificate `W-1` is reported as qualified for 20 operations including `till`, `plant` and `harvest`, even though `WORKER_SPECIALTIES.machine_operator.minSkill = 0.6`. The published floor is not reflected in the qualification signal the agent reads.
-- **Authority is shown as a raw field, not a gate result.** `spendLimitCents: null` is present in `readiness.crew`, but no field says whether a given order is within that limit; the agent must discover `APPROVAL_REQUIRED` only by calling `delegate_work_order` (probe `out-02` shows that call succeeding for `W-1` with no spend seam).
-- **The work-order status view does not carry the bound operator's legality.** `WorkOrderObservation` (`observe.ts:384-404`) has `operatorId` but no `operatorQualified`, `operatorFatigue` or `daylightHours`; `get_work_orders` (`tools/registry/observe.ts:368-388`) returns the raw order. The agent cannot verify a binding from the order view alone.
-- **`qualifiedOperations` is computed without the specific order.** `observe.ts:1533` calls `operatorQualifiedForOperation(state, worker.id, operation)` with no `order` argument, so destination-dependent haul qualification (CDL radius) is evaluated at the elevator default, not the order's real destination.
+- **F1** — the view exposes booleans only. There is no `reason`, required specialty, required certification, skill floor, daily-shift remaining, spend-limit, or daylight-hours field. An agent that sees `operatorQualified: false` cannot tell whether to train, certify, rest, re-assign a specialty, or wait for daylight.
+- **F2** — `daylightLegal` is a single boolean derived from `fieldHours`; no `daylightHours`, `sunrise`, `sunset`, or phase-overlap number reaches the agent. "Schedule near the daylight edge" is therefore unplannable from the public surface.
+- The tool catalog (`lat.md/tool-catalog.md#Observation and memory`) advertises `get_work_orders` but does not state that gate reasons are absent; no `get_operator_readiness` tool exists.
 
 ## Fix
 
-1. Extend `WorkOrderObservation` with `operatorQualified`, `operatorFatigue`, `operatorExhausted` and `daylightHours`, computed per order by passing the order into `operatorQualifiedForOperation`.
-2. Add a `withinSpendAuthority` boolean to `CrewReadinessObservation` so the agent sees authority before calling `delegate_work_order`.
-3. Make `qualifiedOperations` respect the same skill/specialty floors used at binding once F1 is fixed, so the observation cannot advertise a qualification the gate will not honour.
-
-## Evidence citations
-
-`src/farmbench/engine/observe.ts#buildObservation:1517-1537,2043`, `#WorkOrderObservation:384-404`, `#resolveDate:2109-2127`; `src/farmbench/tools/registry/observe.ts#get_work_orders:368-388`; `src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES:27-32`; `--seed 1` probe fields `observationKeys`, `dateView`, `hiredCrewView`, `toolExposure`, `directQualificationOfLowSkillNoCertWorker` (`probes/out-01-orientation.json`).
+Extend `WorkOrderObservation` with `operatorGateReasons: string[]` produced by a new exported `operatorQualificationReasons(...)` beside `operatorQualifiedForOperation`, reusing the same predicates so the reason cannot drift from the gate. Add `daylightHours`, `fieldHours`, `sunriseHour` and `sunsetHour` from `phaseCapacity` to the same view. Register a `get_operator_readiness` read-only observe tool that projects worker skill, specialty, certifications, spend limit, fatigue and daily booked hours. Update `lat.md/tool-catalog.md#Observation and memory` accordingly.

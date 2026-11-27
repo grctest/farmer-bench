@@ -1,21 +1,16 @@
 # Stage 5 — Mycotoxin and spoilage
 
-**Question:** does damp grain really spoil and dock (`mycotoxinRiskIndex`, `wetBinSpoilageBu`)?
+**Verdict: Works.** Damp grain really spoils nightly and crosses a shared sample-grade gate at sale.
 
-## What works
+**Design intent.** `lat.md/crops.md` and `lat.md/compliance-trade.md` expect damp storage to dock value rather than produce advisory scores.
 
-- `mycotoxinRiskIndex` (`src/farmbench/engine/drying.ts:539+`) scores moisture/temperature/wet hours and is consumed at both sale paths (`markets-tool-sell-spot.ts:386-394`, `registry/logistics.ts:1023-1029`), in the dust score (`bin-entry.ts:51`) and in observation (`observe-views.ts:340-344`).
-- `wetBinSpoilageBu` (`drying.ts:145-166`) is **no longer dead**: `grainNightShrinkLoss` (`:255-299`) calls it for lots with `wetHoldingLimitHours`, and the single canonical night shrink in `market-system.ts:320-325` calls `grainNightShrinkLoss`, so wet-bin shrink now changes quantity, value and grade with notices. This closes the prior audit's dead-code finding.
-- `binPrepSpoilageMultiplier` (`market-system.ts:300-302`) feeds the same shrink, so prepped bins differ from unprepped ones (`lat.md/crops.md#Forage enterprise` / storage logistics). Drying/aeration mutate real lot state and post ledger entries (`drying.ts`).
+**Source-verified trace (S).**
+- `drying.ts#wetBinSpoilageBu` (`:202-231`) with `WET_BIN_SPOILAGE_RATE_PER_HOUR = 0.001` (`:273`) and `STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER = 1.25` (`:281`); applied in `grainNightShrinkLossBase`/`grainNightShrinkLoss` (`:298-374`) consumed by `market-system.ts:419`, and in `grainStorageRiskReadout` (`:920-979`) as an advisory readout. `aerateGrainLot:1312-1319` reports `spoilageAvoidedBu` when aeration brings moisture ≤14%.
+- `drying.ts#mycotoxinRiskIndex` (`:751`) feeds `effectiveGradeForLot` (`:803-830`), which returns `'sample'` at `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD = 50` (`:689`). Live sale callers: `engine/markets.ts:742,853`, `tools/registry/markets-tool-sell-spot.ts:518`, `tools/registry/logistics.ts:1611`, `tools/registry/market-channels.ts:129`.
+- `grade-discounts.ts#GRADE_DISCOUNTS` prices `sample` at 0.15 and `smoke_damaged` at 0.35 (`:45`, `:43`).
 
-## What is broken / missing for an agent
+**Runtime probe (R).** `wetBinSpoilageBu(1000,24,0.001) = 24` bu; `mycotoxinRiskIndex(20,20,24) = 28.8` (below 50), `mycotoxinRiskIndex(15,20,2) = 0.4`.
 
-- Mycotoxin index drives the sale *grade* but does not feed the shrink curve: `grainNightShrinkLoss` selects the wet-bin branch by the presence of `wetHoldingLimitHours`, not by `mycotoxinRiskIndex` (a high-index lot with no recorded limit uses the generic 0.001 decay). The two consequences of dampness are not linked.
-- Sale paths use the hardcoded 20 °C (stage 2), so the index understates risk for genuinely hot grain, weakening the dock signal at the moment that matters.
-- No explicit `riskUnavailable` state for lots without moisture data.
+**What works / gaps.** Spoilage and sample grading are real and settled through sale paths. Gap: the 48-hour holding threshold needed to reach 50 at 20%/20 °C means a short hot spell may spoil bushels without triggering the grade gate — plausible, but the module comment oversells the 24 h case (see stage 2).
 
-## How to fix
-
-Feed `mycotoxinRiskIndex` into the shrink branch/severity in `grainNightShrinkLoss` and add a `mycotoxinAlerts()` source in `observe-alerts.ts`; persist and use lot temperature at sale so the index reflects hot bins.
-
-**Docs:** `lat.md/crops.md#Yield and harvest`, `lat.md/land-water.md#Farm utilities`, `lat.md/environmental-systems.md#Worker safety`.
+**Fix.** Align the `mycotoxinRiskIndex` doc comment and any published 24 h claim with the runtime curve; no wiring change needed.

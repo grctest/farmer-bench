@@ -1,26 +1,27 @@
 # Stage 2 — Planting for thermal time
 
-**Exposed, reachable and functional for settlement; not functional as a light/thermal steering lever.** Planting work orders bind resources and settle real stands from the actual completion day, but the agent cannot file a target sowing day and the only photoperiod/vernalization-sensitive crop cannot reach maturity inside the scored year.
+**Verdict: Exposed, reachable and functional for settlement, but there is no forward sowing-date lever and the only light-sensitive crop cannot mature in-year.** Plant work orders create stands with catalog GDD targets and a correct sowing day; the agent cannot project a sowing date's light/thermal consequence through a public tool.
 
 ## Design intent
 
-`lat.md/season-workflows.md` and `lat.md/tool-domains.md#Work-order tools` describe binding work orders; `lat.md/crops.md#Crop development` says stands open from the true sowing date and GDD targets come from the catalog. The persona wants to plant so sensitive stages land in favourable light.
+`lat.md/crops.md#Planting timing and weather losses` says planting windows bound coverage and timing curves price calendar risk; `lat.md/crops.md#Crop development` expects GDD to accrue from the sowing date; `lat.md/season-workflows.md` fixes a 365-day horizon.
 
-## What works
+## Traced caller chain
 
-- `plant_field` / work-order creation is registered (`tools/registry-work-order-planting.ts`) and binds a machine/operator or queues instead of silently charging seed; `maybeActivateCropWorkOrder` annotates `workOrderId`, `workOrderStatus` and `enablingTool` (`lat.md/tool-domains.md#Work-order tools`).
-- Settlement creates a real `CropStand` through `createCropStand` (`crop-completion.ts:636-674`) with `plantingDay: completedClock.day`, `plantingYear`, catalog `base_c`, `upper_c`, `to_maturity_c_days` and `vernalization_included` (`crop-completion.ts:638-645`).
-- `populationFactor` is now caller-overridable within `0.2..1.5` (`registry-work-order-planting.ts:1004-1023`), so an agent can express a population/size intent.
-- Stand creation derives `predictedFloweringDay` from sowing day and GDD target (`phenology.ts#createCropStand:224-230`, `#predictedFloweringDayFor:12-33`) and publishes it (`observe-views.ts:1295-1297`).
+`plant_field` work order → `tools/registry-work-order-planting.ts#...` → `engine/crop-completion.ts#applyPlantCompletion` → `engine/phenology.ts#createCropStand:352-404` (sets `plantingDay`, `gddTarget`, `predictedFloweringDay`, `vernalizationHours`) → `agronomy.ts#createAgronomySystem:880-890` → `quarterlyCropGdd` → `advanceFieldCrop` → `advanceCropStandTick`.
+
+## What works (source-verified)
+
+- `createCropStand` validates the planting day/year, stores `plantingDay`, `gddTarget`, `baseTempC/upperTempC` and derives `predictedFloweringDay` (`phenology.ts:352-404`, `:23-50`).
+- `daysSincePlanting` (`agronomy.ts:227-235`) anchors accumulated days to the stand's sowing date; `quarters` GDD is scaled by `croppedAcreFraction` (`agronomy.ts:880-890`).
+- Planting-time frost/soil gates are enforced in the work-order tool (`registry-work-order-planting.ts:1160-1220`; see the frost-chain audit).
 
 ## What is broken / missing for an AI agent
 
-- There is no `plantingDay` argument on `plant_field` or `createPlantingWorkOrder`; `plantingDay` is consumed only by `get_replant_advice` (`registry/observability.ts:1267-1307`). Settlement hardcodes `completedClock.day`, so anthesis can be steered only by filing earlier and hoping the scheduler binds on that day; scheduler binding can move completion away from filing day.
-- `predictedFloweringDayFor` uses a flat `CALIBRATED_DAILY_GDD = 12` (`phenology.ts:10,28-32`), not crop- or weather-specific thermal time, so the projected flowering date is a rough calendar estimate rather than a plan target the agent can trust for light windows.
-- Winter wheat — the only crop with `vernalization_included: true` (`catalog/data/crops/winter_wheat.json:9`) — has `to_maturity_c_days: 1650` and an Aug 25–Oct 5 planting window, mapped into the March–February crop-year calendar (`core/calendar.ts:31,105-116`). Its ~1200 seasonal thermal GDD ceiling (base 0 °C, upper 25 °C) leaves it short of the ~1568 GDD maturity threshold (`stageForGdd` 0.95 band, `phenology.ts:276-291`) before day 365, even before vernalization/photoperiod gating. The one light-sensitive crop is therefore structurally unmonetisable in a single scored season.
+- No tool projects a *proposed* sowing day into flowering date, chill satisfaction or season-ending thermal time. `get_planting_thermal_advice` is advertised in `input-schema-fallbacks.json#tools` with `cropId/plantingDay` but has no handler anywhere under `src/farmbench/tools/**` (source scan). `get_crop_guide` returns `ZONE_GDD_TARGETS[crop]` (`observability.ts:1487`), a duplicate table, with no base temperature or vernalization/photoperiod requirement.
+- `[runtime-probed]` Seed `"1"`: a winter-wheat stand planted on run day 250 accumulates only **249 GDD** by day 365 at base 0/upper 25 °C; `stageForGdd(249, 1650)` = `vegetative` (flowering opens at 0.5 × 1650 = 825, maturity at 0.95 × 1650 ≈ 1568). Planting at day 230 yields 471 GDD, still `vegetative`. The catalog crop cannot reach a saleable mature stage inside the scored year, so the light/thermal strategy has no payoff object.
+- The flowering-date projection published at planting uses a flat `CALIBRATED_DAILY_GDD = 12` (`phenology.ts:14,23-50`) rather than the realized temperature path, so it is not a trustworthy date-steering signal (source-verified divergence from `gddForDay`).
 
 ## How to fix
 
-Add a bounded optional `plantingDay`/`plantingDayTarget` argument to `plant_field` and `createPlantingWorkOrder`, carry it in `effectData`, use it for `createCropStand(... plantingDay ...)`, register the key in both fallback JSON and `COMMON_TOOL_ARG_KEYS`, and echo the predicted flowering day in the work-order result. Make the projection use the crop catalog GDD target and a seeded seasonal thermal-time forecast rather than a constant 12. Rebalance the light-sensitive crop (lower target / spring-planted vernalization crop / cross-year carry-over inside the horizon) and add a seeded test that a light-aware planting reaches `mature` and is saleable by day 365.
-
-Citations: [[lat.md/crops#Crop development]], [[lat.md/tool-domains#Work-order tools]], [[lat.md/simulation#Phase clock]], [[lat.md/core-primitives#Calendar]].
+Register a `get_planting_thermal_advice` read tool that takes `cropId/plantingDay` and publishes projected flowering day, remaining seasonal GDD from `gddForDay` over the seeded weather path, chill and photoperiod gates, with `enablingTool: 'plant_field'`. Source GDD target/base/upper from the crop catalog rather than `ZONE_GDD_TARGETS`. Make a light-sensitive vernalizing crop financeable inside the horizon (lower target, spring-planted sensitive variety, or bounded cross-year carry-over) and assert a seeded planting reaches `mature` and sells by day 365.

@@ -1,25 +1,25 @@
-# Stage 5 — Settlement (core gap)
+# Stage 5 — Settlement
 
-Question: do varying electrons settle real revenue, and does sunlight drive it?
+Question: do varying electrons settle real revenue rather than a flat contract?
 
 ## Design intent
 
-`lat.md/enterprise-economics.md#Diversified enterprises`: `settleEnergyContracts` pays contracted revenue at most once per year. `README.md` warns to treat every mechanic as potentially advisory until source proves otherwise.
+`lat.md/enterprise-economics.md#Diversified enterprises`: `settleEnergyContracts` pays contracted revenue at most once per year; `#Final energy settlement guards` requires the seed to be authoritative and caller-supplied seeds to be rejected.
 
-## What works (exposed + reachable + functional)
+## What works (source-verified + runtime-probed)
 
-- `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (`:688-824`) is a real mutation. It computes `seasonSolarMj` (`:711-712`), derives `resourceKwh` from `energyKwhForDay(seasonSolarMj, capacityKw, performanceRatio)` (`:729-732`, helper `:99-109`), multiplies by `energyCapacityFactor(structure.condition)` (`:727-733`, helper `:111-115`), applies `Math.max(floorCents, meteredCents)` with a 40% contracted floor (`:95-97`, `:737-745`), posts `cash`/`other_income` (`:752-764`), credits the export meter (`:809-811`), and stamps settlement provenance (`lastSettledSolarMjTotal`, `lastSettledKwhGenerated`, `lastSettledConditionFactor`, `:794-800`). So sunlight **does** change revenue in magnitude, and panel condition derates it (probe: condition 100/50/10/0 → 121,776 / 60,888 / 48,000 / 48,000 cents; the floor binds at low condition).
-- Tool exposure: `src/farmbench/tools/registry/diversification.ts:117-166` registers `settle_energy_contracts` (phase `M/A/E`); its handler derives the season solar total from live weather via `weatherForRunDay` (`:126-152`) and returns `weatherSource: 'state'`. `sell_power_export`/`settle_power_export` (`:167-244`) settle the accumulated meter through `power-system.ts#settlePowerExport` (`:358-439`), with caller price/quantity args explicitly ignored.
-- Settlement is agent-invoked through the dispatcher (no night auto-settlement), which matches the persona: the agent chooses when to collect.
+- `src/farmbench/tools/registry/diversification.ts#settle_energy_contracts` (order 132, phase `M/A/E`, `:202-240`) builds `observedWeather(day)` from `regimeWeatherForDay` (`:53-67`), sums `energySeasonSolarMjTotal(365, ...)` and a wind multiplier, then calls `settleEnergyContracts` with `{solarMjSeasonTotal, windMultiplier}` and reports `weatherSource: 'state'` (`:224-236`). No caller seed/price enters this path.
+- `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (`:754-896`) filters sites not settled for `clock.yearIndex` (`:762-773`), computes `kwhGenerated = round(energyKwhForDay(seasonSolarMj, capacityKw, PR) * energyCapacityFactor(structure.condition))` (`:789-801`), pays `max(annualRevenueCents * 0.4, kwh * tariff)` (`:802-818`), posts a balanced cash/other_income ledger pair (`:824-836`), stamps `lastSettledSolarMjTotal`, `lastSettledKwhGenerated`, `lastSettledConditionFactor` (`:866-871`) and credits the export meter (`:881-883`).
+- **Runtime-probed (pure functions):** seeds 1/2/3 produced regime season solar 6380.2 / 5614.7 / 6391.1 MJ and, for 10 solar acres at 8c/kWh, 1,361,109 / 1,197,803 / 1,363,435 cents — settled revenue is not flat across radiation years. Earlier audit claims that `runConfig.weatherSeed` was never published are **stale**: `src/farmbench/engine/run-config.ts#publishWeatherSeed` (`:365-371`) is called by `src/farmbench/engine/facade.ts#createRun` (`:184`).
+- Lien gate on export: `powerExportLienBlock` (`diversification.ts:75-88`) checks collateral `power_export` plus every converted site id and redirects to `release_lien`.
 
-## What is broken / missing for an AI agent (Critical)
+## What is broken / missing for an AI agent
 
-- **`energyWeatherSeedForState` (`:122-129`) reads `state.runConfig?.weatherSeed`, but nothing in `src/` ever writes that field.** Read-only probe of a canonical `createRun({seed:'1'})` returned `weatherSeed === undefined`, and `energyWeatherSeedForState` returned the derived hash `eae97afbdba18f90`. Consequently the settlement weather path uses a seed determined only by `{climate.regime.kind, field ids}`, **not by the run seed**. Probe of seeds 1/2/3 with an identical one-acre conversion returned identical revenue `121,776` cents and identical `solarMjSeasonTotal 5708.38`, even though live season solar differed (5,548.6 / 5,614.7 / 5,558.1 MJ). Settlement is therefore wired but pointed at the wrong seed: a high-radiation run and a low-radiation run settle the same electrons.
-- The 40% floor means even a fully destroyed array still pays 480 dollars/acre; the "sunlight is cosmetic" risk is partly mitigated but the floor masks the bottom of the radiation range.
-- There is no reminder/deadline for settlement in `buildObservation`; the only hint is the capped opportunity list, and `profit-opportunities.ts:321-325` mislabels the export opportunity's tool.
+- Settlement is a whole-year integral available from the first M/A/E call; there is no day-index or "settled through day N" control, so an agent cannot settle incrementally as radiation arrives.
+- `ENERGY_SETTLEMENT_DAYS = 365` (`diversified-enterprises.ts:277`) is hard-coded; a 1-day or partial counterfactual still integrates the full clear-sky/regime year.
+- The 40% floor (`ENERGY_CONTRACTED_FLOOR_SHARE`, `:105`) can dominate in a low-radiation year, muting but not eliminating the signal; no tool publishes which branch paid.
 
 ## How to fix
 
-- Publish the authoritative run seed into `runConfig.weatherSeed` in `createRun` (or in `createSession`/`runTick` context) so `energyWeatherSeedForState` returns it; keep the derived hash only as a legacy fallback. Then settlement solar tracks the same seed the agent observes.
-- Add a `settle_energy_contracts` deadline/ready signal to `buildObservation` when `energySites` contain an unsettled year.
-- Fix the `sell_power_export` opportunity's `tool` id in `profit-opportunities.ts:321-325`.
+- Add `settledThroughDay` to `EnergySettlementWeather` and stamp it on the site; expose `floorApplied` in the result data.
+- Make settlement days a bounded parameter derived from `clock.day` when the tool is called mid-season.

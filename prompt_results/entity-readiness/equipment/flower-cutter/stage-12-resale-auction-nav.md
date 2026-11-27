@@ -1,42 +1,18 @@
-# Stage 12 — Resale, auction and NAV
+# Stage 12 — Resale, auction and NAV (`flower_cutter`)
 
-Verdict: **Not functional** for the cutter. Resale, auction and NAV machinery is live and condition-driven, but there is no cutter asset whose condition or proceeds can be counted.
+**Stage verdict: Functional (source-verified).**
 
-## Seven gates
+| Gate | Evidence |
+|---|---|
+| Tools | `sell_machine` (`registry/machinery.ts:1495-1624`), auction list/settle/relist (`registry/machinery-auction.ts`), lien tools. |
+| Schema | Closed keys with `machineId`; price/transport overrides ignored. |
+| Engine | `resaleValueAtCondition` from stable basis (`machinery.ts:400-412`); `realisticResaleValueCents` with hours/age/haircut (`:477-492`); `auctionRealisedGrossCents` seeded `machinery.auction` (`:1560-1616`); `auctionSettlement` 3% + 15,000¢ (`:1427-1435`); relist fee already charged on failed reserve (per `lat.md/tool-catalog.md`). |
+| Scheduler/Night | Synchronous tool settlement. |
+| State/invariants | One machine id removed (`equipment-acquisition.ts:83-104`); balanced ledger (`ledger.ts:141-168`). |
+| Observation/alert | Lien refusal names `release_lien`; sale result reports gross/fees/book/gain/loss. |
+| Ledger/NAV | Cash/equipment/gain-loss legs; NAV sums machines separately (`scoring.ts:549-550`), so a kept cutter is an asset and a sold cutter appears as cash/proceeds, never both. |
+| Symbols | `machinery.ts#resaleValueAtCondition/#auctionRealisedGrossCents/#auctionSettlement`; `scoring.ts#computeNav`. |
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail (entity) | `sell_machine`/auction tools generic; no cutter target |
-| Reachable | Fail | No owned cutter to list |
-| Executed | Fail | No cutter sale handler call |
-| Effective | Fail | No condition-driven cutter price |
-| Observable and recoverable | Fail | No cutter valuation in status |
-| Settled and durable | Fail | No cash/inventory posting for the cutter |
-| Repeatable and economical | Fail | No keep-vs-sell comparison possible |
+**Evidence matrix:** condition/hours-based pricing — source-verified; same truth across private/auction/relist — source-verified; one cash/inventory posting — source-verified; no double NAV count — source-verified (`scoring.ts:549-550` and id removal).
 
-## Evidence matrix
-
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Resale basis is live | `src/farmbench/engine/machinery.ts#resaleValueAtCondition:400` | Prices persisted condition/hours for owned machines | source-verified |
-| Auction outcome is live | `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents:1560` | Published fees/depreciation/noise/relist for known machines | source-verified |
-| NAV counts machines | `src/farmbench/engine/scoring.ts#computeNav:757`, `#computeDetailedNav:1484` | Machine/structure buckets; no cutter instance | source-verified |
-| Ledger is single authority | `src/farmbench/engine/ledger.ts#postLedgerEntry:141` | Balanced posting; no cutter sale row | source-verified |
-| Invariants guard unique ids | `src/farmbench/engine/state/invariants.ts#assertStateInvariants:102` | No cutter id to guard | source-verified |
-| Design intent covers auctions | `lat.md/machinery-labor.md:39`, `lat.md/scoring.md:11` | Generic auction/NAV; no flower machine | committed-artifact |
-
-## Full trace
-
-1. **Public tool/action + schema.** `sell_machine`/auction tools exposed generically; no cutter id.
-2. **Registration / availability.** `TOOL_REGISTRY:578`; no flower predicate.
-3. **Handler.** Sale handlers resolve owned catalog machines; cutter unresolved.
-4. **Engine mutation.** `auctionRealisedGrossCents:1560` is never called for a cutter.
-5. **Scheduler / Night caller.** No auction settlement for the cutter.
-6. **Persisted state + invariants.** No asset or proceeds to double-count.
-7. **Observation / alert.** `buildObservation:2280` publishes no cutter valuation.
-8. **Ledger / NAV settlement.** `postLedgerEntry:141` and `computeNav:757` untouched.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc rows **committed-artifact**.
-
-## Findings
-
-FCUT-09 (High) covers the downstream absence. Once the catalog row lands, verify that NAV counts either the asset or the proceeds, never both. See `findings-and-fixes.md`.
+**Regressions:** positive — keeping the cutter adds its resale to NAV, selling converts once; negative — a pledged cutter is refused until lien release with no cash movement.

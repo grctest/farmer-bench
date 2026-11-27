@@ -1,39 +1,28 @@
-# Stage 3 — Auction path
+# Stage 3 — Auction path (fully functional)
 
-## Stage verdict
+Auction uses integer head scope, seeded bids and a reserve, engine-owned commission/yardage/shrink, ignores caller economics and returns non-destructive `AUCTION_UNSOLD`.
 
-Partially functional. Auctions use seeded bids against a state-derived reserve, engine-derived fees and a single settlement seam; a bounded caller bid-spread argument can shift the seeded ladder within a 16% band, and fee/price arguments are otherwise ignored (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `manage_livestock action=auction` (`tools/livestock/registry-livestock-depth.ts:345-405`) |
+| Reachable | Pass | source-verified | livestock domain, phase M/A/E |
+| Executed | Pass | source-verified | `auctionSale` (`engine/livestock-processing.ts:472`) |
+| Effective | Pass | source-verified | `auctionFeeSchedule` (:335) repeat-seller loyalty/premium channel; `AUCTION_BID_SPREAD_FRACTION=0.16` (:36); seeded `auctionBidsForState`; immediate cash posting |
+| Observable | Pass | source-verified | `auctionIgnoredArgs` reports caller economics as ignored |
+| Settled | Pass | source-verified | head/value removal only after a sale; `removeHeadAndValue` + sale movement |
+| Repeatable | Pass | source-verified | `AUCTION_UNSOLD` returns before any mutation |
 
-Trace `manage_livestock action=auction`: integer head scope, seeded bids/reserve, commission/yardage/shrink, transport welfare, caller-price rejection or clamping, immediate cash and comparison with processor net proceeds.
+## Trace
 
-## Evidence chain
+Caller keys `bidSpreadFraction`, `reserveCentsPerHead`, `commissionBps`, `yardageCentsPerHead`, `shrinkPct` are collected into `auctionIgnoredArgs` and cannot change the payout. `auctionSale({head, bids, reserveCentsPerHead, commissionBps, yardageCentsPerHead, shrinkPct, transportPayoutMultiplier})` returns `sold:false` → `AUCTION_UNSOLD` with no state change. Comparison against processor net proceeds is left to the agent; both are published.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | Auction action in `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` (:330-463), phase `M/A/E`. | source-verified |
-| Provider schema / fallback / aliases | `manage_livestock` admits `head`/`headCount`, `bidSpreadFraction`, `commissionBps`, `yardageCentsPerHead`, `shrinkPct`, `reserveCentsPerHead`, `premiumChannel`. | source-verified |
-| Dispatcher validation | `validateToolArgs`; integer head; sale gate before mutation. | source-verified |
-| Handler | `manageLivestockDepth` computes `baseCentsPerHead` from catalog/weight/genetics, clamps caller spread to `[0, AUCTION_BID_SPREAD_FRACTION]`, reports ignored economics args, then calls `auctionSale`. | source-verified |
-| Engine mutation | `src/farmbench/engine/livestock-processing.ts#auctionBidsFromPrice`, `#auctionSale` (:309-401), `#auctionFeeSchedule`, `#cullSettlementCents` (:221-275); gate via `#livestockSaleGate`. | source-verified |
-| Scheduler / Night caller | None; auction cash posts synchronously. | source-verified |
-| Persisted state / invariants | Remaining herd value prorated, `appendHerdMovement(kind:'sale')`, balanced ledger; `assertStateInvariants`. | source-verified |
-| Observation | Auction result discloses `feeSchedule`, `appliedFees`, `appliedArgs`, `ignoredArgs`, `transportScore`. | source-verified |
-| Ledger / NAV / scoring | Immediate `cash` debit and `livestock_sales` credit of `netCents`; `scoreFarmRun` sees the remaining herd. | source-verified |
+| Caller economics ignored | source-verified | `registry-livestock-depth.ts:353-358,375-384` |
+| Unsold non-destructive | source-verified | :386-389 precedes removal at :390+ |
 
-## Positive path
-
-A cleared herd sells to the highest seeded bid above reserve; commission, yardage, shrink and transport are applied once and cash posts immediately.
-
-## Negative / guard path
-
-No bids → `AUCTION_UNSOLD` with `NO_BIDS`; bids below reserve → `AUCTION_UNSOLD`/`RESERVE_NOT_MET`; caller fee arguments are reported ignored; blocked herd returns a gate code.
-
-## Citations
-
-`src/farmbench/tools/livestock/registry-livestock-depth.ts:330-463`; `src/farmbench/engine/livestock-processing.ts#auctionSale`, `#auctionBidsFromPrice`, `#cullSettlementCents`, `#auctionFeeSchedule`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`.
-
-## Stage findings
-
-- **PA-03 — Medium:** `bidSpreadFraction` is applied, not merely clamped/reported: a caller may set 0.16 (the maximum) to raise every seeded bid by up to 8% of the reference price (`registry-livestock-depth.ts:347-386`), giving a bounded but real price lever.
+No finding at this stage. No runtime probe.

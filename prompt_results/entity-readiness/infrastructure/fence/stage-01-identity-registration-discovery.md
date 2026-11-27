@@ -1,31 +1,29 @@
 # Stage 01 — Identity, registration and discovery — fence
 
-Gate classification: **Partially functional (Exposed/Reachable/Executed pass; Observable and Repeatable partial)**. Evidence labels: source-verified = read from current src; committed-artifact = dated repo artifact; runtime-probed = executed (none here); historical = prior report/doc. No runtime success is claimed.
+**Verdict: Pass (source-verified).**
 
 ## Evidence matrix
 
-| Evidence claim (label) | Source symbol / path |
-|---|---|
-| source-verified: `fence` is in `INFRASTRUCTURE_ASSET_KINDS` | `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS:99-112` |
-| source-verified: due day 140 | `src/farmbench/engine/infrastructure-assets.ts#infrastructureDueDay:202-229` |
-| source-verified: engine registration cost quoted, not caller-set | `src/farmbench/engine/infrastructure-assets.ts#infrastructureRegistrationCostCents:238-246` |
-| source-verified: unique id, bounded inventory 1..365 day, 0..100 condition, <=100 assets | `src/farmbench/engine/infrastructure-assets.ts#addInfrastructureAsset:249-288, #assertInfrastructureState:1100-1160` |
-| source-verified: status tool is single, provider-visible, phase `*` | `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries:267-282; tools/registry.ts#providerVisibleTools:541` |
-| source-verified: no opening asset of this kind; registration is the entry path | `src/farmbench/engine/scenario.ts#OPENING_INFRASTRUCTURE:130-136` |
-| committed-artifact: design intent for the inventory | `lat.md/land-water.md#Drainage, #Farm utilities` |
+| Claim | Evidence class | Source |
+|---|---|---|
+| Kind `fence` is a registered asset kind | source-verified | infrastructure-assets.ts:134-147 `INFRASTRUCTURE_ASSET_KINDS` |
+| Due day = 140 | source-verified | infrastructure-service.ts:36-63 `infrastructureDueDay` |
+| Registration price is engine-derived | source-verified | infrastructure-service.ts:72-80 `infrastructureRegistrationCostCents` (100,000c for non-bin kinds) |
+| Unique id, bounded inventory | source-verified | infrastructure-assets.ts:257-259,1293-1353 `assertInfrastructureState` |
+| Caller cannot forge due day/condition/cost | source-verified | infrastructure.ts:158-175 passes `infrastructureDueDay(kind)`; echoes ignored args |
+| Status tool exposes condition/due | source-verified | infrastructure.ts:335-387 `get_infrastructure_status` |
 
-## Full implementation trace
+## Trace
 
-Public tool/action: `register_infrastructure_asset` / action `register_infrastructure`, domain `operations`, phase `M/A/E`; `get_infrastructure_status` / `get_infrastructure`, phase `*`.
-Schema/registration: one registry entry each (tools/registry/infrastructure.ts:99,270); generated fallback schema from `input-schema-fallbacks.json#tools.register_infrastructure_asset`; `TOOL_REGISTRY` asserts unique names (tools/registry.ts:401-462) and `providerVisibleTools` excludes placeholders only (:541-543). No `placeholder` or shadow registration is present (source-verified).
-Availability: `availableToolsForState` (registry.ts:519-538) filters by phase and active domain; these tools declare no `prerequisite`, so the opening `operations` domain admits them. Cash gate is in the handler (`cashCents < costCents` -> `INSUFFICIENT_CASH`, infrastructure.ts:119-125); dispatcher adds phase/domain/round/idempotency guards (runner/dispatcher.ts:805-875, 973-1201, 1385-1411).
-Handler -> engine mutation: handler posts a `structures` debit / `cash` credit, recomputes `finance.cashCents` from the ledger, then calls `addInfrastructureAsset` with `dueDay = infrastructureDueDay(kind)` and `repairCostCents = 15%` of the registration basis (infrastructure.ts:126-170). Caller `conditionPct`/`dueDay`/`repairCostCents` are ignored and echoed in `ignoredArgs`, so a longer due day cannot be forged through the live tool (source-verified). The engine `addInfrastructureAsset` still accepts an optional `dueDay`; its only live callers pass the engine value.
-Persisted state/invariants: `extendedSystems.infrastructure.assets` (module augmentation at infrastructure-assets.ts:15-23); `assertInfrastructureState` is wired into `assertStateInvariants` (state/invariants.ts:26,165), which `runTick` calls after every system (tick.ts:99-104).
-Observation/ledger: status returns raw asset array; registration cash leaves NAV with no matching asset bucket (finding F-03).
-Evidence class: all source-verified; no runtime probe.
+- **Public tool / schema:** `register_infrastructure_asset`, domain `operations`, action `register_infrastructure`, phase `M/A/E` (infrastructure.ts:101-186). No hand-written `inputSchema`; generated from `input-schema-fallbacks.json#tools.register_infrastructure_asset`. `assetId`/`kind` are enforced by `REQUIRED_TOOL_ARGS` (registry.ts:361-362), but the fallback property list still advertises `conditionPct`, `dueDay`, `repairCostCents` (F-06).
+- **Availability predicate:** no seed/prerequisite; cash gate at infrastructure.ts:125-131.
+- **Handler:** validates `kind` against `INFRASTRUCTURE_ASSET_KINDS` (:114-120), derives `costCents` from `infrastructureRegistrationCostCents` (:124), posts one ledger entry (`structures` debit, `cash` credit) (:133-149), calls `addInfrastructureAsset` with engine-derived `dueDay` (:158-165).
+- **Engine mutation:** `addInfrastructureAsset` (infrastructure-assets.ts:242-282) sets `registeredYearIndex`, `dueDay = input.dueDay ?? infrastructureDueDay(input.kind)`, condition via `condition()`, rejects duplicate ids and negative/non-integer repair cost.
+- **Persisted state / invariants:** `InfrastructureAssetState` (:153-178) on `extendedSystems.infrastructure.assets`; `assertInfrastructureState` (:1293-1353) bounds array <= 100, unique non-empty ids, valid kind, valid fieldId, condition 0..100, integer dueDay 1..365, non-negative repair cost. `assertStateInvariants` calls it (state/invariants.ts:175).
+- **Ledger:** single `structures`/`cash` posting; `finance.cashCents` recomputed from ledger (:150-157).
+- **Observation:** `get_infrastructure_status` returns each asset with `overdueDays`, `daysUntilDue`, `enablingTool`, `serviceFactor`, `serviceAvailable` (:341-384). 
+- **Economic note:** the tool registers at `conditionPct: 80` (:162) while NAV prices basis x condition (scoring-nav-helpers.ts:35-48), so registration immediately carries 80% of a full 100,000c basis against a 100,000c cash debit (F-07). 
 
-## Entity-specific conclusion (fence, due day 140)
+## Evidence-class conclusion
 
-NO live consumer of the fence condition for containment. `fence_patrol` is an advisory chore; `theftDeterrenceFactor` (farm-security.ts#theftDeterrenceFactor) reads controls, patrols and serviced cameras, never a fence asset. The only live consequence is the generic pasture/work-order block.
-
-All claims above are source-verified unless a row says otherwise. No dispatcher probe was run, so reachability and success-path outcomes are source-derived only.
+Source-verified identity and discovery. No runtime probe was performed; a duplicate-id registration would be rejected by the engine, but the dispatcher path was not executed.

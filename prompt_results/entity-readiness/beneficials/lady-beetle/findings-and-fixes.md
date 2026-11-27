@@ -1,94 +1,47 @@
-# Findings and fixes — lady_beetle
+# Findings and fixes — Lady beetle (`lady_beetle`)
 
-Severity-ranked, source-verified findings. `runtime-probed` evidence is absent by operator constraint. Every finding names an exact file/symbol fix and positive and negative regression scenarios.
+Severity rubric: Critical (core-loop blocker/money mint), High (advertised capability dead or materially misleading), Medium (partial mechanic/hidden state/friction), Low (localized schema/document/helper drift). All findings are **source-verified**; no runtime probe was executed.
 
-## F1 — Critical: Retired releases permanently consume the six-release cap (second season impossible)
+## 1. [High] B-F01 — exported schema hides every `release_beneficials` argument
 
-**Evidence and class.** src/farmbench/engine/beneficials.ts#releaseBeneficials (85-88) counts all retained field.beneficials, including expired records; grep shows no tick/year-boundary pruner (only crop-operations.ts:756-771 clears on spray). Six releases in year 0 block every year-1 release with RECORD_CAP_EXCEEDED, contradicting the winter-kill comment at beneficials.ts:70-71. Source-verified.
+**Evidence (source-verified).** `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` registers `release_beneficials` without an `inputSchema`; `registry.ts#toolViewFor` and `#exportToolSchemas` therefore publish `{type:'object', additionalProperties:false}` with no `properties`. The handler reads `fieldId`/`field_id`, `beneficialId`/`beneficial_id` and an optional `lotId` through `stringArgAny`. `tool-validation.ts#validateToolArgs` is permissive when no schema is declared, so a schema-following provider cannot construct a valid release call.
 
-**Exact fix.** Cap on active releases only (filter by year/day/untilDay inside releaseBeneficials) and prune expired records in the tick or year-boundary pass; keep assertCropAnimalCareState consistent with the new rule.
+**Exact fix.** Add a closed `inputSchema` to the `release_beneficials` entry in `field-work.ts` with `properties` for `fieldId`, `beneficialId`, `lotId` and `required: ['fieldId','beneficialId']`.
 
-**Regression — positive.** release lady_beetle in year 1 after six year-0 releases have expired succeeds.
+**Regression scenarios.** Positive: a provider calls the tool with `{fieldId:'F1',beneficialId:'lady_beetle'}` and receives OK with `costCents` and `suppression`. Negative: an unknown key is rejected at the validation boundary.
 
-**Regression — negative.** six currently active releases still return RECORD_CAP_EXCEEDED with no cash or record change.
+## 2. [Medium] B-F02 — price is per acre, not a flat 1,800¢
 
-## F2 — High: Primary release tool has no target-pest / crop gate
+**Evidence (source-verified).** `BENEFICIAL_PROFILES.lady_beetle.costCentsPerAcre = 1800`; `releaseBeneficials` computes `costCents = max(1, round(field.acres * 1800))`. A 40-acre release costs 72,000¢, not 1,800¢.
 
-**Evidence and class.** src/farmbench/tools/registry/field-work.ts#release_beneficials (1249-1265) validates only the beneficial id; cropRelevantPestIds is never consulted. The relevance gate exists only in src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries (146-158). An agent can pay 1,800 cents/acre for lady_beetle on a crop whose pest guilds it does not target; the factor then stays exactly 1. Source-verified.
+**Exact fix.** Correct the prompt/readout wording to '1,800¢ per acre', or expose `costCents` from the release result (already present) as the authoritative price in any economics summary.
 
-**Exact fix.** Add a cropStand + cropRelevantPestIds target check to the field-work release handler (or to releaseBeneficials), returning a registered code before any ledger write.
+**Regression scenarios.** Positive: a 1-acre field posts exactly 1,800¢; a 40-acre field posts 72,000¢. Negative: an unknown or zero-acre field posts nothing and returns `UNKNOWN_FIELD`/validation failure.
 
-**Regression — positive.** lady_beetle on a crop whose PEST_PROFILES include a targeted guild passes and lowers the factor.
+## 3. [Low] B-F03 — `MIN_SUPPRESSION` is not exported
 
-**Regression — negative.** lady_beetle on a crop with no targeted guild is rejected with unchanged cash, ledger and fields.
+**Evidence (source-verified).** `beneficials.ts:66` declares `const MIN_SUPPRESSION = 0.4;` without `export`, while `MAX_BENEFICIAL_RELEASES_PER_FIELD` is exported. Any external verifier or tool that wants the published floor must restate the literal.
 
-## F3 — High: Greenhouse incompatible-beneficial rejection degrades to HARNESS_ERROR
+**Exact fix.** Change to `export const MIN_SUPPRESSION = 0.4;` in `beneficials.ts` and import it in any assertion helper.
 
-**Evidence and class.** src/farmbench/tools/registry/greenhouse.ts:155 emits INCOMPATIBLE_BENEFICIAL, which is absent from src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES; src/farmbench/runner/dispatcher.ts:1430-1442 converts unregistered codes to HARNESS_ERROR. A legitimate domain refusal is therefore reported as a harness fault. Source-verified.
+**Regression scenarios.** Positive: an import from `beneficials.ts` returns 0.4. Negative: a package-level API check no longer reports a missing export.
 
-**Exact fix.** Register INCOMPATIBLE_BENEFICIAL in TOOL_RESULT_CODES and DOMAIN_REJECTION_CODES in tool-codes.ts so toolStatusForCode returns 'rejected'.
+## 4. [Low] B-F04 — public tool cannot select a specific input lot
 
-**Regression — positive.** incompatible greenhouse release yields status 'rejected' with the code on the wire.
+**Evidence (source-verified).** `releaseBeneficials` accepts `options.lotId`, but `field-work.ts#release_beneficials` never passes it; the handler always auto-consumes the first matching `beneficial:lady_beetle` lot. Cash and inventory still settle correctly, so this is friction, not a dead loop.
 
-**Regression — negative.** no HARNESS_ERROR telemetry is recorded for the call.
+**Exact fix.** Forward `stringArgAny(input,'lotId')` into `releaseBeneficials` options from the tool handler.
 
-## F4 — High: No persisted input lot is consumed by a release
+**Regression scenarios.** Positive: specifying `lotId` consumes exactly that lot. Negative: an absent or mismatched `lotId` returns `INSUFFICIENT_INVENTORY` with no ledger post.
 
-**Evidence and class.** src/farmbench/engine/beneficials.ts#releaseBeneficials (89-95) checks cash only; there is no inventory/lot argument, decrement or shortfall code. The advertised opportunity says only 'cash and a field' (profit-opportunities.ts:115-119). The contract's 'insufficient inventory' failure mode does not exist. Source-verified.
+## 5. [Medium] B-F05 — settlement-path documentation/prompt drift
 
-**Exact fix.** Require and decrement a persisted beneficial-input lot in releaseBeneficials (catalog product + inventory seam), returning a registered code before the ledger write; or explicitly amend the contract to cash-only.
+**Evidence (source-verified).** `lat.md/precision-agronomy.md#Beneficial insects` and the prompt attribute suppression to `beneficialFieldFactor` reaching `fieldPestQuality`. In current source, harvest settlement imports `beneficialSuppression` and `cropRelevantBeneficialSuppression` into `agronomy.ts#fieldPestSuppression`, which passes the factor to `fieldPestQuality` at line 1166. `beneficialFieldFactor` feeds a tool-side `fieldPestQuality` preview (`field-work.ts:424`) and the release result view (`activeBeneficialReleaseView`), not settlement. The live seam exists; only the named helper is wrong.
 
-**Regression — positive.** release decrements the lot once and posts cash.
+**Exact fix.** Update the `Beneficial insects` paragraph to name `cropRelevantBeneficialSuppression` / `fieldPestSuppression` as the settlement path and describe `beneficialFieldFactor` as the tool-side scouting/result view.
 
-**Regression — negative.** absent/empty lot returns a specific rejection with no cash, ledger or lot change.
+**Regression scenarios.** Positive: a doc-to-code link check resolves the settlement chain through `fieldPestSuppression`. Negative: removing `beneficialFieldFactor` leaves harvest suppression unchanged, while removing `cropRelevantBeneficialSuppression` changes it.
 
-## F5 — Medium: Active releases, days remaining and suppression are hidden from observation
+## Refuted suspicion (no defect)
 
-**Evidence and class.** src/farmbench/engine/observe.ts#buildObservation:247-255 publishes only static BENEFICIAL_PROFILES and enablingTool. scout_field returns pest/quality data with no field.beneficials projection (field-work.ts:541-642) and uses only the highest-pressure pest profile (field-work-advisory.ts#pestProfileForCrop), which can differ from settlement's min-over-crop-pests. The release tool description promises 'release id' but its data omits it (1248 vs 1274-1287). Source-verified.
-
-**Exact fix.** Add an active-release array (id, beneficialId, targetPestIds, releasedDay/untilDay, daysRemaining, suppression, next enabling tool) to field status/scout projections, align the scout pest choice with cropRelevantBeneficialSuppression, and include result.releaseId in the response.
-
-**Regression — positive.** after a release, get_field_status/scout_field disclose id, target, days remaining and the same factor settlement uses.
-
-**Regression — negative.** no release yields an empty array and no enabling tool to release again.
-
-## F6 — Medium: Release ids can collide across fields; canonical unique-id helper is unwired
-
-**Evidence and class.** src/farmbench/engine/beneficials.ts:97 builds BEN-<yearIndex>-<day>-<releases.length+1> from a per-field counter; src/farmbench/core/ids.ts#uniqueBeneficialReleaseId (217-221) has no live caller (grep: one match). invariants-extra.ts:350-365 does not check release-id uniqueness. Source-verified.
-
-**Exact fix.** Use uniqueBeneficialReleaseId with ids taken across all fields in releaseBeneficials and add a uniqueness assertion to assertCropAnimalCareState.
-
-**Regression — positive.** two fields releasing on the same day get distinct ids.
-
-**Regression — negative.** a duplicated id is rejected by the invariant rather than silently persisted.
-
-## F7 — Low: Provisional efficacy provenance is not visible
-
-**Evidence and class.** beneficials.ts:14 labels BENEFICIAL_PROFILES 'provisional efficacy bands', but catalog/provisional.ts#PROVISIONAL_REGISTER has no lady_beetle entry and catalog/source-register.ts, calibration-registry.ts and validity/ contain no beneficial mention (grep). No owner, issue, tolerance, source binding or observation-level provisional flag exists. Source-verified.
-
-**Exact fix.** Add lady_beetle-efficacy (and cost/persistence) rows to PROVISIONAL_REGISTER with owner/issue/tolerance/source, and expose a provisional flag/sourceId in observe.ts catalogues.beneficials.
-
-**Regression — positive.** untaggedProvisional reports the constant tagged and observation shows provenance.
-
-**Regression — negative.** removing the entry is flagged by assertProvisionalCoverage.
-
-## F8 — Low: Stale documentation and an absent cited symbol
-
-**Evidence and class.** lat.md/precision-agronomy.md:41 says beneficialFieldFactor scales fieldPestQuality; the live settlement caller is actually fieldPestSuppression -> cropRelevantBeneficialSuppression (agronomy.ts:1061). The prompt cites agronomy.ts#cropRelevantBeneficialSuppression, which has no definition there (only an import at agronomy.ts:20 and a call at 379); it lives in beneficials.ts#cropRelevantBeneficialSuppression. Source-verified plus committed-artifact (lat.md).
-
-**Exact fix.** Update lat.md/precision-agronomy.md to link fieldPestSuppression as the live settlement seam and beneficialFieldFactor as the shared advisory math path; correct external citations to beneficials.ts#cropRelevantBeneficialSuppression.
-
-**Regression — positive.** docs name the live symbol and lat check passes.
-
-**Regression — negative.** a citation to agronomy.ts#cropRelevantBeneficialSuppression is flagged as unresolved by symbol validation.
-
-## F9 — Low: release_beneficials schema declares no required arguments
-
-**Evidence and class.** tools/registry.ts#REQUIRED_TOOL_ARGS (272-331) omits release_beneficials; committed artifact docs/reference/tools/field-work-18.json shows required absent. Missing fieldId/beneficialId surface as UNKNOWN_FIELD/UNKNOWN_PRODUCT from the handler rather than VALIDATION_ERROR. Committed-artifact + source-verified.
-
-**Exact fix.** Add [['fieldId','field_id'], ['beneficialId','beneficial_id']] to REQUIRED_TOOL_ARGS for release_beneficials and regenerate the committed tool schema.
-
-**Regression — positive.** missing args produce VALIDATION_ERROR at validateToolArgs.
-
-**Regression — negative.** both aliases are accepted and the handler still runs.
-
+The claim that '`beneficialFieldFactor` is only a read-only scouting helper and the live path is dead' is not supported: the live suppression path is present and reaches settlement, just through a different named helper.

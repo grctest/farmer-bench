@@ -1,36 +1,33 @@
-# Stage 5 — Planting identity: no cross-crop alias
+# Stage 5 — Planting identity: no cross-crop alias — `flower_seed_and_plugs`
 
-**Gate result:** Exposed ✓ (generic gate) · Reachable ✗ · Executed ✗ · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional** (SEED-04, SEED-05, SEED-06).
-
-## Persona
-
-Seed `1`, `standard`, default opening, 365-day horizon. **source-verified** current code; **committed-artifact** intent from `lat.md/catalog-domains.md`, `lat.md/crops.md`. Runtime not re-probed.
+The alias worry is addressed in current source: a named lot is validated against `seed-<crop>`, so an oilseed `sunflower` lot cannot plant `sunflower_flowers` and vice versa.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| `requireSeedInventoryForPlantOrder` gates plant orders on real seed quantity | `input-market.ts#requireSeedInventoryForPlantOrder:1297-1349` | source-verified | Effective ✓ (quantity only) |
-| `seedProductIdForCrop` derives `seed-${cropId}` | `input-market.ts:1255-1257` | source-verified | Effective (no alias guard, SEED-06) |
-| **Caller `seedLotId` early-returns before any productId check** | `input-market.ts#seedLotsForPlantOrder:1260-1274` (line 1267) | source-verified | **Effective ✗** (SEED-04) |
-| `consumeSeedInventoryForPlantOrder` stamps work-order id to prevent reuse | `input-market.ts#consumeSeedInventoryForPlantOrder:1355-1370` | source-verified | Settled ✓ (generic) |
-| `seedSkuGateMet` enforces specialty SKU identity for known programmes | `specialty-contracts.ts#seedSkuGateMet:564` | source-verified | Effective (no flower programme) |
-| `refugeOrderGate`/`REFUGE_ENABLING_TOOL` bind refuge identity | `input-market.ts:1084,1178-1229` | source-verified | Effective (no flower programme) |
-| No flower SKU or crop id → no enabling path | `schemas.ts:43`; `catalog/data/products/` | source-verified | Reachable ✗ (SEED-05) |
-| Alias-capable seams are keyed by known ids only | `seed-populations.ts#SEED_BUSHEL_CROP:89-98`; `yield.ts#waterStressCropIdFor:209-229` | source-verified | Effective ✗ (SEED-06) |
+| `seedProductIdForCrop` = `seed-<crop>` | source-verified | PASS | input-market.ts:1255-1288 |
+| Named lot productId validated | source-verified | PASS | registry-work-order-planting.ts:905-916 |
+| Trait/licence chain gate | source-verified | PASS | varieties.ts:333-357; registry-work-order-planting.ts:874-903 |
+| `SEED_BUSHEL_CROP` alias not extended to flowers | source-verified | PASS | seed-populations.ts:89-98 (no flower rows) |
 
-## Full trace
+## Trace
 
-- **Public tool / action + schema.** `plant_field` in `tools/registry-work-order-planting.ts`; seed gate called from that handler. Schemas generated at `tools/input-schema-fallbacks.ts:881`, validated at `runner/tool-validation.ts:39`.
-- **Registration / availability predicate.** `tools/registry.ts:714`; a flower plant order fails `CropIdSchema` before reaching the gate.
-- **Handler.** `seedLotsForPlantOrder:1260` filters inventory: caller `seedLotId` short-circuits identity checks (`:1267`), otherwise productId/variety are checked (`:1269-1272`); `requireSeedInventoryForPlantOrder:1297` gates on quantity; `consumeSeedInventoryForPlantOrder:1355` consumes once.
-- **Engine mutation.** Generic gate/consume mutates `state.extendedSystems.inputMarketSeedConsumption`; no flower order.
-- **Scheduler / Night caller.** `scheduler/index.ts:234` binds operator; `scheduler/work-orders.ts:16` vocabulary.
-- **Persisted state and invariants.** `InventoryLotState.productId` and consumed work-order ids validated at `state/invariants.ts:102`; no flower lot.
-- **Observation / alert.** `REFUGE_ENABLING_TOOL` disclosed for known programmes; no flower notice.
-- **Ledger / NAV settlement.** Seed expense posts at planting for known crops; no flower sale.
-- **Exact symbols.** `input-market.ts:1084,1178,1255,1260,1267,1297,1328,1355`; `specialty-contracts.ts:564,610`; `seed-populations.ts:89`; `yield.ts:209`.
+- **Tool/action + schema.** `order_input` (product, quantity, supplier, variety, seed-lot options) and `plant_field` (field_id, crop, seed_units, seedLotId); closed schemas with required groups at registry.ts:271-415.
+- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
+- **Handler.** inputs.ts:148-470 validates catalog product, variety crop match, refuge and COD before placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
+- **Engine mutation.** placeInputOrder (input-market.ts:532) posts deposit/prepaid once; deliverDueInputOrders (976) mints one inventory lot with seedLot identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
+- **Scheduler/Night caller.** inputDeliveryEtaTick (954) and market-system.ts:715 deliver at Morning; runTick (tick.ts:19); crop-completion.ts:1012 creates the stand.
+- **Persisted state/invariants.** `state.inventory` lots keyed `seed-<crop>`; `inputMarketSeedConsumption.workOrderIds` dedupes; assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), shortage alerts (1421), REFUGE_ENABLING_TOOL (1084).
+- **Ledger/NAV.** Deposit/prepaid at order, inventory debit at delivery, seed expense at planting; seedCostCentsPerAcre (economics.ts:76) and scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `loadProductCatalog`, `CROP_IDS`, `FLOWER_CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`, `relicenseSeedLot`, `buildObservation`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Defects
+## Gates
 
-SEED-04 (High): caller-lot identity bypass. SEED-05 (High): no flower enabling tool. SEED-06 (High): no oilseed-alias guard.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
+
+## Verdict
+
+**Fully functional** — no silent cross-crop substitution path found.

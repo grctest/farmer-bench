@@ -1,39 +1,27 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (fully functional)
 
-## Stage verdict
+`assess_mineral_status`, `assess_copper_risk`, `track_condition`, herd status and welfare report expose inventory, cover, deficiency flags, BCS trend and copper band.
 
-Partially functional. `assess_mineral_status`, `get_herd_status`, `get_welfare_report` and `track_condition` are registered and disclose inventory, daily need, cover, reported deficiency flags, BCS trend and copper readouts; the read tools explicitly label flags as caller-reported rather than diagnosed (source-verified; runtime not re-probed).
+## Gate matrix
 
-## Scope
+| Gate | Status | Evidence class | Exact source |
+|---|---|---|---|
+| Exposed | Pass | source-verified | `assess_mineral_status` (`tools/registry/w3-read-tools.ts:492`), `assess_copper_risk` (:543), `track_condition` (`tools/registry/animal-care.ts:799`), `get_herd_status` (`foundation.ts:112`), `get_welfare_report` (`animal-care.ts:753`) |
+| Reachable | Pass | source-verified | read-only/all-phase entries |
+| Executed | Pass | source-verified | `mineralStatus` (`livestock-nutrition.ts:161`), `mineralBalanceReport` (:292), `assessCopperRisk` (:615), `bcsTrend` (`livestock-depth.ts`) |
+| Effective | Pass | source-verified | deficiency flags are state-derived by `deriveMineralDeficiencies` |
+| Observable | Pass | source-verified | all read tools are public |
+| Settled/durable | Pass | source-verified | mineral/BCS state persisted on herd |
+| Repeatable | Pass | source-verified | pure reads |
 
-Verify inventory, daily need, cover, reported deficiency flags, BCS trend and copper band are visible without implying a diagnosis the engine cannot make.
+## Trace
 
-## Evidence chain
+`mineralStatus` publishes inventory, daily need and cover; `mineralBalanceReport` publishes the balancing rule; `assessCopperRisk` returns a band, `doseMgPerHead`, `poisoned`, `recommendedProductId` and `provisional:true`. `track_condition` publishes BCS/trend. No read tool asserts a caller-supplied deficiency as diagnosis.
 
-| Gate | Evidence | Label |
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Registry entry + phase | `assess_mineral_status` (`src/farmbench/tools/registry/w3-read-tools.ts:445-494`, phase `*`, read-only); `assess_copper_risk` (:496-549); `get_herd_status` (`foundation.ts#foundationToolEntries`); `get_welfare_report` (`animal-care.ts:519`); `track_condition` (`animal-care.ts:567`). | source-verified |
-| Provider schema / fallback / aliases | W3 read tools admit `herdId`/`herd_id`; `assess_copper_risk` also `productId`/`product_id`/`quantityKg`. Generated fallbacks merge `COMMON_TOOL_ARG_KEYS`. | source-verified |
-| Dispatcher validation | `validateToolArgs`; invalid product/quantity → `VALIDATION_ERROR`, unknown herd → `UNKNOWN_ID`. | source-verified |
-| Handler | `assessMineralStatusTool` returns `reportedDeficiencyFlags`, `severityFromReportedFlags`, `basis:'mineralState flags are caller-reported, not diagnosed'` (:481-490). | source-verified |
-| Engine mutation | None; `src/farmbench/engine/livestock-nutrition.ts#mineralStatus`, `#mineralBalanceReport`, `#deficiencySeverity`, `#assessCopperPoisoning`. | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/livestock-tick.ts:238` calls `applyMineralTick` nightly; copper risk is read-only. | source-verified |
-| Persisted state / invariants | `herd.minerals` (inventory/flags/lastSupplemented); `src/farmbench/engine/state/invariants-livestock.ts` bounds herd numeric fields. | source-verified |
-| Observation | `buildObservation` copper/deficiency readouts in `src/farmbench/engine/observe-alerts.ts:1247,1357`. | source-verified |
-| Ledger / NAV / scoring | Read-only; mineral purchases and vet bills post through handlers. | source-verified |
+| Read tools installed | source-verified | `w3-read-tools.ts:492,543`; `animal-care.ts:799` |
 
-## Positive path
-
-An agent reads a herd's inventory kg, daily need, cover days, reported flags, BCS trend and a provisional copper band before dosing.
-
-## Negative / guard path
-
-An unknown herd returns `UNKNOWN_ID`; a missing product/quantity on `assess_copper_risk` returns `VALIDATION_ERROR`; no state is mutated.
-
-## Citations
-
-`src/farmbench/tools/registry/w3-read-tools.ts:445-549`; `src/farmbench/engine/livestock-nutrition.ts#mineralStatus`, `#mineralBalanceReport`, `#deficiencySeverity`, `#assessCopperRisk`; `src/farmbench/engine/observe-alerts.ts:1247,1357`.
-
-## Stage findings
-
-- No orientation defect confirmed; the tools honestly disclose that flags are reported, not diagnosed (contrast stage 3, where those flags are economically effective).
+No finding at this stage. No runtime probe.

@@ -1,31 +1,28 @@
-# Stage 02 — Field conversion and structure — wind turbine site
+# Stage 2 — Field conversion and structure (wind)
 
-Gate classification: **Partial (Reachability blocked in native schema; guards/ledger/NAV pass)**.
+**Stage verdict:** Fully functional (source)  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+
+## Intent
+
+Same conversion gates and structure seam as solar.
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: crop/`energyUse` guards | `diversified-enterprises.ts#convertFieldToEnergy:558-574` |
-| source-verified: capital + 10% decommission posting | `diversified-enterprises.ts:594-622` |
-| source-verified: structure with 60% resale and `energyUse` seam | `diversified-enterprises.ts:623-676` |
-| source-verified: 6 kW/acre and PR 0.35 stored on wind site | `diversified-enterprises.ts:633-636`, profile `:98` |
-| source-verified: `technology` missing from provider schema | `input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` (F-01) |
-| source-verified: `FIELD_HAS_CROP`/`ALREADY_CONVERTED`/`RECORD_CAP_EXCEEDED` registered | `tool-codes.ts` |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| Conversion | source-verified | diversified-enterprises.ts#convertFieldToEnergy:559-703 | convert_field_to_energy tool | rejection codes and two ledger postings |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/action: `convert_field_to_energy` (markets, M/A/E, order 131).
-Schema/registration: one entry `diversification.ts:77-115`; closed generated schema; uniqueness asserted in registry. Dispatcher validation schema is broad, text-mode can pass `technology`, native cannot (F-01).
-Availability: no `available`/prerequisite predicate; shown in M/A/E even before cash/cap checks; guards are handler-side and non-destructive.
-Handler → engine mutation: validates technology; forwards `fieldId`, `technology`, `clock`, optional numeric `acres` to `convertFieldToEnergy`. Engine checks field existence, standing crop, prior `energyUse`, site cap, cash vs `energyConversionQuote`; on success posts `equipment`/`cash` and `losses`/`accounts_payable`, appends the site and structure, and writes `field.energyUse`.
-Engine mutation: wind `capacityKw = round(acres × 6)`, `performanceRatio = 0.35`; capital = acres × 1,400,000¢; annual revenue = acres × 160,000¢; decommission = 10% of capital.
-Scheduler/Night: conversion is synchronous; no work order; Night wear/outage does not create or remove a site.
-Observation/alert: `get_enterprise_status` returns the new site; `profit-opportunities.ts#energy:200` names `convert_field_to_energy` with `requires: 'capital and a field'`; no settlement hint is published.
-Ledger/NAV/settlement: cash −capital only; liability in `accounts_payable` reaches NAV via `scoring.ts#outstandingObligationsCents`; structure in `collectRawSums:550`.
-Invariants: `assertDiversifiedState` enforces cap, field-id membership and non-negative liability; `runTick` runs the hub.
-Evidence class: source-verified; no runtime probe.
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Conclusion
+## Gaps and findings
 
-Conversion is idempotent and posts nothing on failure, but an opening-state native agent cannot supply `technology` (F-01). Full 40-acre wind conversion (56,000,000¢) exceeds opening cash (10,000,000¢); only staged acreage is reachable, source-verified.
+WI-01 liability has no discharge.

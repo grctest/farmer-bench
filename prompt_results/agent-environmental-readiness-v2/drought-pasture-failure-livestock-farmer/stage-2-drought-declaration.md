@@ -1,9 +1,15 @@
 # Stage 2 — Drought declaration
 
-**Design intent.** `lat.md/events-markets.md#Events`: `rollEvents`, `stageForTick`, `isEventActive` and `createEventSystem` gate effects; calibrated return intervals live in `calibrated-weather.ts#CALIBRATED_EXTREMES`.
+**Question:** is the `isEventActive` drought flag wired into the herd system?
 
-**Exposed / reachable / functional.** The drought event is a catalog record (`catalog/data/events/events.json`: `drought`, annual probability 0.12, 28-tick duration), rolled into `state.events` with `startTick`/`expiresAtTick` and registered in `createStandardSystems`. `createLivestockSystem` calls `isEventActive(state.events, 'drought', context.completedClock.ticks)` (`livestock.ts:328-333`) and threads the boolean into `LivestockHerdTickContext.drought` (`livestock-tick.ts:131, 504`) and the feed-share calculation (`livestock.ts:399`). A separate climate `drought` regime (`weather.ts:608, 801`) can shift baseline weather; `climateRegimeForYear` is seeded and the regime is observable via `get_climate`.
+**Design intent:** `lat.md/events-markets.md#Events` says `isEventActive` gates all hazard effects and the catalog probability authority is `events.json` (severe drought 0.10).
 
-**Broken / missing.** The event and the climate regime are two different drought signals consumed by different code paths; no tool lets the agent declare or influence either. The event's 12% annual probability means a fixed seed may have no declared drought at all in a 365-day year, so there is no guarantee the persona's loop is exercised. There is no drought-specific driver in `lifecycle-drivers.ts` and no counterfactual lens in `lifecycle-drivers-environmental.ts:6-12`.
+**Source-verified chain:**
+- `src/farmbench/engine/livestock.ts:345-378` — `createLivestockSystem` resolves, once per tick, `drought = isEventActive(state.events, 'drought', completedClock.ticks)`, plus `wildlife`, `foxRaid`, `diseaseOutbreak`, `coolerFailure`.
+- `src/farmbench/engine/livestock.ts:502` passes `drought` into `advanceHerdForTick`; `src/farmbench/engine/livestock-tick.ts:675,942` destructures and uses it in the feed/grazing pass.
+- `src/farmbench/engine/forage.ts:592-594` and `src/farmbench/engine/bees.ts:908-918` use the broader `event || climate.kind === 'drought'` (and bee dry-streak) predicate.
+- Event declaration/roll: `src/farmbench/engine/events.ts#rollEvents`, `#isEventActive`, catalog `events.json` drought id at `:117`.
 
-**Fix.** Publish the declared-drought flag and its ticks remaining in observation (distinct from the regime), add a deterministic drought scenario/driver so the tech tree is exercised on a fixed seed, and document which drought source each consumer uses.
+**Assessment:** The event flag **is** genuinely wired — this is not a dead flag. However, the predicate differs across three modules (tick = event only; forage/bees = event or regime; observation = regime only), which is the root of F1. A climate-regime drought without a rolled event will wither pasture (`forage.ts`) and suppress forage (`bees.ts`) while leaving livestock water demand and the observed band unchanged.
+
+**Fix:** publish one `droughtActiveForState(state, clock)` helper (event OR regime) in `events.ts` and consume it in `livestock.ts:354`, `observe-views.ts:2213`, `forage.ts:592`, and `bees.ts:908`.

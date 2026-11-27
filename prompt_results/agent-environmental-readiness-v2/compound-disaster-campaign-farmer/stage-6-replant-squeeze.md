@@ -1,25 +1,18 @@
-# Stage 6 — Replant squeeze (compound-disaster-campaign farmer)
+# Stage 6 — Replant squeeze
 
-**Stage question:** does the final squeeze leave a real, time-bounded replant decision with yield consequences?
+**Question:** does the final squeeze leave a real, time-bounded replant decision with yield consequences?
 
-Verdict: **Partially functional.** A deadline and economics helper exist, but the campaign's `replant_squeeze` step does not itself create a low-population stand or a forced replant window.
+## Source-verified facts
 
-## What works
+- `INCIDENT_PLAYBOOKS.replant_squeeze` (`src/farmbench/engine/emergency-response.ts:126-143`) has `deadlineDays: 3`, `lossPerDayCents: 10_000`, and actions `get_replant_advice` (600c), `order_seed` (2,200c), `replant_field` (3,200c).
+- The timeline is real: `openIncident` publishes `deadlineDay = clock.day + 3`; `advanceIncidentsNight` escalates an open incident after the deadline and posts a containment-scaled daily loss (`emergency-response.ts:425-455`).
+- Campaign scheduling genuinely fires a `replant_squeeze` step (via `CAMPAIGN_STEP_EVENT_IDS`, `events.ts:286`) for `hail_replant_squeeze` day+2 (3 days) and `wind_derecho_chain` day+2 (3 days) (`weather-compound-disasters.ts:118-123,156-160`).
+- `get_replant_advice` exists as a separate read tool (`src/farmbench/tools/registry/observability.ts:2429-2431`).
 
-- `INCIDENT_PLAYBOOKS.replant_squeeze` (`src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS:126-143`) has `deadlineDays: 3`, `lossPerDayCents: 10_000`, and actions `get_replant_advice` / `order_seed` / `replant_field`. `openIncident` publishes the absolute deadline (`emergency-response.ts:310`), `advanceIncidentsNight`posts loss after it (`:412-467`).
-- The economics are real and live: `src/farmbench/engine/timing-curves.ts#replantTriggered:410` and `#replantEconomics:620` are used by `src/farmbench/engine/crop-zones.ts:672,1310` and `src/farmbench/tools/registry-work-order-planting.ts:289`; `observability.ts#get_replant_advice:1261-1290` exposes them, and `observe-alerts.ts:815-825` emits `enablingTool: 'get_replant_advice'` when a stand is below replant population or crusting cost is high.
-- Applied replant factors reach crop quality/yield via the timing curves, so a *genuinely* replanted stand has yield consequences.
+## Gaps / broken
 
-## What is broken / missing
+- **`replant_field` is a no-op on crop state.** `respondToIncident` only appends an action record, posts the ledger charge and calls `applyPlaybookAssetEffect`, which has no replant branch (`emergency-response.ts:345-408`, `:170-206`). No work order is created, no stand is replanted, and no seed inventory is consumed. The player pays 3,200 cents for a bookkeeping entry.
+- `order_seed` likewise does not create an inventory lot or input-delivery obligation.
+- No automatic handoff from a `replant_squeeze` event to an incident (stage 5), so the 3-day clock does not start unless the agent manually opens one.
 
-1. **No causal link from the squeeze event to stand damage (High).** The campaign step `replant_squeeze` is mapped to an `EventState` (`events.ts#createEventSystem:315-346`) but no code reads that event to create a thinned stand or set a closing replant window. The `replant_field` playbook action is a ledger label (Stage 5). Therefore a campaign-driven squeeze does not, by itself, present a yield-relevant replant choice.
-2. **Economics advisory-only for the campaign (Medium-High).** `get_replant_advice` reads stand population from state; if the campaign did not thin the stand, it reports no trigger and the agent has no decision to make.
-3. **Squeeze deadline vs. crop calendar (Medium).** The driver arms `hail_replant_squeeze` at day 90 (`lifecycle-drivers.ts:693`); the squeeze step is at offset 2 (day 92) with a 3-day incident deadline, which may fall outside the crop's actual replant window — no calendaring reconciles them.
-
-## How to fix
-
-- On a `replant_squeeze` campaign step, apply `crustingEmergenceLossFraction`/`replantTriggered` to affected field stands (or create a thinned stand) so `get_replant_advice` reports a real decision; drive the incident deadline from the crop's remaining planting window.
-- Make `replant_field` (playbook) create the replant work order through `registry-work-order-planting.ts`, so yield settles through the normal path.
-- Add a two-arm seeded test: squeeze response vs. ignored squeeze, asserting different harvested yield/NAV.
-
-Cross-refs: [[lat.md/crops#Planting timing and weather losses]], [[lat.md/runner-scripts#Emergency response playbooks]], [[lat.md/scheduler#Work orders]].
+**Verdict:** broken — a time-bounded decision exists on paper, but the settlement path has no yield consequence. **Runtime-probed: none.**

@@ -1,70 +1,22 @@
-# Verification — resilient-power-automation-farmer
+# Verification — resilient-power automation farmer
 
-Current-source snapshot produced without executing the benchmark.
+## Method
 
-## lat.md documents read
+Read the assigned prompt in full; read the non-test `lat.md/` implementation-map and focus docs plus root `README.md`/`CHANGELOG.md`; traced current `src/` from tool registration through schema fallback, dispatcher, handlers, engine helpers, Night callers, observation, NAV and invariants. Prior audit reports were not used as authority.
 
-- `lat.md/agent-readiness.md`
-- `lat.md/remediation-state.md`
-- `lat.md/code-quality-improvements.md`
-- `lat.md/tool-catalog.md`
-- `lat.md/tool-plumbing.md`
-- `lat.md/tool-domains.md`
-- `lat.md/tools.md`
-- `lat.md/navigation.md`
-- `lat.md/crop-operations.md`
-- `lat.md/crops.md`
-- `lat.md/machinery-labor.md`
-- `lat.md/scheduler.md`
-- `lat.md/community-welfare.md`
-- `lat.md/finance.md`
-- `lat.md/scoring.md`
-- `lat.md/invariants.md`
-- `lat.md/validity-evidence.md`
-- `README.md`
-- `CHANGELOG.md`
+## Read list (exact paths)
 
-## Source modules read (or symbol-verified in current tree)
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/tool-catalog.md`, `lat.md/land-water.md`, `lat.md/scheduler.md`, `lat.md/machinery-labor.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
+- `src/farmbench/engine/power-system.ts` (read: `reportGridOutage`, `advancePowerNight`, `generatorUsable`, `powerAvailable`, `installedAutomationLoadKw`)
+- `src/farmbench/engine/automation-assets.ts`, `automation.ts`, `automation-effects.ts`, `scheduler/index.ts`, `scheduler/carry-over.ts`, `infrastructure-assets.ts`, `market-system.ts`, `drying.ts`, `scoring.ts`, `ledger.ts`, `observe.ts`
+- `src/farmbench/tools/registry.ts`, `tools/input-schema-fallbacks.ts` + generated JSON, `tools/registry/operations.ts`, `infrastructure.ts`, `scheduler.ts`, `field-work.ts`, `housing.ts`, `observability.ts`
+- `src/farmbench/runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`
 
-- `src/farmbench/tools/registry.ts`
-- `src/farmbench/tools/registry/operations.ts`
-- `src/farmbench/tools/registry/infrastructure.ts`
-- `src/farmbench/tools/registry/scheduler.ts`
-- `src/farmbench/tools/registry/field-work.ts`
-- `src/farmbench/tools/registry/housing.ts`
-- `src/farmbench/tools/registry/observability.ts`
-- `src/farmbench/tools/input-schema-fallbacks.ts`
-- `src/farmbench/runner/tool-validation.ts`
-- `src/farmbench/runner/dispatcher.ts`
-- `src/farmbench/engine/power-system.ts`
-- `src/farmbench/engine/automation-assets.ts`
-- `src/farmbench/engine/automation.ts`
-- `src/farmbench/engine/automation-effects.ts`
-- `src/farmbench/engine/scheduler/index.ts`
-- `src/farmbench/engine/scheduler/carry-over.ts`
-- `src/farmbench/engine/infrastructure-assets.ts`
-- `src/farmbench/engine/market-system.ts`
-- `src/farmbench/engine/drying.ts`
-- `src/farmbench/engine/observe.ts`
-- `src/farmbench/engine/scoring.ts`
-- `src/farmbench/engine/ledger.ts`
-- `src/farmbench/engine/state/invariants.ts`
+## Evidence labels and limitations
 
-## Evidence classes used
-
-**source-verified** for registry/Night/NAV rows; **committed-artifact** for the reference baseline; **historical** for prior audit leads. No **runtime-probed** claim.
-
-## No runtime work performed
-
-No `bun test`, full check chain, CLI command, script, runtime probe, or live model provider was run. Dispatcher success is never claimed from source reading alone; all execution-stage verdicts are limited to source-verified wiring and state effects.
-
-## Snapshot caveat
-
-A parallel A1-A16 remediation wave is editing source; findings were re-derived from the tree read for this audit and treated as pending. No source was edited. Re-open the cited symbols before treating an item as open.
-
-## Unresolved checks
-
-- No fixed-seed dispatcher run; uptime-versus-no-backup NAV counterfactual is unmeasured.
-- Whether a concurrent wave aligned fuel burn with cost or exposed capital buckets is unresolved against live source.
-- Night automation/carry-over behavior was read in `automation.ts`/`carry-over.ts`, not executed.
-- Failed-asset gates across wells, barns and bins were read in `infrastructure-assets.ts`, not exercised.
+- **source-verified**: cited lines/symbols read in the current tree; live callers verified (`automation.ts:638`, `scheduler/index.ts:1445,1526,1788,1858`, `registry/scheduler.ts:353,1251`, `registry/operations.ts:860,904`).
+- **committed-artifact**: published reference is dated scripted-driver evidence only.
+- **historical**: prior audit findings not used as authority.
+- **runtime-probed**: none. No `bun test`, check chain, CLI, script, dispatcher probe or provider was run.
+- No seed, rulesetId or opening scenario was executed; horizon is the nominal 365-day standard season.
+- Concurrent edits produced transient `Input/output error` on some reads; affected files were retried and re-read before inclusion. Negative claims were cross-checked with repeat scans.

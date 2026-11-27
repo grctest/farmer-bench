@@ -1,23 +1,35 @@
-# Stage 5 — Market system wiring
+# Stage 5: Market system wiring
 
-The market system that steps prices each day must have a live caller in the canonical tick for a full 365-day (1460-tick) run.
+## Claim under audit
 
-## What works
+Does `createMarketSystem` have a live nightly caller that steps prices every day?
 
-- `[src/farmbench/engine/market-system.ts#createMarketSystem]` (`market-system.ts:123-614`) calls `stepMarketPrices` on every phase tick (`:159-165`); the close is written to `state.market.pricesCents` and `basePricesCents` (`markets.ts:432-437`).
-- It is assembled unconditionally by `[src/farmbench/engine/systems.ts#createStandardSystems]` (`systems.ts:193`) and named in `standardSystemNames` (`:149`); `runTick` rejects divergent system sets (`[[lat.md/simulation#Tick ordering]]`). Facade and dispatcher share those options (`facade.ts`, `dispatcher.ts:383-393`).
-- Night-only settlement inside the same system (contracts, futures, limit orders, storage shrink, delivery standing) runs at `market-system.ts:247-256`.
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Night composition | source-verified | `runTick()` runs the canonical 16-system order and asserts invariants (`tick.ts:64-96`). `createFinanceSystem.run` calls `advanceMarketRhythmNight(next, ctx.clock, ctx.seed)` at `finance-system.ts:148`; `createMarketSystem.run` steps prices and settles limit orders at `market-system.ts:234-240,329`. |
+| `systems.ts` | source-verified | `createStandardSystems` pushes `createMarketSystem` at `:206` and `createFinanceSystem` at `:215`; dispatcher supplies catalog events at `runner/dispatcher.ts:404`. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- None for this lens: the suspected "no live nightly caller" seam is disproven in current source. The only wiring caveat is that price stepping itself is evening-only (`markets.ts:377`), which is intentional for a close-based path.
-- Engine-only callers that construct `createMarketState()` directly (`market-system.ts:149`) fall back to hard-coded prices rather than catalog values (Stage 4).
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Nightly step | no direct tool | registry n/a | `createMarketSystem.run` steps prices, applies events, settles limit orders | `runTick` markets slot before finance | `state.market` persists across tick/year | notices for spikes/fills | limit fills post ledger | `market-system.ts#createMarketSystem`, `tick.ts#runTick` | source-verified |
 
-- Preserve the canonical wiring; when adding pricing catalog options, thread them into both `createStandardSystems` and the `createMarketState()` fallback at `market-system.ts:149`.
+## Verdict
 
-## Evidence
+**Fully functional (source).** Live nightly caller chain is source-verified. No runtime probe.
 
-- `market-system.ts:123-165,247-256`; `systems.ts:136-153,157-211`; `tick.ts:26-40`; `dispatcher.ts:383-393`; `markets.ts:377,432-437`.
-- `[[lat.md/simulation#Phase clock]]`; probe unrun (EIO) — wiring verified by caller chain and committed tests.
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: each evening updates `lastClose`. Negative: a non-evening phase is a no-op for prices.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

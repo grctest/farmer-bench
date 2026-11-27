@@ -1,26 +1,18 @@
-# Stage 3 — Pricing and settlement math (crop insurance)
+# Stage 3 — Pricing and settlement math (`crop insurance policy`)
 
-Verdict: **pass** — `indemnityCents` is live at year-end settlement and uses persisted APH/coverage/harvest price; prevented planting settles from a persisted scheduled item. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`. |
+| Engine | `indemnityCents(guarantee, actual, price, acres)` (`insurance-engine.ts:228-236`); `preventedPlantingCents` 0.55 (`:239-245`); `preventedPlantingCentsForCrop` calibrated factor (`:248-258`); `preventedPlantingClaimKey` dedupe (`:339-345`); `insuranceAppealDecision` 60-day evidence window (`:407+`). |
+| Handler | Enrollment ignores caller price/premium (stage 2); prevented-planting claim derives amount from state (per `lat.md/information-programs.md:37`). |
+| Scheduler/Night | `insuranceSettlementNight` calls `indemnityCents` on measured shortfall vs APH × coverage (`finance/insurance-night.ts:233-238`); `settlementSweepsNight` settles prevented planting (`finance/lending-night.ts:112`). |
+| State/invariants | `assertInsuranceState` requires a noticed, documented, covered claim for a positive `settledCents` (`invariants-insurance.ts`). |
+| Observation/alert | Denial notices, adjuster hold, claim counts in `get_insurance_status`. |
+| Ledger/NAV | Indemnity posts balanced `cash`/insurance income leg; receivables/cash counted once in NAV. |
+| Symbols | `insurance-engine.ts#indemnityCents/#preventedPlantingCents/#preventedPlantingClaimKey`; `finance/insurance-night.ts#insuranceSettlementNight`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `indemnityCents` exists and is bounded | source-verified | `insurance-engine.ts:191-199` | pass |
-| Live caller in year-end settlement | source-verified | `finance/insurance-night.ts:233-238` | pass |
-| `preventedPlantingCents` 0.55, crop-specific via `preventedPlantingCentsForCrop` | source-verified | `insurance-engine.ts:202-221` | pass |
-| Prevented-planting claim settles once from `scheduled` | source-verified | `insurance-engine.ts#settleDuePreventedPlanting:311-368` | pass |
-| Fraud guard on insured acres > 105% planted | source-verified | `insurance-night.ts:184-231` | pass |
-| Double-pay guard `settledYear` | source-verified | `insurance-night.ts:137` | pass |
+**Evidence matrix:** indemnity live at settlement and in `insurance-night.ts` — source-verified; caller price cannot set payout — source-verified; appeal/denial machinery present — source-verified.
 
-## Full trace
-
-- **Public tool/action + schema:** `claim_prevented_planting`, `report_crop_loss`, `appeal_insurance_denial`, `get_contract_terms`-style read via `get_insurance_status`.
-- **Registration/availability:** four insurance tools, each once; phase M/A/E.
-- **Handler:** `insurance.ts:169-...` (loss), `:356-...` (prevented planting), `:495-...` (appeal).
-- **Engine mutation:** scheduled prevented-planting item; year-end policy `settledYear`/`settledCents`.
-- **Scheduler/Night:** `settlementSweepsNight` calls `settleDuePreventedPlanting` (`lending-night.ts:112`); `insuranceSettlementNight` runs day 365.
-- **Persisted state/invariants:** policy claim fields, notice ids via `uniqueNoticeId`; no double settle.
-- **Observation/alert:** `INSURANCE_PREMIUM_DUE`, `INSURANCE_FRAUD`, `INSURANCE_CLAIM_BLOCKED`, denial notices with enabling tools.
-- **Ledger/NAV:** indemnity debits cash, credits `other_income`; premium debits `insurance`, credits cash.
-- **Fix refs:** none blocking.
+**No finding at this stage.** **Regressions:** positive — a covered shortfall pays `indemnityCents` exactly once; negative — a paid claim without a noticed/documented claim fails invariants.

@@ -1,28 +1,20 @@
 # Stage 3 — Configuration and mount (`skid_loader_blade`)
 
-**Stage verdict:** Partially functional. The generic switch model and power/capability checks work; no construct job requires this specific attachment (SLBLADE-003) and the yard configure path can skip the capability refusal (SLBLADE-004). Evidence `source-verified`; runtime `not re-probed`.
+**Stage verdict: Partially functional (source-verified; BLF-02).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tool/action | `configure_machine` (order 47.5, action `configure`, phase M/A/E) — `registry/machinery-configure.ts:28-36`. |
+| Schema | Generated closed keys admit `machineId`, `attachmentId`, `operation`, `cropId`, `headerId`, `options` (`input-schema-fallbacks.json` key `configure_machine`). |
+| Availability | Requires an owned power unit (`registry/machinery-configure.ts:39-49`). |
+| Handler | Attachment resolved by machine id or catalog id (`:120-142`); loader/single-capability attachments require an explicit operation or live bound order (`:143-165`); `checkMachineConfigure` validates (`:229-249`); stamps `attachmentId` on machine and `configure` seam (`:508-554`). |
+| Engine mutation | `checkMachineConfigure` computes 0.5 h switch and 4 km travel at 8 kph fallback (`machinery.ts:634,639,701-794`); switch charged to bound order + operator pay (`registry/machinery-configure.ts:584-647`). |
+| Scheduler/Night | Bound order carries `switchHoursPending`/`totalDistanceKm`; scheduler consumes them. |
+| State/invariants | Attachment id persisted per machine; no separate power requirement because catalog `mount: self_propelled`, `required_power_hp: null` (`equipment.json:468-470`). |
+| Observation/alert | Status publishes `attachmentId`; configure rejection names `start_work_order`. |
+| Ledger/NAV | Plain attach posts no cash; factory options post equipment/cash and raise basis. |
+| Symbols | `machinery.ts#ATTACH_SWITCH_HOURS`, `#SWITCH_TRAVEL_KMH`, `#checkMachineConfigure`; `registry/machinery-configure.ts:143-165,584-647`. |
 
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `configure_machine` binds an attachment to a power unit | `tools/registry/machinery-configure.ts#configureMachineToolEntry:28-679` | source-verified | Executed | Pass |
-| 0.5 h switch time, 8 kph switch travel | `engine/machinery.ts#ATTACH_SWITCH_HOURS:634`, `#SWITCH_TRAVEL_KMH:639`, `#checkMachineConfigure:701-794`; `travelSpeedKphFor:663-674` falls back to 8 kph because `working_speed_kph: null` | source-verified | Effective | Pass — `switchHours: 0.5`, `switchKm: 4` |
-| Self-propelled with no separate power requirement | `checkMachineConfigure:729-743` skips hp check for `requiredPowerHp: null`; catalog `mount: self_propelled` | source-verified | Effective | Pass |
-| Mismatched job refused with actionable path | `checkMachineConfigure:744-755` `IMPLEMENT_INCOMPATIBLE`; activation `machine-capability.ts#machineCapabilityVerdict:502-537` | source-verified | Effective | Pass at activation |
-| Yard-only configure without operation | `machinery-configure.ts:83-87` | source-verified | Reachable | Fail — SLBLADE-004 |
-| Distinct attachment required by a job | no `requiredAttachmentId` gate in `machine-capability.ts` | source-verified | Effective | Fail — SLBLADE-003 |
+**Evidence matrix:** 0.5 h / 8 kph — source-verified (`machinery.ts:775-790`; blade row `working_speed_kph: null` → fallback 8). Self-propelled/no hp gate — source-verified (`equipment.json:468-470`; hp gate only when `requiredPowerHp !== null`). Mismatched job refused — source-verified at engine (`machine-capability.ts:347-386`), but see BLF-01/BLF-02 for public reachability.
 
-## Full trace
-
-- **Public tool / schema:** `configure_machine` (`phase M/A/E`, schema admits `attachmentId`, `machineId`, `operation`, option/weight/field aliases — `input-schema-fallbacks.json#configure_machine`).
-- **Availability:** no availability predicate; cash checked for factory options only (`machinery-configure.ts:346-352`).
-- **Handler / mutation:** resolves `attachmentEquipmentId` from fleet or catalog, calls `checkMachineConfigure`, stamps `attachmentId` / `configure.attachmentId`, charges `switchHoursPending`/`switchKm` to a bound live order and pays the operator (`machinery-configure.ts:561-624`), or reports `plannedOnly: true`.
-- **Scheduler/Night:** switch hours become progress overhead via `MAX_SWITCH_HOURS_PENDING` (`engine/scheduler/work-orders.ts`).
-- **State / invariants:** `machine.attachmentId`, `machine.configure`; `assertStateInvariants` validates installed-field seam (`:1114-1135`).
-- **Observation / recovery:** `get_machinery_status` reports `attachmentId`, `headerId`, `switchHours`/`switchKm` in tool data; `IMPLEMENT_INCOMPATIBLE` names `configure_machine` at activation.
-- **NAV:** factory options raise `fullConditionValueCents` and recompute resale (`machinery-configure.ts:485-536`).
-
-## Finding references
-
-- SLBLADE-003 (Medium), SLBLADE-004 (Medium), SLBLADE-007 (Low).
+**Finding BLF-02 (Medium):** configure-before-bind is refused (`registry/machinery-configure.ts:143-165`). Fix: treat explicit `operation` as sufficient for loader attachments or document the two-step order. **Regressions:** positive — configure with `operation='construct'` stamps the blade and charges 0.5 h/4 km; negative — no operation and no bound order → `IMPLEMENT_INCOMPATIBLE`.

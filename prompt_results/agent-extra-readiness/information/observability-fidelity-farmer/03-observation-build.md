@@ -1,27 +1,17 @@
 # Stage 3 — Observation build
 
-This stage verifies that `buildObservation` is derived from canonical state with fidelity applied only at a later presentation layer.
+Is `buildObservation` derived from canonical state with fidelity applied only at presentation?
 
-## Live caller chain
+## What works
 
-- `src/farmbench/engine/observe.ts#buildObservation:667-…` is called by `cachedObservation:89-108` (identity-keyed cache), which is called by `src/farmbench/providers/prompt.ts#buildDayPrompt:216-228`.
-- The dispatcher's `get_observation` handler reaches the same builder, then wraps it with session context in `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext:56-68`.
-- `src/farmbench/validity/performance.ts:169` also benchmarks `buildObservation(run.state)` directly.
+- `buildObservation` (`src/farmbench/engine/observe.ts`, aggregation in `src/farmbench/engine/observe-views.ts`) reads an already-settled `FarmState` and emits `Observation`; architecture doc confirms the engine denylist includes `observe`, so state transitions cannot import the observation layer (`lat.md/architecture.md#Module layers`). **[source-verified]**
+- Fidelity is applied *after* build in two independent presentation sites: prompt (`src/farmbench/providers/prompt.ts:373-390`) and read tool result (`src/farmbench/runner/dispatcher-transcript.ts:88`). Neither mutates `state`. **[source-verified]**
+- `get_observation` handler returns `buildObservation(state, ...)` unchanged with only `rumours` added (`src/farmbench/tools/registry/observe.ts:306-323`); projection happens later in the dispatcher. **[source-verified]**
 
-## Verdict: fidelity is correctly applied after the observation is built
+## What is broken / missing
 
-`ObservationOptions` (`observe.ts:615-628`) contains only `includeYesterday`, `transcript`, `navCents` and `rounds`; there is no `level`, `seed` or `fidelity` input. The field/herd projections in `buildObservation:672-748` read `field.soil.waterMm`, `field.soil.temperatureC`, `field.gddAccrued`, `herd.healthPct` and `herd.feedReserveKg` verbatim. Probe §8 confirmed:
+- `OBSERVATION_BODY_CACHE` (`src/farmbench/providers/prompt.ts:421-431`) is keyed by `observability:perturbation:transcript-lengths`, not by fidelity-specific noise seed content; since noise is derived from `run.seed` it is deterministic, so no cross-fidelity collision occurs in practice. **[source-verified]**
 
-- `obs.fields[0] = {id:"F-001", soilWaterMm:140, soilTemperatureC:10, gddAccrued:0, soilNitrateKgHa:35}` at every level.
-- `applyObservability` changes the copy (`soilWaterMm 148.57`, `soilTemperatureC 9.2`) but leaves both the `FarmState` and the original observation JSON unchanged.
-- `cachedObservation` keys by state identity plus options (`observe.ts:60-80`), so a fidelity-transformed view is never written back into the shared cache.
+## Fix
 
-This part of the intent holds: **no fidelity reaches canonical state through the observation builder**. The state-hash divergence reported elsewhere comes from run-config/provenance stamping (F1), not from `buildObservation`.
-
-## What the agent sees before it acts
-
-`lat.md/tools.md#Observations` lists the promised view: readiness, pendingInputs, work orders, alerts, deadlines, NAV, opportunities. Probe §9 found 403 registered tools but only `get_observation` with a fidelity/observability-related name; the active level is instead discoverable from the `observability` metadata embedded in the prompt/observation. `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor:374-378` and `#toolArgSchema:553` are live via `src/farmbench/tools/registry.ts:238-243,297-298,338-342`, so read/enabling tools are schema-visible; this seam is not the source of the fidelity leak.
-
-## Residual risk
-
-Because the projection happens *after* `buildObservation` at two separate boundaries (prompt rendering and read-tool results), there is no single place that can answer "give me the canonical value behind this noisy reading." That missing capability is F6. Keep `buildObservation` fidelity-free; fix the surrounding surfaces instead.
+None required for canonical isolation; optionally include `level` explicitly in the cache key for clarity.

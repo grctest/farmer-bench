@@ -1,24 +1,45 @@
-# Stage 9 — Owner duties and interactions with crops, herds, machines, stakeholders
+# Stage 9: Owner duties and interactions with crops, herds, machines and stakeholders
 
-Verdict: **Fully functional** for source-verified reachability. Owner string id binds real crop work orders, hazardous chores record real exposure, machine operations are gated by the same qualification predicate, and stakeholder/delegation tools reach the same engines. No runtime probe was performed.
+## Auditor stance
+
+Persona: seed `farmbench-audit-049-owner` (analysis only, not executed), ruleset `standard`, opening scenario = owner-only farm with `W-owner` as the sole worker and zero cash wage bill, horizon 365 days / M-A-E-N. The owner is a daily working resource, not a household simulation.
+
+**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Trace element | Current reality (source-verified) | Exact source symbol | Class |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Public tool/action + schema | `start_work_order`/`activate_work_order` (requires `workOrderId`, `machineId`, `operatorId`), `manage_livestock`, `bin_entry`, `delegate_work_order`, `sell_spot`/`settle_elevator` via market groups. | `tools/registry/scheduler.ts:270-278`; `tools/registry-work-order-activation.ts`; `tools/input-schema-fallbacks.json` | source-verified |
-| Registration / availability | Crop work-order tools available in M/A/E; `delegate_work_order` gated on employed hand; `get_action_capacity` always readable. | `tools/registry.ts:498-517`; `tools/registry/delegation.ts:250-252` | source-verified |
-| Handler | Activation validates owner availability/fatigue and binds; dispatcher records owner exposure for hazardous tools after `OK`. | `tools/registry-work-order-activation.ts:150-304`; `runner/dispatcher.ts:1439-1448` | source-verified |
-| Engine mutation | Scheduler advances orders into crop stands/inventory (`applyCropWorkOrderCompletion`); livestock tools mutate herd state directly; exposure seam updated with PPE-derived guard flag. | `engine/crop-completion.ts`; `runner/dispatcher.ts:165-193`; `engine/owner-exposure.ts:53-76` | source-verified |
-| Scheduler/Night caller | `runScheduler` in canonical tick order; `runNightDomainPasses` runs herd work, processing, forage, water, etc. on owner-only farms. | `engine/tick.ts#CANONICAL_SYSTEM_ORDER`; `engine/labor-system.ts:582-614`, `:649-673` | source-verified |
-| Persisted state + invariants | Orders, workQuality, exposure and injury seams validated by invariant hub; catalog references detached at commit. | `engine/state/invariants.ts:89-104`; `engine/facade.ts:318-324` | source-verified |
-| Observation / alert | `buildObservation` publishes work orders, `pendingInputs`, opportunities with `tool`/`requires`, and owner recovery alternatives when injured. | `engine/observe.ts`; `engine/observe-alerts.ts:1027-1035` | source-verified |
-| Ledger / NAV settlement | Field work posts fuel/wear/seed through ledger; sales post cash through state-derived prices; owner labour adds no wage. | `engine/scheduler/index.ts`; `engine/labor-system.ts:708-886` | source-verified |
+| Work orders | operatorQualifiedForOperation (scheduler/index.ts:270-394) binds owner to operations | source-verified | crop/machine work reaches scheduler |
+| Standing chores | advanceStandingDuties (workforce.ts); routine-husbandry owner exemption (routine-husbandry.ts:116,135,156) | source-verified | owner can perform chores without hired certification |
+| Observation | buildObservation / ownerStatusPayload (wellbeing-system.ts:433-481) | source-verified | publishes hours, fatigue, availability, capacity multiplier, blocked capabilities |
 
-## Owner-blocked day usefulness
 
-When the owner is injured, `operatorQualifiedForOperation` rejects `W-owner`, `activate_work_order` returns `OPERATOR_EXHAUSTED` with `reason: owner_unavailable`, the scheduler pauses bound orders with `PAUSED_OWNER_INJURY`, and `ownerRecoveryGuidance` publishes alternatives (`rest_until_fit`, `end_day`, or `assign_task`/`delegate_work_order` when a crew exists) into observation and alerts. That is an actionable state, not a dead end. However, the healthy opening farm has no owner block in `buildObservation` (stage 11 / FO-05).
+## Complete trace (all gates, source-verified)
 
-## Gate assessment
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-Exposed, reachable, executed, effective, observable, settled all pass in source. Repeatability not probed. No finding raised.
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
+
+
+## Stage-specific trace
+
+Owner availability and next enabling tool are published by `get_owner_status` and `ownerRecoveryGuidance` (wellbeing-system.ts:494-510), which returns rest/hire/delegate alternatives.
+
+## Stage findings and fixes
+
+
+
+## Positive / negative regression scenarios
+
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

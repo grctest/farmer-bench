@@ -1,38 +1,38 @@
-# Stage 1 — Identity, catalog and acquisition
+# Stage 1 — Identity, catalog and acquisition — Row-crop tractor (150 hp) (`row_crop_tractor_150`)
 
-**Stage verdict:** Functional for identity and the three price paths; Partially functional for NAV basis and lease state. Evidence `source-verified` / `committed-artifact`; runtime `not re-probed`.
+Gate classification: **Fully functional (Exposed/Reachable/Executed/Effective)**.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `row_crop_tractor_150` loads once, T2 / 150 hp / 14 L/h / 250 L / 7-day lead | `catalog/data/equipment.json:31-57` (id at `:32`, name `:33`, tier `:35`, power `:37`, fuel `:42`, prices `:46-48`, lead `:55`, tank `:56`); `catalog/equipment.ts#parseEquipmentCatalog:164-197` (duplicate-id throw `:172-174`); `loadEquipmentCatalog:156-161` | `source-verified` + `committed-artifact` | Exposed | Pass |
-| `EQUIPMENT_OPERATIONS` lists `transport_machine`; `validateMachine` admits it | `catalog/equipment.ts#EQUIPMENT_OPERATIONS:8-29` (`transport_machine` at `:27`); `#validateMachine:200-221`; `#assertOperationCoverage:245-266` | `source-verified` | Exposed | Pass |
-| `get_machinery_status` exposes condition, hours, delivered, service clock, resale/sale quote | `tools/registry/machinery.ts#get_machinery_status:184-305` (fields `:239-300`); registered once in `machineryToolEntries:180` and `registry.ts:169` | `source-verified` | Observable | Pass (cold-start field inverted — `RC150-002`) |
-| `buy_machine` 7,000,000¢ new / 3,675,000¢ used / 157,500¢ lease; prices from catalog | `catalog/data/equipment.json:46-48`; `tools/registry/machinery.ts#buy_machine:309-506` (cost `:352-354`); `#lease_machine:683-840` (monthly `:705-725`, 12 payments `:763-779`) | `source-verified` | Executed / Effective | Pass |
-| Used minted at condition 58 / 2000 h, not a caller value | `engine/machinery.ts#USED_MACHINE_CONDITION:335`; `machinery.ts:434-445` (`condition: used ? 58 : 100`, `engineHours: used ? 2000 : 0`, `lastServiceEngineHours` likewise) | `source-verified` | Executed | Pass |
-| 7-day lead actually delays availability | `equipmentLeadTimeDays:348-365` (catalog value wins over T2 fallback 14); `machinery.ts:355,425-429` stamps `availableYearIndex/Day`; `machineDelivered:390-398`; `applyDeliveryNotices:machinery-system.ts:843-860` | `source-verified` | Effective | Pass |
-| Cash, inventory and NAV post once | `applyEffects` posting at `machinery.ts:463-483` (`equipment`/`cash`); `equipment-acquisition.ts#buyMachine:17-44` (`cashAlreadyPosted`); `scoring.ts:461-464` NAV sums `resaleValueCents`; `ledger.ts#postLedgerEntry:132` | `source-verified` | Settled & durable | Pass |
-| Used-mint NAV basis is condition-only, missing the 25% haircut | `machinery.ts:438-445` (no `realisticResaleValueCents`); `engine/machinery.ts#realisticResaleValueCents:305-315`, `#USED_MACHINE_SALE_HAIRCUT_PCT:1143` | `source-verified` | Settled | **Fail** — 3,675,000 × 58/100 = 2,131,500¢ minted vs haircut basis ≈1,598,625¢ (`RC150-009`) |
-| Leased tractor is not stamped `leased`, so the auction guard is dead and repair basis collapses to 1¢ | `machinery.ts:785-811` (no `leased` on the machine object; `leased: true` only in returned `data` at `:821`); `machinery-auction.ts:44-49` checks `machine.leased === true`; `MachineState.leased?` at `state/land-state.ts:40` | `source-verified` | Effective | **Fail** (`RC150-010`) |
+| Claim (label) | Source |
+|---|---|
+| source-verified: catalog row row_crop_tractor_150 — T2, 150 hp, 14 L/h, 250 L, transport_machine | `catalog/data/equipment.json` |
+| source-verified: catalog load and operation union | `catalog/equipment.ts#parseEquipmentCatalog:177, #EQUIPMENT_OPERATIONS:8` |
+| source-verified: machine validation at catalog load | `catalog/equipment.ts#validateMachine:213` |
+| source-verified: status tool | `tools/registry/machinery.ts#machineryToolEntries:694 (get_machinery_status)` |
+| source-verified: acquisition/lease/sale helpers | `engine/equipment-acquisition.ts#buyMachine:53, #leaseMachineCostCents:107, #sellMachine:83` |
+| source-verified: starting fleet: condition 55 / 5,800 h / 3,800,000¢ resale | `catalog/data/equipment.json#starting_fleet` |
 
-Source-derived arithmetic (no runtime implication): used 150-hp tractor condition-only mint `3,675,000 × 0.58 = 2,131,500¢`; engine sale-quote basis `appraisalResaleCents` with 25% haircut ≈ `2,131,500 × 0.75 = 1,598,625¢` before hours/age factors. Lease totals `157,500 × 12 = 1,890,000¢`, first month posted now and 11 scheduled at 30-day intervals (`machinery.ts:763-779`; settled by `finance/obligations-night.ts#machineryLeaseNight:335`).
+## Full implementation trace
 
-## Full end-to-end trace
+**Public tool/action.** `buy_machine` (machine tool entry `tools/registry/machinery.ts#machineryToolEntries:864`), `get_machinery_status` (:694), `sell_machine` (:1493). Catalog authority is `catalog/data/equipment.json` row `row_crop_tractor_150` — `Row-crop tractor (150 hp)`, `T2`, `150 hp`, 14 L/h, 250 L tank, capabilities `transport_machine`; starting fleet: condition 55 / 5,800 h / 3,800,000¢ resale.
 
-- **Public tool / exact schema:** `buy_machine` (`action: buy`, phase `M/A/E`, generated closed schema admits `equipmentId`/`equipment_id`, `machineId`/`machine_id`, `used`, `financed`, `options`/`optionIds`/`option_ids` — `tools/input-schema-fallbacks.json#tools.buy_machine`); `lease_machine` (`action: lease`, same phase, `equipmentId`, `used` n/a, `options`); `get_machinery_status` (`action: status`, phase `*`).
-- **Registration / availability predicate:** each appears exactly once in `TOOL_REGISTRY` (`registry.ts#TOOL_REGISTRY:380-429`, `machineryToolEntries` spread at `:169`); uniqueness asserted at `registry.ts:431-441`; `providerVisibleTools:520-522` and `exportToolSchemas:586-615` publish them. `availableToolsForState:498-517` has no machinery predicate, so all three are always available in their phases.
-- **Handler:** `buy_machine` invoke `machinery.ts:315-505`; `lease_machine` invoke `:689-838`; status invoke `:190-303`.
-- **Engine mutation:** buy appends a `MachineState` with catalog-derived `equipmentId`, `purchaseCostCents`, condition/hours, lead stamp; lease appends a zero-basis machine plus 11 `lease_payment` scheduled rows; `buyMachine`/`sellMachine` in `equipment-acquisition.ts:17-68`.
-- **Scheduler / Night caller:** `applyDeliveryNotices` (`machinery-system.ts:843-860`) surfaces `MACHINE_DELIVERED` on the Night tick; `machineDelivered` gates binding (`scheduler/machine-capability.ts:93-104`); `machineryLeaseNight` (`finance/obligations-night.ts:335`) settles lease payments.
-- **Persisted state + invariants:** `machine.availableYearIndex/availableDay`, `condition`, `engineHours`, `fullConditionValueCents`, `resaleValueCents`; `assertStateInvariants` checks unique ids (`state/invariants.ts:795`) and safe-integer money (`state/invariants.ts:896-905`); `runTick` validates after every tick (`engine/tick.ts:102-104`).
-- **Observation / alert:** status fields at `machinery.ts:239-300`; `MACHINE_DELIVERED` notice is **passive** (no `NOTICE_TOOL_BY_CODE` entry — `observe-alerts.ts:1495-1547`, `RC150-007`).
-- **Ledger / NAV settlement:** `equipment`/`cash` debit/credit at `machinery.ts:463-480`, `applyEffects` recomputes `cash`; `scoring.ts:461-464` adds `resaleValueCents` to machinery NAV with 0.75 forced-liquidation haircut (`scoring.ts:658`).
-- **Callers / rollback / duplicates / units:** catalog lookup fails `CATALOG_UNAVAILABLE`/`UNKNOWN_EQUIPMENT` (`:321-330`); duplicate id → `DUPLICATE_MACHINE` (`:359-363`); insufficient cash → `INSUFFICIENT_CASH` (`:418-424`) with unchanged state; integers from catalog; no caller-supplied price.
+**Schema/registration.** One entry per name asserted by `TOOL_REGISTRY`; provider-visible via `registry.ts#providerVisibleTools:736` / `#exportToolSchemas:802`; closed generated schemas plus declared aliases. No placeholder entry.
 
-## Finding references
+**Availability.** `registry.ts#availableToolsForState:714` filters by phase/domain; machine tools are `M/A/E`, status `*`. Tier access is state-derived through `machineTierAllowedFor` (`equipment-acquisition.ts:38`); cash and delivered-state gates are handler-side.
 
-- `RC150-002` — cold-start risk inverted in status (High).
-- `RC150-009` — used-mint NAV basis missing haircut (Medium).
-- `RC150-010` — leased state not persisted; dead auction guard and 1¢ repair basis (Medium).
-- `RC150-007` — delivery notice passive (Medium).
+**Handler → engine mutation.** `buy_machine` resolves the catalog row, charges new 7,000,000¢ / used 3,675,000¢ / lease 157,500¢ per month from state, stamps `availableYearIndex`/`availableDay` from the published 7-day-day lead (`machinery.ts#dayOrdinal:545`), and mints a used unit at `USED_MACHINE_CONDITION` 58 and 2,000 h (`machinery.ts:1192`) with resale via `realisticResaleValueCents` (`machinery.ts:1197`). `buyMachine` (`equipment-acquisition.ts:53`) adds the asset and records purchase basis; ledger posting recomputes cash once.
+
+**Scheduler/Night.** Delivery is gated by `machineDelivered` (`machinery.ts:567`); expired leases are repossessed at Night by `repossessExpiredLeases` (`machinery-system.ts`).
+
+**Persisted state/invariants.** Machine condition, engine hours, full-condition value basis, resale, tank and delivered stamp persist; `invariants-foundation.ts` bounds condition and tank fields.
+
+**Observation/alert.** `get_machinery_status` publishes condition, hours, cold-start risk (`machinery.ts:800-804` uses `coldStartFailureRisk(machine.winterDiesel === true, freezing)`, matching the Night roll) and delivery/lease stamps.
+
+**Ledger/NAV/settlement.** Acquisition posts equipment↔cash once; NAV reads `resaleValueCents` via `scoreFarmRun`; a used unit is minted at the engine sale-quote basis so NAV cannot be inflated at purchase.
+
+## Conclusion
+
+Catalog identity, all three prices, the 7-day-day lead and the used mint are state-derived and live. Fully functional.
+
+Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.

@@ -1,35 +1,52 @@
 # Stage 3 — Best and worst field conditions
 
-**Stage verdict: Fully functional at source level.** Workable-moisture passes and frozen/wet refusal are real gates with priced consequences; runtime not re-probed.
+**Scope:** the single `field_cultivator_15ft` machine (`Field cultivator (15 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-## Persona trace
+**Stage verdict:** Partially functional — see notes and evidence matrix
 
-The agent reads field water/temperature/trafficability before committing a 4.6 m pass; a waterlogged or frozen field is refused (or, with explicit `trafficOverride`, worked with higher wear/fuel).
+## Gate matrix
 
-### Evidence matrix
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
-| Trace element | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| Public tool / action + schema | `get_field_status` / `observabilityToolEntries` (`tools/registry/observability.ts:290-319`) returns `soilWaterMm`, `soilTemperatureC`, `trafficable`, `trafficabilityReason`, `tillageSystem`, `compaction`, `residueKgHa`, `weedSeedbank`; `start_work_order` schema admits `trafficOverride` | source-verified | Exposed / Observable | Pass |
-| Registration / availability predicate | `observabilityToolEntries` (`tools/registry.ts:68`) and work-window tools (`registry/work-windows.ts`) registered once; `start_work_order` M/A/E | source-verified | Exposed | Pass |
-| Handler | `createOperationWorkOrder` (`registry-work-orders.ts:184-235`) applies `workWindowGate` for spray/harvest; for `till` it relies on the scheduler trafficability gate; `trafficOverride` stamped on order (`:191,384`) | source-verified | Executed | Pass |
-| Engine mutation | `runScheduler` (`scheduler/index.ts:549-565`) pauses active orders on `!field.trafficable` unless `trafficOverrideFor(order)` (`:361-366`); queued orders skip non-trafficable fields (`:722-729`); `isTrafficable`/`soilTrafficabilityReason` (`soil.ts:462-472,630-632`) gate on frozen `temperatureC < 2` and saturated water/WFPS | source-verified | Effective | Pass |
-| Scheduler / Night caller | `createMachinerySystem.run` (`machinery-system.ts:150-181`) builds `MachineWeatherContext` from soil/weather (`workWeatherContext`, `:97-140`); `weatherWearMultiplier` mud ×2.5, frozen ×1.6, forced ×1.5 (`:95-118`, constants `:75-91`); `terrainFuelUplift` mud 0.15/frozen 0.05/forced 0.10 (`:121-140`); forced context in `scheduler/index.ts:1180-1201` | source-verified | Effective | Pass |
-| Persisted state + invariants | `field.trafficable`, soil `waterMm`/`temperatureC` persisted (`state/field-state.ts`); `WorkOrderState.trafficOverride` (`work-orders.ts:321-322,453-456`) | source-verified | Settled | Pass |
-| Observation / alert | `FieldObservation` includes `trafficabilityReason` (`observe.ts:509-549`); `workWindowAlerts` feed `buildObservation` (`lat.md/weather#Work windows`) | source-verified | Observable | Pass |
-| Ledger / NAV settlement | Forced work extra mud wear/fuel priced at completion (`scheduler/index.ts:1563-1585`: `tillageFactor`, `weatherWearMultiplier`, `postWorkOrderCosts`) | source-verified | Settled | Pass |
+## Evidence matrix
 
-## Full trace
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| field_cultivator_15ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-1. **Public tool/action + schema**: `get_field_status` and the compact observation disclose soil water, temperature and trafficability reason before the pass; `trafficOverride` is an explicit, recorded choice.
-2. **Registration/availability**: both tools registered once; no state predicate hides them.
-3. **Handler → engine mutation**: a non-trafficable field pauses (not silently accepts) an active `till` order with reason `field not trafficable`; queued orders are skipped until conditions clear.
-4. **Scheduler/Night caller**: mud/frozen/forced wear multipliers and fuel uplifts are live in both the per-tick machinery wear calculation and the completion cost posting.
-5. **Persisted state/invariants**: trafficability and the override stamp survive ticks; invariants require bound machine/operator but allow paused weather orders.
-6. **Observation/alert**: the refusal is specific and the agent can see why; forced work is visibly more expensive.
-7. **Ledger/NAV**: extra mud wear posts to `repairs`, extra fuel to `fuel`, balanced against cash.
-8. **Evidence class**: all `source-verified`.
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-## Gate assessment
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-Exposed / Reachable / Executed / Effective / Observable / Settled: **Pass**. Repeatable: source-pass (deterministic soil/weather streams), runtime not re-probed. Note: the trafficability gate uses `field.trafficable` persisted by agronomy; forced override deliberately bypasses it with priced consequences, matching the design intent.
+## Stage notes
+
+- Trafficability pauses active work orders (`src/farmbench/engine/scheduler/index.ts:824-845`); frozen fields are paused before wear in the Night pass unless `trafficOverride` is set (`src/farmbench/engine/machinery-system.ts:233-265,426-435`).
+- Weather wear ×2.5 mud / ×1.6 frozen / ×1.5 forced is applied through `weatherWearMultiplier` (`src/farmbench/engine/machinery.ts:152-175`).
+- `get_field_status` publishes `trafficable`, `soilWaterMm`, `soilTempC` and `trafficabilityReason` before the agent commits (`src/farmbench/tools/registry/observability.ts:517-564`).
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

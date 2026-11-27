@@ -1,24 +1,17 @@
-# Stage 5 — Cross-instrument gates (option position)
+# Stage 5 — Cross-instrument gates (`option position`)
 
-Verdict: **pass** — covenants, lien release and insurance-maintained requirements gate sale/payment outlets; option premium itself has no counterparty gate but cannot be caller-forged. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Engine | `lienSaleGuard`/`pledgedSaleAllowed` (`lender.ts:661-691`); 7 `LENDER_COVENANTS` with thresholds 500,000¢ / 0.6 / 1.2 / 200,000¢ and `COVENANT_CHECK_DAY = 306` (`lender.ts:66-88`); `covenantResults` evaluates them (`:330-385`). |
+| Scheduler/Night | `covenantsNight` evaluates against `computeNav(next).total` (`finance/lending-night.ts:163-189`). |
+| Options-specific risk | `optionMarginCents` short margin from catalog `margin_pct` (`options.ts:186-198`); `OPTION_MAINTENANCE_MARGIN_RATE = 0.2` (`:335`) above posted margin; `optionMarginCallCents` (`:490-509`); live Night margin calls (`financial-lifecycle.ts:155-206`). |
+| State/invariants | Positions/margins bounded by advanced-systems invariants. |
+| Observation/alert | Margin calls emit notices with disclosed shortfall. |
+| Ledger/NAV | Margin debit/credit legs balanced; no free cash. |
+| Symbols | `lender.ts#lienSaleGuard/#COVENANT_THRESHOLDS`; `options.ts#OPTION_MAINTENANCE_MARGIN_RATE`; `financial-lifecycle.ts` margin-call block. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `LENDER_COVENANTS` + thresholds + day 306 | source-verified | `lender.ts:55,69,77` | pass |
-| `lienSaleGuard` at 16 live sale call sites | source-verified | `lender.ts:650`; grep | pass |
-| `open_option`/`settle_option` ignore caller price args | source-verified | `advanced-systems.ts:710-712,856-...` | pass |
-| Insurance-maintained covenant | source-verified | `lender.ts#covenantInputsFromState:761` | pass (proxy, F-12) |
+**Evidence matrix:** published covenant constants and lien gate — source-verified; maintenance-margin seam live — source-verified; sale outlets calling the lien guard — source-verified.
 
-## Full trace
-
-- **Public tool/action + schema:** `open_option`, `settle_option`, sale tools, `release_lien`.
-- **Registration/availability:** one registration each.
-- **Handler:** `lender.ts#lienSaleGuard/#checkLenderCovenants`; option handlers use engine mark.
-- **Engine mutation:** covenant markers; option position state.
-- **Scheduler/Night:** `covenantsNight` from day 306; `advanceFinancialLifecycles` for options.
-- **Persisted state/invariants:** advanced-systems + invariant hub.
-- **Observation/alert:** `SALE_REQUIRES_LIEN_RELEASE → release_lien`; `COVENANT_* → get_lender_status`.
-- **Ledger/NAV:** no cash on blocked sale; option settlement posts to marketing/cash.
-- **Fix refs:** F-12 (cross-cutting).
+**No finding at this stage.** **Regressions:** positive — an adverse mark triggers a margin call of the published shortfall; negative — a long position posts no margin and cannot be called.

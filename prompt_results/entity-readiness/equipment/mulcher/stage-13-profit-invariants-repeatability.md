@@ -1,82 +1,50 @@
 # Stage 13 — Profit, invariants and repeatability
 
-The final stage asks the persona to reconcile a fixed-seed 365-day season, repeat
-it, and prove guard paths fail safely. No dispatcher probe was authorized, so
-this stage is explicitly source-only and reports economic viability as **not
-verifiable**.
+**Scope:** the single `mulcher` machine (`Mulcher`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class | Gate |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Fixed seed is published once and shared by settlement/auction | `facade.ts#createRun` → `run-config.ts#publishWeatherSeed`; `machinery.ts#auctionRealisedGrossCents` uses `seed` argument | source-verified | Repeatable |
-| Four phases / 365 days / 1460 ticks per year | `clock.ts#PHASE_WINDOWS`; `core/calendar.ts#absoluteRunDay`; `tick.ts#runTick` | source-verified | Repeatable |
-| Tick order includes machinery (scheduler and Night passes) | `tick.ts#CANONICAL_SYSTEM_ORDER`; `systems.ts#createStandardSystems`; `machinery-system.ts#createMachinerySystem` | source-verified | Executed |
-| Invariants on every tick and persisted read | `invariants.ts#assertStateInvariants` | source-verified | Settled |
-| NAV includes owned machines, forced-liquidation haircut 0.75 | `scoring.ts:461-462,658,1176` | source-verified | Settled |
-| Multi-year state seams (condition, hours, service, intercrop memory) persist across year boundary | `MachineState` fields; `intercropping.ts#terminateIntercrop`; `carry-over.ts` | source-verified | Repeatable |
-| Live cost inputs exist (12,000,000¢ purchase, 630,000¢ used, 27,000¢/mo lease, 120¢/L + 15¢ fuel, 2%/5% bulk, 8,500¢ lay-up, 12,000¢ + 2% service, parts/express repair, 3% + 15,000¢ auction) | stage 2/6/7/8/9/11 symbol table | source-verified | Effective (inputs live) |
-| Work rate is caller-controlled, and two termination paths bypass machinery | `tools/registry-work-orders.ts:316-320`; `intercropping.ts:354-403` | source-verified | Effective — MUL-003/009 |
-| Published reference flags are checked bidirectionally; seed 3 profitable, seeds 1–2 unprofitable | `README.md:3-5`; `CHANGELOG.md:3-14`; `docs/reference/scripted-year-baseline.json` | committed-artifact | historical context only |
+| mulcher catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema.** Entire mulcher tool surface
-  (`buy_machine`, `lease_machine`, `start_work_order`, `configure_machine`,
-  `refuel`, `repair_machine`, `schedule_maintenance`, `lay_up_machine`,
-  `terminate_crop`, `sell_machine`, auction tools, `get_machinery_status`), all
-  phase `M/A/E` or `*`, all with closed provider-facing schemas via
-  `exportToolSchemas` (`registry.ts:586-619`).
-- **Registration / availability predicate.** `TOOL_REGISTRY` is immutable and
-  name-unique (`registry.ts:380-441`); `providerVisibleTools` (520-522);
-  `availableToolsForState` (498-517).
-- **Handler.** Dispatcher path `createSession` → `invokeTool` → validation
-  (`tool-validation.ts#validateToolArgs`, 31-...) → `normalizeToolArgKeys`
-  (`dispatcher.ts:1387`) → `tool.invoke` → `toolStatusForCode` → idempotency
-  (`dispatcher.ts:774-867,1513-1527`). `invokeBatch` rolls back on failure.
-- **Engine mutation.** All acquisitions, work, wear, service, repair, lay-up and
-  disposal mutate canonical `FarmState` copies; `applyEffects` recomputes cash
-  from the ledger so postings are single-source.
-- **Scheduler / Night caller.** `runTick` advances the clock, runs systems in
-  `CANONICAL_SYSTEM_ORDER`, and calls `assertStateInvariants`;
-  `createMachinerySystem#run` performs fuel, wear, breakdown, service, lay-up
-  and cold exposure on the appropriate ticks.
-- **Persisted state + invariants.** Machine identity/hours/condition, work orders
-  with resume conditions, ledger postings and NAV all survive ticks and phase /
-  year boundaries; `assertStateInvariants` runs on snapshot reads.
-- **Observation / alert.** `buildObservation`/`observe-alerts` publish deadlines,
-  enabling tools and the four-item opportunity slice; `get_machinery_status`
-  exposes condition, hours, service countdown and quotes.
-- **Ledger / NAV settlement.** `postLedgerEntry`/`applyEffects` post once;
-  `scoreFarmRun` counts the asset while owned and proceeds once after sale;
-  `terminalSettlementPayout` applies only on forced-liquidation attempts.
-- **Exact symbols:** `createRun`, `publishWeatherSeed`, `runTick`,
-  `CANONICAL_SYSTEM_ORDER`, `createSession`, `invokeTool`, `validateToolArgs`,
-  `normalizeToolArgKeys`, `assertStateInvariants`, `scoreFarmRun`,
-  `computeDetailedNav`, `autoResumeDecision`.
-- **Evidence class:** source-verified for code; committed-artifact for the
-  published reference; no runtime-probed evidence.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Verdict by gate
+## Stage notes
 
-Exposed PASS · Reachable PARTIAL · Executed PARTIAL · Effective PARTIAL ·
-Observable PARTIAL · Settled PASS · Repeatable **not verifiable at runtime**.
+- Tick/ledger/invariants are live; no fixed-seed run was authorized. Technical support is source-supported; mulcher profitability and the biomass-N value are **not verifiable** from source alone.
 
-## Technical-support result
+## Linked findings
 
-**Partially supported.** The dispatcher plumbing, catalog identity, acquisition,
-ledger, scoring and most observation loops are live. The mulcher-specific
-compatibility, capacity, dry-tank and lay-up gates are not (MUL-001–006), so a
-fixed-seed season cannot be said to require or correctly exercise the machine.
-
-## Economic result
-
-**Not verifiable.** Source-only arithmetic proves the cost inputs are live, but
-it cannot prove a dispatcher run succeeds. Caller-controlled work rates
-(MUL-003) and a zero-cost machine-independent cover-termination path (MUL-009)
-mean neither generic reference profitability nor a selected seed establishes
-mulcher profitability. No per-seed mulcher NAV/cash delta was computed because
-runtime probing was not authorized.
-
-**Stage verdict: partially functional technically; economic viability not
-verifiable.**
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

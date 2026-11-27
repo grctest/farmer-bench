@@ -1,37 +1,43 @@
-# Stage 3 — Reserves
+# Stage 3: Reserves — body-condition-reserve-farmer
 
-## Stage verdict: Partially functional
+## Stage verdict
 
-`manage_livestock action=reserves`, feed/water top-ups, quality reports, freeze fractions and nominal feed valuation are live and head-scaled, but the recovery alert names a non-existent tool.
+Partially functional (source-verified).
 
 ## Scope
 
-Trace reserve reads, feed/water top-ups, quality reports, freeze effects and nominal stored-feed valuation.
+`manage_livestock action=reserves`, feed and water top-ups, quality reports, freeze effects and nominal stored-feed valuation.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `manage_livestock` livestock `*`, `manage_water` livestock `*`, foundation herd status `*` | source-verified |
-| Provider schema/fallback/aliases | `action`, `head`, `unit`, `herd_id`, `quantityKg`, `litres` admitted by `manage_livestock` fallback; `reserves` action in handler table | source-verified |
-| Dispatcher validation | `validateToolArgs`, alias normalization, herd prerequisite via `availableToolsForState` | source-verified |
-| Handler | `manageLivestock` dispatches feed/collect/water/sell through its action table (tool-plumbing.md#livestock tool tables); reserve reads in `registry-livestock-depth.ts:193` and `foundation.ts:214` | source-verified |
-| Engine | `reserveQualityReport` scales need by `head` (livestock-reserves.ts:295-345), `waterFreezeFraction` (100), `conditionScoreFromHealth` (124) | source-verified |
-| Night caller | `advanceHerdForTick` applies freeze and sufficiency (livestock-tick.ts:492) | source-verified |
-| Persisted state/invariants | `feedReserveKg`, `waterReserveL`, `feedReserveValueCents` checked by `assertLivestock` | source-verified |
-| Observation | `reserveAlerts` and `nutritionShareAlerts` in `domainObservationAlerts`, with `enablingTool:'feed_livestock'` | source-verified |
-| Ledger/NAV/scoring | `NOMINAL_FEED_VALUE_CENTS_PER_KG = 30` used in livestock-sales and intercropping feed value | source-verified |
+| Registry | `manage_livestock` multi-action entry routes feed/water/reserves actions | source-verified |
+| Coverage math | `reserveCoverageDays` and `reserveCoverageDaysForHerd` divide persisted reserves by per-head needs | source-verified |
+| Quality | `reserveQualityReport` and `NOMINAL_FEED_VALUE_CENTS_PER_KG` value stored feed | source-verified |
+| Freeze | `waterFreezeFraction` reduces available water in winter | source-verified |
+| Allocation | `allocateSequentialShares` distributes feed/water deterministically | source-verified |
+| Alerts | `reserveAlerts`/`nutritionShareAlerts` name `manage_livestock`/`manage_water` | source-verified |
+| Ledger / NAV | Top-ups post cash once; feed value is carried in herd/reserve NAV | source-verified |
+| Invariants | Livestock invariants bound reserve quantities | source-verified |
 
 ## Positive path
 
-A feed top-up credits `feedReserveKg` and book value; a heated trough zeroes `frozenFraction`; `reserves` reports cover days at the correct head scale.
+A top-up raises persisted feed/water, extends cover days and improves the quality report on the next read.
 
-## Negative/guard path
+## Negative / guard path
 
-A sub-zero day without heat produces a frozen fraction and a medium `manage_water` alert; short cover produces a feed alert (but with a bad enabling tool).
+A frozen water source reduces usable water; the alert now points to the real tool. No new defect at this stage.
 
-## Findings
+## Exact source citations
 
-- **BC-01 (High):** `src/farmbench/engine/livestock-reserves.ts#reserveAlerts` line 796 and `#nutritionShareAlerts` line 872 advertise `feed_livestock`, which is absent from the registry (only `manage_livestock` action=feed exists). Fix: change both `enablingTool` values to `'manage_livestock'` with an `action:'feed'` hint, or register a validated `feed_livestock` alias in `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`.
+- src/farmbench/tools/livestock/livestock.ts#livestockToolEntries
+- src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays#reserveCoverageDaysForHerd#reserveQualityReport#NOMINAL_FEED_VALUE_CENTS_PER_KG#allocateSequentialShares#waterFreezeFraction
 
-Source label: source-verified throughout. No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+None open at this stage; prior BC-01 is closed.

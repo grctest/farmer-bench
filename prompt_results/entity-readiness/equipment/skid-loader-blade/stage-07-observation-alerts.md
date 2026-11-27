@@ -1,27 +1,18 @@
 # Stage 7 — Observation and alerts (`skid_loader_blade`)
 
-**Stage verdict:** Fully functional for disclosed machine state and enabling tools; the cold-start readout is neutral for this entity (SLBLADE-006). Evidence `source-verified`; runtime `not re-probed`.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `get_machinery_status` (phase `*`), `configure_machine` result, `get_observation`, `get_work_orders`, `get_notices`. |
+| Registration | Read-only tools admitted in all phases including reflection (`lat.md/tools.md`); single status entry. |
+| Handler | Per-machine condition, engine hours, service countdown, odometer, grounded/delivered, fuel/cold regime, lease/lay-up, attachment header ids and resale/sale quotes (`registry/machinery.ts:743-855`). |
+| Engine/scheduler | `lowFuelReserveObservation` and `machineHoursUntilService` are shared read authorities; mismatch alerts name `configure_machine`/`buy_machine`. |
+| State/invariants | Read-only; no mutation. |
+| Observation/alert | `buildObservation` publishes per-machine fuel reserve (`observe.ts:184-201`) and v6 machine rows with condition/grounded/available/cold-start risk plus `enablingTool: repair_machine` when needed (`observe-views.ts:1522-1541`). |
+| Ledger/NAV | Quotes disclosed (`saleQuoteCents`, `fullConditionValueCents`, `conditionAtResaleCents`, `:842-854`). |
+| Symbols | `registry/machinery.ts:694-860`; `observe.ts#buildObservation`; `machinery.ts#lowFuelReserveObservation`. |
 
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `get_machinery_status` discloses condition/hours/attachment/service/fuel/resale | `tools/registry/machinery.ts:717-829` | source-verified | Observable | Pass |
-| Catalog view lists this attachment next to loader | `tools/registry/machinery.ts:702-716` | source-verified | Observable | Pass |
-| `buildObservation` machinery readiness | `engine/observe.ts:1830-1852`, `:156-174` | source-verified | Observable | Pass |
-| Alerts name enabling tools | `engine/observe-alerts.ts:1037-1080`, `:1989` (`NOTICE_TOOL_BY_CODE`) | source-verified | Recoverable | Pass |
-| Cold-start risk disclosed | `tools/registry/machinery.ts:774-780` (`coldStartRiskPct: null` when no tank) | source-verified | Observable | Fail — SLBLADE-006 |
+**Evidence matrix:** condition/hours/attachment/service due — source-verified; next enabling tool — source-verified (`observe-views.ts:1538-1540`); published burn rate — source-verified gap (`pumpRateLPerHour` null for blade, BLF-04).
 
-## Full trace
-
-- **Public tool / schema:** `get_machinery_status` (phase `'*'`, generated closed schema), `get_observation`, `get_upkeep`, `get_safety_status`.
-- **Availability:** status read available in every phase; no prerequisite domain.
-- **Handler / engine:** `buildObservation` reads live `state.machinery.machines` and derives `grounded`, `available`, `layUpStructureId`, `coldStartRiskPct`, `mudWorkHours`; `observe-alerts` uses `validateRegisteredToolReference` so every enabling tool is live.
-- **Scheduler/Night:** observation rebuilt per dispatcher round (`runner/dispatcher.ts`); notices capped severity-first in `providers/prompt.ts#buildDayPrompt`.
-- **State / invariants:** read-only; no mutation.
-- **Ledger / NAV:** `conditionAtResaleCents`, `saleQuoteCents`, `fullConditionValueCents` disclosed.
-- **Recovery:** rejection codes `UNKNOWN_MACHINE`, `MACHINE_IN_USE`, `SALE_REQUIRES_LIEN_RELEASE`, `SERVICE_NOT_DUE` carry `enablingTool`; paused work orders name `repair_machine` + `activate_work_order`.
-
-## Finding references
-
-- SLBLADE-006 (Medium).
+**Regressions:** positive — status shows a separate blade row after purchase; negative — grounded blade read carries `repair_machine` and mutates no cash.

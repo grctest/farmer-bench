@@ -1,23 +1,35 @@
-# Stage 4 — Bounded step
+# Stage 4: Bounded step
 
-The report step must be seeded, bounded by the published band and isolated from other RNG domains.
+## Claim under audit
 
-## What works
+Does `reportStepBps` produce a seeded step within the published band?
 
-- `[src/farmbench/engine/market-rhythm.ts#reportStepBps]` (`market-rhythm.ts:59-68`) draws `uniform(seed,'markets.report',day,'report:<id>',0)` and returns `round((draw-0.5)*2*bandBps)`, i.e. a symmetric step inside the report's band. `[[lat.md/simulation#Determinism]]`
-- Bands come from the report table (90/120/140/180 bps; `:17-32`) and are applied once per report/year through the `appliedReports` marker (`:90-95,113-119`).
-- `tests/unit/engine/market-rhythm.test.ts` covers the four-report calendar and bounded behaviour (`tests/unit/engine/market-rhythm.test.ts:29-111`).
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| `reportStepBps` | source-verified | `market-rhythm.ts:60-68` — `uniform(seed,'markets.report',day,'report:<id>')` mapped to ±`bandBps` and rounded. |
+| Application | source-verified | `advanceMarketRhythmNight:96-109` applies the step to each affected crop price with a floor of 1 cent. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- The step is drawn *inside* the nightly application (`market-rhythm.ts:98`) and is never exposed before it lands, so an agent cannot plan around direction (Stage 1).
-- The step is additive to `pricesCents` (`:103-109`) with no persistence as a decaying basis; the next evening close overwrites it (Stage 5), so the realized capture window is at most the following day's evening tool phase.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Step | no caller bps | n/a | derived from seed and report band | finance Night | pricesCents changes once per `id@year` | `MARKET_REPORT` notice | sale quote changes with the close | `market-rhythm.ts#reportStepBps`, `#advanceMarketRhythmNight` | source-verified |
 
-- Persist the applied step as a slowly decaying basis term on market state (separate from `basePricesCents`) and echo `appliedReportId`, `stepBps`, `spotBefore/After` in the `sell_spot` result.
+## Verdict
 
-## Evidence
+**Fully functional (source).** Bounds and determinism are source-verified; actual seed-1 magnitudes were not probed.
 
-- `market-rhythm.ts:59-68,90-109`; `tests/unit/engine/market-rhythm.test.ts:29-111`; `[[lat.md/events-markets#Market report rhythm]]`.
-- Probe unrun (EIO); bounded draw verified by code and committed test.
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: every step is within ±band. Negative: an already-applied report is skipped on a replay.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

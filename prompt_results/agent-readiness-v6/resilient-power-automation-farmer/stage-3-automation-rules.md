@@ -1,47 +1,46 @@
-# Stage 3: Automation rules — resilient-power-automation-farmer
+# Stage 3: Automation rules — resilient-power automation farmer
 
 ## Stage verdict
 
-Partially functional (proposal/activation real; no auto-execution by design — source-verified)
+Fully functional at the technical layer (source-verified; runtime not re-probed).
 
 ## Scope
 
-`set_automation ruleType=irrigation_timer`, `buy_automation assetKind=irrigation_controller`, `activate_work_order`: threshold/amount bounds, power gates, stale-order cancellation, proposed-order creation, qualified activation and irrigation settlement.
+Irrigation timers, controller purchases, activation, threshold/amount bounds, power gates, stale-order cancellation and real irrigation settlement.
 
-## Evidence chain
+## Evidence matrix
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `set_automation` (`automation`/advanced group), `buy_automation`, `activate_work_order` (`scheduler`) — single registered entries | source-verified |
-| Provider schema / fallback / aliases | Fallback keys cover `ruleType`, `fieldId`, `triggerPct`, `amount`, `orderId`, `machineId`, `operator`; aliases mirrored at dispatch | source-verified |
-| Dispatcher validation | Dispatcher phase/schema/cash/id gates; `activate_work_order` checks operator qualification and phase | source-verified |
-| Handler | `runNightAutomations` → `createWorkOrder` `irrigate_run` with `needs_activation` notice; `activateOperationWorkOrder` binds resources | source-verified |
-| Engine mutation | `applyAutomationEffect` and crop-operations irrigate completion apply water once the order is active | source-verified |
-| Scheduler / Night caller | `runNightAutomations` is called by `scheduler/index.ts#runScheduler` Night; `advancePowerNight` follows it | source-verified |
-| Persisted state / invariants | Rules bounded by `assertAdvancedSystemsState`; proposed/queued/active order ids unique | source-verified |
-| Observation / alert | `buildObservation` surfaces `needs_activation` notices naming `activate_work_order` and work-order readiness | source-verified |
-| Ledger / NAV / scoring | Irrigation settlement posts electricity/water cost once; power cost posts separately at Night | source-verified |
+| Registry entry + phase | `set_automation` / `buy_automation` / `activate_work_order` in scheduler/operations groups | source-verified |
+| Provider schema / fallback | `ruleType`, `threshold`, `amount`, `assetKind`, `orderId` registered | source-verified |
+| Dispatcher validation | Threshold/amount bounds enforced in the engine before persisting a rule | source-verified |
+| Handler | `engine/automation.ts` rule builder; `engine/automation-effects.ts#applyAutomationEffect` | source-verified |
+| Engine mutation | Night pass creates proposed orders; `runNightAutomations` (`automation.ts:374`) called at `scheduler/index.ts:1858` | source-verified |
+| Scheduler / Night caller | Activation binds resources via `tools/registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
+| Persisted state / invariants | Standing rules and assets persist on extended systems; unique rule/asset ids | source-verified |
+| Observation / alert | `get_automation_status` exposes proposed vs active orders and prerequisites | source-verified |
+| Ledger / NAV / scoring | Irrigation completion consumes water and updates soil through the crop work-order path | source-verified |
 
 ## Positive path
 
-A timer below threshold with a serviced controller and adequate power creates one proposed `irrigate_run` order with an activation notice; activation binds a qualified operator and the order settles water.
+A powered irrigation controller with a valid timer proposes a bounded order each eligible night; activation binds a qualified resource and the completion settles real soil water.
 
 ## Negative / guard path
 
-A stale proposed order is canceled with `automation_stale`; `power_unavailable` emits a specific notice; a pending order prevents duplicate proposals.
+Without `powerAvailable`, the night pass does not propose/execute the irrigation effect; a stale proposed order is cancelled through the carry-over path with a priced sunk cost.
 
 ## Exact source citations
 
-- src/farmbench/engine/automation.ts#runNightAutomations
-- src/farmbench/engine/automation-effects.ts#applyAutomationEffect
-- src/farmbench/engine/scheduler/index.ts#runScheduler
-- src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder
+- `src/farmbench/engine/automation.ts#runNightAutomations`
+- `src/farmbench/engine/automation-effects.ts#applyAutomationEffect`
+- `src/farmbench/engine/scheduler/index.ts:1858`
+- `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`
 
 ## Evidence labels
 
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
+**source-verified**; no runtime probe.
 
 ## Stage-specific findings
 
-
-No source-verified finding at this stage; see `findings-and-fixes.md` for cross-stage items.
+No source-verified defect at this stage; proposed-versus-active ordering has live callers.

@@ -1,33 +1,31 @@
 # Stage 5 — Cure and store
 
-Stage verdict: **Partially functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-## Scope
+## Complete trace
 
-Optional `build_root_storage`, then `store_root_crop`: `handling_class=root`, curing/storability fields, weight-capacity conversion, structure cost, Night `advanceStoredCropQuality`, and that `manage_storage prep_bin` is a bushel-bin action, not root preparation.
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `rootQuantityCwt`, `rootOccupancyCwt`, profile `handling_class=root` and curing fields; `advanceStoredCropQuality` applies the clamp multiplier at Night. | `src/farmbench/tools/registry/storage.ts#storageToolEntries` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
-|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/operations.ts` (`build_root_storage`), `src/farmbench/tools/registry/storage.ts#storageToolEntries` (`store_root_crop`, `manage_storage`) | root tools registered once |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | `lotId`, `structureId`, `capacity`, `capacityUnit`, `unit` admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | typed validation |
-| Handler | `store_root_crop` invoke | catalog profile `handling_class === 'root'` gate; structure auto-create via `findOrCreateRootStructure` |
-| Engine mutation | `src/farmbench/engine/storage-logistics.ts#rootQuantityCwt`, `#rootOccupancyCwt`, `#rootQuantityFromCwt`, `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` | weight-unit capacity, Night shrink/regrade |
-| Scheduler / Night caller | `src/farmbench/engine/agronomy.ts` (`advanceStoredCropQuality` on Night completions), `src/farmbench/engine/market-system.ts` (second Night shrink path consuming `storageLossPct`) | confirmed Night call sites |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | structure capacity/unit checked |
-| Observation | `get_observation`/storage reads | stored lots and quality visible |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeDetailedNav` | structure cost and lot value once |
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `build_root_storage`, `store_root_crop`; `manage_storage prep_bin` is a bushel-bin action and is not used here. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `store_root_crop` validates root profile, structure capacity in cwt/short tons and posts storage cost; caller `clampCondition` sets persisted regime (F24-01). | `advanceStoredCropQuality` is called from `agronomy.ts`; `market-system.ts` explicitly skips root weight units to avoid a second shrink/debit. | `state.structures`, `state.inventory` lots with `storageQuality`, `ROOT_HOLDING_WINDOW_EXCEEDED` alert. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/tools/registry/storage.ts#storageToolEntries`; `src/farmbench/engine/storage-logistics.ts#rootQuantityCwt`; `src/farmbench/engine/storage-logistics.ts#rootOccupancyCwt`; `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`; `src/farmbench/catalog/data/grain-handling.json` | source-verified | Partially functional |
 
-## Positive path
+## Gate assessment
 
-`store_root_crop` rejects non-root profiles, non-root units, missing storability records, and capacity overflows; it converts cwt/t/short-ton consistently via `rootQuantityCwt`/`rootOccupancyCwt`. `manage_storage prep_bin` rejects non-bushel structures, so grain drying/bin prep is not applied to root lots. Night decay reduces quantity/value and regrades via `advanceStoredCropQuality` and the market system.
+Source-verified capacity/weight conversion and single-writer Night decay. F24-01 is a caller-trusted protection label with no cost or structure gate.
 
-## Negative / guard path
+## Findings touching this stage
 
-`NON_ROOT_CROP`, `INVALID_ROOT_UNIT`, `NO_ROOT_QUALITY`, `CAPACITY_EXCEEDED`, `INVALID_ROOT_STRUCTURE` all name enabling tools and leave state consistent.
+- **F24-01 (High):** `store_root_crop` accepts `clampCondition` (protected/warm/wet/frozen) or `frostProtection:true` from the caller and persists it on `storageQuality` with no structure, asset or cost requirement. `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` maps that label to 1 / 1.8 / 2.4 / 3 monthly loss, so a caller can self-declare `protected` and avoid spoilage for free.
 
-## Findings
-
-- **F24-01 (Medium):** the catalog `short_term_holding_hours` for root profiles is used only by `src/farmbench/engine/crop-quality.ts#rootHoldingDays` to derive sugar-beet curing days; no holding-window warning is emitted when a stored root lot exceeds its catalog window. Fix: add a holding-window alert in `advanceStoredCropQuality`/`store_root_crop` derived from `grain-handling.json` profiles.
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

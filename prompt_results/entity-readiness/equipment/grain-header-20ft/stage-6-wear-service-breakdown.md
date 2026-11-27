@@ -1,36 +1,40 @@
 # Stage 6 — Wear, service and breakdown
 
-**Verdict:** Mostly functional. Wear, condition-driven hazard, grounding, fuel burn, scheduled service cost/time and breakdown recovery notices are live. Service/condition alerts are hours-based and the breakdown path is per-machine.
+**Entity:** `grain_header_20ft` · **Verdict: Functional**
 
 ## Persona basis
-Seed none executed (runtime not re-probed); `standard`; opening `standard`; 365-day horizon. Evidence: source-verified.
+
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
 | Trace element | Source symbol / location | Evidence class |
 |---|---|---|
-| Public tool + schema | `get_machinery_status` (`tools/registry/machinery.ts:184-300`); `schedule_maintenance` (`:639+`); `refuel` (`registry/machinery-logistics.ts:185`); schema `machineId`, `conditionGain`, `vendor`, `express` for repair | source-verified |
-| Registration / availability | machinery domain tools phase `M/A/E`; `TOOL_REGISTRY` unique; `availableToolsForState` phase filter | source-verified |
-| Handler | `schedule_maintenance`, `refuel` set maintenance/fuel flags; `calibrate_equipment` | source-verified |
-| Engine mutation | `applyMachineWear` (`machinery.ts:175-198`) condition − wearPoints, `engineHours` add, `withRecomputedResale`; `breakdownHazard` (`:201-211`) condition factor; `rollBreakdown` (`:224-241`) seeded; `machineGrounded` (`:401-403`) condition<40; `machineFuelBurnL` (`:971-995`); `runScheduledMaintenance` (`machinery-system.ts:1139+`) | source-verified |
-| Scheduler / Night caller | `createMachinerySystem` per-tick (`machinery-system.ts:180-260`): burn, hazard, wear, outOfService/readyTick, pauses work orders (`:262-275`); `applyCalibrationConsequences` (`:297`); `applyCombineLoss` (`:298`); capacity excludes grounded (`scheduler/capacity.ts:65,91`); dispatch excludes grounded (`scheduler/machine-capability.ts:81-92`) | source-verified |
-| Persisted state + invariants | `condition`, `engineHours`, `lastServiceEngineHours`, `mudWorkHours`, `weatherWearDeltaPct`, `outOfService`, `readyTick`, `fuelTankL`, `maintenanceScheduled` (`machinery.ts:186-197,231-247`); resale non-negative safe-int (`invariants.ts:896-902`) | source-verified |
-| Observation / alert | `machineHoursUntilService` deadline `due_service` enabling `schedule_maintenance` (`observe-alerts.ts:717-727`); breakdown alert `MACHINE_BREAKDOWN → repair_machine` (`observe-alerts.ts:1499`); cold-start/mud/laid-up alerts (`:921-947`); `get_machinery_status` condition/resale (`registry/machinery.ts:291-299`) | source-verified |
-| Ledger / NAV settlement | fuel/wear ledger costs posted in scheduler (`scheduler/index.ts`); scheduled service posts repairs/cash (`machinery-system.ts#runScheduledMaintenance`); NAV machinery bucket from resale (`scoring.ts:461-462`) | source-verified |
+| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
+| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
+| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
 ## Evidence matrix
 
 | Claim | Symbol / line | Class | Gate | Result |
 |---|---|---|---|---|
-| Condition degrades from actual work hours/acres | `applyMachineWear` hours×wearFactor×0.1 capped 5 (`machinery.ts:179-183`); live calls `machinery-system.ts:232,249`, `scheduler/index.ts:1597` | source-verified | Executed / Effective | PASS |
-| `breakdownHazard` consults condition | conditionFactor `(100-condition)/100` (`machinery.ts:208`); live call `machinery-system.ts:204` with neglect uplift (`:205-217`) | source-verified | Effective | PASS |
-| `machineGrounded` removes broken header from capacity | `machinery.ts#machineGrounded:401-403`, consumed `scheduler/capacity.ts:65,91` and `machine-capability.ts:81-92` | source-verified | Effective | PASS |
-| `machineFuelBurnL` reflects combine+header load | `machinery.ts:971-995`, live `machinery-system.ts:198-202` and `workOrderFuelBurnL:430-454`; header has null fuel rate so combine rate is the posting basis (`equipment.json:668`; `machinery-system.ts#fuelRateLPerHour:379-398`) | source-verified | Effective | PARTIAL — header is passive (no separate tank/rate), acceptable for mounted implement. |
-| Scheduled service is a reachable work order with cost/time | `schedule_maintenance` tool; `runScheduledMaintenance` (`machinery-system.ts:1139+`) posts repairs/cash; deadline enabling tool (`observe-alerts.ts:717-727`) | source-verified | Reachable / Executed | PASS |
-| Alert published before failure, not after | `due_service` fires at hours-until-service ≤0 (`observe-alerts.ts:718`); condition-based imminent-service alert absent — no `condition<X` alert, only post-breakdown `MACHINE_BREAKDOWN` | source-verified | Observable | PARTIAL (Low: hours proxy only) |
+| Condition degrades from work hours | `machinery-system.ts:395,416` | source-verified | Effective | PASS |
+| Condition raises breakdown hazard | `machinery.ts:266-276`; `machinery-system.ts:368` | source-verified | Effective | PASS |
+| Grounded header removed from capacity | `scheduler/capacity.ts:149,217,257` | source-verified | Executed | PASS |
+| Service deadline observable | `observe-views.ts:1327,1350` | source-verified | Observable | PASS |
 
 ## Gate summary
-Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PARTIAL · Settled PASS · Repeatable PASS.
+Exposed PASS · Reachable PASS · Executed PASS · Effective PASS · Observable PASS · Settled PASS · Repeatable PASS.
 
 ## Findings
-No new High/Critical here; F-02 affects switch time; condition-only service alert is a Low documentation/observability gap (see `findings-and-fixes.md` F-11).
+
+No material defect found in this stage from current source.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

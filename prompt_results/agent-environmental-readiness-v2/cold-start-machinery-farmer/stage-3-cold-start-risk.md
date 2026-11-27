@@ -1,24 +1,25 @@
 # Stage 3 — Cold-start risk
 
-Question: does summer diesel in freezing weather create real failure risk?
+Question: does summer diesel in freezing weather create real failure risk, and where is the upset magnitude?
 
 ## Design intent
 
-`lat.md/machinery-labor.md#Machinery wear`: `coldStartFailureRisk` and `machineGrounded` gate availability. The prior audit called the helper dead code with a flat 5% add-on.
+`lat.md/machinery-labor.md#Machinery wear` names `coldStartFailureRisk` as an availability gate; `lat.md/environmental-systems.md#Environmental readiness integration` says cold-start risk settles in a 365-day run.
 
-## What works
+## What works (source-verified + runtime-probed)
 
-- `src/farmbench/engine/machinery.ts#coldStartFailureRisk` (`:978-985`) returns 0 when not freezing, 0 when winter diesel, and **0.25** for summer diesel on a freeze day. The old `COLD_START_UPSET_PCT = 0.05` module-local const no longer exists in current source (grep confirms), so the documented helper is the single source of truth.
-- It is called on the live path at `src/farmbench/engine/machinery-system.ts:181-184` (guarded by `machine.fuelTankL !== undefined && > 0`) and at `tools/registry/machinery.ts:279-281` for observation.
-- Starting machines enter the fuel regime: `src/farmbench/engine/scenario.ts:344-373` sets `fuelTankL`/`fuelCapacityL` from the equipment catalog whenever capacity is published (utility tractor 70 L, row-crop tractor 250 L, combine 500 L, grain truck 300 L), with `fuelGrade: 'summer'`. So the path is live on day 1 without an agent refuel.
-- The risk is persisted on the machine as `coldStartRiskPct` (`machinery-system.ts:232,250`) and surfaced in observation and the ≥25% alert.
+- `src/farmbench/engine/machinery.ts#coldStartFailureRisk(winterDiesel, freezing)` (`:1307-1313`) returns 0 when not freezing, 0 with winter diesel, and **0.25** with summer diesel in a freeze. **Runtime-probed:** `(false,true)=0.25`, `(true,true)=0`, `(false,false)=0`.
+- `src/farmbench/engine/machinery.ts#sprayerWaterFreezeRisk` (`:1322-1324`) returns the same 0.25 band for implements without onboard diesel, and `machineColdExposureLossPct` (`:1331-1345`) scales nightly condition loss by temperature severity and risk, capped at 8% per night.
+- `src/farmbench/engine/scheduler/machine-capability.ts:233-249` refuses work with `COLD_START_REFUSED` when `winterDiesel === false` and the freeze predicate is true, giving `refuel` as the enabling tool. The code is registered in `tools/tool-codes.ts:190,683`.
+- `applyFuelColdNotice` (`machinery-system.ts:1355-1404`) emits a once-per-day `FUEL_GELLING_RISK` notice for summer-fuel machines on active freezing work.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- Risk is computed only inside the branch that requires an **active work order with `lastProgressHours > 0`** (`machinery-system.ts:160-184`); a parked machine on a freezing day has no cold-start risk in the tick, even though overnight cold-soak (stage 5) still damages it.
-- Machines whose catalog capacity is null (planter, sprayer_pull, headers, chisel plow, cultivator) never enter the fuel regime and are outside the cold-start model entirely.
+- **Stale symbol:** the prompt cites `src/farmbench/engine/machinery-system.ts#COLD_START_UPSET_PCT`; a full `src/` grep finds no such symbol. The 0.25 magnitude is an inline literal in `machinery.ts:1312` and duplicated at `:1323`. Record this as a stale citation rather than inventing a constant.
+- The risk is binary at 0.25 regardless of how far below freezing the day is; only the separate exposure loss scales with temperature (`machinery.ts:1338-1345`). A mild 1 °C freeze and a −20 °C freeze carry the same start risk.
+- `COLD_START_REFUSED` only triggers when `winterDiesel === false` explicitly; an undefined grade (legacy machine) is not refused, so default machines bypass the gate.
 
 ## How to fix
 
-- Evaluate and persist `coldStartRiskPct` for every machine with a tank each freezing night, independent of field work.
-- Give non-tanked implements a default capacity (e.g. `defaultFuelCapacityL`) or document them as cold-start-exempt in `get_machinery_status`.
+- Export a named `COLD_START_UPSET_PCT = 0.25` from `machinery-system.ts` (or `machinery.ts`) and use it in both risk helpers.
+- Scale the risk by freeze severity and treat `winterDiesel !== true` as summer grade at the capability gate.

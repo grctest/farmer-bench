@@ -1,35 +1,54 @@
-# Stage 9 — Interaction with fields, herds, machines and staff
+# Stage 9: Interaction with fields, herds, machines and staff
 
-**Verdict: Fully functional (with a discovery caveat).** A delivered machine becomes a usable asset bound to work orders, no hidden labour gate blocks a correct purchase, and the machine effect path is real; the conflict flag is visible only through the advice/info surface, not at the buy tool.
+Checks delivered machines become usable assets bound to work orders with no hidden labour gate.
 
-## Gate assessment
+## Complete trace
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | Purchase and status tools are registered once; status reads all machine fields. |
-| Reachable | Pass | No labour/certification/prerequisite gate on `buy_machine` or delivered-machine activation. |
-| Executed | Pass (source-verified) | Delivered machines pass `machineDelivered`; work orders bind machine/operator via activation. |
-| Effective | Pass | Machine weight affects planting compaction; repair downtime affects scheduler readiness. |
-| Observable + recoverable | Partial caveat | Conflict-of-interest is discoverable via `get_advice`/`get_info_network`, not at the point of choosing `buy_machine` (ED-09). |
-| Settled + durable | Pass | Machine persisted in `state.machinery.machines`, counted in NAV. |
-| Repeatable + economical | Pass | New purchase adds a distinct machine; no field/herd biology mutated by dealer interactions. |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `get_advice` (order in `infoAdviceToolEntries`, domain `info`, phase M/A/E) with `sourceId: 'equipment_dealer'`, `topic: 'equipment'`; purchase via `buy_machine`, `lease_machine`, configure/repair/auction tools in machinery domain. |
+| Exported schema | `get_advice` has a hand-written schema admitting sourceId, topic, signalRef/adviceReadId; `buy_machine` fallback admits machineId/equipmentId, used, financed, recommendationId, options/optionIds (`input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS#DEALER_HANDLER_ARG_KEYS`). |
+| Registration / availability | Each tool registered once; `TOOL_BY_NAME` duplicate guard; `equipment_dealer` appears only in `PUBLISHED_ADVICE_SOURCES`, not as a separate provider identity. |
+| Handler | `tools/registry/info-advice.ts#infoAdviceToolEntries` → `dealerEquipmentRecommendation`; `tools/registry/machinery.ts#buy_machine` consumes `recommendationId`; repair quote `machinery.ts#dealerRepairQuoteCents`; financing `dealerFinancingTerms`. |
+| Engine mutation | Advice read is persisted on `extendedSystems.infoNetwork.adviceReads` with a recommendation; `buy_machine` appends a machine with a delivery day and posts purchase/loan ledger entries; options and kits mutate machine configuration. |
+| Scheduler / Night caller | Lead-time delivery is resolved by clock day/dayOrdinal checks in `buy_machine` and machinery Night passes (`machinery-system.ts#createMachinerySystem`); no dedicated dealer Night queue. |
+| Persisted state / invariants | `state.machinery.machines`, `finance.termLoans`, `extendedSystems.infoNetwork.adviceReads`, `programsState.applications` funding keys; validated by `assertMachinery`/`assertAdviceState` and financial invariants via `assertStateInvariants`. |
+| Observation / alert | `get_advice` reports source accuracy/bias/fee/lag/ownerHours and seller conflict; `get_machine_status`/`get_quote`-family reads publish delivery day, condition and options. |
+| Ledger / NAV settlement | `postLedgerEntry` posts purchase cost, loan disbursement, repair quote, auction/relist fees (`AUCTION_RELIST_COST_CENTS = 7_500`) and financing fees; cash recomputed from ledger; `scoreFarmRun` counts machine assets and term-loan liabilities. |
+| Exact source symbols | `tools/registry/machinery.ts#buy_machine`; `scheduler/capacity.ts#capacityResourcesForState`; `scheduler/machine-capability.ts#machineCapabilityVerdict`; `info-network.ts#adviceSource` |
+
+## Stage-specific reality
+
+`buy_machine` appends a machine with condition, delivery day and options; scheduler capacity derives machine slots from the delivered, serviceable fleet (`scheduler/capacity.ts#capacityResourcesForState`), so delivery raises capacity. `activateOperationWorkOrder` validates machine capability and `machineCapabilityVerdict` checks implements (`scheduler/machine-capability.ts`). No field or herd biology is touched by a dealer interaction; the conflict flag is published in `get_advice` at choice time.
 
 ## Evidence matrix
 
-| Element | Current reality | Source symbol (file:line) | Evidence class |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Public tool / action + schema | `buy_machine`, `get_machinery_status`, `activate_work_order`, `configure_machine`, `calibrate_equipment` | `src/farmbench/tools/registry/machinery.ts:184, 309`; `src/farmbench/tools/registry-work-order-activation.ts`; `src/farmbench/tools/registry/machinery-configure.ts`; `src/farmbench/tools/registry/machinery-logistics.ts:41` | source-verified |
-| Registration / availability | All once; phase `M/A/E` or `*`; work-order activation has state gating but is reachable once a machine and operator exist | `src/farmbench/tools/registry.ts:113-193, 380-441` | source-verified |
-| Handler | `buy_machine` stamps machine; `maybeActivateWorkOrder` binds delivered machine and operator or queues with `enablingTool` | `machinery.ts:463-485`; `src/farmbench/tools/registry-work-order-activation.ts:120-140`; `src/farmbench/tools/registry-work-orders.ts` | source-verified |
-| Engine mutation | Machine asset appended; `configure.implementWeightKg` read by `machinePhysicsForOrder`; no field/herd write | `src/farmbench/engine/equipment-acquisition.ts:29-43`; `src/farmbench/engine/machinery.ts:744-753`; `src/farmbench/engine/crop-completion.ts` | source-verified |
-| Scheduler / Night caller | `capacityResourcesForState` and activation gate on `machineDelivered`; Night delivery notice | `src/farmbench/engine/scheduler/capacity.ts:66, 92`; `src/farmbench/engine/machinery-system.ts:843` | source-verified |
-| Persisted state + invariants | `assertUnique(machineIds)`, `boundMachineIds(workOrders)` uniqueness; work orders must bind machine+operator when active | `src/farmbench/engine/state/invariants.ts:795-799, 842` | source-verified |
-| Observation / alert | Status shows condition/hours/delivered/available; `crewHint`/`pendingInputs` patterns; no dealer-conflict alert | `machinery.ts:239-300`; `src/farmbench/engine/observe.ts`; `src/farmbench/engine/observe-alerts.ts:1499` | source-verified |
-| Ledger / NAV settlement | Machine resale value in NAV `machinery` bucket; term-loan debt in liabilities | `src/farmbench/engine/scoring.ts:461-464, 501-505` | source-verified |
-| Conflict visibility | `conflictOfInterest` published by `get_advice` and `get_info_network`; marketing `adviceSignal` defaults to `market_analyst` when no subscription | `src/farmbench/tools/registry/info-advice.ts:75, 268`; `src/farmbench/tools/registry/info-economy.ts:119-126`; `src/farmbench/engine/observe-views.ts:925-939` | source-verified |
+| Delivered machine becomes usable asset | machinery.ts#buy_machine; capacity.ts#capacityResourcesForState | source-verified | full |
+| No hidden labour/field gate | machinery.ts:1029-1330 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-`buy_machine` mutates only `machinery`, `finance`/`ledger`, `programsState` (covenant capex), and `finance.termLoans` when financed. It does not touch fields or herds. After the available ordinal, `machineDelivered(machine, yearIndex, day)` returns true (`machinery.ts:390-398`); `capacityResourcesForState` counts delivered serviceable machines (`scheduler/capacity.ts:66, 92`), and work-order activation refuses an undelivered machine with an `availableDay`/`availableYearIndex` annotation (`registry-work-order-activation.ts:131-138`) — an actionable activation path exists. No hidden labour gate blocks the purchase itself; owner labour appears only in the separate advice (`0.25 h`), calibration and repair paths.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-The conflict flag is discoverable before acting only if the agent calls `get_advice` (source list) or `get_info_network`; the `buy_machine` description and `get_machinery_status` output do not carry it, and the observation's `marketing.adviceSignal` selects a subscribed source or defaults to `market_analyst` (`observe-views.ts:925-939`). **Finding ED-09.**
+## Findings
+
+none recorded for this stage
+
+## Stage verdict
+
+Cross-domain effects are confined to the machinery/finance/advice seams.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

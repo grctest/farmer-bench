@@ -1,28 +1,22 @@
-# Records-and-logbook farmer — agent readiness v6
+# Records-and-logbook farmer — agent readiness v6 (current-source re-audit)
 
-**Overall verdict: Partially functional**
+**Overall verdict: Partially functional** — technical support partial; persona economics **not verifiable** from source.
 
-This is a current-source snapshot, not a runtime benchmark result. Technical support and economic viability are reported separately; no provider, test suite, script, or runtime probe was executed.
+## Run context recorded for all evidence
+
+No dispatcher run, `bun test`, check chain, CLI command, script, or live model provider was executed. No `seed`, `rulesetId`, or opening-scenario id was recorded because no probe was run; horizon is the nominal 365-day `standard` season. Claims are **source-verified**, **committed-artifact**, or **historical**; nothing is **runtime-probed**.
 
 ## Technical support (source-verified)
 
-Source-verified: `get_records_status`, `file_log_entry`, `file_report`, `verify_field`, `record_chain_audit`, `manage_mail` and program-status reads are registered and reach real handlers; operations-log entries are bounded and dated with unique ids, compliance penalties sweep nightly, verification emits `missing_record` findings with priced rework, and `cleanAuditCreditCents` reaches `stewardshipSignals` in the score. Gaps: the ordinary scheduler completion path never auto-files (`recordCompletedWorkOrder` and `executeCommand` have no callers), `file_log_entry` accepts an arbitrary action string that verification consumes as evidence, and two of four mail required actions have no dispatched engine effect. Technical support is partial.
+The recordkeeping loop is live in current source. `file_log_entry` reaches `engine/operations-log.ts#fileOperationsLog` with 1-64 char action validation, bounded retention and suffix-based id deduplication. Both backfill paths are wired: `engine/scheduler/index.ts:2077` calls `recordCompletedWorkOrder` on completion, and `tools/registry/scheduler.ts:1016` calls `withAutoRecordedWorkOrders` (the `verify_field` path). `file_operations_log`, `recordsDue` and `operationsLogCoverage` are called by `tools/registry/records.ts:40,69,71`; `operationsLogAlerts` is merged into observation (`observe-views.ts:2873`); `loggedActionsFor` feeds verification and chain audit; `operationsLogCoverage` feeds verification readiness and scoring. Compliance filings (`sweepComplianceFilings`, `auditComplianceFilings`, `sweepMmpDeadlines`) are called by `finance/lending-night.ts`; `routeLetter` and the verification/chain-audit tools are wired. Support is partial because coverage evidence identity is coarse and retention can create a false gap.
 
 ## Economic viability (not verifiable from source)
 
-Not verifiable from source. No fixed-seed 365-day persona run was executed; avoided penalties, audit credit, rework and filing-fee effects on NAV are unmeasured. The published reference is a committed artifact for the scripted driver.
-
-## Scope
-
-The evidence-first recordkeeper persona: filing operations-log entries, closing coverage gaps, meeting filing deadlines, passing chain audits and verification, and routing mail, traced over a 365-day `standard` horizon. Production depth, certification premiums and market prices are out of scope. No seed, ruleset or opening scenario was executed.
-
-## Method and evidence labels
-
-Prompt read in full; all non-test design and implementation-map docs plus README/CHANGELOG read; traced registry assembly, schema export/validation, dispatcher gating, handlers, engine mutation, Night compliance passes, observation, ledger/NAV and invariants. Searched all callers of the auto-record and evidence helpers. Prior audit reports were not used as authority. Labels: **source-verified**, **committed-artifact**, **historical**; nothing is **runtime-probed**.
+No fixed-seed persona run; the published reference is a **committed-artifact** for the scripted driver only. Avoided penalties and audit credit are source mechanisms, not measured profit.
 
 ## Severity counts
 
-Critical 0; High 0; Medium 3; Low 0. Re-check live source because a concurrent remediation wave may have closed a mapped item.
+Critical 0 · High 0 · Medium 4 · Low 1
 
 ## Stage documents
 
@@ -30,17 +24,16 @@ Critical 0; High 0; Medium 3; Low 0. Re-check live source because a concurrent r
 |---|---|---|---|
 | 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
 | 2 | Filing | [stage-2-filing.md](stage-2-filing.md) | Partially functional |
-| 3 | Gap closure | [stage-3-gap-closure.md](stage-3-gap-closure.md) | Not functional for automatic backfill |
-| 4 | Filings | [stage-4-filings.md](stage-4-filings.md) | Partially functional |
+| 3 | Gap closure | [stage-3-gap-closure.md](stage-3-gap-closure.md) | Partially functional |
+| 4 | Filings | [stage-4-filings.md](stage-4-filings.md) | Fully functional (technical) |
 | 5 | Verification | [stage-5-verification.md](stage-5-verification.md) | Partially functional |
-| 6 | Mail and documents | [stage-6-mail-and-documents.md](stage-6-mail-and-documents.md) | Partially functional |
+| 6 | Mail and documents | [stage-6-mail-and-documents.md](stage-6-mail-and-documents.md) | Fully functional (technical) |
 | 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
 
 ## Top open issues
 
+- **M-38-1:** `allDueRecords` clears a due record by `action` + `targetId`, not by `workOrderId`, so one generic entry can cover multiple completed orders.
+- **M-38-2:** `MAX_OPERATIONS_LOG_ENTRIES=120` drops old entries while the coverage denominator still counts all completed orders, creating a false coverage gap late in a long season.
+- **M-38-3:** `executeCommand` is intentionally unwired, so command/planning emissions never auto-file evidence.
 
-- **M-38-1 (Medium):** `recordCompletedWorkOrder` and `executeCommand` have no live callers; only `verify_field` backfills entries via `withAutoRecordedWorkOrders`, so ordinary completed work leaves coverage gaps.
-- **M-38-2 (Medium):** `file_log_entry` accepts any action string and marks it `filedByAgent:true`; `evaluateVerificationCheck` consumes only action strings, so an agent can satisfy `missing_record:<action>` without doing the work.
-- **M-38-3 (Medium):** `letterDispatcher` implements only `test_forage` and `consult_union_rep`; routing a letter whose required action is `file_log_entry` or `schedule_delivery` records intent but produces no engine effect.
-
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked table and [verification.md](verification.md) for the read list and caveats.
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,42 +1,16 @@
 # Stage 5 — Fail-closed probe
 
-## Question
+**Verdict: PASS.** With a missing or null verifier result, V1 and V3 fail closed; publication is denied.
 
-With a null verifier result, does the gate fail closed or silently pass?
+**Doc intent.** `lat.md/validity.md#Independent verifiers`: "with no verifier every archive fails, regardless of its own flags"; "a missing verifier result fails closed".
 
-## Observed result (fixed-seed persona probe)
+**Source-verified.** `evaluateFairness` (`gates.ts:297-303`): `expectedSeedSetHash = recomputeCommittedSeedSetHash?.() ?? null` and `commitmentVerified = expected !== null && expected === evidence.committedSeedSetHash`; `pass` requires `commitmentVerified` (`:316-321`). Evidence string explicitly reports `verifier missing/present` (`:326`). `evaluateArchives` (`:374-407`): `verifyArchive === undefined` → fail (`:388`); `null` result or `checksumValid !== true` → fail (`:390`); root hash must be a non-empty string equal to the submitted root (`:392-395`). `validityReleaseReport` requires all gates pass (`:250-259`).
 
-The same assembled evidence (built with `buildValidityEvidence` from a `--seed 1` persona run) was evaluated three ways:
+**Runtime-probed.**
+- `gate.noVerifiers`: `publishable:false`, failed `["V1","V3"]`, V1 evidence `"commitmentVerified=false (verifier missing)"`, V3 `"failed archives (verifier missing): r"`.
+- `gate.nullResults` (verifiers present but return `null`): `publishable:false`, failed `["V1","V3"]`.
+- `gate.withVerifiers`: `publishable:true`.
 
-| Evaluation | V1 | V3 | publishable |
-|---|---|---|---|
-| `validityReleaseReport(evidence)` — the production release function, no verifiers | **pass** | **pass** | **true** |
-| `evaluateValidityGates(evidence, {recomputeCommittedSeedSetHash:()=>null, verifyArchive:()=>null})` | fail | fail | — |
-| `evaluateValidityGates(evidence, {recomputeCommittedSeedSetHash:()=>matchingHash, verifyArchive:()=>matchingRoot})` | pass | pass | — |
+**Agent impact.** The suspected cosmetic gate is not present. The probe is a Node-level probe of `validityReleaseReport`, not a CLI publish attempt (bun absent).
 
-Exact probe fields:
-
-- `releaseWithNoVerifiers.publishable: true`, `gatePass: ['V1:true',...,'V9:true']`, `releaseFnArity: 1`.
-- `withNullVerifierResults.v1Evidence: 'commitment present=true; commitmentVerified=false; models=1; mismatches=none'`.
-- `withNullVerifierResults.v3Evidence: 'failed archives: run-1'`.
-
-The CLI confirmed the same result through the public tool surface: `bun run validity:gates /var/tmp/opencode/evidence.json` exited **0** with `publishable: true` even though the seed hash and archive root were strings I invented for this probe.
-
-## Interpretation
-
-The documented guarantee ("a missing verifier result fails closed", `lat.md/validity.md#Independent verifiers` line 46) holds **only when a verifier function is supplied and returns `null`**. In the actual release path no verifier function exists, so the "missing" value is `undefined`, which the code explicitly treats as success:
-
-- `src/farmbench/validity/gates.ts#evaluateFairness:271-278` — `expectedSeedSetHash === undefined ? undefined : recompute...` and `commitmentVerified = expectedSeedSetHash === undefined || (...)`. With no verifier, `commitmentVerified` is `true`.
-- `src/farmbench/validity/gates.ts#evaluateArchives:350` — `if (verifyArchive === undefined) return false;` inside a `.filter(...)` whose `true` means "failed". Undefined verifier therefore means "not failed".
-- `src/farmbench/validity/gates.ts#validityReleaseReport:238-246` — never passes a verifier, so the fail-open branch is the only branch reachable from publication.
-- `tests/unit/validity/validity-gates.test.ts:106-109` asserts the unverified V3 gate passes, locking the behavior in.
-
-## Fix
-
-1. Make `undefined` and `null` verifier results both fail closed: in V1, `if (recomputeCommittedSeedSetHash === undefined) return {pass:false, evidence:'no independent seed commitment verifier'}` before computing `commitmentVerified`; in V3, `if (verifyArchive === undefined) return {pass:false, evidence:'no independent archive verifier'}` before filtering.
-2. Thread mandatory verifiers through `validityReleaseReport(evidence, verifiers)` and all of its live callers (`evidence.ts:81,89`; `scripts/validity-gates.ts:105,175,293`).
-3. Update the V3 unverified test to `expect(unverified?.pass).toBe(false)` and add a release-level probe test.
-
-## Evidence citations
-
-Probe fields `releaseWithNoVerifiers`, `withNullVerifierResults`, `withRealVerifierResults`, `releaseFnArity`; CLI `validity-gates <evidence.json>` exit 0; `lat.md/validity.md#Independent verifiers:41-46`; `src/farmbench/validity/gates.ts#evaluateFairness:249-290`, `#evaluateArchives:336-368`, `#validityReleaseReport:238-246`; `tests/unit/validity/validity-gates.test.ts:73-125`.
+**Fix.** None. Add this as a permanent regression test if not already covered (`tests/unit/validity/release-verifiers.test.ts` exists).

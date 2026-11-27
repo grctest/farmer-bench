@@ -1,78 +1,59 @@
 # Findings and fixes — pump
 
-Severity order: Critical (core-loop blocker, corruption, harness crash, money mint) > High (advertised capability dead, materially misleading, economically exploitable, major compliance gap) > Medium (partial mechanic, hidden state, agent friction) > Low (localized schema/doc/helper drift). All findings are source-verified; none is runtime-probed.
+Severity: Critical > High > Medium > Low. All findings are **source-verified**; none is runtime-probed. Overall: 0 Critical, 2 High, 4 Medium, 2 Low (plus F-G1 for generator).
 
-Overall: no Critical finding is source-verified. 4 High, 4 Medium, 1 Low.
+## F-01 [High] `construct` work orders cannot restore this asset through the normal order path
 
-## F-01 [High] `construct` work orders cannot restore any of these assets
+**Evidence (source-verified).** `applyInfrastructureConstruction` (infrastructure-assets.ts:565-651) and `CONSTRUCT_CONDITION_GAIN_PCT = 10` (:89) exist, and the repair tool calls the helper for a completed `construct` work order (infrastructure.ts:245-296). But `createOperationWorkOrder` requires a `structureId` that exists in `state.structures` (tools/registry-work-orders.ts:296-337), registering a pump asset creates no structure row, and `applyFieldOperationCompletion` only calls `applyStructureConstruction` for `construct_structure` effects (crop-operations.ts:1211-1219). The work-order branch is reachable only by reusing an order bound to an unrelated structure.
 
-**Evidence (source-verified).** `applyFieldOperationCompletion` (src/farmbench/engine/crop-operations.ts:1211-1219) only forwards `effectData.kind === 'construct_structure'` with `effectData.structureId` into `applyStructureConstruction` (infrastructure-assets.ts:813-934). That helper mutates `state.structures`, not `extendedSystems.infrastructure.assets`; its asset clearing at :883-902 only clears an asset whose id equals or contains the structure id. Registering this asset creates no `state.structures` row (tools/registry/infrastructure.ts:152-159), so a failed asset has no construct target. `CONSTRUCT_CONDITION_GAIN_PCT = 10` (infrastructure-assets.ts:46) is therefore not reachable for these kinds. The live repair is only the direct `repair_infrastructure_asset` tool.
+**Fix (exact file/symbol).** In `createOperationWorkOrder` (tools/registry-work-orders.ts) add a `construct_infrastructure` effect arm keyed by `assetId` when no `structureId` is present; in `applyFieldOperationCompletion` (crop-operations.ts:1211) dispatch that arm to `applyInfrastructureConstruction`; validate the work order's asset id matches the repaired asset in `repair_infrastructure_asset` (infrastructure.ts:245).
 
-**Fix (exact file/symbol).** Add a `construct_infrastructure` effect arm in `applyFieldOperationCompletion` that calls `repairInfrastructureAsset`/a new `applyInfrastructureConstruction` keyed by `effectData.assetId`, and add `lastConstructWorkOrderId` to `InfrastructureAssetState` for idempotency.
+**Regression scenarios.** Positive: fail the asset, create+complete a construct work order bound to its asset id, repair by work order -> condition +10, `failed=false`, one stamp. Negative: replay the same work order id -> `NO_CONSTRUCT_REMAINING`, no condition/cash change; an order bound to another structure -> `PRECONDITION_FAILED`.
 
-**Regression scenarios.** Positive: register asset, force a night failure, create and complete a construct work order bound to that asset id; condition becomes 100, `failed=false`, one repair posting. Negative: replay the same work-order completion id; condition and cash are unchanged.
+## F-02 [High] Storm damage never reaches this infrastructure asset
 
-## F-02 [High] Storm/flood damage never reaches these infrastructure assets
+**Evidence (source-verified).** `applyStructureWeatherDamage` supports `assetIds` with a 40% cap (infrastructure-assets.ts:751-866), but the live storm caller `events.ts:611-616` passes only `{eventId,severity,clock,seed}`. With no `assetIds` and no `fieldId`, the asset loop returns each asset untouched (:811-817). The exported `STRUCTURE_DAMAGE_EVENT_IDS` (:92-98) has no live caller; the live set is `STORM_DAMAGE_EVENT_IDS` (events.ts:73-77). Flood does reach assets (`applyFloodAssetExposure`, :1215-1245, called at events.ts:638).
 
-**Evidence (source-verified).** `applyStructureWeatherDamage` (infrastructure-assets.ts:661-739) maps only `state.structures`; `applyFloodAssetExposure` (:989-1097) maps only `state.machinery.machines` and `state.structures`. Their live callers in `events.ts#createEventSystem` (:611-616, :638-643) pass no infrastructure asset ids. The exported `STRUCTURE_DAMAGE_EVENT_IDS` (:49-55) has no live caller at all; the live set is `STORM_DAMAGE_EVENT_IDS` (events.ts:73-77: storm, derecho, hail, blizzard, winter_storm, wind), while fire is handled separately at events.ts:460-518 by writing `state.structures` condition directly. Source-derived conclusion: condition of this asset cannot fall from weather.
+**Fix (exact file/symbol).** Pass the exposed asset ids/`fieldId` from `createEventSystem` (events.ts:611) into `applyStructureWeatherDamage`; wire or delete `STRUCTURE_DAMAGE_EVENT_IDS`.
 
-**Fix (exact file/symbol).** Extend both mutators to also damage `extendedSystems.infrastructure.assets` with the same published caps (`MAX_STORM_STRUCTURE_DAMAGE_PCT = 40`, `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15`) and per-event id stamping, pass `fieldId`/asset ids from `events.ts`, and wire or remove the unused `STRUCTURE_DAMAGE_EVENT_IDS`.
+**Regression scenarios.** Positive: seeded hail on the asset's field reduces condition by <= 40 and the failure/service gates read the new value. Negative: an already-stormed event id or a protected asset produces no second damage.
 
-**Regression scenarios.** Positive: seeded hail/flood on the asset field reduces its condition by at most the cap and the failure/service gates read the new value. Negative: protected asset or a repeated event id produces no second damage.
+## F-03 [Medium] Scheduler field-block pause hides the failed asset
 
-## F-03 [High] No NAV bucket for these assets; registration is a sunk NAV loss and failure/repair do not write NAV down or restore it
+**Evidence (source-verified).** `infrastructureFieldGate` (infrastructure-service.ts:266-290) returns `FIELD_BLOCKED_BY_<KIND>` with `failedAssetIds`, `failedKinds`, `scope` and `enablingTool`, but its only live caller is the status tool (infrastructure.ts:373). The scheduler pause at scheduler/index.ts:830-849 still uses `pauseWorkOrder(order,'weather','field not trafficable',...)` and `WORK_ORDER_PAUSED`.
 
-**Evidence (source-verified).** `collectRawSums` (scoring.ts:531-610) prices `state.structures` from `structureNavBasisCents` (:273-279) and cash from `state.finance.cashCents`; `environmentalQualityBreakdown` loops only `state.structures` (:340-344) through `structureWriteDownCents` (:282-295). `register_infrastructure_asset` posts a `structures` ledger debit and cash credit (tools/registry/infrastructure.ts:127-151) but creates no structure record, so NAV loses the registration cash with no asset offset. `repairInfrastructureAsset` posts `repairs`/`cash` (infrastructure-assets.ts:529-548) with no NAV offset either. The prompt expectation that a failed asset reduces NAV once and is restored on repair is not implemented for these kinds.
+**Fix (exact file/symbol).** In scheduler/index.ts:824-849 call `infrastructureFieldGate(state, order.fieldId)` and emit its code/data plus `enablingTool:'repair_infrastructure_asset'`.
 
-**Fix (exact file/symbol).** Add a signed `infrastructureAssetNavCents` bucket in `scoring.ts` valued from the published registration/repair basis and condition, include it in `computeNav`/`computeDetailedNav`/`FORCED_LIQUIDATION_HAIRCUTS`, and make the condition write-down single-authority from the persisted asset.
+**Regression scenarios.** Positive: a failed pump asset pauses the named order with its id and repair hint. Negative: an unscoped asset is reported with `scope:'unscoped'` rather than as weather.
 
-**Regression scenarios.** Positive: register then night-fail the asset; NAV falls exactly once by the published write-down and repair restores it. Negative: two failures or two repairs on the same day do not double-count.
+## F-04 [Medium] Observation omits the asset and two notice codes lack an enabling tool
 
-## F-04 [High] No live consumer of this asset condition for its advertised service
+**Evidence (source-verified).** `projectInfrastructureView` (observe-views.ts:1505-1604) has no infrastructure-asset array; `NOTICE_TOOL_BY_CODE` (observe-alerts.ts:2208-2307) maps `INFRASTRUCTURE_FAILED` but not `INFRASTRUCTURE_INSPECTION_DUE` or `INFRASTRUCTURE_FAILED_{KIND}`, so `noticeEnablingTool` (:2310-2316) returns undefined for a due notice or a kind-specific failure notice.
 
-**Evidence (source-verified).** PARTIAL live consumer: `field-work.ts#irrigate_field` reads `failedInfrastructureKinds(state, field.id)` and rejects with `IRRIGATION_ASSET_FAILED` when `well` or `pump` is failed (field-work.ts:172-179). This blocks creation of a new irrigation work order and names the failed assets. There is NO live read of pump condition for stock water (`livestock-tick.ts#...` reports stock-water loss from `water_system`, not from the pump asset), and no water-service field on `get_infrastructure_status`.
+**Fix (exact file/symbol).** Add an `assets` projection in `projectInfrastructureView` reusing `get_infrastructure_status` fields; add `INFRASTRUCTURE_INSPECTION_DUE: 'inspect_infrastructure_asset'` and a prefix rule for `INFRASTRUCTURE_FAILED_*` in `NOTICE_TOOL_BY_CODE`.
 
-**Fix (exact file/symbol).** Extend the live pump seam: add stock-water gating in `livestock-tick.ts` from failed `pump` assets and expose `waterServiceAvailable` on `get_infrastructure_status`; keep the existing `IRRIGATION_ASSET_FAILED` gate as the single irrigation authority.
+**Regression scenarios.** Positive: a due notice offers `inspect_infrastructure_asset` and a failed notice offers `repair_infrastructure_asset` in `buildObservation`. Negative: a healthy on-time asset publishes no enabling tool.
 
-**Regression scenarios.** Positive: with a failed asset the dependent service read is derated or refused from persisted state. Negative: after repair the same read returns the healthy value without a second charge.
+## F-05 [Medium] `protect_flood_assets` refuses infrastructure asset ids
 
-## F-05 [Medium] Overdue days do not accumulate across a year boundary for a never-inspected asset at Night
+**Evidence (source-verified).** `protectAssetsFromFlood` can stamp infrastructure assets (infrastructure-assets.ts:1106-1116), but the tool builds `knownIds` from structures and machines only (infrastructure.ts:745-748) and returns `UNKNOWN_ASSET` for any pump asset id (:749-756).
 
-**Evidence (source-verified).** `advanceInfrastructureNight` (infrastructure-assets.ts:1214-1217) computes `overdueYears = clock.yearIndex - (asset.lastInspectedYearIndex ?? clock.yearIndex)`, which is 0 when the asset has never been inspected, so a registered-but-never-inspected asset has the same night risk on day 100 of year 1 and day 100 of year 2. `inspectInfrastructureAsset` (:429-436) instead uses `?? clock.yearIndex - 1`, which does accumulate years. The two clocks disagree.
+**Fix (exact file/symbol).** Add `state.extendedSystems?.infrastructure?.assets.map(a=>a.id)` to `knownIds` in `protect_flood_assets` (infrastructure.ts:745) and return `protectedInfrastructureAssetIds` in the tool data (:803-811).
 
-**Fix (exact file/symbol).** Use a shared `overdueDays(state, asset, clock)` helper based on `lastInspectedYearIndex ?? clock.yearIndex - 1` in both `inspectInfrastructureAsset` and `advanceInfrastructureNight`.
+**Regression scenarios.** Positive: sandbagging a pump asset during a flood window stamps it and the next flood night leaves condition unchanged. Negative: an unknown id still returns `UNKNOWN_ASSET`.
 
-**Regression scenarios.** Positive: asset registered day 90 year 1, never inspected; at year 2 day 100 night risk uses 375 overdue days. Negative: asset inspected in the current year retains zero overdue days.
+## F-06 [Low] Schema over-advertisement and stale/divergent helpers
 
-## F-06 [Medium] Observation does not disclose overdue days or the next enabling tool for this asset
+**Evidence (source-verified).** The four infrastructure tools have no hand-written schema; `input-schema-fallbacks.json#tools.register_infrastructure_asset` still lists `conditionPct`/`dueDay`/`repairCostCents` which the handler ignores (infrastructure.ts:167-171). `infrastructureAssetNavCents` (infrastructure-service.ts:299-305) is a divergent, uncalled NAV helper, and `STRUCTURE_DAMAGE_EVENT_IDS` (infrastructure-assets.ts:92-98) has no live caller.
 
-**Evidence (source-verified).** `get_infrastructure_status` (tools/registry/infrastructure.ts:267-282) returns raw `assets` with condition/dueDay/failed/repairCostCents but no computed `overdueDays`, service status or enabling tool. `projectInfrastructureView` (observe-views.ts:1440-1538) contains machines, structures, power, bin dust and winterisation but no infrastructure-asset array. `NOTICE_TOOL_BY_CODE` (observe-alerts.ts:1989-2080) maps `INFRASTRUCTURE_FAILED` to `repair_infrastructure_asset` but has no `INFRASTRUCTURE_INSPECTION_DUE` entry, so `noticeEnablingTool` (:2083-2089) returns undefined for the due notice emitted by infrastructure-assets.ts:1280.
+**Fix (exact file/symbol).** Remove/mark-read-only the ignored properties in `input-schema-fallbacks.json`; delete or align `infrastructureAssetNavCents` with `scoring-nav-helpers.ts#infrastructureAssetNavValueCents`; delete or wire `STRUCTURE_DAMAGE_EVENT_IDS`.
 
-**Fix (exact file/symbol).** Add computed `overdueDays`, `daysUntilDue`, `enablingTool` and service fields to `get_infrastructure_status` and to `projectInfrastructureView`; add `INFRASTRUCTURE_INSPECTION_DUE: inspect_infrastructure_asset` to `NOTICE_TOOL_BY_CODE`.
+**Regression scenarios.** Positive: provider schema rejects a call with a forged `dueDay` before dispatch. Negative: a valid `assetId`/`kind` still dispatches.
 
-**Regression scenarios.** Positive: a due notice offers `inspect_infrastructure_asset` and a failed notice offers `repair_infrastructure_asset`. Negative: a healthy, on-time asset shows no enabling tool.
+## F-07 [Medium] Registration creates an immediate NAV/cash asymmetry
 
-## F-07 [Medium] Repeated repair recharges cash without a no-op guard
+**Evidence (source-verified).** The tool registers at `conditionPct:80` (infrastructure.ts:162) while NAV prices `basis*condition/100` with basis 100,000c (scoring-nav-helpers.ts:35-48, infrastructure-service.ts:72-80). Cash falls 100,000c but the NAV sub-bucket rises only 80,000c. Economic viability cannot be established without a runtime season.
 
-**Evidence (source-verified).** `repair_infrastructure_asset` (tools/registry/infrastructure.ts:230-265) checks only existence and cash, then always calls `repairInfrastructureAsset`, which posts the full `repairCostCents` (infrastructure-assets.ts:529-548). A second call on a healthy repaired asset resets inspection stamps and charges again.
+**Fix (exact file/symbol).** Either register at `conditionPct:100` in `register_infrastructure_asset` (infrastructure.ts:162) or price the NAV bucket at the paid basis when condition is the opening condition; document the chosen basis.
 
-**Fix (exact file/symbol).** Return `NO_REPAIR_NEEDED` (add the code to `tool-codes.ts` if absent) when `asset.failed !== true && asset.conditionPct >= 100`; stamp `lastRepairWorkOrderId` for work-order-driven repairs.
-
-**Regression scenarios.** Positive: first repair charges once and clears failure. Negative: second identical call returns `NO_REPAIR_NEEDED` and cash/condition are unchanged.
-
-## F-08 [Low] Exported tool schemas over-advertise ignored arguments and do not require assetId/kind
-
-**Evidence (source-verified).** The four infrastructure tools have no hand-written `inputSchema` (tools/registry/infrastructure.ts:95-282), so `TOOL_REGISTRY` (tools/registry.ts:401-450) derives them from `input-schema-fallbacks.json#tools.*`. Those property lists include `conditionPct`, `dueDay` and `repairCostCents` for `register_infrastructure_asset`, which the handler ignores and echoes in `ignoredArgs` (:161-165). None of the four tools appears in `REQUIRED_TOOL_ARGS` (registry.ts:272-331), so the exported schema does not require `assetId` or `kind`; `stringArg` (registry-types.ts:196-198) returns an empty string and the handler rejects with `VALIDATION_ERROR`/`UNKNOWN_ID` instead of the schema rejecting first.
-
-**Fix (exact file/symbol).** Add `REQUIRED_TOOL_ARGS` entries for the four tools and either remove the ignored properties from the fallback table or mark them `readOnly`/ignored in the exported schema description.
-
-**Regression scenarios.** Positive: provider schema rejects a call without `assetId`/`kind` before dispatch. Negative: a valid `assetId` plus supported `kind` still dispatches normally.
-
-## F-09 [Medium] No entity-specific failure signal in the scheduler pause path
-
-**Evidence (source-verified).** `infrastructureBlocksField` is consulted at scheduler/index.ts:828,1062,1422,1480, but the pause at :830-836 uses hardcoded reason `field not trafficable` and code `WORK_ORDER_PAUSED`/`weather`. No failed asset id or kind is disclosed to the agent (source-verified).
-
-**Fix (exact file/symbol).** Return a kind-specific code with `failedAssetIds`, `fieldId` and `enablingTool: repair_infrastructure_asset` from the scheduler gate.
-
-**Regression scenarios.** Positive: a failed asset pauses the order with a named asset id and repair hint. Negative: an asset with no `fieldId` still blocks but is reported as unscoped, not as a weather pause.
-
+**Regression scenarios.** Positive: register -> NAV asset equals cash spent. Negative: a second registration of the same id is rejected with no cash/NAV change.

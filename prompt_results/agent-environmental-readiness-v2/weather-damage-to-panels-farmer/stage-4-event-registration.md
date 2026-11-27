@@ -1,25 +1,23 @@
 # Stage 4 — Event registration
 
-Question: do extremes register as damaging events?
+Question: do extremes register as damaging events, and do fire/breakdown paths touch structures?
 
 ## Design intent
 
-`lat.md/events-markets.md#Events`: events are rolled, staged, revealed and scored; `createEventSystem` wires them into the tick; calibrated packs gate heavier scenarios.
+`lat.md/events-markets.md#Events` says `createEventSystem` wires rolled events into the tick and scores response quality; `lat.md/events-markets.md#Event magnitude and breadth` bounds magnitude.
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/engine/events.ts#createEventSystem` (`:231-603`) is assembled in `src/farmbench/engine/systems.ts:162-164` whenever the catalog supplies events, and `events` precedes `scheduler` in `standardSystemNames` (`:139-153`). The event system runs every tick on the public path.
-- Fire damage: `:401-413` picks one deterministic structure and subtracts 25 condition per fire; `:433-441` writes the condition; `:359-386` posts repair expense.
-- Storm damage: `:531-539` loops `STORM_DAMAGE_EVENT_IDS = {storm, derecho, hail, blizzard, winter_storm, wind}` (`:72-76`) and calls `applyStructureWeatherDamage` with severity from `eventSeverityMagnitude` (`:88-97`). That helper (`infrastructure-assets.ts:341-399`) reduces condition and resale by up to `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` (`:33`) and stamps `cause`, `stormDamagePct`, `lastStormDamageDay`.
-- Storm outage: `:504-530` calls `reportStormGridOutage` for `STORM_OUTAGE_EVENT_IDS`; `:474-503` auto-opens `power_outage`/`flood` incidents via `openIncident` with notices and alerts.
-- Compound campaigns: `:315-346` maps `activeCompoundDisasters` steps to catalog event ids through `CAMPAIGN_STEP_EVENT_IDS` (`:217-228`) and applies `compoundEventFactor` (`:727-734`). So campaign steps are **functional when armed**.
+- `src/farmbench/engine/events.ts#createEventSystem` (`:290-648`) rolls catalog events per completed phase (`:305-340`), records triggered `EventState` rows, emits `EVENT_<ID>` notices (`:520-529`) and applies effects.
+- `STORM_DAMAGE_EVENT_IDS` (`:74-77`) includes `storm`, `derecho`, `hail`, `blizzard`, `winter_storm` and `wind`; each triggered storm calls `applyStructureWeatherDamage` and `applyMachineStormDamage` (`:609-623`).
+- `STORM_OUTAGE_EVENT_IDS` (`:65-71`) also auto-reports grid outages (`:582-608`) and auto-opens `power_outage` incidents (`:552-581`).
+- **Fire path:** `createEventSystem` accumulates `burnedStructures` for `eventId === 'fire'` (`:460-472`) and subtracts 25 condition points from a deterministic structure per fire (`:511-519`). Breakdown events target `targetMachineId` and set machine condition to 0 (`:455-459`, `:504-510`), so they touch machines but not structures.
 
-## What is broken / missing
+## What is broken / missing for an AI agent
 
-- `derecho`/`blizzard`/`storm`/`wind` have 0 probability in `events.json`; only `hail` (0.08) and `winter_storm` (0.12) actually reach the damage path in an ordinary run. The campaign armer `startDisasterCampaign` (`events.ts:201-214`) is called only by `src/farmbench/runner/lifecycle-drivers.ts:693` and the scenario library — there is no public tool, CLI flag or `RunConfigSelection` field for it. An agent cannot choose to face a derecho/blizzard.
-- Damage notices use `uniqueNoticeId` and casualty codes (`EVENT_<ID>`), but `noticeEnablingTool` in `observe.ts` has no `EVENT_HAIL`/`EVENT_DERECHO` case, so notices do not name `repair_structure`.
+- The fire structure write uses `{...structure, condition: Math.max(0, structure.condition - damage)}` (`events.ts:511-519`) instead of `src/farmbench/engine/machinery.ts#applyStructureConditionWrite` (`:433-445`). Resale basis (`fullResaleValueCents`) is therefore not stamped by this path, while `applyStructureWeatherDamage` does stamp it (`infrastructure-assets.ts:793`), producing two different NAV write-down paths for identical condition losses.
+- `MAX_STORM_STRUCTURE_DAMAGE_PCT` is a private constant (`infrastructure-assets.ts:101`); fire uses a separate literal 25 (`events.ts:470`). No published table tells the agent the expected loss per event family.
 
 ## How to fix
 
-- Expose `start_disaster_campaign(campaignId, startDay)` as a phase-gated tool (validating ids via `COMPOUND_DISASTER_CAMPAIGNS`), or add `activeDisasterCampaign` to `RunConfigSelection`/CLI args.
-- Add enabling-tool mappings for storm event codes so notices point at `get_enterprise_status`/`repair_structure`.
+- Route the fire branch through `applyStructureConditionWrite` and publish a per-event `conditionLossPct` table shared by both paths.

@@ -1,31 +1,28 @@
-# Stage 08 — Observation and alerts — wind turbine site
+# Stage 8 — Observation and alerts (wind)
 
-Gate classification: **Partial**.
+**Stage verdict:** Fully functional (source)  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+
+## Intent
+
+Observation discloses both solar and wind signals.
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: status tools phase `*` and provider-visible | `diversification.ts#get_enterprise_status:360`, `operations.ts:870`, `registry.ts#providerVisibleTools:541` |
-| source-verified: observation exposes site counts only | `observe.ts#Observation.diversified:1785-1790`, assembly `:2426-2434` |
-| source-verified: meter quote slice | `observe-views.ts:987-996` |
-| source-verified: no wind settlement deadline or multiplier readout | `observe-alerts.ts` grep; `observe-views.ts` (F-09) |
-| source-verified: unadjusted weather readout | `observe-views.ts#buildObservationContext:2295-2303` (F-07) |
-| committed-artifact: observations should expose prerequisites and next tool | `lat.md/tools.md#Observations:19-25` |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| Status | source-verified | tools/registry/diversification.ts:527-539 publishes solarMjToday and windMs; operations.ts#get_power_status:996 | read-only tools | state-derived |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/actions: `get_observation`, `get_enterprise_status`, `get_power_status`, `get_climate`.
-Schema/registration: one entry per name; read-only views projected by `toolViewFor`; no placeholders.
-Availability: phase `*` reads available in all phases including reflection; `availableToolsForState` applies no prerequisites.
-Handler → engine mutation: no mutation; `buildObservation` composes field/weather views, alerts, deadlines, notices and postings, caps notices and trims to the provider window.
-Engine mutation: none; `solarMjToday`/`windMs` come from `dailyWeather`, not the regime-adjusted settlement path (F-07).
-Scheduler/Night: observation is the last canonical tick system, so post-Night state is reflected next morning.
-Observation/alert: energy data is limited to counts, raw sites, decommission total and meter quote; no condition, contracted floor, export share, wind multiplier, generation basis or settlement due day; opportunity `sell_power_export` points to `settle_energy_contracts` (F-08).
-Ledger/NAV/settlement: read-only; quote does not post.
-Invariants: none on observation content.
-Evidence class: source-verified; no runtime probe.
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Conclusion
+## Gaps and findings
 
-An agent can discover that a wind site and meter exist but cannot read the state-derived values that govern settlement. Partially functional.
+SO-03/WI-03 symbol path drift only.

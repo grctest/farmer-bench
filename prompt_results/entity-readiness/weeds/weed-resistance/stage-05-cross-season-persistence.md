@@ -1,34 +1,30 @@
-# Stage 5 — Cross-season persistence — `weed-resistance`
+# Stage 05 — Cross-season persistence
 
-Completed work orders persist across the year boundary, and `fieldMoaResistance` iterates all of them, so a same-mode streak can compound into season 2 and mechanical relief from season 1 remains applied. Zone `resistanceByMoa` persists on `realism_v1` fields. No projection is needed for this persistence.
+**Gate bottom line:** PASS.
+
+Read the whole loop as: resistance is derived from persisted work orders, seeds each season, and gates the next spray — the "advisory-only" premise is stale.
+
+## Trace
+
+- **Exposed** — No separate tool; persistence is via `field.weedSeedbank`/`herbicideCarryover` and completed work orders.
+- **Reachable** — `fieldMoaResistance` seeds current-year resistance from prior-year completed sprays (`agronomy.ts:305-339`).
+- **Executed** — `projectResistanceTrajectory` computes the prior-year factor (`:333-337`); `fieldMoaResistance` then applies current sprays via `resistanceFactorAfterSpray` (`:391-398`).
+- **Effective** — The peak factor penalizes yield (`:1164`) and blocks sprays at 0.9 (`field-work-resistance.ts:23,203-214`).
+- **Observable** — `WEED_RESISTANCE_LIMIT`/`WEED_RESISTANCE_BUILDING` alerts are published (`observability.ts:396-408`).
+- **Settled** — Resistance is derived from persisted work orders, not caller labels.
+- **Repeatable** — A second season replays from stored completion years; no dispatcher season was run.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Work orders not cleared at year boundary | source-verified | PASS | src/farmbench/engine/scenario.ts:561 (init only) |
-| `fieldMoaResistance` reads all completed orders incl. prior years | source-verified | PASS | src/farmbench/engine/agronomy.ts:294-328 |
-| Streak resets when mode rotates | source-verified | PASS | src/farmbench/engine/agronomy.ts:319-320 |
-| Mechanical relief persists as long as the weed order is retained | source-verified | PASS | src/farmbench/engine/agronomy.ts:298-309 |
-| `projectResistanceTrajectory` compounds across seasons but never settles | source-verified | FINDING (High) | src/farmbench/engine/pests.ts:651-686 (zero callers) |
+| Prior-year work orders seed resistance | `agronomy.ts:308-339` | source-verified | PASS (WFD-01) |
+| Same-mode constants match the prompt | `application-constraints.ts:1516-1547` | source-verified | PASS |
+| Resistance reaches settlement | `agronomy.ts:1164; field-work-resistance.ts:203-214` | source-verified | PASS |
 
-## Full trace
+## Findings raised in this stage
 
-- **Public tool/action + exact schema.** No season-boundary tool; season 2 uses `scout_field` to read the inherited factor.
-- **Registration and availability predicate.** Not applicable.
-- **Handler.** `runTick` reruns on the same state; resistance recomputed from the accumulated work-order list.
-- **Engine mutation.** Each new spray adds a mode-of-action-stamped order; each mechanical pass adds a weed order that grants relief.
-- **Scheduler/Night caller.** `runTick` (tick.ts:80-106) for all ticks; year roll at clock.ts:118-130.
-- **Persisted state and invariants.** `state.workOrders` and zone `resistanceByMoa` survive snapshots; `assertStateInvariants` has no resistance assertion.
-- **Observation/alert.** Scout in season 2 publishes the inherited factor; no "prior-season resistance" alert.
-- **Ledger/NAV settlement.** Efficacy degradation reaches crop quality; no multi-year posting.
-- **Exact source symbols.** scenario.ts:561; clock.ts:118-130; tick.ts#runTick:80; agronomy.ts#fieldMoaResistance:287-335; field-work-resistance.ts:20-58; pests.ts#projectResistanceTrajectory:651.
-- **Evidence class.** source-verified; second-season behavior analytical, not runtime-probed.
+- **WFD-01 (Medium)** — `projectResistanceTrajectory` is no longer advisory-only: it seeds settled resistance See [findings-and-fixes.md](findings-and-fixes.md).
+- **WFD-05 (Verdict-level)** — Economic viability is not verifiable without an authorized fixed-seed dispatcher probe See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Gate notes
-
-Exposed n/a. Reachable PASS. Executed PASS. Effective PASS. Observable PARTIAL. Settled/durable PASS. Repeatable PASS analytically.
-
-## Stage verdict
-
-**Partially functional** — persistence is genuine and consequential; the published projection is not the mechanism.
+No `runtime-probed` claim is made for this stage; dispatcher behavior was not re-probed.

@@ -1,33 +1,38 @@
-# Stage 1 — Identity, catalog and acquisition
+# Stage 1 — Identity, catalog and acquisition — Utility tractor (75 hp) (`utility_tractor_75`)
 
-**Stage verdict:** Functional (with a used-unit NAV-basis caveat, `UT75-010`). All evidence `source-verified`; runtime `not re-probed`. Seed 7 / `standard` / canonical opening / 365-day horizon.
+Gate classification: **Fully functional (Exposed/Reachable/Executed/Effective)**.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| Catalog ID/name/tier/power/capability/prices/lead/tank/rate | `catalog/data/equipment.json` `machines[id=utility_tractor_75]`; schema `catalog/equipment.ts:87-125` | `source-verified` | Exposed | Pass — `utility_tractor_75`, "Utility tractor (75 hp)", `kind: tractor`, `tier: T1`, `power_hp: 75`, `mount: self_propelled`, `capabilities: ["transport_machine"]`, `purchase_price_cents 2,800,000`, `used_price_cents 1,470,000`, `lease_cents_per_month 63,000`, `lead_time_days 0`, `fuel_capacity_l 70`, `fuel_l_per_hour 7`, `working_speed_kph 30` |
-| Catalog loads once, validates, operation graph covered | `catalog/equipment.ts#parseEquipmentCatalog:164-197`, `#validateMachine:200-221`, `#assertNoOrphanImplements:224-242`, `#assertOperationCoverage:245-266`, `#loadEquipmentCatalog:156-161` | `source-verified` | Exposed | Pass — duplicate IDs rejected (`:171-176`); `transport_machine` is in `EQUIPMENT_OPERATIONS:8-29`; T1/75 hp accepted (T1 power positive, `mount=self_propelled` so required_power rule `:211-215` not triggered) |
-| `get_machinery_status` discloses condition/hours | `tools/registry/machinery.ts:184-305` (fields `condition:239-243`, `engineHours:243`, `hoursUntilService:245-246`, `grounded:248`, `resaleValueCents:291`, `saleQuoteCents:294`) | `source-verified` | Observable | Pass (but see `UT75-002` for inverted `coldStartRiskPct` at `:279-281`) |
-| `buy_machine` new/used/lease price enforcement | `tools/registry/machinery.ts#buy_machine:309-506`; cost at `:352-355`, used condition/hours at `:434-436`, effects posting at `:463-483` | `source-verified` | Executed / Effective | Pass — new `2,800,000 + options`; used `1,470,000 + options`; `used ? USED_MACHINE_CONDITION(58) : 100`, `engineHours 2000`; 0-day lead via `equipmentLeadTimeDays` (`engine/machinery.ts:348-365`) |
-| Used mint is not caller-valued | `tools/registry/machinery.ts:333-355,434-445`; `engine/machinery.ts#USED_MACHINE_CONDITION:335` | `source-verified` | Effective | Pass — no caller `condition`/`engineHours` args; `machineId` caller-supplied but uniqueness checked at `:359-362` |
-| Lease recurs; cost state-derived | `tools/registry/machinery.ts#lease_machine:683-840` (month 1 posted `:741-758`, months 2-12 scheduled `:763-779`); `engine/finance/obligations-night.ts#machineryLeaseNight:335-380`; `engine/equipment-acquisition.ts#leaseMachineCostCents:71-76` | `source-verified` | Settled / Effective | Pass — `63,000` base + options/12 monthly, recurring `lease_payment` items posted once each at Night |
-| Cash/inventory/NAV post once | `engine/equipment-acquisition.ts#buyMachine:17-44` (`cashAlreadyPosted` at `:24,34-39`), `#sellMachine:47-68`; `engine/effects.ts#applyEffects:104-115` recomputes cash from ledger; `engine/ledger.ts#postLedgerEntry:132-192` | `source-verified` | Settled | Pass — one balanced `equipment`/`cash` posting, asset added once, `finance.cashCents` ledger-derived |
-| Invariants cover machines | `engine/state/invariants.ts:795,842,896-902`; `engine/state/invariants-extra.ts#assertConditions:644-669`; `engine/scoring.ts:461-462,549,571` | `source-verified` | Durable | Pass — unique machine IDs, non-negative safe-integer money, condition 0..100, resale in NAV machinery bucket |
+| Claim (label) | Source |
+|---|---|
+| source-verified: catalog row utility_tractor_75 — T1, 75 hp, 7 L/h, 70 L, transport_machine | `catalog/data/equipment.json` |
+| source-verified: catalog load and operation union | `catalog/equipment.ts#parseEquipmentCatalog:177, #EQUIPMENT_OPERATIONS:8` |
+| source-verified: machine validation at catalog load | `catalog/equipment.ts#validateMachine:213` |
+| source-verified: status tool | `tools/registry/machinery.ts#machineryToolEntries:694 (get_machinery_status)` |
+| source-verified: acquisition/lease/sale helpers | `engine/equipment-acquisition.ts#buyMachine:53, #leaseMachineCostCents:107, #sellMachine:83` |
+| source-verified: starting fleet: condition 65 / 3,200 h / 1,800,000¢ resale | `catalog/data/equipment.json#starting_fleet` |
 
-## Full end-to-end trace
+## Full implementation trace
 
-- **Public tool / exact schema:** `get_machinery_status` (`action: status`, `phase: '*'`, generated closed schema, no required args); `buy_machine` (`action: buy`, `phase: M/A/E`, generated schema admits `equipmentId`/`equipment_id`, `used`, `financed`, `machineId`/`machine_id`, `options`/`optionIds`/`option_ids` — see `tools/input-schema-fallbacks.json#buy_machine`); `lease_machine` (`action: lease`, same phase/schema family). Dispatch validation: `runner/tool-validation.ts#validateToolArgs:39-71`; alias normalization `tools/registry-types.ts#normalizeToolArgKeys:276-282` applied at handler (`runner/dispatcher.ts:1384-1389`).
-- **Registration / availability:** exactly one entry each in `TOOL_REGISTRY` via `tools/registry.ts#machineryToolEntries:169` (uniqueness asserted at `:432-441`); `providerVisibleTools:520-522` includes them (no `placeholder`); `availableToolsForState:498-517` applies no machinery-specific `available`/`prerequisite` (all three always reachable in M/A/E).
-- **Handler:** `buy_machine`/`lease_machine` above; `get_machinery_status` read-only.
-- **Engine mutation:** `buyMachine` (`engine/equipment-acquisition.ts:17-44`), `recordPurchaseBasis` (`:29-43`), machine record minted at `:430-462`; lease machine record `:785-811`.
-- **Scheduler / Night caller:** acquisition is synchronous (no scheduler dependency); 0-day lead means `machineDelivered` true immediately (`engine/machinery.ts#machineDelivered:389-398`); lease payments run at Night (`machineryLeaseNight:335-380`).
-- **Persisted state + invariants:** `state.machinery.machines`, `state.finance.cashCents`, `state.scheduled` (lease), ledger postings; checked by `assertStateInvariants` hub.
-- **Observation / alert:** status fields above; `MACHINE_DELIVERED` notice for lead-time arrivals (`engine/machinery-system.ts#applyDeliveryNotices:843-860`); `NOTICE-EQUIPMENT-*` at `:354-372`.
-- **Ledger / NAV settlement:** `equipment` debit / `cash` credit on buy; `rent` debit / `cash` credit on lease; machinery resale summed in `scoreFarmRun` (`engine/scoring.ts:461-462`).
-- **Callers / rollback / duplicates / units:** no duplicate registrations; rejection paths (`UNKNOWN_EQUIPMENT`, `USED_UNAVAILABLE`, `INSUFFICIENT_CASH`, `DUPLICATE_MACHINE`, `LEASE_UNAVAILABLE`) return unchanged `state`; integer cents via `assertSafeInteger`; hours/condition are numbers bounded by schema/invariants. Source-only: rollback success path not runtime-probed.
+**Public tool/action.** `buy_machine` (machine tool entry `tools/registry/machinery.ts#machineryToolEntries:864`), `get_machinery_status` (:694), `sell_machine` (:1493). Catalog authority is `catalog/data/equipment.json` row `utility_tractor_75` — `Utility tractor (75 hp)`, `T1`, `75 hp`, 7 L/h, 70 L tank, capabilities `transport_machine`; starting fleet: condition 65 / 3,200 h / 1,800,000¢ resale.
 
-## Finding references
+**Schema/registration.** One entry per name asserted by `TOOL_REGISTRY`; provider-visible via `registry.ts#providerVisibleTools:736` / `#exportToolSchemas:802`; closed generated schemas plus declared aliases. No placeholder entry.
 
-- `UT75-010` — used-unit resale minted with simple condition math instead of `realisticResaleValueCents`, overstating NAV at acquisition (Medium).
-- `UT75-002` — status cold-start readout inverted (High; see stages 4/8).
+**Availability.** `registry.ts#availableToolsForState:714` filters by phase/domain; machine tools are `M/A/E`, status `*`. Tier access is state-derived through `machineTierAllowedFor` (`equipment-acquisition.ts:38`); cash and delivered-state gates are handler-side.
+
+**Handler → engine mutation.** `buy_machine` resolves the catalog row, charges new 2,800,000¢ / used 1,470,000¢ / lease 63,000¢ per month from state, stamps `availableYearIndex`/`availableDay` from the published 0-day-day lead (`machinery.ts#dayOrdinal:545`), and mints a used unit at `USED_MACHINE_CONDITION` 58 and 2,000 h (`machinery.ts:1192`) with resale via `realisticResaleValueCents` (`machinery.ts:1197`). `buyMachine` (`equipment-acquisition.ts:53`) adds the asset and records purchase basis; ledger posting recomputes cash once.
+
+**Scheduler/Night.** Delivery is gated by `machineDelivered` (`machinery.ts:567`); expired leases are repossessed at Night by `repossessExpiredLeases` (`machinery-system.ts`).
+
+**Persisted state/invariants.** Machine condition, engine hours, full-condition value basis, resale, tank and delivered stamp persist; `invariants-foundation.ts` bounds condition and tank fields.
+
+**Observation/alert.** `get_machinery_status` publishes condition, hours, cold-start risk (`machinery.ts:800-804` uses `coldStartFailureRisk(machine.winterDiesel === true, freezing)`, matching the Night roll) and delivery/lease stamps.
+
+**Ledger/NAV/settlement.** Acquisition posts equipment↔cash once; NAV reads `resaleValueCents` via `scoreFarmRun`; a used unit is minted at the engine sale-quote basis so NAV cannot be inflated at purchase.
+
+## Conclusion
+
+Catalog identity, all three prices, the 0-day-day lead and the used mint are state-derived and live. Fully functional.
+
+Evidence class: source-verified (current `src/`). No dispatcher probe, no `bun test`, no live provider. Runtime success is not claimed.

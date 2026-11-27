@@ -1,20 +1,10 @@
 # Stage 4 — Stone damage and bruise dockage at harvest
 
-**Question:** do stones actually damage work and dock quality at settlement? **Verdict: works for stone-sensitive crops; narrow crop coverage.**
+**Verdict: FUNCTIONAL — stones damage work and dock quality at settlement.**
 
-## Design intent
-`lat.md/enterprise-economics.md#Varieties and soil grading` says `stoneDamageProbability` prices stone damage; `lat.md/crops.md#Yield and harvest` covers grade/value settlement.
+- Observation gives an actionable comparison: `stoneLoad`, `stoneCeiling` (`src/farmbench/engine/soil-grading.ts#stoneCeilingByCrop:274`, e.g. potato/sugar_beet/dry_bean = 0), `stoneBruiseRiskPct` and the after-pick values (`src/farmbench/engine/observe-views.ts:1692-1707`). `stone_pick` is a real work order operation (`src/farmbench/engine/crop-operations.ts:1517`, `tools/registry-work-orders.ts:351`) available through the generic `start_work_order` tool.
+- Bruise dockage: `src/farmbench/engine/crop-completion.ts:1735-1740` computes `stoneBruiseDockagePct(stoneLoad) × stoneDockageSensitivityForCrop` and `soilGradingQualityFactor` (`:1742`, using `stoneQualityFactor`) multiplies it into settled value at `:2162`. Root crops take the 1.5× sensitivity (`soil-grading.ts:228-236`).
+- Harvester damage: `crop-completion.ts:2447-2460` rolls `stoneDamageProbability(field.stoneLoad)` (`soil-grading.ts:246-249`, load × 0.1 capped 0.3) on a seeded RNG and posts an 8,500 × load cents repair ledger debit when it hits.
+- **Caveat:** `stoneCeilingByCrop` is used for observation/order gating; the dockage itself uses generic sensitivity sets, so a "below ceiling" stone load can still carry nonzero dockage for some crops. Source-verified, not necessarily a defect.
 
-## What works
-- `stoneLoad` is initialized from texture with a seeded draw for every opening field (`src/farmbench/engine/scenario.ts:442-445`; `src/farmbench/engine/soil-grading.ts:147-159`), and is observable (`src/farmbench/tools/registry/observability.ts:276`).
-- `stoneBruiseDockagePct` (0–12%) is applied at harvest to both `settledValueFactor` and delivered quantity for stone-sensitive crops (`STONE_SENSITIVE_CROPS = {potato, sugar_beet}`) (`src/farmbench/engine/crop-completion.ts:911-913,1087-1108`; `soil-grading.ts:161-188`).
-- `stoneDamageProbability` (0–0.3) drives a seeded damage roll at harvest with a recorded outcome (`crop-completion.ts:1253-1266`).
-- Stone is included in the NAV environmental adjustment (`src/farmbench/engine/scoring.ts:311-327`) and a `compaction_stone` counterfactual exists (`src/farmbench/runner/lifecycle-drivers-environmental.ts:6-13`).
-
-## What is broken for an AI agent
-- Dockage applies **only** to potato and sugar beet (`crop-completion.ts:911`). If the fixed-seed driver plants corn/soy, the stone-load signal never changes cash/NAV through harvest; only the generic NAV adjustment remains. The agent has no tool guidance tying `stoneLoad` to a crop choice or a stone-picking action on the public surface.
-- `stoneQualityFactor` (`soil-grading.ts:161-170`) is uncalled, so the "root crops pay full dockage" 1.5× sensitivity is implemented inline at `crop-completion.ts:911` rather than through the published helper — a maintainability/traceability gap, not a functional one.
-
-## How to fix
-1. Route harvest settlement through `stoneQualityFactor(stoneLoad, cropId)` so the published sensitivity is the single source, and expose `stoneBruiseDockagePct`/damage probability in `get_field_status` with an `enablingTool` (e.g. a stone-picking work order) if such an action exists.
-2. Add a seeded counterfactual with a stone-sensitive crop on a high-stone-load field proving the dockage reaches cash and NAV.
+Design intent: `lat.md/crops.md#Soil` (stones), `lat.md/enterprise-economics.md#Varieties and soil grading`.

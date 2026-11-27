@@ -1,21 +1,16 @@
 # Stage 6 — Settlement
 
-**Question:** are smoke-damaged grades and spoilage reflected in delivered bushels and revenue?
+**Verdict: Works.** Dust loss, smoke-damaged grade, sample grade and nightly spoilage all reach bushels, ledger and revenue.
 
-## What works
+**Design intent.** `lat.md/compliance-trade.md` expects smoke damage and mycotoxin limits to change delivered value, not just warn.
 
-- Both sale routes derive a graded price through `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:71-194`), which applies `GRADE_DISCOUNTS` and honours the lot's settled value without letting caller marks mint money (`:154-186`). `sell_spot` settles the explicitly graded lot by id (`lat.md/events-markets.md#Markets and prices`).
-- Night shrink changes lot quantity/value before sale (`market-system.ts:290-339`), so spoilage reaches delivered bushels.
-- `GRADE_MULTIPLIERS` now includes `smoke_damaged` via derivation from `GRADE_DISCOUNTS` (`market-sale-paths.ts:209-217`), fixing the prior audit's missing-key finding.
+**Source-verified trace (S).**
+- `recordBinEntry` (`bin-entry.ts:314-341`) posts `losses`/`inventory` and mutates lot `quantity`, `valueCents`, `grade`. Since sale paths price from lot grade and quantity, the haircut reaches cash.
+- `grade-discounts.ts#GRADE_DISCOUNTS` is the single discount table with `smoke_damaged: 0.35` and `sample: 0.15` (`:21-49`); `elevator.ts#gradePriceMultiplier` (`:302`) and `market-sale-paths.ts#GRADE_DISCOUNTS` (`:128-129`) alias it, so no outlet disagrees.
+- `effectiveGradeForLot` is applied at every outlet (`markets.ts:742`, `markets-tool-sell-spot.ts:518`, `logistics.ts:1611`, `market-channels.ts:129`); nightly shrink is consumed in `market-system.ts:419` via `grainNightShrinkLoss`.
 
-## What is broken / missing for an agent
+**Runtime probe (R).** Not run for full sale state; `GRADE_DISCOUNTS` values and the `smoke_damaged`/`sample` keys were read from source.
 
-- **The sale regrade overwrites a more severe grade.** `src/farmbench/tools/registry/markets-tool-sell-spot.ts:391-394` sets `effectiveGrade = mycotoxinSuspect ? 'sample' : lot?.grade`, and `src/farmbench/tools/registry/logistics.ts:1046-1049` does the same. A lot that is both `smoke_damaged` (0.35 discount) and mycotoxin-suspect is sold as `sample` (0.15 discount), *reducing* the dock on the worst lots and understating dust-fire damage in realised cash (F-51-01).
-- `BIN_DUST_FIRE_LOSS` has no enabling-tool mapping and no proactive grain-safety alert (stage 1/4), so the agent cannot trace a revenue drop back to the bin decision.
-- No settlement reconciliation object combines quantity shrink, value cut and grade dock, so the double-counting is not auditable.
+**What works / gaps.** Settlement is end-to-end and uses one price authority. Gap: `recordBinEntry` writes `grade:'smoke_damaged'` but does not stamp a "dust event" provenance marker on the lot other than the notice; a later re-grade (e.g., drying) can overwrite the damaged grade without clearing the ledger loss, which is conservative rather than exploitable.
 
-## How to fix
-
-Compute the most severe applicable grade from `GRADE_DISCOUNTS` in both sale paths (e.g. `worstGrade(['smoke_damaged', 'sample'])` → smoke_damaged), pass that to `settledLotPriceCents`, and add a seed-1 test of a lot satisfying both predicates asserting the 35% dock and reconciled cash. Add a `grainSafetyAlerts()` source and the `BIN_DUST_FIRE_LOSS` notice tool mapping.
-
-**Docs:** `lat.md/compliance-trade.md#Chain audit and verification`, `lat.md/events-markets.md#Markets and prices`.
+**Fix.** Optional: carry `smokeDamaged: true` on `storageQuality` so downstream grade recomputation cannot silently erase the damage (Low: `bin-entry.ts#recordBinEntry`, `engine/state/types.ts`).

@@ -1,22 +1,9 @@
 # Stage 6 — Settlement
 
-The agent expects cash or a receivable to post at settlement and wants a receipt to verify which variant produced what. **Partly ready:** cash/receivable postings and line-item reconciliation are real, but no tool returns a contract settlement receipt and deadlines carry no enabling tool.
+**Status: night path posts real cash or receivables for each variant.**
 
-## What works
+`settleDueForwardContracts` (`src/farmbench/engine/marketing-contracts.ts:754-1373`) has a live caller in `createMarketSystem`'s night path (`src/farmbench/engine/market-system.ts:322`). It filters due contracts by `deliverySlot` and date (`:1005-1013`), blocks blacklisted buyers without assessing a penalty (`:1017-1019`), prices variants (`:1023-1044`), delivers eligible lots and calls `sellSpotLot` (`:1146-1157`). For `deferred_pay`, `sellSpotLot` uses `settlementAccount:'receivables'` (`:1156`) and accumulates `receivableCents` (`:1165-1167`); the contract becomes `pending_payment` (`:1341-1343`) and the receivable is later collected by `settleDueCollections` (`:944`, called on the same night path) which posts `cash`/`marketing` (`:327-335`).
 
-- `settleDueForwardContracts` (`src/farmbench/engine/marketing-contracts.ts:713-1248`) calls `sellSpotLot` with the graded, reputation-adjusted price (`:1036-1051`) and writes `deliveredQuantity`, `grossDeliveredQuantity`, `scaleShrinkQuantity`, `dryingFeeCents`, `shortfallQuantity` and `settlementCents` onto the contract (`:1223-1238`). It is invoked every phase by the live markets tick (`src/farmbench/engine/market-system.ts:247`). [[lat.md/finance#Ledger]]
-- `deferred_pay` contracts book receivables at delivery (`:1059-1061`) which `settleDueForwardContracts` then collects into cash (`:735-794`) via `settleDueCollections` (`:903`, `:269-317`). [[lat.md/marketing-channels#Forward contracts and collections]]
+`deferred_pay` payments are posted by a separate branch at `:763-835` when `paymentDay` arrives, posting cash, clearing the receivable and marking the contract `settled`.
 
-## What is broken or missing for an AI agent
-
-- **F-05:** no tool returns the per-contract settlement fields as a receipt; only raw `...market` via `get_market_offers` (`src/farmbench/tools/registry/observe.ts:1324`) exposes them, and `contract_delivery` deadlines in `buildObservation` carry no `enablingTool`.
-- Grade haircut, drying, shrink and fee lines are reconciled into the ticket but not surfaced beside the posted cash.
-
-## How to fix
-
-1. Add `get_contract_settlement` returning per-contract `pricingVariant`, price, grade, drying/shrink, fees, shortfall, posting account and ledger id, and attach it as `enablingTool` on contract deadlines and `CONTRACT_DEFAULT` notices.
-2. Add a test that the returned `settlementCents` reconciles to the ledger cash delta.
-
-## Evidence
-
-Source-verified: `marketing-contracts.ts:713-1248,269-317,1036-1051,1059-1061,1223-1238`; `market-system.ts:247`; `observe.ts:1324`. Fixed-seed probe unavailable (F-07). [[lat.md/tool-catalog#Markets and logistics]]
+**No finding for settlement posting.** Live-caller chain: `createMarketSystem` (`market-system.ts:322`) → `settleDueForwardContracts` (`marketing-contracts.ts:754`) → `sellSpotLot` (`:1146`) → ledger (`:905-910` in `markets.ts`). Source-verified, not runtime-probed.

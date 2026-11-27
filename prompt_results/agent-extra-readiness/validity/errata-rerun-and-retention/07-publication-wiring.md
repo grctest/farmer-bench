@@ -1,21 +1,25 @@
 # Stage 7 — Publication wiring
 
-## `scripts/validity-gates.ts#runCollection`
+Intent: does any release path refuse stale evidence after a rule change or a bad replacement?
 
-`runCollection` (`scripts/validity-gates.ts:218-310`) assembles evidence from `--base`, `--archive`, `--calibration-evidence` and `--baseline`, adds exploit/dominance/security sections, calls `validityReleaseReport` and returns `report.publishable ? 0 : 1`. It imports no errata, retention or bundles module. `ValidityEvidence` itself (`validity/gates.ts:148-161`) has only `v1`…`v9`.
+## Source trace (source-verified)
 
-`bun run validity:gates -- --collect` was executed: exit 1 with `missing: ['V1','V2','V3','V4','V5','V8']` (the collector cannot fill those sections without supplied artifacts), `publishable:false`, and **zero** evidence keys matching `errat|drift|rerun|replace`. The collector fails closed for unrelated evidence gaps but has no concept of a rule change or a bad replacement.
+- `scripts/release.ts#RELEASE_COMMANDS:30-55`: metadata, security, types, lint, arch, catalog, `validity-gates --self-check --baseline committed`, golden, cli-help, smoke. No errata/drift/retention command.
+- `scripts/validity-gates.ts#runCollection:292-395`: builds V1–V9 evidence from exploits/dominance/security/archives/calibration; no drift or rerun field; `runSelfCheck:178-244` likewise.
+- `gates.ts#ValidityEvidence:151-166` and `#ValidityGateId:17-27`: no field/gate for rule-change drift, errata status or replacement policy. V1 compares `rulesHash` **between models in the same evidence bundle** (`evaluateFairness:283-296`), not against a committed rules hash across seasons, so a whole-bundle rule change passes V1.
+- `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate:26-65`: builds evidence + board rank count only.
 
-The direct CLI publication attempt (`bun run validity:gates -- probes/evidence-rules-v2.json`) already showed **exit 0 / publishable true** with changed `rulesHash`, `scoringHash` and an `errata` entry demanding a rerun.
+## Evidence matrix
 
-## `scripts/release.ts#runReleaseWorkflow`
+| Claim | Class | Evidence |
+|---|---|---|
+| Release ignores rule changes | source-verified | `RELEASE_COMMANDS` grep: no `errata`, `drift`, `retention`. |
+| V1 cannot detect whole-bundle drift | source-verified | `evaluateFairness` compares models to `models[0]`, not to a committed rules hash. |
 
-`runReleaseWorkflow` (`scripts/release.ts:44-82`) iterates `RELEASE_COMMANDS` and stops at the first nonzero exit. `probe-release.ts` printed the live 9-step list:
+## Verdict
+**No publication path refuses stale evidence after a rule change or a bad replacement.** The suspected dead/advisory seam is confirmed.
 
-```
-release-metadata, security, types, lint, architecture, catalog, golden, cli-help, smoke
-```
+## Fix
+Add an `errata/drift/retention` step to `RELEASE_COMMANDS`; extend `ValidityEvidence` with `v12?: {driftRequiresNewEntry:boolean; rerunRequired:boolean; replacementPolicyOk:boolean}` and a `V12` gate that fails closed on any true violation.
 
-`releaseHasValidityGate: false`, `releaseCommandMentionsPolicy: false`, `releaseStepCount: 9`. No step runs `validity:gates`, no step inspects errata, drift, rerun or replacement, and the workflow writes `dist/release.json` with only version/revision/lockfile/check names. Nothing withholds an artifact because stale evidence survived a rule change or a bad replacement.
-
-Verdict: **Broken.** Neither publication gate nor release workflow can refuse stale evidence. Fix: add a `validity-gates` step to `RELEASE_COMMANDS` before `smoke` (with `--collect` and the current rules/scoring hashes), wire `runCollection` to `requiresRerunForRuleChange`/`detectAdapterDrift`/`assertReplacementOnlyForHarnessError`, and make `runReleaseWorkflow` fail when that step fails. See F1, F2, F6, F7.
+**Regression scenarios.** Positive: hashes match committed, no errata, no replacements → V12 pass. Negative: bump `rulesHash` in a manifest → V12 fail, release blocked.

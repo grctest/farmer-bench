@@ -1,72 +1,36 @@
-# Findings and fixes — `mycorrhizal_inoculant / seed_treatment`
+# Findings and fixes — `mycorrhizal_inoculant / seed_treatment (Biologicals, 2,600¢ / 1,500¢ per acre)`
 
-Severity-ranked from current `src/`. No Critical finding. Runtime not re-probed.
+Severity: Critical (core loop/money mint), High (advertised capability dead), Medium (partial/hidden/friction), Low (local drift).
 
-| Sev | ID | Finding |
-|---|---|---|
-| High | F-01 | `seed_treatment` has no seed-lot or planting caller; it is a field-level uptake record |
-| High | F-02 | Both biologicals are engine-only: no catalog SKU, inventory, lead time or `order_input` path |
-| Medium | F-03 | Prices are hard-coded engine constants, not catalog/state-index derived |
-| Medium | F-04 | No over-application/stale waste penalty; stacking capped only at 1.2 |
-| Medium | F-05 | No amendment expiry/uptake alert in daily observation |
-| Medium | F-06 | Duplicate application chargeable with no idempotency key |
+## F-01 — Duplicated price authority (Medium)
+Engine constant (`soil-amendments.ts` profile) and catalog `soil_amendment.json` price are independent.
+- **Fix.** Derive one from the other; have the handler read the catalog-validated price.
+- **Positive regression.** Application charge equals catalog price × acres.
+- **Negative regression.** Editing only the catalog price changes the application charge.
 
-## F-01 (High) — Seed treatment not seed-bound
+## F-02 — Catalog SKU has no inventory-consuming application (Medium)
+`order_input` can mint a lot; `applySoilAmendment` never reads inventory.
+- **Fix.** Add an inventory-consuming work order or remove the SKU.
+- **Positive regression.** Ordered lot is decremented at application with no second debit.
+- **Negative regression.** Applying without a lot gives a specific missing-inventory code.
 
-**Evidence.** `src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES:42-50` is the only reference to `seed_treatment` anywhere in `src/`. The tool applies it to a `fieldId` (`tools/registry/soil-amendments.ts:29`), not to a seed lot; `plant_field` has no biological-treatment option.
+## F-03 — No application-window/timing gate (Medium)
+Any M/A/E day and any crop is accepted.
+- **Fix.** Add `OUT_OF_WINDOW` code and efficacy haircut consumed by `amendmentUptakeFactor`.
+- **Positive regression.** In-window application gets full 1.12 / 1.05.
+- **Negative regression.** Out-of-window application gets a distinct code and reduced effect.
 
-**Exact fix.** Either add a seed-lot treatment seam (a `treatmentId` on `SeedLotState` set by `order_input`/a dedicated tool and read by `registry-work-order-planting.ts`) and reduce the field-record path to inoculants only, or rename the field profile to `biological_soil_treatment` so the label matches the mechanic.
+## F-04 — Enabling-tool string drift (Low)
+`amendmentAlerts` emits `apply_amendment`; registered name is `apply_soil_amendment`.
+- **Fix.** Emit the registered name (soil-amendments.ts:279,288).
+- **Positive regression.** `findTool(alert.enablingTool)` resolves.
+- **Negative regression.** No alert advertises an unregistered name.
 
-**Regression — positive.** Order treated seed, plant it, and assert a germination/uptake benefit at settlement.
+## F-05 — Stacking cap makes the two biologicals mutually shadowed at scale (Low)
+`MAX_AMENDMENT_UPTAKE_FACTOR = 1.2` (soil-amendments.ts:71) caps 1.12 × 1.05 = 1.176 close to the ceiling, so stacking both biologicals with any third amendment silently flattens.
+- **Fix.** Publish the cap in `get_amendment_status` so the agent sees the binding constraint.
+- **Positive regression.** Status reports the pre-cap and post-cap factors.
+- **Negative regression.** No agent can infer an uncapped 1.12 × 1.05 × … benefit.
 
-**Regression — negative.** Applying `seed_treatment` to a field with no treated seed produces no uptake benefit (or is rejected as mislabeled).
-
-## F-02 (High) — Engine-only identity, no purchase loop
-
-**Evidence.** `AMENDMENT_PROFILES:33-50`; `soil_amendment.json` contains only `lime`; `applySoilAmendment:99` has no inventory mutation.
-
-**Exact fix.** Register both biologicals as catalog products with validated price/units and route purchase through `placeInputOrder`, or document the engine-profile seam explicitly in `lat.md/crops.md`/`catalog-domains.md`.
-
-**Regression — positive.** `order_input` with a biological product id resolves a catalog SKU and delivers inventory.
-
-**Regression — negative.** Application without inventory returns `INSUFFICIENT_INVENTORY`.
-
-## F-03 (Medium) — Engine-constant prices
-
-**Evidence.** `soil-amendments.ts:36,45` hard-code 2600 and 1500; charge at :114-117; no price index/supplier.
-
-**Exact fix.** Move prices into the catalog with provenance and read from catalog context in the handler.
-
-**Regression — positive.** A catalog price change flows to the posted charge.
-
-**Regression — negative.** A caller-supplied price is rejected.
-
-## F-04 (Medium) — No misuse penalty
-
-**Evidence.** `soil-amendments.ts:163-176` returns only beneficial factors; extra records past 1.2 uptake are charged with no effect.
-
-**Exact fix.** Add a waste/diminishing-return notice when the stack hits the cap or application is outside a crop window.
-
-**Regression — positive.** A sixth stacked application returns a waste notice and no extra uptake.
-
-**Regression — negative.** A single in-window mycorrhizal application earns the full 1.12 uptake.
-
-## F-05 (Medium) — No proactive expiry alert
-
-**Evidence.** `observe.ts:707` exposes only `amendmentCount`; `observe-alerts.ts` has no amendment kind.
-
-**Exact fix.** Add an `amendment_expiry` alert from `field.amendments[].untilDay` with `enablingTool: 'apply_soil_amendment'`.
-
-**Regression — positive.** A near-expiry 120-day record produces an alert naming the tool.
-
-**Regression — negative.** A field with no records emits no amendment alert.
-
-## F-06 (Medium) — Duplicate application chargeable
-
-**Evidence.** `applySoilAmendment:110-146` appends a new record each call with no dedupe key.
-
-**Exact fix.** Reject a second active same-profile application on the same field/day with `DUPLICATE_APPLICATION`.
-
-**Regression — positive.** First application posts once; second same-day returns `DUPLICATE_APPLICATION` with no posting.
-
-**Regression — negative.** Applying mycorrhizal and seed treatment on the same day still books both.
+## Non-findings
+Single registry entry, duplicate-name guard, closed schemas, phase gating, at-most-once posting, non-destructive rejection, live Night effect, wired alerts, invariant hub. No money-mint or harness-crash path found.

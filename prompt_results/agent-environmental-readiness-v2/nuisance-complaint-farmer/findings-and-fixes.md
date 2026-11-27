@@ -1,59 +1,27 @@
 # Findings and fixes — nuisance-complaint farmer
 
-Original source-verified audit of the neighbour-nuisance loop. Every section-4 symbol was opened in current source and its callers traced across `src/`, the nightly lifecycle, tool registry, schemas and scoring. No live provider; profit evidence from the committed reference baseline and published driver registration.
+Severity-ranked, source-first; prior folder claims not reused.
 
-## Summary table
+## Low — standing price lever only on neighbour-gated spot sales
 
-| ID | Severity | Finding | Stages |
-|---|---|---|---|
-| N-01 | Medium | Price/term consequences are confined to neighbour trades and the NAV standing mark; spot/forward prices and access ignore standing. | 6 |
-| N-02 | Medium | `communityObservationBlock`/`complaintChain` has no caller; structured per-kind complaint history is not in `buildObservation`. | 1 |
-| N-03 | Medium | The `standing` counterfactual is an opening-state mark, not a season replay of complaint generation/response; no paired driver counterfactual. | 7 |
-| N-04 | Low | `respond_to_complaint` restores at most 12 points, under-recovering high-magnitude complaints; notice is removed after one response. | 3 |
-| N-05 | Low | `file_complaint` (farm→neighbour) and `respond_to_complaint` (neighbour→farm) directions can be confused; no residual-notice handling. | 3 |
+`tools/registry/community.ts:854-860` applies `communityStandingMultiplier(neighbour.standing)` only when a neighbour is selected for a bushel spot sale; other outlets ignore standing. The multiplier itself is mild (0.95–1.05, R-verified).
+**Fix:** apply `communityTermsMultiplier(averageCommunityStanding(state))` in the generic spot/elevator outlet (`engine/markets.ts`) so standing is farm-wide (Medium if community standing is intended as a global reputation).
 
-Severity counts: Medium 3, Low 2. No Critical/High/Medium-High findings.
+## Low — odour/noise/trespass target the first neighbour
 
----
+`community.ts#applyCommunityComplaintEvents:1110-1113` uses `nearestSensitiveNeighbour` only for drift/runoff; other kinds target `(neighbours ?? [])[0]`, which is spatially implausible.
+**Fix:** use `nearestSensitiveNeighbour` for all six kinds, falling back to the first neighbour only when none is sensitive.
 
-## N-01 — Medium — narrow price/term effects
+## Low — 7-day causal dedup collapses repeat nuisances
 
-- **Evidence:** standing prices only `trade_with_neighbour` (`tools/registry/community.ts:36-46,167-171`) and NAV (`engine/scoring.ts:222-224,329-338,438`). `market-sale-paths.ts#settledLotPriceCents:109-184` uses `reputationPriceMultiplier`, not neighbour standing; `engine/marketing-contracts.ts` and access gates do not read standing.
-- **Why it blocks:** a complaint-heavy farm still receives full elevator/forward prices; only an optional neighbour-trade channel and a book NAV mark penalize it.
-- **Fix:** blend the standing multiplier into `settledLotPriceCents` counterparty terms and forward pricing; add a documented access gate for agritourism/input delivery at `hostile` standing with `enablingTool:'respond_to_complaint'`.
+`community.ts:1141-1147` suppresses a repeat `COMPLAINT_<KIND>` notice within 7 days, so multiple nuisances in a week produce one −12 standing hit.
+**Fix:** derive the dedup window from the catalog event band per kind instead of a fixed 7 days.
 
-## N-02 — Medium — dead complaint-history view
+## Low — no per-neighbour history in observation
 
-- **Evidence:** `communityObservationBlock` (`engine/community.ts:664-685`) and its `complaintChain` (`:599-661`) have no callers; `buildObservationContext` (`observe-views.ts:909-944`) publishes only `communityConduct` and a neighbours slice.
-- **Fix:** add the block to observation with kind/source/standingDelta and explicit `complaintId`s consumable by `respond_to_complaint`.
+`observe.ts:2528` publishes only an aggregate terms multiplier; `respond_to_complaint` needs the specific hostile neighbour.
+**Fix:** add `neighbours:[{id,standing,band,complaints}]` to the community observation view.
 
-## N-03 — Medium — counterfactual is a mark, not a season
+## Non-findings (verified working)
 
-- **Evidence:** `environmentalLensCounterfactual` (`runner/lifecycle-drivers-environmental.ts:98-115`) transforms opening standing to 100 vs 0; the `nuisance_complaint` driver (`runner/lifecycle-drivers.ts:699,811`) only raises `shockFrequencyMultiplier` and runs the scripted year; no paired response-vs-neglect band.
-- **Fix:** publish a seed-locked paired counterfactual running the nightly complaint generator and `respond_to_complaint`, asserting lower terminal NAV in the complaint-heavy arm.
-
-## N-04 — Low — partial standing restoration
-
-- **Evidence:** `respond_to_complaint` restores `Math.min(12, debit)` (`tools/registry/community.ts:705`) while `complaintStandingDelta` can exceed 12 for magnitude >1 (`community.ts:122-130`); the notice is filtered out (`:712-714`).
-- **Fix:** restore the full bounded delta and retain a residual notice if standing was still capped.
-
-## N-05 — Low — complaint direction clarity
-
-- **Evidence:** `file_complaint` lowers a neighbour's standing (`tools/registry/community.ts:473-522`); `respond_to_complaint` restores the farm's standing with that neighbour (`:652-734`).
-- **Fix:** echo `direction` and `neighbourId` in both result payloads and in observation alerts.
-
-## Resolved since the prior audit (verified in current source)
-
-- All six kinds are live: `COMMUNITY_COMPLAINT_KINDS` (`community.ts:71-78`) is imported by `file_complaint`/`respond_to_complaint`, mapped by `complaintKindForEvent` (`:367-388`) and generated by `causalComplaintSignals` (`:440-495`); `file_complaint` now accepts `crop_damage`.
-- Complaints are causal and magnitude-scaled: `causalComplaintSignals` reads spills/manure, erosion/runoff, night work, escapes and spray violations; `applyCommunityComplaintEvents` (`:786-882`) runs nightly via `finance/lifecycle-night.ts:17-21`.
-- Standing reaches economics: NAV bucket in `scoring.ts:329-338,438` and correct buy/sell multipliers in `tools/registry/community.ts:36-46`; the prior "economically inert/perversely signed" finding is fixed.
-- Proximity fixed: `nearestSensitiveNeighbour` and kind-specific targets (`:331-347,390-413`) replace `neighbours[0]`; `driftComplaintRisk` is live via `get_drift_risk`.
-- `respond_to_complaint` exists with a priced mitigation; neighbour standing/distance/sensitivity are in `buildObservationContext` (`observe-views.ts:938-944`); `wildlifeAlerts` is aggregated.
-- A `nuisance-complaint-year` scenario/driver and a priced `standing` lens with a strict NAV counterfactual are published.
-
-## Recommended fix order
-
-1. N-01 — extend standing pricing to spot/forward channels and add an access gate.
-2. N-03 — publish a paired response-vs-neglect season counterfactual.
-3. N-02 — surface the complaint chain in observation.
-4. N-04, N-05 — tighten restoration semantics and direction clarity.
+Full six-kind taxonomy (`COMMUNITY_COMPLAINT_KINDS`, R-verified), tool-boundary validation (`tools/registry/community.ts:1388-1393`), real complaint recording with bounded standing mutation (`recordNeighbourComplaint`, `adjustNeighbourStanding`), Night-event and causal signal wiring (`applyCommunityComplaintEvents` via `finance/lifecycle-night.ts:24`), wildlife alerts (`wildlife.ts#wildlifeAlerts`, `observe-views.ts:2872`), real spot-price multiplier and NAV book adjustment (`scoring.ts#standingCents`, 400 cents/point), and a standing-priced counterfactual lens (`lifecycle-drivers-environmental.ts:1022-1025`) are all live.

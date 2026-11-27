@@ -1,21 +1,23 @@
 # Stage 2 — Trafficability
 
-**Question:** is fieldwork genuinely blocked when soil is saturated or frozen (`isTrafficable`, `soilTrafficabilityReason`)?
+Question: is fieldwork genuinely blocked when soil is saturated or frozen, with a reason-specific code?
 
-## What works
+## Design intent
 
-- `isTrafficable` (`src/farmbench/engine/soil.ts:575-583`) returns false when `temperatureC < 2` or when `plantAvailableWaterFraction >= TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION` (0.95, `soil.ts:400`). The reason helper (`soil.ts:410-419`) uses the same constant and the same `< 2` threshold, so "frozen" and "saturated" are now consistent with the block.
-- The block is recomputed every phase in the live agronomy tick, not only at night: `agronomy.ts#createAgronomySystem` runs the field pass each tick (`src/farmbench/engine/agronomy.ts:575-589`) and writes `trafficable` from `isTrafficable(cropNutrients.soil)` plus flood/tile-reopen overrides (`agronomy.ts:721-731,814`). This is fresher than the prior audit's nightly-only snapshot.
-- Flood also closes fields (`agronomy.ts:722`) and sound tile can reopen saturated ground through `tileReopensField` (`agronomy.ts:724-731`).
-- The gate is hard at order creation: `FIELD_NOT_TRAFFICABLE` in `registry-work-order-planting.ts:337,997` and `registry-work-order-harvest.ts:72,302`, and at scheduler dispatch (`scheduler/index.ts:525,678,991,1048`).
+`lat.md/weather.md#Work windows` says `isTrafficable` has two gates (frozen <2 °C and a wet field-capacity threshold); `lat.md/crops.md#Soil` names `soilTrafficabilityReason`.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- The **saturated branch is fragile**. Rain is applied to soil as `precipMm / 4` per phase and gravity drainage removes everything above field capacity on default untile fields (`src/farmbench/engine/agronomy-field-weather.ts:203-211`; `soil.ts#updateSoilWithFlux:461-479`; `controlledDrainageRetention` returns 0 without a controlled outlet, `water-operations.ts:401`). With `CAPACITY` 120–260 mm and `saturation` 0.24–0.51, plant-available water can approach field capacity on a heavy gamma-rain day (`weather.ts:348-353`, cap 150 mm at `:180`), but there is no multi-day rain accumulator that carries surface ponding into `isTrafficable`, and ET is applied in the same step. Frozen days are reliable; saturated days are not (F-47-04).
-- `plantAvailableWaterFraction` and the mud wear helper use different ratios (available water fraction vs `waterMm / fieldCapacityMm`), so a field can be trafficable while already accruing mud wear, or closed with no mud-wear debit. Not wrong per se, but the agent sees two different "wetness" numbers.
+- `src/farmbench/engine/soil.ts#soilTrafficabilityReason(soil)` (`:462-472`) returns `'frozen'` when `soil.temperatureC < 2`, `'saturated'` when available-water fraction ≥ 0.85 (`TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION`, `:400`) or WFPS ≥ 0.75 (`TRAFFICABILITY_MAX_WFPS`, `:408`), else `'trafficable'`. `#isTrafficable` (`:630-632`) is the boolean wrapper.
+- `src/farmbench/engine/agronomy.ts#createAgronomySystem` uses `isTrafficable(cropNutrients.soil)` OR `tileReopensField(...)` (`tile-drainage.ts:373`) at `:955-965`, then ANDs `!floodActive` and an optional `trafficOverride` at `:966-970`. So flooding and tile drainage both change the verdict, not just soil texture.
+- `src/farmbench/engine/coop-system.ts:1019-1021` and `:789` use the same helpers to refuse contractor operation on untrafficable ground, so the gate is shared with hired work.
+- `src/farmbench/engine/machinery-system.ts:239-265` pauses active orders whose field reason is `'frozen'` unless `trafficOverride`, so a late freeze does not silently add wear.
+
+## What is broken / missing for an AI agent
+
+- The wet thresholds are constants (0.85 / 0.75) documented in `lat.md/weather.md#Work windows` as "~95% field-capacity wet threshold"; a user of the docs would predict a different boundary than source. Record the source constants as authoritative.
+- `trafficOverride` is a hidden field flag (`agronomy.ts:969-970` casts `field` to access it) rather than a tool argument on normal field work; an agent cannot deliberately force work except through the work-order seam described in `scheduler/work-orders.ts:422`.
 
 ## How to fix
 
-Feed `soilWeatherFlux.waterFlux.pondedMm` (already computed at `agronomy-field-weather.ts:502-505` in `soil.ts`) back into the next phase's `isTrafficable` via `waterFilledPoreSpace(soil, ponded)`, and raise the trafficability rain signal by using the daily total on the night pass rather than `precipMm/4` at every phase. Add a fixed-seed assertion that a spring field flips `trafficable:false` for at least one day on seed 1.
-
-**Docs:** `lat.md/crops.md#Soil`, `lat.md/weather.md#Daily weather`, `lat.md/environmental-systems.md#Environmental readiness integration`.
+- Align `lat.md/weather.md` wording with the 0.85/0.75 constants, and expose `trafficOverride` as an explicit, priced argument on the relevant work-order tools.

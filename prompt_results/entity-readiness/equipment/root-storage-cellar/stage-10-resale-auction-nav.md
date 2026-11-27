@@ -1,31 +1,39 @@
 # Stage 10 — Resale, auction and NAV
 
-Verdict: **Partially functional.** The cellar is counted in NAV at a condition-driven basis and stored root lots/receivables are counted, but there is no live resale/auction action for a `StructureState`: `resaleValueAtCondition` and `auctionRealisedGrossCents` serve machines only.
+**Entity:** `ROOT-STORAGE-n / ROOT-STORE-n` · **Verdict: Mostly functional**
 
-## Evidence matrix
+## Persona basis
 
-| Claim | Evidence | Class |
-|---|---|---|
-| NAV counts structures via full-condition basis plus signed write-down | `src/farmbench/engine/scoring.ts:259-281,315-319,465-468` | source-verified |
-| NAV counts inventory (`valueCents`) and receivables | `scoring.ts:452-460,488` | source-verified |
-| `resaleValueAtCondition` / `auctionRealisedGrossCents` are live only on machine paths | `src/farmbench/engine/machinery.ts:266,1195`; `tools/registry/machinery.ts:296,622`; `tools/registry/machinery-auction.ts:180`; `tools/registry/quotes.ts:431` | source-verified |
-| No tool sells a structure (no `sell_structure`/`auction_structure`) | tool-name sweep across `tools/registry/**` | source-verified |
-| `sellMachine` operates on machine ids only | `src/farmbench/engine/equipment-acquisition.ts:47`; `tools/registry/machinery.ts:608` | source-verified |
-| Storm damage updates `resaleValueCents` and full basis; NAV follows once | `engine/infrastructure-assets.ts:381-402`; `scoring.ts:259-281` | source-verified |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-- **Public tool / action + exact schema.** None for cellar resale. Machine outlets (`sell_machine`, auction/quotes tools) accept machine ids, not `structureId`.
-- **Registration / availability predicate.** Not applicable for a cellar resale action — no registration exists.
-- **Handler.** `applyStructureWeatherDamage` and `repair_structure` maintain `resaleValueCents`/`fullResaleValueCents`; no handler converts them to cash.
-- **Engine mutation.** Disposal of a cellar never removes it from `state.structures`; no cash/receivable posting on disposal.
-- **Scheduler / Night caller.** None.
-- **Persisted state + invariants.** `StructureState.resaleValueCents`, `fullResaleValueCents`, `condition`; invariant checks resale non-negative (`src/farmbench/engine/state/invariants.ts:906-907`).
-- **Observation / alert.** `get_structure_status` exposes `resaleValueCents`; `get_storage_status` exposes lot value indirectly via sales slices.
-- **Ledger / NAV settlement.** NAV includes the asset (and write-down) while held; there is no terminal sale settlement for it. `scoreFarmRun` (`scoring.ts`) therefore counts the cellar at book value even if the agent wishes to liquidate it.
-- **Exact source symbols.** `engine/scoring.ts#structureNavBasisCents`, `#structureWriteDownCents`, `#computeDetailedNav`; `engine/machinery.ts#resaleValueAtCondition`, `#auctionRealisedGrossCents`; `engine/equipment-acquisition.ts#sellMachine`; `engine/infrastructure-assets.ts#applyStructureWeatherDamage`.
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `operations#build_root_storage` (`tools/registry/operations.ts:489`), `store_root_crop` (`storage.ts:1864`), `configure_root_store` (`storage.ts:2260`), `repair_structure`; keys `capacityUnit`, `capacity`, `structureId` in `input-schema-fallbacks.json#build_root_storage` | source-verified |
+| Handler | `tools/registry/operations.ts:489+` build with `rootStoreBuildQuoteCents`, `DUPLICATE_ID` guard, owner-hour gate; `storage.ts#storeRootCrop`/`#configureRootStore` | source-verified |
+| Engine mutation | `storage-logistics.ts#rootQuantityCwt` (`:79`), `#rootOccupancyCwt` (`:190`), `#storageCapacityAvailable` (`:371`), `#storageOverflowBu` (`:546`); `crop-quality.ts#potatoCureOutcome` (`:213`), `#rootHoldingWindowStatus` (`:353`), `#advanceStoredCropQuality` (`:1005`); `infrastructure-assets.ts#failedStorageSpoilageFactor` (`:700`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Gaps
+## Evidence matrix
 
-- **RSC-09 (Medium):** no `sell_structure`/auction path means "auction price comes from source truth", "asset removed from inventory on disposal" and "cash/receivables post once" cannot be demonstrated for the cellar. Fix: add a `sell_structure` tool that derives proceeds from `resaleValueAtCondition(structure, condition)` (or a structure-specific condition helper), removes the structure, re-homes or condemns its lots, and posts a single cash/crop-sales entry.
-- The condition-driven NAV write-down itself is sound (no double count).
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Condition-driven sale once | `machinery.ts:400`; `structures.ts:189-197,243-260` | source-verified | Effective | PASS |
+| Caller price ignored | `structures.ts:189-192` | source-verified | Effective | PASS |
+| Cash basis vs catalog value | `machinery.ts:477-491` | source-verified | Effective | PARTIAL |
+
+## Gate summary
+Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL · Observable PASS · Settled PASS · Repeatable PARTIAL.
+
+## Findings
+
+No material defect found in this stage from current source.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

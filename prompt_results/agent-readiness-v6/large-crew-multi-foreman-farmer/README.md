@@ -1,42 +1,40 @@
-# Large-crew multi-foreman farmer — agentic readiness audit (v6)
+# Large-crew farmer with multiple foremen — audit index
 
-## Overall verdict
+**Persona:** AI agent managing a deep crew with two or more foreman-led teams: hire, span-of-control org tree, specialties/certifications, spend limits/autonomy policies, delegate work orders and chores, task review/two-way communication, and payroll/compliance, while delegated work completes and settles.
+**Verdict:** Partially functional. The org/delegation/payroll stack is source-verified with live Night callers and shared invariants; discovery, span/allowlist opacity and economic proof remain open, and no runtime probe was authorized.
 
-**Partially functional.** The management surface is broadly exposed: hiring, promotion, org hierarchy, rosters, delegation, review, payroll and compliance all reach current handlers and Night passes. A source-verified duplicate-notice crash on re-delegation and incomplete compliance charging remain. No runtime success is claimed.
+## Evidence posture
 
-- **Technical support:** Partial. Delegated work binds to hired hands and the scheduler owns progress; however re-delegating one work order emits a duplicate notice id that fails the next tick's invariant.
-- **Economic viability:** Not demonstrated. No crew-pure profitable reference exists; committed whole-farm artifacts show a seed-1 loss, and payroll/compliance costs are only partially enforced.
-
-## Scope
-
-`prompts/05-large-crew-multi-foreman-farmer.md` §3 stages 1–7: hiring, org design, crew configuration, delegation, task lifecycle, payroll/compliance and outcome. Production depth is in scope only to verify delegated work completes and settles.
-
-## Method and evidence labels
-
-Read the prompt in full, all non-test `lat.md/*.md`, root `README.md` and `CHANGELOG.md`, then current `src/`. Prior audits consulted only after current-source analysis, as leads. Labels: **source-verified**, **committed-artifact**, **historical**; nothing runtime-probed. No tests, CLI commands, scripts, runtime probes or live providers were run.
-
-## Severity counts
-
-| Critical | High | Medium | Low |
-|---:|---:|---:|---:|
-| 1 | 2 | 0 | 0 |
+- Source-verified by direct reads of non-test `lat.md/` docs, root `README.md`/`CHANGELOG.md`, and current `src/` files. No `bun test`, full check chain, live model provider or dispatcher probe was run (no explicit operator authorization). Runtime: **not re-probed**.
+- Recorded persona parameters (no evidence derived from them): `--seed 1`, ruleset `standard`, default opening scenario, horizon 365 days.
+- `lat.md/navigation.md` was unreadable (filesystem I/O error); see `verification.md`.
 
 ## Stage documents
 
-| Stage | Verdict | Document |
+1. [Hiring](stage-1-hiring.md) — hire market, wage bands, caps, morale/resignation.
+2. [Org design](stage-2-org-design.md) — foremen, spans, reports, status tools.
+3. [Crew configuration](stage-3-crew-configuration.md) — roster, spend limits, specialties, certifications, PPE.
+4. [Delegation](stage-4-delegation.md) — qualified hands, allowlists, queues, scheduler capacity.
+5. [Task lifecycle](stage-5-task-lifecycle.md) — verify/blocker/clarify/refuse/reinstruct and Night fail-closed.
+6. [Payroll and compliance](stage-6-payroll-and-compliance.md) — wages, withholding, workers' comp, filings, PPE.
+7. [Outcome](stage-7-outcome.md) — capacity gain, conduct, score distinction, NAV reconciliation.
+
+## Cross-cutting
+
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
+
+## Overall verdict detail
+
+| Dimension | Result |
+|---|---|
+| Technical support | Partially functional — delegation org logic and payroll Night passes are live; several advertised hints and status views are under-specified. |
+| Economic viability | Not proven for a large-crew persona; no seed-specific crew margin published. |
+
+## Top findings
+
+| ID | Severity | Finding |
 |---|---|---|
-| 1 Hiring | Partially functional | [stage-1-hiring.md](stage-1-hiring.md) |
-| 2 Org design | Partially functional | [stage-2-org-design.md](stage-2-org-design.md) |
-| 3 Crew configuration | Partially functional | [stage-3-crew-configuration.md](stage-3-crew-configuration.md) |
-| 4 Delegation | Partially functional | [stage-4-delegation.md](stage-4-delegation.md) |
-| 5 Task lifecycle | Partially functional | [stage-5-task-lifecycle.md](stage-5-task-lifecycle.md) |
-| 6 Payroll and compliance | Partially functional | [stage-6-payroll-and-compliance.md](stage-6-payroll-and-compliance.md) |
-| 7 Outcome | Not verifiable | [stage-7-outcome.md](stage-7-outcome.md) |
-
-## Top open issues
-
-1. CRE-01 — re-delegation emits `NOTICE-DELEGATED-WO-<id>` with no unique-id guard, crashing the next tick.
-2. CRE-02 — a never-filed employment obligation draws no Night penalty.
-3. CRE-03 — no crew-pure profitable reference.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| CRE-01 | High | Crew economics unverified; extra hands raise capacity but no persona margin is published. |
+| CRE-02 | Medium | `rest_until_fit` hint for `OPERATOR_EXHAUSTED` is dispatcher-owned and may dead-end for hired hands (the operator is a worker, not the owner). |
+| CRE-03 | Medium | `FOREMAN_TASK_ALLOWLIST` and span limits are engine constants not published in the org status tools. |

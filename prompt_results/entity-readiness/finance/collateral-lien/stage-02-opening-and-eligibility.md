@@ -1,25 +1,23 @@
-# Stage 2 — Opening and eligibility (collateral and lien)
+# Stage 02 — Opening and eligibility
 
-Verdict: **pass** — `pledge_collateral` resolves a real asset, ignores caller value, records a unique pledge and never posts cash. Evidence: source-verified; runtime not re-probed.
+**Verdict: Functional.**
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Claim | Source symbol | Current source behavior | Class |
 |---|---|---|---|
-| `pledge_collateral` single entry, M/A/E | source-verified | `finance-credit.ts:640` | pass |
-| Collateral must resolve to machine/structure/lot | source-verified | `lender.ts#resolveCollateralValueCents:559`; `finance-credit.ts:667-682` | pass |
-| Caller `collateralValueCents` ignored | source-verified | `finance-credit.ts:659-666` (`ignoredArgs`) | pass |
-| Pledge marker + notice written once | source-verified | `finance-credit.ts:693-711`; `lender.ts#recordCollateralPledge:490` | pass |
-| `loanId` echoed but absent from exported schema | source-verified | 0 hits in `input-schema-fallbacks.ts` | **fail (F-01)** |
+| Opening tool checks eligibility | `tools/registry/finance-credit.ts#pledge_collateral` at `663-706` | `collateralId` required; `resolveCollateralValueCents` must resolve to a real machine/structure/lot or `UNKNOWN_COLLATERAL` | S |
+| Capacity / borrowing base | `finance-credit.ts:708-715` | `funds` derived from state; headroom = `min(pledgedCollateralHeadroomCents, pledgedCollateralValueCents)` | S |
+| One-time record / dates | `finance-credit.ts:716-745` | `recordCollateralPledge` marker + `COLLATERAL_PLEDGED` notice; `alreadyPledged` reported, no second value claim | S |
+| Rejected opening posts nothing | `finance-credit.ts:673-705` | Original state on missing/unknown collateral | S |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + schema:** `pledge_collateral` / `pledge`; generated schema has `collateralId`/`collateral_id` but not `loanId`.
-- **Registration/availability:** one entry, order 21.8; no availability predicate.
-- **Handler:** `finance-credit.ts#pledgeCollateralTool:646-724` — `resolveCollateralValueCents`, `deriveCollateralFunds`, `pledgedCollateralHeadroomCents`.
-- **Engine mutation:** `programsState.applications` pledge marker, `funds[collateralValueKey]`, notice.
-- **Scheduler/Night:** `settleDueCreditDisbursements` honors pending pledges (`finance.ts:661`).
-- **Persisted state/invariants:** pledge marker prefixes validated on reads.
-- **Observation/alert:** `COLLATERAL_PLEDGED` notice; `UNKNOWN_COLLATERAL` specific rejection.
-- **Ledger/NAV:** no cash movement at pledge; borrowing base changes.
-- **Fix refs:** F-01.
+- **Tool / action**: `pledge_collateral` (order 21.8, `finance`, `M/A/E`); aliases `record_collateral_pledge` (order near 21.8) forward via `creditAliasInvoke` (`finance-credit.ts:83-93,1168-1176`).
+- **Handler**: `finance-credit.ts:669-747`; `loanId`/`loan_id` accepted at `680-681` (but absent from exported schema — LIEN-01); caller `collateralValueCents` echoed as ignored (`682-689`).
+- **Engine mutation**: `programsState.applications` and `programsState.funds` updated; notice appended.
+- **Scheduler / Night caller**: Night pending-pledge settlement (CA `lender.ts#lienSaleGuard` doc at `657-659`).
+- **Persisted state / invariants**: marker prefixes `COLLATERAL_PLEDGE_PREFIX`, `LIEN_RELEASE_PREFIX`, `LIEN_PAYOFF_PREFIX` in `engine/lender.ts`.
+- **Observation / alert**: `get_lender_status` publishes `pledgedCollateral` with `valueCents` and `lienRelease` (`finance.ts:1182-1188`).
+- **Ledger / NAV**: no cash at pledge; `borrowingBaseCents`/`eligibleCollateralCents` bound draws (CA `finance.md#Lender covenants`).
+- **Evidence class**: S/CA; no runtime probe.

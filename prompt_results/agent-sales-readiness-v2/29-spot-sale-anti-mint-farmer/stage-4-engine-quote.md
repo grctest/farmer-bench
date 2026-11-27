@@ -1,25 +1,17 @@
 # Stage 4 — Engine quote
 
-The engine quote chain is real and single-source on the live path: the base comes from `counterpartySalePriceCents`, is graded/floored by `settledLotPriceCents` using the lot's settled value and quality index, and the resulting `effectivePrice` is what `sellSpotLot` pays. No caller value enters it.
+**Status: one authoritative chain is live; the raw engine helper is capped but still price-accepting.**
 
-## What works
+The quote chain is:
 
-- `counterpartySalePriceCents` (`engine/market-system.ts:890-902`) applies `reputationPriceMultiplier(state, score)` to a state-derived base; neutral reputation is exactly 1.0 (`reputation.ts:61-64`), so default runs are unchanged. [[lat.md/community-welfare#Community and welfare#Counterparty reputation]]
-- `settledLotPriceCents` (`engine/market-sale-paths.ts:109-191`) prices from `valueCents`, `valueCentsPerUnit`, `settledValueFactor`, `qualityIndex`, `basePriceCentsPerUnit`, `grade`, `marketPriceCentsPerUnit` and `counterpartyScore`; the spot tool passes all of these from the chosen lot (`markets-tool-sell-spot.ts:398-431`). [[lat.md/enterprise-economics#Enterprise economics#Chains and sale paths]]
-- `effectivePrice = settledPricing.priceCentsPerUnit × (1 + certificationPremiumPct/100)` (`:432-438`) and is passed to `sellSpotLot` (`:476-496`).
-- The result echoes `priceCentsPerUnit`, `effectivePriceCentsPerUnit`, `grade`, `grossRevenueCents`, `dryingFeeCents`, `revenueCents`, `frictionCents` and `netRevenueCents` (`:616-637`), enabling post-hoc reconciliation.
+1. `counterpartySalePriceCents` (`src/farmbench/engine/market-system.ts:1040-1061`) reads `marketPrice(market, crop)` from persisted market state, rejects a unit mismatch (`expectedUnit`) with 0, and multiplies by `getBuyerStanding(...).priceMultiplier`. Called by `sell_spot` at `tools/registry/markets-tool-sell-spot.ts:206-210`.
+2. `settledLotPriceCents` (`engine/market-sale-paths.ts:205-290`) applies the canonical grade haircut, caps the lot's booked value at the graded market quote (`Math.min`, `:271-276`), and applies reputation and delivery-miss penalties (`:230-244`). Called by `sell_spot` at `:522-557` and by `spotQuoteForLot` at `engine/markets.ts:763-780`.
+3. `sellSpotLot` (`engine/markets.ts:794-928`) calls `spotQuoteForLot` at `:838-843`, fails closed on an unpriced crop (`:844-848`), and caps the price at `authoritativeQuote × 2`, always using the authoritative price for sample-grade lots (`:849-856`). It posts cash and consumes inventory at `:857-927`.
 
-## What is broken or missing for an AI agent
+The live `sell_spot` path hands `sellSpotLot` the engine-derived `effectivePrice` (`markets-tool-sell-spot.ts:558-575,613-635`), so a caller value never reaches the settlement argument.
 
-- The authoritative chain is only run *inside* the mutating tool; no read tool exposes the same number beforehand (F-03). Observation's `netQuoteCentsPerUnit` uses a different formula (`observe-views.ts:327-335`), so the echoed price can contradict the pre-sale quote. (F-03)
-- `sellSpotLot` itself does not re-derive the price; any caller passing a positive integer is honored (F-04). [[lat.md/validity#Validity#Exploits, metamorphic, and counterfactual]]
+**Finding (medium, source-verified):** `sellSpotLot` is publicly re-exported and accepts any positive price up to 2× the authoritative quote (`markets.ts:815,849-856`). A direct engine caller can still inflate proceeds by up to 100% of the quote. The public tool surface is safe, but the "no path may mint cash" invariant is enforced at the tool boundary plus a 2× cap, not at the engine boundary. Fix: drop the price argument from `sellSpotLot` (or require an explicit engine-authorised quote token) so all callers settle from `spotQuoteForLot`.
 
-## How to fix
+**Resolved since the older v2 sweep:** `spotQuoteForLot` is now used by both observation (`observe-views.ts:648`) and settlement (`markets.ts:838`); the earlier "quote drift" finding no longer holds for `spotQuoteCentsPerUnit` (it still holds for `netQuoteCentsPerUnit`, stage 1).
 
-1. Extract a shared `spotQuoteForLot(state, lotId)` used by both `sell_spot` and a new `get_spot_quote` read tool.
-2. Have observation call that function instead of duplicating a discount formula.
-3. Add an adversarial test that attempts an inflated price through every `sellSpotLot` caller.
-
-## Evidence
-
-`market-system.ts:890-902`; `market-sale-paths.ts:109-191`; `markets-tool-sell-spot.ts:398-496,616-637`; `observe-views.ts:327-335`; `engine/markets.ts:567-610`. Probe unavailable (EIO).
+Live-caller chain: `sell_spot` (`:206`, `:522`, `:625`) → `counterpartySalePriceCents`/`settledLotPriceCents` → `sellSpotLot` (`:838`) → `spotQuoteForLot`. Source-verified, not runtime-probed.

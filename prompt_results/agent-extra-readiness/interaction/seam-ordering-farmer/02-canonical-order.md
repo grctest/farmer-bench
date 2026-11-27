@@ -1,32 +1,23 @@
 # Stage 2 — Canonical order
 
-## Question
+Persona step: verify the documented producer-before-consumer guarantee against the list the engine actually iterates.
 
-Does `CANONICAL_SYSTEM_ORDER` place the producer (agronomy) before the consumer (scheduler)?
+## Source-verified contract
 
-## Intended contract (docs)
+`src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` (lines 26–43) is:
 
-`lat.md/simulation.md#Tick ordering:15-17` calls the tick a single choke point that "runs every phase tick in canonical order", listing "clock through climate, **scheduler, agronomy**, livestock, markets, finance". `lat.md/architecture.md#Rulesets and comparability:21-25` requires a fixed system order so no-op, provider and shock runs are comparable. `lat.md/design-decisions.md#Comparability contracts:13-17` and `#Hash order:25-29` freeze that order as part of run identity. The audit's stated guarantee — same-tick producers before consumers — is **not** written in any of these docs; the docs instead publish the reverse adjacency.
+`clock, climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor, markets, supplyShocks, competitors, finance, scoring, observation`
 
-## What works
+`src/farmbench/engine/systems.ts#createStandardSystems` pushes `createSchedulerSystem` at lines 173–184 and `createAgronomySystem` at lines 185–191 — same relative order. `standardSystemNames` (144–162) lists `scheduler` before `agronomy` too. `clock` is advanced directly by `runTick`; `scoring` and `observation` are reporting slots with no factory.
 
-- The order is a single frozen constant: `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER:18-35` is exported and indexed into `SYSTEM_INDEX` (`:53-55`).
-- `src/farmbench/engine/systems.ts#standardSystemNames:124-141` and `#createStandardSystems:145-199` assemble the same names in the same sequence, so set-completeness and order are centrally defined.
+`lat.md/simulation.md#Tick ordering` calls this "one choke point runs every phase tick in canonical order" and `lat.md/architecture.md#Rulesets and comparability` says the fixed system order is what keeps runs comparable. Neither doc claims agronomy precedes scheduler; the *prompt's narrow lens* (producer-before-consumer) is what the source contradicts.
 
-## What is broken or missing for an AI agent
+## Runtime probe (fixed seed 1)
 
-- **`--seed 1` probe result:** `canonicalSchedulerIndex: 3`, `canonicalAgronomyIndex: 4`; `standardNames: ['climate','scheduler','agronomy','aquaculture','machinery','labor','markets','finance']`; `assembled` identical; `schedulerBeforeAgronomy: true`. The consumer is unconditionally one slot ahead of the producer on every phase.
-- **Corrected order cannot be applied by a caller.** Reversing the two systems and calling `runTick` throws `tick systems must follow canonical order; scheduler is out of order` (`tick.ts#validateSystemOrder:122-140`, index check at `:133-137`). The fix must change the constant, not just the assembly.
-- `src/farmbench/engine/tick.ts#assertSameSystemSet:105-119` compares by membership only ("same names, no subsets"); it would accept either order, so the order guard is a separate private function and there is no exported assertion a test can call to state the producer-before-consumer invariant directly.
-- Docs contradict the lens: `lat.md/simulation.md#Tick ordering:17` advertises `scheduler, agronomy`, so an agent reading the docs would conclude the scheduler is intentionally first.
+Printing `CANONICAL_SYSTEM_ORDER` from the imported module yielded exactly the sequence above, with `scheduler` at index 3 and `agronomy` at index 4. Source-verified and probe-agreeing.
 
-## Fix
+## What works / what is broken
 
-1. In `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER:22-23`, move `'agronomy'` before `'scheduler'`; update the sibling comment at `:5-6`.
-2. In `src/farmbench/engine/systems.ts#standardSystemNames:130-131`, swap the two names; in `#createStandardSystems:153-168`, push `createAgronomySystem` before `createSchedulerSystem`.
-3. Add an exported `assertProducerBeforeConsumer(order)` helper in `tick.ts` (or a unit test using `CANONICAL_SYSTEM_ORDER.indexOf`) so the dependency is checked independently of `runTick`'s generic monotonic validation.
-4. Correct `lat.md/simulation.md#Tick ordering:17` to state agronomy-before-scheduler and explain the trafficability dependency; note the comparability impact required by `lat.md/testing.md#Golden runs:19-23`.
-
-## Evidence citations
-
-`src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER:18-35`, `#SYSTEM_INDEX:53-55`, `#validateSystemOrder:122-140`, `#assertSameSystemSet:105-119`; `src/farmbench/engine/systems.ts#standardSystemNames:124-141`, `#createStandardSystems:145-199`; probe `probe-seam.ts.out.order` and `.fixedOrderRejectedByValidator`; `lat.md/simulation.md#Tick ordering:13-17`.
+- **Works**: the order is singular, fixed, and shared by all callers; `validateSystemOrder` (tick.ts:130–149) rejects unknown, duplicate and out-of-order systems, so no caller can locally swap the two slots.
+- **Broken**: agronomy (producer of `trafficable`) is scheduled *after* scheduler (consumer). The guarantee under audit is false by construction, not by accident of state.
+- **Fix (lowest risk, preserves golden hashes)**: keep `CANONICAL_SYSTEM_ORDER` unchanged and make the consumer derive trafficability from current state rather than the stale field flag — call `isTrafficable(field.soil)`/tile logic inside `runScheduler` (`src/farmbench/engine/scheduler/index.ts#runScheduler`) through a shared helper exported by `src/farmbench/engine/agronomy.ts`. **Alternative (semantically direct but hash-breaking)**: move `agronomy` before `scheduler` in both `CANONICAL_SYSTEM_ORDER` and `createStandardSystems`, then regenerate `docs/reference/scripted-year-baseline.json` with `bun run reference:year` and update the comparability docs.

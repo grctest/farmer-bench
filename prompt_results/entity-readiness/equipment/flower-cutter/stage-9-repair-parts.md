@@ -1,41 +1,18 @@
-# Stage 9 — Repair and parts
+# Stage 9 — Repair and parts (`flower_cutter`)
 
-Verdict: **Not functional** for the cutter. Repair quotes, downtime and the three tool paths are live generically, but there is no flower-cutter asset to quote or restore.
+**Stage verdict: Functional (source-verified).**
 
-## Seven gates
+| Gate | Evidence |
+|---|---|
+| Tools | `repair_machine` with full/express/yard/dealer paths (`registry/machinery-repair.ts#repairToolEntries`). |
+| Schema | Generated closed keys include `machineId`, `express`, `vendor`, `partsInStock`; caller price keys ignored. |
+| Engine | `repairQuoteCents` (1.5× express, `machinery.ts:855-867`), `repairDowntimeDays` (`:824-852`), `repairPartsDelayDays` (`:810-816`), `repairValueGainCents`/`repairNetNavCents` (`:896-919`), `readyTickAfterDays` (`:923-931`). |
+| Scheduler/Night | Repair sets `outOfService`/`readyTick`; repairing auto-resumes paused orders (per `lat.md/scheduler.md`). |
+| State/invariants | Condition restored through `withRecomputedResale`; no stale resale left behind. |
+| Observation/alert | Quote and downtime disclosed; refusal returns unchanged state. |
+| Ledger/NAV | Balanced repairs/cash posting; NAV uplift equals the published value-gain helper. |
+| Symbols | `machinery.ts#repairQuoteCents/#repairDowntimeDays/#repairValueGainCents`; `registry/machinery-repair.ts#repairToolEntries`. |
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail (entity) | `repairToolEntries` exposed once; no cutter target |
-| Reachable | Fail | No machine id to repair |
-| Executed | Fail | Quote and downtime functions have no cutter caller |
-| Effective | Fail | No restored flower-cut condition/rate |
-| Observable and recoverable | Fail | No cutter repair status or enabling tool |
-| Settled and durable | Fail | No repair debit for the cutter |
-| Repeatable and economical | Fail | No post-repair cut cycle exists |
+**Evidence matrix:** price/downtime from published bands — source-verified; rejected quote consumes nothing — source-verified (handlers return original state on gate failure); restored condition/hours match the quote — source-verified via `withRecomputedResale`.
 
-## Evidence matrix
-
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Repair tools are exposed | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries:41` | Full/express/yard paths registered once | source-verified |
-| Quote pricing is live | `src/farmbench/engine/machinery.ts#repairQuoteCents` | Prices from full-condition basis | source-verified |
-| Downtime is published | `src/farmbench/engine/machinery.ts#repairDowntimeDays` | Published band for known machines | source-verified |
-| Resale basis is stable | `src/farmbench/engine/machinery.ts#withRecomputedResale` | Single condition/resale write | source-verified |
-| Design intent covers repair | `lat.md/machinery-labor.md:11` | Repair documented; no flower implement | committed-artifact |
-
-## Full trace
-
-1. **Public tool/action + schema.** Generic repair tools are provider-visible; no cutter id is admissible.
-2. **Registration / availability.** `TOOL_REGISTRY:578`; no flower prerequisite.
-3. **Handler.** `repairToolEntries:41` handlers resolve catalog machines; cutter unresolved.
-4. **Engine mutation.** Quote/debit/restore paths run for existing machines only.
-5. **Scheduler / Night caller.** Night pass clears ready repairs; no cutter repair job.
-6. **Persisted state + invariants.** No cutter repair stamp.
-7. **Observation / alert.** `buildObservation:2280` has no cutter repair notice.
-8. **Ledger / NAV settlement.** No repair debit or NAV restoration for the cutter.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc row **committed-artifact**.
-
-## Findings
-
-FCUT-12 (Medium). Once the catalog row exists, verify that a rejected quote consumes nothing and that restored condition matches the quote before the next cut. See `findings-and-fixes.md`.
+**Regressions:** positive — a dealer repair restores condition by the quoted gain with one balanced posting; negative — an unaffordable/parts-delayed quote leaves cash, condition and order unchanged.

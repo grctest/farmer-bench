@@ -1,42 +1,56 @@
-# Stage 2 — What it actually does versus what it only records
+# Stage 2: What it does vs what it only records
 
-**Bottom line:** Pledges, lien releases, guarantee fees, waiver fees, returned-payment fees, operating-line freezes and covenant step-ups are real state/ledger mutations with downstream consumers. The three headline "terms" — the 80% limit haircut, the +1 pt incomplete-package spread and the four standing bands — are computed only inside `get_lender_status` and never change a draw limit, interest rate or sale eligibility. **Partially functional.**
+Checks that package status, covenant breaches and pledges change real terms and sale eligibility.
 
-## Full trace
+## Complete trace
 
-| Trace element | Reality | Exact source symbols | Evidence class |
-|---|---|---|---|
-| Public tool / action + exact schema | `file_lender_package(documents)`, `pledge_collateral(collateralId)`, `pay_off_lien(collateralId)`, `release_lien(collateralId)`, `request_credit(product, amountCents)` | `tools/registry/finance-credit.ts:437-941` | SV |
-| Registration / availability predicate | M/A/E finance entries, no state predicate | `tools/registry.ts:498-517`; `finance-credit.ts:104-941` | SV |
-| Handler | Package writes `lender_doc:<doc>`; pledge writes `collateral_pledge:<id>` and a state-derived `collateral_value:<id>`; payoff writes `lender_payoff:<id>`; release writes `lien_release:<id>`; request schedules a disbursement and may post the guarantee fee | `finance-credit.ts:443-479,534-612,624-690,702-796,114-431` | SV |
-| Engine mutation | `lenderPackageStatus` reads filed docs; `checkLenderCovenants` posts the waiver and step-up; `lienSaleGuard` refuses a pledged sale; `borrowOperatingLine` sizes draws with pledged headroom | `engine/lender.ts:86-94,689-804,562-592`; `engine/credit.ts:699-707`; `engine/finance.ts:230-268` | SV |
-| Scheduler / Night caller | `covenantsNight` → `checkLenderCovenants` + `rolloverOperatingLine`; `interestAccrualNight` applies the persisted step-up to the line rate | `engine/finance/lending-night.ts:56-91,131-177` | SV |
-| Persisted state + invariants | `operatingLineLimit` is never called outside the read tool; the computed `limitCents`/`spreadPts` are not written to `finance.operatingLineCents` or any funds key | `tools/registry/finance.ts:947-957`; grep of `operatingLineLimit` callers | SV |
-| Observation / alert | Status displays `package`, `lineLimit`, `rollover`, `standingBand`, `covenants`; alerts name `get_lender_status` | `finance.ts:975-1004`; `engine/observe-alerts.ts:681-704,1510-1534` | SV |
-| Ledger / NAV settlement | Guarantee fee 150 bps on the guaranteed share posts once; waiver 25,000¢ × breach count posts once per year; returned payment 3,500¢ posts each call | `finance-credit.ts:282-330,717-766,812-825`; `lender.ts:338-356` | SV |
-| Display-only economics | `INCOMPLETE_PACKAGE_LIMIT_PCT` (0.8) and `INCOMPLETE_PACKAGE_SPREAD_PTS` (1) feed only `operatingLineLimit`, called only by `get_lender_status`; `GUARANTEE_RATE_DISCOUNT_BPS` is returned in a readout but the applied `rateBps` comes from `effectiveRateBps` only for the one `government_guaranteed` product | `lender.ts:29-33,213-233,867-919`; `finance.ts:947-990`; `finance-credit.ts:278-294` | SV |
+| Element | Current source state |
+|---|---|
+| Public tool / action | `financeCreditToolEntries`: `request_credit`, `file_lender_package`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_credit_denial`, `record_returned_payment`, `clear_supplier_hold` plus aliases `record_collateral_pledge`/`record_lien_release`; also `get_credit_status`/`get_lender_status`. |
+| Exported schema | Most credit tools are generated schemas with fallback keys; `file_lender_package` and `clear_supplier_hold` use `schemaWithExtraArgs` (`finance-credit.ts:492,1034`) to add `projectionArtifactId` and hold-clear keys. |
+| Registration / availability | Each entry spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; credit tools are in the `finance` domain with no livestock prerequisite. |
+| Handler | `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`; engine authority `src/farmbench/engine/lender.ts`. |
+| Engine mutation | Pledges/liens are application markers on `programsState.applications`; `checkLenderCovenants` posts waiver fees and step-up funds; `request_credit` posts guarantee fees and schedules disbursements. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants(next, clock, computeNav(next).total)` (`:163`); interest accrual and settlement sweeps run in the same composer. |
+| Persisted state / invariants | `programsState.applications` markers, `finance.termLoans`, `programsState.funds['lender_spread_step_up_pts']`; validated by `assertLeverageState`/`assertComplianceState` from `assertStateInvariants`. |
+| Observation / alert | `get_credit_status` and `get_lender_status` publish package status, covenants, standing band, deadlines and enabling tools; `upcomingObligationItems` publishes the payable wall. |
+| Ledger / NAV settlement | `postLedgerEntry` posts guarantee fee, waiver fee, returned-payment fee and reinstatement fee with balanced pairs; cash recomputed from ledger; `scoreFarmRun` counts liabilities. |
+| Exact source symbols | `lender.ts#lenderPackageStatus#operatingLineLimit#checkLenderCovenants#lienSaleGuard`; `finance-credit.ts#file_lender_package`; `core/errors.ts#SALE_REQUIRES_LIEN_RELEASE` |
+
+## Stage-specific reality
+
+`lenderPackageStatus` feeds `operatingLineLimit` (0.8 limit + 1 spread point when incomplete, `lender.ts:239-266`); `checkLenderCovenants` writes `lender_spread_step_up_pts` and waiver markers and posts a 25,000c fee (`lender.ts:795-930`); `lienSaleGuard` returns `SALE_REQUIRES_LIEN_RELEASE` and is called from market-system, logistics, machinery, leases, manure, diversification and spot-sale outlets. `file_lender_package` requires a verified accountant projection artifact rather than a bare document name (`finance-credit.ts:486-545`) — M-2.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Pledge blocks sale until release | SV | `lender.ts:562-592`; guard call sites in `markets.ts`, `market-channels.ts`, `machinery.ts`, etc. |
-| Breach posts a real fee and sets a real step-up | SV | `lender.ts:712-767`; `lending-night.ts:66-74` |
-| Incomplete package really changes a live limit | **Fails** | `operatingLineLimit` has one caller, a read-only tool (`finance.ts:947-957`) |
-| Review window changes terms | **Fails** | `lenderReviewWindowOpen` has one caller, `finance.ts:984` |
-| Standing band changes price/terms | **Fails** | `lenderStandingBand` reached only via `lenderReadoutExtras` → `finance.ts:960-990` |
-| Package/pledge markers survive ticks | SV | `withApplications` at `lender.ts:638-650`; `runTick` invariant check at `tick.ts:102-104` |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Incomplete package changes limit/spread | lender.ts:239-266 | source-verified | full |
+| Breach changes terms and posts fee | lender.ts:795-930 | source-verified | full |
+| Pledge blocks sale at multiple outlets | repo-wide lienSaleGuard callers | source-verified | full |
+| Six documents self-fileable | finance-credit.ts:504-545 | source-verified | partial — M-2 |
 
-## 7 gates
+## Gate assessment
 
-| Gate | Result | Note |
-|---|---|---|
-| Exposed | Pass | — |
-| Reachable | Pass | — |
-| Executed | Pass | Handlers mutate real state |
-| Effective | Partial | Real gates/fees coexist with display-only terms (FL-03, FL-09) |
-| Observable/recoverable | Pass | Rich status view |
-| Settled/durable | Pass | Ledger and markers persist |
-| Repeatable/economical | Partial | Economic value of the advertised terms cannot be realised |
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-Related findings: **FL-03**, **FL-04**, **FL-09**.
+## Findings
+
+M-2
+
+## Stage verdict
+
+Core terms and sale gates are consequential; the projection document is an added paid dependency.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

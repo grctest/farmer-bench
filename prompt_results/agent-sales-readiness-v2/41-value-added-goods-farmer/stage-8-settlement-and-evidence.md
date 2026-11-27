@@ -1,26 +1,29 @@
-# Stage 8 — Settlement and evidence
+# Stage 8: Settlement and evidence
 
-The final question is whether finished-good value really reaches cash/NAV over a season. The per-sale mechanics are real and the NAV fold is live, but the committed 365-day artifact contains no value-added field, line, batch or sale.
+Does a fixed-seed 365-day year show finished-good cash landing?
 
-## What works
+## Design intent
 
-- `sellSpotLot` posts a balanced `cash`/`crop_sales` ledger entry and the finished-good branches refresh cash from the posted ledger (`src/farmbench/tools/registry/markets.ts:153-177`, `src/farmbench/tools/registry/market-channels.ts:599-637`).
-- NAV includes inventory lot `valueCents` (`src/farmbench/engine/scoring.ts:377`) and processing-line capital as NAV-bearing structures (`src/farmbench/engine/value-added-processing.ts:1-6,380-392`), so both the finished lot and the line are scored.
-- Night spoilage write-down changes that NAV input (`value-added-processing.ts:605-613`) and `sell_direct` moves counterparty standing (`market-channels.ts:638-661`).
-- The four-phase/365-day clock and dual-basis scoring are live (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/engine/scoring.ts#scoreFarmRun`). [[lat.md/simulation#Phase clock]] [[lat.md/scoring#NAV and outcomes]]
+lat.md/validity-evidence#Baselines.
 
-## What is broken or missing for an AI agent
+## Source-verified evidence
 
-- `docs/reference/scripted-year-baseline.json` (`:1-45`) records only `scripted_farm_year`, 365 days, `harvestedCropLots:1`, seed profits −470,673 / +883,993 / +1,511,275c. Its 12 `mechanicScenarios` (`:48-330`) include grain, elevator, specialty, certification, cull, machinery, land, energy, custom-hire and forage cases — none builds a line, processes a lot or sells a finished good.
-- `src/farmbench/runner/scripted.ts` has no processing-line or finished-good sale sequence; `scripts/check-reference-year.ts` therefore verifies no value-added value flow.
-- Because the register prices are provisional and uncalibrated (stage 2), there is also no published band an agent could target to judge whether a value-added strategy beats the grain baseline. [[lat.md/validity-evidence#Baselines]]
+- None of the 12 scenarios in `docs/reference/scripted-year-baseline.json` sells a finished good; `src/farmbench/runner/scripted.ts` has no `sell_product`/processing scenario.
+- The price→cash chain is source-verified only (`markets.ts:125-210`).
+- Fixed-seed probe blocked by EIO (README Probe note).
 
-## How to fix
+## Verdict
 
-- Add a `value_added_year` mechanic scenario/driver that uses public tools to source a raw kg lot, build a line, process, sell in date, hold a second lot to expiry, and publishes cash, NAV and score deltas for seeds 1–3.
-- Verify its target value flow and hash in `scripts/check-reference-year.ts` and add a calibration band once processed-product catalog rows exist (stage 2).
+GAP — no committed artifact proves finished-good cash or spoilage rejection.
 
-## Evidence
+## Finding (MEDIUM)
 
-- `docs/reference/scripted-year-baseline.json:1-45,48-330`; `src/farmbench/runner/scripted.ts:1013-1216`; `src/farmbench/engine/scoring.ts:377`; `src/farmbench/engine/value-added-processing.ts:588-628`. [[lat.md/validity-evidence#Baselines]] [[lat.md/crop-operations#Value-added processing]]
-- Probe availability: `--seed 1` blocked by EIO; no season result was reproduced here.
+No reference-year scenario exercises a processing line or finished-good sale.
+
+**Evidence:** scripted-year-baseline.json; scripted.ts
+
+**Fix:** Add a `value_added_sale` scenario that builds a cheese line, processes a milk lot, sells in date, then ages a second lot and asserts `EXPIRED_PRODUCT` with zero cash delta.
+
+---
+
+Back to [README](README.md) · [Findings and fixes](findings-and-fixes.md)

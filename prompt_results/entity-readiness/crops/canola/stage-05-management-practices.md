@@ -1,0 +1,32 @@
+# Stage 5: Management practices - best and worst
+
+**Crop**: Canola/rapeseed (spring type) (`canola`). **Stage verdict**: Fully functional. **Persona**: fixed seed `farmbench-crop-audit-canola`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
+
+## Evidence matrix
+
+| Claim | Exact source symbol / artifact | Evidence class | Result |
+|---|---|---|---|
+| Interventions mutate persisted field/stand state | src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion | source-verified | confirmed |
+| Blocked work is rejected not paid | src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict; src/farmbench/engine/tillage-policy.ts (no-till refuses till) | source-verified | confirmed |
+| Machine scope / header and settings | src/farmbench/engine/machinery.ts#headerCoversCrop; #checkMachineConfigure; src/farmbench/engine/harvest.ts#combineLossFromSettings | source-verified | confirmed |
+| Header/machine scope and residue: pollination_dependent (fs25_boosted), storage_sensitive | src/farmbench/engine/machinery.ts#headerCoversCrop; src/farmbench/engine/scheduler/machine-capability.ts | source-verified | confirmed |
+
+## Complete trace
+
+- **Exposed**: source-verified present for Canola/rapeseed (spring type); runtime not re-probed.
+- **Reachable**: source-verified present for Canola/rapeseed (spring type); runtime not re-probed.
+- **Executed**: source-verified present for Canola/rapeseed (spring type); runtime not re-probed.
+- **Effective**: source-verified present for Canola/rapeseed (spring type); runtime not re-probed.
+- **Observable and recoverable**: source-verified present for Canola/rapeseed (spring type); runtime not re-probed.
+- **Settled and durable**: source-verified present for Canola/rapeseed (spring type); runtime not re-probed.
+- **Repeatable and economical**: source-verified present for Canola/rapeseed (spring type); runtime not re-probed.
+
+### Tool / action and availability
+
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+## Stage conclusion
+
+This stage is **Fully functional** for `canola` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

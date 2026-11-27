@@ -1,51 +1,26 @@
-# Stage 3 — Gate checks — label-compliant applicator
+# Stage 3: gate checks
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Pure checker first refusal is preserved | n/a (engine helper) | `checkApplicationLabel` defined once, 2 callers | `applySprayLabelChecks` merges `first.reason` into the full reason list | n/a | `recordViolation` per mapped reason | Warning strings returned in tool result | n/a | application-constraints.ts:343, work-order-label-checks.ts:183-191 | source-verified |
+| Public booking refuses only legal-mirror cuts | spray_field | `createSprayWorkOrder` calls both block checkers before `applySprayLabelChecks` | Returns `LABEL_VIOLATION` with per-zone/field blocks | n/a | No state mutation on block | codes carry `blocks` detail | n/a | registry-work-orders.ts:1606-1652 | source-verified |
+| Strict cuts refuse before chemical use | spray_field with `strict` | `isBlockingLabelReason(reason, strict)` | Strict set blocks at creation and activation | n/a | n/a | `LABEL_VIOLATION` | n/a | work-order-label-checks.ts:276-313,447 | source-verified |
+| Non-blocking cuts are priced, not refused | spray_field | `applySprayLabelChecks` records violations and warnings | `recordViolation` + priced spray standing multiplier | Night inspection lottery consumes violations | compliance violation seam | warnings in result | violations/standing affect priced spray | work-order-label-checks.ts:194-213 | source-verified |
 
-Trace `spray_field` through `createSprayWorkOrder`, `checkApplicationLabel`, `applicationViolationReasons` and `applySprayLabelChecks`; distinguish the pure checker's first refusal from public booking policy.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `spray_field` in `fieldWorkToolEntries` `registry/field-work.ts:121`, phase M/A/E | Exposed | source-verified |
-| Provider schema / fallback / aliases | ticket keys (`mapRef`, `bufferM`, `stopRule`, `rateCardId`, `readBack`) in fallback key sets; `field_id`, `product_id` aliases | Admits handler keys | source-verified |
-| Dispatcher validation | `validateToolArgs`; `normalizeToolArgKeys` | Enforced | source-verified |
-| Handler | `registry/field-work.ts:127` calls `sprayThresholdBlock`, then `createSprayWorkOrder`, then `withRecordedSprayMode` | Real handler | source-verified |
-| Engine mutation | `createSprayWorkOrder` `registry-work-orders.ts:888` builds order; `applySprayLabelChecks` `:1125` returns `LABEL_VIOLATION` or `BOOK`/`QUEUED` | Mutates | source-verified |
-| Scheduler / Night caller | `activateOperationWorkOrder` `registry-work-order-activation.ts:60` re-checks `checkStandardSprayBlocks` at `:402` | Runs | source-verified |
-| Persisted state / invariants | work order status, `assertWorkOrders` | Guarded | source-verified |
-| Observation | proposed order surfaces as work-order alert naming `activate_work_order` | Observable | source-verified |
-| Ledger / NAV / scoring | inventory drawn and cost posted at completion (`crop-operations.ts`) | Settled | source-verified |
-
-## Positive path
-
-`checkApplicationLabel` (`application-constraints.ts:340`) returns the first refusal; `applicationViolationReasons` (`:1097`) returns the full scan. `applySprayLabelChecks` (`work-order-label-checks.ts:85`) calls both (`:166-167`) and `createSprayWorkOrder` refuses on the four blocking reasons (`:1103`). `plantBackKnown` is derived from `legal?.plantBackElapsedDays` (`:330`) so a first spray is not falsely blocked.
-
-## Negative / guard path
-
-A fresh `treat:false` scout returns `BELOW_ACTION_THRESHOLD` with `enablingTool: 'scout_field'` before any work order exists. A rejected label check leaves state unchanged and returns `LABEL_VIOLATION` with the reason list. Per v4, the four-reason block set is unchanged; stage, pollinator, wind, rate and annual-rate cuts remain priced-only.
-
-## Exact citations
-
-- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`:121`)
-- `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` (`:888`)
-- `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks` (`:85`)
-- `src/farmbench/engine/application-constraints.ts#checkApplicationLabel` (`:340`)
-- `src/farmbench/engine/application-constraints.ts#applicationViolationReasons` (`:1097`)
-- `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` (`:60`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+The pure checker `checkApplicationLabel` is called by `applySprayLabelChecks`, which merges its first refusal into a full `applicationViolationReasons` scan (work-order-label-checks.ts:183-191). The public booking policy is separate: `createSprayWorkOrder` first runs `checkZoneSprayBlocks` (only under `realism_v1` with explicit zones) and `checkStandardSprayBlocks` (always), returning `LABEL_VIOLATION` before any inventory reservation or effect data is created; only then does it call `applySprayLabelChecks`, whose violations are priced rather than refused. Strict mode widens the refusing set, but only when the caller supplies the flag (L-01).
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| L-01 | High | Only `PHI`, `REI`, `PLANT_BACK`, `BUFFER` block a spray; other label cuts are advisory/priced. |
-| L-04 | Medium | `sprayThresholdBlock` is mode-blind despite `resistanceFactorAfterSpray` being wired to agronomy. |
+- L-01: strict gate is a per-call override rather than a state policy.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

@@ -1,9 +1,16 @@
 # Stage 2 — Seasonal risk
 
-**Design intent.** `lat.md/livestock-systems.md#Predation and barn hygiene` says `predationRisk` combines seeded seasonal draws with decaying control efficacy; the prior audit found the band internal-only.
+**Question:** are seeded seasonal bands real and visible in the nightly risk?
 
-**Exposed / reachable / functional (fixed).** `PREDATOR_PROFILES` (`predation.ts:24-57`) publishes coyote (peak day 170, spread 90, killP 0.018), fox (90/100, 0.012), raptor (200/120, 0.009, protected) and feral dog (180/150, 0.02). `predationRisk` (`:244-287`) uses a triangular season factor `0.2 + 0.8 * max(0, 1 - |day - peakDay| / spreadDays)` times a seeded `'predation'`-stream draw (`uniform(seed, 'predation', day, phase, 0)`), reduced by installed controls' decaying efficacy (`:275-279`) and multiplied by a disposal carcass factor (`:280-282`), capped at 0.2. `predationRiskView` (`:303-324`) publishes this to tools and is called by `manage_predation action=risk` (`tools/registry/predation.ts:98-102`). The night pass uses the same function (`predation.ts:481`), so the published risk and the realised loss draw share one source.
+**Design intent:** `lat.md/livestock-systems.md:111` pins peaks coyote day 170, fox 90, raptor 200, feral dog 180, with kill probabilities 0.018/0.012/0.009/0.02 and a 0.2 risk cap.
 
-**Broken / missing.** The view is only available on demand; no observation alert or `buildObservation` field carries the band. `daysToPeak` can be negative after the peak with no indication the band has passed. Risk is capped at 0.2/night but typical values are ~1–2 % (peak killP × season × draw), so guarding has a modest absolute effect.
+**Source-verified mechanics (`src/farmbench/engine/predation.ts`):**
+- `:32-65` — `PREDATOR_PROFILES` matches those peaks/spreads/killP/injuryP; raptor `protected: true`.
+- `:364-422` — `predationRisk(seed, herd, clock, state)`: for each predator, `season = 0.2 + 0.8 × max(0, 1 - |day-peak|/spread)`, pressure `killP × season × (0.7 + draw×0.6)` on the `predation` stream keyed by `herd.id:predatorId`; the highest pressure wins.
+- `:399-413` — controls reduce multiplicatively; `guardian` reduction from assigned guardian herds; legacy `guardian_dog` control ignored.
+- `:415-421` — disposal method + uncollected carcasses modulate attractance; final probability clamped to `0.2`.
+- Night caller: `:628-639` — `advancePredationNight` rolls `bernoulli(risk.probability, seed, 'predation', day, 'event:<herd.id>', 0)`.
 
-**Fix.** Surface `predationRiskView` in observation with a `peakPassed` flag; calibrate published kill probabilities against a band that makes guarding economically meaningful on a fixed seed.
+**Assessment:** Fully live, seeded, date-bounded and species-specific; the "seeded seasonal band" claim is source-verified. No dead code: `predationRisk` has both a night caller and a view caller.
+
+**Caveat:** the band in `predationRiskView` is forward-looking, while the observation band is not (F1/F2).

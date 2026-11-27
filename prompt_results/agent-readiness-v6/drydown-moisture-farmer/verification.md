@@ -1,10 +1,20 @@
-# Verification record
+# Verification
 
-Audit frame: seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+Documents and symbols consulted for the dry-down/moisture persona.
 
-## lat.md documents read
+**Audit frame:** seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-All non-test Markdown directly under `lat.md/` was skimmed for section intent; the implementation-map documents were read in full: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`, `navigation.md`. Domain docs consulted for this scenario:
+## Evidence classes used
+
+- **source-verified** — derived by direct reads of current `src/` files in this snapshot.
+
+- **committed-artifact** — root README/CHANGELOG or published reference files; dated evidence only.
+
+- **historical** — earlier audit folders, consulted only as leads after source analysis.
+
+- **runtime-probed** — none; no probe was authorized or performed.
+
+## Design documents read
 
 - `lat.md/crop-operations.md`
 - `lat.md/crops.md`
@@ -16,54 +26,47 @@ All non-test Markdown directly under `lat.md/` was skimmed for section intent; t
 - `lat.md/tool-catalog.md`
 - `lat.md/tool-plumbing.md`
 - `lat.md/tool-domains.md`
+- `lat.md/tools.md`
+- `lat.md/navigation.md`
+- `lat.md/agent-readiness.md`
+- `lat.md/remediation-state.md`
+- `lat.md/code-quality-improvements.md`
+- root `README.md`, root `CHANGELOG.md`
 
-## Source modules read
+## Source files read / symbol-traced
 
-- `src/farmbench/tools/registry.ts`
-- `src/farmbench/tools/registry-types.ts`
-- `src/farmbench/tools/input-schema-fallbacks.ts`
-- `src/farmbench/runner/tool-validation.ts`
-- `src/farmbench/runner/dispatcher.ts`
-- `src/farmbench/tools/registry/storage.ts`
-- `src/farmbench/tools/registry/observability.ts`
-- `src/farmbench/tools/registry/field-work.ts`
-- `src/farmbench/tools/registry/logistics.ts`
-- `src/farmbench/tools/registry/markets-tool-sell-spot.ts`
-- `src/farmbench/engine/drying.ts`
-- `src/farmbench/engine/harvest-moisture.ts`
-- `src/farmbench/engine/calibrated-weather.ts`
-- `src/farmbench/engine/harvest.ts`
-- `src/farmbench/engine/crop-completion.ts`
-- `src/farmbench/engine/storage-logistics.ts`
-- `src/farmbench/engine/market-system.ts`
-- `src/farmbench/engine/market-sale-paths.ts`
-- `src/farmbench/engine/markets.ts`
-- `src/farmbench/engine/lender.ts`
-- `src/farmbench/engine/observe.ts`
-- `src/farmbench/engine/state/invariants.ts`
-- `src/farmbench/engine/scoring.ts`
-- `src/farmbench/engine/ledger.ts`
+- `tools/registry/storage.ts`
+- `tools/registry/observability.ts`
+- `tools/registry/field-work.ts`
+- `tools/registry/logistics.ts`
+- `tools/registry/markets-tool-sell-spot.ts`
+- `tools/input-schema-fallbacks.ts`
+- `tools/registry.ts`
+- `runner/tool-validation.ts`
+- `runner/dispatcher.ts`
+- `engine/drying.ts`
+- `engine/harvest-moisture.ts`
+- `engine/calibrated-weather.ts`
+- `engine/harvest.ts`
+- `engine/crop-completion.ts`
+- `engine/storage-logistics.ts`
+- `engine/market-system.ts`
+- `engine/market-sale-paths.ts`
+- `engine/markets.ts`
+- `engine/lender.ts`
+- `engine/observe.ts`
+- `engine/state/invariants.ts`
+- `engine/scoring.ts`
 
-## Evidence classes used
+## Checks performed
 
-- **source-verified**: every chain row, symbol and finding traced in the current tree (registry, fallback JSON, handlers, engine helpers, Night callers, observation and scoring seams).
-- **committed-artifact**: root `README.md` / `CHANGELOG.md` published reference facts were read only as context, not treated as proof of this persona's economics.
-- **historical**: prior `agent-readiness*/` reports, where consulted, used only as leads; no prior verdict treated as authority.
-- No **runtime-probed** evidence exists in this audit.
+- All 43 prompt §4 symbol/file pairs exist.
+- Caller search: estimateDrying→storage.ts:1375; dryGrainLot→storage.ts:707/833; planDryerBatch/dryerBatchFuelGallons→storage.ts:655 and automation-effects.ts:407/417; aerateGrainLot→storage.ts:984; mycotoxinRiskIndex→bin-entry.ts:149/drying.ts:824/observe-views.ts; grainNightShrinkLoss→market-system.ts:419; calibratedDrydownRatePctPerDay→harvest-moisture.ts:249; soybeanShatterBushelsPerAcre→crop-completion.ts:1656.
+- `resolveAerationHumidity` (harvest-moisture.ts:323) has no production caller; `storageAirForDay` (storage-logistics.ts:213-243) ignores caller overrides.
+- Dryer hard cap verified at drying.ts#planDryerBatch:616-625; `ignoredDryerArgs` at storage.ts:623-629; partial-capacity reason at storage.ts:955-974.
+- `moistureDiscountCents` is preview-only (observability.ts:1771; logistics.ts:1982-1985); cash dockage comes from buyer terms.
 
-## Explicit non-execution statement
+## Limits and unresolved checks
 
-No `bun test`, full check chain, CLI command, script, runtime probe, fixed-seed dispatcher run, or live model provider was executed. Dispatcher success, cash postings and profitability were not observed at runtime; where the analysis establishes a defect it is from source structure or source-derived arithmetic only.
-
-## Source-snapshot caveat
-
-A separate parallel session was editing source under the consolidated remediation plan A1–A16. This is a snapshot of the working tree at audit time. Planned fixes were treated as pending unless visible in the tree; any finding mapped to an action ID may already be closed in a later snapshot. Do not infer current upstream state from this document without re-reading source.
-
-## Checks that remain unresolved
-
-- Whether a real dryer state exists in the opening (handler falls back to caller capacity/fuel when it does not).
-- Whether fuel litres ever post a cash cost (source shows they are resolved but not charged).
-- Whether Night limit orders encounter wet lots in a real season (source shows no moisture gate).
-- Whether equilibrium moisture is persisted on aerated lots and survives the next tick (not probed).
-- Persona profitability over a 365-day fixed-seed season: not measured; source-only audit cannot establish it.
-- Full-season terminal-state/invariant survival across phase and year boundary: not probed.
+- No runtime probe of partial-capacity retries, double-drying guards or terminal lot quantities.
+- No persona-specific 365-day profitability measurement.

@@ -1,42 +1,52 @@
 # Stage 2 — Work enabled and compatibility
 
-Verdict: **Partially functional.** The 150 hp floor and 0.5 h attach time are published and live at one call site, but both the tool-level attachment gate and the scheduler auto-dispatch gate can be bypassed.
+**Scope:** the single `subsoiler` machine (`Subsoiler`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class |
-|---|---|---|
-| `checkMachineConfigure` returns `IMPLEMENT_INCOMPATIBLE` with reason "implement needs 150 hp but the power unit offers …" | `engine/machinery.ts#checkMachineConfigure:463-497` | source-verified |
-| Attach/switch = 0.5 h, header = 1 h, travel 8 kph | `machinery.ts#ATTACH_SWITCH_HOURS:431`, `#SWITCH_TRAVEL_KMH:436`, `#checkMachineConfigure:514-520` | source-verified |
-| `machineryToolEntries` exposes `configure_machine`; activation binding resolves optional `attachmentId` | `tools/registry/machinery-configure.ts#configureMachineToolEntry`; `tools/registry-work-order-activation.ts#resolveMachineBinding:753-794` | source-verified |
-| Power/capability gate skipped when no attachment id is supplied | `machinery.ts:483-509` (`nextAttachmentId !== undefined` guards both checks); `registry-work-order-activation.ts:764-794` | source-verified (SUB-04) |
-| Scheduler auto-dispatch never calls `checkMachineConfigure`; only catalog-fleet capability + grounded/delivered/header checks | `engine/scheduler/machine-capability.ts#machineCapabilityVerdict:68-220`; `engine/scheduler/index.ts:748-753, 852` | source-verified (SUB-03) |
-| Failed activation is downgraded to `QUEUED` and later rebound by scheduler | `tools/registry-work-orders.ts#maybeActivateCropWorkOrder:1517-1532`; `scheduler/index.ts:712-858` | source-verified |
-| 3 m width used only for transport width, not work capacity | `registry-work-order-activation.ts:876-879` | source-verified |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| subsoiler catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + schema.** `configure_machine` (`machinery-configure.ts`, schema in `input-schema-fallbacks.json` admits `machineId`, `attachmentId`, `operation`, `implementWeightKg`, `options`, `tyrePressureKpa`); `start_work_order`/`activate_work_order` (`tools/registry/scheduler.ts:272,291`, fallback schema admits `attachmentId`, `machineId`, `operatorId`, `operation`).
-- **Registration/availability predicate.** One `machineryToolEntries` group; `configureMachineToolEntry` spread at `tools/registry/machinery.ts:679`; no duplicate `till` registration; `availableToolsForState` phase filter only.
-- **Handler.** `configure_machine` calls `checkMachineConfigure` (`machinery-configure.ts:143-160`) then stamps `attachmentId`, switches distance onto a bound order (`:361-391`). `activateOperationWorkOrder` calls `resolveMachineBinding` (`registry-work-order-activation.ts:146`, `:753-884`) which calls `checkMachineConfigure` only when an attachment argument exists.
-- **Engine mutation.** `checkMachineConfigure` (`machinery.ts:463`); `machineGrounded` (`:401`), `machineDelivered` (`:390`); `applyEffects` posts factory-option price; order `totalDistanceKm/remainingDistanceKm` updated by `check.switchKm`.
-- **Scheduler/Night caller.** `createMachinerySystem` applies wear/breakdown to active orders; `machineCapabilityVerdict` (`scheduler/machine-capability.ts:68`) is the single gate used by both `activate_work_order` and scheduler auto-dispatch, but it omits `required_power_hp`.
-- **Persisted state + invariants.** `MachineState.attachmentId`, `configure.attachmentId`, `headerId`; `WorkOrderState.machineId/operatorId` must both be non-null at invariant (`state/invariants.ts:462-465`), unique bound machine (`:842`).
-- **Observation/alert.** `get_machinery_status` publishes `attachmentId`, `grounded`, `delivered`; activation result returns specific `code`/`reason`; `buildObservation` names `activate_work_order`/`repair_machine` for paused orders.
-- **Ledger/NAV settlement.** Factory options post equipment/cash (`machinery-configure.ts:341-358`); switch time adds order distance only — no cash or fuel posting (SUB-10).
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gates (7)
+## Stage notes
 
-| Gate | Status | Note |
-|---|---|---|
-| Exposed | Pass | Config and activation tools present once. |
-| Reachable | Partial | Gate skippable when `attachmentId` omitted (SUB-04). |
-| Executed | Partial | Tool-level power gate real; scheduler rebind bypass (SUB-03). |
-| Effective | Partial | Subsoiler need not be attached for `till` to progress. |
-| Observable+recoverable | Pass | Specific `IMPLEMENT_INCOMPATIBLE` reason; recovery via configure/attach. |
-| Settled+durable | Pass | Attachment stamp persists; invariants hold. |
-| Repeatable+economical | Partial | Switch hours not charged as productive time (SUB-10). |
+- `till` is a published `EQUIPMENT_OPERATIONS` capability (`src/farmbench/catalog/equipment.ts:8-30`) surfaced by `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`).
+- `configure_machine` enforces power and capability via `checkMachineConfigure` (`src/farmbench/tools/registry/machinery-configure.ts:226-256`, `src/farmbench/engine/machinery.ts:729-755`), and `machineCapabilityVerdict` refuses a bare tractor for tractor-mounted till/roll work (`src/farmbench/engine/scheduler/machine-capability.ts:431-480`).
+- Attach/switch time 0.5 h and 8 kph field-edge travel are charged (`src/farmbench/engine/machinery.ts:634,639,663-674`).
 
-## Findings
+## Linked findings
 
-SUB-03 (High), SUB-04 (High), SUB-10 (Medium), SUB-01 (High, capacity originates here). See `findings-and-fixes.md`.
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

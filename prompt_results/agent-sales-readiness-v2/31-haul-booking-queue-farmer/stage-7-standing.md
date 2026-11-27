@@ -1,23 +1,14 @@
 # Stage 7 — Standing
 
-The agent expects a missed window to lower the buyer's standing and for that lower standing to change the price the buyer pays on the next haul. **Mostly ready:** current source now averages `counterpartyStanding` into the elevator settlement score, so the standing mechanic is no longer cosmetic on this lane; it is still not mirrored into observation and the rival `state.reputation` store is not updated by a miss.
+**Status: standing changes are observable and priced into later sales.**
 
-## What works
+`deliveryWindowStandingDelta` (`src/farmbench/engine/direct-channels.ts:199-205`) returns +2 for an on-time day and `-min(15, 5 + ceil(daysLate))` for a late window, clamped to 0..100 by `clampStanding` (`:207-210`). The night sweep writes it to `extendedSystems.marketSalePaths.counterpartyStanding` (`market-system.ts:760-785`).
 
-- `settle_elevator` reads `state.extendedSystems.marketSalePaths.counterpartyStanding[dest]` and averages it with `getReputationScore(state, dest)` into `buyerScore` (`src/farmbench/tools/registry/logistics.ts:889-901`), then passes it as `counterpartyScore` to `settledLotPriceCents` (`:1064-1097`) and to `applyReputationTermsToSettlement` (`:1099-1102`). This is the v1 "standing does not feed elevator terms" gap, closed.
-- `buyerStanding` and `buyerReputationScore` are returned in the settlement result data (`logistics.ts:1287-1291`), and `get_market_standing` (`src/farmbench/tools/registry/market-channels.ts:222-242`) reads the standing store.
-- `recordSaleReputation` (`src/farmbench/engine/reputation.ts:154-161`) is called on a clean elevator sale (`logistics.ts:1205-1209`) and on a clean contract delivery (`src/farmbench/engine/marketing-contracts.ts:1214-1216`), so good performance moves the priced reputation graph.
+Standing reaches price and observable state through several live paths:
 
-## What is broken or missing for an AI agent
+- `getBuyerStanding` (`engine/buyer-standing.ts`) feeds `counterpartySalePriceCents` (`market-system.ts:1059-1060`) and `settledLotPriceCents` (`market-sale-paths.ts:230-244`).
+- `rankHaulDestinations` derives regional basis from standing via `BUYER_BASIS_CENTS_PER_STANDING_POINT = 2` (`logistics.ts:346-383`), so a missed window changes the next ranking.
+- `get_market_standing` (`tools/registry/market-channels.ts:311-330`) exposes `defaults`, `blacklistedBuyers`, `counterpartyStanding` and `directSales`.
+- `settle_elevator` reports `buyerReputationScore`, `buyerStanding`, `buyerStandingMultiplier` and `deliveryMissPenaltyCents` (`logistics.ts:1917-1930`).
 
-- `deliveryWindowStandingDelta` (`direct-channels.ts:87-93`) is applied only to `counterpartyStanding` (`market-system.ts:669-672`); it never calls `adjustReputation`, so `counterpartySalePriceCents` (`market-system.ts:890-904`, used by `sell_spot`) still quotes off an unchanged reputation score.
-- `buildObservation` has no standing/elevator score view (`observe.ts:1179-1249`), so the agent can only learn the delta from a settlement result or a separate `get_market_standing` call. [[lat.md/community-welfare#Counterparty reputation]]
-
-## How to fix
-
-1. Have `applyDeliveryWindowMisses` also call `adjustReputation` (or make `counterpartySalePriceCents` consume `counterpartyStanding`) so the standing hit reaches every sale path, not just `settle_elevator`.
-2. Mirror `counterpartyStanding` and the priced `buyerScore` into `buildObservation` with an enabling link to `get_market_standing`.
-
-## Evidence
-
-Source-verified: `logistics.ts:889-901,1064-1102,1205-1209,1287-1291`; `market-system.ts:669-672,890-904`; `market-channels.ts:222-242`; `reputation.ts:154-161`; `direct-channels.ts:87-98`. Fixed-seed probe unavailable (F-09). [[lat.md/marketing-channels#Direct channels]]
+**No defect in the standing propagation itself**; the defect is the caller-date input in stage 6. Because a standing change lowers future quotes, the caller-date seam is a price lever, not just a display artifact. Live-caller chain: `applyDeliveryWindowMisses` (`market-system.ts:743`) → `counterpartyStanding` → `getBuyerStanding` → `counterpartySalePriceCents` (`:1040`) and `deriveBuyerTerms` (`logistics.ts:354`). Source-verified, not runtime-probed.

@@ -1,40 +1,26 @@
-# Stage 9 — Observation and enabling tool
+# Stage 9 — Observation and enabling tool (`flower_grading_line`)
 
-Verdict: **Not functional**. The registry and observation builder are live, but no line capacity, batch, grade counts, shelf life, holding conditions or next enabling tool can be disclosed, and no florist sale requires a graded/packed batch.
-
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No flower line status entry |
-| Reachable | Fail | No enabling predicate |
-| Executed | Fail | No sale gate |
-| Effective | Fail | Raw bunches cannot be refused at sale |
-| Observable and recoverable | Fail | No line view |
-| Settled and durable | Fail | No gated settlement |
-| Repeatable and economical | Fail | No gate to retry |
+Verdict: **partially functional** — adjacent readouts exist; no line-driven sale gate. Evidence class: **source-verified**.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Availability predicate is live | `src/farmbench/tools/registry.ts#availableToolsForState:714` | No flower line predicate | source-verified |
-| Observation is live | `src/farmbench/engine/observe.ts#buildObservation:2280` | No flower line/batch view | source-verified |
-| Enabling-tool checks are live | `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference` | No flower tool code | source-verified |
-| Design intent requires discovery | `lat.md/tool-catalog.md:49`, `lat.md/tools.md:24` | Value-added tools documented generically | committed-artifact |
+| Gate | Evidence | Source symbol |
+|---|---|---|
+| Status | `get_value_added_status` reports lines, batches, profiles, finished lots with engine price and expected revenue | `tools/registry/value-added-processing.ts:91–131` |
+| Flower detail | finished lot rows include `flowerGrade`, `vaseLifeDaysRemaining`, `turgorPct`, `damagePct`, `sourceUnit`, `enablingTool:'process_value_added_batch'` | lines 117–126 |
+| Postharvest status | `get_postharvest_status` reports `flower_grading` capacity, graded lots and `enablingTool:'sell_direct'` | `tools/registry/crop-animal-expansion.ts:129–186` |
+| Observation | `buildObservation` projects alerts/deadlines/opportunities | `engine/observe.ts#buildObservation` |
+| Gate gap | `sell_direct`/`sell_product` do not require a graded/packed flower batch; raw cut bunches are ordinary inventory lots and can be sold without the line | `market-channels.ts:335–700`; `markets.ts:654–700` |
 
-## Full trace
+## Complete trace
 
-1. **Public tool/action + schema.** No flower line tool chain.
-2. **Registration / availability.** `availableToolsForState:714` has no flower predicate.
-3. **Handler.** No sale handler checks a graded batch.
-4. **Engine mutation.** No line state.
-5. **Scheduler / Night caller.** No flower Night pass.
-6. **Persisted state + invariants.** No batch seam.
-7. **Observation / alert.** `buildObservation:2280` has no flower block.
-8. **Ledger / NAV settlement.** No gated cash.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc rows **committed-artifact**.
-
-## Findings
-
-FGRD-05 and FGRD-11 (High/Medium). Fix: add a line/batch view in `buildObservation:2280` and a graded/packed-batch predicate in `availableToolsForState:714`; make florist outlets refuse raw bunches with a named enabling tool. See `findings-and-fixes.md`.
+- **Tool/schema**: read-only status tools in phase `*`; no selector for a flower line because it does not exist.
+- **Availability/reachability**: status tools always visible; mutation tools require a line.
+- **Execution**: none on reads.
+- **Scheduler/Night**: nightly decay changes the fields the status tools show.
+- **Persisted state/invariants**: reads persisted lots/batches.
+- **Observation/alert**: disclosed fields enumerated above.
+- **Ledger/NAV**: none at read.
+- **Exact fix**: add a `get_flower_grading_status` (or extend `get_value_added_status`) row with `capacityBunches`, `gradeCounts`, `holdingTemperatureC`, `holdingRhPct`, `packedBatches`, `shelfLifeDays`, and make the florist sale actions require a packed graded lot; update `engine/observe.ts#buildObservation` and `tools/registry.ts#availableToolsForState` so the sale tool is disclosed only once a graded/packed lot exists.
+- **Positive regression**: an agent sees grade counts and the next enabling tool after grading; a raw bunch sale returns `PACKED_LOT_REQUIRED`.
+- **Negative regression**: a cull lot cannot be relabelled into a premium sale by observation alone.

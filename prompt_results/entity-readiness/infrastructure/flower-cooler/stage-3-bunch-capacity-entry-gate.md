@@ -1,42 +1,17 @@
 # Stage 3 — Capacity in bunches and the entry gate
 
-Verdict: **Not functional**. Generic capacity arithmetic exists, but it operates on grain/produce lot units; there is no bunch capacity field, no over-capacity refusal and no protection against a forged bunch quantity.
 
-## Seven gates
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Fail | No bunch-capacity argument or unit |
-| Reachable | Fail | No cooler structure to enter |
-| Executed | Fail | No bunch entry gate caller |
-| Effective | Fail | No accepted/discarded bunch state |
-| Observable and recoverable | Fail | No `COOLER_FULL` enabling-tool notice |
-| Settled and durable | Fail | No persisted load |
-| Repeatable and economical | Fail | No partial-capacity retry |
+**Verdict: Not functional (source-verified).**
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Observed behavior | Class |
-|---|---|---|---|
-| Capacity arithmetic is live | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable:371` | `max(0, capacity - used)` in lot units | source-verified |
-| Stored quantity is live | `src/farmbench/engine/storage-logistics.ts#storedQuantityInStructure` | Sums `lot.quantity` by structure id | source-verified |
-| Structure capacity is generic | `src/farmbench/engine/state/storage-state.ts#StructureState:9` | `capacity`/`capacityUnit` are strings/numbers; shipped rows use bu/sq_ft | source-verified |
-| Entry procedure is human-safety only | `src/farmbench/engine/drying.ts#binEntryAllowed:991` | Oxygen/crusted grain/harness/standby observer | source-verified |
-| Capacity callers are grain/forage | `storage-logistics.ts`, `crop-completion.ts`, `forage.ts`, `storage.ts` | No bunch caller | source-verified |
-| Design docs split produce and personnel gates | `lat.md/machinery-labor.md:17` | Documents the split; no bunch unit | committed-artifact |
+| Claim | Evidence class | Source |
+|---|---|---|
+| No bunch-capacity field | source-verified | state/storage-state.ts (no `bunchCapacity`) |
+| `storageCapacityAvailable` counts structure units, not bunches | source-verified | storage-logistics.ts (bushel/L/sq_ft based) |
+| `hold_flowers` does not check capacity | source-verified | tools/registry/storage.ts:1034-1129 |
+| No over-capacity rejection code | source-verified | same |
 
-## Full trace
+## Trace
 
-1. **Public tool/action + schema.** Storage tools accept lot quantities but no bunch unit.
-2. **Registration / availability.** `TOOL_REGISTRY:578`; no cooler predicate.
-3. **Handler.** No `cool_bunches` entry handler.
-4. **Engine mutation.** `storageCapacityAvailable:371` is never called for bunches.
-5. **Scheduler / Night caller.** No cooling work order.
-6. **Persisted state + invariants.** No bunch load state.
-7. **Observation / alert.** No partial-fill or full-cooler disclosure.
-8. **Ledger / NAV settlement.** No handling cost for entry.
-9. **Exact symbols / evidence class.** Source rows **source-verified**, doc row **committed-artifact**.
-
-## Findings
-
-FCOOL-02, FCOOL-03 and FCOOL-08 (Critical/High). Fix: add `capacityBunches` to `StructureState:9`, enforce it through `storageCapacityAvailable:371` with engine-derived quantities, and return `COOLER_FULL` with the next enabling tool. See `findings-and-fixes.md`.
+`holdFlowers` validates only that the lot is an ornamental bunch lot (`isFlowerLot`, unit `bunch`), positive quantity, and that temperature/RH come from the catalog profile; it then writes `storageQuality` and returns `OK` (storage.ts:1049-1129). There is no structure to fill, no remaining-capacity computation and no `OVER_CAPACITY` rejection, so a full/over-capacity store cannot refuse or emit a next-step notice. Grain-bin/root-cellar capacity logic (`binEntryAllowed`, `storageCapacityAvailable`) is not reused for bunches, which is correct, but no bunch-capacity equivalent exists (**F-C2**).

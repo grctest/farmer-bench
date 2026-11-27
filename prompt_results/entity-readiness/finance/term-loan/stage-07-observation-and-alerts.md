@@ -1,26 +1,17 @@
-# Stage 7 — Observation and alerts (term loan)
+# Stage 7 — Observation and alerts (`term loan`)
 
-Verdict: **partial** — balances and due dates are visible through `get_lender_status` and the payable wall, but the status tool omits rate/collateral and observation omits covenant/line days. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Partially functional (source-verified; TL-01).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `get_credit_status`, `get_lender_status`, `get_upcoming_obligations`, `get_observation`. |
+| Handler | `get_credit_status` derives rating/decision/prime/rate from state but accepts caller filing/collateral flags outside `whatIf` (`finance.ts:992-999`) — TL-01. |
+| Engine | `creditDecision` at `:989` consumes those flags; `upcomingObligationItems` names term-loan due dates. |
+| Scheduler/Night | Alerts/deadlines published in observation with enabling tools. |
+| State/invariants | Read-only. |
+| Ledger/NAV | No posting. |
+| Symbols | `tools/registry/finance.ts#get_credit_status:933-1021`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `get_lender_status` returns termLoans + defaultedLoanId | source-verified | `tools/registry/finance.ts:1071-1079` | pass |
-| Payable wall lists term loans with due day | source-verified | `finance/obligations-night.ts:133-145` | pass |
-| `cashFlow` in observation uses same items | source-verified | `finance.md:35`; `observe.ts:1697` | pass |
-| Notice enabling tools | source-verified | `observe-alerts.ts:2015,2031-2056` | pass |
-| Rate/prime/collateral in status | source-verified | `finance.ts:1040-1080` | **fail (F-03)** |
-| Covenant/line days in `namedDeadlines` | source-verified | `observe-alerts.ts:378` | **fail (F-09)** |
+**Evidence matrix:** terms/next payment/deadline/collateral disclosed — source-verified; forged filing flags accepted outside `whatIf` — source-verified gap (TL-01). Settlement derives the same flags from persisted state, so no cash mint.
 
-## Full trace
-
-- **Public tool/action + schema:** `get_lender_status`, `get_upcoming_obligations`, `project_cash_flow`, `get_observation`.
-- **Registration/availability:** phase `*` reads; obligation items recomputed each round.
-- **Handler:** `buildObservation` and `upcomingObligationItems`.
-- **Engine mutation:** none.
-- **Scheduler/Night:** Night writes the balances the reads show.
-- **Persisted state/invariants:** persisted reads re-run `assertStateInvariants`.
-- **Observation/alert:** specific codes with enabling tools; no standing/rate disclosure beyond `rating`/`standingBand`.
-- **Ledger/NAV:** same postings as NAV; no divergence found.
-- **Fix refs:** F-03, F-09.
+**Finding TL-01 (Medium):** gate the five caller flags behind `whatIf` and echo them in `ignoredArgs` otherwise. **Regressions:** positive — recorded filings yield the recorded decision; negative — forged flags are ignored.

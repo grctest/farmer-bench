@@ -1,57 +1,35 @@
-# Verification record — potato planter (4-row)
+# Verification record — Potato planter (4-row)
 
-## Method and constraints
+Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
 
-- **Mode:** read-only, source-first audit. Findings were formed from current `src/` before any prior audit was consulted; the sibling `entity-readiness/equipment/planter-16row/` report was read only for output-format conventions and is treated as **historical** for any overlapping claim.
-- **Design docs read (all non-test `lat.md/*.md`):** `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` (current implementation map) plus `machinery-labor.md`, `scheduler.md`, `crops.md`, `crop-operations.md`, `nutrient-herd-detail.md`, `land-water.md`, `weather.md`, `finance.md`, `events-markets.md`, `tool-domains.md`, `precision-agronomy.md`, `README.md`, `CHANGELOG.md`, and the remaining non-test `lat.md/*.md` listings. `lat.md/tests/**` and `lat.md/.cache/**` were excluded. `plans/` and `deferred/` were not used for status. `lat.md/seed-populations.md` (named in the prompt) does not exist — see PP4-14.
-- **Not executed:** `bun test`, the full check chain, live model providers, and any dispatcher probe. Consequently **no runtime success is claimed** and runtime behaviour is uniformly **not re-probed**.
-- **No modifications:** no source, test, catalog, config or `lat.md/` file was changed; only files under `entity-readiness/equipment/potato-planter-4row/` were written.
-- **Persona recorded for any future evidence:** seed not selected (no probe authorized), ruleset `standard`, opening scenario = catalog opening farm, horizon 365 days. No seed-1 or reference-profitability inference is made.
+**source-verified** = read directly from current `src/` and `lat.md/` files at audit time. **source-derived** = deterministic arithmetic over source literals (can prove an impossibility, never runtime success). **committed-artifact** = dated evidence in the repo (README/CHANGELOG/lat.md reports); not proof of today's behaviour. **runtime-probed** = a probe actually executed by this auditor: **none were run in this audit**.
 
-## Evidence-class ledger
+## What was actually checked
 
-| Class | Used for | Count of material claims |
-|---|---|---|
-| **source-verified** | Every finding, gate result and trace statement in the 13 stage files and `findings-and-fixes.md` | all |
-| **committed-artifact** | `CHANGELOG.md` / `lat.md` dated snapshots, read only as intent/context, never as proof of current behaviour | context only |
-| **historical** | Prior audit folder format conventions; not used to establish status | none as evidence |
-| **runtime-probed** | — | **0** (explicitly not authorized) |
+- Direct reads and targeted symbol searches of current source: `catalog/equipment.ts`, `catalog/data/equipment.json`, `engine/machinery.ts`, `engine/machinery-system.ts`, `engine/equipment-acquisition.ts`, `engine/calibration.ts`, `engine/scheduler/{work-orders,machine-capability,index}.ts`, `tools/registry/{machinery,machinery-repair,machinery-configure,machinery-auction,registry}.ts`, `tools/registry-work-orders.ts`, `tools/registry-work-order-activation.ts`, `engine/crop-operations.ts`, `engine/crop-completion.ts`, `engine/crop-quality.ts`, `engine/soil.ts`, `engine/forage.ts`, `engine/intercropping.ts`, `engine/harvest.ts`, `engine/storage-logistics.ts`, `engine/contractor-capacity.ts`, `engine/ledger.ts`, `engine/effects.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/tick.ts`, `runner/dispatcher.ts`, `tools/input-schema-fallbacks.json`.
+- Design-doc reads and targeted section searches (non-test, current implementation map): `README.md`, `CHANGELOG.md`, `lat.md/machinery-labor.md`, `lat.md/scheduler.md`, `lat.md/land-water.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/weather.md`, `lat.md/finance.md`, `lat.md/events-markets.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/entity-readiness-implementation.md`, `lat.md/plan-prompts.md`, `lat.md/testing-readiness.md`, `lat.md/marketing-channels.md`, `lat.md/catalog-domains.md`.
+- Symbol searches for every helper named in the prompt, with live callers identified where present.
+- `lat CLI` was not used; direct file reads were the evidence path.
 
-## Seven gates applied per stage
+## Probes NOT run
 
-| Gate | Summary of result across stages |
-|---|---|
-| Exposed | PASS for catalog identity, price triplet, tool uniqueness/provider visibility; FAIL for machinery schema parity (PP4-04). |
-| Reachable | PASS for phases/cash/capacity/operator gates; FAIL for plant crop scope (PP4-02), un-lay-up (PP4-07), N visibility (PP4-08), pre-order lead disclosure (PP4-09). |
-| Executed | PASS for dispatcher-to-handler control flow (read statically; not probed), work-order binding/queueing, Night systems; PARTIAL for seed consumed on queue (PP4-10), frozen-ground Night gate (PP4-13). |
-| Effective | PASS for wear, breakdown, repair, fuel, settlement, stand creation; FAIL for calibration consequences (PP4-01), catalog rate authority (PP4-03). |
-| Observable + recoverable | PASS for status/notice/enabling-tool coverage on most guards; FAIL for plant-scope and calibration enabling tools (PP4-01/02), caller-controlled frost (PP4-11). |
-| Settled + durable | PASS for once-only ledger/NAV and per-tick invariants; FAIL for lease return (PP4-05), free condition NAV uplift (PP4-06). |
-| Repeatable + economical | NOT VERIFIABLE economically (no probe); source-level repeatability partial due to PP4-05/07. |
+- No fixed-seed dispatcher probe, no `bun test`, no full check chain, no live model provider. The minimal public-dispatcher probe was **not authorised**, so runtime behaviour is explicitly **not re-probed**. No claim in this folder is labelled `runtime-probed`.
+- No 365-day profit reconciliation was executed; economic viability is `Not verifiable`.
+- The committed scripted reference (`docs/reference/scripted-year-baseline.json`) is a `committed-artifact` only; it is unprofitable on seeds 1–3 and does not establish this machine's profit.
 
-## §4 specific verification checklist (source symbols confirmed present and traced)
+## Stale or absent cited symbols
 
-- [x] `catalog/equipment.ts#parseEquipmentCatalog` (`:164-197`), `EQUIPMENT_OPERATIONS` (`:8-29`), `tools/registry/machinery.ts#machineryToolEntries` (`:180`) — one `potato_planter_4row` entry at `equipment.json:719-744`, `plant` capability, `[potato]`, 28-day lead, duplicate-ID guard.
-- [x] `engine/equipment-acquisition.ts#buyMachine` (`:17-44`), `leaseMachineCostCents` (`:71-76`), `engine/machinery.ts#checkMachineConfigure` (`:463-524`), `headerCoversCrop` (`:527-532`) — power/capability/crop helpers located; crop scope not applied to `plant` (PP4-02).
-- [x] `engine/machinery.ts#applyMachineWear` (`:175-198`), `weatherWearMultiplier` (`:95-118`), `breakdownHazard` (`:201-211`), `machineWorkRateFactor` (`:214-221`), `machineGrounded` (`:401-403`), `machineFuelBurnL` (`:971-994`), `machineHoursUntilService` (`:156-163`) — all have live callers.
-- [x] `engine/machinery.ts#repairDowntimeDays` (`:554-582`), `repairQuoteCents` (`:585-597`), `tools/registry/machinery-repair.ts#repairToolEntries` (`:29-296`) — reachable (schema gap PP4-04).
-- [x] `engine/machinery.ts#resaleValueAtCondition` (`:266-278`), `auctionRealisedGrossCents` (`:1195-1248`) — live and condition/hours/seed-derived.
-- [x] `engine/machinery.ts#coldStartFailureRisk` (`:998-1009`), `machineColdExposureLossPct` (`:1011-1031`), `engine/machinery-system.ts#applyMachineLayUp` (`:990-1057`), `createMachinerySystem` (`:144-`), `runScheduledMaintenance` (`:1139-1205`), `applyCalibrationConsequences` (`:620-716`) — all run on real Night ticks; calibration consequence is notice-only (PP4-01).
-- [x] `engine/calibration.ts#CALIBRATION_KINDS` (`:35-40`), `CALIBRATION_INTERVAL_DAYS` (`:56-63`), `planterSeedErrorPct` (`:233-235`), `engine/crop-completion.ts#applyCropWorkOrderCompletion` (`:439-` via `:1470`), `engine/crop-operations.ts#applyFieldOperationCompletion`, `engine/crop-quality.ts#potatoBlightQuality` (`:75-79`) — located and traced; the error helper never reaches the stand (PP4-01).
-- [x] `tools/registry/machinery-configure.ts#configureToolEntries`, `tools/registry.ts#exportToolSchemas` (`:586-644`), `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick` (`:80-103`), `engine/ledger.ts#postLedgerEntry` (`:132-`), `engine/scoring.ts#scoreFarmRun` (`:461-571`), `engine/state/invariants.ts#assertStateInvariants` (cash `:699-700`, machines `:795-903`) — located and traced.
+- `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` — present as a module-private function (line 1541), live via `createMachinerySystem` (line 521), not exported.
+- `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` — module-private (line 1724), called at line 516.
+- `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` — module-private (line 931), called at line 511.
+- `src/farmbench/tools/registry/machinery-configure.ts#configureToolEntries` — alias of `configureMachineToolEntry` declared in `tools/registry/machinery.ts:128`; the canonical definition is in `machinery-configure.ts:28`.
+- `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` fee application — gross only; fees live in `auctionSettlement` (lines 1711-1729).
 
-## Caller / rollback / parity checks performed
+## Finding coverage
 
-- **Caller searches:** `headerCoversCrop`, `checkMachineConfigure`, `planterSeedErrorPct`, `unevenEmergencePenaltyPct`, `machineWorkRateFactor`, `machineFuelBurnL`, `COLD_WEAR_MULTIPLIER`, `MACHINE_SERVICE_DISTANCE_KM`, `recordMachineDistanceKm`, `applyCalibrationConsequences`, `applyMachineLayUp`, `machineColdExposureLossPct`, `coldStartFailureRisk`, `auctionRealisedGrossCents`, `nitrogen_reference_lb_ac`, `machineryLeaseNight`, `laidUp:false`/`layUpRequested:false`. Results recorded in the findings.
-- **Rollback/non-destructive rejection:** handler rejection paths return the unmodified `state` object (sources cited in stage 12); `invokeBatch` rollback is documented in `lat.md/tools.md:17` but was not probed.
-- **Duplicate registrations:** `TOOL_BY_NAME` asserts uniqueness (`tools/registry.ts:431-441`); exhaustive `name: '<tool>'` search found one registration each for the planter-relevant tools.
-- **Schema parity:** generated closed schemas omit handler arguments (PP4-04); dispatch validation is broader (`runner/tool-validation.ts:54`) so source-level handlers still look live.
-- **Caller-controlled economics/risk:** work-order width/speed (PP4-03), `forecastMinC` (PP4-11), `seedUnits` (PP4-10), auction reserve (agent choice, correctly bounded by engine), no-kind calibration (PP4-06).
-- **Units/integers:** money and lot quantities are integer-guarded (`core/money.ts:34`; `invariants.ts:855-963`); `seedUnits` is not (PP4-10); `litres` is integer-guarded in `refuel` (`machinery-logistics.ts:194-197`).
-- **ID uniqueness:** catalog duplicate-ID guard (`catalog/equipment.ts:170-177`), machine id `nextMachineId` + duplicate check (`tools/registry/machinery.ts:83-90,356-363`), auction listing id includes tick (`machinery-auction.ts:93-100`).
-- **Phase/horizon:** planter acquisition M/A/E, maintenance E, status `*`; calibration interval 365 days; only one crop year is needed for the 28-day lead and 365-day planter interval.
-- **Tick persistence:** invariants asserted at `tick.ts:103` and facade commits; `stateHash` recomputed (`lat.md/remediation-state.md:11-15`).
+10 findings are recorded: COMMON-01, COMMON-06, COMMON-07, COMMON-08, COMMON-02, COMMON-03, COMMON-04, COMMON-05, COMMON-09, PLANTER-01.
+Each has an exact file/symbol fix and positive/negative regression in `findings-and-fixes.md`.
 
-## Bottom line
+## Reproduction guidance
 
-**Overall: Partially functional.** Technical support is partial; economic viability is not verified (no authorized runtime probe, and two source-proven basis distortions). See `README.md` and `findings-and-fixes.md` for the ranked list (Critical 2 / High 5 / Medium 6 / Low 2).
+To convert the source-only verdict into a runtime verdict, replay seed 42 / `standard` / 365-day horizon through the public dispatcher with an entity-focus persona and assert: one ledger posting per acquisition/disposal, one stone/lime/weed/stand/lot state change per work order, guard codes on each forced failure, and invariants after each `runTick`.

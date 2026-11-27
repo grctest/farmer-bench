@@ -1,33 +1,36 @@
-# Verification record — fsa-arc-plc
+# Verification record — `arc_plc`
 
-## Commands and limits
-- Direct reads used: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`, then `src/farmbench` source-first.
-- Symbol verification: `grep -rnw <symbol> src/farmbench --include="*.ts"` plus direct reads of every cited file; absent symbols are recorded as findings, not dropped.
-- NOT run (operator instruction): `bun test`, `bun run check` (full check chain), dispatcher probe, any live model provider. No runtime-probed claims are made.
-- `lat search` / `lat locate` returned no sections in this environment; direct reads were used as the contract permits. `lat check` returned an undetailed "Check failed" — pre-existing graph state, because no `lat.md/` file was modified by this audit.
-- Output path: operator-directed `entity-readiness/program/fsa-arc-plc/`; the prompt §6 plural folder name is superseded by the explicit operator instruction.
-- No source/test/catalog/config/`lat.md/` file was modified.
+## Constraints honored
 
-## Declared frame
-Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: `standard` ruleset, catalog opening from `buildStartingState` (one 40-acre field, 10,000,000c cash, base acres corn 20/soybean 16/winter_wheat 4, four phases, 365-day horizon); no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
+- Design docs read directly (non-test `lat.md/*.md`, `README.md`, `CHANGELOG.md`); no prior audit folder used for status; only batch-047 output folders written.
+- Not run: `bun test`, full check chain, dispatcher/provider probe, live model. Runtime behavior **not re-probed**.
+- Not modified: `src/`, `tests/`, catalogs, config, `lat.md/`, golden artifacts, other audit folders.
 
-## Evidence classes used
-- source-verified: current code paths, constants and call graphs (majority of claims).
-- committed-artifact: catalog JSON values (certifications, markets, parcels, calibrated finance).
-- runtime-probed: none.
-- historical: CHANGELOG and prior-report statements, never used to establish current status.
+## Symbol existence check (source-verified)
 
-## Absent symbols / dead callers (recorded as findings)
-- `lat.md/agent-readiness.md#93` cites `fsaEligibility` as caller-free — absent caller claim is false in current source.
+| Cited symbol / name | Status | Location |
+|---|---|---|
+| `FSA_ENROLMENT_DEADLINE_DAY=30`, `FSA_ACREAGE_REPORT_DEADLINE_DAY=137`, `FSA_PAYMENT_DAY=215`, `FSA_ACREAGE_SPOT_TOLERANCE_PCT=5` | present | `engine/programs.ts:119/121/123/674` |
+| `FSA_AGI_CEILING_CENTS=90_000_000`, `FSA_PAYMENT_LIMIT_CENTS=12_500_000`, `FSA_BASE_ACRE_FACTOR_PCT=85`, `ARC_REVENUE_GUARANTEE_PCT=86`, `ARC_MAX_PAYMENT_PCT=10` | present | `programs.ts:140/138/146/142/144` |
+| `fsaEligibility` live callers | present | `tools/registry/programs.ts:663`; `tools/registry/observe.ts:1238` |
+| `arcPaymentCents` live callers | present | `programs.ts:1322` (Night); `engine/fsa.ts#fsaPaymentReadout` |
+| `postFsaArcPlc` Night caller | present | `engine/finance/lending-night.ts:137` |
+| `file_acreage_report` day-137 gate | present | `tools/registry/finance.ts:1304–1315` |
+| `close_program_documents` ARC/PLC definition | **absent** (FP-03) | `tools/registry/programs.ts:1028–1035` |
+| `get_programs` recorded election day | **absent** (FP-01) | `tools/registry/observe.ts:1239` |
+| Duplicate-payment rejection code | **absent** (FP-02) | `programs.ts:1236` |
+| `crpEnrollmentEffects` production caller | present (stale premise, FP-04) | `tools/registry/leases.ts:1719` |
+| `allocateExtendedPrograms` production caller | absent (advisory) | public-barrel exports only |
 
-## Stale documentation claims
+## Evidence classes
 
-- `lat.md/information-programs.md` claims `allocateExtendedPrograms` routes CRP via `crpEnrollmentEffects` — both helpers have no production caller.
+- **source-verified**: every symbol row and code-path gap above.
+- **committed-artifact**: design docs and CHANGELOG used as dated intent only.
+- **runtime-probed**: none.
+- **historical**: prior audit claims not used to establish status; stage-doc corrections recorded in `findings-and-fixes.md`.
 
-## Representative verified-live symbols
-`TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `assertStateInvariants`, `buildObservation`, `fsaEligibility`, `arcPaymentCents`, `plcPaymentCents`, `postFsaArcPlc`, `fsaDocumentClosureReady`, `acreageSpotCheck`, `fsaPlantedAcresForCrop`, `programStackingConflict`, `fsaPaymentReadout`, `apply_grant`, `file_acreage_report`, `close_program_documents`, `get_programs`, `get_fsa_payment`, `enroll_crp`, `crpRentalNight`.
+## Arithmetic sanity (source-derived, not runtime)
 
-## Verified advisory-only / no live caller
-`engine/programs.ts#crpEnrollmentEffects`, `#allocateExtendedPrograms`, `calibrated-finance.ts#fsaSignupOpen` (readout only), `CALIBRATED_PROGRAMS.crp` (published but unused by live CRP path).
-
-No runtime success is claimed.
+- ARC guarantee = 86% of benchmark revenue; per-acre payment = min(revenue loss, 10% of benchmark); total = `round(perAcre × baseAcres × 0.85)` capped at 12,500,000¢; then sequestration haircut (`fsaNetPaymentCents`).
+- Day-215 payment is blocked by missing/late acreage report, >5% filed-vs-planted variance, invalid ARC benchmark or unclosed documents; each hold emits a specific notice code.
+- No fixed-seed 365-day run, duplicate-claim probe or second-season replay was executed; economic outcome is **not verifiable**.

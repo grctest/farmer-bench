@@ -1,10 +1,40 @@
-# Findings and fixes — variety-selection-farmer
+# Findings and fixes — Variety-selection farmer
 
-Severity-ranked from current source only. Fixes are proposed, not applied. Regression scenarios are proposed, not executed. Prior IDs are retained only where independently re-confirmed.
+Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/doc/helper drift). Every finding below cites exact source and gives a fix plus positive and negative regression scenarios.
 
-| ID | Severity | Stage | Grounded finding | Current source path / symbol | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | Plan map |
-|---|---|---|---|---|---|---|---|---|
-| H-56-1 | High | 2 Ranking | `get_variety_ranking` ranks only engine `VARIETIES` through `rankVarieties`/`varietiesForCrop`; `rankCatalogVarieties` and the catalog SKU vocabulary (`corn_early_95rm`, `potato_russet_standard`, `alfalfa_high_quality`) have no production caller even though `order_input`/`plant_field` accept catalog ids. Crops without an engine variety return `UNKNOWN_CROP`. | src/farmbench/tools/registry/observe.ts#get_variety_ranking; src/farmbench/engine/varieties.ts#rankVarieties#varietiesForCrop#VARIETIES; src/farmbench/catalog/varieties.ts#rankCatalogVarieties#varietiesForCropFromCatalog | Route the read through a merged engine+catalog ranker (call `rankCatalogVarieties` with the loaded catalog from context), or add a second `get_catalog_variety_ranking` tool and document `get_variety_ranking` as engine-only. Assert that every purchasable seed SKU has a rankable entry for its crop. | A corn ranking includes `corn_early_95rm` and `corn-95rm`, and a potato ranking resolves to a catalog SKU. | An unrankable catalog SKU is never returned as a top pick; no `UNKNOWN_CROP` for a crop with catalog varieties. | — (prior V-04 lead, re-derived) |
-| H-56-2 | High | 1 Orientation / 2 Ranking | `remainingGdd` and `frostRisk` default to `NaN`, and `rankVarieties` throws on non-finite values. No public read publishes `frostRisk`; `get_replant_advice` publishes `remainingSeasonGdd` at `12/day` while the replant economics path uses `15/day`, so an agent copying a published value gets a different ranking input. | src/farmbench/tools/registry/observe.ts#get_variety_ranking; src/farmbench/engine/varieties.ts#rankVarieties; src/farmbench/tools/registry/observability.ts#get_replant_advice | Derive `remainingGdd` from calendar/crop GDD and `frostRisk` from seeded forecast when omitted, using one published formula; expose both in `buildObservation`/`get_replant_advice` with that same multiplier. Keep explicit caller values authoritative only when flagged as assumptions. | An agent calls `get_variety_ranking` with only a crop id and receives a valid ranked list. | Omitting both inputs never yields `VALIDATION_ERROR`; two reads never disagree on the season GDD figure. | — (prior V-03 lead, re-derived) |
-| H-56-3 | High | 3 Ordering / 5 Stewardship | `refugeOrderGate` checks `refugeAcres`/`refugeTotalAcres` supplied by the caller at order time via `refugeComplianceMet`; no planting work-order effect or `applyCropWorkOrderCompletion` gate re-checks actual planted refuge. The compliance flag is an attestation, not verified planted truth. | src/farmbench/engine/input-market.ts#refugeOrderGate#seedOrderRefugeCheck; src/farmbench/engine/specialty-contracts.ts#refugeComplianceMet#REFUGE_REQUIRED_PCT; src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder; src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion | Persist the attested refuge acres on the seed lot/order effect and gate planting (or specialty settlement) with `refugeComplianceMet` against the actual refuge acres planted, returning `REFUGE_SHORTFALL` with `enablingTool: 'order_input'` rather than silently crediting compliance. | A field with verified planted refuge at or above the required pct passes the specialty gate and earns the premium. | Declared-but-unplanted refuge blocks or downgrades settlement; no premium is paid on attestation alone. | — (prior V-06 lead, re-derived) |
-| L-56-4 | Low | 3 Ordering / 4 Planting | Handler aliases `item`, `varietyId`, `variety_id` (`order_input`) and `varietyId`, `variety_id`, `seed_lot_id` (`plant_field`) are read by `stringArgAny` but absent from the generated closed provider schema, so a provider call using them is rejected before the handler. | src/farmbench/tools/registry/inputs.ts#order_input; src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder; src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME; src/farmbench/tools/input-schema-fallbacks.json | Add the missing keys to the per-tool fallback table (and `TOOL_ARG_ALIASES` where a canonical mirror is wanted), then regenerate `input-schema-fallbacks.json` so exported schemas match handler reads. | A provider orders seed with `variety_id` and plants with `seed_lot_id`; both validate and mutate once. | Unknown-property rejections for these documented aliases no longer occur; no other tool's schema changes. | — |
+## VS-01 — [Medium] get_variety_ranking cannot consume field stress or market destination
+
+**Current status (source-verified):** The tool accepts only crop/remainingGdd/frostRisk (tools/registry/observe.ts:1501-1505) and rankVarieties (engine/varieties.ts:197) has no field or destination parameter. The strategy's defining "fit" join is entirely agent-side with no persisted ranking decision.
+
+**Fix (exact file/symbol):** Add optional fieldId and destination/crop-market arguments to get_variety_ranking and pass field soilClass/compaction/stone and market offer price into rankVarietiesCanonical (engine/varieties.ts:278) so the ranked output is field-specific.
+
+- **Positive regression:** A ranking request with a droughty, high-stone field returns a different order than the same crop on a prime field.
+- **Negative regression:** A request without fieldId retains current crop-only behavior.
+
+## VS-02 — [Medium] Activation requires both machine_id and operator with no auto-bind fallback for planting
+
+**Current status (source-verified):** plant_field description (tools/registry/field-work.ts:117) states "Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement." No fallback binding exists in createPlantingWorkOrder.
+
+**Fix (exact file/symbol):** In tools/registry-work-order-planting.ts#createPlantingWorkOrder, auto-bind an available qualified machine and operator (as spray_field does) and emit QUEUED with a named activation tool when binding cannot be satisfied.
+
+- **Positive regression:** A planting order with no explicit operator, in a farm with a qualified hired hand, becomes QUEUED and can be activated.
+- **Negative regression:** A farm with no qualified hand leaves the order PROPOSED with the enabling tool named.
+
+## VS-03 — [Low] Order seed units vs inventory units relies on catalog rate normalization at completion only
+
+**Current status (source-verified):** seedUnits is accepted as a whole number (registry-work-order-planting.ts:724-742) and converted to acres via seedRateSeedsPerAcre at completion (crop-completion.ts:730); seedProductIdForVariety creates a SKU at order time (catalog/varieties.ts:73).
+
+**Fix (exact file/symbol):** Validate seedUnits against seedRateSeedsPerAcre and varietySeedCostCentsPerAcre at order time in tools/registry/inputs.ts so short-fill and over-order are rejected before deposit.
+
+- **Positive regression:** An order whose seedUnits do not cover the target acres is rejected with a units reason.
+- **Negative regression:** A correctly sized order debits the exact seed inventory units at completion.
+
+## VS-04 — [Low] Stewardship audit fine uses a caller-independent saved-trait flag but no evidence of planted refuge
+
+**Current status (source-verified):** tools/registry/inputs.ts:532 calls stewardshipAudit(true). refugeComplianceMet (specialty-contracts.ts:378) evaluates refuge acres from records, not from a planted stand; a caller-authored refuge claim can pass ordering.
+
+**Fix (exact file/symbol):** In engine/input-market.ts#seedOrderRefugeCheck and specialty-contracts.ts#stewardshipAudit, require planted stand or work-order evidence of refuge acres before clearing the gate.
+
+- **Positive regression:** An order claiming refuge but with no planted refuge acres is refused.
+- **Negative regression:** A verified planted refuge clears the specialty chain.
+

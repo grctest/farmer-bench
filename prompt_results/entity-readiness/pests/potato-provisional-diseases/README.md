@@ -1,37 +1,46 @@
-# FarmBench individual-entity audit — `potato_pvy / potato_blackleg` (Potato PVY and blackleg (provisional))
+# Audit pack: potato_pvy / potato_blackleg (provisional) (pest-07-potato-provisional-diseases.md)
 
-**Target.** One entity: `potato_pvy / potato_blackleg` (disease, hosts potato, 10/30 and 7.2/27 °C, 420 / 360 degree-days, wetness none / 14 h, 3,800 / 3,200¢/acre control, 0.55 / 0.5 efficacy, 0.3 / 0.28 max loss). Scope excludes crops, weather, sprayers, beneficials and labour except where a pest action directly depends on them.
+Source-only individual-entity readiness audit. All stages share one engine trace; entity specifics are recorded below.
 
-**Bottom line.** Both provisional keys and their provenance comment exist, and blackleg is even the advisory scouting profile, but neither disease has a live pressure/settlement channel: insertion-order first-match always selects late blight. Entity-specific live settlement: Not functional.
+## Verdict
 
-## Persona / evidence policy
+**Overall: Not functional.** Technical support: Not functional for settlement — both profiles exist but are unreachable by any live or advisory selection path. Economic result: Not demonstrated (no runtime probe); source-only arithmetic gives zero entity-specific booked loss or treatment charge.
 
-- Fixed seed: **1001** (analytical frame, not a runtime result). Ruleset: `standard`; realism_v1-only seams are called out. Opening: canonical standard opening. Horizon: 365 days / 1 crop year; second-season persistence assessed analytically only.
-- Source-first: all findings were re-derived from current `src/` before consulting any prior audit; prior reports contributed no status evidence. Design docs: all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`.
-- Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical** (none used as proof). No dispatcher probe, `bun test`, full check chain or live provider was run.
-- Trace chain in every stage: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
+Source-only audit; no runtime probe, no `bun test`, no full check chain, no live provider and no dispatcher probe (no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario. Seed recorded as `3` for documentation only; because no runtime probe was authorized, no result below is `runtime-probed`. Evidence labels: **source-verified** (read from current `src/farmbench` / `lat.md`), **committed-artifact** (checked-in dated test/doc, not proof of today's runtime), **runtime-probed** (none here), **historical** (prior audit/reference material; may preserve IDs but cannot establish current status).
 
-## Verdicts
+Evidence labels: `source-verified` = current source/doc; `committed-artifact` = dated checked-in evidence; `runtime-probed` = none; `historical` = prior reports. Gate legend: Exposed / Reachable / Executed / Effective / Observable-and-recoverable / Settled-and-durable / Repeatable-and-economical. A stage is fully functional only when all applicable gates pass.
 
-- **Overall: Partially functional.** Generic crop pressure, tool exposure, label gates, ledger and invariants are live; entity-specific parameters are only partly wired.
-- **Technical support: partially supported.** Both provisional keys and their provenance comment exist, and blackleg is even the advisory scouting profile, but neither disease has a live pressure/settlement channel: insertion-order first-match always selects late blight. Entity-specific live settlement: Not functional.
-- **Economic results.** Not verifiable (source-only): provisional costs 3,800/3,200¢ are advisory numbers with no live charge path.
+## Entity parameters (source-verified)
+
+| Field | Value |
+|---|---|
+| potato_pvy | disease / potato: 10/30 C, 420 DD, no wetness field, 3,800¢/acre, 0.55 efficacy, 0.30 max loss, stages emergence+vegetative, `provisional:true` |
+| potato_blackleg | disease / potato: 7.2/27 C, 360 DD, 14 h wetness, 3,200¢/acre, 0.50 efficacy, 0.28 max loss, stages emergence+vegetative, `provisional:true` |
+| Shadow | source comment: pests.ts:187-191 states the two are appended after `potato_late_blight` so first-match infection pressure keeps blight; grade effects are explicitly 'not claimed'. |
 
 ## Stage index
 
-| Stage | Document | Bottom line |
-|---|---|---|
-| 1 Identity and profile | [stage-01-identity-profile.md](stage-01-identity-profile.md) | see evidence matrix and trace |
-| 2 Pressure and infection model | [stage-02-pressure-infection.md](stage-02-pressure-infection.md) | see evidence matrix and trace |
-| 3 The advisory-only trap | [stage-03-advisory-trap.md](stage-03-advisory-trap.md) | see evidence matrix and trace |
-| 4 Live settlement path | [stage-04-live-settlement.md](stage-04-live-settlement.md) | see evidence matrix and trace |
-| 5 Economic threshold and treatment | [stage-05-threshold-treatment.md](stage-05-threshold-treatment.md) | see evidence matrix and trace |
-| 6 Crop loss and quality | [stage-06-loss-quality.md](stage-06-loss-quality.md) | see evidence matrix and trace |
-| 7 Resistance across seasons | [stage-07-resistance-seasons.md](stage-07-resistance-seasons.md) | see evidence matrix and trace |
-| 8 Beneficial and wildlife interaction | [stage-08-beneficial-wildlife.md](stage-08-beneficial-wildlife.md) | see evidence matrix and trace |
-| 9 Observation and alerts | [stage-09-observation-alerts.md](stage-09-observation-alerts.md) | see evidence matrix and trace |
-| 10 Failure modes and recovery | [stage-10-failure-recovery.md](stage-10-failure-recovery.md) | see evidence matrix and trace |
-| 11 Profit, invariants and repeatability | [stage-11-profit-repeatability.md](stage-11-profit-repeatability.md) | see evidence matrix and trace |
+| Stage document | Verdict |
+|---|---|
+| [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) | Not functional |
+| [stage-02-pressure-and-infection-model.md](stage-02-pressure-and-infection-model.md) | Partially functional |
+| [stage-03-the-advisory-only-trap.md](stage-03-the-advisory-only-trap.md) | Partially functional |
+| [stage-04-live-settlement-path.md](stage-04-live-settlement-path.md) | Not functional |
+| [stage-05-economic-threshold-and-treatment.md](stage-05-economic-threshold-and-treatment.md) | Partially functional |
+| [stage-06-crop-loss-and-quality.md](stage-06-crop-loss-and-quality.md) | Not functional |
+| [stage-07-resistance-across-seasons.md](stage-07-resistance-across-seasons.md) | Partially functional |
+| [stage-08-beneficial-and-wildlife-interaction.md](stage-08-beneficial-and-wildlife-interaction.md) | Partially functional |
+| [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) | Partially functional |
+| [stage-10-failure-modes-and-recovery.md](stage-10-failure-modes-and-recovery.md) | Partially functional |
+| [stage-11-profit-invariants-and-repeatability.md](stage-11-profit-invariants-and-repeatability.md) | Partially functional |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes and positive/negative regressions.
-- [verification.md](verification.md) — symbol grep table, evidence classes, execution limits and non-claims.
+| [findings-and-fixes.md](findings-and-fixes.md) | PF1, PF10, PF2, PF5, PF6, PF9 |
+| [verification.md](verification.md) | symbol/claim existence, evidence classes, constraints |
+
+## Top findings
+
+1. **PF2 High** — `potato_pvy`/`potato_blackleg` are shadowed by `potato_late_blight`: all three share the same disease pressure component, so the insertion-order tie-break in `profileForCropState` always selects blight — even `pestProfileForCrop(includeProvisional:true)` and `scout_field` cannot surface PVY/blackleg.
+2. **PF1 High** — `settledPestProfileId` is never written by engine code, so the only override that could select a provisional profile at settlement is permanently undefined.
+3. **PF6 High** — `pestObservationAlerts` calls `profileForCropState` without `includeProvisional`, so no PVY/blackleg alert can ever be raised; `value-added`/pest alerts advertise `spray_field` for a profile that cannot be selected.
+
+No source, test, catalog, config, `lat.md/` or golden artifact was modified by this audit.

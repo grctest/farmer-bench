@@ -1,36 +1,32 @@
 # Stage 8 — Profit, invariants and repeatability — `crop protection SKUs`
 
-Ledger/inventory/field post once and persist across ticks; invariants validate spray work orders. A second season re-enters the same path; no fixed-seed run or SKU-specific counterfactual was executed.
+Multi-season spray records persist and invariants hold; profit not verified.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Ledger posts once per purchase/spray | source-verified | PASS | src/farmbench/engine/ledger.ts#postLedgerEntry:141; input-market.ts:800; crop-operations.ts:608 |
-| Inventory/carryover/resistance survive tick/year | source-verified | PASS | src/farmbench/engine/tick.ts#runTick:80; soil.ts#decayHerbicideCarryover:1206 |
-| Spray work-order invariants | source-verified | PASS | src/farmbench/engine/state/invariants.ts#assertStateInvariants:98 |
-| NAV includes inventory/prepaid | source-verified | PASS | src/farmbench/engine/scoring.ts#scoreFarmRun:930, :537-604 |
-| Second-season persistence | source-verified (structural) | PASS | src/farmbench/engine/input-market.ts#deliverDueInputOrders:912 |
-| Fixed-seed 365-day terminal state | not re-probed | UNVERIFIED | no dispatcher probe |
-| SKU profitability | not verifiable | UNVERIFIED | no SKU counterfactual; prices provisional |
+| Completed orders persisted | source-verified | PASS | crop-completion.ts:2662 |
+| assertStateInvariants live | source-verified | PASS | state/invariants.ts:104 |
+| Fixed-seed profit | runtime-probed | NOT PROBED | no authorized probe |
 
-## Full trace
+## Trace
 
-- **Public tool/action + exact schema.** `order_input`, `spray_field`, `harvest_field`, reads.
-- **Registration/availability.** As prior stages.
-- **Handler.** Single postings at purchase and completion.
-- **Engine mutation.** Inventory consumed; field/crop state persists; carryover decays; resistance persists.
-- **Scheduler/Night caller.** `runTick:80`; year rollover via clock.
-- **Persisted state/invariants.** `inventory`, `field`, `workOrders`, ledger.
-- **Observation/alert.** Scout/spray-stop/withdrawal reads.
-- **Ledger/NAV.** `scoreFarmRun` buckets; grade at sale.
-- **Exact source symbols.** `ledger.ts:141`; `tick.ts:80`; `scoring.ts:930`; `invariants.ts:98`.
-- **Evidence class.** Source-verified wiring; runtime/economics unverified.
+- **Tool/action + schema.** `spray_field` (field_id, product_id, rate_l_ac + aliases; optional nozzle/pressure/tank-mix/read-back/strictLabelMode) and `order_input` for catalog SKUs; required alternatives at registry.ts:281-285.
+- **Registration/availability.** field-work tool entries (registry/field-work.ts:142) merged once into TOOL_REGISTRY (registry.ts:145,578-644); provider-visible; phase M/A/E.
+- **Handler.** registry/field-work.ts:152-208 checks label rate, duplicate spray, threshold, then createSprayWorkOrder; work order may be QUEUED with activation path.
+- **Engine mutation.** `applySprayWorkOrderCore` (crop-operations.ts:532-900) consumes spray inventory (578-622,845) and posts ledger; efficacy/resistance consumed by agronomy (agronomy.ts:393) via resistanceFactorAfterSpray (application-constraints.ts:1527).
+- **Scheduler/Night caller.** crop-completion.ts:2662 dispatches to applySprayWorkOrder; runTick → crop completion; Night efficacy reads completed orders.
+- **Persisted state/invariants.** Completed spray work orders carry effectData.kind `spray_field`; PHI/REI/plant-back stamps persisted (application-constraints.ts:343-493); assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** observe-alerts.ts:1998,2102 spray alerts with enablingTool; application label checks published in observation.
+- **Ledger/NAV.** Inventory debit at completion; expense posted once; scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `CROP_PROTECTION_LABELS`, `checkApplicationLabel`, `labelRateExceeded`, `duplicateSprayForField`, `applySprayWorkOrder`, `resistanceFactorAfterSpray`.
+- **Evidence class.** source-verified; runtime not probed.
 
-## Gate notes
+## Gates
 
-Exposed n/a. Reachable PASS. Executed PASS (source). Effective PARTIAL. Observable PASS. Settled/durable PASS. Repeatable PASS (structural); economics UNVERIFIED.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS (structural).
 
-## Stage verdict
+## Verdict
 
-**Partially functional** — durability source-passing; profitability and runtime not claimed.
+**Partially functional** — technical support only; economics not claimed.

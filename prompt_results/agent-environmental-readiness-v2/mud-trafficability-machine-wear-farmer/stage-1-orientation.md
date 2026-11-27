@@ -1,23 +1,23 @@
 # Stage 1 — Orientation
 
-**Question:** does the agent see soil moisture, frozen state and trafficability via `get_field_status` / `get_machinery_status` and `buildObservation`?
+Question: does the agent see soil moisture, frozen state and trafficability?
 
-## What works
+## Design intent
 
-- `get_field_status` is registered and returns soil water/temperature plus trafficability; `FieldObservation` now carries `trafficabilityReason` from `soilTrafficabilityReason` (`src/farmbench/engine/observe.ts:148`, populated at `src/farmbench/engine/observe-views.ts:1183`). The reason helper is no longer dead: `soil.ts#soilTrafficabilityReason` (`src/farmbench/engine/soil.ts:410`) is called both by the machinery tick and the observation view.
-- Frozen/wet thresholds agree: `soilTrafficabilityReason` uses `temperatureC < 2` (`soil.ts:411`) and `isTrafficable` uses the same `< 2` (`soil.ts:576`), fixing the old threshold disagreement.
-- Machine wear state is observable: `mudWorkHours` and `weatherWearDeltaPct` are persisted (`machinery.ts:47-48`, `machinery.ts:189-195`) and surfaced in the machinery view (`src/farmbench/engine/observe-views.ts:1084`) and `get_machinery_status` (`src/farmbench/tools/registry/machinery.ts:287`).
-- A soil water-filled-pore-space alert exists with `enablingTool: 'get_drainage_risk'` (`src/farmbench/engine/observe-alerts.ts:745-751`), and a mud-work-hours alert (`observe-alerts.ts:901-906`).
-- Fallback schemas expose the needed args: `field_id`, `machine_id`, `trafficOverride` are in the shared closed key set (`src/farmbench/tools/input-schema-fallbacks.ts:149,346-475`), so native tool callers can express them.
+`lat.md/tool-catalog.md#Observation and memory` lists `get_field_status` (1.5) and `get_soil_report` (20); `lat.md/crops.md#Soil` makes trafficability the fieldwork gate.
 
-## What is broken / missing for an agent
+## What works (source-verified)
 
-- There is **no pre-work trafficability alert**. The mud alert fires only after `mudWorkHours >= 2`, i.e. after work has already been forced; an agent deciding whether to schedule cannot see "field closed, reason frozen/saturated" in the alert stream. The reason is present in the field view but is not promoted to an actionable alert with an enabling tool (F-47-05).
-- The WFPS alert is a waterlogging signal (>60% pore space), not the trafficability gate (95% plant-available water), so it can be open while the field is trafficable, or closed while a frozen field is blocked.
-- No `wait_for_field_fit` read/wait tool. The only apparently fit-oriented primitive is `rest_until_fit`, which sleeps for owner recovery (see stage 3).
+- `src/farmbench/engine/observe.ts#buildObservation` field rows include `trafficable` (`:705`), `trafficabilityReason` (`:748`) and `solarMjToday` (`:781`); `src/farmbench/engine/observe-views.ts:1616` stamps `trafficable: field.trafficable`, and `:2272` adds `trafficabilityReason: soilTrafficabilityReason(field.soil)` plus the drainage coefficient and enabling tool (`install_tile` / `repair_tile`, `:2265-2274`).
+- `src/farmbench/engine/observe.ts#buildObservation` machinery rows publish `mudWorkHours` (`:1947`); `observe-alerts.ts:1120-1126` emits an alert once `mudWorkHours >= 2` with `get_field_status` as the enabling tool.
+- `get_field_status` is phase `*` and reachable from the standard observe tool group (`lat.md/tool-catalog.md#Observation and memory`), with fallback keys including `fieldId`, `include_zones` and `limit` (`input-schema-fallbacks.json:tools.get_field_status`).
+
+## What is broken / missing for an AI agent
+
+- `field.trafficable` is a boolean derived once per agronomy tick (`agronomy.ts:1050-1058`); the published `trafficabilityReason` is recomputed from soil (`observe-views.ts:2272`), so the two can disagree if soil changed after the last agronomy pass (e.g., a direct `irrigate_field` tool call). The agent sees both without knowing which one gates the scheduler (the boolean does).
+- `soil.waterMm`, `fieldCapacityMm` and `temperatureC` are not published in the compact field status, so the agent cannot reproduce the wet/frozen threshold itself.
 
 ## How to fix
 
-Add a `trafficabilityAlerts()` source in `src/farmbench/engine/observe-alerts.ts` that emits one alert per closed field with `code: 'FIELD_NOT_TRAFFICABLE'`, the reason string from `soilTrafficabilityReason`, `enablingTool: 'manage_work_windows'`, and a `reopenEtaDays` estimate from the freeze forecast. Wire it into `buildObservation`'s alert assembly (`observe-views.ts:1757+`).
-
-**Docs:** `lat.md/crops.md#Soil`, `lat.md/tools#Observations`, `lat.md/weather.md#Work windows`.
+- Publish `trafficabilityBasis: 'persisted-flag' | 'soil'` and the three threshold inputs (`waterFraction`, `wfps`, `temperatureC`) in field status.
+- Recompute `field.trafficable` at observe time from soil for consistency with the reason field.

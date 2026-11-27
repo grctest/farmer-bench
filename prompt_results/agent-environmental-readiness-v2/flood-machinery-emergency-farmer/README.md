@@ -1,10 +1,31 @@
-# Audit: flood-machinery emergency farmer (v2)
+# Flood-machinery emergency farmer — agentic readiness audit (v2)
 
-**Verdict: Partially ready.** Flood events now auto-open incidents, response actions physically protect assets, unmitigated floods damage exposed machines/structures nightly, and containment is partial + recoverable. The remaining gap is that floodwater is still a catalog probability rather than a weather-driven hazard, the calibrated extreme/magnitude tables are unwired, and no counterfactual proves mitigation pays.
+## Verdict
 
-**Lens:** floodwater threatening equipment and cold stores; the edge is opening and mitigating incidents before water damages assets. Scope excludes crop yields, herd production and marketing except where a flood decision changes them.
+**Incident loop is live; cold-store protection is a dead seam and the profit lens is a proxy.** Flood events auto-open `flood` incidents, playbook responses post real costs and set protection flags, overdue incidents post 22,000c/day losses, and active floods damage unprotected assets with canonical condition/resale writes. Two gaps: `coldStore` is written but never read by any damage/scoring path, and the committed profit lens is a 1-day machine-condition proxy.
 
-**Method:** original source re-analysis of the current tree; non-test `lat.md/*.md` + root `README.md` for intent. No source/lat.md changes, no live model provider. `bun` is unavailable, so claims are source-verified; profit evidence is the committed reference artifact.
+Method: docs first (root `README.md`, non-test `lat.md/`), then direct source reads. No runtime probe was run for this lens; all claims are **source-verified**. No live provider was invoked; nothing outside this folder was modified.
+
+## Lens
+
+Floodwater threatening equipment and cold stores only: do incidents open, mitigation mutate state, and nightly damage reach NAV, or is it notice-only? Out of scope: crop yields, herd health, marketing.
+
+## Key design docs
+
+- `lat.md/weather.md#Climate regimes` / `#Events` — extremes, flood probability.
+- `lat.md/environmental-systems.md` — environmental assets at risk.
+- `lat.md/compliance-trade.md` — incident/reporting consequences.
+- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — emergency/incident groups and fallback schemas.
+
+## Key source symbols (verified present)
+
+- `src/farmbench/engine/calibrated-weather.ts#CALIBRATED_EXTREMES` (`major_flood`, `:296-304`), `src/farmbench/engine/events-breadth.ts#EVENT_MAGNITUDES` (`flood: 0.65–1.25`, `:26`).
+- `src/farmbench/engine/events.ts#createEventSystem` (`:290`; auto-open `:552-581`; flood asset exposure `:624-645`).
+- `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS` (`:29`; `flood` `:40-53`, 22,000c/day, 2-day deadline), `#openIncident` (`:265`), `#respondToIncident` (`:318`), `#applyPlaybookAssetEffect` (`:170-205`), `#advanceIncidentsNight` (`:412`).
+- `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure` (`:1142-1234`), `#MAX_FLOOD_EXPOSURE_DAMAGE_PCT` (`:104`, 15).
+- `src/farmbench/tools/registry/emergency-response.ts` — `open_incident` (`:22`), `respond_to_incident` (`:46`), `get_incident_status` (`:84`); `src/farmbench/tools/registry/infrastructure.ts#protect_flood_assets` (`:729`).
+- `src/farmbench/engine/observe.ts#buildObservation` publishes `incidents`, `floodProtected`, `structures[].floodProtected` (`:2032-2044`).
+- `src/farmbench/runner/lifecycle-drivers-environmental.ts#machineLens` (`:457`), lens entry (`:954-960`).
 
 ## Stage documents
 
@@ -16,22 +37,16 @@
 6. [Damage settlement](stage-6-damage-settlement.md)
 7. [Profit](stage-7-profit.md)
 
-## Key design docs
+## What works
 
-- `lat.md/weather.md#Climate regimes` — calibrated extremes and compound campaigns.
-- `lat.md/environmental-systems.md#Environmental readiness integration` — flood incidents and structure damage settle in a 365-day run.
-- `lat.md/compliance-trade.md#Compliance filings` — incident reporting consequences.
-- `lat.md/events-markets.md#Events`, `#Event magnitude and breadth` — event magnitude and loss bands.
-- `lat.md/tool-domains.md#Schema fallbacks`, `lat.md/tool-catalog.md#Info, compliance, and systems`.
+- `flood` catalog probability 0.08, calibrated `major_flood` band and `EVENT_MAGNITUDES.flood` bound the trigger.
+- Triggered floods auto-open incidents with notices and an `respond_to_incident` enabling tool.
+- Response actions charge real costs and set `floodSafe`/`floodProtected`; unmitigated incidents post nightly losses; active floods damage unprotected assets through canonical condition/resale writes; observation exposes incidents and protection counts.
 
-## Key source symbols
+## What is broken / missing
 
-`emergency-response.ts#INCIDENT_PLAYBOOKS` (src/farmbench/engine/emergency-response.ts:29), `#openIncident` (:265), `#respondToIncident` (:318), `#advanceIncidentsNight` (:412), `#applyPlaybookAssetEffect` (:171); `events.ts` flood→incident handoff (`src/farmbench/engine/events.ts:474-503`) and nightly exposure (`:540-559`); `infrastructure-assets.ts#applyFloodAssetExposure` (`src/farmbench/engine/infrastructure-assets.ts:461`); `calibrated-weather.ts#CALIBRATED_EXTREMES` (`src/farmbench/engine/calibrated-weather.ts:282`).
+- **Medium:** `coldStore` is a declared/stamped seam (`emergency-response.ts:23,196-205`) but is never read by `applyFloodAssetExposure`, scoring or any observation block — cold stores get no special damage or protection behavior.
+- **Medium:** playbook `move_machinery`/`sandbag` protect **all** machines/structures (`emergency-response.ts:176-194`), ignoring the targeted `protect_flood_assets` tool; a cheap blanket mitigation may dominate the intended triage decision.
+- **High:** profit lens is a 1-day machine-condition proxy (`lifecycle-drivers-environmental.ts:954-960`).
 
-## Bottom line
-
-**Works:** real incident records/notices; auto-open on flood onset; playbook actions mutate `floodSafe`/`floodProtected`; partial containment scales loss; late response allowed at 1.5× cost; exposed assets lose condition/resale nightly; playbook ids and enabling tools are returned by tools and surfaced in observation.
-
-**Broken for an agent:** no floodwater state or rain-driven inundation; `CALIBRATED_EXTREMES.major_flood` bands and `EVENT_MAGNITUDES.flood` are dead; no pre-flood risk/at-risk-asset observation; nightly loss is one-shot then locked; no mitigation-vs-neglect NAV counterfactual.
-
-See [findings-and-fixes.md](findings-and-fixes.md) for the ranked list and fix order.
+Full ranking and fixes: [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,44 +1,24 @@
-# Stage 2 — Triggering (feed-hazard auditor)
+# Stage 2: Triggering — feed-hazard auditor farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are **historical/committed-artifact** leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain, or live provider was run — runtime behavior is **not re-probed**. Design context: 365-day horizon, four phases; no run seed/ruleset/opening scenario is claimed as evidence.
 
-**Partially functional.** Specific hazard codes are produced for moldy/suspect feed, abrupt switches, copper mismatch and species cross-use, but feed-time `moldRisk` is caller-supplied rather than derived from the persisted lot.
+## Verdict
+Technical support: **Not functional** for refusal. Hazards are assessed and priced but never block a feed.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Dangerous ingredients detected | `assessFeedHazard` `engine/livestock-ration.ts:313-360` returns MYCOTOXIN_RISK (penalty 8/2), COPPER_TOXICITY (12), ACIDOSIS_RISK (4), SPECIES_CROSS_USE (1) | source-verified | pass |
+| Abrupt switch + copper mismatch outcomes | handler :505-532 computes `abrupt = rationChanged && transitionDays<7`; `assessFeedHazard` productId/moldRisk | source-verified | pass |
+| Feed still completes on hazard | handler `registry-livestock.ts:662-690` debits lots, credits `feedReserve`, applies `healthPct - hazard.healthPenalty`, dumps dairy product; no reject branch after `:524` | source-verified | **fail for refusal** |
+| Only pre-existing quarantine rejects | `:428-438` (`lot is under feed-safety quarantine`, enablingTool `manage_livestock action=manage_feed_safety`) | source-verified | pass, but requires earlier hold |
+| `moldRisk` caller-controlled | `:527-531` reads `input['moldRisk']`, accepts only 'moldy'/'suspect', defaults 'none' | source-verified | **fail** |
+| Integer kg / lot integrity | `Number.isSafeInteger(quantityKg) && quantityKg>0 && <=lot.quantity` `:440-449`; component lots backed `:607-623` | source-verified | pass |
 
-`manage_livestock action=feed` with `inventoryLotId`, integer `quantityKg`, optional `components`, `rationId`, `transitionDays` and `moldRisk`; verify dangerous ingredients, abrupt switches, species-cross-use and copper mismatch produce specific outcomes.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | `manage_livestock` in `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, action table in `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` | source-verified |
-| Provider schema / aliases | Closed generated schema; action aliases resolved by `stringArg`/`numberArg` with snake_case variants in `registry-livestock.ts` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` + `src/farmbench/tools/registry.ts#validationSchemaFor` | source-verified |
-| Handler | `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock` computes `abrupt` from `transitionDays < 7` and calls `src/farmbench/engine/livestock-ration.ts#assessFeedHazard` | source-verified |
-| Engine mutation | Health cut, dairy product dump, `feedQuality`, `feedLot`, inventory decrement in `feedLivestock:469-562` | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` re-checks persisted lot at Night | source-verified |
-| Persisted state / invariants | `feedLot`/`feedQuality` on `LivestockHerd`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| Observation | Result data carries `feedHazardCode`, `hazard`, `hazardNote`; `get_observation` does not publish a feed-hazard alert | source-verified |
-| Ledger / NAV / scoring | Value factor discounts credited feed value; `src/farmbench/engine/scoring.ts#scoreFarmRun` reads resulting herd value | source-verified |
-
-## Positive path
-
-Feeding a moldy lot with `moldRisk:'moldy'` returns code `MYCOTOXIN_RISK` (health −8, value ×0.4, dairy products zeroed); `suspect` gives +2/−0.7; sheep fed cattle mineral returns `COPPER_TOXICITY`; abrupt switch returns `ACIDOSIS_RISK`; off-card product returns `SPECIES_CROSS_USE`. A 7-day `transitionDays` suppresses the acidosis penalty.
-
-## Negative / guard path
-
-`assessFeedHazard` receives `moldRisk` from the caller (`registry-livestock.ts:400-403`); declaring `'none'` on a visibly moldy lot avoids the immediate health cut and milk dump. The night tick still detects persisted `moldy grain`, dampness, spoilage, wet-holding breach or sheep/copper mismatch, so the defect is a delayed/partial refusal rather than silent full acceptance. Unknown components return `UNKNOWN_PRODUCT`.
-
-## Citations
-
-`src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`, `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock`, `src/farmbench/engine/livestock-ration.ts#assessFeedHazard`, `src/farmbench/engine/livestock-depth.ts#feedHazard`, `src/farmbench/engine/livestock-health.ts#feedHazardHealthFactor`, `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/tools/registry.ts#validationSchemaFor`, `src/farmbench/runner/dispatcher.ts#invokeTool`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-- FH-77-2 — High — feed-time `moldRisk` is caller-trusted; derive it from persisted lot moisture/spoilage/mycotoxin state in `registry-livestock.ts#feedLivestock`.
-- FH-77-5 — Medium — the pure `feedHazard` ingredient table is disconnected from catalog feed SKUs; extend it or route the feed handler through the persisted-lot check.
+## Complete trace
+- **Tool/schema**: `manage_livestock action=feed` with `inventoryLotId` (mirrored from `lot_id` by `normalizeToolArgKeys`, `registry-types.ts:343-352`), integer `quantityKg`, `components`, `rationId`, `transitionDays`, `moldRisk`.
+- **Handler**: lot lookup → quarantine gate → quantity validation → `assessFeedHazard` → debit lots → write `feedLot`/`feedQuality`/health.
+- **Engine mutation**: `hazard.valueFactor` scales credited value (`:662-665`); `healthPct` reduced (`:678`); dairy `productUnits` zeroed (`:679-687`).
+- **Night caller**: `advanceHerdForTick` `livestock-tick.ts:663+` (see stage 3).
+- **Invariants/NAV**: `postLedgerEntry` inventory/lots; `scoreFarmRun` engine/scoring.ts.
+- **Findings**: F1 (High), F2 (High).

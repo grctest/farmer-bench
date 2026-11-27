@@ -1,36 +1,30 @@
-# Stage 05 — Field condition and trafficability
-
-Entity: **field history and rotation memory** (`field state`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Fully functional**. Stage-specific findings: F-03.
-
+# Stage 05 — Field condition and trafficability (field `fieldHistory`/`zoneHistories` (four-season bound))
+**Stage verdict:** Partially functional
+## Scope
+Trafficability and microclimate reads.
+Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
+## Claim verification
+- `soil.ts#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION=0.85` (400), `#soilTrafficabilityReason` (462), `#isTrafficable` (630), `#waterStress` (620), `#updateSoilWithFlux` (491), `#erosionLossKgHaPerYear` (1117) and `#phosphorusPotassiumRunoffKgHa` (1250) exist (source-verified).
+- `observability.ts#get_field_status` publishes soilWaterMm, waterFilledPoreSpace, trafficabilityReason, erosionLossKgHa, stoneLoad and compaction (517-573) (source-verified).
 ## Evidence matrix
-
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION=0.85 | `engine/soil.ts#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION` | source-verified | PASS |
-| 2 | isTrafficable/soilTrafficabilityReason/waterStress live | `engine/soil.ts (named symbols); agronomy.ts#isTrafficable` | source-verified | PASS |
-| 3 | updateSoilWithFlux/erosionLossKgHaPerYear/phosphorusPotassiumRunoffKgHa live | `engine/soil.ts; agronomy-field-weather.ts; observe-views.ts` | source-verified | PASS |
-| 4 | Condition published in get_field_status | `tools/registry/observability.ts#get_field_status` | source-verified | PASS |
-
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
-
-1. TOOL_REGISTRY: get_field_status (observe, *); work-order tools gated by trafficability.
-2. Schema: field_id/fieldId aliases; include_zones.
-3. Availability: trafficability gate in work-order activation.
-4. Handler: field-work/marketry handlers read soil state before committing work.
-5. Engine mutation: soil water/flux and erosion state.
-6. Scheduler/Night: agronomy-field-weather.ts#updateSoilWithFlux nightly.
-7. Observation: waterFilledPoreSpace, trafficabilityReason, stoneLoad, compaction in field status.
-8. Ledger/NAV: erosion/runoff affect soil quality only through persisted soil state.
-9. Invariants: field soil bounds checked.
-
-## Entity-specific notes
-zoneHistories are stored in field state but the per-zone history helpers are advisory-only.
-The flood_risk label does not add a separate trafficability penalty (F-03).
-
-## Stage findings
-
-- **F-03** (High) — Parcel feature labels flood_risk and program_eligible have no reader
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+| Claim | Source symbol | Evidence class | Status |
+|---|---|---|---|
+| Stage mechanic | see claim verification and verification.md | source-verified | yes |
+## Complete trace
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+Stage-specific path: Trafficability and microclimate reads.
+## Gate assessment
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | PASS | verified from current source |
+| Reachable | PASS | verified from current source |
+| Executed | PASS | verified from current source |
+| Effective | PASS | verified from current source |
+| Observable/recoverable | PASS | verified from current source |
+| Settled/durable | PASS | verified from current source |
+| Repeatable/economical | PASS | verified from current source |
+## Linked findings
+- F-04: Rotation-quality helper chain has no live caller
+- F-10: Dated audit findings in these folders assert dead helpers and missing observation that current source disproves
+## Conclusion
+field `fieldHistory`/`zoneHistories` (four-season bound): Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.

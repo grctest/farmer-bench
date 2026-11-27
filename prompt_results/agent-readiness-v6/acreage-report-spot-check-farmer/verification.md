@@ -1,30 +1,29 @@
-# Verification — acreage-report and spot-check farmer (v6)
+# Verification — the acreage-report and spot-check farmer
 
-## Docs read
+## Audit parameters
 
-`agent-readiness-v6/README.md`; prompt `prompts/91-acreage-report-spot-check-farmer.md`; root `README.md` and `CHANGELOG.md`; non-test `lat.md/` docs including `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`, `navigation.md`, `information-programs.md`, `land-water.md`, `compliance-trade.md`, `crops.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`. Prior v2/v3/v4 acreage/certified-organic reports were read only after current-source analysis and only as leads.
+- **Seed:** 1 (recorded example seed; no probe executed). Committed reference baseline covers seeds 1–3.
+- **Ruleset:** standard (default); `realism_v1` opt-in where a stage names it.
+- **Opening scenario:** canonical `survivalist-year` opening state via `buildStartingState` (4 phases M/A/E/N; 365 days / 1,460 ticks per year).
+- **Horizon:** 365 days / one crop year, terminal phase N.
+- **Runtime probe:** none. No `bun test`, no full check chain, no live model provider, no fixed-seed dispatcher probe. All behavioral claims are **source-verified**; committed reference figures are **committed-artifact**; prior audit claims are **historical** leads only.
 
-## Source modules read / verified
+## Method
 
-`tools/registry.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `tools/registry/finance.ts`, `tools/registry/finance-filings.ts`, `tools/registry/programs.ts`, `tools/registry/leases.ts`, `engine/programs.ts`, `engine/fsa.ts`, `engine/calibrated-finance.ts`, `engine/finance/compliance-night.ts`, `engine/finance/lending-night.ts`, `engine/finance/transfers-night.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `docs/reference/scripted-year-baseline.json`.
+Read the full prompt, the current non-test `lat.md/` design map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md` and the domain docs named by the prompt), root `README.md` and `CHANGELOG.md`, then re-derived behavior from current `src/`. Every cited symbol was checked for a definition and for callers outside its defining file; a helper with no live caller is reported as a finding, not quoted as an implemented loop.
 
-## Evidence classes used
+All prompt-91 cited symbols are present. Live: `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`/`availableToolsForState`/`invokeTool`/`validateToolArgs`/`normalizeToolArgKeys` (registry, dispatcher), `financeToolEntries`/`programsToolEntries` (registry.ts), `acreageReportKey`/`parseAcreageReportKey` (programs.ts + finance.ts), `filedAcreageFor` (fsa.ts, programs.ts), `FSA_ACREAGE_REPORT_DEADLINE_DAY` (3 external), `FSA_PAYMENT_DAY` (3), `FSA_ENROLMENT_DEADLINE_DAY` (7), `fsaSignupOpen` (fsa.ts, observe.ts, programs.ts), `fsaPlantedAcresForCrop` -> fsa.ts, `FSA_ACREAGE_SPOT_TOLERANCE_PCT` (spot-check at 1265/1408), `acreageSpotCheck` (fsa.ts:90, programs.ts:1262), `programDocumentClosure` (public barrels + programs.ts), `programDocumentClosureStatus` (programs.ts), `normalizeProgramId`/`programStackingConflict`/`programStackingAllowed` (programs.ts + leases.ts/public barrels), `fsaNetPaymentCents` (fsa.ts, programs.ts), `fsaReceivableValuation` (programs.ts:1351), `postFsaArcPlc` -> lending-night.ts, `grantReceiptsNight` -> finance-system.ts, `settlementSweepsNight` -> finance-system.ts, `fsaPaymentReadout` -> finance.ts, `noticeEnablingTool` -> observe-views.ts, `scoreFarmRun` -> 8 files, `assertStateInvariants` -> 9 files. Document closure is genuinely enforced: `postFsaArcPlc` calls `fsaDocumentClosureReady(apps, crop)` at programs.ts:1285 and withholds with `FSA_DOCUMENTS_INCOMPLETE`. No program-specific invariant found (A-02).
 
-- **source-verified** — every finding traced to a current source symbol and line.
-- **committed-artifact** — reference-year figures from the committed JSON.
-- **historical** — prior audit statuses used only as leads.
-- No **runtime-probed** evidence is claimed.
+## Evidence classification
 
-## Explicit non-execution statement
+- **source-verified** — read directly in current `src/farmbench` during this audit.
+- **committed-artifact** — a dated repository artifact (e.g. `docs/reference/scripted-year-baseline.json`); dated evidence, not proof of today's runtime.
+- **historical** — a prior audit report used only as a lead.
+- **runtime-probed** — none in this audit.
 
-No `bun test`, full check chain, CLI command, script, runtime probe, dispatcher probe, or live model provider was run. All conclusions are source-only; no runtime success is claimed; no filing-to-payment-day A/B was executed.
+## Limitations
 
-## Source-snapshot caveat
+- Source-only arithmetic can establish a defect or an impossibility; it cannot prove a fixed-seed dispatcher path succeeds or that this persona is profitable.
+- No persona-pure A/B season exists for this narrow strategy; seed-1 reference profitability does not establish it.
+- Intermittent filesystem I/O contention during the audit was handled with retries; any file that could not be re-read is not claimed as verified.
 
-A separate parallel session is editing source under a consolidated remediation plan (A1–A16). Five v4 still-open items are visibly closed in this snapshot; any finding mapped to a plan action may change after it. Re-check live source before claiming an item remains open.
-
-## Unresolved checks
-
-- Whether a fixed-seed filing-accuracy NAV delta is positive (not probed).
-- Whether a program-specific invariant exists under another module (none found here).
-- Whether the signup window is enforced outside the readout (not present here).

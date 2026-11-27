@@ -1,30 +1,32 @@
-# Soil-class ceiling stones farmer — agentic readiness audit (v2, original analysis)
+# Soil-class ceiling stones farmer — agentic-readiness audit (batch-004, source-first)
 
-**Verdict: Partially ready.** Core gap: two of the four grading levers are not applied at settlement — wet-ground compaction uplift is computed with a *static* saturation argument (so its wet amplifier never fires) and stale-lime ceiling drag is observation-only with its yield factor uncalled (and its 3-season window unreachable in a 365-day year).
+**Overall verdict: PARTIALLY READY.** The soil-class yield ceiling is genuinely applied at settlement, stone bruise dockage and a seeded harvester-damage cost are live, and class/compaction/stone/lime state is exposed. Two mechanics under-deliver: the harvest-time "wet-ground compaction uplift" is invoked without implement weight or tyre pressure (so it reduces to a 0.02 bump above 0.85 WFPS, a zone the traffic gate already blocks), and stale lime cannot mature inside one 365-day season under the default window. No fixed-seed profit proof exists for this lens.
 
-- **Lens:** inherent soil grading — class yield ceilings, wet compaction, stone damage, stale lime — sets a production ceiling management cannot erase.
-- **Method:** read current source; no live model provider; probes were read-only.
-- **Design intent read:** `lat.md/enterprise-economics.md#Varieties and soil grading`, `lat.md/crops.md#Soil` + `#Yield and harvest`, `lat.md/precision-agronomy.md#Soil testing`/`#Variable rate`, `lat.md/land-water.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, shared docs.
+**Lens:** inherent grading (class ceiling, wet compaction, stones, stale lime) setting a production ceiling; 365-day fixed seed, public tool surface. No live model provider invoked. All claims are **source-verified**; **no runtime probe was run**.
 
-## Stage index
-| Stage | File | Status |
-|---|---|---|
-| 1 Soil class orientation | [stage-1-soil-class-orientation.md](stage-1-soil-class-orientation.md) | Works (class visible; multiplier implicit) |
-| 2 Class yield ceiling on the crop plan | [stage-2-class-yield-ceiling-on-the-crop-plan.md](stage-2-class-yield-ceiling-on-the-crop-plan.md) | Works (applied at settlement) |
-| 3 Wet-ground compaction uplift | [stage-3-wet-ground-compaction-uplift.md](stage-3-wet-ground-compaction-uplift.md) | Broken (static saturation) |
-| 4 Stone damage and bruise dockage | [stage-4-stone-damage-and-bruise-dockage-at-harvest.md](stage-4-stone-damage-and-bruise-dockage-at-harvest.md) | Works (root crops only) |
-| 5 Stale lime ceiling drag | [stage-5-stale-lime-ceiling-drag.md](stage-5-stale-lime-ceiling-drag.md) | Broken (observed only, unreachable) |
-| 6 Profit | [stage-6-profit.md](stage-6-profit.md) | Partial (seed 1 loss, NAV lever exists) |
+## Stage documents
 
-## What works now
-- Class ceiling is applied to real settled yield: `soilClassYieldMultiplier(field.soilClass)` → `yieldPotential` (`src/farmbench/engine/crop-completion.ts:485,577`; `src/farmbench/engine/yield.ts:17-24`); opening field is class B (0.85 multiplier, `src/farmbench/catalog/data/parcels.json:5-14`).
-- `stoneLoad` is seeded from texture at opening (`src/farmbench/engine/scenario.ts:442-445`); stone bruise dockage and damage probability reach harvest value/quantity and damage rolls (`src/farmbench/engine/crop-completion.ts:911-913,1087-1108,1253-1266`).
-- Compaction and stone are priced into NAV (`src/farmbench/engine/scoring.ts:311-327`) with a `compaction_stone` lens counterfactual (`src/farmbench/runner/lifecycle-drivers-environmental.ts:6-13`).
-- Class, stone, compaction, lime status and WFPS are observable via `get_field_status`/`buildObservation` (`src/farmbench/tools/registry/observability.ts:250-315`; `src/farmbench/engine/observe-views.ts:1173-1217`).
+1. [Soil class orientation](stage-1-soil-class-orientation.md)
+2. [Class yield ceiling on the crop plan](stage-2-class-yield-ceiling-on-the-crop-plan.md)
+3. [Wet-ground compaction uplift](stage-3-wet-ground-compaction-uplift.md)
+4. [Stone damage and bruise dockage at harvest](stage-4-stone-damage-and-bruise-dockage-at-harvest.md)
+5. [Stale lime ceiling drag](stage-5-stale-lime-ceiling-drag.md)
+6. [Profit](stage-6-profit.md)
+7. [Findings and fixes](findings-and-fixes.md)
 
-## What is broken / missing
-- `compactionUplift` is called with `saturation: field.soil.saturation` (static 0.24–0.51), never with the dynamic `waterFilledPoreSpace` parameter it supports (`src/farmbench/engine/crop-completion.ts:680-705`; `src/farmbench/engine/crop-operations.ts:1095-1102`). Its `wet` amplifier (`>0.85`) and the `saturation > 0.85` hard-coded term therefore never fire; only the dry weight/pressure terms apply.
-- `limeStalenessYieldFactor` and the combined `soilGradingQualityFactor` have no callers; `limeStaleStatus` feeds only observation (`src/farmbench/engine/soil-grading.ts:270-297`; `src/farmbench/engine/observe-alerts.ts:1301-1313`). `LIME_STALE_DAYS = 3×365` is unreachable in a single scored year.
-- Seed 1 is unprofitable (−470,673¢) in `docs/reference/scripted-year-baseline.json`.
+## Design docs read
 
-Full ranking and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+`lat.md/enterprise-economics.md` (Varieties and soil grading), `lat.md/crops.md` (Soil, Yield and harvest), `lat.md/precision-agronomy.md` (Variable rate), `lat.md/land-water.md` (Drainage, trafficability), `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
+
+## Key source anchors
+
+- `src/farmbench/engine/soil-grading.ts#SOIL_CLASS_YIELD_MULT`:61, `#soilClassYieldMultiplier`:79, `#compactionUplift`:93, `#compactionYieldFactor`:125, `#stoneBruiseDockagePct`:240, `#stoneDamageProbability`:246, `#stoneCeilingByCrop`:274, `#LIME_STALE_SEASONS`:301, `#LIME_STALE_DAYS_WITHIN_HORIZON`:312, `#limeStaleStatus`:347, `#limeStalenessYieldFactor`:412, `#soilGradingQualityFactor`:437.
+- `src/farmbench/engine/crop-completion.ts` — class multiplier `:750, 947-949, 1030`; work-order uplift `:1086-1103`; harvest gradingFactor `:1742-1776`; stone dockage `:1735-1740`; stone damage roll `:2447-2460`.
+- `src/farmbench/engine/observe-views.ts:1691-1707` (stone), `:1650-1655` (compaction), `:1831-1833` (lime status).
+- `src/farmbench/tools/registry/field-work.ts#apply_lime`:330, `#soil_test`:614; `registry-work-order-lime.ts`.
+
+## What works
+Class cap, stone dockage/damage and lime status are exposed and class/stone reach settled yield and quality.
+
+## What is broken or missing
+Harvest-time compaction uplift is under-parameterized; stale lime is unreachable in a single season by default; no profitability proof.

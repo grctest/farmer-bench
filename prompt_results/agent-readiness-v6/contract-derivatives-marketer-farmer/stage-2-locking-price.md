@@ -1,46 +1,36 @@
-# Stage 2: Locking price — contract-derivatives-marketer-farmer
+# Stage 2: Locking price
 
-## Stage verdict
+Trace forward/deferred-pay/HTA/basis/min-price signing, engine offer price, bounded basis/floor, fee bands, capacity/moisture terms, delivery slot/day and duplicate IDs.
 
-Partially functional (clamped pricing real; caller price fallback open — source-verified)
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-## Scope
+## Public surface and registration
 
-`sign_marketing_contract` forward/deferred-pay/HTA/basis/min-price and `price_hta`: eligibility, engine offer, bounded basis/floor, fee bands, capacity/moisture, delivery slot/day, quantity and duplicate ids.
+`sign_marketing_contract` (markets.ts M/A/E), `price_hta` (markets.ts M/A/E); `signForwardContract` (marketing-contracts.ts:398 → markets.ts:454).
 
-## Evidence chain
+## Evidence matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `sign_marketing_contract` (`markets`, M/A/E) and `price_hta` — single entries; `signForwardContract` is the shared handler | source-verified |
-| Provider schema / fallback / aliases | Handler reads type, cropId, buyer, quantity, unit, basePriceCentsPerUnit, basis/floor, capacityBu, maxMoisturePct, deliveryDay/Slot, paymentDay | source-verified |
-| Dispatcher validation | Phase/external-labor gates, schema validation and `REQUIRED_TOOL_ARGS` where declared; sign handler rejects invalid terms with `VALIDATION_ERROR` | source-verified |
-| Handler | `registry/markets.ts#sign_marketing_contract` → `signForwardContract`; `price_hta` → HTA repricing path | source-verified |
-| Engine mutation | `signForwardContract` clamps floor/basis to `FORWARD_TERM_BANDS`, caps min-price fee via `MIN_PRICE_FEE_BPS`, posts fee once, appends a contract with engine-derived price and unique `FWD-` id | source-verified |
-| Scheduler / Night caller | `settleDueForwardContracts` collects deferred receivables at Night; delivery settlement runs through `market-system.ts` | source-verified |
-| Persisted state / invariants | `state.market.contracts` bounded/validated; contract ids unique by year/day/sequence; delivery slot phase order checked | source-verified |
-| Observation / alert | `get_market_standing`/`get_profit_levers` and observation deadlines expose contracts, delivery slots and enabling tools | source-verified |
-| Ledger / NAV / scoring | Signing fee posts `marketing`/`cash` once; contract notional becomes receivable/inventory value at delivery and enters `computeNav` | source-verified |
+| Gate | Source symbol / check | Evidence class | Result |
+|---|---|---|---|
+| Exposed | markets.ts#marketsToolEntries sign/price_hta | source-verified | Pass |
+| Executed | signForwardContract:398; forwardOfferPriceCents:382 | source-verified | Pass |
+| Effective | FORWARD_TERM_BANDS:53; CONTRACT_FEE_BANDS:37 clamps | source-verified | Pass |
+| Caller-price integrity | engine mark used | source-verified | Pass |
+| Settled/durable | contract IDs persisted | source-verified | Pass |
+| Observable | get_market_offers / get_options | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-Signing an HTA on a quoted crop with an out-of-band basis is clamped to `FORWARD_TERM_BANDS`, records `ignoredArgs`, and produces a state-valid contract with a unique id and a bounded fee.
+- **Public tool/action and schema:** `sign_marketing_contract` (M/A/E), `price_hta` (M/A/E)
+- **Registration and availability predicate:** Requires eligible buyer/crop and capacity/moisture terms.
+- **Handler / dispatcher validation & normalization:** Handler calls `signForwardContract` with engine offer price from `forwardOfferPriceCents` (markets.ts:539).
+- **Engine mutation:** Basis/floor/fee clamped by `FORWARD_TERM_BANDS` and `CONTRACT_FEE_BANDS` (calibrated-finance.ts:53/37).
+- **Scheduler / Night caller:** Settlement occurs at delivery through `settleDueForwardContracts` (market-system.ts:322).
+- **Persisted state and invariants:** Unique contract IDs and committed quantity persisted.
+- **Observation / alert / recovery:** Offers and signed contracts visible in reads.
+- **Ledger / NAV settlement:** Fees and delivery settlement post once.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Limits
 
-Blacklisted buyer returns `BUYER_BLACKLISTED`; quantity over `capacityBu` returns `CAPACITY_EXCEEDED`; a passed delivery slot is rejected; caller floor/basis overrides are clamped. An unquoted crop currently inherits caller `basePriceCentsPerUnit` (M-35-2).
-
-## Exact source citations
-
-- src/farmbench/engine/marketing-contracts.ts#signForwardContract#forwardOfferPriceCents#FORWARD_TERM_BANDS
-- src/farmbench/engine/calibrated-finance.ts#FORWARD_TERM_BANDS#CONTRACT_FEE_BANDS
-- src/farmbench/tools/registry/markets.ts#sign_marketing_contract#price_hta
-
-## Evidence labels
-
-**source-verified** for all traced rows; **historical** for any prior audit lead; **committed-artifact** for the published reference. No row is **runtime-probed**: no test, script, probe, CLI command or provider was run.
-
-## Stage-specific findings
-
-
-- **M-35-2 (Medium)** — Caller base price becomes contract truth when the market has no quote.
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

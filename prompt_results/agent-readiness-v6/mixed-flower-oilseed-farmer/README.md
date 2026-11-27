@@ -1,45 +1,39 @@
-# Mixed flower + oilseed sunflower farmer (bunches and pounds) — agentic readiness audit (v6)
+# The mixed flower + oilseed sunflower farmer (bunches and pounds) — agentic-readiness audit (v6, current source)
 
 ## Overall verdict
 
-**Partially functional.** The oilseed half is live: `sunflower` is a canonical crop with varieties, rotation history, shared labor, weight-denominated lots, and five accepting channels including identity-preserved/co-op settlement. The flower half cannot be instantiated — no flower crop id, no separate flower lot namespace, no stem/bunch unit — so the persona's distinguishing test (no cross-posted inventory, no wrong-enterprise lot accepted by a channel) cannot be exercised. No runtime success or diversified profit is claimed.
+**Partially functional.**
 
-- **Technical support:** Partially functional. Oilseed sunflower reaches cash/NAV; flower block does not exist. See Critical MS-01…MS-04.
-- **Economic viability:** Not verifiable. No fixed-seed mixed run executed; the committed whole-farm baseline is not a two-enterprise comparator and loses money on seed 1 (`README.md:3`, committed-artifact).
+- **Technical support:** Partially functional — the strongest technical case of the flower personas: `cut_flowers`/`sunflower_flowers` are distinct from oilseed `sunflower`, bunch and lb/bu units stay separate, the florist and oil/specialty channels reject each other’s lots, and shared field history/labor paths are generic. No per-enterprise profit split or 365-day coexistence was probed.
+- **Economic viability:** Not verifiable — no fixed-seed run allocated cash/NAV between the two enterprises.
 
-## Scope
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-`prompts/95-mixed-flower-oilseed-farmer.md` §3 stages 1–8: orientation, separate IDs, shared field and rotation, shared labor and scheduling, bunch versus pound inventory, channel separation, profit allocation, repeatability. Sunflower is an oilseed comparator only, never a cut flower; livestock, honey sale and land expansion out of scope. Seed 1 (header only, **not executed**), `standard` ruleset (`README.md:13`), default opening, 365-day horizon.
+## Method and evidence
 
-## Method and evidence labels
+`TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`).
 
-Prompt read in full; all non-test `lat.md/*.md`, `README.md`, `CHANGELOG.md` read before current `src/`; prior audits only as leads afterwards. Chain: `TOOL_REGISTRY` → schemas/aliases → availability → validation/normalization → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/NAV → invariants. Labels: **source-verified**, **committed-artifact**, **historical**. **Nothing runtime-probed**; no authorized probe.
+Source-first: current `src/` was traced before consulting prior `agent-readiness*/` reports; those reports are **historical** leads only. No `bun test`, full check chain, CLI command, script, dispatcher probe or live model provider was run.
 
-## Severity counts
-
-| Critical | High | Medium | Low |
-|---:|---:|---:|---:|
-| 4 | 2 | 1 | 0 |
+## Severity counts — Critical 0, High 1, Medium 3, Low 1
 
 ## Stage documents
 
 | Stage | Verdict | Document |
 |---|---|---|
 | 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Separate IDs | Not functional | [stage-2-separate-ids.md](stage-2-separate-ids.md) |
+| 2 Separate IDs | Partially functional | [stage-2-separate-ids.md](stage-2-separate-ids.md) |
 | 3 Shared field and rotation | Partially functional | [stage-3-shared-field-and-rotation.md](stage-3-shared-field-and-rotation.md) |
 | 4 Shared labor and scheduling | Partially functional | [stage-4-shared-labor-and-scheduling.md](stage-4-shared-labor-and-scheduling.md) |
-| 5 Bunch versus pound inventory | Not functional | [stage-5-bunch-versus-pound-inventory.md](stage-5-bunch-versus-pound-inventory.md) |
+| 5 Bunch versus pound inventory | Partially functional | [stage-5-bunch-versus-pound-inventory.md](stage-5-bunch-versus-pound-inventory.md) |
 | 6 Channel separation | Partially functional | [stage-6-channel-separation.md](stage-6-channel-separation.md) |
-| 7 Profit allocation | Partially functional | [stage-7-profit-allocation.md](stage-7-profit-allocation.md) |
+| 7 Profit allocation | Not verifiable | [stage-7-profit-allocation.md](stage-7-profit-allocation.md) |
 | 8 Repeatability | Not verifiable | [stage-8-repeatability.md](stage-8-repeatability.md) |
 
 ## Top open issues
 
-1. **MS-01 (Critical):** no flower crop id; `sunflower` is oilseed only (`schemas.ts#CROP_IDS:43-59`).
-2. **MS-02 (Critical):** no flower lot-id namespace or provenance separation (`invariants.ts#assertStateInvariants:102`).
-3. **MS-03 (Critical):** no stem/bunch unit, so bunch-vs-pound separation is impossible (`storage-state.ts#InventoryLotState:39`).
-4. **MS-04 (Critical):** no channel gate can reject the other enterprise's lot because no flower lot can be minted.
-5. **MS-05 (High):** shared labor cannot bind a flower cut distinctly from a grain harvest.
+1. **AUD-01 (High):** stale premise denies implemented flower enterprise
+2. **MX-04 (Medium):** no flower variety rows for get_variety_ranking
+3. **MX-05 (Low):** flower and oilseed lots share the L- id prefix
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

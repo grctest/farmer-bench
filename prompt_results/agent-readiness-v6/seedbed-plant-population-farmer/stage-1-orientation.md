@@ -1,46 +1,41 @@
-# Stage 1: Orientation — seedbed-plant-population-farmer
+# Stage 1: Orientation
 
-## Stage verdict
+## Verdict
 
-Partially functional (source-verified)
+**Partially functional.** Field, soil and replant advice reads are live; blocked fields name the enabling operation through projection helpers.
 
-## Scope
+## Public surface and trace
 
-`get_field_status` (`*`), `get_soil_status`/`get_soil_report` (`*`), and `get_replant_advice` (`*`): texture, water-filled pore space, trafficability, prior stand, seed/lime/compaction state, emerged population and replant feasibility; blocked fields must name the enabling operation.
+- **Public tool / action:** get_field_status (*), get_soil_status/get_soil_report (*), get_replant_advice (*)
+- **Exact schema / aliases:** fieldId aliases; read-only phase *, no mutation.
+- **Registration & availability predicate:** fieldWorkToolEntries, schedulerToolEntries, observabilityToolEntries, w3ReadToolEntries.
+- **Handler:** Observability field view (observability.ts:564 trafficabilityReason); replant advice (:2454-2456).
+- **Engine mutation:** None.
+- **Scheduler / Night caller:** N/A.
+- **Persisted state & invariants:** field soil state, prior stand.
+- **Observation / alert:** fieldDecisionProjection; replant advice uses crustingEmergenceLossFraction/replantTriggered.
+- **Ledger / NAV settlement:** No cash.
 
-## Evidence chain
+## Gate matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `get_field_status`, `get_soil_status`, `get_replant_advice` in `observabilityToolEntries` (`*`); `get_soil_report` in `observeToolEntries` (`*`) | source-verified |
-| Provider schema / fallback / aliases | Fallback keys include `fieldId`/`field_id`, `crop`/`cropId`/`crop_id`, `zoneId`, `plantingDay`; all read-only | source-verified |
-| Dispatcher validation | `validateToolArgs` closed schema; unknown field returns `UNKNOWN_ID` | source-verified |
-| Handler | Field rows publish texture, `soil.waterMm`, trafficability reason, `compaction`, `lime`, `stoneLoad`, `cropStand`; `get_replant_advice` computes trigger/crust/feasibility | source-verified |
-| Engine mutation | None | source-verified |
-| Scheduler / Night caller | Reads consume persisted field/stand state; no mutation | source-verified |
-| Persisted state / invariants | Reads from `field.soil`, `field.cropStand`, `field.coverGrazingPaddock` | source-verified |
-| Observation / alert | `buildObservation` publishes enabling tools for compaction, frost and work windows | source-verified |
-| Ledger / NAV / scoring | No settlement effect from reads | source-verified |
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Multiple read entries (source-verified). |
+| Reachable | Field state (source-verified). |
+| Executed | Handlers live (source-verified). |
+| Effective | Advice read-only (source-verified). |
+| Observable | Next enabling operation disclosed (source-verified). |
+| Settled | Read-only (source-verified). |
+| Repeatable | No probe. |
 
-## Positive path
+## Evidence matrix
 
-An agent reads texture, soil water, trafficability, prior stand and lime/compaction state before deciding on a population and seedbed setup.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| Trafficability reason exposed in field view | source-verified | tools/registry/observability.ts:564 |
+| Replant advice uses live timing-curve helpers | source-verified | observability.ts:2454-2456 |
+| isTrafficable authority in soil.ts | source-verified | soil.ts:630-631 |
 
-## Negative / guard path
+## Notes
 
-An unknown field id returns `UNKNOWN_ID`; a stand without an emerged-population reading yields `replantRecommended: false`. The feasibility figure can disagree with the replant pricing gate (M-57-2).
-
-## Exact source citations
-
-- src/farmbench/tools/registry/observability.ts#observabilityToolEntries#get_field_status#get_soil_status#get_replant_advice
-- src/farmbench/tools/registry/observe.ts#get_soil_report
-- src/farmbench/engine/observe.ts#buildObservation
-- src/farmbench/engine/soil.ts#soilTrafficabilityReason#waterFilledPoreSpace
-
-## Evidence labels
-
-**source-verified** for all traced rows; **historical** for prior leads. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **M-57-2 (Medium)** — feasibility GDD multiplier disagrees with the gate; detailed in stage 5.
+No additional stage-specific notes.

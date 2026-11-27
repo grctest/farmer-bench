@@ -1,31 +1,40 @@
-# Stage 1 — Orientation (crops-only)
+# Stage 1 — Orientation
 
-**Stage verdict:** Partially functional.
+**Question:** Can the agent see trafficability, growth stage, pending inputs, work-order resume conditions and the next enabling tool?
 
-**Scope:** `get_field_status`, `get_crop_guide`, `get_observation`, soil/weather views and `get_action_capacity`: trafficability, growth stage, pending inputs, work-order resume conditions and next enabling tool.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`, `src/farmbench/tools/registry/observe.ts#observeToolEntries` | source-verified | Read tools registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas` | source-verified | Exposed. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Read-only tools. |
-| Handler | `src/farmbench/tools/registry/observability.ts:665-681` | source-verified | Projects `lactationDay`/soil views. |
-| Engine mutation | `src/farmbench/engine/observe-views.ts` | source-verified | Read-only projection. |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler` | source-verified | Resume forecasts available. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Read path re-validates persisted state. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | `pendingInputs`, work-order alerts. |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | No orientation posting. |
+| `get_field_status` registered | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` (order 1.5) | source-verified | Pass |
+| `get_crop_guide` registered | `observabilityToolEntries` (order 7.5) | source-verified | Pass |
+| `get_observation` registered, phase `*` | `src/farmbench/tools/registry/observe.ts#observeToolEntries` (order 0) | source-verified | Pass |
+| `get_action_capacity` registered | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | source-verified | Pass |
+| Trafficability and `pendingInputs` published | `observability.ts` trafficability read; `engine/observe.ts#buildObservation` publishes `pendingInputs` | source-verified | Pass |
+| Work-order resume conditions published | `engine/observe-alerts.ts#noticeEnablingTool` line 2310; `engine/scheduler/carry-over.ts#parseResumeConditions` line 94 | source-verified | Pass |
+| Alerts name enabling tools | `engine/profit-opportunities.ts#visibleProfitOpportunities` line 771; observe alerts | source-verified | Pass |
 
-## Positive path
+## Trace
 
-Field status, crop guide, weather/trafficability and `pendingInputs` are published; proposed work orders appear as alerts naming `activate_work_order` with machine and operator.
+- **Public tools:** `get_field_status`, `get_crop_guide`, `get_observation`, `get_action_capacity`, `get_work_orders`, `get_fields`, `get_soil_report`.
+- **Schema:** read-only, phase `*`, cursor/limit capped at 200 (`lat.md/tool-catalog.md`).
+- **Handler:** engine readers (`observability.ts`, `observe.ts`); no mutation.
+- **Observation:** field rows with growth stage, trafficability and zone flags; work orders with `status`/`progressPct`/`resumeConditions`; four bounded opportunities with `tool`/`requires`.
+- **Settlement:** none.
 
-## Negative / guard path
+## What works
 
-Standard ruleset source path is comparability-preserving, but zone/scouting status under `realism_v1` is source-verified only (not probed here); no runtime claim is made. `get_crop_guide` completeness was not exhaustively verified, so no full-functional claim is made.
+An agent can ground itself before ordering: field status, crop guide, soil report and action capacity are all public and phase-free. `pendingInputs` prevents planting before delivery, and paused orders surface their resume conditions and enabling tools.
 
-## Findings
+## What is broken or missing
 
-- None stage-unique source-verified; see [findings-and-fixes.md](findings-and-fixes.md).
+The opportunity slice is capped at four and does not rotate to newly active domains (noted in `lat.md/agent-readiness.md`), so an early-season opportunity can mask a later harvest or marketing opportunity. Soil-test results have a 1–3 business-day latency that is not exposed as a named deadline in the status response.
+
+## Fix
+
+Rotate the four-item opportunity window by day and active domain in `visibleProfitOpportunities`, and add `soilTestDueDay` to field status rows.
+
+## Regression scenarios
+
+- **Positive:** an undelivered seed order appears in `pendingInputs` with `dueDay` and `enablingTool: activate_work_order`.
+- **Negative:** a field with no active crop returns no crop-guide recommendation and no phantom growth stage.

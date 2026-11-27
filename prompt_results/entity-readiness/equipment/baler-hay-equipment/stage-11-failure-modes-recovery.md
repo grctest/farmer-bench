@@ -1,55 +1,51 @@
 # Stage 11 — Failure modes and recovery
 
-Scope: the ten enumerated guard paths and their rejection codes, retry/idempotency, non-destructiveness. Seed/ruleset/horizon: fixed seed not executed; `standard`; 365 days. Runtime **not re-probed**.
+**Scope:** the single `baler_hay_equipment` machine (`Baler + hay equipment`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-## Verdict
+**Stage verdict:** Partially functional — see notes and evidence matrix
 
-- Overall stage verdict: **Partially functional** (source-verified).
-- Technical support: most rejection codes are specific and early-return before mutation; three advertised rejection classes (combustion, full storage, underpowered tractor without attachment arg) are missing or conditional.
-- Economic result: contractor baling is the one paid path that fails open with no output (BALER-002).
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Failure mode | Evidence class | Source / artifact | Result |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Underpowered tractor | source-verified | `checkMachineConfigure` → `IMPLEMENT_INCOMPATIBLE` with hp reason `machinery.ts:483-497`, surfaced by `configure_machine`/activation; skipped when `attachmentId` omitted (BALER-001) | partial |
-| Wet / rained-on windrow | source-verified | `baleForage` `PREREQUISITE` `forage.ts:461-465`; `FORAGE_BALE_BLOCKED` notice retains windrow `:562-580,650-659` | pass (but fuel/wear already charged — BALER-019) |
-| Untrafficable field | source-verified | scheduler pause `reason: 'field not trafficable'` `scheduler/index.ts:549-566` | pass |
-| Missing operator | source-verified | `NO_OPERATOR` `tools/registry-work-order-activation.ts:101-103,150-157` | pass |
-| Combustion-risk bales | committed-artifact intent vs source | no combustion code anywhere | **fail** (BALER-003) |
-| Grounded / broken baler | source-verified | `MACHINE_OUT_OF_SERVICE` `activation.ts:118-128`; `machineGrounded` `machinery.ts:401-403` | pass |
-| Failed cold start | source-verified | `coldStartFailureRisk` `machinery.ts:997-1004`; `coldStartRiskPct` notice; winter-grade recovery `machinery-logistics.ts:243-261` | pass |
-| Rejected repair | source-verified | `UNKNOWN_MACHINE`, `VALIDATION_ERROR`, `MACHINE_AT_FULL_CONDITION`, `NO_OPERATOR`, `OPERATOR_EXHAUSTED`, `INSUFFICIENT_SKILL`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_CASH` before posting `machinery-repair.ts:45-199` | pass |
-| Full storage | committed-artifact intent vs source | no capacity gate in `baleForage` (`forage.ts:448-560`); `storageCapacityAvailable` only in `tools/registry/storage.ts` | **fail** (BALER-010) |
-| Failed auction | source-verified | `reserve_not_met` + `relistFeeCents` in `machinery-auction.ts:199-220`; relist handler `:321-428` | pass (fee timing nuance BALER-018) |
-| Retry / idempotency | source-verified | content-addressed key in `runner/dispatcher.ts:774-867`; work-order state machine refuses re-activation of active/queued/reserved orders (`activation.ts:104-106`) | pass |
-| No rejected job creates bales/cash | source-verified partial | handler early returns precede mutation for own-baler paths; `hire_contractor` charges cash with zero bale effect (BALER-002) | partial |
+| baler_hay_equipment catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema** — `activate_work_order`, `manage_forage schedule/schedule`, `repair_machine`, `refuel`, `lay_up_machine`, `settle_machine_auction` (schemas via fallback JSON keys enumerated in stages 2–10) [source-verified].
-- **Registration / availability predicate** — all registered once; phase `M/A/E`; `hire_contractor` additionally gated by `externalLaborAllowed` (`tools/registry.ts:510-512`) [source-verified].
-- **Handler** — early returns with specific codes listed in the matrix [source-verified].
-- **Engine mutation** — mutations occur only after validation in each handler; rejected calls return the original `state` reference [source-verified].
-- **Scheduler / Night caller** — paused orders resume via `autoResumeDecision` (`scheduler/carry-over.ts`) and `get_night_resume_plan` (`tools/registry/scheduler.ts:1236`); observations name enabling tools [source-verified].
-- **Persisted state + invariants** — `NoticeState` ids deduplicated by `uniqueNoticeId` (`core/ids.ts`); work-order status transitions validated in `scheduler/work-orders.ts` [source-verified].
-- **Observation / alert** — `buildObservation` work-order alerts and paused-machine recovery hint (`lat.md/tools.md:21-24`); `forageAlerts` (`forage.ts:768-815`) [source-verified].
-- **Ledger / NAV settlement** — rejected handlers post nothing; blocked bale order still incurs previously posted fuel/wear (BALER-019) [source-verified].
-- **Exact source symbols** — `checkMachineConfigure`, `machineGrounded`, `coldStartFailureRisk`, `repairDowntimeDays` (`machinery.ts`); `forageBaleBlockedNotice`, `baleForage` (`forage.ts`); `invokeTool` idempotency (`runner/dispatcher.ts:798-867`); `reserve_not_met` (`tools/registry/machinery-auction.ts:199-220`).
-- **Evidence class** — [source-verified] code; [committed-artifact] intent; runtime **not re-probed**.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gates
+## Stage notes
 
-| Gate | Status | Basis |
-|---|---|---|
-| Exposed | Pass | guard tools registered once [source-verified] |
-| Reachable | Pass | codes reachable through state predicates |
-| Executed | Partially | contractor paid path fails open; wet bale charges before guard |
-| Effective | Partially | three missing/conditional guards |
-| Observable + recoverable | Pass | specific codes, notices, enabling tools [source-verified] |
-| Settled + durable | Pass | no double posting on retry [source-verified] |
-| Repeatable + economical | Not verifiable | no fixed-seed run [source-verified] |
+- Rejections name enabling tools: `ENABLING_TOOL_REQUIRED: manage_forage`, `NO_RESIDUE`, `FIELD_NOT_TRAFFICABLE`, `MACHINE_GROUNDED`, `MACHINE_LAID_UP`.
+- Retry re-binds tractor/windrow/operator through activation tools; a rejected bale job leaves forage and cash untouched (`src/farmbench/engine/forage.ts:886-930`).
 
-## Findings raised here
+## Linked findings
 
-BALER-001 (Critical), BALER-002 (High), BALER-003 (Critical), BALER-010 (Medium), BALER-019 (Medium). See `findings-and-fixes.md`.
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

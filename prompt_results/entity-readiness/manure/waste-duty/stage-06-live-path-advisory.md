@@ -1,37 +1,24 @@
-# Stage 06 — Live path versus advisory — waste duty
+# Live path versus advisory — Waste duty (`duty`)
 
-Gate classification: **Executed Pass for the two named callers; helpers Partial (F-14, F-17)**.
+Evidence matrix (stage 6 of 9). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Night callers live | finance-system.ts:147; lending-night.ts:166, :124; automation.ts:318 | source-verified | present |
+| Reconciliation/safe have callers | manure-storage.ts:455/:552/:962; :947; registry/manure.ts:595 | source-verified | present (prior claim stale) |
+| Helper only re-exported | public/engine.ts:622; engine-operations.ts:243 | source-verified | re-export plus live internal callers |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: `advanceWasteNightTick` called from lending night | `finance/lending-night.ts:59`, `:166` |
-| source-verified: `wasteInspectionOutcome` called from automation | `engine/automation.ts:37`, `:262`; `scheduler/index.ts:1847` |
-| source-verified: `manureStorageSafe` re-export only | `public/engine.ts:622` |
-| source-verified: `manureReconciliation` no callers | `manure-storage.ts:297-316` |
-| source-verified: duty-cost/notice helpers re-export only | `public/engine.ts:643-645,899-900` |
+- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
+- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
+- **Engine mutation:** entity Waste duty (`duty`): `WASTE_DUTY_KINDS` has exactly 11 kinds (`waste-system.ts:63-89`); `WASTE_DUTY_REGULATIONS` maps all 11 (`:552-604`); `WASTE_SPILL_BASE_PENALTY_CENTS = 500` (`:30`); `WASTE_COLLECTION_INTERVAL_DAYS = 7` (`:27`), `DEAD_STOCK_DEADLINE_MIN_HOURS = 24` / `_MAX_HOURS = 72` (`:58-60`), `NOTICE_TO_COMPLY_DAYS = 14` (`:33`).
+- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
+- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
+- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
+- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
+- **Evidence class:** source-verified throughout; no runtime probe run.
 
-## Full implementation trace
-
-Public tool/action: `collect_waste`, `record_spill`, `contain_spill`, `perform_animal_care action:dispose`.
-
-Schema/registration: all single, non-placeholder.
-
-Availability: gated on optional `waste` seam; absent seam no-op.
-
-Handler → engine mutation: collection/spill writes; Night mutation posts fines/notices/markers.
-
-Scheduler/Night: two confirmed call chains (`covenantsNight` and `runNightAutomations`).
-
-Observation/alert: status tools; notices at Night.
-
-Ledger/NAV/settlement: spill/inspection fines balanced; unused helpers post nothing.
-
-Invariants: `assertWasteState` each tick.
-
-Evidence class: source-verified; no runtime probe.
-
-## Conclusion
-
-Both named live callers are confirmed exactly as the prompt states. The documented-but-uncalled helpers (duty costs, notice fines, storage safety, reconciliation) are identified and not credited as implemented loops.
+## Stage-specific trace — live path vs advisory
+- Live: `advanceManureStorageNight` ← `finance-system.ts:147`; `advanceWasteNightTick` ← `finance/lending-night.ts:166`; `sweepMmpDeadlines` ← `finance/lending-night.ts:124`; `wasteInspectionOutcome` ← `automation.ts:318`.
+- Advisory/status-only: `dailyManureKg` is read by `manage_manure action:status` and `daysToFull` only. `manureReconciliation` and `manureStorageSafe` **do** have live callers in current source (`manure-storage.ts:455`, `:552`, `:962`; `:947`; `registry/manure.ts:595`) — the prior "no production callers" claim is **historical/stale**. `mmpCadenceView` is live via `manureAlerts` (`:972`).
+- There is no single registry entry named `waste duty`; the entity is a family of 11 duty kinds. `POLLUTION_RIDER_DEFAULT_CAP_CENTS = 0` (`:648`) and the only live `wasteInspectionOutcome` caller (`automation.ts:318-325`) passes no `riderActive`/`riderCapCents`, so rider absorption is not exercised in the live path (**source-verified**).

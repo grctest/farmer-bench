@@ -1,37 +1,38 @@
-# Stage 13 — Profit, invariants and repeatability
+# Stage 13 — Profit, invariants and repeatability (Mechanical weeder)
 
-**Gate result: Not verifiable** (source-only). The state seams that would carry a second season exist, but no weeder-specific fixed-seed counterfactual or dispatcher replay was authorized or run, so neither entity profitability nor a terminal-state run can be claimed.
+**Verdict:** Not verifiable (no runtime probe, no per-entity profit evidence)  
+**Persona / evidence basis:** Fixed persona for all evidence in this audit: seed `42`, ruleset `standard`, opening scenario = shipped default opening farm (`loadCatalogBundle` default), horizon = one 365-day crop year (1,460 ticks). No dispatcher probe was run; no seed-1 or reference-profitability result is used as evidence.
+
+## Scope
+
+Technical support and economic viability are reported separately; neither the scripted reference nor one seed is used.
+
+For Mechanical weeder the source chain supports a repeatable technical cycle (cut the weed seedbank without a herbicide pass) but provides no entity-level profit evidence. No 365-day dispatcher run was executed under this audit; the published scripted reference is unprofitable on seeds 1-3 (`README.md`, `docs/reference/scripted-year-baseline.json`), so it cannot establish this machine's economic viability.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Fixed persona recorded | Seed `3`, `standard` ruleset, canonical opening, 365-day/1460-tick horizon (chosen for this audit; **not** a runtime result) | SV (audit choice) |
-| Published reference profit is not weeder evidence | `README.md:3-5` and `lat.md/validity-evidence.md` report seed 3 profitable (+431,722¢ in root README; other waves quote different regenerated figures) and seeds 1–2 unprofitable; the scripted driver is a crop/layer regression driver, not a general agent evaluation or a weeder lifecycle. | CA |
-| Weeder costs are individually source-wired | Purchase 900000¢ / used 472500¢ / lease 20250¢×12 (`equipment.json:572-597`; `tools/registry/machinery.ts:352-355, 705-823`); diesel 120+15¢/L with bulk tiers (`fuel-pricing.ts:4-42`); attach/travel (`machinery.ts:431-436`); weeder pass 800¢/acre (`application-constraints.ts:1215-1238`; `agronomy.ts:1369-1385`); service `2% + 12000¢` (`machinery.ts:165-172`); repair (`machinery.ts#repairQuoteCents`); lay-up 8500¢ (`machinery-system.ts:968`); relist 7500¢ and 3%+15000¢ auction (`machinery.ts:1107-1115`). | SV |
-| Weed/resistance state actually changed by the loop | `field.weedSeedbank` reduced/increased by `applyFieldOperationCompletion` and `advanceWeedSeedbank`; resistance derives solely from spray work orders (`agronomy.ts:265-295`) → MW-25-13. No weeder lens in `COUNTERFACTUAL_LENSES` (`runner/lifecycle-drivers-environmental.ts` contains no `mechanical_weeder`/`weeder` entry) → MW-25-16. | SV |
-| Second-season persistence seams exist | Carry-over uses absolute run days (`core/calendar.ts#absoluteRunDay`; `scheduler/carry-over.ts`); lay-up/service/odometer are keyed by year index (`machinery-system.ts:1002-1038, 1098-1117`); `assertStateInvariants` runs on every tick and persisted read. **But** `laidUp` is never cleared (MW-25-03), so "persistence" includes a stuck flag. | SV |
-| Guard paths fail safely in source | Stage 12 matrix; no cash mint from sale/auction paths once, but the free calibration branch mints NAV (MW-25-01) and fuel cash is double-posted (MW-25-04). | SV |
-| Terminal state / NAV | `scoreFarmRun` machinery bucket and forced-liquidation haircut (`scoring.ts:461-464, 656-678`); `terminalSettlementPayout` only on forced basis (`lat.md/scoring.md`). No weeder-specific terminal run was replayed. | SV |
+| Gate | Evidence class | Exact source symbol | Observation | Verdict |
+|---|---|---|---|---|
+| Technical support | source-verified | full stage chain above | Every named live caller in stages 1-12 resolves to current source; no runtime probe run. | Supported |
+| Economic viability | source-derived only | README.md; docs/reference/scripted-year-baseline.json (committed-artifact) | Published scripted reference is unprofitable on seeds 1-3; no per-entity 365-day profit evidence exists. | Not verifiable |
+| Repeatability | source-verified | tick.ts; scheduler work orders; invariants | State seams persist across phases; a second-cycle source path exists but was not probed. | Not re-probed |
+| Guard safety | source-verified | S12 matrix | Guard codes are specific and non-destructive in source; no runtime retry probe run. | Supported (source-only) |
 
-## Full trace
+## Complete trace (registry → dispatcher → engine → Night → observation → ledger → invariants)
 
-| Hop | Implementation |
-|---|---|
-| Public tool / action / schema | Full weeder tool chain: `buy_machine`/`lease_machine`, `configure_machine`, `refuel`, `start_work_order`/`activate_work_order`, `get_machinery_status`, `schedule_maintenance`, `repair_machine`, `calibrate_equipment`, `lay_up_machine`, `sell_machine`/auction trio, `scout_field`/`get_field_status`. |
-| Registration / availability predicate | All single-registered in `TOOL_REGISTRY` (`registry.ts:113-193`); phase-gated by `availableToolsForState` (498-517) and provider schemas by `exportToolSchemas` (586-644). |
-| Handler | Handlers in `tools/registry/machinery*.ts`, `tools/registry/scheduler.ts`, `tools/registry-work-order*.ts`, `tools/registry/observability.ts`; no probe invocation performed. |
-| Engine mutation | Asset, condition, fuel, work orders, field weed state, ledger, scheduled rows as traced in stages 2–12. |
-| Scheduler / Night caller | `runTick` (`engine/tick.ts#runTick`) with `CANONICAL_SYSTEM_ORDER` (26-43); `createSchedulerSystem`, `createMachinerySystem`, `createAgronomySystem` run on live ticks. |
-| Persisted state / invariants | SQLite snapshots via `persistence/snapshot-storage.ts#writeSnapshotImpl`; `assertStateInvariants` at tick/commit boundaries; canonical hashing in `engine/facade.ts#stateHash`. |
-| Observation / alert | `buildObservation` plus `observe-alerts.ts`; gaps MW-25-05, MW-25-09. |
-| Ledger / NAV settlement | `postLedgerEntry`/`applyEffects`; `scoreFarmRun`; issues MW-25-01, MW-25-04, MW-25-11. |
-| Source symbols | `engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`; `engine/scoring.ts#scoreFarmRun`; `runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`; `runner/scenario-library.ts#runLensCounterfactual`; `state/invariants.ts#assertStateInvariants`. |
+- **Public tool / action / schema:** `buy_machine` (`buy`), `lease_machine` (`lease`), `sell_machine` (`sell`), `configure_machine` (`configure`), `repair_machine` (`repair`), `schedule_maintenance`, `lay_up_machine`/`unlay_machine`/`refuel` (`machinery-logistics.ts`), `get_machinery_status` (`status`), plus the entity's work-order tool. Schemas are closed generated fallbacks published by `exportToolSchemas` (`tools/registry.ts:802-820`).
+- **Registration / availability:** `TOOL_REGISTRY` (`tools/registry.ts:578-620`), unique-name assertion (633-640), `availableToolsForState` (714-734), `providerVisibleTools` (736-738). Machinery tools have no active-domain prerequisite.
+- **Handler → engine mutation:** `invokeToolCore` validates args (`tool-validation.ts`), normalises keys (`registry-types.ts#normalizeToolArgKeys`), then calls `tool.invoke` (`runner/dispatcher.ts:1420-1440`); engine writes are listed per stage above.
+- **Scheduler / Night caller:** `createMachinerySystem` (`machinery-system.ts:217-560`) runs on every tick; Night branches at 515-529 call maintenance, lay-up, cold exposure and delivery passes. Work orders execute through `engine/scheduler/index.ts`.
+- **Persisted state / invariants:** `FarmState.machinery.machines`, `workOrders`, `fields`, `inventory`, `ledger`; `assertStateInvariants` via `effects.ts:115` and `tick.ts:103`.
+- **Observation / alert:** `buildObservation` (`observe.ts:2280`), `get_machinery_status` (`registry/machinery.ts:694-858`), `noticeEnablingTool` (`observe-alerts.ts`).
+- **Ledger / NAV settlement:** `postLedgerEntry` (`ledger.ts:141`), `applyEffects` (`effects.ts`), `scoreFarmRun` machinery bucket (`scoring.ts:549-550`, 661-706).
+- **Entity identity:** `mechanical_weeder` ('Mechanical weeder'), weeder / T1, 75 hp, 6.1 m, (catalog publishes no ac/h), capabilities `weed`, crop scope (no crop scope published); prices 900,000¢ / 472,500¢ / 20,250¢ and 0 days lead (source-verified from `catalog/data/equipment.json`).
 
-## Gate assessment
+## Entity-specific analysis
 
-- **Repeatable and economical** — **Not verifiable** from source alone. A source audit can identify the missing weeder lens and the two economic defects; it cannot demonstrate that a fixed-seed 365-day run reaches terminal state with the weeder profitable.
-- **Technical support** — partial (wiring present, defects listed).
-- **Economic viability** — unproven; published reference profitability belongs to a different driver and cannot be attributed to this implement.
+For Mechanical weeder the source chain supports a repeatable technical cycle (cut the weed seedbank without a herbicide pass) but provides no entity-level profit evidence. No 365-day dispatcher run was executed under this audit; the published scripted reference is unprofitable on seeds 1-3 (`README.md`, `docs/reference/scripted-year-baseline.json`), so it cannot establish this machine's economic viability.
 
-**Evidence class: source-verified for wiring; committed-artifact for published reference figures; no runtime-probed evidence.**
+## Findings for this stage
+
+No stage-specific finding. All applicable gates are source-verified with no drift from the prompt claim.

@@ -1,24 +1,24 @@
 # Verification — advanced-reproduction farmer
 
-## Documents and source read
+## Evidence classes
 
-- Prompt: `prompts/70-advanced-reproduction-farmer.md` (full).
-- Design docs: `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md` inventory, `lat.md/tool-domains.md`, `lat.md/livestock-systems.md` (Advanced reproduction; Genetics and breeding; Nutrition and growth), `lat.md/livestock.md`, `lat.md/finance.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, `lat.md/scoring.md`; root `README.md` and `CHANGELOG.md`.
-- Source modules read or symbol-verified: `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState`, `#exportToolSchemas`; `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`, `#normalizeToolArgKeys`; `src/farmbench/tools/input-schema-fallbacks.ts` and `input-schema-fallbacks.json`; `src/farmbench/runner/tool-validation.ts#validateToolArgs`; `src/farmbench/runner/dispatcher.ts:1169,1387`; `src/farmbench/tools/registry/advanced-reproduction.ts#advancedReproductionToolEntries`; `src/farmbench/tools/registry/foundation.ts#herdStatus`; `src/farmbench/tools/registry/advanced-systems.ts#geneticsTool`; `src/farmbench/engine/advanced-reproduction.ts` (`SYNC_PROTOCOLS`, `breedable`, `scheduleSyncProtocol`, `advanceReproductionNight`, `transferEmbryo`, `advancedReproductionAlerts`); `src/farmbench/engine/livestock-ration.ts#conceptionProbability`; `src/farmbench/core/rng.ts#RNG_STREAMS`, `#uniform`, `#rngPhaseCoordinate`; `src/farmbench/engine/livestock-genetics.ts#syncProtocolSireSelection`, `#syncProtocolConception`; `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation`, `#BREEDING_WINDOWS`; `src/farmbench/engine/livestock-tick.ts:535,1119`; `src/farmbench/engine/livestock-nutrition.ts#recordHerdBirth`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (:542-565,993); `src/farmbench/engine/systems.ts#createStandardSystems`; `src/farmbench/engine/observe-views.ts:1779`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/zone-observability.ts#livestockNavValueCents`; `src/farmbench/engine/state/invariants-extra.ts:455-478`.
+- **source-verified**: all stage claims, read from current files/symbols.
+- **committed-artifact**: `README.md:3` reference seeds 1–3 unprofitable; dated evidence only.
+- **historical**: prior audit findings used as leads only.
+- **runtime-probed**: none. No `--seed 1` dispatcher probe, `bun test`, check chain, CLI, season run or provider. Runtime behavior **not re-probed**.
 
-## Evidence classes used
+## Run parameters for any future authorized probe
 
-- **source-verified** for all registry, schema, dispatcher, handler, engine, Night, observation, ledger and invariant claims.
-- **committed-artifact** for `docs/reference/scripted-year-baseline.json` profitability flags.
-- **historical** for prior `agent-readiness*/` material consulted only after current-source analysis.
-- No claim is labelled **runtime-probed**.
+Seed `--seed 1`; `standard` detail (herd) and `realism_v1` cohort/individual tested separately; default opening with at least one breedable cow/ewe herd; horizon 365 days. No probe executed.
 
-## What was not run
+## Symbols directly confirmed present
 
-No `bun test`, full check chain, CLI commands, scripts, fixed-seed dispatcher probes, runtime probes or live providers were executed. No seed, ruleset, opening scenario or livestock-detail level was played. Runtime behavior is explicitly not re-probed.
+`advancedReproductionToolEntries` (`tools/registry/advanced-reproduction.ts`), `SYNC_PROTOCOLS` (`engine/advanced-reproduction.ts:40`), `EMBRYO_TRANSFER_COST_CENTS` (:65), `EMBRYO_TRANSFER_SUCCESS` (:68), `breedable` (:116), `scheduleSyncProtocol` (:150), `advanceReproductionNight` (:214, live caller `engine/labor-system.ts:690`), `transferEmbryo` (:314), `advancedReproductionAlerts` (:431, consumer `engine/observe-views.ts:2882`), `conceptionProbability` (`engine/livestock-ration.ts:467`), `syncProtocolSireSelection`/`syncProtocolConception` (`engine/livestock-genetics.ts:775,793`), `TOOL_REGISTRY`/`availableToolsForState`/`exportToolSchemas` (`tools/registry.ts`), `validateToolArgs` (`runner/tool-validation.ts:39`), `invokeToolCore` (`runner/dispatcher.ts:915`), `fallbackArgKeysFor`/`COMMON_TOOL_ARG_KEYS`/`V4_HANDLER_ARG_KEYS` (`tools/input-schema-fallbacks.ts`).
 
-## Caveats and unresolved checks
+## Searches performed
 
-- A parallel remediation stream (A1–A16) may have changed source after this snapshot; re-check AR-01 through AR-05 before treating them as open.
-- Persona economics, second-protocol-cycle repeatability and seeded outcomes across a full 365-day season remain unresolved without a runtime run.
-- `get_genetics` and `syncProtocol*` helpers are reported as advisory from call-site analysis only.
+`syncProtocolSireSelection|syncProtocolConception` → only self-calls in `livestock-genetics.ts`, no tool/Night caller (grounds AR-03). `protocolId|donorId|recipientId` in `input-schema-fallbacks.ts/.json` → donor/recipient only in `V4_HANDLER_ARG_KEYS` (dispatch validation), no per-tool provider keys (grounds AR-01). `advanceReproductionNight` → `labor-system.ts:690` (grounds stage-3 live caller).
+
+## Limits
+
+Intermittent filesystem I/O errors occurred during parallel-audit activity; every recorded claim rests on a read or grep that succeeded. No claims are made about unread regions. AR-02 is source-derived arithmetic, not a runtime observation. No runtime success is claimed.

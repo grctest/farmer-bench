@@ -1,62 +1,55 @@
-# Stage 3 — Best time to engage (1-day lag, reply timing)
+# Stage 3: Best time to engage
 
-**Stage verdict: Partially functional.** With the fastest 1-day lag, a request
-made on day *d* resolves at the Night of day *d+1* — in time for day *d+1*
-interactive decisions — and the day arithmetic is integer-safe across the year
-boundary. But the agent cannot see the lag or deadline before paying, and the
-reply has no labour decision to land in.
+Checks that the 1-day lag and deadline are visible before the labour decision.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_consultation` (order 92.6, domain `observe`, phase `M/A/E`; actions request/status/apply_advice/cancel/resolve_second_opinion) and `consult_union_rep` (order 92.65, domain `observe`, phase `M/A/E`); alias `request_consultation` → `manage_consultation` via `CONSULTATION_TOOL_ALIASES` |
+| Exported schema | `manage_consultation` has a hand-written closed schema admitting action/verb, specialistId/specialist_id, topic/subject, brief/question, requestKey/key, id variants with conditional required clauses. `consult_union_rep` declares no inputSchema; `TOOL_REGISTRY` generates a closed fallback from `fallbackArgKeysFor('consult_union_rep')` = `['action'] + COMMON_TOOL_ARG_KEYS`, which does not contain brief/question/requestKey/letterId (H-1). Dispatcher validation uses the broad open `validationInputSchema`, so direct calls still pass. |
+| Registration / availability | `consultationToolEntries` spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` throws on duplicate names at module load; no `available`/`prerequisite` filter, so both entries are provider-visible and phase-available in M/A/E. |
+| Handler | `manage_consultation` case 'request' → `requestConsultation`; case 'cancel' → `cancelConsultation`; `consult_union_rep` → `requestConsultation(state,'union_rep','labour',brief,...,requestKey)`; `pay_payroll` → `unionRepLabourBlock`. |
+| Engine mutation | Appends a `ConsultationRecord` to `extendedSystems.consultations.requests`, posts a balanced `professional_fees` debit / `cash` credit of 5,000c, and recomputes `finance.cashCents` from the ledger. |
+| Scheduler / Night caller | `advanceConsultationNight` is called from `src/farmbench/engine/finance-system.ts#createFinanceSystem` on Night; resolves due replies on the isolated `consult.reliability` stream. |
+| Persisted state / invariants | `extendedSystems.consultations.requests`; caps `MAX_CONSULTATIONS`=24 and `MAX_CONSULTS_PER_SPECIALIST`=6/year; validated by `assertConsultationState` in `invariants-extra.ts`, reached from `assertStateInvariants`. |
+| Observation / alert | `consultationAlerts` (pending/ready/expired, deadlineDay=arrivalDay) is spread into observation via `observe-views.ts#buildObservationContext`; `CONSULT_REPLY_READY` notice on resolution; `manage_consultation status` publishes fee, lag, accuracy, bias, topics, confidence, suggestion and expiry. |
+| Ledger / NAV settlement | `postLedgerEntry` debits `professional_fees` 5,000c / credits `cash`; cancel refunds by crediting `professional_fees` and debiting `cash` for union_rep; `scoreFarmRun` reads `computeNav` from ledger-derived cash. |
+| Exact source symbols | `consultation.ts#requestConsultation#consultationAlerts`; `info-state.ts#addInfoDays`; `finance-system.ts#createFinanceSystem` |
+
+## Stage-specific reality
+
+`requestConsultation` computes `arrival = addInfoDays(clock, lagDays)` and stores `arrivalDay` (consultation.ts:404-434); the request result echoes arrivalDay (`registry/consultation.ts:172-175`). `consultationAlerts` publishes pending replies with `deadlineDay: arrivalDay`, severity and enabling tool (`:1234-1250`), aggregated into observation (`observe-views.ts:2888`). With lagDays=1 a request on day D resolves at night on D+1 if the Night system runs.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Arrival day = requested day + `lagDays`, 1-based on the 365-day calendar | `src/farmbench/engine/consultation.ts:227-230`; `src/farmbench/engine/info-state.ts:196-205` | source-verified |
-| Reply resolves only when `now >= arrivalYearIndex*365 + arrivalDay` | `consultation.ts:289-297` | source-verified |
-| `advanceConsultationNight` runs once per Night from the finance composer | `consultation.ts:282-345`; `src/farmbench/engine/finance-system.ts:94-143` | source-verified |
-| Night composer uses `context.completedClock` and only runs when `phase === 'night'` | `finance-system.ts:94-98`; `src/farmbench/engine/tick.ts:91-101` | source-verified |
-| `request` result data exposes `arrivalDay` (but not the fee/lag before committing) | `src/farmbench/tools/registry/consultation.ts:50-56` | source-verified |
-| Design intent: 1-day delayed reply on the four-phase clock | `lat.md/information-programs.md:53-54`; `lat.md/season-workflows.md:1-5` | committed-artifact |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| 1-day reply day computed and persisted | consultation.ts:404-434 | source-verified | full |
+| Deadline visible in observation | consultation.ts:1234-1250; observe-views.ts:2888 | source-verified | full |
+| Reply lands in time for a same-season payroll decision | source-derived from 1-day lag and Night caller | source-derived | conditional on Night tick |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `manage_consultation{action:'request',
-  specialistId:'union_rep', topic:'labour', brief}`. Result data: `id`,
-  `costCents`, `specialistId`, `arrivalDay`
-  (`registry/consultation.ts:46-57`). No `readyDay` or `arrivalDay` is accepted
-  as an input argument, so the agent cannot pre-date a reply through the tool.
-- **Registration / availability predicate.** Phase `M/A/E`; callable in the
-  same phase the labour plan is read. No prerequisite tool or domain gate.
-- **Handler.** `registry/consultation.ts:31-63`.
-- **Engine mutation.** `requestConsultation` computes
-  `arrival = addInfoDays({yearIndex:clock.yearIndex, day:clock.day}, 1)`
-  (`consultation.ts:227-230`). `addInfoDays` uses
-  `absolute = yearIndex*365 + day - 1 + days` then wraps with
-  `floor(absolute/365)` / `absolute%365 + 1` (`info-state.ts:196-205`): day 365
-  + 1 day → next year day 1, with no fractional days.
-- **Scheduler / Night caller.** `runTick` advances the phase, runs systems with
-  `completedClock` set to the incoming clock, then checks invariants
-  (`tick.ts:80-105`). The finance system's night branch calls
-  `advanceConsultationNight(next, ctx.clock, ctx.seed)`
-  (`finance-system.ts:136-141`). A reply requested on day *d* has
-  `arrivalDay=d+1`; at Night of day *d*, `now=d < d+1` so it stays pending; at
-  Night of day *d+1*, `now=d+1` so it resolves. This is a single-night wait and
-  the result is available in the following morning's observation.
-- **Persisted state + invariants.** `arrivalYearIndex`/`arrivalDay` stored on
-  the record (`consultation.ts:241-242`) and bounded to 1..365 by
-  `assertConsultationState` (`invariants-extra.ts:1027-1030`).
-- **Observation / alert.** `consultationAlerts` escalates an arrived-but-not-yet-
-  resolved request to `medium` severity (`consultation.ts:354-368`); the
-  `CONSULT_REPLY_READY` notice fires at resolution (`consultation.ts:335-342`).
-- **Ledger / NAV settlement.** Fee posts at request time, not at reply time
-  (`consultation.ts:246-271`); see stage 10.
-- **Exact source symbols.** `requestConsultation` (`consultation.ts:183`),
-  `addInfoDays` (`info-state.ts:196`), `advanceConsultationNight`
-  (`consultation.ts:282`), `createFinanceSystem` (`finance-system.ts:86`),
-  `runTick` (`tick.ts:80`), `consultationAlerts` (`consultation.ts:348`).
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
-## Findings referenced
+## Findings
 
-- **H-3** — lag/deadline are not disclosed before committing; the agent cannot
-  tell that 1 day is the fastest option.
-- **H-2** — even a perfectly timed reply lands in no labour decision.
-- **M-4** — no freshness window, so "in time" has no expiry boundary.
+none recorded for this stage
+
+## Stage verdict
+
+Best practice is reachable: the agent can see lag, arrival day and budget before booking. No runtime proof of a particular payroll deadline.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

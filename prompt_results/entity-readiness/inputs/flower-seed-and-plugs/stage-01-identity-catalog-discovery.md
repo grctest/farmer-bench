@@ -1,36 +1,34 @@
-# Stage 1 — Identity, catalog and discovery
+# Stage 1 — Identity, catalog and discovery — `flower_seed_and_plugs`
 
-**Gate result:** Exposed ✗ · Reachable ✗ · Executed ✗ · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional** (SEED-01, SEED-11).
-
-## Persona
-
-Seed `1`, `standard`, default opening, 365-day horizon. Runtime **not re-probed**; all claims are **source-verified (S)** against current `src/` with **committed-artifact (CA)** intent from `lat.md/catalog.md`, `lat.md/catalog-domains.md`, `lat.md/catalog-loaders.md`.
+The prompt premise that no flower SKUs or crop ids exist is **stale**: `seed-cut_flowers` and `seed-sunflower_flowers` are validated catalog SKUs and both crops are in `CROP_IDS`. No **plug** SKU exists, and no flower variety rows exist — those absences are recorded.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Product catalog loads validated SKUs from `catalog/data/products/` | `catalog/products.ts#loadProductCatalog:211`, `#ProductCatalogSchema:177` | source-verified | Exposed ✓ (generic) |
-| No flower seed or plug SKU is shipped | `catalog/data/products/` (directory + grep) | source-verified | **Exposed ✗** (SEED-01) |
-| `CROP_IDS` has 15 ids, no flower targets | `catalog/schemas.ts#CROP_IDS:43-59`; `CropIdSchema:70` | source-verified | Reachable ✗ |
-| Crop catalog globs 15 JSON files; no flower row | `catalog/crops.ts#loadCropCatalog:11-39`; `catalog/data/crops/` | source-verified | Reachable ✗ |
-| Seed SKU id convention is `seed-${cropId}` | `catalog/economics.ts#findSeedProduct:239-244`; `engine/input-market.ts#seedProductIdForCrop:1255-1257` | source-verified | Effective ✗ |
-| `isSeedProductId` recognizes `seed-*`, `seed`, `*_seed` only | `engine/input-market.ts#isSeedProductId:453-459` | source-verified | Effective ✗ (plugs, SEED-03) |
-| Loader hash pins catalog content; cross-references reject unknown crops | `catalog/loader.ts#loadCatalogBundle`, `#hashCatalogBundle`; `lat.md/catalog.md:9-11` | source-verified (CA for doc) | Effective ✓ (generic) |
-| Design docs list eight input prompts, no flower SKU text | `lat.md/plan-prompts.md:43,55`; grep of `lat.md/*.md`/root docs | committed-artifact | CA (SEED-11) |
+| 17 seed SKUs incl. 2 flower SKUs | source-verified | PASS | catalog/data/products/seed.json |
+| Flower crop ids admitted | source-verified | PASS | schemas.ts:43-71 (`CROP_IDS`, `FLOWER_CROP_IDS`); catalog/data/crops/cut_flowers.json, sunflower_flowers.json |
+| Validated price/unit/provenance | source-verified | PASS | products.ts:73-103,177-193 |
+| Plug SKU / plug-tray unit | source-verified | FAIL (absent) | no plug row in seed.json; no plug token in catalog |
+| Flower varieties | source-verified | FAIL (absent) | varieties.json 9 ids; engine VARIETIES 13 rows; none for flower crops |
 
-## Full trace
+## Trace
 
-- **Public tool / action + schema.** `order_input` (`inputs` domain) in `tools/registry/inputs.ts#inputsToolEntries`; `get_crop_guide`/`get_field_status` for discovery. Registry path: `tools/registry.ts#TOOL_REGISTRY:578`, `#providerVisibleTools:736`, `#exportToolSchemas:802`, `#availableToolsForState:714`; dispatcher path `runner/dispatcher.ts:832`, validation `runner/tool-validation.ts:39`, normalization `tools/registry-types.ts:325`.
-- **Registration / availability predicate.** `order_input` is provider-visible and phase-gated; a flower product id has no catalog row, so `placeInputOrder` (`input-market.ts:532`) cannot resolve a product.
-- **Handler.** `placeInputOrder` validates quantity, product, supplier and cash; no flower SKU reaches it. `mintOrderedSeedLot:475` is called only for seed-category orders (`:793`).
-- **Engine mutation.** Generic order mutates `state.scheduled`/`state.finance`; no flower order.
-- **Scheduler / Night caller.** `inputDeliveryEtaTick:954` / `deliverDueInputOrders:976` in the Morning tick; no flower delivery.
-- **Persisted state and invariants.** `state.scheduled`, `state.inventory`, `state.extendedSystems.inputMarket`; `assertStateInvariants:102`. No flower lot to validate.
-- **Observation / alert.** `buildObservation:2280` has no flower SKU; `get_crop_guide` returns empty window for flower crops.
-- **Ledger / NAV settlement.** Deposit and expense post through `postLedgerEntry:141` only for resolvable SKUs.
-- **Exact symbols.** `catalog/products.ts:177,211`; `catalog/data/products/`; `catalog/schemas.ts:43`; `catalog/crops.ts:11`; `catalog/economics.ts:239`; `input-market.ts:453,532,1255`; `registry.ts:578,714`; `lat.md/catalog.md:9`.
+- **Tool/action + schema.** `order_input` (product, quantity, supplier, variety, seed-lot options) and `plant_field` (field_id, crop, seed_units, seedLotId); closed schemas with required groups at registry.ts:271-415.
+- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
+- **Handler.** inputs.ts:148-470 validates catalog product, variety crop match, refuge and COD before placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
+- **Engine mutation.** placeInputOrder (input-market.ts:532) posts deposit/prepaid once; deliverDueInputOrders (976) mints one inventory lot with seedLot identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
+- **Scheduler/Night caller.** inputDeliveryEtaTick (954) and market-system.ts:715 deliver at Morning; runTick (tick.ts:19); crop-completion.ts:1012 creates the stand.
+- **Persisted state/invariants.** `state.inventory` lots keyed `seed-<crop>`; `inputMarketSeedConsumption.workOrderIds` dedupes; assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), shortage alerts (1421), REFUGE_ENABLING_TOOL (1084).
+- **Ledger/NAV.** Deposit/prepaid at order, inventory debit at delivery, seed expense at planting; seedCostCentsPerAcre (economics.ts:76) and scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `loadProductCatalog`, `CROP_IDS`, `FLOWER_CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`, `relicenseSeedLot`, `buildObservation`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Defects
+## Gates
 
-SEED-01 (Critical): no SKU and no target crop id. SEED-03 (High): plug classification. SEED-11 (Low, CA): docs omit the SKUs.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PARTIAL. Observable PARTIAL. Settled PASS. Repeatable PASS.
+
+## Verdict
+
+**Partially functional** — seed SKUs and crops exist; plug SKU and flower varieties do not (F-01/F-02).

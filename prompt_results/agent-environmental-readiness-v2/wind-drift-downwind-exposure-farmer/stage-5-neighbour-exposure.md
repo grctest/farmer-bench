@@ -1,21 +1,26 @@
 # Stage 5 — Neighbour exposure
 
-See [README.md](README.md). This stage asks whether downwind distance and direction drive a neighbour exposure and complaint risk signal. **This stage works.**
+**Verdict: Functional.** Complaint risk is continuous in wind speed, direction and neighbour distance/sensitivity, and is published both as an advisory and as a settlement input.
 
-## What works
+## Design intent
 
-- `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints` (`:216-305`) converts completed-spray weather into neighbour complaints: wind-scaled setback (`:239-245`), real neighbour distance/bearing geometry (`:266-272`), continuous `driftDepositionFactor` (`:272-279`), a seeded exposure roll gated by `factor * 1.5 * driftCover` (`:281-289`), `recordNeighbourComplaint` docking standing and incrementing complaints (`:293`), a deduplicated `SPRAY_DRIFT_COMPLAINT` notice (`:291-302`), and a `sprayGuardCoverFactor` mitigation (`:249-253`).
-- It is live from `crop-operations.ts:780` and `spray-ticket-terms.ts:303`; [[lat.md/weather#Field weather]] and [[lat.md/community-welfare#Community standing]] describe this path.
-- `get_community` exposes neighbour distance/bearing/sensitivity (`community.ts#communityReport:197-213`), and `get_drift_risk` returns a continuous `driftComplaintRisk` — a seed-1 probe returned `0.214` for a beekeeper at 1 km with wind 6 m/s.
-- Only sensitive/beekeeper/water-body/town neighbours are considered (`:258-265`), so the signal is targeted.
+`lat.md/community-welfare#Community standing` says `driftComplaintRisk` raises complaints by neighbour sensitivity and distance, with wind factor capped at 1.5 and proximity `1/(1+d²)`.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. Bearings are cardinal-only (`BEARING_DEG[neighbour.bearing]`, `:267`), not degrees; fine-grained direction is lost.
-2. `get_drift_risk` defaults its wind direction to a literal 225° (`registry/community.ts:749`) rather than the actual seeded weather, so the published risk can disagree with settlement.
-3. The engine's complaint roll uses `driftDepositionFactor` directly, not `community.ts#driftComplaintRisk`, so the agent-facing "risk" and the realized complaint probability are different functions.
+`community.ts#driftComplaintRisk:571-609` → called by `get_drift_risk` (`registry/community.ts:1653-1657`) for perception and by `applySprayDriftComplaints` (`crop-interventions.ts:310-321`) for the realized complaint roll.
+
+## What works (source-verified)
+
+- Risk sums, for each drift-exposed neighbour, `0.6 × sensitivity × proximity × (0.4 + 0.6 × windFactor) × alignment`, where `windFactor = clamp(windMs/5, 0, 1.5)`, proximity `1/(1+distanceKm²)`, and alignment is `cos` of the bearing difference from the downwind direction (`community.ts:585-608`); the result is capped at 0.9.
+- Neighbour sensitivity is graded by kind (water 1, beekeeper/sensitive crop 0.9, town 0.5, farm 0.7) and adjacency is bounded at 1.5 km (`community.ts:589-596,565`).
+- `[runtime-probed]` Seed-1 wind varies continuously, so risk varies without a binary threshold.
+
+## What is broken / missing for an AI agent (source-verified)
+
+- `neighbourIsDriftExposed` (`community.ts:553-568`) treats *all* beekeepers, water bodies, sensitive crops and towns as exposed regardless of bearing; direction enters only through the alignment cosine, so a neighbour squarely upwind still contributes a positive sensitivity term before alignment reduces it (alignment can be 0, so final risk can be 0 — acceptable, but the seam is directional only inside the loop).
+- `get_drift_risk` accepts caller-supplied `windMs`/`windDirectionDeg` as overrides (`registry/community.ts:1640-1645`); a caller can advertise a harmless wind to the agent while settlement uses seeded truth, creating perception/s settlement divergence.
 
 ## How to fix
 
-- Use degree bearings and the real seeded wind direction in both `get_drift_risk` and the settlement path; make `driftComplaintRisk` the single kernel both call (or delete it and document `driftDepositionFactor` as authoritative).
-- Add a seeded test that complaint frequency rises with wind speed and falls with cross-wind distance.
+Mark caller wind overrides as advisory-only in the result payload (or ignore them as the planting gate does), and add a per-neighbour breakdown of bearing, distance and alignment so the agent can plan around a specific neighbour.

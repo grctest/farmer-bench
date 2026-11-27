@@ -1,26 +1,27 @@
 # Stage 3 — Rule-change rerun
 
-`requiresRerunForRuleChange(changedRules)` (`src/farmbench/validity/errata.ts:103`) returns `changedRules.length > 0`. `ERRATA_VERSION_POLICY.requiresRerunForRuleChange` is `true` and `overwriteHistoricalEvidence` is `false`, so the documented rule is: a rule change must produce fresh runs, not an errata annotation.
+Intent: does `requiresRerunForRuleChange` force fresh runs instead of accepting errata?
 
-## Live caller chain
+## Source trace (source-verified)
 
-- Definition: `src/farmbench/validity/errata.ts:103`.
-- Production callers: **none** — no `src/` or `scripts/` module imports `validity/errata.ts`.
-- Test callers: **none** either — `tests/unit/validity/scoring-validity.test.ts:55-59` imports only `createErrataRecord`, `ERRATA_VERSION_POLICY`, `recoverPlantedReportingBug` from that module. The function has zero callers anywhere in the repository.
-- The only textual references are `lat.md/validity-evidence.md:29` and its `.cache` copy.
+- `src/farmbench/validity/errata.ts#requiresRerunForRuleChange:103-107` — `changedRules.length > 0`.
+- `ERRATA_VERSION_POLICY:21-31` declares `requiresRerunForRuleChange: true` and `overwriteHistoricalEvidence: false`; E1/E2 explicitly say "preserve, annotate and run a new evaluation" / "patch, mark invalidated entries and re-run".
+- `ERRATA_REGISTER:18` is empty (no confirmed reporting bug); `errataAffecting:87-100` filters by version; `recomputeReportingErratum:41-51` permits E3 correction **from saved components without rerun**.
 
-## `--seed 1` probe result
+## Caller chain
+Repo grep for `requiresRerunForRuleChange`: only the definition at `errata.ts:103` and the property literal `ERRATA_VERSION_POLICY.requiresRerunForRuleChange` at `:30`. No production caller.
 
-`probe-semantics.ts`: `requiresRerunForRuleChange([]) = false`, `requiresRerunForRuleChange(['rulesHash']) = true`.
+## Evidence matrix
 
-Then the republish attempt was executed through the public CLI:
+| Claim | Class | Evidence |
+|---|---|---|
+| Helper returns true for any change | runtime-probed | Inline probe: `requiresRerunForRuleChange(['rulesHash'])` → true; `[]` → false. |
+| No report/release enforces it | source-verified | grep above; `season/reports.ts` does not import `errata.ts`. |
 
-1. Wrote two evidence files with `probes/emit-evidence.ts`: `evidence-rules-v1.json` (`rulesHash:'rules-v1'`) and `evidence-rules-v2.json` (`rulesHash:'rules-v2-CHANGED'`, `scoringHash:'score-v2-CHANGED'`, and an `errata` entry with `requiresRerun:true`). Both have all V1–V9 sections passing.
-2. `bun run validity:gates -- probes/evidence-rules-v1.json` → **exit 0**, `publishable: true`.
-3. `bun run validity:gates -- probes/evidence-rules-v2.json` → **exit 0**, `publishable: true`, byte-identical gate results.
+## Verdict
+**Policy-only.** The rule exists as documentation and a helper; no pipeline calls it after a rule change. Old results can remain ranked with only an annotation at best.
 
-`probe-semantics.ts` confirmed the same at API level: `reportPassing.publishable: true` and `reportAfterRuleChange.publishable: true`, where the latter injected changed `rulesHash`/`scoringHash` plus an errata demanding a rerun.
+## Fix
+Wire `requiresRerunForRuleChange(changedRuleIds)` into `scripts/release.ts#runReleaseWorkflow` and `season/reports.ts#buildSeasonLeaderboard`; when true, mark all manifests whose `rulesHash` differs from the committed one as `excludedFromRanking` and require a fresh seeded run before publish.
 
-Why: `ValidityEvidence` (`src/farmbench/validity/gates.ts:148-161`) has only `v1`…`v9` sections — no `errata`, `drift`, `rerun` or provenance-hash field. V1's `evaluateFairness` compares models **to each other**, not to a current canonical rules hash, so changing every model's `rulesHash` together passes. Extra top-level JSON fields are silently ignored.
-
-Verdict: **Broken.** A rule change cannot force a rerun and cannot block republishing old evidence. Fix: extend `ValidityEvidence` with an `errata`/`rerun` section, call `requiresRerunForRuleChange` inside `evaluateValidityGates` (a new V10 or folded into V4), and have `scripts/validity-gates.ts#runCollection` compare the supplied evidence's rules/scoring hashes to the current build and return 1 when a rerun is required. See F1.
+**Regression scenario.** Positive: no changed rules, current hashes → board builds. Negative: change `rulesHash` in one manifest → that row excluded, release blocked with the changed id list.

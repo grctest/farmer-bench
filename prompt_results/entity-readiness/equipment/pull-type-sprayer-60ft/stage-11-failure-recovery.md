@@ -1,47 +1,51 @@
 # Stage 11 — Failure modes and recovery
 
-**Stage verdict:** Partially functional. Most rejections are specific and non-destructive (`IMPLEMENT_INCOMPATIBLE`, `LABEL_VIOLATION`, `INVALID_TRAFFIC`/work-window codes, `INSUFFICIENT_INVENTORY`, `EXPIRED_STOCK`, `NOT_CERTIFIED`, `REGULATORY_BLOCK`, `SPRAYER_UNCALIBRATED`, `MACHINE_OUT_OF_SERVICE`, `MACHINE_NOT_DELIVERED`, `NEEDS_RELIST`), and work-order pause/resume and repair recovery work. Gaps: the underpowered-tractor case is not actually rejected on the live path, short chemical inventory has no refill enabling tool, `SPRAYER_UNCALIBRATED` has no enabling tool, and high wind/rain rejections do not exist in standard runs.
+**Scope:** the single `sprayer_pull_60ft` machine (`Pull-type sprayer (60 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-**Evidence class:** source-verified; no runtime probe.
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| # | Material claim | Class | Source symbol (file:line) | Gate | Result |
-|---|---|---|---|---|---|
-| 11.1 | Underpowered tractor → `IMPLEMENT_INCOMPATIBLE` specific code | source-verified | `machinery.ts#checkMachineConfigure:483-496` | Observable | Pass **only on explicit attach path** — SPS-60-02 |
-| 11.2 | High wind / rain rejection code | source-verified | no hard block in standard; `work-order-label-checks.ts:232-235`, `registry-work-orders.ts:1108-1127` | Observable | **Fail** — SPS-60-09 |
-| 11.3 | Untrafficable field rejection with enabling tool / priced override | source-verified | `registry-work-orders.ts:214-235`; `scheduler/work-orders.ts#trafficOverride` | Observable+recoverable | Pass |
-| 11.4 | Missing/unlabelled chemical → `UNKNOWN_ID` / `VALIDATION_ERROR` | source-verified | `registry-work-orders.ts:904-923` | Observable | Pass (unknown product); unlabelled fails open — SPS-60-14 |
-| 11.5 | Expired PHI/REI/plant-back/buffer → `LABEL_VIOLATION` with reasons | source-verified | `registry-work-orders.ts:1080-1127`; `work-order-label-checks.ts:406-421` | Observable | Pass |
-| 11.6 | Missing pollinator notice → efficacy debit, not a block | source-verified | `crop-operations.ts:620-635` | Effective | Pass (priced) |
-| 11.7 | Overdue calibration → `SPRAYER_UNCALIBRATED` notice, no enabling tool | source-verified | `machinery-system.ts:679-688` | Observable | Partial — SPS-60-11 |
-| 11.8 | Grounded/broken sprayer → `MACHINE_OUT_OF_SERVICE` / paused order naming recovery tools | source-verified | `machine-capability.ts:74-92`; `machinery-system.ts:262-275`; `lat.md/tools.md:24` | Observable+recoverable | Pass |
-| 11.9 | Failed cold start has gelling/cold-exposure notice and lay-up hint | source-verified | `machinery-system.ts:867-919,1124-1134`; `observe-alerts.ts:937` | Observable | Partial (sprayer excluded) — SPS-60-07 |
-| 11.10 | Rejected repair debits nothing | source-verified | `machinery-repair.ts:45-71,73-79,98-114,123-139,197-199` | Observable+recoverable | Pass |
-| 11.11 | Failed auction → `not_sold`/`NEEDS_RELIST` with 7,500¢ relist | source-verified | `machinery-auction.ts:141-144,321-421` | Observable+recoverable | Pass |
-| 11.12 | Retry rebinds without double charge; no rejected job creates pest control/cash/residue | source-verified | `registry-work-order-zones.ts#bindRunnableCropWorkOrder:269-368`; `applySprayWorkOrder` only on completion; idempotency key `dispatcher.ts:1150-1151` | Settled | Pass |
-| 11.13 | Short chemical inventory is a bare rejection, no queue/refill enabling tool | source-verified | `registry-work-orders.ts:1046-1051` | Observable+recoverable | **Fail** — SPS-60-06 |
-| 11.14 | `buildObservation` discloses next enabling tool for most notices; enabling-tool references validated | source-verified | `observe-alerts.ts:359-372,1232-1241`; `enabling-tool-integrity.ts#validateRegisteredToolReference` | Observable | Pass with 11.7 exception |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| sprayer_pull_60ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full end-to-end trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-**Public tool/action + exact schema.** `spray_field`, `activate_work_order`, `configure_machine`, `repair_machine`, `calibrate_equipment`, `lay_up_machine`, `manage_sprayer`, `relist_machine_auction`; all single registrations, generated schemas with aliases.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-**Registration / availability predicate.** `TOOL_REGISTRY` uniqueness (`registry.ts:432-441`); `providerVisibleTools` hides only placeholders (`registry.ts:520`); `availableToolsForState` phase/state filter (`registry.ts:498-516`); enabling-tool hints validated against provider-visible names (`observe-alerts.ts:359-372`).
+## Stage notes
 
-**Handler.** Rejection paths return `{state, code, data}` with unchanged state at each guard: creation (`registry-work-orders.ts:893-1127`), activation (`registry-work-order-activation.ts:98-252,562-609`), repair (`machinery-repair.ts:45-199`), acquisition (`registry/machinery.ts:321-424`), auction (`machinery-auction.ts:141-144`).
+- Specific refusals include label violation, wind/rain, non-trafficable field, missing chemical, expired intervals, `MACHINE_GROUNDED`, `FUEL_EMPTY`, `MACHINE_LAID_UP`, `SPRAYER_UNCALIBRATED` notice and auction reserve failure.
+- `NOTICE_TOOL_BY_CODE` maps calibration and cold codes to enabling tools (`src/farmbench/engine/observe-alerts.ts:2208-2234`); retry re-binds machine/operator/chemical through `activate_work_order`/`resume_work_order`.
 
-**Engine mutation.** Only accepted calls mutate: order create/activate/reserve/pause/resume, machine stamps, ledger postings. Dispatcher idempotency keys prevent replay of stale results with changed args (`dispatcher.ts:1150-1151`); batch rollback via `session-snapshot.ts`.
+## Linked findings
 
-**Scheduler/Night caller.** `runScheduler` pauses broken/dry orders with reason codes and recovery hints (`machinery-system.ts:262-290`); `completeReadyRepairs` returns machines to service (`:493-533`); carry-over auto-resume decisions (`scheduler/carry-over.ts#autoResumeDecision`).
-
-**Persisted state + invariants.** Non-destructive rejection means state identity/fields unchanged; invariants run at tick/snapshot (`invariants.ts#assertStateInvariants`); `assertDomainCapabilities` (`active-domains.ts`).
-
-**Observation/alert.** `buildObservation` surfaces alerts, notices, deadlines, opportunities and enabling tools; phase-lock rejections report `lockedUntilPhase` (`lat.md/tools.md:24`).
-
-**Ledger/NAV settlement.** Rejected calls post nothing; accepted retries post once via `applyEffects`/`postLedgerEntry`; NAV reads persisted state only.
-
-**Exact source symbols.** `tools/registry-work-orders.ts#createSprayWorkOrder:893`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder:80`; `tools/registry/machinery-repair.ts#repair_machine.invoke:39`; `tools/registry/machinery-auction.ts:141`; `engine/observe.ts#buildObservation`; `engine/observe-alerts.ts:359`; `runner/dispatcher.ts#invokeTool:798`.
-
-## Findings raised here
-- SPS-60-02, SPS-60-06, SPS-60-07, SPS-60-09, SPS-60-11, SPS-60-14 (all carried).
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

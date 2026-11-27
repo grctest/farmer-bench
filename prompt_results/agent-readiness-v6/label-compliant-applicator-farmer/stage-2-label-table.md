@@ -1,49 +1,26 @@
-# Stage 2 — Label table — label-compliant applicator
+# Stage 2: label table
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Every crop-protection SKU has an engine label | n/a (engine table) | `CROP_PROTECTION_LABELS` defined once, 9 external readers | `protectionProductLabel` projects engine data into checker conditions | n/a | catalog product + engine table; `catalog` is descriptive only | `get_crop_protection_label` publishes the table | n/a | application-constraints.ts:518,626 | source-verified |
+| Rate units are L/acre consistent | spray_field | Handler requires catalog `crop_protection` product priced per L and positive finite rate | `createSprayWorkOrder` validates `rateValue` then computes `requestedL = rate * acres` | n/a | inventory lots filtered by `unit === L` | Validation error on bad units | n/a | registry-work-orders.ts:1422-1457,1562 | source-verified |
+| Catalog notes cannot override rules | n/a | Engine table is separate from catalog notes | Checker reads `protectionProductLabel`, not catalog description | n/a | No catalog writes to the gate | n/a | n/a | work-order-label-checks.ts:134 | source-verified |
+| Resistance mode is persisted on the effect | spray_field | `applySprayLabelChecks` returns `modeOfAction` | `withRecordedSprayMode` in field-work-resistance.ts feeds the effect | `resistanceFactorAfterSpray` consumed by agronomy.ts | field `sprayResistance` bounded 0..1 by invariant | `scoutingVisibleResistance` advice | n/a | work-order-label-checks.ts:258-261, field-work-resistance.ts:36 | source-verified |
 
-Trace `get_crop_protection_label` and the engine label table: coherent rate/crop/stage/buffer/pollinator/re-entry/plant-back/resistance data per catalog SKU, and that catalog notes cannot override engine rules.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `get_crop_protection_label` `w3-read-tools.ts:179`, phase `*`, readOnly | Exposed | source-verified |
-| Provider schema / fallback / aliases | optional `productId`/`product_id` | Admits alternative | source-verified |
-| Dispatcher validation | `validateToolArgs` with fallback schema | Enforced | source-verified |
-| Handler | `w3-read-tools.ts:191-210` enumerates `CROP_PROTECTION_LABELS` and `protectionProductLabel` | Real read | source-verified |
-| Engine mutation | None | N/A | source-verified |
-| Scheduler / Night caller | None | N/A | source-verified |
-| Persisted state / invariants | table is a source constant, not persisted | Static | source-verified |
-| Observation | published as tool data, not in `buildObservation` | Partial | source-verified |
-| Ledger / NAV / scoring | None | N/A | source-verified |
-
-## Positive path
-
-The tool publishes `labels`, `stageLadder`, `reiModes` and an explicit `basis` string; `protectionProductLabel(id, label)` produces one normalized record. `driftDepositionFactor` and `bufferMet` consume the same engine label constants (`application-constraints.ts:173`, `weather.ts:1219`).
-
-## Negative / guard path
-
-Unknown ids are rejected (`UNKNOWN_ID`). The catalog note for `herbicide-broadleaf` is descriptive only; the engine table is the single authority now that the tool exposes it. There is no completeness check asserting every crop-protection SKU has a full label row, so a missing SKU silently degrades to `??` defaults in `crop-operations.ts:588` and `crop-interventions.ts:242`.
-
-## Exact citations
-
-- `src/farmbench/tools/registry/w3-read-tools.ts#cropProtectionLabelTool` (`:179`)
-- `src/farmbench/engine/application-constraints.ts#CROP_PROTECTION_LABELS` (`:515`)
-- `src/farmbench/engine/application-constraints.ts#protectionProductLabel` (`:623`)
-- `src/farmbench/engine/application-constraints.ts#bufferMet` (`:173`)
-- `src/farmbench/engine/weather.ts#driftDepositionFactor` (`:1219`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+The engine table is authoritative and projected by `protectionProductLabel` (application-constraints.ts:626) into `ApplicationConditions`. `createSprayWorkOrder` first requires a catalog `crop_protection` product with `base_price.unit === L`, then validates the rate as finite and positive, so lb/acre cannot be smuggled in through the product check; the checker converts to `rateLbPerAcre` only for the published label comparisons. `lat.md/compliance-trade.md` confirms the catalog note is descriptive only. No per-SKU completeness audit tool exists: the catalog and table are cross-validated by build-time catalog checks, not by an agent-facing tool, so stage 2 is partially functional rather than fully observable.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| L-05 | Low | No completeness assertion that every crop-protection SKU has a coherent engine label row; settlement falls back to `?? 0` buffer. |
+- No additional stage-specific finding beyond the ranked list.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

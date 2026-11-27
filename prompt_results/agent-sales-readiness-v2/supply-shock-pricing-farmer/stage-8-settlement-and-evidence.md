@@ -1,23 +1,26 @@
 # Stage 8 — Settlement and evidence
 
-A fixed-seed 365-day year must show shock re-quotes landing in cash/NAV and a counterfactual proving shock-aware timing matters.
+REAL CASH EFFECT, but published lens evidence is a proxy..
 
 ## What works
 
-- Sale settlement is real and anti-mint: `sell_spot` → `sellSpotLot` cash/receivables + `crop_sales` ledger (`markets.ts:567-681`) → `recordSaleReputation` standing (`reputation.ts:154-161`) → NAV (`observe.ts:1273`, `scoring.ts#scoreFarmRun`). `[[lat.md/finance#Ledger]]`, `[[lat.md/scoring#NAV and outcomes]]`
-- Published profitability flags are bidirectionally verified: seeds 2/3 profitable, seed 1 −470,673c unprofitable (`docs/reference/scripted-year-baseline.json:14-44`), and sale mechanic scenarios post real cash flow (`:47-74`).
+- Rationing refunds post to `cash`/`prepaid_expenses` and resync `finance.cashCents` (`supply-shocks.ts:449-499`); input cost shocks change order cost and NAV through the ledger.
+- Committed artifact: seed 3 lens `supply-shock-pricing-farmer` cash delta +13,948c, `pass: true` (`docs/reference/scripted-year-baseline.json` lensCounterfactuals).
 
 ## What is broken or missing for an AI agent
 
-- No `supply_shock_response` driver, scenario or counterfactual exists; no artifact shows a shocked input price affecting cash/receivable/NAV, and seed 1 is unprofitable with one harvested lot.
-- Because shocks never roll in standard (Stage 2) and no output shock exists (Stage 4), all three policies in any standard counterfactual end at the same sale price and NAV — the persona's edge is structurally absent.
-- Shock records/re-quotes are not observable in the default view (Stage 1), so a regression that removes them would pass silently.
+- That lens is `marketLens(...)` with `market.corn price` 560 vs 300 and `sell_spot` steps — it never rolls a shock or reads a shock record (`runner/lifecycle-drivers-environmental.ts:630-655,1061-1064`); the artifact row has no `proxy` flag.
+- Seed 1 scripted year is −20,105,289c and unprofitable (`README.md:3-5`; artifact attempts[0]); no shock-led driver exists.
 
 ## How to fix
 
-- Enable shocks in the scored ruleset (with comparability review), add catalog-backed output commodity shocks if sale-price effects are intended, then publish a shocked-vs-control counterfactual/driver with NAV band and a calibrated profitability floor.
+- Add a shock-led counterfactual that calls `advanceSupplyShocks`/`placeInputOrder` in both arms, assert a signed cash delta, and flag spot-price lanes `proxy: true`.
 
 ## Evidence
 
-- `markets.ts:567-681`; `reputation.ts:154-161`; `observe.ts:1273`; `docs/reference/scripted-year-baseline.json:14-74`; `systems.ts:69-112`; `shocks.json:5-99`.
-- `[[lat.md/validity-evidence#Baselines]]`; probe unrun (EIO on bun reading `cli/commands/verify-bundle.ts` / `catalog/loader.ts`).
+- Source-verified: `supply-shocks.ts:449-499`; `runner/lifecycle-drivers-environmental.ts:630-655,1061-1064,199-200,224-244`; `README.md:3-5`; committed artifact lens row.
+- Source-verified: Runtime-probe limitation: full dispatcher probe not run (see verification.md).
+
+Lens: Input-side supply shocks re-quote fuel and fertilizer while output-commodity shocks may be absent.
+
+Persona: Seed-1 agent watching fuel/fertilizer shocks, re-quoting inputs and choosing which enterprise to sell and when; no genetics or fancy agronomy.

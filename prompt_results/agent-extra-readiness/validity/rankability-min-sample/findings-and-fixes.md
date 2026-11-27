@@ -1,82 +1,76 @@
-# Findings and fixes — severity ranked
+# Findings and fixes — rankability and minimum sample
 
-Every finding cites a live-caller chain (`file:line`) or a fixed-seed probe result from this audit. Probe IDs are defined in [README.md](README.md).
+Severity order: Critical → High → Medium → Low. **[S]** source-verified with live-caller chain; **[R]** runtime-probed (see `/tmp/opencode/fb023/probe.out`). No source edited.
 
-## F1 — Critical — `MIN_RANKED_ATTEMPTS` is advisory; small samples publish as strong results
+---
 
-**Evidence**
-- P-D: `n=1..4 → smallSample=true, minimumRankedSamples=5, rank=1` and a full leaderboard entry is built for each; `n=5` drops the annotation.
-- P-H: `exportLeaderboard succeeded with 1 ranked run: runCount=1 smallSample=true minimumRankedSamples=5 rank=1`; `farmbench leaderboard S-small` printed `"rank": 1, "runCount": 1` and exited 0.
-- P-E: `rankedOutcomes=1 publishable=true passingGates=9/9`, gates V1..V9 all true.
-- Live callers of `isSmallRankedSample`: `src/farmbench/runner/rankability.ts:42` definition; `src/farmbench/runner/results.ts:1039` (annotation) and `:44` (import); `public/ops-runner.ts:138` (re-export). No validator, gate, or command consumes it. `MIN_RANKED_ATTEMPTS` appears in `rankability.ts:6`, `results.ts:45,1040`, `public/ops-runner.ts:139` only. `validity/gates.ts#ValidityGateId:15-24` has no sample-size gate.
+## F1 — High: small-sample board is warned about but published [S]
 
-**Root cause:** the constant is documented as a "guarding" threshold but implemented as a disclosure flag; the publication decision (`validityReleaseReport`, `exportLeaderboard`, CLI) never reads it.
+**File/symbol:** `src/farmbench/cli/commands/leaderboard.ts#warnSmallBoard:18-42` reports an error string when `Math.min(...counts) < MIN_RANKED_ATTEMPTS`, but `#runLeaderboard:64-67` then calls `writeLeaderboard`, prints JSON and returns `0`; the fallback at `:71-74` does the same. `src/farmbench/runner/results.ts#buildLeaderboard:1061-1063` only annotates `smallSample`.
 
-**Exact fix**
-1. `src/farmbench/runner/results.ts#buildLeaderboard`: when `isSmallRankedSample(runs.length)` and options do not include `allowSmallSample: true`, throw `SMALL_RANKED_SAMPLE` (or omit the entry from the ranked board while keeping it in the audit view). Keep `smallSample` metadata.
-2. `src/farmbench/validity/gates.ts`: add `V10: 'Minimum ranked sample'` to `ValidityGateId` and `GATE_NAMES`; add a `minimumRankedSample` field to `ValidityEvidence`; evaluate it with `isSmallRankedSample(rankedAttemptCount)` and `MIN_RANKED_ATTEMPTS` from `runner/rankability.ts`; include it in `evaluateValidityGates` so `validityReleaseReport` fails closed.
-3. `src/farmbench/cli/commands/leaderboard.ts#runLeaderboard` and `src/farmbench/season/cli.ts`: refuse to `writeLeaderboard` and return non-zero when the sample is small, unless an explicit `--allow-small-sample` operator flag is supplied.
+**Live-caller chain:** `src/farmbench/cli.ts` → `runLeaderboard` → `readSeasonManifest`/`exportLeaderboard` → `buildSeasonLeaderboard`/`buildLeaderboard` → `writeLeaderboard`.
 
-## F2 — High — `replaceHarnessFailedAttempt` has no live production caller
+**Probe [R]:** `buildLeaderboard([2 records])` → `smallSample:true`, `minimumRankedSamples:5`, entry still returned; no exception.
 
-**Evidence**
-- Live-caller search over all of `src/farmbench`: only `src/farmbench/season/manager.ts:236` (definition) and `src/farmbench/public/ops-season.ts:47` (re-export). Real calls exist only in `tests/unit/season/manager.test.ts:102,104,138`.
-- P-F: the helper is correct in isolation, but the probe had to call `startSeasonAttempt`/`completeSeasonAttempt` itself; the season orchestration never invokes it. A harness failure stays excluded with no way to swap it into ranking through the live system.
-- `requiresSameSeedReplacement` is used only in `validity/gates.ts:317` (evidence check); `manager.ts:246` hardcodes `attempt.failureClass !== 'harness_error'`.
+**Impact:** a 2-run season yields a persisted, schema-valid leaderboard that looks like any other; only a stderr warning distinguishes it.
 
-**Root cause:** the replacement policy is implemented as a tested, published library helper that was never wired into the orchestrator or CLI.
+**Fix:** make `runLeaderboard` return nonzero (and skip `writeLeaderboard`) when `warnSmallBoard` fires, or delegate to `evaluatePublicationGate(..., ['--board', path])` and propagate its exit 2.
 
-**Exact fix**
-1. In `src/farmbench/season/orchestration.ts`, add a harness-recovery branch that calls `replaceHarnessFailedAttempt` (imported from `manager.ts`) when `requiresSameSeedReplacement(failureClass)` is true, then executes and scores the replacement through `executeAttempt` so it acquires a real outcome before ranking.
-2. Replace the literal in `src/farmbench/season/manager.ts#replaceHarnessFailedAttempt:246` with `!requiresSameSeedReplacement(attempt.failureClass)`.
-3. Expose a `farmbench season replace-failed-attempt <season-id> <failed-run-id>` command in `src/farmbench/season/cli.ts` that reuses the helper, for operator-driven recovery.
+---
 
-## F3 — High — missing outcome defaults to rankable; declared replacements classify as rankable
+## F2 — High: V10 is never emitted by the automated gate paths [S/R]
 
-**Evidence**
-- P-A: `classify MISSING: exclude=false rankable=true` from `shouldExcludeFromRanking({})` / `isRankable({})`.
-- P-F: `replacement status=declared ... rankableBeforeRun=true` — `replaceHarnessFailedAttempt` creates the replacement with no `outcome`, so `isRankable` returns true before it has run.
-- Source: `src/farmbench/runner/rankability.ts:20-27`, final line `return outcome !== undefined && !RANKABLE_OUTCOMES.has(outcome)`.
-- `validateRunResultRecord` (`results.ts:428` / P-C crash) requires `score.outcome`, so this is latent for persisted cards but live for in-memory attempt arrays (which `buildSeasonLeaderboard` accepts).
+**File/symbol:** `src/farmbench/validity/gates.ts#evaluateValidityGates:240-243` emits V10 only when `evidence.v10 !== undefined`; `src/farmbench/validity/evidence.ts#buildValidityEvidence:49-78` and `#collectAutomatedValidityEvidence:114-142` have no v10 field. `src/farmbench/validity/publish-gate.ts#evidenceFromInput:67-76` is the sole v10 producer.
 
-**Root cause:** the predicate treats "unknown outcome" as "not excluded" rather than "not rankable".
+**Live-caller chain:** `scripts/validity-gates.ts#runSelfCheck:209-213` / `#runCollection:364-374` → `collectAutomatedValidityEvidence` → `validityReleaseReport` → no V10. Only `src/farmbench/cli.ts:214-225` (`validity publish --board`) reaches `evaluatePublicationGate` → v10.
 
-**Exact fix**
-1. `src/farmbench/runner/rankability.ts#shouldExcludeFromRanking`: resolve `const outcome = record.outcome ?? record.score?.outcome; if (typeof outcome !== 'string' || outcome.length === 0) return true; return !RANKABLE_OUTCOMES.has(outcome);`.
-2. Extend `RankabilityRecord` with an optional `status` (e.g. `declared`/`started`/`completed`/`failed`) and return `true` from `isRankable` unless the status is terminal. Pass manifest `status` from `season/manager.ts#SeasonModelAttempt` at the `attempt.ts:540` call site.
-3. Add a unit test asserting a declared replacement is non-rankable and a missing-outcome record is excluded.
+**Probe [R]:** `evaluateValidityGates({})` → ids `V1..V9` only; `--self-check` and `--collect` JSON contain no `v10`; a supplied `rankedAttemptCount:2` makes `V10.pass:false`.
 
-## F4 — Medium — `RANKABLE_OUTCOMES` is not consulted as the single allowlist
+**Fix:** emit `V10: missing()` when evidence is absent, or populate `v10` in `collectAutomatedValidityEvidence` from the leaderboard count.
 
-**Evidence**
-- Live caller search: `RANKABLE_OUTCOMES` appears only at `rankability.ts:9` (definition) and `:26` (inside `shouldExcludeFromRanking`). The docs claim it "lists the eligible outcomes" used across cards, manifests, and gates.
-- `src/farmbench/validity/gates.ts:306-308` hardcodes `outcome.status !== 'completed' && outcome.status !== 'bankrupt'`; `src/farmbench/season/reports.ts#buildSeasonReport` hardcodes the same pair in its `completed` tally; neither imports the allowlist.
+---
 
-**Root cause:** duplicated literals beside the canonical set can drift silently.
+## F3 — Medium: failed-attempt replacement helper has no production caller [S]
 
-**Exact fix:** export `isRankableOutcome(outcome: string | undefined): boolean` from `runner/rankability.ts` (backed by `RANKABLE_OUTCOMES`), and replace the hardcoded comparisons in `validity/gates.ts#evaluateOutcomes` and `season/reports.ts#buildSeasonReport` with calls to it. Add a `// @lat: [[scoring#Rankability and validity gates]]` backlink on the export.
+**File/symbol:** `src/farmbench/season/manager.ts#replaceHarnessFailedAttempt:236`, exported only via `src/farmbench/public/ops-season.ts:47`. `src/farmbench/validity/gates.ts#evaluateOutcomes:354-360` requires replacement evidence, but nothing in the shipped flow creates it.
 
-## F5 — Medium — rankability and minimum-sample state are invisible to the in-season agent
+**Caller chain found:** `tests/unit/season/manager.test.ts:102-138` and the barrel export — no `src/` runtime caller.
 
-**Evidence**
-- P-G: `get_observation` keys contain no rank/sample/leaderboard field; regex scan → `null`; `buildObservation` (2208 lines) has zero rankability references.
-- P-G: 401 registered tools, none rankability-related (`sample_lot`, `get_variety_ranking` are unrelated); `input-schema-fallbacks.ts` and `registry.ts` have no matching names/keys.
-- `rankability.ts` helpers are published only via `src/farmbench/public/ops-runner.ts:137-142` (operator API), not as agent tools.
+**Fix:** call it from `src/farmbench/season/orchestration.ts` when a `harness_error` manifest is produced, and stamp `replacementOfRunId` / `replacementSeedSame` into the outcome evidence consumed by V2.
 
-**Root cause:** benchmark-publication state was never added to the observation projection or tool registry.
+---
 
-**Exact fix:** add a read-only `get_rankability_status` tool in `src/farmbench/tools/registry/observe.ts#observeToolEntries` (or a `rankability` view in `engine/observe.ts#buildObservation`) publishing `RANKABLE_OUTCOMES`, `MIN_RANKED_ATTEMPTS`, current ranked count, `isSmallRankedSample(count)`, and basis. Add a fallback schema entry in `src/farmbench/tools/input-schema-fallbacks.ts` and cite `[[tools#Observations]]`.
+## F4 — Medium: season evidence collector is unreachable [S]
 
-## F6 — Low — `buildLeaderboard` throws on excluded records instead of filtering them
+**File/symbol:** `src/farmbench/season/reports.ts#collectSeasonEvidence:268-289` (default `dominanceSeeds = 2`) is referenced only by `tests/unit/season/orchestration-report.test.ts:155`. `SeasonReport` (`reports.ts:48-63`) has no validity section; `writeSeasonReport:292-299` writes regardless of gate status.
 
-**Evidence**
-- P-C: `buildLeaderboard(mixed) THREW: Cannot rank results that are excluded or carry a failure class`, while `buildSeasonLeaderboard([ok,failed])` returned only `["R-ok"]`.
-- Source: `src/farmbench/runner/results.ts#buildLeaderboard:943-956`; filtering lives in callers `:1192` and `season/reports.ts:120`.
+**Fix:** wire `collectSeasonEvidence` into `src/farmbench/season/cli.ts` before `writeSeasonReport`, and record a validity report in the season artifact.
 
-**Root cause:** fail-closed design is correct but the filtering obligation is implicit in callers.
+---
 
-**Exact fix:** add `options.filterExcluded?: boolean` to `buildLeaderboard` and perform the `isRankable` filter there when set; have `exportLeaderboard` and `buildSeasonLeaderboard` pass it. Document the contract on the exported symbol via a `// @lat:` backlink to `lat.md/scoring.md#Rankability and validity gates`.
+## F5 — Low: `allAttemptsLeaderboard` bypasses the rankability guard by design [S]
 
-## Probe reproduction notes
+**File/symbol:** `src/farmbench/season/reports.ts#buildSeasonReport:171-173` passes `includeExcluded:true` → `src/farmbench/season/reports.ts#buildSeasonLeaderboard:127` → `results.ts#buildLeaderboard` with `allowExcluded:true` (`:976-983`). The board uses the same `Leaderboard` schema as the ranked one.
 
-All probes were run with `bun` against a byte-identical source copy (hash table in [README.md](README.md)) because the `/workspace` mount intermittently returned EIO. Public-surface entry points used: `createRun`, `createSession`, `invokeTool`, `runScriptedFarmYear`, `buildSeasonLeaderboard`, `buildLeaderboard`, `exportLeaderboard`, `validityReleaseReport`, `planSeasonAttempts`/`failSeasonAttempt`/`replaceHarnessFailedAttempt`/`assertSeasonCloseable`, and the `farmbench leaderboard` CLI. No results in this folder are synthesized.
+**Fix:** add a distinct `kind` marker and require an explicit audit flag in `writeLeaderboard`.
+
+---
+
+## F6 — Low: card creation trusts caller-supplied exclusion flag [S]
+
+**File/symbol:** `src/farmbench/runner/results.ts#createRunResultRecord:394-424` accepts `excludedFromRanking?: boolean` from the caller (`:400`) without deriving it from `isRankable`; the consistency check at `:465-481` only catches a failure class on an unexcluded card.
+
+**Fix:** compute exclusion from `isRankable({outcome: score.outcome, ...})` inside the creator.
+
+---
+
+## Severity summary
+
+| ID | Severity | One-line |
+|---|---|---|
+| F1 | High | Small board warned but written and exit 0 [S] |
+| F2 | High | V10 absent from self-check/collect automated paths [S/R] |
+| F3 | Medium | `replaceHarnessFailedAttempt` unreachable in production [S] |
+| F4 | Medium | `collectSeasonEvidence` unreachable; report carries no gate status [S] |
+| F5 | Low | Audit board shares ranked schema and bypasses guard [S] |
+| F6 | Low | `createRunResultRecord` trusts caller exclusion flag [S] |

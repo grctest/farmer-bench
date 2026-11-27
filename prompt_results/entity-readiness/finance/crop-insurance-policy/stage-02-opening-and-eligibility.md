@@ -1,26 +1,20 @@
-# Stage 2 — Opening and eligibility (crop insurance)
+# Stage 2 — Opening and eligibility (`crop insurance policy`)
 
-Verdict: **pass** — enrollment checks crop/coverage/deadline/uniqueness, stores a unique policy id, and never posts cash at opening (premium bills once at night). Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Functional (source-verified).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tool | `enroll_insurance` (`tools/registry/insurance.ts:66-241`) with `action=enroll|cancel|renew`. |
+| Schema | Generated closed keys admit `crop`, `coverageLevel`, `insuredAcres`, `policyId`, `fields`, `unitStructure`, `action`; caller price keys are echoed as ignored. |
+| Availability | No domain prerequisite; phase M/A/E. |
+| Handler | Crop must be in `RMA_CROP_PROFILES` (`UNSUPPORTED_CROP`), coverage must be 65/75/80/85, `insuredAcres` finite non-negative, and enrollment refused after `salesClosingDay` (`DEADLINE_PASSED`, `:147-186`); duplicate ids refused (`:193-206`). |
+| Engine | `createInsurancePolicy` computes liability/premium from catalog APH/price and RMA deadlines (`insurance-engine.ts:140-204`); `rmaInsurancePremiumCents` (`:207-215`). |
+| Scheduler/Night | Premium is billed on the stored `premiumDueDay` by `insuranceBillingNight`. |
+| State/invariants | Policy appended to `state.insurance.policies`; invariant guards applied on validated ticks. |
+| Observation/alert | Response reports the full enrolled policy and `ignoredArgs`. |
+| Ledger/NAV | No cash at enrollment; premium posts at Night. |
+| Symbols | `insurance.ts#enroll_insurance`; `insurance-engine.ts#createInsurancePolicy/#rmaInsurancePremiumCents`. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| Crop must be in `RMA_CROP_PROFILES` | source-verified | `insurance.ts:71-77` | pass |
-| Coverage limited to 65/75/80/85 | source-verified | `insurance.ts:79-87` | pass |
-| Sales-closing deadline gate | source-verified | `insurance.ts:89-97` (`DEADLINE_PASSED`) | pass |
-| Unique `policyId`, `ALREADY_FILED` on duplicate | source-verified | `insurance.ts:103-110` | pass |
-| Premium from catalog, not caller | source-verified | `insurance.ts:127-143` (`rmaInsurancePremiumCents`) | pass |
-| Rejected opening posts nothing | source-verified | all rejection arms return unchanged `state` | pass |
+**Evidence matrix:** eligibility gates and deadline — source-verified; rejected enrollment posts nothing (handler returns original state) — source-verified; unique id — source-verified.
 
-## Full trace
-
-- **Public tool/action + schema:** `enroll_insurance` / `enroll`; phase M/A/E; generated schema.
-- **Registration/availability:** one entry, order 23.
-- **Handler:** `insurance.ts#enroll_insurance:66-165` — `createInsurancePolicy` with catalog APH/price/premium and `RMA_INSURANCE_DEADLINES`.
-- **Engine mutation:** `state.insurance.policies` append only; no cash at open.
-- **Scheduler/Night:** `insuranceBillingNight` posts farmer-paid premium on `premiumDueDay` (day 200).
-- **Persisted state/invariants:** policy id uniqueness; `settledYear`/`settledCents` guard double pay.
-- **Observation/alert:** `DEADLINE_PASSED` is specific and non-destructive.
-- **Ledger/NAV:** premium posted once at night (`insurance-night.ts:79-100`), not at enrollment.
-- **Fix refs:** none blocking.
+**No finding at this stage.** **Regressions:** positive — enrolling on day 74 with a supported crop stores a policy with 74/196/227 deadlines; negative — enrolling on day 75 returns `DEADLINE_PASSED` with no policy.

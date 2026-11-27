@@ -1,25 +1,19 @@
 # Stage 3 — Nitrogen to protein
 
-The persona's core lever is whether nitrogen applied to barley becomes a protein number that survives to the harvested lot. Current source shows the seam is live on both the fertilize and harvest paths: a field `proteinInputs` record is written when N is applied and consumed at harvest. The number does **not** flow through `harvestGrade`; it flows through the separate malting branch.
+Check: Trace `barleyProteinPctFromNitrogen`; does the computed protein land on the harvested lot?
 
 ## What works
 
-- `crop-operations.ts:272` writes `proteinPct: barleyProteinPctFromNitrogen({...})` onto the field when a fertilize order completes; `field-state.ts:152` declares the `proteinInputs` seam and `invariants-foundation.ts:109-118` validates its fields. [[lat.md/crops#Nutrients and fertilizer]]
-- At harvest, `crop-completion.ts:931-952` reads `field.proteinInputs`; when `proteinPct` is absent it recomputes from N rate/timing/soil supply (`crop-completion.ts:935-943`) and feeds the result to `maltingBarleyQuality` (`:945`).
-- The computed protein lands on the lot twice: `harvestReport.proteinPct` (`crop-completion.ts:1145-1147`) and a top-level `proteinPct` on `realizedQualityLot` (`:1186-1191`), which `readGrainLotQuality` reads back (`harvest.ts:448-455`).
+Yes. `barleyProteinPctFromNitrogen` (`src/farmbench/engine/crop-nutrients.ts:127-145`) computes 7-16% protein from N rate, timing uplift and soil supply. `crop-completion.ts:1802-1815` calls it when `field.proteinInputs` exists; protein is stored on the lot and harvest report (`:2272-2274`) and read back by `readGrainLotQuality` (`harvest.ts:673-678`). A second live caller is `crop-operations.ts:345`.
 
 ## What is broken or missing for an AI agent
 
-- Protein is only stored/consumed for `barley` (`crop-completion.ts:931`); the same N program on wheat/corn never writes a protein spec, so the persona must select barley to use the lever.
-- If nitrogen was applied before the `proteinInputs` seam existed or via a path that does not write it, harvest falls back to `maltingFactor = 0.7`, `grade = 'feed'` (`:953-957`) with no per-lot explanation in the result data.
-- `harvestGrade` does not accept protein in its signature (`harvest.ts:84-89`), so an agent reading only the grade cannot tell a high-protein lot from a low-protein one except through `saleableLots.proteinPct`.
+If `field.proteinInputs` is absent, `maltingFactor` silently becomes 0.7 and grade `feed` (`crop-completion.ts:1824-1827`), so a malting-intent plot without a protein spec is downgraded without an explicit rejection code.
 
 ## How to fix
 
-Emit the protein spec and the reason for a feed fallback in the harvest work-order result data; extend harvest grade formation to include protein for all small grains, not only the malting branch.
+Emit a `PROTEIN_SPEC_MISSING` notice and require the spec for malting-designated crop plans rather than silently falling back.
 
 ## Evidence
 
-- `src/farmbench/engine/crop-operations.ts:272` → `state/field-state.ts:152` → `crop-completion.ts:931-952` → `crop-quality.ts:665` → `crop-completion.ts:1145`/`:1186` — full live caller chain.
-- `src/farmbench/engine/harvest.ts:84-98` (`harvestGrade` signature, no protein).
-- No runtime probe (F-09). [[lat.md/crops#Crop quality and rotation memory]]
+Source-verified by the cited file/symbol pairs and live-caller chains; no runtime dispatcher probe was executed.

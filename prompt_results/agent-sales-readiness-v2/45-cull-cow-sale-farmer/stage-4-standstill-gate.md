@@ -1,25 +1,14 @@
 # Stage 4 — Standstill gate
 
-The persona expects a standstill gate to block an ineligible cull. It does block real sales, but the "unified" gate is called with incomplete context and is invisible in `get_observation` before the mutation.
+**Question.** Does `saleGateForHerd` block an ineligible cull or merely advise? **Verdict: REAL BLOCK.**
 
-## What works
+**Evidence legend.** `[SV]` = source-verified by direct read of the cited file/symbol and its live-caller chain. `[RP]` = fixed-seed `--seed 1` dispatcher probe — **not executed** in this audit. No live model provider was invoked.
 
-- `sellLivestock` checks `arrivalStandstill` directly (`src/farmbench/tools/livestock/registry-livestock.ts:1346-1360`; definition at `src/farmbench/engine/livestock-husbandry.ts:942`), returning `arrival.code` with `daysRemaining` and `reason` and unchanged state. [[lat.md/compliance-trade#Food safety]]
-- Quarantine (`registry-livestock.ts:1361-1367`) and withdrawal via `checkLivestockSaleAllowed` (`:1368-1386`) also block with specific codes/data.
-- `saleGateForHerd` (`src/farmbench/engine/livestock-cohorts.ts:1287`) is called at `registry-livestock.ts:1389` and enforces quarantine, withdrawal, deadstock and (when given `gateContext`) standstill; it also rejects scoped dead individuals (`:1394-1440`).
-- The alternative `cull_livestock` outlet calls the unified `livestockSaleGate` (`src/farmbench/tools/registry/animal-care.ts:659-684`), which forwards gate codes and data. [[lat.md/livestock-systems#Disease and health]]
+**Verification boundary.** `bun` is not on PATH and `node_modules/.bin` plus several CLI modules return injected `Input/output error` in this environment, so no runtime season probe was run. Every finding is backed by a file/symbol pair plus its live-caller chain; no probe result is claimed.
 
-## What is broken or missing for an AI agent
+- `[SV]` `saleGateForHerd` (`livestock-cohorts.ts:1493-1545+`) returns `allowed:false` with `WITHDRAWAL_BLOCKED`, `QUARANTINE_BLOCK`, `STANDSTILL_BLOCK`, `DEADSTOCK_NOT_SALEABLE`; dead scoped ids checked first (`:1525-1537`).
+- `[SV]` Chain: `sellLivestock` -> `liveHeadSaleGateBlock` (`registry-livestock.ts:2252`; helper `:2082-2148`) -> `livestockSaleGate` (`livestock-sale-gate.ts:274`) -> `saleGateForHerd` (`:360-378`). `cull_livestock` uses same gate (`animal-care.ts:899-901`).
+- `[SV]` All blocks (standstill `:304-318`, quarantine `:319-328`, radius/control-zone `:329-358`, withdrawal `:360-378`, deadstock `:380-397`) return before ledger posting at `registry-livestock.ts:2344-2363`.
+- `[SV]` Second caller in milk handler (`registry-livestock.ts:1265-1273`) confirms it is not dead code.
 
-- `sellLivestock` calls `saleGateForHerd` with `(herd, treatments, ticks, animalIds)` but no `gateContext.movements/clockOrdinal` (`registry-livestock.ts:1389`), so its standstill branch (`livestock-cohorts.ts` gate context block) is dead on this path; a separate standalone check (`:1346`) must agree with it. Two owners for one gate can drift.
-- `HerdObservation` has no standstill/withdrawal field; only `get_herd_status`/`standstill_status` publish them, so `get_observation` cannot warn the agent before it attempts the sale.
-- Gate rejections carry `daysRemaining`/`reason` but no `enablingTool` or `retryAfterDays`, so the agent must infer that waiting (via `advance_one_day`/`end_day`) is the recovery action.
-
-## How to fix
-
-- Pass full `gateContext` from `sellLivestock` and delete the duplicated standalone check; add `standstill`/`withdrawal` views to `HerdObservation` and an `enablingTool`/`retryAfterDays` on each rejection.
-
-## Evidence
-
-- `src/farmbench/tools/livestock/registry-livestock.ts:1346-1440`; `src/farmbench/engine/livestock-cohorts.ts:1287`; `src/farmbench/engine/livestock-husbandry.ts:942`; `src/farmbench/tools/registry/animal-care.ts:659-684`. [[lat.md/livestock-systems#Disease and health]]
-- Probe availability: `--seed 1` blocked by EIO; gate blocking is source-verified (v1 observed `STANDSTILL_BLOCK` on a bought herd under a different mount state).
+**Finding (LOW).** `slices.culls` (`observe-views.ts:859-871`) has no gate fields, so blocks are discovered only by attempting the sale. **Fix:** add `gateCode`/`daysRemaining` from `liveHeadSaleGateBlock` to the slice.

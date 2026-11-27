@@ -1,31 +1,10 @@
-# Stage 1 — Orientation
+# 1 — Orientation (seed 1)
 
-## Question
+The `--seed 1` public surface exposes grid reads but no close-path or worker-count control; both Night-close paths are internal computations, not tools.
 
-Under `--seed 1`, which night-close path does a run actually use, and can an agent see or vary worker count through the public tool surface?
+- `[PROBE]` `bun run farmbench smoke --seed 1` advances four phases, ends at day 2 / morning / tick 4, and prints `stateHash e4f7b0d0af969c2fb421411ec6b3aed600c8131664f38a56de6895b335b58e8a` with the notice "This smoke test does not run farm mechanics and is not a scored benchmark run." The smoke driver is clock plumbing only (`src/farmbench/cli.ts` smoke command); it never invokes a close path.
+- `[SOURCE]` Public grid reads are registered in `src/farmbench/tools/registry/grid.ts:78-183` (`get_grid_status`) and `src/farmbench/tools/registry/observability-variable-rate.ts`. The tool registry (`src/farmbench/tools/registry.ts`) contains no `night_close`, `parity`, `shard`, or `worker` tool; `set_workers_comp` (`src/farmbench/tools/registry/labor-payroll.ts`) is a workers'-compensation insurance flag, not a compute knob. This matches `lat.md/spatial-realism.md#Parallel determinism and caching` only in intent — the documented guarantee is not agent-observable.
+- `[SOURCE]` `--cellM` is the only spatial knob on the CLI (`src/farmbench/cli/commands/run.ts:66-69,270`); `--workers` is absent. `lat.md/spatial-internals.md#Shards and reference close:29` confirms threaded fan-out lives in `scripts/bench/parallel-workers.ts`, not in `engine/`.
+- `[SOURCE]` `runTick` (`src/farmbench/engine/tick.ts:80-106`) advances the clock and runs the canonical systems; the grid tick enters via the agronomy system (`src/farmbench/engine/agronomy.ts:1652`), not either close path.
 
-## What an agent can observe
-
-The `smoke --seed 1` probe advances four phases (`finalClock {day:2,phase:"morning",ticks:4}`) and explicitly reports it "does not run farm mechanics and is not a scored benchmark run." The run lifecycle is `createRun → endPhase → runTick` (`src/farmbench/engine/facade.ts#createRun`, `#endPhase`; `src/farmbench/engine/tick.ts#runTick`). Neither `tick.ts`, `facade.ts`, nor any file under `src/farmbench/runner/` imports a night-close/shard symbol — a repo-wide grep over `src/farmbench/runner/**/*.ts` for `nightClose|referenceNightClose|gridShardSum|herdShardSum|recombineNightClose|planGridShards|planHerdShards|hashF32|benchNightClose` returned **no files**.
-
-The public tool registry exposes 427 tools. Filtering their names for a compute-worker control returned only `set_workers_comp`, which is a workers'-compensation insurance flag in `src/farmbench/tools/registry/labor-payroll.ts`, not a thread/worker-count knob. Grid reads are `get_grid_status` and `report_grid_outage`. There is no `set_workers`, `--workers`, `shard_count`, or `night_close` tool.
-
-## What works
-
-- The standard `--seed 1` run is deterministic and advances the four-phase clock (`lat.md/simulation.md#Phase clock`).
-- The two close paths are pure engine functions reachable by direct import and by tests/bench scripts; their metadata honestly reports `workers: 0, fallback: true` for the reference path and `workers: 1, fallback: false` for the inline path (probe).
-
-## What is broken or missing for an AI agent
-
-- **No orientation to parity.** No observation field, tool, or CLI command surfaces `nightCloseSync`/`nightCloseShardedInline`, their values, or a parity verdict. `buildObservation` has no parity field; `bun run farmbench --help` has no parity/perf subcommand.
-- **No worker-count control exists on the public surface.** `lat.md/spatial-realism.md#Parallel determinism and caching:19-23` describes sharded vs single-threaded close, but an agent playing the published tool surface has no way to select a worker count or even observe that the comparison exists.
-- The only worker-count surface is an operator bench flag: `scripts/bench/parallel-bench.ts:115` (`--workers 0,1,2,4,8`) and `scripts/bench/parallel-workers.ts#nightCloseParallel:34-42`.
-
-## Fix
-
-1. Add a read-only `get_night_close_parity` tool to `observabilityToolEntries` returning the last computed sync/sharded values, bit-identity, and the digest, so an agent can see the comparison.
-2. If multi-worker parity is meant to be a public guarantee, add an explicit, validated `workers` option to the engine close input and a dispatcher/bench route that reaches `nightCloseParallel`; otherwise document that parity is operator-bench-only and remove the public "sharded close" claim.
-
-## Evidence citations
-
-Probe fields `toolCount`, `computeWorkerKnobToolNames`, `gridReadToolNames`, `sync.meta`, `sharded.meta`; `bun run farmbench smoke --seed 1`; `src/farmbench/tools/registry.ts#listTools:452`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/facade.ts#endPhase`; `lat.md/spatial-realism.md#Parallel determinism and caching:19-23`.
+**Works:** the agent can read seeded grid state and advance phases. **Broken for an agent:** it cannot select a worker count, request a parity run, or see a parity verdict through any public tool. **Fix:** add a read-only `get_night_close_parity` tool that reports worker counts, both values and digests, and wire `--workers` only into the harness/bench surface (never into hashed run state).

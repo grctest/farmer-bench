@@ -1,56 +1,45 @@
-# Stage 6 — Payroll, morale, and retention
+# Stage 6: Payroll, morale and retention
 
-**Stage verdict:** Partially functional. Wages accrue at the hired band and settle once, penalties and comp premium are state-derived and posted by a single tool, and low morale produces a real seeded quit. `wagesPayableCents` is absent from NAV liabilities and the worker-level failed-review branch of `settleWorkerPay` is dead.
+## Auditor stance
 
-## What the stage must do
+Persona: seed `farmbench-audit-049-foreman` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus one hired/promoted foreman with hands beneath, horizon 365 days / M-A-E-N. The foreman is working capacity that arrives on time and disappears at day end.
 
-`settleWorkerPay` must pay the foreman at the hired wage band once, `payrollPenaltyCents` and `workersCompPremiumCents` must be applied, and `moraleBand`/`resignationRisk` must be live. Low morale or high resignation risk must produce a real quit/no-show risk, and `postLedgerEntry` must post wages once without duplicating across the Night pass.
+**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `settleWorkerPay` zeroes `payAccruedCents`, records `lastSettledPayCents`, accrues to `wagesPayable` once at Night | `engine/labor.ts:125-167`; `labor-system.ts:861-869` | source-verified |
-| Wage band honored: pay from `hourlyWageCents`, overtime ×1.5 | `labor.ts:86-101`; `tools/registry/labor.ts:170-189` | source-verified |
-| `pay_payroll` posts `{labor debit, cash credit}` + comp premium `{insurance debit, cash credit}` once | `tools/registry/labor-payroll.ts:89-124` | source-verified |
-| `payrollPenaltyCents` compounds and posts once via `payrollPenaltyNight` with `payrollPenaltyAssessedCents` guard | `labour-management.ts:731-744`; `finance/payroll-night.ts:100-143` | source-verified |
-| `workersCompPremiumCents` derived from covered share of settled pay, not caller input | `labor-payroll.ts:54-80`; `labour-management.ts:747-752` | source-verified |
-| `resignationRisk` drives a real seeded quit at morale ≤15 | `crew-morale.ts:12-15`; `labor-system.ts:817-846` | source-verified |
-| `moraleBand` is live in `workerPerformanceReport` | `crew-morale.ts:5-10`; `worker-performance.ts:316-323` | source-verified |
-| `wagesPayableCents` excluded from NAV liabilities | `scoring.ts:1015-1028` (`outstandingObligationsCents`) | source-verified |
-| `WorkerState.reviewState` is never written; its `settleWorkerPay` branch is dead | `labor.ts:130-132`; caller scan (no writer) | source-verified |
-| Runtime pay/quit settlement | none — no authorized probe | not re-probed |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Wages | settleWorkerPay (labor.ts:169-211) via Night pass (labor-system.ts:1052) | source-verified | paid from WorkerState.hourlyWageCents once per settlement |
+| Penalties/comp | payrollPenaltyCents (labour-management.ts:776); workersCompPremiumCents (:792) | source-verified | applied in Night finance pass (labor-system.ts:1193-1219) |
+| Morale/retention | moraleBand/resignationRisk (crew-morale.ts:6,13); quit draw (labor-system.ts:977-1005) | source-verified | low morale and fatigue produce real resignation with wages payable |
 
-## Full trace
 
-**Public tool / action + exact schema.** `pay_payroll` (domain `labor`, action `pay`, phase `M/A/E`, `tools/registry/labor-payroll.ts:15-24`): generated schema admits `amountCents`/`amount_cents`, `worker_id` and common keys (`input-schema-fallbacks.json` `pay_payroll`; COMMON at `input-schema-fallbacks.ts:422-443`). `set_workers_comp` (`:173-232`) admits `covered`/`workersComp`/`workers_comp`/`workersCompCovered`. `get_worker_performance` (`labor-performance.ts:108-146`) is read-only `phase:'*'`.
+## Complete trace (all gates, source-verified)
 
-**Registration / availability predicate.** Single registrations (`registry.ts:432-441`). `pay_payroll` has no `available` predicate; its handler rejects when `labour === undefined || wagesPayableCents <= 0` with `VALIDATION_ERROR` (`labor-payroll.ts:26-33`). `set_workers_comp` rejects unknown/unemployed workers (`:196-208`). All are provider-visible (`registry.ts:520-522,586-599`).
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-**Handler.** `pay_payroll` bounds `amountCents` to `(0, wagesPayable]` (`:34-49`), computes covered share from `lastSettledPayCents` (`:54-80`), checks cash (`:82-88`), posts ledger lines (`:89-124`), and reduces `wagesPayableCents` by the paid amount (`:125-156`). `set_workers_comp` writes `workersCompCovered` on the seam (`:221-228`).
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
 
-**Engine mutation.** Night `createLaborSystem.map` calls `settleWorkerPay(next, failedPayCents>0 ? failedPayCents : undefined)` (`labor-system.ts:861-869`), accumulates `wagesPayable` (`:869`), ages the payroll deadline and quotes (never posts) the penalty (`:968-1009`), and persists `labour` with `wagesPayableCents`, `payrollDueDay`, `payrollOverdueDays` (`:1036-1050`). `pay_payroll` then posts and reduces the payable.
 
-**Scheduler / Night caller.** `createLaborSystem` runs every tick (`tick.ts:26-43,80-106`). `payrollPenaltyNight` runs in the fixed finance Night order (`finance-system.ts`; `finance-night.md:15`). `advanceDelegationNight` precedes payroll so failed reviews withhold before settlement (`labor-system.ts:674-699`). `runNightDomainPasses` advances reliability/performance before the wage write (`labor-system.ts:583-614`).
+## Stage-specific trace
 
-**Persisted state + invariants.** `LabourState` fields on `state.labour` (`labor.ts:59-72`). Ledger balance checked by `assertLedgerBalanced` (`ledger.ts:214`; `invariants.ts:698`), cash reconciled to ledger (hub check `invariants.ts:11`). Wage/comp amounts are safe integers (`labour-management.ts:731-752`, `labor-payroll.ts:39-49`). All pass source review.
+A quitting foreman is removed from `employed`, so `workerAvailable` and `canSupervise` drop them; delegated work stays queued for owner or another qualified hand.
 
-**Observation / alert.** `PAYROLL_NOW` notice names `pay_payroll` (`labor-system.ts:993-1005`); `PAYROLL_LATE_PENALTY` notice quotes the compounding fine (`payroll-night.ts:143-154`). `get_upcoming_obligations` aggregates wages payable into the payable wall (`finance.md:35`). `readiness.crew` publishes `payAccruedCents`/`payrollOverdueDays` via `crewPayRampProjection` (`observe.ts:1830-1835`).
+## Stage findings and fixes
 
-**Ledger / NAV settlement.** Wages post **only** through `pay_payroll` (`labor-payroll.ts:89-124`), so no double-post across the Night pass. Comp premium is priced from `lastSettledPayCents` of covered hands (`:62-80`). NAV carries `cash` (`scoring.ts:508`) and `outstandingObligationsCents` (`:1015-1028`) — the latter omits `wagesPayableCents` (FW-08). Withheld pay stays in `withheldPayCents` and never re-enters cash in source. All `source-verified`; none `runtime-probed`.
 
-**Exact source symbols.** `settleWorkerPay` `labor.ts:125`; `failedReviewWithholdingCents` `:169`; `workerAvailable` `:191`; `pay_payroll` handler `tools/registry/labor-payroll.ts:24`; `payrollPenaltyCents` `labour-management.ts:731`; `workersCompPremiumCents` `:747`; `resignationRisk` `crew-morale.ts:12`; `moraleBand` `:5`; `payrollPenaltyNight` `finance/payroll-night.ts:19`; `outstandingObligationsCents` `scoring.ts:1015`. All `source-verified`.
 
-## Gate detail
+## Positive / negative regression scenarios
 
-- **Exposed:** pass — three tools, one registration each, generated schemas admit all handler args.
-- **Reachable:** pass — `pay_payroll` visible and guarded by positive payable; comp flag tool guarded by employment.
-- **Executed:** pass — dispatcher validation/normalization reach real handlers; Night pass runs unconditionally.
-- **Effective:** partial — wages/penalty/premium/quit are real; NAV understates unpaid wages (FW-08) and the worker-review withholding arm is dead (FW-09).
-- **Observable and recoverable:** pass — payroll notices name enabling tools; rejection codes specific.
-- **Settled and durable:** partial — ledger balanced and one-shot, but NAV liability gap (FW-08).
-- **Repeatable and economical:** technical pass; economic Not verifiable — no foreman wage-return measurement and no probe.
-
-## Findings touching this stage
-
-FW-08 (Medium), FW-09 (Low). See `findings-and-fixes.md`.
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

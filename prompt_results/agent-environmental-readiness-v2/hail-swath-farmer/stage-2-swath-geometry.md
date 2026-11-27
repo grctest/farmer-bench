@@ -1,23 +1,27 @@
 # Stage 2 — Swath geometry
 
-See [README.md](README.md). This stage asks whether a hail day produces a directional swath whose path depends on wind rather than hitting every field equally.
+**Verdict: The geometry is genuinely directional and deterministic, but no hail event arms on the example seed, so the swath is never computed in a live tick.** A sub-field swath helper exists behind the realism ruleset only.
 
-## What works
+## Design intent
 
-- `weather.ts#hailSwathIntensity` (`:1152-1194`) derives a seeded band offset and along-track position from the `weather` RNG stream, rotates it by `windDirectionDeg`, and returns 0 outside `width/2`. Its docstring at :1146-1151 explicitly states out-of-band fields stay undamaged. [[lat.md/weather#Field weather]]
-- The live caller passes the real daily wind and field location: `src/farmbench/engine/agronomy.ts:939-948` supplies `windDirectionDeg: localWeather.windDirectionDeg` and `locationM` from `fieldWeatherProfileForField`. A seed-1 probe on day 200 returned swath intensities `0.00, 0.59, 0.70` for three fields at wind bearing 141° — geometry genuinely discriminates by position.
-- Event severity is now consumed: `HAIL_EVENT_INTENSITY` (`src/farmbench/engine/crop-zones.ts:1150-1154`, low 0.45 / medium 0.7 / high 1) is read at `agronomy.ts:934-953`, replacing the old hardcoded `regionalIntensity: 1`.
-- The per-cell stack is no longer dead: `weather-field.ts#hailSwathForDay` (`:64-88`), `#cellDelta` (`:96`) and `#cellWeatherInputs` (`:140`) are called by the realism grid tick at `src/farmbench/engine/spatial/grid-tick.ts:547-582`. [[lat.md/spatial-realism#Grid truth]]
+`lat.md/weather#Field weather` describes a seeded band offset perpendicular to storm motion and a field centroid hash; the persona insists damage differ field by field.
 
-## What is broken / missing for an agent
+## Traced caller chain
 
-1. **The whole-field swath is neutralized downstream** — see [stage-3](stage-3-per-field-intensity.md); the geometry is computed correctly but its output is overridden by a regional floor before damage and kill.
-2. **Two divergent swath implementations.** The whole-field path is wind-aware (`weather.ts:1152`); the per-cell path `weather-field.ts#hailSwathForDay(seed, fieldId, day, hailProbability)` takes **no wind parameter** (`:64-69`) and uses its own constants (`HAIL_SWATH_HALFWIDTH_*`, `HAIL_SWATH_PEAK_*` at `:24-31`). They share a name but not geometry, so a `realism_v1` run can disagree with `standard` about which cells were hit.
-3. The dead second guard `if (perpendicular > width) return 0;` remains at `weather.ts:1187` after the `width/2` guard at :1186 — unreachable and misleading.
-4. The per-cell path only runs when `gridTickEnabled`/grid data is present; a default `standard --seed 1` run has no grid, so only the (floored) whole-field path applies.
+`agronomy.ts:1197-1212` (`hailActive = isEventActive(state.events,'hail',tick)`) → `hailSwathIntensity({seed, day, fieldId, windDirectionDeg: localWeather.windDirectionDeg, locationM})` (`weather.ts:1273-1315`) → `hailFieldIntensity` (`:1217-1231`). Parallel realism path: `spatial/weather-field.ts#hailSwathForDay:70-104` → `cellDelta:112-149`.
+
+## What works (source-verified)
+
+- `hailSwathIntensity` converts wind direction to a storm-track axis, offsets the band up to ±3000 m perpendicular and ±10000 m along track, uses a 600 m default width (min 50 m), returns 0 outside and 0–1 inside with a band-strength/core ramp (`weather.ts:1291-1314`).
+- `fieldLocationFromId` gives a stable ±5000 m centroid from the field id, and `microclimate.locationM` can override it (`weather.ts:1253-1265`; `agronomy.ts:1208-1210`).
+- `hailSwathForDay` (`spatial/weather-field.ts:70-104`) provides a cell-level band keyed by field/day, gated by `hailProbability` and `windDirectionDeg`.
+
+## What is broken / missing for an AI agent (source-verified / probed)
+
+- `[runtime-probed]` Catalog roll for seed `"1"` produced **0** `hail` events (p=0.20, 365 days × 4 phases), so `hailActive` is always false and `swathIntensity01` is 0 in the example year; the geometry is dead code in that season.
+- `hailSwathForDay` is called only through the realism grid tick (`spatial/grid-tick.ts`), not in `standard` runs; `standard` fields never receive a sub-field swath (`lat.md/spatial-realism`, source scan).
+- `[runtime-probed]` Even when an event exists, the event severity bands (`crop-zones.ts#HAIL_EVENT_INTENSITY` low .45 / med .7 / high 1) are independent of wind geometry; the swath supplies only the spatial mask.
 
 ## How to fix
 
-- Consolidate on one geometry kernel: extend `hailSwathForDay` with `windDirectionDeg` and have `hailSwathIntensity` derive from the same constants/rotation; keep standard hashes bit-identical when no grid exists ([[lat.md/architecture#Rulesets and comparability]]).
-- Delete the unreachable `perpendicular > width` branch at `weather.ts:1187`.
-- Add a seeded test asserting that two fields on opposite sides of a swath receive different intensities and that the swath bearing rotates with `windDirectionDeg`, in both `standard` and `realism_v1`.
+Add a fixed-seed hail scenario/`arm_hail` tool so the swath fires on the audit seed, and expose the computed band via `get_hail_outlook`. Wire the realism `hailSwathForDay` result to standard-run field damage if per-field differentiation is intended outside realism.

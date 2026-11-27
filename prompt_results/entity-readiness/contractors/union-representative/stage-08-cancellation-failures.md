@@ -1,59 +1,55 @@
-# Stage 8 — Cancellation, penalties and failure modes
+# Stage 8: Cancellation, penalties and failure modes
 
-**Stage verdict: Partially functional.** Rejection codes are specific and
-non-destructive, and a failed debit never mints cash. There is no consultation
-cancellation path, and the letter-route path misreports a failed debit as
-`dispatched`.
+Checks non-destructive rejection codes and that no path charges without advice.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_consultation` (order 92.6, domain `observe`, phase `M/A/E`; actions request/status/apply_advice/cancel/resolve_second_opinion) and `consult_union_rep` (order 92.65, domain `observe`, phase `M/A/E`); alias `request_consultation` → `manage_consultation` via `CONSULTATION_TOOL_ALIASES` |
+| Exported schema | `manage_consultation` has a hand-written closed schema admitting action/verb, specialistId/specialist_id, topic/subject, brief/question, requestKey/key, id variants with conditional required clauses. `consult_union_rep` declares no inputSchema; `TOOL_REGISTRY` generates a closed fallback from `fallbackArgKeysFor('consult_union_rep')` = `['action'] + COMMON_TOOL_ARG_KEYS`, which does not contain brief/question/requestKey/letterId (H-1). Dispatcher validation uses the broad open `validationInputSchema`, so direct calls still pass. |
+| Registration / availability | `consultationToolEntries` spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` throws on duplicate names at module load; no `available`/`prerequisite` filter, so both entries are provider-visible and phase-available in M/A/E. |
+| Handler | `manage_consultation` case 'request' → `requestConsultation`; case 'cancel' → `cancelConsultation`; `consult_union_rep` → `requestConsultation(state,'union_rep','labour',brief,...,requestKey)`; `pay_payroll` → `unionRepLabourBlock`. |
+| Engine mutation | Appends a `ConsultationRecord` to `extendedSystems.consultations.requests`, posts a balanced `professional_fees` debit / `cash` credit of 5,000c, and recomputes `finance.cashCents` from the ledger. |
+| Scheduler / Night caller | `advanceConsultationNight` is called from `src/farmbench/engine/finance-system.ts#createFinanceSystem` on Night; resolves due replies on the isolated `consult.reliability` stream. |
+| Persisted state / invariants | `extendedSystems.consultations.requests`; caps `MAX_CONSULTATIONS`=24 and `MAX_CONSULTS_PER_SPECIALIST`=6/year; validated by `assertConsultationState` in `invariants-extra.ts`, reached from `assertStateInvariants`. |
+| Observation / alert | `consultationAlerts` (pending/ready/expired, deadlineDay=arrivalDay) is spread into observation via `observe-views.ts#buildObservationContext`; `CONSULT_REPLY_READY` notice on resolution; `manage_consultation status` publishes fee, lag, accuracy, bias, topics, confidence, suggestion and expiry. |
+| Ledger / NAV settlement | `postLedgerEntry` debits `professional_fees` 5,000c / credits `cash`; cancel refunds by crediting `professional_fees` and debiting `cash` for union_rep; `scoreFarmRun` reads `computeNav` from ledger-derived cash. |
+| Exact source symbols | `consultation.ts#requestConsultation#cancelConsultation#advanceConsultationNight`; `core/errors.ts#TOOL_RESULT_CODES` |
+
+## Stage-specific reality
+
+`cancelConsultation` returns `NOT_FOUND` for unknown id, `PRECONDITION_FAILED` for a resolved consult, and refunds only unreplied union_rep/accountant consults (`consultation.ts:1300-1354`). `requestConsultation` emits `UNKNOWN_SPECIALIST`, `VALIDATION_ERROR` (topic/brief/horizon), `DUPLICATE_CONSULT`, `RECORD_CAP_EXCEEDED` and `INSUFFICIENT_FUNDS`, all leaving state unchanged. Reply resolution never charges again; the Night path only writes confidence/suggestion.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Specific early rejections: `UNKNOWN_PRODUCT`, `VALIDATION_ERROR` (topic/brief/scope), `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` | `src/farmbench/engine/consultation.ts:190-226` | source-verified |
-| Rejections return the original `state` unchanged | `consultation.ts:191,194,198,211,215,221,225` | source-verified |
-| No `cancel` action in either public tool | `src/farmbench/tools/registry/consultation.ts:30-85`; `src/farmbench/tools/registry/letters.ts:78-170` | source-verified |
-| Letter dispatcher returns unchanged state on a failed `requestConsultation` | `registry/letters.ts:44-53` | source-verified |
-| `routeLetter` sets `dispatched:true` whenever dispatch does not throw | `src/farmbench/engine/letters.ts:345-366` | source-verified |
-| Duplicate ID is prevented by construction (length-suffixed) and invariant | `consultation.ts:234`; `invariants-extra.ts:1012-1015` | source-verified |
-| Error taxonomy requires typed, non-destructive rejections | `lat.md/error-model.md:13-19` | committed-artifact |
+| Claim | Source symbol / citation | Evidence class | Gate result |
+|---|---|---|---|
+| Specific rejection codes, state unchanged | consultation.ts:303-420,1300-1354 | source-verified | full |
+| Cancellation refund is balanced and once-only | consultation.ts:1312-1353 | source-verified | full |
+| Same-day duplicate can charge twice | consultation.ts:356-376 | source-verified | defect — H-2 |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** `manage_consultation{action:'request'|
-  'status'}`; `manage_mail{action:'receive'|'list'|'open'|'flag'|'route'}`.
-  No cancel/refund action is admitted by either schema. Rejection codes are
-  returned as `ToolInvocationResult.code` and mapped to agent status by
-  `toolStatusForCode` (`src/farmbench/tools/tool-codes.ts`).
-- **Registration / availability predicate.** `M/A/E`, no prerequisite.
-  `route` requires an opened letter (`letters.ts:338-341`) and an exact
-  `toolName` match to `requiredAction` (`letters.ts:306-312`); a mismatch yields
-  `request === null`, so the dispatcher is not invoked and the letter is still
-  stamped `routedTo` with `dispatched` absent.
-- **Handler.** `registry/consultation.ts:27-87`; `registry/letters.ts:69-171`.
-- **Engine mutation.** All `requestConsultation` failure branches return the
-  incoming `state` (`:190-226`); the posting occurs only after all guards pass
-  (`:246-262`). There is no reversing posting anywhere in the consultation
-  module.
-- **Scheduler / Night caller.** `advanceConsultationNight` is pure with respect
-  to cash: it only writes `confidence`/`suggestion` and notices
-  (`consultation.ts:298-344`). A reply that never resolves (e.g. run ends early)
-  leaves the fee spent.
-- **Persisted state + invariants.** Failed calls do not append a record, so
-  id/cap/confidence invariants are unaffected (`invariants-extra.ts:1006-1044`).
-- **Observation / alert.** `route` result advertises `dispatched`,
-  `matchesRequired`, `late` (`registry/letters.ts:158-164`). Because
-  `letterDispatcher` signals failure only by returning unchanged state,
-  `dispatched:true` is returned even on `INSUFFICIENT_FUNDS` or cap failure —
-  a misleading recovery signal.
-- **Ledger / NAV settlement.** Non-destructive on rejection; no money mint.
-  No refund on late, failed, cancelled or unwanted engagements.
-- **Exact source symbols.** `requestConsultation` (`consultation.ts:183`),
-  `routeLetter` (`letters.ts:332`), `letterDispatchRequest` (`letters.ts:302`),
-  `letterDispatcher` (`registry/letters.ts:36`), `invokeToolCore` code narrowing
-  (`dispatcher.ts:1408+`).
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | partial |
+| Observable | full |
+| Settled | partial |
+| Repeatable | source-only |
 
-## Findings referenced
+## Findings
 
-- **M-1** — no cancellation/refund for a pending consultation.
-- **M-2** — letter route reports `dispatched:true` after a failed debit.
-- **M-3** — no duplicate guard; a retry in a later round double-bills.
+H-2, M-2
+
+## Stage verdict
+
+Guard paths are non-destructive with one duplicate-billing hole.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

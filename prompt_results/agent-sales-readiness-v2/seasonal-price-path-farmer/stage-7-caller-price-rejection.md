@@ -1,22 +1,35 @@
-# Stage 7 — Caller-price rejection
+# Stage 7: Caller-price rejection
 
-A forged caller price must never enter settlement; the engine-derived close must win.
+## Claim under audit
 
-## What works
+Is a forged caller-supplied price rejected in favour of the engine quote?
 
-- `[src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS]` (`markets.ts:91-103`) lists eleven price-like aliases. `sell_spot` computes `attemptedSpotPriceArgs(input)` and rejects any of them with `INVALID_SALE` / `CALLER_PRICING_IGNORED` and an `ignoredArgs` payload (`markets-tool-sell-spot.ts:96-101,132-144`) — v1's "exact alias only" gap is fixed.
-- Price is then assigned solely from `counterpartySalePriceCents` or the crop catalog fallback (`markets-tool-sell-spot.ts:150-167`); `sign_marketing_contract` rejects caller prices too (`registry/markets.ts:278+`).
-- `place_limit_order` accepts `priceCents` only as a crossing threshold (`registry/markets.ts:255`), and the nightly executor compares it to the engine quote and fills at `quoteCents` (`market-system.ts:915-919,944-960,962-973`). `[[lat.md/validity#Exploits, metamorphic, and counterfactual]]`
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Sale settlement authority | source-verified | `sell_spot` rejects caller prices with `CALLER_PRICING_IGNORED` (`tools/registry/markets-tool-sell-spot.ts:187-199`) and quotes via `counterpartySalePriceCents` (`:206-210`). `sellSpotLot` posts inventory/ledger (`markets.ts:794+`); `recordBuyerSale` moves buyer standing (`buyer-standing.ts:139-144`). |
+| `spotQuoteForLot` | source-verified | `markets.ts:721,838` caps a caller price at twice the authoritative grade-adjusted quote; sample-grade lots always settle at the engine quote. |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- The fallback schema still advertises `priceCents` for `sell_spot`: `COMMON_TOOL_ARG_KEYS` includes it (`tools/input-schema-fallbacks.ts:424`) and `fallbackArgKeysFor` merges it into every generated schema (`:471-478`); `sell-spot` declares no hand-written `inputSchema`, so `registry.ts:378-397` uses the generated one. A schema-conformant "pass the observed price" call is rejected rather than honoured — safe, but a misleading contract.
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Rejection | `sell_spot` price-like args | schema fallback `priceCents` listed (`tools/input-schema-fallbacks.ts:273`) | `attemptedSpotPriceArgs` → `INVALID_SALE` / `CALLER_PRICING_IGNORED` (`markets-tool-sell-spot.ts:187-199`) | n/a | state untouched on rejection | specific rejection code + ignoredArgs | no cash movement | `markets-tool-sell-spot.ts#sellSpotToolEntries` | source-verified |
 
-- Remove `priceCents` from the per-tool fallback entry for `sell_spot` (and stop the global merge for tools that reject it), or give `sell_spot` a hand-written closed schema with `crop`, `lotId`, `quantity`/`qty`, `scheduleHaul`; keep the `ignoredArgs` rejection and add a schema/handler agreement test.
+## Verdict
 
-## Evidence
+**Fully functional (source).** Caller pricing is rejected outright at `sell_spot` and capped in `spotQuoteForLot`. No runtime probe.
 
-- `markets.ts:91-103`; `markets-tool-sell-spot.ts:96-101,132-144,150-167`; `registry/markets.ts:233-271`; `market-system.ts:915-973`; `input-schema-fallbacks.ts:424,471-478`; `registry.ts:378-397`; `prompt.ts:113`.
-- Forgery probe not run (EIO); rejection verified by handler code and caller chain.
+## Findings raised by this stage
+
+No new finding at this stage.
+
+## Regression scenarios
+
+Positive: forged `priceCents` returns `CALLER_PRICING_IGNORED`. Negative: a forged price changes cash; test must fail.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

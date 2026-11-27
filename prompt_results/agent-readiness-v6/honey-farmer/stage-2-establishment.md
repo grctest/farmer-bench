@@ -1,32 +1,39 @@
-# Stage 2 — Establishment (honey)
+# Stage 2 — Establishment
 
-**Stage verdict:** Partially functional.
+**Question:** Do `establish` and `place`/`plan_move` create real colonies and seams through catalog gates and state-derived siting, with helpers correctly treated as non-tools?
 
-**Scope:** `manage_bees establish`, `place`, `plan_move` and the helpers `parseHiveBriefing`, `upsertApiarySeam`, `requireStandPlan`, `assessHiveSiting`, `geographyForageFactor`, `bloomBonusForField`; siting, distance/night timing, contract terms and unique colony ids.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBees`, `src/farmbench/tools/livestock/registry-apiary-upkeep.ts#planHiveMove` | source-verified | One `manage_bees` entry; upkeep split out. |
-| Provider schema / aliases | `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries`, `src/farmbench/tools/livestock/bees.ts#beesToolEntries` | source-verified | Group registrations. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore` | source-verified | Action routing. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-bees.ts:115` | source-verified | `colonyId = B-${apiary.length+1}`. |
-| Engine mutation | `src/farmbench/engine/bees.ts#createApiarySystem` (708), `src/farmbench/engine/apiary-quality.ts#assessHiveSiting` (621) | source-verified | Colony/siting state. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Apiary night pass via bee system. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-foundation.ts:456` | source-verified | Duplicate colony ids rejected. |
-| Observation | `src/farmbench/engine/observe-views.ts` | source-verified | Apiary alerts. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Establishment posts cash/apiary. |
+| Exactly one `manage_bees` registration | `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` line 41; `beesToolEntries` only registers `get_bee_treatment_guard` (`bees.ts:19`) | source-verified | Pass |
+| `establish` is catalog-gated and posts a balanced debit/credit pair | `lat.md/tool-plumbing.md#Bees and apiary` (`max_colonies`, `hive_value_cents`, ledger pair, deterministic colony ids) | source-verified | Pass |
+| `parseHiveBriefing`, `upsertApiarySeam`, `requireStandPlan`, `assessHiveSiting`, `geographyForageFactor`, `bloomBonusForField` are helpers with live callers | `tools/livestock/registry-apiary-upkeep.ts#parseHiveBriefing/#upsertApiarySeam/#requireStandPlan`; `engine/apiary-quality.ts` helpers | source-verified | Pass |
+| `plan_move` consumes the move plan and emits stress only when health is actually lost | `registry-apiary-upkeep.ts#planHiveMove`, `#withHiveMoveStressNotice` | source-verified | Pass |
+| `createApiarySystem` / `updateColony` exported | `src/farmbench/engine/bees.ts` | source-verified | Pass |
 
-## Positive path
+## Trace
 
-`establish` buys a colony and posts balanced entries; `place` upserts a siting seam; a reserved colony without a stand plan returns `STAND_PLAN_REQUIRED` naming `manage_bees`/`plan_move`.
+- **Public tools/actions:** `manage_bees action:establish`, `action:place`, `action:plan_move`; `get_apiary_quality`.
+- **Handler:** `manageBees` router (`tools/livestock/registry-livestock-bees.ts:156` routes harvest; place at `:129`) delegates to `manageBeesPlace` and apiary-upkeep helpers.
+- **Engine mutation:** new colony entry, apiary seam record, ledger debit (`apiary`) / credit (`cash`), siting/forage factors.
+- **Night caller:** colony feeding/winter/Varroa consequences in the `apiary` tick slot (`engine/tick.ts:33`).
+- **Observation:** colony rows with seam and siting factors; `STAND_PLAN_REQUIRED` with `enablingTool: manage_bees` and `argument: standPlanId` (`lat.md/tool-plumbing.md:39`).
+- **Ledger/NAV:** establishment cost debited; colony value in NAV.
 
-## Negative / guard path
+## What works
 
-Colony ids are derived from `state.apiary.length + 1`. After winter loss removes B-006 from a six-colony array, a new `establish` writes B-006 again, and the next persisted read throws duplicate colony ids.
+The helper boundary is honest: `parseHiveBriefing` validates field/site/stand ids before a seam is written, `requireStandPlan` blocks only paid-pollination colonies, and move stress is emitted only when health actually drops. Establishment books real cash and inventory value.
 
-## Findings
+## What is broken or missing
 
-- HNY-01 (Critical): length-derived colony id reuse — [findings-and-fixes.md](findings-and-fixes.md).
-- HNY-02 (Critical): same-day move notice id collision — [findings-and-fixes.md](findings-and-fixes.md).
+The helper chain has several steps (brief → stand plan → place) that the agent must discover through rejection codes; an initial `place` for a contracted hive returns `STAND_PLAN_REQUIRED` rather than a single combined action. The catalog `max_colonies` cap is enforced but not projected in `get_apiary_quality`, so an agent can hit the ceiling without warning.
+
+## Fix
+
+Add `coloniesUsed`, `maxColonies` and `requiresStandPlan` to `get_apiary_quality`, and include the full `plan_move` → `place` sequence in the `STAND_PLAN_REQUIRED` result.
+
+## Regression scenarios
+
+- **Positive:** `establish` two colonies → two unique ids, one balanced ledger pair; `plan_move` then `place` with `standPlanId` succeeds for a contracted hive.
+- **Negative:** a brief with an invalid `siteKind` is rejected before any seam write; a contracted placement without a stand plan returns `STAND_PLAN_REQUIRED` with the enabling tool.

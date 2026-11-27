@@ -1,34 +1,38 @@
-# Stage 6 — Crop loss and quality — `soybean_aphid`
-
-Loss reaches the lot only through the disease-keyed harvest branches; everything else gets the generic pest-quality floor. Every sale outlet reads persisted grade/value rather than a caller label.
-
-## Evidence matrix
-
-| Claim | Evidence class | Status | Source |
-|---|---|---|---|
-| Generic pest quality floor 0.55 (0.3 in outbreak) and seedbank penalty reach `pestQuality` | source-verified | PASS (generic) | src/farmbench/engine/agronomy.ts#fieldPestQuality:490-528 |
-| Harvest `diseaseFactor` multiplies settled value and can set `US No. 2`/`sample` grade | source-verified | PASS for disease branches | src/farmbench/engine/crop-completion.ts:1884-1955 |
-| `sell_spot`/`settle_elevator` price persisted lot grade and value; caller price cannot upgrade a sample lot | source-verified | PASS | src/farmbench/engine/markets.ts:698-716; market-sale-paths.ts#qualityAdjustedPriceCents |
-| The 0.2 max-loss figure reaches the lot only where a profile-keyed branch exists | source-verified | PARTIAL/FAIL | src/farmbench/engine/crop-completion.ts:1770-1807 |
-| Aphid max loss 0.2 never reaches soybean lot grade | source-verified | FAIL | src/farmbench/engine/crop-completion.ts:1770-1788 (disease branch only) |
-
-## Full trace
-
-- **Public tool/action + exact schema.** `scout_field` (field_work, phase `*`, action `scout`) accepts `fieldId`/`field_id`, optional `zoneId`/`zone_id`; no hand-written schema, so `TOOL_REGISTRY` builds a closed fallback from `input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS:506`. `spray_field` (M/A/E) requires one alternative each for field, product and rate via `registry.ts#REQUIRED_TOOL_ARGS:281-285`; `release_beneficials` (M/A/E) accepts `fieldId`/`field_id` and `beneficialId`/`beneficial_id`. Dispatch enforces schemas through `validateToolArgs` and aliases through `normalizeToolArgKeys`.
-- **Registration and availability predicate.** `TOOL_REGISTRY` is assembled once at src/farmbench/tools/registry.ts#TOOL_REGISTRY:401-450, uniqueness asserted at src/farmbench/tools/registry.ts#TOOL_BY_NAME:453-462; provider visibility excludes placeholders (src/farmbench/tools/registry.ts#providerVisibleTools:541-543) and `exportToolSchemas` publishes closed schemas (src/farmbench/tools/registry.ts#exportToolSchemas:607-639). `availableToolsForState` (src/farmbench/tools/registry.ts#availableToolsForState:519-538) applies phase and domain gates; `scout_field`/`spray_field`/`release_beneficials` carry no hidden pest/state prerequisite beyond a field/crop being present.
-- **Handler.** `invokeTool` (src/farmbench/runner/dispatcher.ts#invokeTool:805,1191,1409) validates then normalizes args before `scout_field`'s handler (src/farmbench/tools/registry/field-work.ts:400-643), `spray_field`'s threshold gate plus `createSprayWorkOrder` (src/farmbench/tools/registry/field-work.ts#spray_field:134-150; src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder:1337-1504), and `releaseBeneficials` (src/farmbench/tools/registry/field-work.ts#release_beneficials:1240-1290).
-- **Engine mutation.** Agronomy nightly pass (src/farmbench/engine/agronomy.ts#createAgronomySystem:670-739) writes `stand.infectionPressure`/`leafWetnessHours` (src/farmbench/engine/crop-zones.ts#cropWeatherStress:1286-1382) and folds generic pest quality into `stand.cumulativeQuality` (src/farmbench/engine/agronomy.ts:1033-1079; src/farmbench/engine/tick.ts#runTick:80-103). Harvest settlement at src/farmbench/engine/crop-completion.ts:1649-1807 converts those factors into inventory lot grade/value.
-- **Scheduler/Night caller.** `runTick` (src/farmbench/engine/tick.ts#runTick:80-103) runs the canonical ordered system set (src/farmbench/engine/systems.ts#standardSystemNames:144-162); `scheduler` precedes `agronomy`, so completed spray/weed/beneficial state is visible to the same tick's pressure and quality math. Work orders queue with `activate_work_order` when resources are unavailable.
-- **Persisted state and invariants.** `field.cropStand.cumulativeQuality`, `field.cropStand.infectionPressure`, `field.beneficials`, `field.weedSeedbank`, `field.scoutingHistory`, `inventory` lots and `ledger.postings`. `assertStateInvariants` (src/farmbench/engine/state/invariants.ts#assertStateInvariants:98) runs on every validated tick and checks ledger/cash, ids and safe integers; it has no pest-specific assertion.
-- **Observation/alert.** `scout_field` publishes pressure components, `treatment`, `epidemiology`, `resistance` and an actionable `advice` string (src/farmbench/tools/registry/field-work.ts:605-641); `get_field_status` publishes wetness/infection readouts (src/farmbench/tools/registry/observability.ts#getFieldStatus:442-462,2373-2385). `buildObservation` (src/farmbench/engine/observe.ts#buildObservation:2170-2176) has no pest threshold alert kind (src/farmbench/engine/observe-alerts.ts (no pest-specific alert kind)).
-- **Ledger/NAV settlement.** Treatment cost enters the ledger only through catalog product price × caller rate (src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder:1337-1504), beneficials post their own cost (src/farmbench/engine/beneficials.ts#releaseBeneficials:72-131), and graded lots are priced at sale (src/farmbench/engine/markets.ts:698-716; src/farmbench/engine/scoring.ts#scoreFarmRun:930). The profile's published treatment cost is not a posting authority.
-- **Exact source symbols.** src/farmbench/engine/pests.ts#PEST_PROFILES:95-249; src/farmbench/engine/pests.ts#advancePestPressure:22-51; src/farmbench/engine/pests.ts#pestDegreeDaysForDay:281-303; src/farmbench/engine/pests.ts#leafWetnessHours:309-334; src/farmbench/engine/pests.ts#diseaseInfectionPressure:340-376; src/farmbench/engine/pests.ts#pestDegreeDayPressure:379-400; src/farmbench/engine/pests.ts#pestDailyGrowth:518-567; src/farmbench/engine/pests.ts#pestLossBand:591-643; src/farmbench/engine/pests.ts#projectResistanceTrajectory:651-686; src/farmbench/engine/pests.ts#pestTreatmentDecision:419-475; src/farmbench/engine/pests.ts#economicThresholdPressure:478-515; src/farmbench/tools/registry.ts#TOOL_REGISTRY:401-450; src/farmbench/runner/dispatcher.ts#invokeTool:805,1191,1409; src/farmbench/engine/observe.ts#buildObservation:2170-2176; src/farmbench/engine/scoring.ts#scoreFarmRun:930; src/farmbench/engine/state/invariants.ts#assertStateInvariants:98.
-- **Evidence class.** All wiring claims source-verified by direct grep of current `src/`; runtime not re-probed; committed artifacts are dated evidence only.
-
-## Gate notes
-
-Exposed/Reachable PASS. Executed PASS. Effective PARTIAL (entity loss may not be keyed). Observable PARTIAL. Settled and durable PASS for lot/ledger path. Repeatable PASS. Findings: F-02 and entity-specific loss findings.
+# Stage 6: Crop loss and quality - `soybean_aphid` (Soybean aphid)
 
 ## Stage verdict
 
-**Partially functional** — sale-side trust is sound; entity-specific loss injection is not universal.
+**Partially functional** where the entity-specific band is advisory-only; otherwise **Fully functional** for the generic wiring. Persona/frame (analytical, not a runtime result): fixed seed **1001**, ruleset `standard`, canonical `buildStartingState` opening, horizon **365 days / 1 crop year** (a 730-day second year is assessed only by source arithmetic). Runtime **not re-probed**: no dispatcher probe, `bun test`, check chain or live model provider was run. Evidence labels: **source-verified** from current `src/`; **committed-artifact** from dated docs/CHANGELOG; **historical** only as prior context, never as current status.
+
+## Evidence matrix
+
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| surviving pressure reaches persisted lot quality | src/farmbench/engine/crop-completion.ts:1942-2083,2185-2202,2331 | source-verified | LIMITED - disease path live; insect max-loss advisory-only |
+| severe outbreak lowers grade or bushels | src/farmbench/engine/crop-completion.ts:1942-2083,2185-2202,2331 | source-verified | PARTIAL - generic floor, not profile max loss |
+| loss settled at every sale outlet | src/farmbench/engine/markets.ts#sellSpotLot:794-856; src/farmbench/engine/pests.ts#pestSettlementEconomics:423-442; crop-completion.ts:2195-2202,2331 | source-verified | PASS for graded lots; no bypass outlet for catalog lots |
+
+## Complete end-to-end trace
+
+1. **Public tool/action + schema.** `scout_field` (`tools/registry/field-work.ts:356`), `spray_field` (:142) and `release_beneficials` (:1208) are registered in the field-work surface; advisory reads are in `field-work-advisory.ts` and `field-work-resistance.ts`. All are wrapped by `TOOL_REGISTRY` with closed schemas and asserted-unique names (`tools/registry.ts:578-644`).
+2. **Registration and availability.** src/farmbench/tools/registry.ts#TOOL_REGISTRY:578-632, #uniqueness:635-644, #availableToolsForState:714-733, #providerVisibleTools:736-738, #exportToolSchemas:802-830 - field_work domain is active from the canonical opening; no hidden caller state is needed to scout or spray.
+3. **Dispatcher execution.** src/farmbench/runner/dispatcher.ts#invokeTool:832; tool-validation.ts#validateToolArgs:39; tools/registry-types.ts#normalizeToolArgKeys:325 - runtime success **not re-probed**.
+4. **Handler and engine mutation.** src/farmbench/tools/registry/field-work-advisory.ts#pestProfileForCrop:88-104, #pestEpidemiologyAdvice:107-180; field-work.ts:410-460 builds the scout card; src/farmbench/engine/agronomy.ts#pestPressureComponents:494-555, #fieldPestQuality:558-634 builds live pressure; src/farmbench/engine/crop-completion.ts:1942-2083,2185-2202,2331 settles grade/value; src/farmbench/engine/pests.ts#advancePestPressure:23-52; agronomy.ts:513-535 advances pressure; src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray:1516-1548; agronomy.ts:340-404; spatial-nutrients-spray-health.ts:861 advances resistance from completed work orders.
+5. **Scheduler/Night caller.** src/farmbench/engine/pests.ts#diseaseInfectionPressure:504-540; crop-zones.ts:1486-1510 runs in the night tick and persists `infectionPressure`/`leafWetnessHours` (agronomy.ts:1471-1473); harvest settlement consumes the persisted stand state.
+6. **Persisted state and invariants.** src/farmbench/engine/state/invariants.ts#assertStateInvariants; tick.ts#runTick; scoring.ts#scoreFarmRun protects cash/ledger/inventory; no pest-specific invariant is required for the advisory-only values.
+7. **Observation/alert.** src/farmbench/engine/scouting.ts#scoutingTruth:52-135, #scoutingObservation:175-234; src/farmbench/engine/pests.ts#pestObservationAlerts:352-404; observe-views.ts:2903 - alerts are read-only event rows with enabling tool `spray_field`.
+8. **Ledger/NAV settlement.** Spray work orders charge from product/rate state via the work-order path; src/farmbench/engine/pests.ts#pestSettlementEconomics:423-442; crop-completion.ts:2195-2202,2331 records but does not re-price the lot.
+9. **Exact source symbols.** src/farmbench/engine/pests.ts#PEST_PROFILES:98-254; src/farmbench/engine/pests.ts#profileForCropState:264-311; src/farmbench/engine/pests.ts#advancePestPressure:23-52; agronomy.ts:513-535; src/farmbench/engine/pests.ts#diseaseInfectionPressure:504-540; crop-zones.ts:1486-1510; src/farmbench/engine/crop-completion.ts:1942-2083,2185-2202,2331; src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray:1516-1548; agronomy.ts:340-404; spatial-nutrients-spray-health.ts:861; src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES:24-57, #cropRelevantBeneficialSuppression:320-342, #beneficialSuppression:345-368, #beneficialFieldFactor:268-288.
+10. **Evidence class.** All rows are source-verified; no runtime-probed outcome is claimed.
+
+## Stage-specific analysis
+
+For disease hosts the severity factor reaches the lot's grade and value. For insect hosts the generic 0.55/0.30 floor applies and the profile max loss remains advisory on the lot; this is the material entity gap.
+
+## Runtime probe
+
+**Not re-probed.** No dispatcher call, `bun test`, check chain or live model provider was run; "PASS" entries are source-verified wiring/arithmetic findings only.
+
+## Related findings
+
+- **V-05 (High)** 20% maximum loss does not reach the lot grade for soybean_aphid

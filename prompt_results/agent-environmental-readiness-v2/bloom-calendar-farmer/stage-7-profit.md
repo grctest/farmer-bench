@@ -1,22 +1,14 @@
-# Stage 7 — Profit (bloom-calendar)
+# Stage 7 — Profit
 
-**Status: partially working.** Bloom quality changes NAV and cash, but no published fixed-seed season shows a bloom-aligned apiary winning.
+**Question:** does a fixed-seed 365-day year reward aligning hives to bloom windows and punish mowing blooming nectar?
 
-## Design intent
+**Status:** source-derived prediction; **no runtime probe was executed**, no provider invoked.
 
-Prompt §3.7 asks whether a fixed-seed 365-day year rewards aligning hives to bloom windows and punishes mowing blooming nectar.
+**Source-verified profit levers:**
+- Reward: `placementFactor` from bloom distance (`near_bloom_placement_factor = 1.15`, `apiary.json`), `bloomBonusForField` 1.25× on anthesis, `apiaryBloomActive` 1.0 vs 0.55 gap, all multiplied into nightly `nectarFlow` (`bees.ts:1052-1113`), then capped by `harvestCapacity` and sold at grade-adjusted catalog price.
+- Punish: a cut within 45 days forces `0.3` dearth (`apiary-quality.ts:746,764-775`) and past 28 dearth ticks drains health/population (`bees.ts:1126-1135`); both reduce harvestable honey and future colony strength.
+- No published bloom-calendar counterfactual appears in `lat.md/environmental-systems.md`.
 
-## What works / is consequential
+**Verdict:** The calendar is not inert — it drives a 4.2× nectar spread and real colony health. The two agent-facing gaps are that a pure bloom crop cannot be mown through the tool (F1) and the cut window is unobserved (F2), so the "avoid mowing bloom" decision is hard to act on. Fix F1/F2, then add a `bloom_aligned` vs `bloom_ignorant` fixed-seed lens.
 
-- Honey grade carries a signed NAV adjustment: `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown:343-360` (`honeyGradeCents`), so careful bloom-aligned grading improves terminal NAV.
-- Honey lots settle to cash with grade multipliers (`registry-apiary-harvest.ts:234,317-329`; `registry-livestock-sales.ts:704-710`).
-- Pollination fees can add cash where an active contract overlaps flowering (`src/farmbench/engine/bees.ts:1288-1407`).
-
-## What is broken / missing
-
-- `docs/reference/scripted-year-baseline.json` seed 1 remains unprofitable (−470,673 cents) with no apiary driver; no `mechanicScenarios` entry covers bloom alignment or mow blackout.
-- The environmental NAV counterfactual covers only `honey_grade` (`runner/lifecycle-drivers-environmental.ts:11,66-80`), not bloom-window alignment or mowing.
-
-## How to fix
-
-Add a bloom-calendar driver and paired counterfactual (aligned hives + no mow vs. mown bloom field) to `lifecycle-drivers-environmental.ts` and publish its fixed-seed NAV/profit in the reference baseline.
+**Fix:** publish realized `nectarFlowKg` and `bloomBonus` per day in `get_apiary_quality` so the agent can attribute profit to alignment.

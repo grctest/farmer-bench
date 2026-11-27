@@ -1,46 +1,40 @@
-# Stage 4 — Header and rocks
+# Stage 4: Header and rocks
 
-**Stage verdict:** Partially functional · **Technical:** Partially functional · **Economic:** Not verifiable (source-only; no persona season run).
+Verify catalog crop scope, power, switch time, mismatch refusal versus priced mismatch, rock-trap state, damage ledger and downtime.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+**Stage verdict: Fully functional** · seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
+## Public surface and registration
 
-## Scope
+`configure_machine` (machinery-configure.ts M/A/E), `harvest_field headerId`; `headerMismatchOutcome` (harvest.ts:347 → machine-capability.ts:710), `rockIngestionOutcome` (harvest.ts:410 → crop-completion.ts:1897).
 
-configure_machine (M/A/E) or harvest order headerId: catalog crop scope, power/capability, switch time, mismatch refusal vs priced mismatch, rock-trap state, stone load, damage ledger, downtime and later machine availability.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source symbol / check | Evidence class | Result |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry; src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` | configure entry and headerId argument registered | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.json#configure_machine / #harvest_field` | headerId/attachmentId/cropId keys admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | generated validation | source-verified |
-| Handler | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | hard IMPLEMENT_INCOMPATIBLE rejection with priced mismatch data | source-verified |
-| Engine mutation | `src/farmbench/engine/harvest.ts#headerMismatchOutcome / #rockIngestionOutcome` | mismatch and rock outcome math | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/crop-completion.ts#applyHarvestDowntime` | rock downtime sets readyTick | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/machinery.ts#applyMachineWear / #machineGrounded` | damage and availability persisted | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | recovery alerts for breakdown/paused orders | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | repair cost after rock damage posts once | source-verified |
+| Exposed | machinery-configure.ts#configureMachineToolEntry; field-work.ts harvest | source-verified | Pass |
+| Executed | machine-capability.ts:700-725 | source-verified | Pass — mismatch rejected unless acknowledged |
+| Effective | crop-completion.ts:1897-1912 rock downtime | source-verified | Pass |
+| Caller override | registry-work-order-harvest.ts:219-252 mismatchOverride | source-verified | Pass — priced |
+| Observable | mismatchLossPct in rejection | source-verified | Pass |
+| Settled/durable | machine downtime/ledger | source-verified | Pass |
 
-## Positive path
+## Complete trace
 
-A catalog-compatible header activates; an untrapped rock ingestion with stone load applies downtime and later repair, with cost and availability effects.
+- **Public tool/action and schema:** `configure_machine` (M/A/E), `harvest_field` with `headerId` (`*`)
+- **Registration and availability predicate:** Catalog machines and active machinery domain.
+- **Handler / dispatcher validation & normalization:** Incompatible header is refused unless `mismatchOverride:true`, then `headerMismatch:true` is stored (registry-work-order-harvest.ts:239-252).
+- **Engine mutation:** Rock trap reduces downtime; stone load drives `rockIngestionOutcome`.
+- **Scheduler / Night caller:** `applyHarvestDowntime` updates machine state; Night fleet pass applies wear.
+- **Persisted state and invariants:** IDs and machine conditions validated.
+- **Observation / alert / recovery:** `IMPLEMENT_INCOMPATIBLE` with mismatch detail and enabling tool.
+- **Ledger / NAV settlement:** Mismatch loss and rock downtime reach cash/bushels.
+- **Evidence class:** source-verified except where a row above says `runtime-probed` or `committed-artifact`
 
-## Negative / guard path
+## Findings raised here
 
-An incompatible header is always refused at activation, so headerMismatchOutcome is advisory data rather than live loss (V32-02); no priced mismatch reaches cash.
+- V32-03 — see [findings-and-fixes.md](findings-and-fixes.md).
 
-## Exact citations
+## Limits
 
-- `src/farmbench/engine/harvest.ts#headerMismatchOutcome`
-- `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`
-- `src/farmbench/engine/harvest.ts#rockIngestionOutcome`
-- `src/farmbench/engine/harvest.ts#applyHarvestDowntime`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V32-02 | Medium | priced mismatch unreachable. |
+Source-derived only. No `bun test`, fixed-seed dispatcher probe, live model provider, or 365-day run was executed; no runtime success is claimed. Committed reference artifacts are dated evidence, not proof of today's runtime.

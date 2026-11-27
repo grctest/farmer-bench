@@ -1,33 +1,46 @@
-# Stage 12 — Economics, profit, invariants, and repeatability
+# Stage 12: Economics, profit, invariants and repeatability
 
-Verdict: **Not verifiable** for economic viability. Technical support is source-verified as partially functional; no runtime probe or fixed-seed 365-day reconciliation was performed under this prompt.
+## Auditor stance
+
+Persona: seed `farmbench-audit-049-owner` (analysis only, not executed), ruleset `standard`, opening scenario = owner-only farm with `W-owner` as the sole worker and zero cash wage bill, horizon 365 days / M-A-E-N. The owner is a daily working resource, not a household simulation.
+
+**Stage verdict: Not verified economically.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Trace element | Current reality (source-verified or artifact) | Exact source symbol | Class |
+| Claim | Source symbol | Evidence class | Result |
 |---|---|---|---|
-| Public tool/action + schema | Economy-facing owner actions: `record_ancillary_income`, `hire_worker`, `pay_payroll`, `buy_ppe`, `activate_work_order`; schemas enumerated in fallback JSON and hand-written where declared. | `tools/registry/finance.ts:1613-2040`; `tools/registry/labor.ts:94-430`; `tools/registry/labor-payroll.ts` | source-verified |
-| Registration / availability | All registered once; `TOOL_REGISTRY` name uniqueness asserted; provider-visible set excludes placeholders only. | `tools/registry.ts:380`, `:432-441`, `:519-522` | source-verified |
-| Handler | Off-farm wage blocked by injury and capped per phase/season; payroll only over hired workers; hiring posts real cash cost with urgency premium when owner unavailable. | `tools/registry/finance.ts:1630-1809`; `tools/registry/labor-payroll.ts:24-81`; `tools/registry/labor.ts:290-300`, `:361-395` | source-verified |
-| Engine mutation | Owner labour zero wage; disability sick pay posts once; night wellbeing/injury/household seams persisted. | `engine/labor-system.ts:263-551`, `:708-886` | source-verified |
-| Scheduler/Night caller | `runTick` canonical order; `runNightDomainPasses` on owner-only farms; `assertStateInvariants` on validated ticks. | `engine/tick.ts#runTick`; `engine/labor-system.ts:582-614`, `:649-673`; `engine/facade.ts:305-311` | source-verified |
-| Persisted state + invariants | Ledger cash equals `finance.cashCents`; unique ids; owner injury/exposure bounds; delegation hierarchy validation. | `engine/state/invariants.ts:89-104`; `engine/state/invariants-extra.ts:483-607` | source-verified |
-| Observation / alert | Payable wall in `Observation.cashFlow`; high-severity finance alert on shortfall; `get_upcoming_obligations`, `project_cash_flow`. | `lat.md/finance.md:35` (committed map) | committed-artifact / source-verified |
-| Ledger / NAV settlement | `scoreFarmRun` reads balances/ledger; no owner wage outflow; off-farm income enters NAV through cash; no owner-asset liability from labour. | `engine/scoring.ts#scoreFarmRun`; `engine/ledger.ts#postLedgerEntry` | source-verified |
-| Repeatability | Committed reference reports seed 1/2 unprofitable and seed 3 profitable for the scripted driver, with flags checked bidirectionally. **Not re-run here** and not an owner-only persona margin. | `README.md:3-5`; `lat.md/agent-readiness.md:83` | committed-artifact / historical |
+| Zero-cost owner labour | ownerLaborCostCents (labor.ts:414-419) always 0; OWNER_LABOR_COST_CENTS_PER_HOUR (:280) | source-verified | no wage outflow in source |
+| Overtime once | settleWorkerPay (labor.ts:169-211) called per Night pass | source-verified | accrued reset and lastSettledPayCents recorded |
+| Invariants | assertStateInvariants (engine/state/invariants.ts) | source-verified | seam invariants exist; no runtime check run |
+| Profit | no fixed-seed 365-day owner-only season executed | not probed | profitability not established |
 
-## Economic result (separate from technical)
 
-- **Source-verified:** owner labour posts no wage; off-farm wage work is blocked when `isOwnerUnavailable`; disability sick pay is the only owner-income line and requires an enrolled seam; ancillary income is capped per phase and per season; hiring while owner unavailable charges an urgency premium.
-- **Not verifiable:** a fixed-seed 365-day owner-only NAV/cash path, a second hired-crew season, owner-persona profitability, and whether an injury-blocked season stays solvent. No dispatcher probe was authorized, so no runtime success is claimed.
-- **Committed artifact only:** scripted-reference profitability flags (seed 3 profitable, seeds 1–2 unprofitable) are dated evidence, not proof of current owner-only economics.
+## Complete trace (all gates, source-verified)
 
-## Guard-path status (source-derived, not runtime-probed)
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-- Fatigue cap: real `fatigue >= 90` pause/rejection (stages 4, 10).
-- Injury: real temporary gate with retry and sick pay (stage 7).
-- Full span: `SPAN_EXCEEDED` from `assignReport`; headcount cap at 10 (`tools/registry/labor.ts:104`).
-- Retired outcome: unreachable (FO-03/FO-04).
-- W-owner id collision: fails invariant at next tick (FO-01).
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
 
-Findings: **FO-01**, **FO-02**, **FO-03**, **FO-04**, **FO-05**.
+
+## Stage-specific trace
+
+Technical support for the owner loop is source-verified. Economic viability is not established by a scripted reference or one seed; no fixed-seed run was performed in this audit.
+
+## Stage findings and fixes
+
+- OWN-03 (Medium): off-farm income ledger gap may understate owner-only farm settlement.
+
+## Positive / negative regression scenarios
+
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

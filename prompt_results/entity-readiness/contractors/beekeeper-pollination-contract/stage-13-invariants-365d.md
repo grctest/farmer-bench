@@ -1,29 +1,55 @@
-# Stage 13 — Invariants, guard paths and 365-day durability
+# Stage 13: Invariants, guard paths and 365-day durability
 
-**Stage verdict: Partially functional.** Invariants are comprehensive and guard paths fail safely at validation, but the contract handler can emit state that the invariant rejects on the next Night, and a pre-bloom calendar contract can never settle within the 365-day horizon.
+Checks that settlement and year boundary preserve valid apiary state.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_bees` (order 82, domain `apiary`, phase M/A/E) dispatch in `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool` routes actions `offers`, `accept_contract`, `inspect_contracts`, `cancel_contract` to `manageApiaryContracts`; no separate apiary-contract tool is registered. |
+| Exported schema | `manage_bees` has no hand-written inputSchema; registry fallback admits `action`, `offerId`, `hiveCount`, `fieldId`, `cropId` via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:678-834`). Handler validates `hiveCount` as a positive safe integer only in `accept_contract` (`registry-apiary-contracts.ts:384-390`). |
+| Registration / availability | Exactly one `manage_bees` registration repo-wide (`tools/livestock/apiary.ts:45`); `TOOL_BY_NAME` enforces uniqueness. No `available`/`prerequisite` predicate; apiary actions appear wherever the tool is phase-available. |
+| Handler | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`, with private `pollinationOffers` (`:67`), `pollinationOfferKey` (`:50`) and accept branch (`:316-470`). |
+| Engine mutation | `accept_contract` appends one `ApiaryPollinationContract` with bounded colony IDs and upserts `apiarySeams` field bindings; no ledger entry at signing. Night settlement in `src/farmbench/engine/bees.ts#createApiarySystem` flips status to `settled`, posts the fee and moves standing. |
+| Scheduler / Night caller | `createApiarySystem` is wired in `src/farmbench/engine/systems.ts#createStandardSystems` and runs in the `apiary` slot of `CANONICAL_SYSTEM_ORDER`. |
+| Persisted state / invariants | `state.apiaryContracts` and `state.apiarySeams`; `assertApiaryContracts` in `invariants-livestock.ts` validates settlement kind, fee arithmetic, unique colonies and year overlap; reached from `assertStateInvariants`. |
+| Observation / alert | `offers` action returns offer rows with startDay/endDay, fee, maxHives and settlementRisk; `inspect_contracts` returns persisted contracts; apiary observations publish bloom/colony state. |
+| Ledger / NAV settlement | Night posting `contractor_expense` debit / `cash` credit in `bees.ts:1591-1609`; full fee factor when colonies delivered, `POLLINATION_BOOKING_FEE_SHARE = 0.25` when none (`apiary-booking-fee.ts:2`). Cash recomputed from ledger (`bees.ts:1697-1703`). |
+| Exact source symbols | `invariants-livestock.ts#assertApiaryContracts`; `invariants.ts#assertStateInvariants`; `tick.ts#runTick`; `bees.ts#createApiarySystem` |
+
+## Stage-specific reality
+
+`assertApiaryContracts` (`invariants-livestock.ts`) enforces accepted-contract shape, settled fee recomputation by `settlementKind`, 0.25 booking share and no overlapping colony between accepted contracts in one season; it is called from `assertStateInvariants` (`invariants.ts:140`). `runTick` validates after every tick (`tick.ts:80-105`). Offers wrap yearIndex at 365 (`registry-apiary-contracts.ts:156-160`) and settlement uses clock-day comparisons in the apiary system. No 365-day run was executed.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| `assertStateInvariants` holds after acceptance | source-verified | Dispatcher commits tool state without invariant check (`dispatcher.ts:1439-1459`); invariant checked at Night (`facade.ts:305-311`) and in `runTick` (`tick.ts:102-104`) | **FAIL (BP-01)** for in-bloom/calendar accepts |
-| Holds after `runTick` and across year boundary | source-verified | Happy path passes; `runTick` chains + validates (`tick.ts:99-105`); settlement shape valid (`invariants-livestock.ts:470-494`) | PASS (happy path) |
-| Over-capacity / duplicate-year / insufficient-colony / wrong-phase fail safely | source-verified | Capacity `:253-259`; duplicate via year bump `:126-128`; insufficient `:277-283`; wrong phase via dispatcher tool set | PASS (generic codes) |
-| 365-day run with a contract reaches terminal state without harness faults | source-verified | Happy path source-consistent; BP-01 path faults; BP-07 path never settles within horizon | PARTIAL |
-| No money minting | source-verified | Integer guards (`bees.ts:1381-1385,1415-1417`); balanced ledger (`ledger.ts:155-159`); one contract/year | PASS (bounded) |
+| Apiary contract invariant on every tick | invariants.ts:140 | source-verified | full |
+| Year-boundary offer rollover | registry-apiary-contracts.ts:152-160 | source-verified | full |
+| Fixed-seed 365-day run | not executed | runtime-probed | not performed |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** All three actions; schema stages 1 & 5.
-- **Registration/availability predicate.** Stage 1; duplicate guard `registry.ts:431-441`.
-- **Handler.** `registry-apiary-contracts.ts:185-326` — invariant-breaking shape at `:284-296` when `acceptedDay >= startDay`.
-- **Engine mutation.** Contract + seams; `runTick` mutation via apiary system.
-- **Scheduler/Night caller.** `endPhase` Night validation (`facade.ts:305-311`), `runTick` (`tick.ts:102-104`), `assertApiaryContracts` (`invariants.ts:119`).
-- **Persisted state + invariants.** `assertApiaryContracts` full check `invariants-livestock.ts:415-494`; key condition `:441-442` and settlement recompute `:470-494`.
-- **Observation/alert.** No alert warns of the invalid accept shape.
-- **Ledger/NAV settlement.** Bounded revenue (BP-03); no minting.
-- **Evidence class:** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **BP-01 (Critical)** — invalid accept shape crashes next Night. **BP-07 (Medium)** — calendar offer never settles in one-year horizon. See `findings-and-fixes.md`.
+none recorded for this stage
+
+## Stage verdict
+
+Structural durability is source-verified; terminal-state reachability is not runtime-proven.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

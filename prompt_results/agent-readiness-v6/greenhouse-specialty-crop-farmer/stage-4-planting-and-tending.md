@@ -1,31 +1,40 @@
-# Stage 4 — Planting and tending (greenhouse)
+# Stage 4 — Planting and tending
 
-**Stage verdict:** Partially functional.
+**Question:** Do `manage_greenhouse scout/beneficials`, `release_beneficials`, normal spray work orders, label/REI gates and weather windows change live pest/yield factors without leaking hidden pressure through sticky-card noise?
 
-**Scope:** `plant_field`, `manage_greenhouse scout/beneficials`, `release_beneficials`, normal spray work orders, label/REI gates, weather windows; sticky-card observations and biologicals changing live pest/yield factors.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | source-verified | Tending tools registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` | source-verified | Field/product/rate aliases. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Phase/square gate. |
-| Handler | `src/farmbench/engine/greenhouse-climate.ts#scoutGreenhouse` (202) | source-verified | Sticky card read. |
-| Engine mutation | `src/farmbench/engine/beneficials.ts#releaseBeneficials` (71), `#beneficialFieldFactor` (132), `src/farmbench/engine/application-constraints.ts#checkApplicationLabel` (340) | source-verified | Biological/pest and label effects. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Spray/work windows. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertGreenhouseState` | source-verified | Protected-field bounds. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Alerts. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Spray costs post. |
+| `scoutGreenhouse` / beneficial releases are tool-backed | `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries` lines 112,209; `tools/registry/field-work.ts#fieldWorkToolEntries` (`release_beneficials`) | source-verified | Pass |
+| `greenhouseDiseaseFactorForDay` is seed/day/climate derived | `engine/greenhouse-climate.ts#greenhouseDiseaseFactorForDay` line 215; used in `observe-views.ts:1899` and `tools/registry/greenhouse.ts:209` | source-verified | Pass |
+| Sticky-card noise bounded | `scoutGreenhouse` plus `lat.md/v6-remediation.md` | source-verified | Pass |
+| Label/REI gates published | `tools/registry/w3-read-tools.ts#get_crop_protection_label`; `engine/application-constraints.ts` | source-verified | Pass |
+| Beneficial insects affect live factors | `engine/beneficials.ts` (`BENEFICIAL_PROFILES`) consumed by agronomy/crop completion | source-verified | Pass |
+| Weather windows gate work orders | `engine/field-weather.ts` / work-window checks in scheduler | source-verified | Pass |
 
-## Positive path
+## Trace
 
-Planting and spray work orders obey label/REI and weather gates; beneficial releases write persisted records and `beneficialFieldFactor` feeds pest/yield factors.
+- **Public tools/actions:** `manage_greenhouse action:scout|beneficials`, `release_beneficials`, `plant_field`, `spray_field`, `get_crop_protection_label`.
+- **Handler:** scout writes a bounded, noisy sticky-card observation; beneficial release mutates a field/greenhouse beneficials record; spray goes through the normal label/REI and weather-gated work-order path.
+- **Engine mutation:** beneficials record, disease/pest factor inputs, chemical application record with label stamp.
+- **Night caller:** `advanceGreenhouseNight` drifts humidity and disease factor; scheduler enforces work windows.
+- **Observation:** sticky counts (advisory), disease factor, label/REI readout with enabling tools.
+- **Ledger/NAV:** beneficial purchase and spray costs post; yield factor affects graded lot value.
 
-## Negative / guard path
+## What works
 
-Sticky-card observations are read-only counts; whether they drive spray decisions was not runtime-probed, so no effectiveness claim is made. Biological suppression being crop-blind is not re-reported without current-source confirmation.
+Biological control is not cosmetic: beneficial profiles feed live pest/yield factors, while greenhouse scouting is bounded so an agent cannot reconstruct hidden pressure exactly. Label/REI and weather gates are shared with the crop path, so a protected crop cannot bypass compliance.
 
-## Findings
+## What is broken or missing
 
-- None stage-unique source-verified; see [findings-and-fixes.md](findings-and-fixes.md).
+Sticky-card observations are noisy *and* unlabeled as advisory; an agent may optimize against noise rather than the underlying disease factor. `scoutGreenhouse` and `release_beneficials` are separate tools with no combined "IPM decision" readout. No runtime probe confirmed that a beneficial release changes a realized yield factor for a specific seed.
+
+## Fix
+
+Mark sticky-card rows `advisory: true`, include the state-derived `diseaseFactor` and `beneficialPressureFactor` beside them, and add a combined `ipmStatus` view with `enablingTool: manage_greenhouse action=beneficials`.
+
+## Regression scenarios
+
+- **Positive:** release beneficials, then complete a harvest order → yield factor reflects the persisted beneficials record.
+- **Negative:** a spray order inside the REI window returns a specific label code with no charge or application record.

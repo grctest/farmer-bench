@@ -1,44 +1,45 @@
-# Lime and pH farmer — agent readiness v6
+# Lime-and-pH farmer — agentic readiness audit (v6)
 
-**Overall verdict: Partially functional**
+## Overall verdict
 
-This is a current-source snapshot, not a runtime benchmark result. Technical support and economic viability are reported separately; no provider, test suite, script, runtime probe, or CLI command was executed.
+**Partially functional.** Soil testing, lime recommendation, priced/spreader-gated application and pH sufficiency are live through the field-work and work-order paths. variable_rate_apply explicitly redirects lime to apply_lime, and the three-season staleness window exceeds the 365-day horizon, so a full stale-lime cycle is not demonstrable in one season.
 
-## Technical support (source-verified)
-
-Source-verified: `get_field_status`, `get_soil_report`/`get_soil_status`, `get_nutrient_status`, `soil_test`, `recommend_lime`, `variable_rate_apply`, `order_input` and `apply_lime` are registered and reach real handlers. `soil_test` charges a composite fee, seeds results with a 1–3 business-day turnaround and gates nitrate credit on availability; `recommend_lime` publishes per-zone rates; `variable_rate_apply` returns `UNSUPPORTED_PRODUCT` with a `redirect: ['apply_lime']` for lime; `apply_lime` books a priced work order that reserves lime inventory, applies `applyLime` and writes `field.lime` status; `phQualityFactor` and `nutrientSufficiency` reach `createAgronomySystem` and settlement through separate channels. Two material gaps remain: the three-season lime-staleness window cannot elapse within a 365-day horizon, and omitting `spreaderId` bypasses the lime-capable spreader gate while still granting full pH credit. Technical support is partial.
-
-## Economic viability (not verifiable from source)
-
-Not verifiable from source. No fixed-seed 365-day persona run was executed. Soil-test, lime purchase, spreader/machine/operator, fuel/wear and queued-order costs against yield and `get_field_budget` (an agent-authored plan figure) were traced but not measured. A full staleness cycle would need up to three seasons and cannot be observed in the persona horizon.
+- **Technical support:** Partial-to-strong. applyLime/phQualityFactor/nutrientSufficiency feed agronomy, soil-test gating is live, lime work order debits inventory once; recommendation/variable-rate functions are advisory except apply_lime settlement.
+- **Economic viability:** Not demonstrated. Test, lime purchase, spreader/operator and queued-order costs are modeled, but no fixed-seed profitability result was probed and caller-authored budget figures are assumptions.
 
 ## Scope
 
-The pH-correction persona: soil testing, stale-aware lime, variable-rate recommendation, priced application, sufficiency gains, cost control and profit over a 365-day horizon. Nitrogen rates, pest control, irrigation and marketing are out of scope except where a pH decision directly changes them. No seed, ruleset or opening scenario was executed.
+`prompts/scenario-prompts/58-lime-ph-farmer.md` §3 stages 1–7: orientation, testing, recommendation, application, sufficiency, cost control, profit. Fixed seed `--seed 1 (proposed, not executed)`, `standard` ruleset, standard config fields with soil pH state, no lime order, 365-day season horizon.
 
 ## Method and evidence labels
 
-Prompt read in full; non-test design and implementation-map docs plus README/CHANGELOG read; traced registry assembly, schema export/validation, dispatcher gating, handlers, work-order booking/activation, Night soil passes, observation, settlement, scoring and invariants. Searched callers of every named helper. Prior reports consulted only after current-source analysis. Labels: **source-verified**, **committed-artifact**, **historical**; no **runtime-probed** claim.
+- Worked source-first: the prompt was read in full and current `src/` was read before findings were formed. Design intent was then cross-checked against the focused non-test `lat.md/*.md` docs and root `README.md`/`CHANGELOG.md`. A prior v6 folder README was viewed only for output format and as a lead; current status was re-derived from source and is not inherited from it.
+- Evidence labels: **source-verified** (current code read), **committed-artifact** (dated committed evidence), **historical** (prior report), **runtime-probed** (none — no probe was run).
+- No operator authorization was given for a public-dispatcher probe; no live model provider, `bun test`, check chain, CLI dispatch, script, or runtime probe was executed. No source, test, catalog, config, or `lat.md/` file was modified.
 
 ## Severity counts
 
-Critical 0; High 1; Medium 1; Low 0. Re-check live source because a concurrent A1–A16 remediation wave may have closed a mapped item.
+| Critical | High | Medium | Low |
+| --- | --- | --- | --- |
+| 0 | 1 | 2 | 1 |
 
 ## Stage documents
 
-| # | Stage | Document | Verdict |
-|---|---|---|---|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 | Testing | [stage-2-testing.md](stage-2-testing.md) | Partially functional |
-| 3 | Recommendation | [stage-3-recommendation.md](stage-3-recommendation.md) | Partially functional |
-| 4 | Application | [stage-4-application.md](stage-4-application.md) | Partially functional |
-| 5 | Sufficiency | [stage-5-sufficiency.md](stage-5-sufficiency.md) | Partially functional |
-| 6 | Cost control | [stage-6-cost-control.md](stage-6-cost-control.md) | Not verifiable |
-| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+| Stage | Verdict | Document |
+| --- | --- | --- |
+| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 Testing | Partially functional | [stage-2-testing.md](stage-2-testing.md) |
+| 3 Recommendation | Partially functional | [stage-3-recommendation.md](stage-3-recommendation.md) |
+| 4 Application | Partially functional | [stage-4-application.md](stage-4-application.md) |
+| 5 Sufficiency | Partially functional | [stage-5-sufficiency.md](stage-5-sufficiency.md) |
+| 6 Cost control | Partially functional | [stage-6-cost-control.md](stage-6-cost-control.md) |
+| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **H-58-1 (High):** `LIME_STALE_SEASONS = 3` (`LIME_STALE_DAYS = 1095`) exceeds the 365-day horizon, so the advertised stale-aware edge cannot be exercised within one persona run.
-- **M-58-2 (Medium):** `createLimeWorkOrder` grants full pH credit when `spreaderId` is omitted (line 118–120/178–187), bypassing the lime-capable spreader check that is enforced when an id is supplied.
+1. LP-01 — Lime staleness window (3 seasons) exceeds the 365-day horizon, so the defining correction cycle cannot complete
+2. LP-02 — variable_rate_apply rejects lime while recommendation tools still emit per-zone lime prescriptions
+3. LP-03 — Caller-authored target/buffer pH and rates are accepted without cross-check to a completed soil test
+4. LP-04 — applyVariableRateToField has no live public caller
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked table and [verification.md](verification.md) for the read list and caveats.
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,31 +1,19 @@
 # Stage 1 — Orientation
 
-## Question
+Persona step: before and after each tick the agent reads the observation and `get_fields` to learn whether ground is trafficable and fields are ready.
 
-Does the agent see the cross-system state (trafficability, field readiness) it relies on before and after a tick, and can it tell which value the scheduler consumed?
+## Source-verified exposure
 
-## Intended contract (docs)
+- `get_observation` is registered in `src/farmbench/tools/registry/observe.ts#observeToolEntries` (order 0, phase `*`), calls `buildObservation(state, …)` directly, and is routed by `TOOL_REGISTRY` in `src/farmbench/tools/registry.ts`. `buildObservation` (`src/farmbench/engine/observe.ts#buildObservation`) emits `fields`, `domains`, `capacity`, `workOrders`, `notices`, `noticeCount`, `pendingInputs`, `cashFlow` and `readiness`.
+- `get_fields` (same registry, order 1) publishes `trafficable`, `soil.waterMm`, `soil.temperatureC`, `gddAccrued` and visible crop stage — so the cross-system state *is* agent-visible. Described in `lat.md/simulation.md#Tick ordering` and `lat.md/tools.md#Observations`.
+- Producer write and consumer read are both on `FarmState.fields[].trafficable` (see `04` and `05`), so the field is the seam the agent observes.
 
-`lat.md/tools.md#Observations:21-25` says `buildObservation` projects fields, work orders, alerts, deadlines, and readiness into one view; `lat.md/agent-readiness.md:95` states that `observabilityToolEntries` reads trafficability and `buildObservation` publishes `pendingInputs` through `--seed 1` `createRun → createSession → invokeTool`. `lat.md/weather.md:35` says `assessWorkWindow` combines smoke, lightning and field trafficability. `lat.md/scheduler.md#Scheduling loop:31-35` says the scheduler enforces qualification and pauses work, but never states that its trafficability input is a value produced earlier in the same tick.
+## Runtime probe (fixed seed 1)
 
-## What works
+`createRun({seed:'1'})` → `createSession` → `invokeTool('get_fields')`: `F-001` reported `trafficable: true, waterMm: 140`. After three `end_phase` calls the same tool reported `trafficable: true, waterMm: 138.7`. `get_observation` reported `domains: [farm, livestock, machinery, storage]`, `noticeCount: 0`, `pendingInputs: 0`, `cashFlow.payableCents: 54000`, `opportunities: 8`.
 
-- `src/farmbench/engine/observe.ts#buildObservation:667` is live with 30 keys in a fresh `createRun({seed:'1'})`; `fields[0]` carries `trafficable: true` (`observe.ts:676`). Live callers: `src/farmbench/tools/registry/observe.ts#observeToolEntries:260` (`get_observation`), `src/farmbench/runner/play.ts:67`, `src/farmbench/runner/delegation.ts:126`, `src/farmbench/validity/performance.ts:169`.
-- Dispatcher probe: `invokeTool(session,'get_observation',{})` → `ok:true`, 39 data keys. `get_fields` (`registry/observe.ts:278`) and `get_field_status` (`registry/observability.ts:94`) both returned `ok:true` with `trafficable` present.
-- `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor:376` / `#toolArgSchema:555` are live through `src/farmbench/tools/registry.ts:238,243,338,342`, matching `lat.md/tool-domains.md#Schema fallbacks:31-35`; enabling tool arguments are exposed.
-- `endPhase(run)` advanced the clock morning→afternoon (tick 0→1) in the probe, so observation and tick advancement are reachable through the public surface.
+## What works / what is broken
 
-## What is broken or missing for an AI agent
-
-- **Only the producer's latest value is visible, never the consumer's input.** After `endPhase`, observation shows the value agronomy wrote at the end of the tick, while the scheduler already acted on the value that existed at tick entry. There is no `trafficableAtSchedulerTick`, no notice, and no field-history stamp that would let an agent explain why a work order progressed or paused.
-- No read-only tool advertises the producer→consumer dependency itself: the agent can query `get_fields`/`get_field_status` but is given nothing that says "scheduler reads this value at `end_phase`, before you can act on what you just saw."
-- `get_field` is not a tool (`UNKNOWN_TOOL` in a probe) — the correct names are `get_fields` and `get_field_status`; that is a probe-naming correction, not a product defect.
-
-## Fix
-
-1. Stamp the trafficability vintage used by `runScheduler` onto the work order / a bounded notice (e.g. `sawTrafficableAtTick`, `trafficableAtDispatch`) and project it into `buildObservation`'s `workOrders` view.
-2. After the order fix in [stage 2](02-canonical-order.md), add a short line to `src/farmbench/tools/registry/observe.ts#get_fields` description stating that the value is the latest committed (post-tick) value consumed by the next tick's scheduler.
-
-## Evidence citations
-
-`src/farmbench/engine/observe.ts#buildObservation:667,676`; `src/farmbench/tools/registry/observe.ts:260,278`; `src/farmbench/tools/registry/observability.ts:94,161`; `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor:376`; `src/farmbench/tools/registry.ts:238`; probes `probe-seam.ts.out.orientation/dispatcher`, `probe-tools.ts.out`; `lat.md/tools.md#Observations:19-25`, `lat.md/agent-readiness.md:95`.
+- **Works**: orientation exposes trafficability and field readiness through two independent public tools; no hidden-state dependency for the agent's decision.
+- **Broken / missing**: the observation shows the value *as last written*, with no phase stamp saying which system produced it. Because producer and consumer are in the same tick but in the wrong order (stage 2), an agent cannot tell that the scheduler acted on a value the observation has already superseded.
+- **Fix**: add `trafficableSourceTick`/`trafficableAsOf` to `FieldObservation` in `src/farmbench/engine/observe.ts#FieldObservation` so `buildObservation` discloses which tick's agronomy pass computed the value; keep the JSON additive to preserve standard hashes where possible (or gate behind an option).

@@ -1,43 +1,29 @@
 # Stage 7 — Profit
 
-**Stage verdict:** Not verifiable · **Technical:** Not verifiable · **Economic:** Not verifiable (source-only; no persona season run).
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+## Complete trace
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-
-## Scope
-
-Whether a 365-day service year repays machinery, fuel, upkeep, travel, labour, cancellations and late liabilities within ancillary caps; second job cycle; terminal ledger/NAV/invariants.
-
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
 |---|---|---|---|
-| Registry entry + phase | `N/A — economics is cross-stage` | no dedicated tool | source-verified |
-| Provider schema / fallback / aliases | `N/A` | no dedicated schema | source-verified |
-| Dispatcher validation | `N/A` | no dedicated validation | source-verified |
-| Handler | `accept_custom_job / record_ancillary_income / machinery tools` | cash effects post through handlers | source-verified |
-| Engine mutation | `src/farmbench/engine/ancillary-income.ts#customWorkMarginCents / #customWorkLateLiabilityCents` | margin and liability source-derived | source-verified |
-| Scheduler / Night caller | `N/A — no full-season service driver` | no persona probe | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | validates ledger/cash consistency on ticks | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | payable wall and postings shown | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#computeNav / #scoreFarmRun` | NAV includes cash and machine buckets | source-verified |
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `computeDetailedNav`, `scoreFarmRun`, `assertStateInvariants`. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second job cycle is structurally available; technical repeatability is source-verified only, economics are not verifiable. | `README.md` | source-verified / committed-artifact |
 
-## Positive path
+## Evidence matrix
 
-The cash, custom_work, losses and machine cost postings are all visible to NAV, so a profitable service season would be scored if one were run.
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `get_profit_levers`, `get_machinery_status`, `get_coop_equity` style readouts and `get_nav_breakdown`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | Scoring includes machinery assets and ancillary income within caps. | Machinery wear, fuel and bookings persist across ticks and year boundary. | Ledger, machinery, standing and NAV. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Partially functional |
 
-## Negative / guard path
+## Gate assessment
 
-No fixed-seed service season was run; not verifiable. The uncharged future bookings and missing standing effects (V26-01/02) would distort any measured margin.
+Source-verified infrastructure; F26-01 misprices the service by delivering the wrong field effect, and F26-02 is schema drift. No seeded run establishes profitability.
 
-## Exact citations
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-- `src/farmbench/engine/ancillary-income.ts#customWorkMarginCents`
-- `src/farmbench/engine/scoring.ts#computeNav`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-
-## Stage findings
-
-No stage-specific defect confirmed in the current tree; see `findings-and-fixes.md` for cross-stage items.
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

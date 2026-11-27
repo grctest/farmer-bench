@@ -1,32 +1,9 @@
 # Stage 3 — Exclusion check
 
-## Intent
+Non-rankable outcomes must actually be removed from the leaderboard, not merely labelled.
 
-`lat.md/scoring.md#Rankability and validity gates`: "everything else is auditable but excluded." `lat.md/season-workflows.md#Reports`: leaderboards rank rankable manifests; `SeasonReport.allAttemptsLeaderboard` is the audit view.
+**What works [S/R].** `src/farmbench/runner/results.ts#buildLeaderboard:976-983` validates every record and throws `Cannot rank results that are excluded or carry a failure class` if `isRankable` is false and `allowExcluded !== true`. `src/farmbench/season/reports.ts#buildSeasonLeaderboard:117-129` filters manifests with `isRankable` before converting them, and throws when nothing is rankable (`:121-125`). Runtime probe: passing a single record with `excludedFromRanking:true` threw exactly that error; a 2-record clean board produced one entry (not two labelled rows). `lat.md/season-workflows#Reports:43-47` documents this filter.
 
-## Probe P-C (seed-1 context, synthetic manifests built from rankability helpers)
+**What is broken [S].** The audit view is a first-class output: `buildSeasonReport:171-173` always builds `allAttemptsLeaderboard` with `includeExcluded:true`, which reaches `buildLeaderboard` as `allowExcluded:true` (`reports.ts:127`) and bypasses the guard entirely. That board carries the same `Leaderboard` schema and the same `smallSample` field, so an operator consuming the report cannot distinguish "ranked board" from "all-attempts audit board" by shape — only by field name. `writeLeaderboard` (`results.ts:1240-1275`) will happily persist either.
 
-```
-ranked runIds=[["R-ok"]] excludedPresent=false
-audit  runIds=[["R-ok","F-fail"]] excludedPresent=true
-buildLeaderboard(mixed) THREW: Cannot rank results that are excluded or carry a failure class
-all-excluded THREW: Cannot build a ranked leaderboard: every attempt was excluded
-```
-
-`R-ok` is `completed`/no failure class; `F-fail` is `provider_failure` with `failureClass: 'provider_failure'` and `excludedFromRanking: true`.
-
-## Live caller chain
-
-`buildSeasonLeaderboard` (`src/farmbench/season/reports.ts:120`) filters `manifests` with `isRankable` before converting them (`manifestsToResultRecords`) and calling `buildLeaderboard` (`:126`). `exportLeaderboard` (`src/farmbench/runner/results.ts:1192`) applies the same filter to persisted cards. `medianNavByModel` (`src/farmbench/season/orchestration.ts:575`) skips non-rankable manifests. `buildLeaderboard` itself (`:956`) throws on any excluded record rather than silently including it.
-
-## What works
-
-Exclusion is a real state mutation on the output, not just a label: the failed run is absent from the ranked board and present in the audit board. A fully failed season has no leaderboard (`buildSeasonReport` sets `leaderboard: null` at `reports.ts:168`), and `src/farmbench/season/cli.ts:294-296` treats that as a failed publication (exit 1).
-
-## What is broken / fragile
-
-`buildLeaderboard` does not filter — it rejects the entire input (`F6`). The correctness of "only rankable outcomes enter a board" therefore depends on every caller remembering to filter first. A new caller that passes mixed records gets a crash rather than a filtered board; there is no `filterExcluded` option and no documented contract in the exported signature. This is fail-closed, so it is low severity, but it is a seam worth making explicit.
-
-## Fix
-
-Give `buildLeaderboard` an explicit `filterExcluded: true` option that performs the `isRankable` filter internally, and have `buildSeasonLeaderboard`/`exportLeaderboard` pass it. Keep the current throw as the default for unfiltered callers. Alternatively document the filter obligation on the exported symbol and add a `// @lat:` backlink so it is visible from `lat.md/scoring.md#Rankability and validity gates`.
+**Fix.** Give the excluded board a distinct schema marker (e.g. `kind: 'audit'`) and make `writeLeaderboard` refuse to write a board with `allowExcluded:true` unless an explicit `--audit` flag is present.

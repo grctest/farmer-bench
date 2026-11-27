@@ -1,31 +1,20 @@
 # Stage 4 — Construction work enabled (`skid_loader_forks`)
 
-**Stage verdict:** Partially functional. A completed `construct` work order really changes structure condition/resale and is consumed by `repair_structure`; the gain is caller-controlled (SLF-002) and the job is not entity-exclusive (SLF-003). Evidence `source-verified`; runtime `not re-probed`.
+**Stage verdict: Partially functional (source-verified; FRK-01).**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Tools | `start_work_order` (`operation: 'construct'`, `structureId`), `activate_work_order`. |
+| Schema | **Gap:** handler reads `requiredAttachmentId`/`attachmentKind` (`registry-work-orders.ts:320-332`) but `input-schema-fallbacks.json` `tools.start_work_order` omits them; `registry/scheduler.ts:302-323` has no hand-written schema; `tool-validation.ts:54-71` enforces closure. FRK-01. |
+| Availability | `construct` in `WORK_ORDER_OPERATIONS` (`scheduler/work-orders.ts:32`), specialty `machine_operator` (`scheduler/index.ts:252`). |
+| Handler/execution | Fixed gain 10 from `CONSTRUCT_CONDITION_GAIN_PCT`, caller gain ignored (`registry-work-orders.ts:304-333`); activation revalidates (`scheduler/index.ts:894-899`). |
+| Engine mutation | Completion → `applyFieldOperationCompletion` (`scheduler/index.ts:2119-2158`) → `applyStructureConstruction` (`crop-operations.ts:1211-1219`) updates structure condition/resale and stamps `lastConstructWorkOrderId`, `constructReady`, machine and day; idempotent on that id (`infrastructure-assets.ts:940-1008,968-979`). |
+| Scheduler/Night | Live dispatch path; no Night-only caller needed. |
+| State/invariants | Work-order machine/operator binding (`invariants.ts:709-712`); structure condition bounded. |
+| Observation/alert | Mismatch → `IMPLEMENT_INCOMPATIBLE` with `enablingTool: configure_machine`/`buy_machine`. |
+| Ledger/NAV | No cash in construction helper (`:561`); structure value flows to scoring. |
+| Symbols | `infrastructure-assets.ts:89,940-1008`; `machine-capability.ts:347-386`; `crop-operations.ts:1211-1219`. |
 
-| Claim | Exact source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| `construct_structure` effect requires a structure | `tools/registry-work-orders.ts#createOperationWorkOrder:237-268` | source-verified | Reachable | Pass |
-| Default condition gain 10% | `engine/infrastructure-assets.ts#CONSTRUCT_CONDITION_GAIN_PCT:46`; `engine/crop-operations.ts:1211-1219` | source-verified | Effective | Pass for default |
-| Gain idempotent on `lastConstructWorkOrderId` | `engine/infrastructure-assets.ts#applyStructureConstruction:840-852`, `:863-881` | source-verified | Settled | Pass |
-| Resale uplift from stable full-condition basis | `applyStructureConstruction:853-862`; `engine/machinery.ts#assetFullConditionValueCents:386-392` | source-verified | Effective | Pass |
-| Scheduler actually completes construct orders | `engine/scheduler/index.ts:2141-2152` calls `applyFieldOperationCompletion` | source-verified | Executed | Pass |
-| `repair_structure` consumes the construct stamp | `tools/registry/machinery-repair.ts:441-471` | source-verified | Effective | Pass |
-| Non-construction job refused | `engine/scheduler/machine-capability.ts#machineCapabilityVerdict:502-537`, `:738-766` | source-verified | Effective | Pass |
-| Caller-controlled gain | `tools/registry-work-orders.ts:253-260` | source-verified | Effective | Fail — SLF-002 |
+**Evidence matrix:** structure condition +10 and idempotence — source-verified; non-construct job refused — source-verified; fork-specific refusal — engine-enforced but unreachable from a native call (FRK-01).
 
-## Full trace
-
-- **Public tool / schema:** `start_work_order` / `activate_work_order` (`tools/registry/scheduler.ts`; schemas in `input-schema-fallbacks.json` admit `structureId`, `machineId`, `attachmentId`, `conditionGain`).
-- **Availability:** `construct` mapped to `machine_operator` resources (`engine/scheduler/index.ts:252`); `isYardOnlyMachine` (`scheduler/capacity.ts:148-160`) keeps this construct-only row out of generic field slots.
-- **Handler / engine mutation:** `createOperationWorkOrder` stores `construct_structure`; activation and each Night re-validate with `machineCapabilityVerdict`; completion calls `applyStructureConstruction` which stamps `lastConstructMachineId`, `lastConstructWorkOrderId`, `constructReady` and emits `STRUCTURE_CONSTRUCTED`.
-- **Scheduler/Night caller:** `applyFieldOperationCompletion` at scheduler completion; `advanceInfrastructureNight` (`infrastructure-assets.ts:1201-1285`) emits failure/inspection notices.
-- **State / invariants:** `state.structures` condition/resale/basis; `state.workOrders`; invariant hub checks work-order machine/operator binding (`state/invariants.ts:670-673`).
-- **Observation:** `get_machinery_status` shows `attachmentId`; `buildObservation` surfaces work orders and enabling tools; `repair_structure` names `start_work_order`/`activate_work_order` on missing precondition.
-- **Ledger / NAV:** structure resale recomputed once from `fullResaleValueCents`; `scoring.ts#environmentalQualityBreakdown` prices structure condition; no double count.
-- **Repeatability:** `lastConstructWorkOrderId` makes a replay a no-op; a new work order id is required for a second gain.
-
-## Finding references
-
-- SLF-002 (High), SLF-003 (Medium).
+**Finding FRK-01 (High):** add all four attachment selector keys to `input-schema-fallbacks.json` and a `schemaWithExtraArgs` hand-written schema in `registry/scheduler.ts:302-323`; refresh API manifest. **Regressions:** positive — fork-scoped job accepts only forks and applies +10 once; negative — blade-bound order → `IMPLEMENT_INCOMPATIBLE` with no condition change.

@@ -1,31 +1,27 @@
 # Stage 2 — Asset profiles
 
-## Question
+Question: does `AUTOMATION_ASSET_PROFILES` define each asset's effect rule and wear/maintenance cost?
 
-Does `AUTOMATION_ASSET_PROFILES` define each asset's effect rule and wear/maintenance cost, and are those published fields actually consumed by runtime decisions?
+## Source-verified authority
 
-## Intended contract (docs)
+`AUTOMATION_ASSET_PROFILES` is **defined** in `src/farmbench/engine/automation-profiles.ts:65-190` and **re-exported** from `src/farmbench/engine/automation-assets.ts:18-24`. Each profile pins `capitalCents`, `annualMaintenanceCents`, `powerKw`, `hoursSavedPerDay`, `labourHoursStillRequiredPerDay`, `minScale`, `scaleBasis`, optional `targetSpeciesIds`/`needsPivot`/`fuelReserveL`, and `ruleKind`. `AUTOMATION_POWER_KW` (`automation-profiles.ts:181-188`) is derived from the same `powerKw` values, so the power seam cannot drift from the profiles.
 
-`lat.md/scheduler.md#Capital automation` (lines 59–61): a purchased asset is the priced equipment that executes standing rules; `buyAutomationAsset` gates purchases on enterprise scale and posts capital to the ledger; every profile records `labourHoursStillRequiredPerDay`; each executed night wears the asset one point; `serviceAutomationAsset` restores it. `lat.md/land-water.md#Farm utilities` (line 55) adds that grid/generator power is the utility prerequisite.
+Live consumers:
 
-## What works
+- `automation-assets.ts#buyAutomationAsset:116,148` gates scale and posts capital; `#serviceAutomationAsset:454` reads `annualMaintenanceCents`; `#automationLoadKw:259-266` reads `powerKw`.
+- `automation.ts#runNightAutomations:561` reads `labourHoursStillRequiredPerDay` for the execution reason; `:545,599` gates on backup load.
+- `src/farmbench/engine/scoring.ts:223` prices installed hardware; `tools/registry/operations.ts:949` publishes profiles in status.
+- `applyAutomationEffect` (`automation-effects.ts:507-553`) dispatches by `AutomationAssetKind`, which is the same key set as the profiles.
 
-- `AUTOMATION_ASSET_PROFILES` (`src/farmbench/engine/automation-assets.ts#buyAutomationAsset:207-274` via `:53-157`) is the single source for `capitalCents`, `annualMaintenanceCents`, `powerKw`, `minScale`, `scaleBasis`, `ruleKind` and `generationKw/fuelReserveL`. P1 published all nine kinds with concrete values (e.g. `auto_feeder` 2,500,000c capital / 180,000c service / 3 kW; `robotic_milker` 18,000,000c / 900,000c / 6 kW).
-- Capital and service post real balanced ledger entries: `buyAutomationAsset:233-261` debits `equipment` / credits `cash`; `serviceAutomationAsset:347-372` debits `equipment` / credits `cash` for `annualMaintenanceCents`. P3 measured a service charge of `180000c` and condition `0→100`.
-- Scale/cash gates are live: P3/P7 observed `SCALE_NOT_MET` for `grain_dryer_controller` and `egg_collector` on a 60-head/40-acre farm, and `INSUFFICIENT_FUNDS` for the robotic milker on stock cash.
-- The `ruleKind` field genuinely maps assets to effects: `assetForRule:317-330` selects by `AUTOMATION_ASSET_PROFILES[asset.kind]?.ruleKind === ruleKind`, and `applyAutomationEffect:451-489` switches on the same kind.
+## Runtime probe [runtime-probed]
 
-## What is broken or missing for an AI agent
+`state.ts` exercised one profile kind (`security_camera`): `applyAutomationEffect` returned the published `AUTOMATION_SECURITY_MONITORED` note with unchanged state; `useAutomationAsset` decremented condition by exactly one point per call; `serviceAutomationAsset` restored 100. The profile table itself was read from source, not mutated.
 
-- **`powerKw` is cosmetic.** A repo-wide grep finds `powerKw` only at its declaration (`automation-assets.ts:34`) and the nine literals (`:60,71,82,93,104,115,126,139,150`). No runtime consumer sizes load, checks demand, or limits how many assets may run. The published "power requirement" cannot change any decision.
-- **`hoursSavedPerDay` / `labourHoursStillRequiredPerDay` are notice-only.** `labourHoursStillRequiredPerDay` is interpolated into the `asset_executed` reason at `automation.ts:248`; `hoursSavedPerDay` has no caller. P4 B2's notice text is `asset_executed:security_camera:0h_hands_required` — a string, not a crew-hour reservation.
-- **Wear cost is independent of effect value.** `useAutomationAsset:281-304` always subtracts one point; nothing in the profile or effect path prorates wear by work done (see stage 5 and finding F2).
+## What is broken or missing
+
+- **F4 (Low)** — the audit prompt and `lat.md/scheduler.md#Capital automation` cite `automation-assets.ts#AUTOMATION_ASSET_PROFILES`; the definition actually lives in `automation-profiles.ts` and is only re-exported. The symbol resolves, but source-symbol links should point at the definition so edits land in one place.
+- Effects and wear are governed by *kind* rather than per-asset overrides: two cameras of different ages share the same rule and wear shape. That is a design choice, not a defect.
 
 ## Fix
 
-1. Sum `powerKw` across serviced assets and gate `src/farmbench/engine/power-system.ts#powerAvailable` / `#generatorUsable` on `generatorKw >= totalLoadKw`, emitting a `POWER_LOAD_EXCEEDED` notice naming the shortfall — or remove `powerKw` from the published profile and document power as a single farm-wide switch.
-2. Consume `labourHoursStillRequiredPerDay` in `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (reserve/charge crew hours) or explicitly mark both labour fields advisory in `AUTOMATION_ASSET_PROFILES` and `lat.md/scheduler.md#Capital automation`.
-
-## Evidence citations
-
-`--seed 1` P1 `profileKinds`/`profileSample`; P3 `service.data.costCents:180000`; P7 `robot.code:'INSUFFICIENT_FUNDS'`; `src/farmbench/engine/automation-assets.ts:53-157,207-274,281-304,317-374`; grep result `powerKw → declaration + literals only`; `lat.md/scheduler.md#Capital automation`.
+Update `lat.md/scheduler.md#Capital automation` to link `[[src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES]]` and note the re-export. Add a guard test asserting profile keys, `AUTOMATION_POWER_KW` keys and the `applyAutomationEffect` switch cases stay in sync.

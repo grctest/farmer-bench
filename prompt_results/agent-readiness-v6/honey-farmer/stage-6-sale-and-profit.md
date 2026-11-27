@@ -1,32 +1,41 @@
-# Stage 6 — Sale and profit (honey)
+# Stage 6 — Sale and profit
 
-**Stage verdict:** Not verifiable.
+**Question:** Do all honey channels enforce holds/standing/capacity, reject caller prices, post cash/receivable once, and can a fixed-seed 365-day apiary year be reconciled and repeated?
 
-**Scope:** `sell_product` for `honey_extracted` through spot/auction/processor channels, buyer standing/capacity, oversupply/carryover, lot holds, residue/traceability, caller-price rejection and one-time cash/receivable/NAV settlement; fixed-seed 365-day apiary reconciliation and a second cycle.
+## Evidence matrix
 
-## Evidence chain
-
-| Link | Current symbol / entry | Evidence | Notes |
+| Claim | Source | Class | Status |
 |---|---|---|---|
-| Registry + phase | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`, `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | source-verified | Sale outlets registered. |
-| Provider schema / aliases | `src/farmbench/tools/registry.ts:479-511` | source-verified | Livestock-domain gate. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Phase gate. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-sales.ts:575,599` | source-verified | `apiarySaleBlocked`, honey quality. |
-| Engine mutation | `src/farmbench/engine/food-safety.ts#apiarySaleBlocked` (280), `#honeyLotHoldUntilTick` (250) | source-verified | Withdrawal hold at `sell_product`. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified | Receivable settlement. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | source-verified | Lot bounds. |
-| Observation | `src/farmbench/engine/observe-views.ts:671` | source-verified | `honeySaleBlocked` view. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified | One-time posting. |
+| `sell_product` honey path calls `honeyTradeBlocked` | `src/farmbench/tools/livestock/registry-livestock-sales.ts` lines 419–421 | source-verified | Pass |
+| Spot/direct/neighbour/contract channels call `apiarySaleBlocked` | `tools/registry/markets.ts:727`, `tools/registry/market-channels.ts:731`, `engine/community.ts:336` | source-verified | Pass |
+| Single buyer-standing accessor | `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` line 81; `buyerStandingBlock` line 129 | source-verified | Pass |
+| State-derived honey quality/grade; caller price keys ignored | `registry-livestock-sales.ts` honey grade logic and `PRODUCT_PRICE_ARGS` (`lat.md/tool-plumbing.md:23`) | source-verified | Pass |
+| Oversupply/carryover path live | `src/farmbench/engine/bees.ts#resolveHoneyOversupply` line 394; `registry-apiary-upkeep.ts:304` | source-verified | Pass |
+| Invariants and NAV | `engine/state/invariants-livestock.ts#assertApiaryContracts` line 514; `engine/ledger.ts#postLedgerEntry` line 141; `engine/scoring.ts#scoreFarmRun` line 968 | source-verified | Pass |
+| Apiary-only seed margin | Not probed | not re-probed | Open |
 
-## Positive path
+## Trace
 
-`sell_product` rejects a honey lot during an active colony withdrawal, uses engine-derived standing/grade pricing, and posts cash or receivables once, reducing the lot quantity.
+- **Public tools:** `sell_product` (spot/auction/processor channels), `manage_bees action:offers/accept_contract`, storage/carryover tools, `get_nav_breakdown`.
+- **Handler:** `sellLivestockProduct` exempts honey from head write-down (`NON_ANIMAL_LIVESTOCK_PRODUCTS`), applies `honeyTradeBlocked`, quality multiplier and buyer standing, posts cash/receivable once.
+- **Engine mutation:** inventory decrement, cash/receivable posting, standing record, carryover storage state.
+- **Night caller:** market Night settlement and apiary storage passes.
+- **Observation:** lot holds, buyer standing, `get_food_safety_status`, sale result `ignoredArgs`.
+- **Ledger/NAV:** one posting; honey inventory removed, cash/receivable added; colony value in NAV.
 
-## Negative / guard path
+## What works
 
-`trade_with_neighbour action:sell` (`community.ts:229-265`) selects any inventory lot by `productId`/`quantity` and posts cash with no `apiarySaleBlocked` check, so an apiary-only agent can sell honey during withdrawal through that outlet. No apiary-pure profitable reference exists; committed artifacts show a seed-1 whole-farm loss.
+Every honey outlet consulted in source (`sell_product`, spot, direct/neighbour, community) calls the shared withdrawal/withholding gate before moving cash or inventory, so a held lot cannot be sold through a different channel. Caller prices and grades cannot upgrade a lot. Oversupply is a real storage/carryover seam, not a notice.
 
-## Findings
+## What is broken or missing
 
-- HNY-03 (High): honey withdrawal sale escape — [findings-and-fixes.md](findings-and-fixes.md).
-- HNY-04 (High): no apiary-pure profitability evidence — [findings-and-fixes.md](findings-and-fixes.md).
+**Economic viability is unverified for an apiary-only persona.** No seed-specific margin is published, and no dispatcher probe was run. Buyer-channel capacity and standing can silently reduce realized price; `inspect_contracts` does not show the standing-adjusted quote before sale. A second harvest/sale cycle is structurally supported but not runtime-verified.
+
+## Fix
+
+Add a seed-1 apiary-only driver with two harvest/sale cycles and an asserted positive NAV delta; add `standingAdjustedQuoteCents` and `channelCapacityLb` to offer/sale previews.
+
+## Regression scenarios
+
+- **Positive:** harvest then `sell_product honey_extracted` posts one cash entry at the state-derived quote with no head write-down.
+- **Negative:** sell honey inside a treatment withdrawal → identical refusal at every channel, inventory and cash unchanged.

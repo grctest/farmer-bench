@@ -1,10 +1,47 @@
-# Findings and fixes — contract-derivatives-marketer-farmer
+# Findings and fixes
 
-Severity-ranked from current source only. Fixes are proposed, not applied. Regression scenarios are proposed, not executed.
+Severity-ranked findings with exact fixes and regression scenarios.
 
-| ID | Severity | Stage | Grounded finding | Current source path / symbol | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | Plan map |
-|---|---|---|---|---|---|---|---|---|
-| M-35-1 | Medium | 5 Options hedge | `open_option` validates catalog contract/side/quantity/strike and posts premium/margin, but never checks that the agent holds physical grain of `contract.underlying_crop_id`; the hedge-only constraint is persona intent, not an engine gate. | src/farmbench/tools/registry/advanced-systems.ts#open_option; src/farmbench/engine/options.ts#openOptionPosition | Add a physical-exposure check at `open_option` (long hedge ≤ eligible inventory/standing crop of the crop; short hedge ≤ contracted production), or mark the tool explicitly as speculative in its description and document that no hedge gate exists. | Open a put on a crop with standing/harvested bushels; position opens, premium posts, and exercise marks against the engine price. | Open an option with zero physical exposure and zero contract: rejected with `NO_PHYSICAL_EXPOSURE` and no premium/margin posting. | A-options-gate (candidate) |
-| M-35-2 | Medium | 2 Locking price | `signForwardContract` computes `spotPrice = marketPrice(market, marketCrop(cropId)) || input.basePriceCentsPerUnit`; the handler does not require a quoted crop, so a caller can lock a self-authored price on a crop absent from the market. | src/farmbench/engine/marketing-contracts.ts#signForwardContract; src/farmbench/tools/registry/markets.ts#sign_marketing_contract | Reject crop ids without a market quote (`NO_MARKET_QUOTE`) and stop using caller `basePriceCentsPerUnit` as a fallback; report it in `ignoredArgs` when supplied. | Sign an HTA/basis/min-price contract on a quoted crop: price derives from `forwardOfferPriceCents`/`spotPrice`, fees are clamped to calibrated bands. | Sign a forward with an unknown crop and a huge `basePriceCentsPerUnit`: rejected without a contract or receivable. | A-trust-boundary (candidate) |
-| M-35-3 | Medium | 4 Collection | `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` makes `recoverableCents` always zero, so `settleDueForwardContracts` never creates the advertised delayed `collection` scheduled item and the haircut is a permanent loss. | src/farmbench/engine/marketing-contracts.ts#BUYER_DEFAULT_COLLECTION_RECOVERY_PCT#settleDueForwardContracts | Either set a published positive recovery band from calibrated data and schedule the collection once, or rename the path explicitly as a permanent write-off and remove the delayed-collection claim from tool descriptions/lat docs. | A buyer default haircut posts once and, if a calibrated recovery exists, a dated `collection` item settles the recovery exactly once. | A second default on the same contract cannot schedule a duplicate collection id or double-post cash. | — |
-| L-35-4 | Low | 6 Plans and forecasts / 3 Living with contracts | `pests.ts#projectResistanceTrajectory` is published with no live caller (the same advisory-only status the design doc records); it does not change spraying or settlement. | src/farmbench/engine/pests.ts#projectResistanceTrajectory | Wire the projection into `sprayThresholdBlock`/scouting advice as a forward-looking warning, or keep it documented as advisory-only and remove any implication of a production caller. | A projected high resistance trajectory produces an actionable observation before booking a spray. | Runs without the projection remain bit-identical; no settlement path reads it. | — |
+Frame: seed: not probed (source-only) · rulesetId: `standard` (root README default) · opening scenario id: not probed · horizon: 365 days
+
+| ID | Severity | Title | Primary evidence |
+|---|---|---|---|
+| V35-01 | Critical | Repeated settle_option re-releases margin and credits a short position | tools/registry/advanced-systems.ts#settleOptionTool:872-985; engine/options.ts#settleOptionPosition:390-405/#optionSettlementCashFlowCents:469-487 |
+| V35-02 | Medium | Physical-grain hedge constraint is persona intent, not an enforced gate | tools/registry/advanced-systems.ts#openOptionTool:673-760; engine/options.ts#openOptionPosition:201 |
+| V35-03 | Low | Market read tools cited under stale registry owners | observe.ts#observeToolEntries get_market_prices; market-channels.ts#marketChannelsToolEntries get_market_standing; advanced-systems.ts#advancedSystemsToolEntries get_options |
+
+## V35-01 — Repeated settle_option re-releases margin and credits a short position (Critical)
+
+**Evidence class:** source-verified
+
+The `settle_option` handler checks only that `positionId` resolves (advanced-systems.ts:876-881). `settleOptionPosition` returns a zero-cash settlement with `reason: "expired"`/`"exercised"` when `position.status !== "open"` (options.ts:398-405), but `optionSettlementCashFlowCents` still returns `marginReleaseCents = position.marginCents` for a short (:480-481) and `-premiumTotalCents` for an exercised short (:474-479). The handler posts those flows again and replaces the position with the same non-open record (:905-980), so a second `settle_option` call on an expired or exercised short re-posts the margin release (and, for exercised shorts, a premium credit). This is a caller-reachable money-mint/state-corruption path derived from source arithmetic; no runtime probe was run (source-verified).
+
+**Fix:** Guard `settle_option` with `if (position.status !== "open") return { state, code: "ALREADY_SETTLED", data: { positionId, status: position.status } };` before calling `settleOptionPosition`, and make `optionSettlementCashFlowCents` return all-zero flows when `settlement.reason` corresponds to a non-open status or when `settlement.cashCents === 0`.
+
+**Positive regression:** A short position settled once releases margin exactly once and cannot be settled again.
+
+**Negative regression:** A second `settle_option` on the same expired short returns `ALREADY_SETTLED` with zero cash delta and an unchanged ledger posting count.
+
+## V35-02 — Physical-grain hedge constraint is persona intent, not an enforced gate (Medium)
+
+**Evidence class:** source-verified
+
+`open_option` validates catalog contract id, side, quantity and strike (advanced-systems.ts:685-745) but performs no inventory, forward-contract or physical-position check. The engine `openOptionPosition` likewise records a position without a hedge-exposure link. The persona description says options are used only to hedge physical grain, but no live caller enforces that; the tool description itself only advertises premium/margin mechanics (source-verified).
+
+**Fix:** Add a `hedgeExposure` field tying each option position to a lot, inventory quantity or signed forward contract; require it in `open_option` (or return `NO_PHYSICAL_EXPOSURE`) and expose it in `get_options`.
+
+**Positive regression:** An option opened against an existing lot/forward contract is accepted and marked as a hedge.
+
+**Negative regression:** An `open_option` with no physical exposure is rejected with `NO_PHYSICAL_EXPOSURE` and posts no premium.
+
+## V35-03 — Market read tools cited under stale registry owners (Low)
+
+**Evidence class:** source-verified
+
+The prompt maps `get_market_prices` to `markets.ts#marketsToolEntries` and `get_market_standing` to `markets.ts`, but current source registers the former in observe.ts and the latter in market-channels.ts; `get_options` is in advanced-systems.ts. Tool names and phases are correct; ownership citations are stale (source-verified).
+
+**Fix:** Update the prompt/doc map to the current owners with narrow symbol links.
+
+**Positive regression:** A lookup of `get_market_standing` resolves to market-channels.ts#marketChannelsToolEntries.
+
+**Negative regression:** A lookup under markets.ts#marketsToolEntries for `get_market_standing` must report a stale citation.

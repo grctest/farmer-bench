@@ -1,49 +1,26 @@
-# Stage 3 — Spot checks — acreage-report spot-check
+# Stage 3: spot checks
 
-## Stage verdict
+**Verdict:** Partially functional.
 
-Partially functional.
+## Evidence matrix
 
-## Scope
+| Claim | Public tool / action | Exposed / reachable | Handler -> engine mutation | Scheduler / Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Tolerance math | get_fsa_payment / Night | `FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5` | `acreageSpotCheck` compares filed to `fsaPlantedAcresForCrop` | `postFsaArcPlc` at day 215 | withhold notice | verdict in readout | payment withheld | programs.ts:674,1399,1262 | source-verified |
+| Evidence precedence | get_fsa_payment | `fsaPlantedAcresForCrop` uses standing crop, same-year history, then base acres | `lat.md/information-programs.md:45` documents precedence | n/a | no mutation | evidence source in notice | n/a | programs.ts:870, fsa.ts:90 | source-verified |
+| Over/under and zero planted | get_fsa_payment | Spot-check code returned for failing verdict | No planted acres => `continue` with no payment | Night | n/a | `ACREAGE_SPOT_CHECK_FAILED` | no cash | programs.ts:1265 | source-verified |
+| Preview vs Night parity | get_fsa_payment | Same helper in both paths | `fsaPaymentReadout` and `postFsaArcPlc` both call `acreageSpotCheck` | Night | n/a | identical verdict | n/a | fsa.ts:90, programs.ts:1262 | source-verified |
 
-On payment day, trace `acreageSpotCheck` against `fsaPlantedAcresForCrop` evidence from standing crop, current-year field history or base-acre fallback; verify 5% tolerance, over/under-filing codes, zero-planted behavior and withheld-payment notices.
+## Complete source trace
 
-## Evidence chain
-
-| Link | Current source | Status | Evidence |
-|---|---|---|---|
-| Registry entry + phase | `get_fsa_payment` `finance.ts:1026`, `*`; payment day `FSA_PAYMENT_DAY = 215` | Exposed | source-verified |
-| Provider schema / fallback / aliases | crop/year aliases admitted | Admits keys | source-verified |
-| Dispatcher validation | `validateToolArgs` | Enforced | source-verified |
-| Handler | `fsaPaymentReadout` `engine/fsa.ts:58` calls `acreageSpotCheck` `:90` | Real handler | source-verified |
-| Engine mutation | `postFsaArcPlc` `programs.ts:1114` at Night `lending-night.ts:109` | Mutates cash/notices | source-verified |
-| Scheduler / Night caller | `settlementSweepsNight` `lending-night.ts:89` | Runs | source-verified |
-| Persisted state / invariants | payment keyed per crop/year | Guarded | source-verified |
-| Observation | `verification` readout with `plantedSource` | Observable | source-verified |
-| Ledger / NAV / scoring | `FSA_SPOT_CHECK_FAILED` notice withholds payment | Settled | source-verified |
-
-## Positive path
-
-`fsaPlantedAcresForCrop` (`programs.ts:773`) derives truth from standing crop/history/base acres; `FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5` (`:644`) is applied identically in the preview (`fsa.ts:88-93`) and Night settlement (`programs.ts:1140`), so a truthful report passes and pays.
-
-## Negative / guard path
-
-A harvested crop leaves no standing evidence and can trip a withheld-payment notice unless the history fallback supplies acres; no runtime A/B verified over/under-filing codes or zero-planted behavior at the payment boundary.
-
-## Exact citations
-
-- `src/farmbench/engine/programs.ts#fsaPlantedAcresForCrop` (`:773`)
-- `src/farmbench/engine/programs.ts#acreageSpotCheck` (`:1260`)
-- `src/farmbench/engine/programs.ts#FSA_ACREAGE_SPOT_TOLERANCE_PCT` (`:644`)
-- `src/farmbench/engine/programs.ts#postFsaArcPlc` (`:1114`)
-- `src/farmbench/engine/fsa.ts#fsaPaymentReadout` (`:58`)
-
-## Evidence labels
-
-source-verified; no runtime probe.
+`acreageSpotCheck` is called from both the read (`fsa.ts:90`) and Night settlement (`programs.ts:1262`) with the same 5% constant, so a preview cannot disagree with the payment decision. `fsaPlantedAcresForCrop` prefers standing/history over base-acre fallback, which also lets a harvested crop pass truthfully (`lat.md/agent-readiness.md:99`). Leased acres are represented through parcel tenure, but no separate leased-acres spot-check branch exists in the source read.
 
 ## Stage findings
 
-| ID | Severity | Finding |
-|---|---|---|
-| — | — | No spot-check-specific open finding; preview and settlement share the same evidence helper. |
+- No additional stage-specific finding beyond the ranked list.
+
+## Evidence class note
+
+All rows are **source-verified** against current `src/farmbench` unless a cell says **committed-artifact** or **historical**. No dispatcher probe was run for this audit (**runtime behavior not re-probed**).
+
+Return to [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md)

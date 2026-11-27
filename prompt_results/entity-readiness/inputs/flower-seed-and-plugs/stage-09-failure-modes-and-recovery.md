@@ -1,36 +1,33 @@
-# Stage 9 — Failure modes and recovery
+# Stage 9 — Failure modes and recovery — `flower_seed_and_plugs`
 
-**Gate result:** Exposed ✓ (generic guards) · Reachable ✗ · Executed ✗ · Effective ✗ · Observable ✗ · Settled ✗ · Repeatable ✗ → **Not functional** (SEED-04, SEED-10).
-
-## Persona
-
-Seed `1`, `standard`, default opening, 365-day horizon. **source-verified** current code; **committed-artifact** intent from `lat.md/error-model.md`, `lat.md/events-markets.md`. Runtime not re-probed.
+All prompt-enumerated guards resolve to specific codes; no path mints inventory or double-posts expense on failure.
 
 ## Evidence matrix
 
-| Claim | Source symbol (file:line) | Evidence class | Gate |
+| Claim | Class | Status | Source |
 |---|---|---|---|
-| Unknown SKU / bad quantity rejected by `placeInputOrder` | `input-market.ts#placeInputOrder:553-559` | source-verified | Recoverable ✓ (generic) |
-| Stock cap, supplier standing, strike and shock rationing return `STOCK_OUT` | `input-market.ts:609-680` | source-verified | Recoverable ✓ (generic) |
-| `cancelInputOrder` refunds/forfeits deposit without minting inventory | `input-market.ts#cancelInputOrder:334-447` | source-verified | Recoverable ✓ (generic) |
-| `requireSeedInventoryForPlantOrder` returns `INSUFFICIENT_INVENTORY` with enabling tool | `input-market.ts:1324-1336` | source-verified | Recoverable ✓ (generic) |
-| `refugeOrderGate` emits `REFUGE_REQUIRED`/`REFUGE_SHORTFALL` | `input-market.ts:1217-1229` | source-verified | Recoverable ✓ (generic) |
-| Duplicate delivery lot id throws before ledger write | `input-market.ts:971-980` | source-verified | Settled ✓ (generic) |
-| Caller `seedLotId` bypasses wrong-crop check | `input-market.ts#seedLotsForPlantOrder:1267` | source-verified | **Recoverable ✗** (SEED-04) |
-| No flower-specific codes for wrong crop/plug/seed mismatch | `input-market.ts` (error codes) | source-verified | Recoverable ✗ (SEED-10) |
+| Unknown SKU / cash / stock cap | source-verified | PASS | inputs.ts:150-160; input-market.ts:553,628 |
+| Cancelled order no mint | source-verified | PASS | input-market.ts:334 |
+| Wrong-crop lot / no seed | source-verified | PASS | registry-work-order-planting.ts:905-916; input-market.ts:1316-1332 |
+| Duplicate consumption ALREADY_CONSUMED | source-verified | PASS | input-market.ts:1363-1372 |
 
-## Full trace
+## Trace
 
-- **Public tool / action + schema.** `order_input`, `cancel_input_order`, `plant_field`; validation at `runner/tool-validation.ts:39`, dispatcher rollback at `runner/dispatcher.ts#invokeTool:832`, `#invokeBatch:1606`.
-- **Registration / availability predicate.** `registry.ts:714`; flower orders cannot be created at all, so none of the specific guards can fire for a flower SKU.
-- **Handler.** `placeInputOrder:532` returns typed codes; `cancelInputOrder:334`; `requireSeedInventoryForPlantOrder:1297`; `deliverDueInputOrders:976`.
-- **Engine mutation.** Generic rejects are non-destructive; the caller-lot path (`:1267`) can accept a wrong-crop lot without mutation of the identity check — a latent exploit once flower lots exist.
-- **Scheduler / Night caller.** `tick.ts:26-43`; `deliverDueInputOrders` in Morning tick.
-- **Persisted state and invariants.** `state.inventory`, `state.scheduled`, consumed work-order ids; `assertStateInvariants:102`.
-- **Observation / alert.** Generic enabling tools; no flower-specific rejection notice.
-- **Ledger / NAV settlement.** Generic rejects post no cash; no flower posting.
-- **Exact symbols.** `input-market.ts:334,553,609,971,1178,1255,1267,1297,1324`; `dispatcher.ts:832,1606`; `state/invariants.ts:102`.
+- **Tool/action + schema.** `order_input` (product, quantity, supplier, variety, seed-lot options) and `plant_field` (field_id, crop, seed_units, seedLotId); closed schemas with required groups at registry.ts:271-415.
+- **Registration/availability.** `inputsToolEntries` (registry/inputs.ts:140) and planting entries merged once into TOOL_REGISTRY (registry.ts:189,578-644); visibility via providerVisibleTools (736) and availableToolsForState (714).
+- **Handler.** inputs.ts:148-470 validates catalog product, variety crop match, refuge and COD before placeInputOrder; planting validates lot identity at registry-work-order-planting.ts:335-345,867-916.
+- **Engine mutation.** placeInputOrder (input-market.ts:532) posts deposit/prepaid once; deliverDueInputOrders (976) mints one inventory lot with seedLot identity; consumeSeedInventoryForPlantOrder (1355) debits lots once per work order.
+- **Scheduler/Night caller.** inputDeliveryEtaTick (954) and market-system.ts:715 deliver at Morning; runTick (tick.ts:19); crop-completion.ts:1012 creates the stand.
+- **Persisted state/invariants.** `state.inventory` lots keyed `seed-<crop>`; `inputMarketSeedConsumption.workOrderIds` dedupes; assertStateInvariants (state/invariants.ts:104).
+- **Observation/alert.** inputMarketObservation (input-market.ts:1443), buildObservation (observe-views.ts:2353), shortage alerts (1421), REFUGE_ENABLING_TOOL (1084).
+- **Ledger/NAV.** Deposit/prepaid at order, inventory debit at delivery, seed expense at planting; seedCostCentsPerAcre (economics.ts:76) and scoreFarmRun (scoring.ts:968).
+- **Exact symbols.** `loadProductCatalog`, `CROP_IDS`, `FLOWER_CROP_IDS`, `seedPopulationForCrop`, `seedRateSeedsPerAcre`, `varietiesForCrop`, `rankVarietiesCanonical`, `placeInputOrder`, `mintOrderedSeedLot`, `requireSeedInventoryForPlantOrder`, `relicenseSeedLot`, `buildObservation`.
+- **Evidence class.** source-verified; runtime not probed (no authorized dispatcher probe).
 
-## Defects
+## Gates
 
-SEED-04 (High): wrong-crop lot bypass. SEED-10 (Medium): no flower-specific rejection codes.
+Exposed PASS. Reachable PASS. Executed PASS. Effective PASS. Observable PASS. Settled PASS. Repeatable PASS.
+
+## Verdict
+
+**Fully functional** — rejection paths are specific and non-destructive.

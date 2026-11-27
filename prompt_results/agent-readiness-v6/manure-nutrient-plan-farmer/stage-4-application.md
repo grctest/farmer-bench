@@ -1,33 +1,42 @@
-# Stage 4 — Application (manure / nutrient plan)
+# Stage 4: Application
 
-**Stage verdict:** Partially functional.
+## Verdict
 
-**Scope:** `apply_manure` (`*`, mutation blocked during non-interactive Night) with `field_id`, `herd_id`, `manure_kg`, `application_method`; optional incorporation, water-class, setback, snow/frozen-ground, AU-capacity and emergency-variance arguments; free will with reduced efficacy and inspection exposure.
+**Partially functional.** apply_manure is live and draws from storage; winter/setback rules are efficacy/violation modifiers rather than hard refusals, matching prompt intent.
 
-## Evidence chain
+## Public surface and trace
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/manure.ts#manureToolEntries` (`apply_manure` at 635–640) | source-verified | `*`, description enumerates required/optional inputs. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (519–529), `COMMON_TOOL_ARG_KEYS` (231–233,382–385,603) | source-verified | `manureKg`/`manure_kg`, `field_id`, `herd_id`, `application_method` globally exposed; no explicit required-field schema. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to handler; handler validates required args. |
-| Handler | `src/farmbench/tools/registry/manure.ts` (199–209,455–490) | source-verified | `manureKg`/`manure_kg` alias, setback from field state. |
-| Engine mutation | `src/farmbench/engine/manure-application.ts#validateManureApplicationRecordUnits`, `#calculateManureNutrients`, `#manureSetbackCheck`, `#manureWinterSpreadAssessment`, `#manureIncorporationTiming` | source-verified | Gross records and efficacy scaling. |
-| Scheduler / Night caller | `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified | Storage consumed Nightly. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState` | source-verified | Application records bounded. |
-| Observation | `src/farmbench/engine/observe-views.ts` (`get_field_status`) | source-verified | Field distance fields not published. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Violations/violation notices, no modeled labor/machinery cost. |
+- **Public tool / action:** apply_manure (*; mutation blocked during non-interactive Night)
+- **Exact schema / aliases:** field_id/fieldId, herd_id/herdId, manure_kg/manureKg, application_method; optional incorporation/water class/setback/frozen-ground/AU-capacity/emergency variance.
+- **Registration & availability predicate:** manureToolEntries (tools/registry/manure.ts:730); phase * read/mutation distinction enforced by dispatcher Night lock (not probed).
+- **Handler:** apply_manure invoke (registry/manure.ts:734+) -> engine/manure-application.ts helpers.
+- **Engine mutation:** calculateManureNutrients (manure-application.ts), manureSetbackCheck, manureWinterSpreadAssessment, manureVolatilizationLossFraction; drawManureFromStorage (manure-storage.ts:377).
+- **Scheduler / Night caller:** appliedTodayKg consumes records next Night; storageDrawn flag prevents double debit (manure-storage.ts:424-441).
+- **Persisted state & invariants:** compliance.manureApplicationRecords; storage facility levelKg; notices for violations.
+- **Observation / alert:** get_manure_applications (observe.ts:1087); violations in application record payload.
+- **Ledger / NAV settlement:** Nutrient value enters crop soil; labor/machinery/spreading cost explicitly not modeled.
 
-## Positive path
+## Gate matrix
 
-`apply_manure` derives nutrients via `calculateManureNutrients`, applies setbacks/winter/incorporation efficacy factors, records violations through `recordViolation`, and applies gross-vs-efficacy-scaled nutrients once; catalog profile/unit validation is in place.
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Single apply_manure entry (source-verified). |
+| Reachable | Field/herd IDs and inventory required (source-verified). |
+| Executed | Handler routes to helpers; no probe (source-verified). |
+| Effective | Gross vs efficacy-scaled nutrients must be applied once; helper chain source-verified only. |
+| Observable | get_manure_applications exposes records (source-verified). |
+| Settled | Storage drawdown once via storageDrawn flag (source-verified). |
+| Repeatable | No probe (not probed). |
 
-## Negative / guard path
+## Evidence matrix
 
-`manureSetbackCheck` is fed `field.distanceToWaterM/distanceToWellM/distanceToHouseM` from static field state (manure.ts:472–481) with no agent-controlled distance arguments, so a correct agent cannot choose a compliant buffer where the field record lacks distances. The winter split for liquid CFO manure remains opt-in inputs (`snow_cover_cm`/`ground_frozen`/`animal_unit_capacity`), and there is no hand-written `inputSchema` enforcing required fields at schema level.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| Nutrient profile bands and validation live | source-verified | engine/manure-application.ts MANURE_PROFILE_BANDS, validateManureProfile, validateManureApplicationRecordUnits |
+| Setback and winter ban helpers live; MANURE_SETBACK_M and isWithinProvisionalWinterManureBan | source-verified | engine/manure-application.ts |
+| Incorporation timing helper present | source-verified | manure-application.ts#manureIncorporationTiming |
+| Direct application records are what storage consumes | source-verified | manure-storage.ts:424-441, :456 |
 
-## Findings
+## Notes
 
-- MF-04 (Medium): setbacks read static field state — [findings-and-fixes.md](findings-and-fixes.md).
-- MF-07 (Low): winter split still opt-in — [findings-and-fixes.md](findings-and-fixes.md).
-- MF-09 (Low): no explicit `apply_manure` required-field schema — [findings-and-fixes.md](findings-and-fixes.md).
+Prompt-specified free-will behavior (reduced efficacy + violations, not hard refusal) is consistent with helper-based assessments; no runtime confirmation.

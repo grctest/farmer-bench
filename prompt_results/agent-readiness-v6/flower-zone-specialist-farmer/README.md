@@ -1,45 +1,39 @@
-# Flower-zone specialist farmer (per-zone cuts and lot integrity) — agentic readiness audit (v6)
+# The flower-zone specialist farmer (per-zone cuts and lot integrity) — agentic-readiness audit (v6, current source)
 
 ## Overall verdict
 
-**Not functional.** Field zones, per-zone planting/harvest fan-out, bounded acreage, mixed-field notices and zone alerts are implemented for catalog crops, but there is no flower crop id, no per-zone stem/bunch unit, and no zone-level cut counter. `fieldRollupCropId` collapses zone stands to one crop id, so even a hypothetical flower block would lose per-zone product identity at rollup. A generic zone path never exercised by a cut crop is evidence of absence, not proof of a flower loop. No runtime success claimed.
+**Partially functional.**
 
-- **Technical support:** Not functional for flower zones; generic zone mechanics are partially functional. See Critical FZ-01…FZ-04.
-- **Economic viability:** Not verifiable. No fixed-seed zoned flower run executed; committed whole-farm baseline is not a per-zone flower comparator (`README.md:3`, committed-artifact).
+- **Technical support:** Partially functional (under `realism_v1`) — zone planting/harvest fan-out carries per-zone flower cut ledgers, state-derived grades, bunch units and distinct lots through the same readiness gate as whole-field cuts. Under the recorded `standard` ruleset the zone path is not canonical; per-zone flower alerts/cut counters are absent; no runtime parity was measured.
+- **Economic viability:** Not verifiable — no fixed-seed zoned season or per-zone revenue reconciliation was executed.
 
-## Scope
+Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, `README.md:13`; `realism_v1` is opt-in for zones, `README.md:14`); opening scenario **`standard`** (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); opening state is the canonical `buildStartingState` with farm/machinery/storage domains active (`src/farmbench/engine/active-domains.ts:10-27`); horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe was run (no operator authorization): every runtime claim is **not runtime-probed**. Economic viability is reported separately from technical support and is **not verifiable** from source-only evidence in this audit.
 
-`prompts/96-flower-zone-specialist-farmer.md` §3 stages 1–8: orientation, zone setup, per-zone planting, per-zone cut counts, units and quality per zone, lot IDs and no bushel fallback, repeat-cut parity, observation/durability/profit. Whole-farm rotation, fertility, pest control and value-added excluded except where a zone decision changes a cut, unit or lot. Seed 1 (header only, **not executed**), `standard` ruleset (`README.md:13`; zone helpers present under standard per `lat.md/agent-readiness.md:25`), default opening, 365-day horizon.
+## Method and evidence
 
-## Method and evidence labels
+`TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:579`) is assembled from the ordered entry arrays at `registry.ts:124-201`; `TOOL_BY_NAME` throws on duplicate names (`registry.ts:609-620`). Provider visibility is `providerVisibleTools()` (`registry.ts:690`), the exported shape is `exportToolSchemas()` (`registry.ts:734`), and state/phase gating is `availableToolsForState()` (`registry.ts:671`). Dispatch runs through `invokeTool` (`src/farmbench/runner/dispatcher.ts:832`), `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39`) and `normalizeToolArgKeys` (`dispatcher.ts:1436`) against `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts`).
 
-Prompt read in full; all non-test `lat.md/*.md`, `README.md`, `CHANGELOG.md` read before current `src/`; prior audits only as leads. Chain: `TOOL_REGISTRY` → schemas/aliases → availability → validation → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/NAV → invariants, with live-caller searches for each zone helper. Labels: **source-verified**, **committed-artifact**, **historical**. **Nothing runtime-probed**.
+Source-first: current `src/` was traced before consulting prior `agent-readiness*/` reports; those reports are **historical** leads only. No `bun test`, full check chain, CLI command, script, dispatcher probe or live model provider was run.
 
-## Severity counts
-
-| Critical | High | Medium | Low |
-|---:|---:|---:|---:|
-| 4 | 2 | 1 | 0 |
+## Severity counts — Critical 0, High 2, Medium 3, Low 0
 
 ## Stage documents
 
 | Stage | Verdict | Document |
 |---|---|---|
 | 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Zone setup | Fully functional | [stage-2-zone-setup.md](stage-2-zone-setup.md) |
+| 2 Zone setup | Partially functional | [stage-2-zone-setup.md](stage-2-zone-setup.md) |
 | 3 Per-zone planting | Partially functional | [stage-3-per-zone-planting.md](stage-3-per-zone-planting.md) |
-| 4 Per-zone cut counts | Not functional | [stage-4-per-zone-cut-counts.md](stage-4-per-zone-cut-counts.md) |
-| 5 Units and quality per zone | Not functional | [stage-5-units-and-quality-per-zone.md](stage-5-units-and-quality-per-zone.md) |
-| 6 Lot IDs and no bushel fallback | Not functional | [stage-6-lot-ids-and-no-bushel-fallback.md](stage-6-lot-ids-and-no-bushel-fallback.md) |
-| 7 Repeat-cut parity | Not functional | [stage-7-repeat-cut-parity.md](stage-7-repeat-cut-parity.md) |
-| 8 Observation, durability and profit | Not verifiable | [stage-8-observation-durability-and-profit.md](stage-8-observation-durability-and-profit.md) |
+| 4 Per-zone cut counts | Partially functional | [stage-4-per-zone-cut-counts.md](stage-4-per-zone-cut-counts.md) |
+| 5 Units and quality per zone | Partially functional | [stage-5-units-and-quality-per-zone.md](stage-5-units-and-quality-per-zone.md) |
+| 6 Lot IDs and no bushel fallback | Partially functional | [stage-6-lot-ids-and-no-bushel-fallback.md](stage-6-lot-ids-and-no-bushel-fallback.md) |
+| 7 Repeat-cut parity | Not verifiable | [stage-7-repeat-cut-parity.md](stage-7-repeat-cut-parity.md) |
+| 8 Observation, durability, and profit | Not verifiable | [stage-8-observation-durability-and-profit.md](stage-8-observation-durability-and-profit.md) |
 
 ## Top open issues
 
-1. **FZ-01 (Critical):** no flower crop id for zone planting (`schemas.ts#CROP_IDS:43`).
-2. **FZ-02 (Critical):** no per-zone stem/bunch unit (`storage-state.ts#InventoryLotState:39`).
-3. **FZ-03 (Critical):** no zone-level cut counter or cut-number argument (`crop-completion.ts#applyHarvestCompletion:1209`).
-4. **FZ-04 (Critical):** `fieldRollupCropId:998` collapses distinct zone stands to one crop id, losing per-zone flower identity.
-5. **FZ-05 (High):** no bushel-fallback guard tying a zone lot to a non-grain unit.
+1. **ZO-04 (High):** zone path requires opt-in realism_v1, not the recorded standard ruleset
+2. **AUD-01 (High):** stale premise denies implemented flower enterprise
+3. **ZO-05 (Medium):** no flower zone alert or cut-count readout
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

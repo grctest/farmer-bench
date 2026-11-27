@@ -1,39 +1,20 @@
-# Stage 3 — Breeding windows
+# Stage 3 — Breeding windows (breeding and genetics farmer)
 
-## Stage verdict
+**Stage verdict: Fully functional (technical).** Natural/AI breeding, pregnancy checks and parturition are live with species windows, rebreeding delay, gestation units and a Night gestation caller. No runtime probe; source-verified.
 
-Partially functional. Natural/AI breeding, pregnancy checks and parturition enforce species windows and rebreeding delay, stamp scheduled birth identity and parent-derived calf genetics, and advance gestation on Night; no runtime replay of a full gestation was executed (source-verified; runtime not re-probed).
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Scope
+## Evidence matrix
 
-Verify `manage_livestock action=breed method=natural|ai`, `pregnancy_check` and `parturition`: species windows, rebreeding delay, gestation units, heat/conception rolls, semen/tank costs, scheduled birth identity and Night gestation advancement.
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `manage_livestock action=breed method=natural/ai` | aliases in `MANAGE_LIVESTOCK_ACTIONS` | `manageLivestockHusbandry` `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` | `breedingReady` `src/farmbench/engine/livestock-breeding.ts:44` gates species/window; conception costs and scheduled birth ids persisted | `advanceHerdGestation` :233 | herd status due dates | source-verified |
+| `manage_livestock action=pregnancy_check/parturition` | action strings | same layer | due checks and birth resolution | Night gestation advances | notices | source-verified |
 
-## Evidence chain
+## Complete trace
 
-| Gate | Evidence | Label |
-|---|---|---|
-| Registry entry + phase | `manage_livestock` in `livestock.ts`; `breedLivestock` in `registry-livestock-husbandry.ts`. | source-verified |
-| Provider schema / fallback / aliases | `method`, `sireId`, `semenSku`, `herdId` keys. | source-verified |
-| Dispatcher validation | `validateToolArgs` → `invokeTool`. | source-verified |
-| Handler | `breedLivestock`; husbandry pregnancy/parturition handlers. | source-verified |
-| Engine mutation | `src/farmbench/engine/livestock-breeding.ts#breedingReady`, `#advanceHerdGestation`; `src/farmbench/engine/livestock-cohorts.ts#writeHerdCalvingGenetics` (:1175, live caller `registry-livestock-husbandry.ts:1424`); `src/farmbench/engine/livestock-genetics.ts#resolveCalvingGenetics` (:405). | source-verified |
-| Scheduler / Night caller | `advanceHerdGestation` on Night ticks; live `calveAnimals` caller in `livestock-detail-tick.ts:298`. | source-verified |
-| Persisted state / invariants | `breedingInputs`, gestation days, scheduled birth ids, genetics records; `assertStateInvariants`. | source-verified |
-| Observation | `get_herd_status`, `get_genetics`. | source-verified |
-| Ledger / NAV / scoring | Semen/tank costs via `postLedgerEntry`. | source-verified |
+`breedingReady` validates species, age, condition and rebreeding delay before any conception roll; the handler does not trust a caller-supplied gestation length. `advanceHerdGestation` is the Night owner of due-date progress and scheduled birth identity, so a birth scheduled near a year boundary keeps its `yearIndex`. Semen/tank costs are charged on AI through state-derived profiles. The husbandry layer hands unclaimed actions down to depth/follow-up layers by returning `null`, so alias coverage is wider than the small handler table without duplicating mutations.
 
-## Positive path
+## Findings raised in this stage
 
-An agent breeds a ready cow, pays semen cost; Night advances gestation, parturition writes a scheduled birth with parent-derived EPDs and inbreeding, and the calf enters the genetics ledger.
-
-## Negative / guard path
-
-Breeding outside the species window or before rebreeding delay is rejected; a stale `sireId` falls back safely. No new defect confirmed.
-
-## Citations
-
-`src/farmbench/engine/livestock-breeding.ts#breedingReady`, `#advanceHerdGestation`; `src/farmbench/engine/livestock-cohorts.ts#writeHerdCalvingGenetics` (:1175); `src/farmbench/engine/livestock-genetics.ts#resolveCalvingGenetics` (:405); `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1424`.
-
-## Stage findings
-
-Earlier fixed-constant EPDs and realism-only calving (BG-05/BG-06) are closed in current source (source-verified).
+- None.

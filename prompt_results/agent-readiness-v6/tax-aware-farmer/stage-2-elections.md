@@ -1,31 +1,21 @@
-# Stage 2 — Elections (tax-aware)
+# Stage 2 — Elections (tax-aware farmer)
 
-**Stage verdict:** Partially functional.
+**Stage verdict: Partially functional.** Calibrated §179, bonus and MACRS helpers are live and feed real filing math, but no public mutation lets the agent select an asset class or expense-versus-depreciate treatment; caller keys are validated then ignored. No runtime probe; source-verified.
 
-**Scope:** `get_tax_forms` what-if inputs vs `taxElectionState` and `CALIBRATED_TAX`; `file_tax_return` with `expensingLimitCents`, `assetCostCents` and deduction aliases; whether a public mutation lets the agent choose an asset class or expense-vs-depreciate treatment.
+**Recorded context (not probed):** seed `1` example, `standard` ruleset, horizon 365 days.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current symbol / entry | Evidence | Notes |
-|---|---|---|---|
-| Registry + phase | `src/farmbench/tools/registry/finance-tax.ts` (`file_tax_return`), `src/farmbench/tools/registry/finance-filings.ts#financeFilingsToolEntries` | source-verified | M/A/E. |
-| Provider schema / aliases | `src/farmbench/tools/input-schema-fallbacks.ts` (`expensingLimitCents`, `assetCostCents`, `deductions`) | source-verified | What-if keys advertised; handler reports `ignoredArgs`. |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | Routes to handler. |
-| Handler | `src/farmbench/tools/registry/finance-tax.ts` (131–188) | source-verified | `validateTaxElection` clamps caller values. |
-| Engine mutation | `src/farmbench/engine/tax.ts#taxElectionState` (83), `#validateTaxElection` (131), `#recordedPurchaseBasisCents` (45), `#taxBasisKey` (37) | source-verified | Election derived from recorded basis. |
-| Scheduler / Night caller | `src/farmbench/engine/finance/tax-audit-night.ts#taxAuditNight` | source-verified | Night audit uses filed position. |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Filing markers bounded. |
-| Observation | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` (tax slice via `get_tax_forms`) | source-verified | Read-only what-if. |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Filing posts tax ledger. |
+| Public tool/action | Exact schema / aliases | Registration & availability | Handler → engine mutation | Night / settlement | Observation / recovery | Evidence class & source |
+|---|---|---|---|---|---|---|
+| `get_tax_forms` what-if | `assetCostCents`, `expensingLimitCents`, `rateBps` | `finance-filings.ts:82+` | none — validation readout | — | ignoredArgs | source-verified |
+| `file_tax_return` | `expensingLimitCents`, `assetCostCents`, `deductionsCents`/`deductions` | `financeTaxToolEntries` `src/farmbench/tools/registry/finance-tax.ts:136` | `validateTaxElection` rejects above-cap values but echoes all election keys as ignored; `stateDerivedTaxPosition` supplies the actual position | stamps `taxLastFiled`, posts net/refund | specific violations `EXPENSING_ABOVE_CAP`, `BASIS_NOT_RECORDED`, `UNSUPPORTED_DEDUCTIONS` | source-verified |
+| calibrated helpers | engine | `src/farmbench/engine/calibrated-finance.ts:400,421,431,440,447` | `section179DeductionCents`, `bonusDepreciationPct`, `macrsLifeYears`, `prepaidInputCapCents` | consumed via `taxElectionState` `tax.ts:105` | — | source-verified |
 
-## Positive path
+## Complete trace
 
-`validateTaxElection` clamps expensing to the §179 cap, reports `BASIS_NOT_RECORDED`/`ignoredArgs`, and `stateDerivedTaxPosition` builds the return from ledger-measured income; caller `assetCostCents`/`expensingLimitCents` cannot inflate a deduction (finance-tax.ts:161–184).
+`validateTaxElection` (`tax.ts:153-208`) computes `taxElectionState(state, input.assetClass ?? 'machinery')`, then pushes every caller election key into `ignoredArgs`; it only produces violations when a caller asks for more than recorded basis or the published §179 cap. The handler then uses `stateDerivedTaxPosition`, so the actual election is a function of recorded basis, not agent choice. This is an honest trust boundary (no caller can mint deductions) but it also means the persona's advertised "elections" edge has no public mutation (TAX-01).
 
-## Negative / guard path
+## Findings raised in this stage
 
-`taxElectionState` derives its election solely from `recordedPurchaseBasisCents`, but `taxBasisKey` has no production caller and is listed in `scripts/unused-exports-baseline.json:184`, so recorded basis is zero in a real run. No public mutation lets the agent choose an asset class or expense-vs-depreciate treatment; the election controls are what-if only. This is TAX-01, not an invented tool.
-
-## Findings
-
-- TAX-01 (High): no production basis producer; elections have a zero basis input — [findings-and-fixes.md](findings-and-fixes.md).
+- **TAX-01 (High):** no public election mutation; the capability is validation-only.

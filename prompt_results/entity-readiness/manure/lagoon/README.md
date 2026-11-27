@@ -1,46 +1,27 @@
-# Entity readiness audit — manure lagoon (`lagoon`, manure)
+# README — Manure lagoon (`lagoon`) entity-readiness audit
 
-## Overall verdict
+**Overall verdict: Partially functional.** Technical support is partial (exposed, reachable and settled loops exist, with the gaps below); economic viability is **not demonstrated** by this source-only audit.
 
-**Partially functional.** Technical support: **Partially functional** — `lagoon` is a registerable, priced facility with live nightly fill/fine/cure, haul/compost/land-return and catalog-priced sale; but the advertised construction-review threshold is herd/CFO-derived, not lagoon-derived, facility mass is double-debited on application, the sell path can pay twice, and haul records never reset. Economic viability: **source-derived cash-negative at registration** (0.8¢/kg capacity, 18,000¢/overflow-night — the largest fine) expensed with no NAV asset; no runtime probe.
+- Persona: Manure lagoon (`lagoon`), full 365-day horizon, seed `fb-audit-044` recorded but **no runtime probe executed**. Evidence classes: **source-verified** (direct read of current `src/` and `lat.md/`), **committed-artifact** (dated prior report, not proof of current behaviour), **runtime-probed** (a dispatcher/tick execution actually run), **historical** (superseded claim). No runtime probe was run in this audit.
+- Identity authority: `MANURE_STORAGE_KINDS.lagoon = { label: "Lagoon", overflowFineCents: 18_000 }` (`manure-storage.ts:78-82`); `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY.lagoon = 0.8` (`:266-272`). `registerManureFacility` accepts `kind:"lagoon"` through `manage_manure action:register` (`tools/registry/manure-storage.ts:48`).
+- `MANURE_PROFILE_BANDS` (`manure-application.ts:37-66`) keys only swine_liquid_pit, beef_solid_feedlot, dairy_liquid_slurry, poultry_dry_litter; `WASTE_DUTY_REGULATIONS` (`waste-system.ts:552-604`) keys 11 duties and has `manure_storage`, not `lagoon`. The prompt clause "MANURE_STORAGE_KINDS/WASTE_DUTY_REGULATIONS/MANURE_PROFILE_BANDS load lagoon" is one-third accurate (**source-verified**).
 
-## Persona and evidence basis
+## Stage documents
+- [Stage 1: Identity and registration](stage-01-identity-registration.md)
+- [Stage 2: Daily generation and storage dynamics](stage-02-daily-generation-storage.md)
+- [Stage 3: Hauling, composting and land return](stage-03-hauling-composting-land-return.md)
+- [Stage 4: Compliance and deadlines](stage-04-compliance-deadlines.md)
+- [Stage 5: Application gates and setbacks](stage-05-application-gates-setbacks.md)
+- [Stage 6: Live path versus advisory](stage-06-live-path-advisory.md)
+- [Stage 7: Observation and alerts](stage-07-observation-alerts.md)
+- [Stage 8: Failure modes and recovery](stage-08-failure-modes-recovery.md)
+- [Stage 9: Profit, invariants and repeatability](stage-09-profit-invariants-repeatability.md)
 
-Persona: 365-day agent registering one `lagoon`, tracking fill and due dates, hauling/composting, returning nutrients and paying fees/fines. Fixed seed: none (no dispatcher probe). Ruleset: `standard`. Opening scenario: `manureStorage` seam optional/absent, so `manage_manure action:register kind:lagoon` is the enabling step. Horizon: 365 days / 4 phases. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed** (none). No runtime success claimed.
+## Cross-cutting
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and positive/negative regressions.
+- [verification.md](verification.md) — what was read, what was not run, and prior-artifact reconciliation.
 
-## Stage index
-
-1. [Stage 01 — Identity and registration](stage-01-identity-registration.md)
-2. [Stage 02 — Daily generation and storage dynamics](stage-02-daily-generation-storage.md)
-3. [Stage 03 — Hauling, composting and land return](stage-03-hauling-composting-land-return.md)
-4. [Stage 04 — Compliance and deadlines](stage-04-compliance-deadlines.md)
-5. [Stage 05 — Application gates and setbacks](stage-05-application-gates-setbacks.md)
-6. [Stage 06 — Live path versus advisory](stage-06-live-path-advisory.md)
-7. [Stage 07 — Observation and alerts](stage-07-observation-alerts.md)
-8. [Stage 08 — Failure modes and recovery](stage-08-failure-modes-recovery.md)
-9. [Stage 09 — Profit, invariants and repeatability](stage-09-profit-invariants-repeatability.md)
-- [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md)
-
-## Results by gate
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | one `manage_manure`, `apply_manure`, `sell_bulk_lot`, `get_mmp_status`, `get_waste_status` entry each; closed schemas cover aliases |
-| Reachable | Partial | cash + M/A/E registration; no scouting surface; 1,000 AU review excludes lagoon capacity (F-01) |
-| Executed | Pass | dispatcher → handler → engine; Night caller `finance-system.ts:147` |
-| Effective | Partial | state-derived fine and soil effects real; double facility drawdown (F-03) and double sale (F-02) |
-| Observable and recoverable | Partial | fill/cured alerts only; penalty notices have no enabling tool (F-09) |
-| Settled and durable | Partial | balanced postings survive tick; no NAV bucket (F-07); haul cap never resets (F-08) |
-| Repeatable and economical | Partial | guards fail safely; second season blocked after 24 hauls; registration is pure expense |
-
-## Top findings
-
-- **F-02 [Critical]** `sell_bulk_lot` re-credits cash for a lot already paid at `haulManure sell:true`.
-- **F-01 [High]** `registerManureFacility('lagoon',…)` has no path to `CONSTRUCTION_REVIEW_AU_THRESHOLD` or MMP status.
-- **F-03 [High]** `applyManure` draws facility mass synchronously and `advanceManureStorageNight#appliedTodayKg` draws it again.
-- **F-04 [Medium]** setback/winter gates are efficacy+lottery penalties, and the variance/mitigation flags are caller-supplied.
-- **F-11 [Medium]** `manureReconciliation`, `manureStorageSafe`, `mmpCadenceView` have no production callers.
-
-## Nature note
-
-`lagoon` is a **facility** in `MANURE_STORAGE_KINDS` (18,000¢ overflow fine = largest, 0.8¢/kg capacity). MMP and waste duty are **compliance state**; `MANURE_PROFILE_BANDS` holds four species profiles only. The prompt's three-table identity claim is false for two tables and is recorded as a finding rather than silently corrected.
+## Top findings (severity)
+1. **High** — M-01: construction-review fine has no mapped enabling tool at observation (`observe-alerts.ts#NOTICE_TOOL_BY_CODE`).
+2. **Medium** — M-02: MMP filing invariant can reject a storage-only filing (`manure-invariants.ts:203-215`) — conditional.
+3. **Medium** — M-03: facility condition never decays, NAV carries full cost (`manure-storage.ts`, `scoring-nav-helpers.ts:58-70`).

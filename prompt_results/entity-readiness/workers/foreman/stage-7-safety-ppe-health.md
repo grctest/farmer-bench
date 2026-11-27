@@ -1,54 +1,45 @@
-# Stage 7 — Safety, PPE, and health
+# Stage 7: Safety, PPE and health
 
-**Stage verdict:** Fully functional on technical reachability (source-verified). Economic/runtime outcomes are **Not verifiable** (no probe).
+## Auditor stance
 
-## What the stage must do
+Persona: seed `farmbench-audit-049-foreman` (analysis only, not executed), ruleset `standard`, opening scenario = owner plus one hired/promoted foreman with hands beneath, horizon 365 days / M-A-E-N. The foreman is working capacity that arrives on time and disappears at day end.
 
-`rollInjury` must be able to injure the foreman and `workerAvailable` must gate an injured foreman out. PPE/cert requirements for machine-adjacent allowed tasks must be enforced, fatigue must interact with injury risk, and an injured foreman's delegated work must stay queued for the owner or another qualified worker rather than silently completing.
+**Stage verdict: Functional.** Evidence class: source-verified unless a row says otherwise. No runtime probe was run.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| `rollInjury` is live in the Night worker loop and can injure any employed hand including the foreman | `labor-system.ts:109-167,777-812` | source-verified |
-| Injury roll uses PPE factor, safety certification, fatigue and heat factor | `labor-system.ts:120-147`; `labour-compliance.ts:152-180`; `safety-system.ts` | source-verified |
-| `workerAvailable` gates injured hands; `assign_task` and `delegate_work_order` return `OPERATOR_EXHAUSTED` | `labor.ts:191-198`; `tools/registry/labor.ts:789-795`; `delegation.ts:472-474` | source-verified |
-| Operator qualification revokes an existing binding on injury/fatigue | `scheduler/index.ts:239-266` (comment `:261`), called at `:516,759,1044,1135,1293` | source-verified |
-| Paused operator bindings are released at day close; resume requires fresh qualification | `scheduler/carry-over.ts:346-352`, `resumeConditionsMet`, `autoResumeDecision` | source-verified |
-| PPE purchase is a real tool that changes the injury factor | `labour-compliance.ts:409+`; `compliance-trade.md:53` | source-verified |
-| Injury/fatigue/heat interaction produces a seeded comp claim | `labor-system.ts:805-812,920-967` | source-verified |
-| Runtime injury draw or recovery path | none — no authorized probe | not re-probed |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Injury | rollInjury (labor-system.ts:184, called :941) | source-verified | private helper with live caller; sets WorkerState.injury |
+| Availability gate | workerAvailable (labor.ts:270-277) | source-verified | injury removes foreman from scheduling |
+| Queued recovery | delegateWorkOrder (delegation.ts:590-656) | source-verified | OPERATOR_EXHAUSTED for fatigue/injury, work order unchanged |
 
-## Full trace
 
-**Public tool / action + exact schema.** `buy_ppe` and `get_labour_compliance_status` (employment-compliance seam, `tools/registry/compliance.ts`; `lat.md/compliance-trade.md:53`). `assign_task` and `delegate_work_order` schemas as in stages 2/4. `get_worker_performance` is read-only. No tool directly calls `rollInjury`; it is a Night engine hook.
+## Complete trace (all gates, source-verified)
 
-**Registration / availability predicate.** PPE tools registered once in the compliance domain; foreman assignment tools registered once as above. No duplicate names (`registry.ts:432-441`). Provider visibility via `registry.ts:520-522,586-599`.
+| Gate | Evidence |
+|---|---|
+| Exposed | `laborToolEntries` (src/farmbench/tools/registry/labor.ts:305) publishes `hire_worker`, `promote_worker`, `rest_worker`, `rest_until_fit`, `assign_task`; payroll entries in tools/registry/labor-payroll.ts, performance entries in labor-performance.ts, delegation entries in delegation.ts, workforce entries in workforce.ts. All are imported into `TOOL_REGISTRY` (tools/registry.ts:147, :578) with unique-name assertion (:635-644). `providerVisibleTools` (:736) hides placeholders only; `exportToolSchemas` (:802) publishes schemas. |
+| Reachable | `availableToolsForState` (tools/registry.ts:714) applies phase and `available`/`prerequisite` predicates: `hire_worker` requires `externalLaborAllowed` (labour-management.ts:154), delegation tools are gated on a first hire, `rest_worker` on an employed hand, `rest_until_fit` on owner unavailability. Dispatcher path: runner/dispatcher.ts:832/857/915; validation tool-validation.ts:39; alias normalization tools/registry-types.ts:325. |
+| Executed | Handlers call real engine functions: `hireWorker`/`hireMarketCandidate` (labour-management.ts:22,717), `installSeam`, `settleWorkerPay` (labor.ts:169), `updateWorkerDay` (labor.ts:112), `verifyTask`/`delegateWorkOrder` (delegation.ts:212,582), `setAutonomyPolicy` (worker-performance.ts:191). Night: `createLaborSystem` (labor-system.ts:719) -> `runNightDomainPasses` (:678 called :1256) -> pay/injury/quit/morale passes. |
+| Effective | `workerAvailable` (labor.ts:270) gates employed && no injury && fatigue<90 && hours<=shift*1.5. `operatorQualifiedForOperation` (scheduler/index.ts:270-394) gates owner exemption, foreman blocklist, specialty, spray certs, haul skill/CDL and spend authority. `capacityResourcesForState` (scheduler/capacity.ts:194) derives crew and owner multiplier. Pay posted once per Night via `postLedgerEntry`; `settleWorkerPay` zeroes accrued pay and records `lastSettledPayCents`. |
+| Observable/recoverable | `buildObservation`/observe-views.ts:2564-2718 publishes role, fatigue, wage, no-show, cdl exemption, span, allowlist, review scores. `get_owner_status` (tools/registry/observe.ts:1532) publishes owner status. Rejections are specific codes (`OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `SPAN_EXCEEDED`, `VALIDATION_ERROR`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS`, `APPROVAL_REQUIRED`) and are non-destructive in the cited branches. |
+| Settled/durable | Wages and hiring costs post via `postLedgerEntry` with cash derived from ledger balance; owner labour is unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`, labor.ts:280; `ownerLaborCostCents` always 0, :414). `assertStateInvariants` (engine/state/invariants.ts) covers seams. Runtime survival across a tick/year boundary was NOT probed. |
+| Repeatable/economical | Night fatigue recovery `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (labor.ts:141); deterministic quit draw (labor-system.ts:981-990). No fixed-seed 365-day run was executed. |
 
-**Handler.** `rollInjury` is module-private but has a live single caller at `labor-system.ts:777-788`. `buyPPE` writes stock and `ppeStatus(state).factor` is consumed at injury-roll time (`labor-system.ts:121`). `assign_task` rejects injured workers at `tools/registry/labor.ts:789-795`; `delegateWorkOrder` at `delegation.ts:472-474`.
+All rows are **source-verified** by direct file read. **No runtime probe was run**; prior audit folders are **historical** and were not used as evidence.
 
-**Engine mutation.** `rollInjury` returns a `WorkerInjuryState` (`kind`, `severity`, `daysRemaining` 2 or 4) written to `WorkerState.injury` (`labor-system.ts:789-791,850-857`); Night decrements `daysRemaining` (`:727-733`) and clears on recovery (`:854`). A serious injury occurs when not certified and fatigue > 60 (`:122`), so fatigue couples to severity. Injuries push `WORKER_INJURY` notices and a comp claim input (`:792-812`).
 
-**Scheduler / Night caller.** Injury roll runs only at Night (`labor-system.ts:777-788`). `operatorQualifiedForOperation` refuses injured/exhausted operators for booking, dispatch and resume (`scheduler/index.ts:239-266`, multiple call sites at `:516,759,772,813,823,1044,1125,1135,1293`). `nightlyOperatorRelease` clears paused operator bindings at day close (`carry-over.ts:346-352`), and `autoResumeDecision` holds work until fresh gates are observed (`carry-over.ts:502`). Delegated work therefore stays queued/reassignable rather than completing silently.
+## Stage-specific trace
 
-**Persisted state + invariants.** `WorkerInjuryState` lives on `WorkerState.injury` (`labor.ts:4-8,34`); `daysRemaining` is a positive integer by construction (`labor-system.ts:140,165`). Invariants validate worker ids and labour state (`invariants.ts:11`); no dedicated injury invariant, but the field is bounded by the producing function. `assertStateInvariants` runs every tick (`invariants.ts:89`).
+The `rollInjury` helper is module-private despite the prompt citing it as a public symbol; its live caller makes the behavior real.
 
-**Observation / alert.** `WORKER_INJURY` notice names the worker and injury kind (`labor-system.ts:792-799`); `WORKER_COMP_CLAIM` notice quotes the farm-paid cost (`:953-963`). `readiness.crew` publishes fatigue and `qualifiedOperations` so an agent can see an injured foreman has no qualifying operations (`observe-views.ts:1920-1934`). `get_worker_performance` exposes `incidentCount` (`worker-performance.ts:309,328`).
+## Stage findings and fixes
 
-**Ledger / NAV settlement.** Covered injuries cost the farm deductible via `workersCompFarmCostCents` (`labour-management.ts:786-795`) and post `{insurance debit, cash credit}` once at Night (`labor-system.ts:934-967`). `postLedgerEntry` is the single balanced writer (`ledger.ts:132`); `assertLedgerBalanced` runs in the hub (`invariants.ts:698`). No cash mint.
+- FOR-03 (Low): rollInjury is not exported (labor-system.ts:184). Fix prompt/docs to name the live internal helper or export it if external callers are intended.
 
-**Exact source symbols.** `rollInjury` `labor-system.ts:110`; `createLaborSystem` `:623`; `workerAvailable` `labor.ts:191`; `ppeStatus`/`ppeHazardFactor` `labour-compliance.ts:152,166`; `operatorQualifiedForOperation` `scheduler/index.ts:239`; `nightlyOperatorRelease` `carry-over.ts:346`; `assertLedgerBalanced` `ledger.ts:214`. All `source-verified`.
+## Positive / negative regression scenarios
 
-## Gate detail
-
-- **Exposed:** pass — safety-adjacent assignment tools registered once; injury itself is an engine hook (correctly not a public tool).
-- **Reachable:** pass — injury reachable only at Night from real worked hours; PPE tool always available.
-- **Executed:** pass — dispatcher routes assignments; Night roll and scheduler disqualification are live.
-- **Effective:** pass — injury removes the foreman from availability; fatigue/PPE/cert change risk; comp premium/claim touch cash once.
-- **Observable and recoverable:** pass — injury/comp notices and readiness view disclose the state; `OPERATOR_EXHAUSTED` + reassignment is the recovery path.
-- **Settled and durable:** pass — injury days persist across ticks; ledger balanced.
-- **Repeatable and economical:** technical pass; economic Not verifiable (no seeded injury outcome probed).
-
-## Findings touching this stage
-
-None material. The hidden fatigue-recovery lever (FW-07) indirectly affects injury severity; see `findings-and-fixes.md`.
+- Positive: the named worker reaches the stage through the public tool and the documented state mutation is observed in source.
+- Negative: the named gate rejects with its specific code and leaves cash, ledger and worker state unchanged.
+- Probe status: **not run**; conclusions are source-derived only.

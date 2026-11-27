@@ -1,23 +1,15 @@
 # Stage 4 — Quality
 
-**Verdict: Mostly ready.** Warm milk is now graded into sale revenue through spoilage and SCC/component pricing, but quality is not carried into a persisted dump record.
+**Question:** how are dumped or warmed milk scored in quality and price?
 
-## What works
+**Design intent:** `lat.md/enterprise-economics.md#Chains and sale paths` expects grade-adjusted settlement; `lat.md/livestock.md#Dairy and processing` documents component pricing and SCC discounts.
 
-- `src/farmbench/engine/dairy-operations.ts#milkSpoilageShare` (`:270-286`) returns a graded share from temperature and hours uncollected; unlike the prior audit it now has a production caller.
-- `sellLivestockProduct` computes `daysUncollected` from the herd's `lastMilkDay`, calls `milkSpoilageShare(tankTempC, daysUncollected × 24)` and multiplies revenue by `(1 - share)` (`registry-livestock-sales.ts:740-753`).
-- Milk grade/components are state-derived: `deriveMilkComponents`, `milkComponentPricing`, `milkGrade` and `milkSettlementValueCents` are applied at sale (`registry-livestock-sales.ts:676-718`), with SCC premium/penalty bands documented in `lat.md/livestock#Dairy and processing`.
-- `milkSettlementValueCents` and the extended grade table carry premiums to cash (`lat.md/enterprise-economics#Chains and sale paths`).
+**Source-verified mechanics:**
+- `src/farmbench/engine/dairy-operations.ts:432-455` — `milkGrade` is explicitly a *pure label* over `milkComponentPricing`: premium/standard/utility derive from fat, protein and SCC (`>200` → "elevated SCC"), and the docstring states "no second discount is applied". Tank temperature is **not** an input.
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts:986-990` — revenue is multiplied by `milkPricing.netMultiplier` once, using component/SCC authority.
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts:995-1025` — cold-chain loss reaches cash through two separate channels: `tankDumpShare` (volume removed, `revenue × (1-dumpShare)`) and `milkSpoilageShare(tankTempC, daysUncollected×24)` (`dairy-operations.ts:397-413`), which further multiplies revenue.
+- `src/farmbench/tools/registry/animal-care.ts:1845-1856` — `get_dairy_status` reports `scc`, `antibioticScreenPositive`, `milkHold*`, so the agent can see the *non-temperature* quality gates too.
 
-## What is broken / missing for an agent
+**Assessment (source-verified):** Consequences are real but the *mechanism differs from the prompt's framing*: warm milk is not downgraded by `milkGrade`; it is destroyed (dump share) and discounted (spoilage share) at settlement. A moderate warm tank (e.g. 6 °C, dump≈0.4) loses 40% of revenue without changing the displayed grade. This is internally consistent with `lat.md/enterprise-economics.md` ("grade" = components/SCC) but an agent reading "quality" as a single grade can be misled.
 
-- `milkSpoilageShare` divides hours by a flat 12-hour constant with no calibration band; warmed milk has no `dumpedKg`/grade persisted alongside the sale.
-- The agent cannot observe the applied spoilage share until after a sale; `get_dairy_status` reports `dumpShare` but not spoilage or `lastMilkDay`.
-
-## How to fix
-
-- Publish `spoilageShare`/`hoursUncollected` in `get_dairy_status` and observation, calibrate the 12-hour divisor, and persist a graded `dumpRecords` entry with kg/value/reason.
-
-## Citations
-
-`lat.md/enterprise-economics#Chains and sale paths`; `lat.md/livestock#Dairy and processing`; `src/farmbench/engine/dairy-operations.ts:270-286,373-453`; `src/farmbench/tools/livestock/registry-livestock-sales.ts:676-753`.
+**Finding / fix:** MEDIUM — either document explicitly in `lat.md/livestock.md` that cold-chain quality loss is volume/spoilage rather than grade, or add a temperature term to `milkComponentPricing` as the single pricing authority and remove the parallel revenue multipliers so no double-count occurs.

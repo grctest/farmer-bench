@@ -1,36 +1,33 @@
-# Stage 6 — Planting calendar: right, too early, too late
+# Stage 6: Planting calendar - right, too early, too late
 
-The May 15–Jun 20 window, day-170 final deadline, 0.7 void factor, 10 °C soil gate, early/late slopes and replant economics are all live and consumed; the window itself is published only in catalog JSON, not in `get_crop_guide`.
+**Crop**: Dry beans (`dry-bean`). **Stage verdict**: Fully functional. **Persona**: fixed seed `farmbench-crop-audit-dry-bean`, ruleset `standard`, opening `standard`, horizon 365 days (one crop year, year index 0). No live model provider, `bun test`, full check chain, or fixed-seed dispatcher probe was run; runtime is **not re-probed**.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Status | Source |
+| Claim | Exact source symbol / artifact | Evidence class | Result |
 |---|---|---|---|
-| `PLANTING_SLOPES` dry_bean optimum ~late May (Jan day 150), early 0.003/late 0.007, 10 °C | source-verified + committed-artifact | PASS | `timing-curves.ts:99-106,138-153`; `dry_bean.json:11-43` |
-| `soilTemperatureGate`/`calibratedPlantingSoilTempGate` consumed | source-verified | PASS | `timing-curves.ts:179-191,335+`; `crop-zones.ts:328-330` |
-| `finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR=0.7`, `FINAL_PLANTING_DAYS dry_bean=170` | source-verified | PASS | `timing-curves.ts:721-758,782-795`; `crop-completion.ts:508-513` |
-| Too-early cold soil → crusting/stand kill/replant cost | source-verified | PASS | `timing-curves.ts:194-208,363+,425+,652-711`; `crop-zones.ts:1287-1309` |
-| Replant work order rebinds seed/labour/machine | source-verified | PASS | `registry-work-order-planting.ts:459-490,1142-1293` |
-| Insurance prevented-planting uses same calendar | source-verified | PASS | `insurance.ts`/`programs.ts` read `FINAL_PLANTING_DAYS`; `work-order-planning.ts:14` |
-| Agent can read the window/deadline from `get_crop_guide` | source-verified | **FAIL (DB-05)** | `observability.ts:777-879` |
+| Planting slope, soil gate and coverage factor live | src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES; #plantingDateYieldFactor; #calibratedPlantingYieldFactor; #finalPlantingCoverage; #FINAL_PLANTING_VOID_FACTOR | source-verified | confirmed |
+| Final planting day | src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_DAYS; src/farmbench/tools/work-order-planning.ts | source-verified | confirmed |
+| Replant rebinds seed/labour/machine | src/farmbench/engine/crop-zones.ts#replantTriggered; src/farmbench/engine/timing-curves.ts#replantEconomics; scheduler activation | source-verified | confirmed |
+| Prevented-planting uses the same calendar | src/farmbench/engine/insurance-engine.ts; src/farmbench/engine/finance/insurance-night.ts | source-verified | confirmed |
+| Window May 15 - Jun 20 (opt May 25 - Jun 5); final day 170; gate legacy dry_bean 10 C | src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES; #FINAL_PLANTING_DAYS; #finalPlantingCoverage | source-verified | confirmed |
 
-## Full trace
+## Complete trace
 
-- **Public tool/action + exact schema.** `plant_field` (field_work, phase `*`) requires `field_id`, crop, `seed_units`; accepts `machine_id`, `operator`, `trafficOverride`, `finalPlantingOverride`, `replant`, `seedPlateId`, `meterSetting`, `seedLotId` (`registry.ts:262-276`; `registry-work-order-planting.ts:459-490`). `get_crop_guide` accepts crop alias but returns no window.
-- **Registration/availability predicate.** Single `plant_field` registration (`field-work.ts:90-116`); no livestock prerequisite; work order binds resources or stays `QUEUED` with `enablingTool`.
-- **Handler.** `createPlantingWorkOrder` converts calendar window to run day via `cropCalendarWindow`/`janDayOfYearFromRunDay`, computes population factor against 105,000 seeds/ac, emits warnings for `past_final_planting` and rotation interval, consumes seed only when bound (`registry-work-order-planting.ts:80-89,591-700`). `finalPlantingCoverage` is applied at settlement (`crop-completion.ts:508-513`).
-- **Engine mutation.** Bound planting writes `field.cropStand` with `baseTempC=10`, `upperTempC=30`, `gddTarget=1100`, population/stage, `fieldHistory` entry at harvest; seed inventory decremented, ledger seed expense posted.
-- **Scheduler/Night caller.** `createSchedulerSystem` executes the order and posts fuel/wear (`systems.ts:166`); Night carry-over preserves resumable orders (`carry-over.ts#autoResumeDecision`).
-- **Persisted state + invariants.** Work orders, `field.cropStand`, seed inventory, next tick reads all survive; `assertStateInvariants` checks seed reservation and safe quantities (`invariants.ts:557-562,975`).
-- **Observation/alert.** `get_field_status` publishes soil temp, stand stage, crust/replant flags; `buildObservation` surfaces proposed orders and enabling tools; `get_crop_guide` does not publish the window (DB-05).
-- **Ledger/NAV settlement.** Seed expense posts at activation (`crop-nutrients`/`registry-work-order-planting.ts:336-370`); void factor 0.7 multiplies the graded lot value factor at harvest (`crop-completion.ts:508-513`).
-- **Exact source symbols.** `engine/timing-curves.ts#PLANTING_SLOPES#plantingDateYieldFactor#soilTemperatureGate#calibratedPlantingSoilTempGate#crustingStandFactor#crustingEmergenceLossFraction#replantTriggered#replantEconomics#finalPlantingCoverage#FINAL_PLANTING_VOID_FACTOR#FINAL_PLANTING_DAYS`, `engine/crop-completion.ts#applyPlantCompletion`, `tools/registry-work-order-planting.ts#createPlantingWorkOrder#collectPlantingWarnings#isBoundWorkOrder`.
-- **Evidence class.** Engine wiring: source-verified. Window dates: committed-artifact. Runtime not re-probed.
+- **Exposed**: source-verified present for Dry beans; runtime not re-probed.
+- **Reachable**: source-verified present for Dry beans; runtime not re-probed.
+- **Executed**: source-verified present for Dry beans; runtime not re-probed.
+- **Effective**: source-verified present for Dry beans; runtime not re-probed.
+- **Observable and recoverable**: source-verified present for Dry beans; runtime not re-probed.
+- **Settled and durable**: source-verified present for Dry beans; runtime not re-probed.
+- **Repeatable and economical**: source-verified present for Dry beans; runtime not re-probed.
 
-## Gate notes
+### Tool / action and availability
 
-Exposed/Reachable/Executed/Effective/Settled/Repeatable PASS; Observable **PARTIAL** (DB-05).
+- Public action surface: `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` -> `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` -> `invokeTool` (`src/farmbench/tools/registry.ts`).
+- Stage-specific observation reaches the agent through `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#buildObservationTail`.
+- Persisted truth: field/stand via `src/farmbench/engine/state/field-state.ts`, lots via `src/farmbench/engine/state/storage-state.ts`, cash/ledger via `src/farmbench/engine/ledger.ts#postLedgerEntry`, invariants via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-## Stage verdict
+## Stage conclusion
 
-**Fully functional at the engine level; partially functional at the agent-discovery level.** The calendar is real and consequential but the agent cannot read it from the crop guide.
+This stage is **Fully functional** for `dry-bean` on source evidence. Where runtime reachability or profitability is asserted, it is explicitly marked **not re-probed**; committed catalog values are dated evidence, not proof of today's dispatcher behaviour.

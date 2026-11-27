@@ -1,33 +1,52 @@
 # Stage 3 — Best and worst field conditions
 
-**Verdict: Partially functional.** Trafficability and weather wear math are live and observable, but the mud ×2.5 / frozen ×1.6 / forced ×1.5 multipliers are applied to the bound power unit, not the plow, and the forced multiplier is skipped on the normal override path (CP12-005, CP12-012).
+**Scope:** the single `chisel_plow_12ft` machine (`Chisel plow (12 ft)`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
+
+**Stage verdict:** Partially functional — see notes and evidence matrix
+
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Material claim | Source symbol / location | Evidence class | Gate | Result |
-|---|---|---|---|---|
-| Best window = workable moisture, no ice; agent sees moisture/temperature/trafficability | `observe-views.ts:1282-1324` (`trafficable`, `soilWaterMm`, `soilTemperatureC`, `trafficabilityReason`, `fieldCapacityMm`), `weather.md:40` | source-verified | Observable | Pass |
-| Trafficability refuses frozen (<2 °C) and ~95% field-capacity wet ground | `engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`; `scheduler/index.ts:549-565` | source-verified | Executed | Pass |
-| Wet/frozen `till` order pauses (not silently runs) unless `trafficOverride` | `scheduler/index.ts:362-365,552,725,1048,1105` | source-verified | Recoverable | Pass |
-| Mud ×2.5 / frozen ×1.6 wear multipliers | `machinery.ts#weatherWearMultiplier:95-118`, constants `:79,81` | source-verified | Executed | Partial (wrong unit) |
-| Forced ×1.5 wear / ×1.1 fuel when work is forced | `machinery.ts:88-91`; `machinery-system.ts:168-173` (effectData only) | source-verified | Executed | **Fail (CP12-012)** |
-| Fuel uplift on saturated/frozen ground | `machinery.ts#terrainFuelUplift:121-140`; `machinery-system.ts:446-454`; `scheduler/index.ts:1563-1575` | source-verified | Effective | Pass (power unit) |
-| Wet chiselling smears/amplifies compaction | `crop-operations.ts:1095-1105` (`saturation > 0.85` → `+0.15`) | source-verified | Effective | Pass |
-| Wear state records mud hours and wear delta | `machinery.ts#applyMachineWear:175-197` (writes `mudWorkHours`, `weatherWearDeltaPct`) | source-verified | Settled | Partial (CP12-005) |
-| Alert names enabling tool | `observe-alerts.ts:945-946` (`get_field_status`), `:927-928` (`refuel`) | source-verified | Observable | Pass |
+| Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|
+| chisel_plow_12ft catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + schema.** `start_work_order` (`operation: 'till'`, `trafficOverride` admitted), `get_field_status` / `get_observation` reads (field water/temperature/trafficability), `activate_work_order`. Generated schemas from `input-schema-fallbacks.json` keys `start_work_order`/`get_field_status`.
-- **Registration/availability predicate.** Scheduler tools in `tools/registry/scheduler.ts` (orders 10/12); observation tools in `tools/registry/observe.ts` (`observeToolEntries`). Phase `M/A/E` for actions, `*` for reads; no domain prerequisite.
-- **Dispatcher path.** Standard `invokeTool` → `validateToolArgs` → handler; `trafficOverride` survives `normalizeToolArgKeys` unchanged.
-- **Handler.** `createOperationWorkOrder` reads `trafficOverride` (`registry-work-orders.ts:191`) and stamps top-level `order.trafficOverride` (`:384`). `activateOperationWorkOrder` accepts the binding; `resolveMachineBinding` optionally reads `attachmentId`.
-- **Engine mutation.** `runScheduler` pauses the order with reason `'weather'` when `!field.trafficable && !trafficOverrideFor(order)` (`scheduler/index.ts:549-565`), so a rejected/paused order consumes no fuel or wear. Forced work enters `postWorkOrderCosts` with weather context (`scheduler/index.ts:1563-1575`), and `machinery-system.ts:174-203` computes wear/fuel from `workWeatherContext` (`machinery-system.ts:97-140`).
-- **Scheduler/Night caller.** `createMachinerySystem` tick pass (`machinery-system.ts:144-309`); `applyMachineColdExposure`/`applyMachineLayUp` at Night (`:307-308`).
-- **Persisted state + invariants.** `machine.mudWorkHours`, `machine.weatherWearDeltaPct`, `machine.condition`, `resaleValueCents` recomputed via `withRecomputedResale` (`machinery.ts:286-297`); work-order pause reason `weather`; `assertStateInvariants` guards machine/order identity.
-- **Observation/alert.** `buildObservationContext` exposes `trafficable`, `soilWaterMm`, `soilTemperatureC`, `fieldCapacityMm`, `trafficabilityReason` (`observe-views.ts:1282-1324`); machine mud-hour and cold-risk alerts with `get_field_status`/`refuel` enabling tools (`observe-alerts.ts:927-946`).
-- **Ledger/NAV settlement.** Weather-driven wear lowers condition and resale (NAV) through the single-writer condition path; forced work adds fuel cents through `postWorkOrderCosts` (`:1212-1254`). No caller-controlled weather label: all factors derive from persisted soil and seeded weather (`workWeatherContext`, `weatherForRunDay`).
-- **Evidence class:** source-verified; no runtime probe.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gaps carried forward
-CP12-005 (wrong wear unit), CP12-012 (forced multiplier skipped). See `findings-and-fixes.md`.
+## Stage notes
+
+- Trafficability pauses active work orders (`src/farmbench/engine/scheduler/index.ts:824-845`); frozen fields are paused before wear in the Night pass unless `trafficOverride` is set (`src/farmbench/engine/machinery-system.ts:233-265,426-435`).
+- Weather wear ×2.5 mud / ×1.6 frozen / ×1.5 forced is applied through `weatherWearMultiplier` (`src/farmbench/engine/machinery.ts:152-175`).
+- `get_field_status` publishes `trafficable`, `soilWaterMm`, `soilTempC` and `trafficabilityReason` before the agent commits (`src/farmbench/tools/registry/observability.ts:517-564`).
+
+## Linked findings
+
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

@@ -1,39 +1,48 @@
 # Stage 2 — Acquisition and housing
 
-Stage verdict: Fully supported by source — `buy_livestock` for `swine`, feed/mineral ordering, and housing/movement capacity gates are real; purchased pigs are not immediately saleable without arrival/housing prerequisites.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`buy_livestock` for `swine`, `order_input` feed/minerals, `create_housing`/`move_herd`, catalog head limits, arrival movements, housing activation.
+`buy_livestock` for `swine`, `order_input` for feed/minerals, `create_housing`/`move_herd`.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`, `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`, `src/farmbench/tools/registry/housing.ts#housingToolEntries`, `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` (movement) | source-verified |
-| Provider schema / fallback / aliases | `species`/`head`/`unit` aliases via `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore`; livestock prerequisite enabling in rejection | source-verified |
-| Handler | `buyLivestock` sets adult purchase birth dates and starter feed/water reserves; housing/move handlers check capacity | source-verified |
-| Engine mutation | `src/farmbench/engine/housing.ts#checkHousingCapacity`; `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill` | source-verified |
-| Scheduler / Night caller | arrival standstill and housing effects in the live tick | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` | source-verified |
-| Observation | `get_herd_status`, `get_welfare_report` | source-verified |
-| Ledger / NAV / scoring | purchase cash and feed reserves; herd NAV bucket | source-verified |
+| Exposed | `buy_livestock` for `swine`, `order_input` for feed/minerals, `create_housing`/`move_herd`. | source-verified |
+| Reachable | `buy_livestock` (livestock.ts:99), `order_input` (inputs.ts), `create_housing`/`move_herd` (housing.ts). | source-verified |
+| Executed | Registered once; per-species `HERD_CAPACITY_CAPS`; new herds get `PURCHASE_STARTER_RESERVE_DAYS` feed/water. | source-verified |
+| Effective | Purchase posts cash/debit, creates unique herd id, writes arrival movement and standstill (`arrivalStandstill`). | source-verified |
+| Observable/recoverable | New herd, reserves and standstill are observable. | source-verified |
+| Settled/durable | Purchase capital/receivable posts once and enters NAV. | source-verified |
+| Repeatable/economical | Buy breeder sows and a starter ration; assert unique ids, arrival standstill and positive cash reserve. / Buy above the species cap or on a full housing structure; assert a specific rejection with unchanged cash. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `buy_livestock` for `swine`, `order_input` for feed/minerals, `create_housing`/`move_herd`.
+- **Registration and availability predicate:** `buy_livestock` (livestock.ts:99), `order_input` (inputs.ts), `create_housing`/`move_herd` (housing.ts).
+- **Handler:** Registered once; per-species `HERD_CAPACITY_CAPS`; new herds get `PURCHASE_STARTER_RESERVE_DAYS` feed/water.
+- **Engine mutation:** Purchase posts cash/debit, creates unique herd id, writes arrival movement and standstill (`arrivalStandstill`).
+- **Scheduler / Night caller:** Herd arrival effects are consumed on the next tick (dispatcher always supplies the livestock system).
+- **Persisted state and invariants:** Housing capacity and `assertLivestock` bound state at commit.
+- **Observation / alert:** New herd, reserves and standstill are observable.
+- **Ledger / NAV / settlement:** Purchase capital/receivable posts once and enters NAV.
+
+Exact source symbols: src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock; src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill; src/farmbench/engine/housing.ts#checkHousingCapacity.
 
 ## Positive path
 
-Buying swine creates a herd with safe birth date and short reserves; `create_housing` provides confinement capacity; `move_herd` activates housing and starts an arrival standstill that gates sales.
+Buy breeder sows and a starter ration; assert unique ids, arrival standstill and positive cash reserve.
 
 ## Negative / guard path
 
-Housing over capacity rejects; standstill blocks an immediate sale with `daysRemaining`; unknown species/cash failures reject before mutation.
+Buy above the species cap or on a full housing structure; assert a specific rejection with unchanged cash.
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`
-- `src/farmbench/engine/housing.ts#checkHousingCapacity`
-- `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-No stage-specific finding.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

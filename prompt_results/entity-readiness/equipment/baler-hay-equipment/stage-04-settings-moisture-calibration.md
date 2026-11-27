@@ -1,49 +1,51 @@
 # Stage 4 — Settings, moisture and calibration
 
-Scope: alfalfa cut moisture, dry-down gate, wet-bale combustion risk, bale density/size settings, calibration seam. Seed/ruleset/horizon: fixed seed not executed; `standard`; 365 days. Runtime **not re-probed**.
+**Scope:** the single `baler_hay_equipment` machine (`Baler + hay equipment`); all claims below are **source-verified** against current `src/` unless stated otherwise. No dispatcher probe was run, so no runtime success is claimed.
 
-## Verdict
+**Stage verdict:** Partially functional — see notes and evidence matrix
 
-- Overall stage verdict: **Partially functional** (source-verified).
-- Technical support: a real moisture gate exists on the `manage_forage bale_forage` path, but the advertised spontaneous-combustion consequence, persisted bale settings and a baler calibration kind are absent.
-- Economic result: wet bales are docked at creation (0.75 value, 0.5 salvage) and by nightly spoilage, but there is no combustion loss; profitability not verifiable.
+## Gate matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | PASS | `TOOL_REGISTRY` uniqueness `src/farmbench/tools/registry.ts:578-644`; `providerVisibleTools`/`exportToolSchemas` `:736-861` |
+| Reachable | PASS/PARTIAL | `availableToolsForState` `src/farmbench/tools/registry.ts:714-733`; `machineCapabilityVerdict` `src/farmbench/engine/scheduler/machine-capability.ts:100-862`; trafficability `src/farmbench/engine/scheduler/index.ts:824-845` |
+| Executed | PASS | `invokeTool` `src/farmbench/runner/dispatcher.ts:832-854`; validation `src/farmbench/runner/tool-validation.ts:39-71`; aliases `src/farmbench/tools/registry-types.ts:325` |
+| Effective | PASS/PARTIAL | engine writes at `src/farmbench/engine/machinery-system.ts:217-...`, `src/farmbench/engine/crop-operations.ts:1203-...`, `src/farmbench/engine/crop-completion.ts:700-...` |
+| Observable + recoverable | PARTIAL | `buildObservation` `src/farmbench/engine/observe.ts:2280`; `NOTICE_TOOL_BY_CODE` `src/farmbench/engine/observe-alerts.ts:2208-2234` |
+| Settled + durable | PASS | `postLedgerEntry` `src/farmbench/engine/ledger.ts:141`; `scoreFarmRun` `src/farmbench/engine/scoring.ts:549-550,968`; `runTick` `src/farmbench/engine/tick.ts:80` |
+| Repeatable + economical | NOT VERIFIABLE / PARTIAL | year-scoped stamps in `src/farmbench/engine/machinery-system.ts:1541-1721`; no authorized fixed-seed entity run |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source / artifact | Result |
+| Claim | Exact source symbol | Evidence class | Result |
 |---|---|---|---|
-| Bale work order reads actual forage moisture, not caller label | source-verified | `baleForage` reads `windrow.moisturePct` `engine/forage.ts:459-484`; `manage_forage` schedule passes only `cropId`/`storageId` (`tools/registry-work-order-forage.ts:48-66`) | pass |
-| Cut at 20–30% → must reach 15–18% before baling | committed-artifact intent vs source | prompt §3.4; `beginForageCut` seeds 55–88% (`forage.ts:263-265`) and `targetMoisturePct: 18` (`forage.ts:29-36`) | **partial**: single 18% ceiling, no 15–18% band or 20–30% cut band (BALER-015) |
-| Wet baling raises spontaneous-combustion risk with Night consequence | committed-artifact intent vs source | repository-wide search for `combust`/`spontaneous`/bale fire: **no matches**; `advanceForageNight` only spoils at 1.6× above 22% (`forage.ts:368-392`) | **fail** (BALER-003) |
-| Bale density/size settings persist on lot | committed-artifact intent vs source | `ForageLotRecord` `forage.ts:135-150` has no density/size field; `storageQuality` `:540-554` carries curing/storability only | **fail** (BALER-009) |
-| `CALIBRATION_KINDS`/`applyCalibrationConsequences` provide a live baler seam | committed-artifact intent vs source | `CALIBRATION_KINDS = ['planter','sprayer','combine','tyres']` `engine/calibration.ts:35-42`; `applyCalibrationConsequences` handles only spray/plant/tyres `machinery-system.ts:620-715` | **fail** (BALER-009) |
-| Calibration intervals 365/180/365/365 | source-verified | `CALIBRATION_INTERVAL_DAYS` `calibration.ts:56-62` | pass (no baler row) |
+| baler_hay_equipment catalog row is unique with published literals | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | source-verified | PASS |
+| Public tool path reaches handler | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified | PASS |
+| Engine mutation persists state | `src/farmbench/engine/machinery-system.ts#createMachinerySystem; src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | PASS/PARTIAL |
+| Observation discloses state and next enabling tool | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | source-verified | PARTIAL |
+| Ledger/NAV/invariants close the loop | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | PASS |
+| Fixed-seed 365-day entity economics | `not run (no authorization)` | runtime-probed: none | NOT VERIFIABLE |
 
-## Full trace
+## Full trace (registry → handler → engine → scheduler → observation → ledger → invariants)
 
-- **Public tool/action + exact schema** — `manage_forage action=schedule operation=bale_forage` `tools/registry-work-order-forage.ts:43-67` (keys `operation`, `cropId`, `storageId`, `fieldId` in fallback schema); `manage_forage action=status` exposes `targetMoisturePct` and `cureAdvice` (`:109-125`); `calibrate_equipment` `tools/registry/machinery-logistics.ts:41-179` accepts `kind` restricted to `CALIBRATION_KINDS` (`:76-90`) [source-verified].
-- **Registration / availability predicate** — `manage_forage` domain `field_work`, phase `M/A/E`; `calibrate_equipment` domain `machinery`, phase `M/A/E`; no baler-specific calibration registration [source-verified].
-- **Handler** — `applyForageWorkOrderCompletion` `engine/forage.ts:598-661` routes `bale_forage` to `baleForage` with `order.acres` and the persisted `storageId`; failed bale emits `FORAGE_BALE_BLOCKED` notice but leaves windrow intact (`:650-659`) [source-verified].
-- **Engine mutation** — `baleForage` computes `qualityFactor`, `moistureFactor` (0.75 when above target), `salvageFactor` (0.5 when rainHits>=2 or quality<=60), mints `hay` inventory lot plus provenance lot (`forage.ts:471-560`); wet lots spoil 1.6× at Night (`forage.ts:368-392`) [source-verified]. No combustion state field, no fire RNG stream, no fire notice [source-verified].
-- **Scheduler / Night caller** — `advanceForageNight` from shared Night pass `engine/labor-system.ts:597`; `applyCalibrationConsequences` from Night machinery pass `machinery-system.ts:297,620-715` [source-verified].
-- **Persisted state + invariants** — `ForageFieldRecord`/`ForageLotRecord` `forage.ts:123-150`; `assertForageState` `state/invariants-extra.ts:1051-1079`; machine `calibrationDays` stamp `machinery-logistics.ts:143-149` [source-verified].
-- **Observation / alert** — `manage_forage status` publishes `moisturePct`, `rainHits`, `cureAdvice`, `testedRfv` (`tools/registry-work-order-forage.ts:109-161`); `forageAlerts` (`forage.ts:768-815`) [source-verified]. No combustion alert exists [source-verified].
-- **Ledger / NAV settlement** — baling pays storage cost to `storage`/`cash` (`forage.ts:513-520`); `sell_forage` uses catalog price × RFV (`tools/registry/markets.ts:501-522`), so the baling-time moisture dock is weak at sale (BALER-005); no combustion loss posting exists [source-verified].
-- **Exact source symbols** — `FORAGE_CROPS`, `beginForageCut`, `advanceCuring`, `baleForage`, `advanceForageNight`, `forageBaleBlockedNotice` (`forage.ts:29-36,238-302,305-333,448-560,336-445,562-580`); `CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS` (`calibration.ts:35-42,56-62`); `applyCalibrationConsequences` (`machinery-system.ts:620-715`).
-- **Evidence class** — [source-verified] code; [committed-artifact] prompt/design intent; runtime **not re-probed**.
+1. `TOOL_REGISTRY` — `src/farmbench/tools/registry.ts:578-632`, assembled from ordered entries including `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:690`); name uniqueness asserted at `src/farmbench/tools/registry.ts:635-644`.
+2. `providerVisibleTools` (`src/farmbench/tools/registry.ts:736-738`) and `exportToolSchemas` (`:802-861`) emit non-placeholder provider views.
+3. `availableToolsForState` (`src/farmbench/tools/registry.ts:714-733`) applies phase and active-domain/prerequisite filters.
+4. `invokeTool` (`src/farmbench/runner/dispatcher.ts:832-854`) → `invokeToolCore` (`:915-1210`): unknown-tool, phase, round-budget, external-labour, prerequisite, terminal-state and availability gates before the handler.
+5. `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:39-71`) compiles the registry schema with shared Ajv; `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts:325`) applies aliases at `src/farmbench/runner/dispatcher.ts:1436`.
+6. Handler `tool.invoke` is called at `src/farmbench/runner/dispatcher.ts:1434-1438`; thrown values are classified by `classifyToolError` at `:1440-1455`.
+7. Engine mutation: `applyEffects`/`postLedgerEntry` (`src/farmbench/engine/ledger.ts:141`) and `withRecomputedResale` (`src/farmbench/engine/machinery.ts:453-466`).
+8. Scheduler/Night: `runTick` (`src/farmbench/engine/tick.ts:80`), `runScheduler` (`src/farmbench/engine/scheduler/index.ts`), `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts:217-...`).
+9. Observation: `buildObservation` (`src/farmbench/engine/observe.ts:2280`) and `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts:2311`, map at `:2208`).
+10. Settlement: `scoreFarmRun` (`src/farmbench/engine/scoring.ts:968`) with machinery NAV summed at `:549-550`.
+11. Invariants: `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:104`).
 
-## Gates
+## Stage notes
 
-| Gate | Status | Basis |
-|---|---|---|
-| Exposed | Pass | schedule/status/calibrate tools registered once [source-verified] |
-| Reachable | Pass | moisture gate is state-derived; no hidden caller value for moisture |
-| Executed | Partially | bale gate executes; calibration has no baler branch |
-| Effective | Partially | moisture/quality affect lot and nightly spoilage; no combustion, no settings |
-| Observable + recoverable | Pass | `FORAGE_BALE_BLOCKED` notice retains windrow for retry [source-verified] |
-| Settled + durable | Partially | lots persist; combustion loss never settles |
-| Repeatable + economical | Not verifiable | no fixed-seed run [source-verified] |
+- Alfalfa handling bands are catalog-derived: harvest 20–30%, safe storage 15–18% (`src/farmbench/engine/forage.ts:44-62`). A windrow at or above the severe-moisture gate is refused at baling (`:665`), and wet-but-not-severe bales carry a nightly combustion draw (`:766-773`).
+- `CALIBRATION_KINDS` publishes a `baler` routine with a 365-day interval and `balerCalibrationLossPct` is defined (`src/farmbench/engine/calibration.ts:45-58,95,146-151`), but the helper has no live caller — finding B-01.
 
-## Findings raised here
+## Linked findings
 
-BALER-003 (Critical), BALER-005 (High), BALER-009 (Medium), BALER-015 (Low). See `findings-and-fixes.md`.
+See `findings-and-fixes.md` in this folder for the ranked finding IDs referenced in the notes above.

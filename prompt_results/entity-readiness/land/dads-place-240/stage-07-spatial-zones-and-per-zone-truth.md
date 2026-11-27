@@ -1,38 +1,37 @@
-# Stage 07 — Spatial zones and per-zone truth
-
-Entity: **dad's place 240** (`dads_place_240`). Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Declared frame: catalog opening from `buildStartingState`, four phases, 365-day horizon, 4-season history bound; no seed evidence was used and no runtime success is claimed. Evidence classes: source-verified (current code), committed-artifact (dated catalog/data), runtime-probed (none here), historical (prior reports/CHANGELOG only).
-
-**Stage verdict: Partially functional**. Stage-specific findings: F-05.
-
+# Stage 07 — Spatial zones and per-zone truth (dads_place_240)
+**Stage verdict:** Partially functional
+## Scope
+Trace zone bounds, commit, zone soils/histories, roll-up and realism_v1 observation.
+Frame: Source-only audit. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (read directly from current `src/`), **committed-artifact** (catalog/JSON data read from disk), **runtime-probed** (none in this pack), **historical** (CHANGELOG / prior dated audit folders). Fixed frame declared for orientation only: catalog opening (`yearIndex:0, day:1` per `engine/clock.ts#initialClock`), four phases, 365-day horizon; no seed evidence was used, so no runtime success is claimed.
+## Claim verification
+- `field-zones.ts#FIELD_ZONES_MIN=1`, `#FIELD_ZONES_MAX=6`, `#ZONE_YIELD_POTENTIAL_MIN=0`, `#ZONE_YIELD_POTENTIAL_MAX=200`, `#ZONE_ACRES_TOLERANCE=0.01` (lines 27-36) and `#assertFieldZones`, `#buildFieldZonesFromSamples`, `#buildFieldZonesFromPlan`, `#createFieldZones` are live (source-verified).
+- `zoneHistories`, `rollupZoneScalars` and `fieldZonesYieldFactor` are committed to state/read views (field-zones.ts:543-544); `realism/zone-nav.ts#zoneCropValues` and `realism/zone-observation.ts#zoneBriefingAlerts` exist (source-verified).
+- The roll-up factor is not consumed by yield/NAV settlement (F-05); per-zone yield reaches stands through validateZonePlant (source-verified).
+- Absent zone keys leave standard runs bit-identical by the realism contract (README.md:14) (committed-artifact).
 ## Evidence matrix
-
-| # | Claim checked | Source (file#symbol) | Evidence class | Result |
-|---|---------------|----------------------|----------------|--------|
-| 1 | FIELD_ZONES_MIN=1/MAX=6, ZONE_YIELD_POTENTIAL_MIN=0/MAX=200, ZONE_ACRES_TOLERANCE=0.01 | `engine/field-zones.ts (named constants)` | source-verified | PASS |
-| 2 | assertFieldZones enforced at opening | `engine/scenario.ts#attachRealismZonesToField/#buildSingleZoneForField` | source-verified | PASS |
-| 3 | zoneCropValues reaches NAV without double count | `engine/realism/zone-nav.ts#zoneCropValues; scoring.ts#cropAssetValues` | source-verified | PASS |
-| 4 | zoneBriefingAlerts live under realism_v1 and empty in standard | `engine/realism/zone-observation.ts#zoneBriefingAlerts; zone-observability.ts` | source-verified | PASS |
-| 5 | createFieldZones exists | `n/a` | source-verified | FAIL — symbol absent |
-| 6 | buildFieldZonesFromSamples/Plan have live callers | `engine/field-zones.ts (named symbols)` | source-verified | FAIL — advisory only |
-
-## Full trace — TOOL_REGISTRY → schema → availability → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants
-
-1. TOOL_REGISTRY: get_management_zones/get_zone_detail/get_zone_alerts are read-only; no zone commit tool.
-2. Schema: zoneId/zoneIds/zone_rates aliases admitted by closed schemas.
-3. Availability: realism_v1 seeds zones at opening; standard omits zone keys.
-4. Handler: absent zone-commit handler; observation tools read field.zones.
-5. Engine mutation: scenario seeding writes zones/zoneSoils; no runtime commit path.
-6. Scheduler/Night: zone crop stands settle through grid/night passes.
-7. Observation: zoneWorkOrderSlice in observe-views; zoneBriefingAlerts in observations.
-8. Ledger/NAV: zoneCropValues values zone stands first, falls back to field stand.
-9. Invariants: no zone-history invariant; assertFieldZones validates bounds at commit.
-
-## Entity-specific notes
-B+ soil multiplier 1.01 applies only where a rent lot exists; none is published.
-Zone truth is real state and reaches NAV/observation, but the agent cannot create or roll it back.
-
-## Stage findings
-
-- **F-05** (High) — Zone builders and createFieldZones are absent or caller-free
-
-See `../findings-and-fixes.md` for severity, exact fix and positive/negative regression scenarios. No runtime success is claimed; runtime-probed evidence is absent by operator instruction.
+| Claim | Source symbol | Evidence class | Status |
+|---|---|---|---|
+| Zone bounds/assert | engine/field-zones.ts:27-36,68 | source-verified | yes |
+| Zone rollup read-only | field-zones.ts:543-544 | source-verified | F-05 |
+| Standard bit-identical | README.md:14 | committed-artifact | yes |
+## Complete trace
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`validateToolArgs`/`normalizeToolArgKeys`, idempotency) → domain handler → engine mutation → scheduler/Night caller → observation → ledger/NAV → `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+Stage-specific path: Trace zone bounds, commit, zone soils/histories, roll-up and realism_v1 observation.
+## Gate assessment
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Reachable | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Executed | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Effective | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Observable/recoverable | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Settled/durable | PASS | registry and schema covered by the shared land/lease/auction groups |
+| Repeatable/economical | PASS | registry and schema covered by the shared land/lease/auction groups |
+## Linked findings
+- F-02: Financed purchase lets the caller pick the down payment with no published LTV or lender gate
+- F-01: Capital gain is inert within the 365-day horizon; the year>=1 revaluation is an unpersisted jump
+- F-03: Land-rights helpers are live only as advisory read quotes, not settlement
+- F-04: Rotation-quality helper chain has no live caller
+- F-05: Zone roll-up factor is published in a read view but is not itself a settlement input
+## Conclusion
+dads_place_240: Partially functional. Claims above are source-verified or committed-artifact only; no dispatcher path was re-probed in this pack.

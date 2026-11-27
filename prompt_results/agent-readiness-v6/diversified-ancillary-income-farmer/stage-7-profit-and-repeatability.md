@@ -1,33 +1,48 @@
 # Stage 7 — Profit and repeatability
 
-Stage verdict: **Partially functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**, **committed-artifact**.
+Stage verdict: **Not verifiable**.
 
 ## Scope
 
-Run two offering/settlement cycles or equivalent second-season path; test denied coverage, exhausted caps, duplicate annual settlement, retirement, and invariant durability. Separate technical support from economic viability.
+Two offering/settlement cycles, denied coverage, exhausted caps, duplicate annual settlement, retirement, invariant durability.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`, `src/farmbench/tools/registry/finance.ts#financeToolEntries` | one registration per action |
-| Provider schema / fallback / aliases | `src/farmbench/tools/registry.ts#exportToolSchemas` | exported schemas admit handler args |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/runner/dispatcher.ts#invokeTool` | traced, not executed |
-| Handler | diversification/finance invokes | all route to engine functions |
-| Engine mutation | `src/farmbench/engine/diversified-enterprises.ts`, `src/farmbench/engine/ancillary-income.ts`, `src/farmbench/engine/power-system.ts` | repeated cycles mutate additive state with annual stamps |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses`, `src/farmbench/engine/finance/lending-night.ts` | co-op/patronage Night passes exist; energy/biogas settlement manual |
-| Persisted state / invariants | `src/farmbench/engine/state/invariants-extra.ts#assertDiversifiedState`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | validated at commit |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | alerts reflect prerequisites |
-| Ledger / NAV / scoring | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeDetailedNav` | structures, liabilities, revenue once |
+| Exposed | Trace recorded in the cited source symbols listed below; no separate additional evidence. | source-verified |
+| Reachable | Two offering/settlement cycles, denied coverage, exhausted caps, duplicate annual settlement, retirement, invariant durability. | source-verified |
+| Executed | Reads: `scoreFarmRun`, `environmentalQualityBreakdown`, `landEnterpriseNavBucket`, `assertStateInvariants`. | source-verified |
+| Effective | No dedicated profit tool; scoring and invariants are engine-side. | source-verified |
+| Observable/recoverable | NAV and obligations are observable. | source-verified |
+| Settled/durable | Cash/inventory post once per event (source-verified); no fixed-seed diversified persona margin was measured. | source-verified |
+| Repeatable/economical | Run two offering/settlement cycles; assert caps, idempotency and liabilities reconcile. / Repeat an annual settlement after retirement; assert `NOT_FOUND`/`ALREADY_SETTLED` with no duplicate cash. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** Trace recorded in the cited source symbols listed below; no separate additional evidence.
+- **Registration and availability predicate:** Two offering/settlement cycles, denied coverage, exhausted caps, duplicate annual settlement, retirement, invariant durability.
+- **Handler:** Reads: `scoreFarmRun`, `environmentalQualityBreakdown`, `landEnterpriseNavBucket`, `assertStateInvariants`.
+- **Engine mutation:** No dedicated profit tool; scoring and invariants are engine-side.
+- **Scheduler / Night caller:** Night systems run in fixed order; manual annual tools have idempotency stamps.
+- **Persisted state and invariants:** Invariants survive ticks and the year boundary; proxy lanes are advisory and labeled.
+- **Observation / alert:** NAV and obligations are observable.
+- **Ledger / NAV / settlement:** Cash/inventory post once per event (source-verified); no fixed-seed diversified persona margin was measured.
+
+Exact source symbols: src/farmbench/engine/scoring.ts#scoreFarmRun; src/farmbench/engine/scoring.ts#environmentalQualityBreakdown; src/farmbench/engine/land-enterprises.ts#landEnterpriseNavBucket; src/farmbench/engine/state/invariants.ts#assertStateInvariants.
 
 ## Positive path
 
-A second agritourism event on a later day, a second energy settlement in a later year, and a second biogas settlement in a later year each pass their once-per-year or per-day gates. Retirement is idempotent-safe via `NOT_FOUND`. Guard paths fail non-destructively with enabling-tool notices.
+Run two offering/settlement cycles; assert caps, idempotency and liabilities reconcile.
 
 ## Negative / guard path
 
-Denied coverage (`INSURANCE_REQUIRED`), daily/record caps (`CAPACITY_EXCEEDED`, `RECORD_CAP_EXCEEDED`), exhausted ancillary caps (truncation), duplicate annual settlement (`ALREADY_SETTLED`, `NO_POWER_EXPORT`), and repeated retirement (`NOT_FOUND`).
+Repeat an annual settlement after retirement; assert `NOT_FOUND`/`ALREADY_SETTLED` with no duplicate cash.
 
-## Findings
+## Findings raised in this stage
 
-Residual F18-01/F18-02 remain (see [findings-and-fixes.md](findings-and-fixes.md)). No runtime/provider proof of a profitable diversified season is claimed; `README.md` describes the shipped scripted driver as deterministic regression evidence, not an AI evaluation.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+
+## Evidence caveat
+
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

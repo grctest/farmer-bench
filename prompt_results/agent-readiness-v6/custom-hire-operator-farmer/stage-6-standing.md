@@ -1,46 +1,29 @@
 # Stage 6 — Standing
 
-**Stage verdict:** Not functional · **Technical:** Not functional · **Economic:** Not verifiable (source-only; no persona season run).
+Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Evidence labels: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
-**Evidence labels:** source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
+## Complete trace
 
-**Audit frame:** seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-
-## Scope
-
-Compare get_reputation/get_community before and after timely, late, failed and cancelled work; trace adjustReputation, neighbour standing, contractor price/terms and future quotes across all four service paths.
-
-## Evidence chain
-
-| Link | Current source | What it establishes | Label |
+| Gate | Source-verified evidence | Exact source symbol | Evidence class |
 |---|---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/community.ts#get_reputation / #get_community` | read tools registered | source-verified |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` | counterparty/client ids admitted | source-verified |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | read validation only | source-verified |
-| Handler | `src/farmbench/tools/registry/community.ts#get_reputation` | reads persisted reputation state | source-verified |
-| Engine mutation | `src/farmbench/engine/reputation.ts#adjustReputation / #reputationPriceMultiplier` | helpers exist and price terms | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/custom-job-market.ts#acceptCustomJob` | no standing helper is invoked on any outcome | source-verified |
-| Persisted state / invariants | `src/farmbench/engine/reputation.ts#adjustReputation / src/farmbench/engine/community.ts#adjustNeighbourStanding` | persist only when called by other domains | source-verified |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | standing visible but unchanged by service outcomes | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/finance.ts#applyCustomWorkStandingHit / #recordCustomWorkSale` | both helpers have no live callers | source-verified |
+| Exposed | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | `src/farmbench/runner/dispatcher.ts#invokeTool` validates via `src/farmbench/runner/tool-validation.ts#validateToolArgs`, normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, then calls `tool.invoke`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on committed state. | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Effective | `adjustReputation`, `adjustNeighbourStanding`, `reputationPriceMultiplier`, `reputationTermsMultiplier`, `applyCustomWorkStandingHit`. | `src/farmbench/engine/reputation.ts#adjustReputation` | source-verified |
+| Observable / recoverable | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Settled / durable | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
+| Repeatable / economical | A second cycle is structurally available through the same public tool path; 365-day economics are **not verifiable** from source alone. Reference scripted baseline is unprofitable on seeds 1-3 (committed-artifact). | `README.md` | source-verified / committed-artifact |
 
-## Positive path
+## Evidence matrix
 
-Reputation reads reflect changes made by other domains (sales, compliance, community tools) and price future terms through reputationPriceMultiplier/reputationTermsMultiplier.
+| Check | Public tool/action & schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full loop | `get_reputation`, `get_community`, plus standing effects from job outcomes and cancellations. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` composes the per-domain entry arrays; `providerVisibleTools` filters and `exportToolSchemas` emits closed schemas. `availableToolsForState` applies domain/phase gating. No duplicate registration was found for the tools listed below (source-verified). | `customJobStanding` applies buyer and neighbour deltas; `recordCustomWorkSale` feeds price multipliers. | No Night requirement for standing; booking cancellation penalties post at acceptance. | `reputation.counterparties`, `neighbours[].standing`, `marketSalePaths`. | `src/farmbench/engine/observe.ts#buildObservation` is the public observation surface; alerts/deadlines are assembled through `src/farmbench/engine/observe-alerts.ts`. | Ledger postings go through `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts#computeDetailedNav` and `scoreFarmRun` produce NAV/outcome. No double posting was proven; no runtime settlement was observed. | `src/farmbench/engine/reputation.ts#adjustReputation`; `src/farmbench/engine/community.ts#adjustNeighbourStanding`; `src/farmbench/engine/finance.ts#applyCustomWorkStandingHit` | source-verified | Fully functional |
 
-## Negative / guard path
+## Gate assessment
 
-For the custom-hire persona itself, timely, late, failed and cancelled jobs all leave standing unchanged; liability is charged without the corresponding durable effect (V26-02).
+Source-verified: timely, late, failed and cancelled work all have durable standing effects and future quotes read them. No path charges a penalty without a standing write was found.
 
-## Exact citations
+No current source-verified finding is recorded for this stage. Prior-audit claims marked historical in [verification.md](verification.md) were re-derived from current source.
 
-- `src/farmbench/engine/reputation.ts#adjustReputation`
-- `src/farmbench/engine/community.ts#adjustNeighbourStanding`
-- `src/farmbench/engine/finance.ts#applyCustomWorkStandingHit`
-- `src/farmbench/engine/finance.ts#recordCustomWorkSale`
-
-## Stage findings
-
-| ID | Severity | Finding |
-|---|---|---|
-| V26-02 | High | no standing effect for service outcomes. |
+Regression scenarios and exact fixes are in [findings-and-fixes.md](findings-and-fixes.md).

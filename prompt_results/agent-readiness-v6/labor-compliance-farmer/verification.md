@@ -1,21 +1,24 @@
-# Verification — labour-compliance farmer (v6)
+# Verification — labour-compliance farmer
 
-## Docs read
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-`lat.md/compliance-trade.md`, `lat.md/machinery-labor.md`, `lat.md/environmental-systems.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/community-welfare.md`, `lat.md/scoring.md`, `lat.md/scheduler.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`; root `README.md` and `CHANGELOG.md`.
+## Overall verdict
+- Technical support: **Partially functional** (orientation, filings, PPE mechanics, scope limits pass; follow-ups fail on duplication; payroll partial).
+- Economic viability: **Not verifiable** — no fixed-seed penalty/injury comparison.
 
-## Source modules read
+## Gate summary
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | pass | `complianceToolEntries` `compliance.ts:446`, `laborPayrollToolEntries` `labor-payroll.ts:15`, spreads `registry.ts:170,183` |
+| Reachable | pass | filing ids validated; `pay_payroll` requires wages payable `labor-payroll.ts:27-34` |
+| Executed | pass | filings → ledger; Night callers `labor-system.ts:708` and `finance-system.ts:123` verified |
+| Effective | partial | penalty capped once per authority but duplicated across authorities (F1); PPE factor live |
+| Observable/recoverable | pass | status/liability previews, alerts with enabling tools, non-destructive rejections |
+| Settled/durable | partial | `penalizedYears` persisted; double fine hits cash; NAV `complianceLiabilityNavValueCents` `scoring.ts:603` |
+| Repeatable/economical | not verifiable | annual re-filing works in source; no run |
 
-`src/farmbench/tools/registry.ts`, `src/farmbench/runner/dispatcher.ts` (symbol verification), `src/farmbench/tools/registry/compliance.ts`, `src/farmbench/tools/registry/labor-payroll.ts`, `src/farmbench/tools/registry/observe.ts`, `src/farmbench/tools/registry/finance.ts`, `src/farmbench/tools/registry/profit-levers.ts`, `src/farmbench/tools/registry/labor-performance.ts`, `src/farmbench/engine/labour-compliance.ts`, `src/farmbench/engine/compliance-system.ts`, `src/farmbench/engine/labor.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/labour-management.ts`, `src/farmbench/engine/safety.ts`, `src/farmbench/engine/safety-system.ts`, `src/farmbench/engine/owner-exposure.ts`, `src/farmbench/engine/finance/payroll-night.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/ledger.ts`.
+## Symbol-location audit
+All prompt-cited symbols resolved in current source. Prompt warnings confirmed: `settleWorkerPay`/`failedReviewWithholdingCents` live in `engine/labor.ts:169,249` (not `labour-management.ts`); `rollInjury` `labor-system.ts:184`; `safetyIncidentRate` `safety-system.ts:7` (live caller `labor-system.ts:219`); `payrollPenaltyNight` `finance/payroll-night.ts:19` called `finance-system.ts:123`. No absent symbols.
 
-## Evidence classes used
-
-**source-verified** for all findings. `docs/reference/scripted-year-baseline.json` was read as a **committed-artifact** and not used as runtime proof. `agent-readiness-v4/labor-compliance-farmer/` was read after source analysis as a **historical** lead only; its missing-deadline finding was re-checked and not adopted because current `observe-alerts.ts` publishes both deadlines.
-
-## Not run
-
-No `bun test`, full check chain, CLI command, script, runtime probe, dispatcher invocation, or live provider was run. No `lat check` was run as part of the audit.
-
-## Caveats and unresolved checks
-
-A parallel session is editing source under a consolidated A1–A16 plan; this is a working-tree snapshot with pending fixes treated as absent unless visible. Unresolved: executed injury-rate change from PPE, actual double-charge magnitude on a late seed, and persona profitability after any compliance reward is added. The required `lat check` validation returned `Check failed` without detail; this audit modified no `lat.md/` file, so the failure is attributed to the concurrent source-editing stream or pre-existing graph state and remains unresolved here.
+## Probe limitations
+No runtime/test/provider probe; seed/ruleset/opening/horizon not re-probed (365-day horizon is design context). Line numbers from 2026-11-27 reads; parallel edits may shift them.

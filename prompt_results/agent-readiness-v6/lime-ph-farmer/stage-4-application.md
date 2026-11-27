@@ -1,48 +1,42 @@
-# Stage 4: Application — lime-ph-farmer
+# Stage 4: Application
 
-## Stage verdict
+## Verdict
 
-Partially functional (source-verified)
+**Partially functional.** Lime is ordered through inputs then applied through a priced, spreader-gated work order; inventory is debited once and soil mutated through applyLime.
 
-## Scope
+## Public surface and trace
 
-`order_input` for lime, then `apply_lime` (`M/A/E`) with `field_id`/`fieldId`, rate aliases, optional `zoneId`/`zones`, `spreaderId`, machine/operator inputs; inventory reservation, queueing, `applyLimeWorkOrder` → `applyLime`, stale-season aging and the fixed class ceiling separate from `phQualityFactor`.
+- **Public tool / action:** order_input lime; apply_lime (M/A/E) with field_id/fieldId, tonsPerAcre/rateTonsPerAcre/rate_t_ac/tons_per_acre, zoneId/zones, spreaderId, machine/operator
+- **Exact schema / aliases:** Rate alias set; zone and spreader aliases; machine/operator binding or queue.
+- **Registration & availability predicate:** inputsToolEntries; fieldWorkToolEntries; createLimeWorkOrder (registry-work-order-lime.ts).
+- **Handler:** applyLimeWorkOrder (crop-operations.ts:377) via createLimeWorkOrder.
+- **Engine mutation:** applyLime (soil.ts:672) changes ph; inventory debit; queue promotion.
+- **Scheduler / Night caller:** maybeActivateCropWorkOrder + bindRunnableCropWorkOrder; applyCropWorkOrderCompletion (crop-completion.ts:2659).
+- **Persisted state & invariants:** field.soil.ph, lime history, work-order status, inventory.
+- **Observation / alert:** pH delta estimate (registry-work-order-lime.ts:185); work-order status.
+- **Ledger / NAV settlement:** postLedgerEntry once at completion.
 
-## Evidence chain
+## Gate matrix
 
-| Layer | Current source | Evidence label |
-|---|---|---|
-| Registry entry + phase | `apply_lime` in `fieldWorkToolEntries` (`M/A/E`, order 16.5) → `createLimeWorkOrder`; `order_input` in `inputsToolEntries` (`M/A/E`) | source-verified |
-| Provider schema / fallback / aliases | Closed schema admits `tonsPerAcre`/`rateTonsPerAcre`/`rate_t_ac`/`tons_per_acre`, `spreaderId`, `zoneId`/`zones`, `incorporationPlanned` | source-verified |
-| Dispatcher validation | Rate `(0,10] t/ac`, zone acres, product category `soil_amendment` unit `t`, night mutation refusal | source-verified |
-| Handler | `createLimeWorkOrder` validates product/rate/zones, reserves inventory, checks spreader capability when an id is given, books `lime_soil` and activates or queues | source-verified |
-| Engine mutation | `applyLimeWorkOrder` debits lime lots once, calls `applyLime` (partial credit when `incorporationPlanned === false`), writes `field.lime` status and posts a ledger entry | source-verified |
-| Scheduler / Night caller | `runScheduler` promotes a queued lime order; settlement on work-order completion | source-verified |
-| Persisted state / invariants | `field.soil.ph`, `field.lime`, inventory, ledger persist; `assertSoilState` and `assertStateInvariants` hold | source-verified |
-| Observation / alert | A warning `lime_spreader_unspecified:legacy_full_credit_provisional_pending_M9_09` is attached when no spreader is given | source-verified |
-| Ledger / NAV / scoring | Inventory value posts to `fertilizer`/`inventory` once; pH effect changes sufficiency/yield downstream | source-verified |
+| Gate | Status / evidence |
+| --- | --- |
+| Exposed | Distinct apply_lime from VRA (source-verified). |
+| Reachable | Inventory/spreader/operator (source-verified). |
+| Executed | Handler live (source-verified). |
+| Effective | Soil pH persists (source-verified). |
+| Observable | Delta estimate (source-verified). |
+| Settled | Debit once (source-verified). |
+| Repeatable | No probe. |
 
-## Positive path
+## Evidence matrix
 
-With a lime-capable `spreaderId`, reserved tons and an incorporation plan, a booked order applies full `applyLime` credit, debits inventory once and records `lime.status='incorporated'`.
+| Claim | Evidence class | Exact source symbol |
+| --- | --- | --- |
+| applyLime changes soil ph | source-verified | soil.ts:672 |
+| Lime work order consumes inventory once | source-verified | crop-operations.ts:436; crop-completion.ts:2659 |
+| Spreader capability gate present | source-verified | registry-work-order-lime.ts |
+| Class ceiling separate from pH sufficiency | source-verified | soil.ts:690 vs soil-grading.ts:79 |
 
-## Negative / guard path
+## Notes
 
-`INSUFFICIENT_INVENTORY`, `CAPACITY_EXCEEDED`, `LIME_SPREADER_INCOMPATIBLE`, rate `VALIDATION_ERROR` and `FIELD_CROP_WORK_PENDING` are specific and non-destructive. **M-58-2:** omitting `spreaderId` bypasses the capability check and still applies full pH credit, with only a warning.
-
-## Exact source citations
-
-- src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries#apply_lime
-- src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder
-- src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder#maybeActivateCropWorkOrder
-- src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder
-- src/farmbench/engine/soil.ts#applyLime#phQualityFactor
-- src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier#LIME_STALE_SEASONS
-
-## Evidence labels
-
-**source-verified** for all traced rows. No **runtime-probed** claim.
-
-## Stage-specific findings
-
-- **M-58-2 (Medium)** — spreader omission bypasses the lime-capability gate.
+No additional stage-specific notes.

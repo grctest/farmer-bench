@@ -1,24 +1,16 @@
 # Stage 7 — Regrade opportunity
 
-The agent should be able to improve a lot's grade before sale and see the realized price change. Drying and aeration are real state mutations that regrade and revalue lots; the link from the new grade to cash is the same `settledLotPriceCents` path as any other grade.
+Check: Can the agent improve grade before sale, and does that improvement change realized price?
 
 ## What works
-
-- `dryGrainLot` (`src/farmbench/engine/drying.ts:331-370`) calls `estimateDrying` (`:345`), recomputes quantity/moisture/value, sets `grade: grainGradeAfterDrying(lot.grade, targetMoisturePct)` (`:364`) and persists `dryingFeePaidCents` (`:353-365`) so a later elevator settlement does not double-charge. [[lat.md/crops#Yield and harvest]]
-- `grainGradeAfterDrying` lives in `src/farmbench/engine/crop-quality.ts:834` and has live callers in `drying.ts:364,928` and `src/farmbench/tools/registry/storage.ts:448,597`; the `dry_batch` tool therefore mutates a sellable lot's grade.
-- The aeration path (`drying.ts:928`) likewise regrades after moisture change, and `binGradeAfterMixing` (`src/farmbench/engine/elevator.ts:705-716`) downgrades lots with a wide bin moisture spread.
-- Once regraded, `saleableLots` exposes the new grade and `gradeDiscountRate` (`src/farmbench/engine/observe-views.ts:325-375`) and `sell_spot` settles from `settledLotPriceCents` (`:398`), so a higher grade reaches cash.
+ Yes, through storage/drying tools, and the improved grade is consumed by settlement. `dryGrainLot` (`src/farmbench/engine/drying.ts:457-489`) re-prices quantity and moisture and writes `grade: grainGradeAfterDrying(...)` (`:476-482`); `grainGradeAfterDrying` (`src/farmbench/engine/crop-quality.ts:1836-1854`) promotes `high moisture` to `US No. 1` inside the crop safe band, else `US No. 2`/`US No. 3`. The public `store_grain`/`manage_storage` family applies this at `src/farmbench/tools/registry/storage.ts:707-724` and `:899-920`, and `estimateDrying` (`:1375-1380`) exposes the cost/shrink preview. Nightly aging can move grades down (`market-system.ts:101-139`, `crop-quality.ts:1198-1228`). Because `sell_spot` reads the *current* lot grade (`:551-553`) and `settledLotPriceCents` haircuts it (`:215`), a dry-down from `high moisture` (0.12) to `US No. 1` (0) changes the payable unit price by roughly 12% of the market quote, before quantity shrink and fees.
 
 ## What is broken or missing for an AI agent
-
-- `dry_batch` charges a drying fee but the grade improvement is only realized if the new grade crosses a band boundary; an agent cannot preview `gradeAfterDrying` before paying because no read tool returns the projected grade (the observation only shows current grade and `projectedMoisturePct` via `moistureSettlementPreview`).
-- There is no per-lens counterfactual showing that regrading actually raised net cash after the drying fee; the committed `grade_moisture_settlement` scenario reports a net loss of 6,309 cents.
+ Drying's own fee and shrink are separate: `estimateDrying` reduces bushels (`:149-151`), and the elevator charges `elevatorScaleShrink`/`elevatorDryingFeeCents` again at sale (`markets-tool-sell-spot.ts:448-478`), so a regrade improvement can be partly offset. The observation publishes `projectedMoisturePct` (`observe-views.ts:670`) but no projected post-dry *price*, so the agent must compute the gain from the haircut table itself; no `--seed 1` cash comparison was executed in this audit.
 
 ## How to fix
-
-- Expose `grainGradeAfterDrying(lot.grade, target)` and the resulting `qualityAdjustedPriceCents` delta as a dry-run preview in `get_inventory` or `dry_batch dry_run: true`.
-- Add a graded-vs-ungraded NAV counterfactual that nets the drying fee and asserts a positive grade premium on seed 1.
+ Add a `projectedSettlementCentsPerBu` field to the grain sale observation that runs the candidate grade through `qualityAdjustedPriceCents`, so dry-vs-sell and aged-vs-dry decisions are directly comparable.
 
 ## Evidence
 
-Source-verified: `drying.ts:331-370,928`; `crop-quality.ts:834`; `storage.ts:448,597`; `elevator.ts:705-716`; `observe-views.ts:325-375`; `markets-tool-sell-spot.ts:398`. Runtime probe unavailable (EIO), see folder README.
+Source-verified via the cited file/symbol pairs and live-caller chains. No runtime dispatcher probe was executed for this audit.

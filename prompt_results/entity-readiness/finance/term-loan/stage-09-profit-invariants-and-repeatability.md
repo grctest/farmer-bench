@@ -1,26 +1,15 @@
-# Stage 9 — Profit, invariants and repeatability (term loan)
+# Stage 9 — Profit, invariants and repeatability (`term loan`)
 
-Verdict: **partial** — invariants and single-posting settlement are source-wired; the standing consequence is broken (F-02) and no fixed-seed second-year run was executed. Evidence: source-verified; runtime not re-probed.
+**Stage verdict: Not verifiable for economics; technical support partially functional.**
 
-## Evidence matrix
+| Gate | Evidence |
+|---|---|
+| Cash flows (source) | Issuance cash debit / term_loan credit (`finance.ts:393-419`); daily interest accrual (`:424+`); due-date service (`:543+`); refinance 1% fee capitalized (`finance.ts:458-474`); guarantee fee posted once (`finance-credit.ts:344-378`). |
+| Invariants | Ledger balance (`ledger.ts:141-168`); invariant hub debt/cash consistency; unique loan ids (`finance.ts:390-392`). |
+| Year-2 continuity | `termLoans`, rating markers, covenant stamps and `negativeCashDays` persisted with no year reset found — source-plausible, not probed. |
+| Harness faults | None observed; no run executed. |
+| Economic evidence | `README.md:3-5` limits scripted-year artifact to reproducibility evidence; no term-loan-specific driver or published interest cost. |
 
-| Claim | Class | Source symbol | Result |
-|---|---|---|---|
-| `runTick` validates after each tick | source-verified | `engine/tick.ts:80-103` | pass |
-| Term loan debt + accrued interest in NAV | source-verified | `scoring.ts:586-590,1199-1210` | pass |
-| Default is terminal via `bankruptcyReason` | source-verified | `scoring.ts:1385` | pass |
-| Standing persists across a second year | not re-probed | no run executed | unverified |
-| Entity-specific 365-day profitability | not re-probed | generic reference artifact (committed-artifact) | not established |
-| Default remembered in terms | source-verified | `applyRatingEvent('defaulted_loan')` uncalled | **fail (F-02)** |
+**Evidence matrix:** state-derived cash stack — source-verified; continuity — source-derived, not probed; entity profit — **not verifiable**; guard codes — source-verified only.
 
-## Full trace
-
-- **Public tool/action + schema:** `request_credit`, `refinance_loan`, `get_lender_status`, `advance_one_day`/`run`.
-- **Registration/availability:** normal phase gating.
-- **Handler:** `scoreFarmRun`, `computeNav`, `forcedLiquidationNav`, `bankruptcyReason`.
-- **Engine mutation:** disbursement/accrual/repayment/default as traced.
-- **Scheduler/Night:** 1460 ticks/year; Night compose order fixed.
-- **Persisted state/invariants:** hub asserts ledger cash, term loans, id uniqueness, dangling default.
-- **Observation/alert:** default observable; deadlines partial (F-09).
-- **Ledger/NAV:** double-entry; `terminalSettlementPosting` only on forced-liquidation basis.
-- **Fix refs:** F-02, F-13, F-09, F-03.
+**Finding TL-05 (Medium):** add a seed-1 term-loan driver/lens publishing recomputed interest cost and two-year standing continuity. **Regressions:** positive — recomputed cost matches ledger; negative — caller rate cannot alter it.

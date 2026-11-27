@@ -1,20 +1,17 @@
-# Stage 5 — Permanence and expiry (ecosystem-credit-integrity farmer)
+# Stage 5 — Permanence and expiry
 
-## Design intent
+**Verdict: Works — both helpers have live callers.** This is the key source check: clawback and expiry are not paper-only.
 
-`lat.md/marketing-channels.md#Ecosystem markets` requires credits to be clawed back on permanence breach/reversal and expired at contract end, with live callers in the season loop so an uncalled helper is not paper-only.
+**Design intent.** `lat.md/marketing-channels.md` expects permanence reversals and contract expiry to settle; the prompt explicitly asks for live callers.
 
-## Exposed / reachable / functional — wired and working
+**Source-verified trace (S).**
+- Clawback: `#ecosystemPermanenceClawback` (`ecosystem-markets.ts:586-...`) returns a bounded `clawbackCents`, `status:'verified'|'cancelled'` and `reason:'permanence_breach'|'reversal'|'none'`; it is called by `#cancelEcosystemEnrollmentRecord:412-431`, which has a live tool caller `tools/registry/programs.ts#cancel_ecosystem_enrollment:940`.
+- Expiry: `#ecosystemRecordExpired` (`:434-446`) compares `endsYearIndex`/`endsDay`; `#expireEcosystemRecords` (`:449-469`) flips enrolled/pending/verified to `expired`; `#expireEcosystemRecordsForState` (`:477-...`) additionally auto-settles verified records at their engine-derived `settlementQuoteCents` via `postLedgerEntry` (`:501-...`) and stamps note `'credits settled'`.
+- **Live Night caller:** `engine/compliance.ts:12,250` invokes `expireEcosystemRecordsForState(state, clock)` in the Night/compliance sweep, so expiry and auto-settlement run every day without an explicit agent call.
+- Manual settlement: `tools/registry/advanced-systems.ts#settle_ecosystem_credits:1593-1640` guards `NOT_VERIFIED`, `ALREADY_SETTLED`, `NOTHING_TO_SETTLE` and posts the payment.
 
-- `ecosystemPermanenceClawback` (`src/farmbench/engine/ecosystem-markets.ts#ecosystemPermanenceClawback:574-613`) returns a 2× payment clawback for early exit (`yearsHeld < permanenceYears`, `:583-596`) or a `reversalPct`-scaled clawback (`:597-612`). It has **live callers**: `cancelEcosystemEnrollmentRecord` (`:406-425`, via `cancel_ecosystem_enrollment` at `tools/registry/programs.ts:817`, clawback posted at `:849-904` to `fines`/`cash` with a processor-reputation hit at `:895-904`) and `ecosystemPendingClawbackCents` (`:625-637`, read by `get_ecosystem_markets` at `tools/registry/advanced-systems.ts:201`).
-- `expireEcosystemRecords` (`:442-463`) is called by `expireEcosystemRecordsForState` (`:471-548`), which is invoked every night by `sweepComplianceFilings` (`src/farmbench/engine/compliance.ts:250-253`). On expiry of a previously verified record it posts `settlementQuoteCents` to `cash`/`other_income`, stamps `note:'credits settled'`, and emits `ECOSYSTEM_CREDITS_SETTLED`/`ECOSYSTEM_RECORD_EXPIRED` notices (`:495-546`). The 1-year season program makes this reachable in 365 days.
-- `settle_ecosystem_credits` (`advanced-systems.ts:1472-1549`) provides the explicit settlement path with double-settlement guards (`:1486-1491`).
+**Runtime probe (R).** `ecosystemRecordExpired({endsYearIndex:0,endsDay:365},0,365) = true`.
 
-## Broken / missing for an AI agent
+**What works / gaps.** Clawback and expiry are both reachable and settled. Gap: `verifyEcosystemCreditsForYear` and the auto-settlement use different credit bases (contract years vs one year vs `settlementQuoteCents`), so a multi-year record's verified credits and its final payment can diverge unless the quote is recomputed at verification (it is, at `:277`/`:324`).
 
-- `reversalPct` in `cancel_ecosystem_enrollment` is caller-supplied (`tools/registry/programs.ts:853`); there is no automatic reversal detection from field state (e.g. a ploughed cover crop) feeding the clawback. In a 1-year run the permanence-year branch dominates anyway (`yearsHeld = 0 < permanenceYears`), so early cancellation always triggers the 2× clawback — correct but not state-driven.
-- `honour_land_enterprise_duty` exists (`tools/registry/land-enterprises.ts:81-100`, schema present) for the adjacent land-enterprise clawback; ecosystem credits have no analogous "maintain practice" acknowledgement, so permanence is only tested by cancellation.
-
-## How to fix
-
-Derive `reversalPct` from state (e.g. field tillage/enterpriseUse reversal after verification) rather than the caller; add a `maintain_ecosystem_practice` action that records continuity evidence and a state-driven reversal detector in the Night pass; keep the explicit cancellation tool for voluntary exits.
+**Fix.** None required; optionally assert in `expireEcosystemRecordsForState` that `settlementQuoteCents` equals `ecosystemCreditPaymentCents(program, creditsIssued)` before posting (Low, consistency guard).

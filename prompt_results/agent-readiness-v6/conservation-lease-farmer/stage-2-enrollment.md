@@ -1,43 +1,25 @@
-# Stage 2 — Enrollment (conservation-lease farmer)
+# Stage 2: Enrollment — conservation-lease farmer
 
-## Stage verdict
+Evidence: **source-verified** from current `src/` reads on 2026-11-27; prior audits are historical leads only. No operator-authorized fixed-seed dispatcher probe, `bun test`, check chain or model provider was run — runtime behavior is **not re-probed**. Design horizon: 365 days / four phases; no seed, ruleset or opening scenario is claimed as run evidence.
 
-**Functional.** `enroll_land_enterprise` validates field/kind/acres, caps records, guards duplicates and posts the annual payment immediately as balanced ledger entries.
+## Verdict
+Technical support: **Partially functional** — payment posting and guards are live; ID generation can reuse an id after termination.
 
-## Scope
+## Evidence matrix
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Kinds and positive acres | `enrollLandEnterprise` `engine/land-enterprises.ts:139-146` (`UNKNOWN_PRODUCT`, `VALIDATION_ERROR` for acres<=0 or >field.acres) | source-verified | pass |
+| Field eligibility | field lookup `:142` (`UNKNOWN_FIELD`), active duplicate guard `:151-158` | source-verified | pass |
+| Record cap | `FOUNDATION_BOUNDS.maxLandEnrollments` `:148-150` | source-verified | pass |
+| Immediate annual cash | `postLedgerEntry` gov_payments/other_income credit + cash debit `:189-205`, cash from ledger `:225-228` | source-verified | pass |
+| Bounded ID | `LAND-${kind}-${year}-${enrollments.length+1}` `:172` | source-verified | partial: reused after terminate in same year (F3) |
+| Fractional acres | `Math.round(acres*100)/100` `:175` | source-verified | pass (2dp) |
+| Rejection rollback | all guards return unchanged state | source-verified | pass |
 
-`enroll_land_enterprise` with `fieldId`/`field_id`, `kind`, positive `acres`; conservation easement versus hunting lease, field ownership/eligibility, record caps, duplicate guards, annual cash and bounded ids.
-
-## Evidence chain
-
-| Gate | Current source | Label |
-|---|---|---|
-| Registry entry + phase | `enroll_land_enterprise`, operations domain, M/A/E in `src/farmbench/tools/registry/land-enterprises.ts#landEnterpriseToolEntries:22` | source-verified |
-| Provider schema / aliases | `fieldId`/`field_id`, `kind`, `acres`; unknown kind returns `UNKNOWN_PRODUCT` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
-| Handler | `registry/land-enterprises.ts:28-45` delegates to `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` | source-verified |
-| Engine mutation | Bounds: `acres>0 && acres<=field.acres`, `maxLandEnrollments`, no active enrollment on same field, no pre-existing `enterpriseUse` for restricting kinds; ledger `gov_payments`/`other_income` credit + cash debit; `finance.cashCents` recomputed from ledger | source-verified |
-| Scheduler / Night caller | `src/farmbench/engine/events.ts:647` night sweep | source-verified |
-| Persisted state / invariants | `LandEnrollment.id = LAND-${kind}-${year}-${n+1}`; `assertLandEnterpriseState` checks ids/bounds | source-verified |
-| Observation | Enrollment notice `NOTICE-LAND-${id}`; alerts in `landEnterpriseAlerts` | source-verified |
-| Ledger / NAV / scoring | `src/farmbench/engine/ledger.ts#postLedgerEntry`; payment in cash once, no receivable double count in `src/farmbench/engine/scoring.ts#computeDetailedNav` | source-verified |
-
-## Positive path
-
-Enrolling 10 acres of a field in a conservation easement posts 65,000 c to `gov_payments` and debits cash, sets `enterpriseUse`, seeds a stewardship duty due day 120, and appends a notice. A hunting lease of the same acres posts 25,000 c to `other_income` and leaves `enterpriseUse` untouched.
-
-## Negative / guard path
-
-Unknown kind → `UNKNOWN_PRODUCT`; missing field → `UNKNOWN_FIELD`; acres ≤0 or > field acres → `VALIDATION_ERROR`; cap → `RECORD_CAP_EXCEEDED`; duplicate active field enrollment or pre-existing `enterpriseUse` → `PRECONDITION_FAILED`. All failures return unchanged state.
-
-## Citations
-
-`src/farmbench/tools/registry/land-enterprises.ts#landEnterpriseToolEntries`, `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise`, `src/farmbench/engine/land-enterprises.ts#LAND_ENTERPRISES`, `src/farmbench/engine/land-enterprises.ts#sweepExpiredLandEnterprises`, `src/farmbench/engine/state/invariants-extra.ts#assertLandEnterpriseState`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeDetailedNav`, `src/farmbench/engine/state/foundation-seams.ts#FOUNDATION_BOUNDS`.
-
-## Evidence labels
-
-All claims source-verified. Runtime not re-probed.
-
-## Stage findings
-
-CL-78-2 (Medium) is recorded at stage 3; no stage-2 structural defect was found.
+## Complete trace
+- **Tool**: `enroll_land_enterprise` (operations, M/A/E), description at registry `:27-28`.
+- **Dispatcher**: schema/phase/domain gates; `stringArgAny` handler reads.
+- **Engine mutation**: enrollment record with one duty, field flags, ledger + notice `:229+`.
+- **Night**: none at enrollment; expiry sweep at next year.
+- **Invariants**: `assertLandEnterpriseState` active-id uniqueness only.
+- **Finding**: F3 (Medium).

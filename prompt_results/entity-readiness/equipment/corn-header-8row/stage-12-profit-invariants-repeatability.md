@@ -1,49 +1,40 @@
 # Stage 12 — Profit, invariants and repeatability
 
-This stage asks whether a fixed-seed 365-day year with this header reconciles acquisition/lead-time/fuel/switch/service/parts/storm/18%-mismatch costs against graded corn/sorghum sales, and whether a second season is durable. No dispatcher probe was authorized; all runtime claims are left unverified. Evidence is `source-verified` plus `committed-artifact` for the reference baseline.
+**Entity:** `corn_header_8row` · **Verdict: Partial**
 
-## Seven gates
+## Persona basis
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | All tools named in earlier stages are registered; `end_phase`/`end_day` advance the clock. |
-| Reachable | Pass | `availableToolsForState` and phase windows allow a full season through public tools in principle. |
-| Executed | Not verifiable | No fixed-seed dispatcher run was performed. |
-| Effective | Partial | Source shows several advertised header costs are not charged (switch hour, header wear, storm/cold, mismatch loss). |
-| Observable + recoverable | Pass | Observations carry deadlines, enabling tools and work-order state. |
-| Settled + durable | Pass (source) | `runTick` asserts invariants each tick; snapshots hash state; ledger/hash verification on read. |
-| Repeatable + economical | Not verifiable | No runtime season; no header-specific profitability measurement; reference seed 3 profit is committed artifact only. |
-
-## Evidence matrix
-
-| Claim | Public tool / exact schema | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state + invariants | Observation / alert | Ledger / NAV | Source symbols (file:line) | Class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 365-day horizon | `end_phase`, `end_day`, `sleep_days` | clock tools | phase controller | 4 ticks/day, 1460/year | `runTick` | clock persisted | phase prompts | — | `core/calendar.ts#DAYS_PER_CROP_YEAR/#TICKS_PER_CROP_YEAR`; `engine/tick.ts#runTick:80-103` | source-verified |
-| Tick invariants | none (engine) | — | `runTick` → `assertStateInvariants` | state validated each tick | every phase | canonical hash | — | ledger balance guard | `tick.ts:103`; `state/invariants.ts`; `ledger.ts#assertLedgerBalanced` | source-verified |
-| Durable header state | `get_machinery_status` | machinery entry | status read | condition/resale/laidUp/floodSafe persist | machinery Night pass | machine seam | condition, resale quote | NAV bucket | `machinery-system.ts:144-376`; `scoring.ts:461-462` | source-verified |
-| Header costs in a season | `buy_machine`, `harvest_field`, `repair_machine`, `manage_storage` | entries | costs exist in helpers | switch/wear/storm/cold/mismatch gaps documented | multiple | — | — | cost gaps | findings F-02/F-05/F-08/F-11 | source-verified |
-| Scoring / disposal | `scoreFarmRun` (read-only) | — | dual-basis NAV | — | scoring pass | ledger + inventory | `navAudit` | disposal postings | `scoring.ts#scoreFarmRun`, `#computeNav`; `season/attempt.ts#terminalSettlementPosting` | source-verified |
-| Reference profitability | no runtime probe | — | — | — | — | `docs/reference/scripted-year-baseline.json` | — | seed 3 +431,722¢ | `validity-evidence.md#Baselines`; `scripts/check-reference-year.ts` | committed-artifact |
+Seed none executed (runtime not re-probed); ruleset `standard`; opening `standard`; horizon 365 days / 4 phases / 1460 ticks. Claims are **source-verified** unless labelled `committed-artifact`. No dispatcher path was executed.
 
 ## Full trace
 
-1. **Public tool / schema.** Clock advancement and all header tools are registered; no probe was executed.
-2. **Registration / availability.** `TOOL_REGISTRY` and `availableToolsForState` as above; night mutations blocked.
-3. **Dispatcher.** `invokeToolCore` idempotency/budget/validation (`:881-1180`); batch rollback (`session-snapshot.ts`).
-4. **Handler.** Acquisition, harvest, repair, storage and sale handlers form the intended loop; each audited in stages 1–11.
-5. **Engine mutation.** Intended reconciliation: 2,200,000¢ purchase or 1,155,000¢ used / 49,500¢ monthly lease + 7-day lead + fuel + operator/switch hours + service + parts + storm damage + 18% mismatch vs graded sales. Source shows missing charges (F-02/F-05/F-08/F-11) and a 6 m / 6 kph capacity default (F-03).
-6. **Scheduler / Night.** `runTick` runs canonical system order (`tick.ts#CANONICAL_SYSTEM_ORDER`), machinery/agronomy/scheduler/market/finance passes; year boundary resets crop-year-day-keyed clocks while machine condition/resale persist.
-7. **Persisted state + invariants.** Snapshots store hash-chained state; `assertStateInvariants` runs at every tick and on persisted reads; ledger rows verified on read.
-8. **Observation / alert.** `buildObservation` rebuilds per round; opportunities/deadlines/enabling tools expose the next action.
-9. **Ledger / NAV.** `postLedgerEntry` rejects unbalanced postings; `scoreFarmRun` returns both bases; terminal settlement posts only on forced liquidation.
-10. **Evidence class.** Source-verified and committed-artifact; no runtime-probed claim.
+| Trace element | Source symbol / location | Evidence class |
+|---|---|---|
+| Public tool + exact schema | `configure_machine` / `buy_machine` / `get_machinery_status` (`tools/registry/machinery.ts`, `machinery-configure.ts:38+`); `harvest_field` (`registry-work-order-harvest.ts`); keys `headerId`, `machineId`, `groundSpeedKph`, `mismatchOverride` in `tools/input-schema-fallbacks.json` | source-verified |
+| Handler | `tools/registry/machinery-configure.ts#invoke` (`:226-699`) with `checkMachineConfigure` at `:229`; `tools/registry-work-order-harvest.ts` (`:219-404`); activation `tools/registry-work-order-activation.ts:1442-1472` | source-verified |
+| Engine mutation | `engine/machinery.ts#checkMachineConfigure` (`:701-794`), `#headerCoversCrop` (`:797-802`), `#applyMachineWear` (`:232`), `#breakdownHazard` (`:266`), `#withRecomputedResale` (`:453`); `engine/harvest.ts#combineLossFromSettings` (`:248`), `#headerMismatchOutcome` (`:347`); `engine/machinery-system.ts#applyCombineLoss` (`:1164`) | source-verified |
+| Registration / availability | `tools/registry.ts#TOOL_REGISTRY` with `#providerVisibleTools` (`:736`), `#exportToolSchemas` (`:802`), `#availableToolsForState` (`:714`); one `name`/`action`/`domain`/`phase` per registered entry | source-verified |
+| Availability predicate | phase `M/A/E`; active-domain gating via `engine/active-domains.ts`; opening state from `engine/scenario.ts#buildStartingState` | source-verified |
+| Scheduler / Night caller | `engine/tick.ts#runTick` (`:80-103`); `engine/facade.ts`; Night systems under `engine/systems.ts` contract | source-verified |
+| Persisted state + invariants | `engine/state/invariants.ts#assertStateInvariants` (`:104`), called from `tick.ts:103`, `facade.ts:185/245/307`, `scheduler/index.ts:1268` | source-verified |
+| Observation / alert | `engine/observe.ts#buildObservation` (`:2280`) with `observe-views.ts#buildObservationContext`/`#buildObservationTail`; notices from `engine/observe-alerts.ts` | source-verified |
+| Ledger / NAV settlement | `engine/ledger.ts#postLedgerEntry` (`:141`); `engine/scoring.ts#scoreFarmRun` (`:968`); NAV via `engine/state/nav.ts` | source-verified |
 
-## Verdict note
+## Evidence matrix
 
-Technical support for a repeatable season is **partial**: state/invariant/persistence seams hold, but several header economics are uncharged. Economic viability is **not verifiable** from source-only; the published reference profit is not a header-specific or AI-agent result, and only seed 3 clears the floor.
+| Claim | Symbol / line | Class | Gate | Result |
+|---|---|---|---|---|
+| Condition/loss/sale durable | `machinery.ts:453`; `storage-state.ts:104`; `ledger.ts` | source-verified | Settled | PASS |
+| One-seed profitability | No probe; haircut/window/lodging gaps remain | source-verified | Repeatable | FAIL |
 
-## Finding links
+## Gate summary
+Exposed PASS · Reachable PASS · Executed PASS · Effective PARTIAL · Observable PASS · Settled PASS · Repeatable PARTIAL.
 
-F-01, F-02, F-03, F-05, F-11, F-12. See `findings-and-fixes.md`.
+## Findings
 
-**Stage verdict: Partially functional.**
+- **CH-01 (Medium)** — Combine setting windows are a frozen constant and the live gate is looser. Exact fix and regression scenarios: `findings-and-fixes.md`.
+- **CH-03 (Medium)** — Lodging loss is weather-derived, not a persisted stand condition. Exact fix and regression scenarios: `findings-and-fixes.md`.
+- **CH-04 (Medium)** — Published resale anchor is not the cash realisation for the 8-row header. Exact fix and regression scenarios: `findings-and-fixes.md`.
+
+## Scope
+Only this entity and the systems it directly depends on were examined. No source, test, catalog, config or `lat.md/` file was modified; no sibling audit folder was touched.

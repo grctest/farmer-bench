@@ -1,33 +1,48 @@
 # Stage 6 — Exit
 
-Stage verdict: **Fully functional**. Seed 1 (header only, not executed), `standard` ruleset, default opening, 365-day horizon. Evidence: **source-verified**.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-`remove_perennial_block`: field release, structure removal, salvage cash/ledger basis, and repeat establishment without duplicate IDs or residual NAV.
+`remove_perennial_block`; field release, structure removal, salvage cash/ledger basis, repeat establishment without duplicate ids or residual NAV.
 
-## Evidence chain
+## Evidence matrix
 
-| Link | Current source | Observation |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` order 150.7 | `field_work`, `M/A/E`, one registration |
-| Provider schema / fallback / aliases | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `#COMMON_TOOL_ARG_KEYS` | `fieldId/field_id` admitted |
-| Dispatcher validation | `src/farmbench/runner/tool-validation.ts#validateToolArgs` | string typing only |
-| Handler | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` remove invoke | passes fieldId and clock |
-| Engine mutation | `src/farmbench/engine/perennial-blocks.ts#removeBlock` | strips `perennialBlock` from field, filters structure `PERENNIAL-<fieldId>` |
-| Scheduler / Night caller | none (synchronous) | — |
-| Persisted state / invariants | `src/farmbench/engine/state/field-state.ts#PerennialBlockState`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | field returns to annual-eligible shape |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` | field/structure reads reflect release |
-| Ledger / NAV / scoring | `src/farmbench/engine/perennial-blocks.ts#perennialBlockValueCents`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`, `src/farmbench/engine/scoring.ts#computeDetailedNav` | cash debit / equipment credit of full basis |
+| Exposed | `remove_perennial_block`; field release, structure removal, salvage cash/ledger basis, repeat establishment without duplicate ids or residual NAV. | source-verified |
+| Reachable | Registered once in perennial-blocks.ts registry. | source-verified |
+| Executed | Requires an existing block and a valid profile crop id. | source-verified |
+| Effective | `removeBlock` credits the structure's current resale value (not undepreciated establishment cost), removes the structure and clears the field block. | source-verified |
+| Observable/recoverable | Status reports no block after removal. | source-verified |
+| Settled/durable | Salvage cash debits cash and credits the relevant account once; no double recovery. | source-verified |
+| Repeatable/economical | Remove a block and re-establish on the same field; assert salvage equals current resale basis and ids remain unique. / Remove a block twice; assert `NO_PERENNIAL_BLOCK` with no second cash posting. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** `remove_perennial_block`; field release, structure removal, salvage cash/ledger basis, repeat establishment without duplicate ids or residual NAV.
+- **Registration and availability predicate:** Registered once in perennial-blocks.ts registry.
+- **Handler:** Requires an existing block and a valid profile crop id.
+- **Engine mutation:** `removeBlock` credits the structure's current resale value (not undepreciated establishment cost), removes the structure and clears the field block.
+- **Scheduler / Night caller:** No Night dependency; exit is synchronous.
+- **Persisted state and invariants:** Ids are deduplicated; field occupancy is released for a new block.
+- **Observation / alert:** Status reports no block after removal.
+- **Ledger / NAV / settlement:** Salvage cash debits cash and credits the relevant account once; no double recovery.
+
+Exact source symbols: src/farmbench/engine/perennial-blocks.ts#removeBlock; src/farmbench/engine/ledger.ts#postLedgerEntry.
 
 ## Positive path
 
-`removeBlock` recomputes `salvageValueCents` with the same profile/cost-factor formula used at establishment, restores the field without `perennialBlock`, removes the structure by `blockStructureId(fieldId)`, and posts a balanced cash/equipment ledger entry; returns `removedStructureId` and `salvageValueCents`. Because both establishment and removal use `perennialBlockValueCents` at condition-independent full basis, re-establishment on the freed field regenerates the same `PERENNIAL-<fieldId>` id with no residual structure.
+Remove a block and re-establish on the same field; assert salvage equals current resale basis and ids remain unique.
 
 ## Negative / guard path
 
-`UNKNOWN_FIELD`, `NO_PERENNIAL_BLOCK`, `UNKNOWN_PRODUCT`. Rejection leaves state unchanged. No double recovery path exists because the same structure id is removed on exit.
+Remove a block twice; assert `NO_PERENNIAL_BLOCK` with no second cash posting.
 
-## Findings
+## Findings raised in this stage
 
-No stage-specific finding.
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
+
+## Evidence caveat
+
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

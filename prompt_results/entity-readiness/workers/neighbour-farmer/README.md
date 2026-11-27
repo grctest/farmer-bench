@@ -1,58 +1,34 @@
-# Neighbour-farmer audit — FarmBench individual-entity readiness
+# Neighbour farmer — agentic readiness audit (index)
 
-Persona: `neighbour-hansen` ("Hansen Family Farm", the adjacent working neighbour) and its distinct NPC farm `npc-hansen`. This audit asks whether that one working relationship and neighbouring farm are simulated end to end through the public tool surface over a 365-day season. Home life, family, housing and off-duty time are explicitly out of scope.
+**Overall verdict: Partially functional.** Technical support: partial in source (runtime unprobed). Economic result (separate): not established by source-only audit.
 
-## Verdicts
-
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** The neighbour identity, standing band, trade, complaint, donate and observation loops are wired to real persisted state and balanced ledger postings, but several advertised mechanics are missing, inert or exploitable (cash mint, fractional-inventory invariant crash, no machine transfer, NPC farm absent from standard runs).
-- **Economic viability: Not verifiable from a source-only audit.** No dispatcher probe was authorized or run. Standing bands are source-verified (±5% price/terms), but one seed or the scripted reference does not establish neighbour profitability, and a caller-controlled cash mint makes economic claims unreliable until fixed.
-
-## Audit posture
-
-- Source-first: findings were formed from current `src/` before consulting prior audits. Prior reports were not used to establish status.
-- **Seed 1 / ruleset `standard` / default opening scenario / horizon 365 days (1 crop year)** is the fixed lens for any arithmetic or reachability claim.
-- **Runtime: not re-probed.** No `bun test`, no full check chain, no live provider, no dispatcher probes. All claims are `source-verified`, `committed-artifact`, or `historical`; none assert runtime success.
-- Scope guardrail: neighbours/workers are working capacity; the absence of a home-life component is by design, not a gap.
+Evidence classes: all material claims are **source-verified** (`file:line`) unless marked **committed-artifact** or **historical**. **runtime-probed: none.** No public-dispatcher probe, `bun test`, check chain or live model provider was run (no operator authorization); dispatcher success is **not runtime-probed**. Seed/ruleset/opening scenario/horizon: not applicable (no runtime evidence used).
 
 ## Stage documents
 
-| Stage | File | Stage verdict |
+| Stage | Topic | Verdict |
 |---|---|---|
-| 1 Identity, role, reachability | `stage-1-identity-role-reachability.md` | Fully functional (relationship side) / Not functional (NPC in standard runs) |
-| 2 Best/worst relations, trade assignment | `stage-2-relations-and-trades.md` | Partially functional |
-| 3 Standing as gating credential, reputation | `stage-3-standing-and-reputation.md` | Partially functional |
-| 4 Shared capacity, elevator slots, fatigue | `stage-4-shared-capacity-elevator.md` | Partially functional |
-| 5 Task assignment, review, delegation | `stage-5-trade-validation-and-lend-borrow.md` | Partially functional |
-| 6 Payroll analogue: prices, terms, settlement | `stage-6-prices-terms-settlement.md` | Partially functional |
-| 7 Safety, complaints, relationship health | `stage-7-complaints-and-drift.md` | Partially functional |
-| 8 Performance, coaching, autonomy | `stage-8-performance-and-repair.md` | Partially functional |
-| 9 Duties: trade, lend/borrow, donation | `stage-9-specific-duties.md` | Partially functional |
-| 10 Elevator, buyer, co-op interaction | `stage-10-elevator-buyer-coop.md` | Partially functional |
-| 11 Failure modes | `stage-11-failure-modes.md` | Partially functional |
-| 12 Economics, invariants, repeatability | `stage-12-economics-invariants-repeatability.md` | Partially functional / economics not verifiable |
-| 13 Event-driven durability | `stage-13-event-durability.md` | Partially functional |
+| 1 | Identity, role and reachability | Fully functional |
+| 2 | Best and worst relations and assignment of trades | Partially functional |
+| 3 | Standing as the gating credential, and reputation | Fully functional |
+| 4 | Shared capacity, elevator slots and fatigue of capacity | Partially functional |
+| 5 | Task assignment, review and delegation of trades | Partially functional |
+| 6 | Payroll analogue: prices, terms and settlement | Partially functional |
+| 7 | Safety, complaints and health of the relationship | Fully functional |
+| 8 | Performance, coaching and autonomy | Partially functional |
+| 9 | Specific duties: trade, lend/borrow and donation | Partially functional |
+| 10 | Interaction with the elevator, buyer and co-op | Partially functional |
+| 11 | Failure modes | Partially functional |
+| 12 | Economics, invariants and repeatability | Not verifiable beyond source |
+| 13 | Event-driven durability of the relationship | Partially functional |
 
 ## Supporting documents
 
-- `findings-and-fixes.md` — ranked findings (Critical/High/Medium/Low), exact file/symbol fixes, positive and negative regression scenarios.
-- `verification.md` — evidence-class ledger, gate-by-gate summary, and explicit statement of what was and was not probed.
+- `findings-and-fixes.md` — severity-ranked findings with exact fixes and positive/negative regressions.
+- `verification.md` — method, evidence classes, verified symbols, stale/absent citations.
 
-## Finding index (severity)
+## Top findings
 
-| ID | Severity | Title |
-|---|---|---|
-| NF-01 | Critical | `share_equipment` lend mints caller-chosen cash through `feeCents` |
-| NF-02 | High | Fractional `quantity` in `trade_with_neighbour`/`donate` breaks the inventory safe-integer invariant on the next tick |
-| NF-03 | High | `npc-hansen` is not seeded in standard runs (competitor arena is opt-in) |
-| NF-04 | High | `share_equipment` never moves a machine; no return obligation or condition state |
-| NF-05 | High | NPC capacity attributes (crew, machines, 35% contractor, crop ids) are inert in the competitor tick |
-| NF-06 | Medium | Elevator slot capacity ignores NPC occupancy; standing never gates slot access |
-| NF-07 | Medium | `neighbour-hansen` is not spray-relevant: drift complaints skip it |
-| NF-08 | Medium | `respond_to_complaint` restores standing to the wrong neighbour |
-| NF-09 | Medium | `file_complaint` magnitude is caller-controlled and unbounded (instant standing collapse) |
-| NF-10 | Medium | Neighbour sales bypass grade/dockage/moisture gates applied to the player |
-| NF-11 | Medium | Neighbour reputation and standing diverge; `get_reputation` is not a mirror of trade standing |
-| NF-12 | Low | `communityObservationBlock` is an unwired helper |
-| NF-13 | Low | Provider-facing schema drift for `file_complaint.magnitude` and `respond_to_complaint.neighbourId` |
-| NF-14 | Low | `get_drift_risk` continuous risk is advisory-only; the complaint path uses a separate deposition factor |
+1. NF-01 (Medium) — Shared elevator slot contention is provisional rather than a fully modelled contest between player and NPC.
+1. NF-02 (Medium) — Standing-derived price/term bands are not fully enumerated in source; `communityTermsMultiplier` is a provisional multiplier.
+1. NF-03 (Low) — `sensitive_crop=false` for neighbour-hansen; drift relevance comes from farm kind and 0.8 km proximity, not a sensitive-crop flag.

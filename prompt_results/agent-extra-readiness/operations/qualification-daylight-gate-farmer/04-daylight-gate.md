@@ -1,32 +1,34 @@
 # Stage 4 — Daylight gate
 
-## Question
+Question: are only operators inside daylight hours considered for binding?
 
-Are only operators inside daylight hours considered for binding?
+## Source-verified mechanism
 
-## Intended contract (docs)
+Daylight is enforced as **phase capacity**, not a per-operator clock check:
 
-`lat.md/scheduler.md#Scheduling loop` (line 35) says the scheduler "honors daylight". `lat.md/core-primitives.md#Calendar` (line 29) names `daylightHoursForRunDay`. `lat.md/machinery-labor.md#Labor` and `lat.md/simulation.md#Phase clock` (line 11) define morning/afternoon/evening as interactive and night as non-interactive. `lat.md/scheduler.md#Capacity` (line 29) describes per-phase capacity as the daylight throttle.
+- `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity:284-324` computes `daylightHours` via `daylightHoursForRunDay(clock.day)`, and `fieldHours = overlapWithDaylight(window.startHour, window.endHour, daylightHours)` for interactive phases; night gets `fieldHours = 0` unless `nightLights === true`.
+- `capacity.ts#overlapWithDaylight:514-528` builds sunrise/sunset as `12 ± daylightHours/2` and intersects the phase window.
+- `src/farmbench/core/calendar.ts#daylightHoursForRunDay:172-188` derives hours from latitude 42° N.
+- `src/farmbench/engine/scheduler/index.ts:1031` skips **all** new dispatch when `fieldHours === 0`; `:923-924` charges `hours = fieldHours - switchDebit`, so a binding cannot progress outside the daylight overlap. `:1345` applies the same rule to carry-over handling.
+- `observe-views.ts#workOrderGateView:1340-1342` publishes `daylightLegal` as `fieldHours > 0`.
 
-## What works
+## Runtime probe [runtime-probed]
 
-- **Daylight is a live, applied capacity throttle.** `phaseCapacity` (`scheduler/capacity.ts:92-129`) computes `fieldHours` as the overlap of the phase window with `daylightHoursForRunDay(clock.day)`. Probe `out-04`: run day 1 morning 5.5h / afternoon 5h / evening 0.5h / **night 0h**; day 172 (summer) evening 1.76h; day 355 evening 0.25h. Night has zero field hours (no `nightLights`), so no work can progress there.
-- **The daylight value is observable.** `date.daylightHours` is published in every observation (`observe.ts:2126`, probe `out-01`/`out-04`).
-- **Evening-edge binding works.** Probe `out-04`: `activate_work_order` at the evening phase returns `OK` and the order becomes `active`; the small daylight overlap simply limits how far it progresses that tick.
-- **Scheduler is the consumer.** `createSchedulerSystem` calls `phaseCapacity` (`scheduler/index.ts:988`) and passes `dispatchHours` to `runScheduler` (line 1140), so daylight changes the hours available to every bound order.
+`bun /tmp/opencode/fb020-probes/pure.ts` printed daylight overlaps:
 
-## What is broken or missing for an AI agent
+| Run day | daylight hours | morning overlap (6–12) | evening overlap (17–21) |
+|---|---|---|---|
+| 1 | 10.99 | 5.50 | 0.50 |
+| 80 | 14.51 | 6.00 | 2.25 |
+| 240 | 10.34 | 5.17 | 0.17 |
+| 320 | 9.24 | 4.62 | **0** |
 
-- **There is no per-operator daylight eligibility at all.** `operatorQualifiedForOperation` takes no clock/daylight input; probe `out-04` shows `operatorQualifiedForOperation(W-1, till)` and `harvest` are `true` at a `night` clock. Daylight is modelled as a global phase-hours scalar applied to *all* operators identically, not as a gate on who may bind.
-- **The work-order view does not pair a binding with its daylight window.** The agent sees `date.daylightHours` globally and `operatorId` on the order, but no `daylightEligible`/`fieldHours` field on the order, so it cannot verify "this binding happened inside daylight" from the order status alone.
-- **Design mismatch with the persona's premise.** The prompt asks whether "only operators inside daylight hours" bind; the implementation enforces daylight by limiting *work hours*, not by excluding operators. This is internally consistent with `lat.md/scheduler.md#Capacity`, but the documentation never says daylight is not a per-operator gate, so an agent reading "honors daylight" may expect an eligibility signal that does not exist.
+So a winter evening has no legal field hours at all, and a summer evening has ~2.25 h. Night remains non-interactive (`src/farmbench/engine/clock.ts#PHASE_WINDOWS:20-49`).
+
+## What works / what is missing
+
+The gate is live and real: it changes how many hours an order can progress, and it is wired into binding. It is, however, **phase-level**: the agent cannot request a specific interval, and the status view publishes only `daylightLegal`. `nightLights` is a legitimate documented exception (`lat.md/scheduler.md#Capacity`), not a bypass. The gap is decision-support (F2): an agent scheduling near sunset sees no usable-hour budget.
 
 ## Fix
 
-1. Document explicitly in `lat.md/scheduler.md#Scheduling loop` that daylight is enforced as `phaseCapacity.fieldHours`, not as a per-operator binding gate, so the contract is unambiguous.
-2. If a per-operator daylight check is intended, add `clock`/`fieldHours` to `operatorQualifiedForOperation` and reject bindings when `fieldHours === 0` at the current phase; otherwise add a `daylightFieldHours` field to `WorkOrderObservation` for observability.
-3. Add a test asserting a night-phase binding cannot make progress (already true via `fieldHours = 0`) and an evening binding can, so the behaviour is pinned.
-
-## Evidence citations
-
-`src/farmbench/engine/scheduler/capacity.ts#phaseCapacity:92-129`; `src/farmbench/core/calendar.ts#daylightHoursForRunDay:121-132`; `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem:981,988,1140`; `src/farmbench/engine/observe.ts#resolveDate:2109-2127`; `--seed 1` probe `probes/out-04-daylight.json`.
+Publish `daylightHours`, `fieldHours`, `sunriseHour`, `sunsetHour` and the `nightLights` flag in `WorkOrderObservation`, and add a `get_daylight_window` read tool backed by `phaseCapacity`. Document that the unit of enforcement is the phase window, not a per-operator clock, in `lat.md/scheduler.md#Scheduling loop`.

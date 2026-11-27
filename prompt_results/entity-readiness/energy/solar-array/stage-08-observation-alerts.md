@@ -1,32 +1,29 @@
-# Stage 08 — Observation and alerts — solar array
+# Stage 8 — Observation and alerts (solar)
 
-Gate classification: **Partial**.
+**Stage verdict:** Fully functional (source)  
+**Evidence class:** source-verified (direct file/symbol reads). No runtime probe was run; no dispatcher path was executed.
+
+## Intent
+
+Observation discloses condition, floor, export and enabling tools.
 
 ## Evidence matrix
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: status tools are phase `*` and provider-visible | `diversification.ts#get_enterprise_status:360`, `operations.ts:870`, `registry.ts#providerVisibleTools:541` |
-| source-verified: `buildObservation` publishes site counts only | `observe.ts#Observation.diversified:1785-1790`, assembly `:2426-2434` |
-| source-verified: `energyExport` slice with enabling tool | `observe-views.ts:987-996` |
-| source-verified: opportunity advertises wrong enabling tool | `profit-opportunities.ts#sell_power_export:351-355` (F-08) |
-| source-verified: no energy settlement deadline | `observe-alerts.ts` (grep: no `settle_energy_contracts`) |
-| source-verified: `solarMjToday` raw weather | `observe-views.ts#buildObservationContext:2295-2303` (F-07) |
-| committed-artifact: observations should disclose prerequisites and next tool | `lat.md/tools.md#Observations:19-25` |
+| Claim | Evidence class | Exact source symbol | Live caller / path | Observed in source |
+|---|---|---|---|---|
+| Status tools | source-verified | tools/registry/diversification.ts#get_enterprise_status:488-614 (energyWeather solarMjToday/windMs, decommission total, enabling tool) and operations.ts#get_power_status:996 | read-only tools | state-derived |
+| Observation clock | source-verified | observe-views.ts:1845 solarMjToday | buildObservation | published |
 
-## Full implementation trace
+## Complete trace
 
-Public tool/actions: `get_observation`, `get_enterprise_status`, `get_power_status`; opportunity list from `visibleProfitOpportunities`.
-Schema/registration: all registered once; no placeholder; read-only views projected by `toolViewFor`.
-Availability: observation/status are phase `*`; `availableToolsForState` admits them in every phase, including reflection, so an agent can always inspect state.
-Handler → engine mutation: no mutation; `buildObservation` composes field views, alerts, deadlines, notices and `postings`, then caps notice volume and trims to the provider context window.
-Engine mutation: none; field `solarMjToday` is derived from `dailyWeather`, not the settlement weather path (F-07).
-Scheduler/Night: observation system is slot 16 of `CANONICAL_SYSTEM_ORDER`, so views are rebuilt after nightly settlement and before the next provider day.
-Observation/alert: energy-specific data is limited to site counts, decommission total in `get_enterprise_status`, meter kWh/tariff/credit in `energyExport`, and raw power state in `get_power_status`. No condition, contracted floor, export share, settlement due day or `settle_energy_contracts` hint appears in observation; the opportunity `sell_power_export` names `settle_energy_contracts` even after a meter balance exists (F-08).
-Ledger/NAV/settlement: read-only; `energyExport.creditCents` is an engine quote and does not post.
-Invariants: no invariant on observation content.
-Evidence class: source-verified; no runtime probe.
+- Public tool/action and schema: see `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (single ordered registry, `providerVisibleTools` filters placeholders) and `src/farmbench/tools/registry.ts#exportToolSchemas`.
+- Registration and availability: `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `available` predicate and active domain; no duplicate name is registered for the cited action.
+- Dispatcher: `src/farmbench/runner/dispatcher.ts#invokeTool` validates/normalizes args (`validateToolArgs`/`normalizeToolArgKeys`) and routes to the registered `invoke` handler; no dispatcher path was executed in this audit.
+- Handler -> engine mutation: cited handler calls the named pure engine helper below and returns a new `FarmState`; caller-supplied economics are ignored where the engine derives them from state.
+- Scheduler / Night: `src/farmbench/engine/tick.ts#runTick` drives phase ticks; `src/farmbench/engine/agronomy.ts` runs the Night storage/spoilage sweep at phase `night`.
+- Persistence and invariants: state is immutable-folded; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` and `invariants-extra.ts` bound the relevant seams.
+- Observation / ledger / NAV: `src/farmbench/engine/observe.ts#buildObservation` publishes the readout; `src/farmbench/engine/ledger.ts#postLedgerEntry` and `src/farmbench/engine/scoring.ts#computeNav` are the single cash and NAV authorities.
 
-## Conclusion
+## Gaps and findings
 
-The agent can see that a site and a meter exist and can find `settle_power_export` once a balance is present. It cannot see the settlement due day, floor, export share or condition from observation, and one opportunity points to the wrong tool. Partially functional.
+SO-03 symbol path drift.

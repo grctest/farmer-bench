@@ -2,46 +2,41 @@
 
 ## Stage verdict
 
-Not verifiable (source-verified wiring; no runtime proof)
+Not verifiable (source-only).
 
 ## Scope
 
-Companion seed, grazing labor, feed value, manure/nutrient return, competition, termination timing, yield and NAV; repeat plant-graze-terminate cycles and a year boundary; technical support separated from economic viability.
+Reconciling companion seed, grazing labour, feed value, manure/N return, competition, termination timing, yield and NAV across repeated cycles and a year boundary, with technical support reported separately from economic viability.
 
 ## Evidence chain
 
 | Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `plant_intercrop`, `graze_cover_crop`, `terminate_intercrop`, field-work and sale tools registered | source-verified |
-| Provider schema / fallback / aliases | Closed schemas for direct companion actions | source-verified |
-| Dispatcher validation | Night mutation refusal; herd domain prerequisite for grazing | source-verified |
-| Handler | Companion actions post seed/labor once and mutate field/herd state directly | source-verified |
-| Engine mutation | Intercrop competition, N/residue and herd reserve effects reach agronomy and livestock Night passes | source-verified |
-| Scheduler / Night caller | `createAgronomySystem` and `advanceHerdForTick` consume persisted companion state | source-verified |
-| Persisted state / invariants | Companion, paddock, herd and ledger state persist across ticks/year boundaries | source-verified |
-| Observation / alert | Companion/herd status and alerts expose enabling tools (subject to M-60-1) | source-verified |
-| Ledger / NAV / scoring | Costs and sale value post once; `computeNav`/`scoreFarmRun` include stands, livestock and lots | source-verified |
+| Seed cost | Debited on `plantIntercrop` from `seedCostCentsPerAcre` × acres | source-verified |
+| Grazing cost | Debited on `grazeCoverCrop` from consumed forage | source-verified |
+| Benefit variables | Feed reserve, manure N, residue and quality factor are persisted and consumed by Night/settlement | source-verified |
+| Competition window | `intercropFactor` affects crop quality only for age ≤ 60 days | source-verified |
+| Termination benefit | N credit/residue are written by `terminateIntercrop`, but unreachable on companion-only fields (**C-60-1**) | source-verified |
+| Ledger / NAV | `postLedgerEntry`, `scoreFarmRun`, `computeNav` are the single posting and valuation authorities | source-verified |
+| Durability | Invariants and year-aware timestamps are structural; no repeated-cycle run was executed | source-verified |
+| Persona counterfactual | No companion-grazing lens in the published lens harness; generic reference baseline is dated evidence | committed-artifact |
+| Seed/ruleset/horizon | Intended seed 1, `standard`, 365 days; no run performed | source-verified |
 
-## Positive path
+## Positive path (proposed, not run)
 
-Source wiring supports a repeat plant → graze → terminate cycle whose costs and feed/N benefits reach cash, herd state and NAV from persisted truth.
+A fixed-seed repeated plant–graze–terminate cycle would post all costs once and raise NAV through feed, N and yield.
 
 ## Negative / guard path
 
-Missing enabling alerts, zero-input rest regrowth and unpriced manure handling weaken the economic signal; no fixed-seed run was executed, so persona profitability is unmeasured.
+Rejections are non-destructive in source. No evidence establishes that the cycle completes: the unreachable termination gate alone prevents a full loop. Neither seed 1 nor the generic reference year proves this persona's margin.
 
 ## Exact source citations
 
-- src/farmbench/engine/agronomy.ts#createAgronomySystem
-- src/farmbench/engine/livestock-tick.ts#advanceHerdForTick
-- src/farmbench/engine/intercropping.ts#plantIntercrop#grazeCoverCrop#terminateIntercrop
 - src/farmbench/engine/ledger.ts#postLedgerEntry
-- src/farmbench/engine/scoring.ts#computeNav#scoreFarmRun
+- src/farmbench/engine/scoring.ts#scoreFarmRun#computeNav
+- src/farmbench/engine/state/invariants.ts#assertStateInvariants
+- src/farmbench/runner/scenario-library.ts#runLensCounterfactual
 
 ## Evidence labels
 
-**source-verified** for wiring; **committed-artifact** for the published reference; no **runtime-probed** claim. Economic viability is **not verifiable** from source.
-
-## Stage-specific findings
-
-- No new finding; unresolved economics are listed in [verification.md](verification.md).
+**source-verified** for wiring; **committed-artifact** for the reference baseline. No **runtime-probed** claim and no profitability conclusion.

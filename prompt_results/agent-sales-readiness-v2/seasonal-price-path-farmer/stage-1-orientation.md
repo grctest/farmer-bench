@@ -1,25 +1,43 @@
-# Stage 1 — Orientation
+# Stage 1: Orientation
 
-Before attempting a sale the agent needs a tool that exposes the seeded evening-close path and a current quote tied to a saleable lot, plus a prompt-level signal that `sell_spot` is the lever.
+## Claim under audit
 
-## What works
+Does a price-observation tool expose the seeded path and current evening close before any sale?
 
-- `get_market_prices` (`src/farmbench/tools/registry/observe.ts:746`) and `get_market_offers` (`:1324`) are registered public reads of `state.market.pricesCents` and channel offers. `[[lat.md/events-markets#Markets and prices]]`
-- The default observation now publishes a `saleableLots` slice with `basePriceCentsPerUnit`, `grade`, `netQuoteCentsPerUnit` and `enablingTool:'sell_spot'` (`src/farmbench/engine/observe-views.ts:325-375`), so a text-only agent sees an engine quote beside the lot it can sell.
-- `PROFIT_OPPORTUNITIES` includes a `sell_spot` entry labelled "Sell a graded lot at the engine spot quote" with relevance 18–28 when a lot exists (`src/farmbench/engine/profit-opportunities.ts:308-313,645-650`). `[[lat.md/tools#Observations]]`
-- The prompt names the tool, its phase and engine-controlled pricing (`src/farmbench/providers/prompt.ts:107-121`).
+## Evidence matrix
 
-## What is broken or missing for an AI agent
+| Artifact / symbol | Evidence class | Observation |
+|---|---|---|
+| Tool registry plumbing | source-verified | `TOOL_REGISTRY` asserts name uniqueness at module load (`tools/registry.ts:578-644`); `providerVisibleTools()` filters placeholders (`:736-738`); `exportToolSchemas()` emits closed schemas (`:802-834`); `availableToolsForState()` filters phase/availability/domain (`:714-733`). |
+| `get_market_prices` | source-verified | `tools/registry/observe.ts:831-836`, domain `observe`, phase `*`, returns the live `MarketState` (pricesCents, priceProfiles, priceProvenance, lastClose). |
+| Runtime probe status | not-probed | No fixed-seed dispatcher probe was run (no explicit operator authorization). All runtime-success claims are not re-probed. |
 
-- There is no `pricePath`, `daysToPulse` or seasonality alert: `buildObservation` has no seasonal slice (the only market-rhythm projection is `marketReport:{enabled,appliedReports}` at `src/farmbench/engine/observe.ts:1305-1312`), and alert assembly carries generic events plus `marketRhythmAlerts` but no pulse source (`observe-views.ts:1676-1683,1786`).
-- The agent can read the current quote but not *when the pulse peaks*; identifying pre-harvest/harvest pulses requires reverse-engineering the hard-coded profile table (`markets.ts:180-260`).
+## End-to-end trace
 
-## How to fix
+| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Night system caller | Persisted state / invariant | Observation / alert | Ledger / NAV / standing | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| Orientation | `get_market_prices` (phase `*`) | provider-visible single entry | read-only `state.market` return | none | read-only | current close + peak-day profiles | none | `tools/registry/observe.ts#get_market_prices`, `markets.ts#createMarketState` | source-verified |
 
-- Add a bounded `pricePath` observation slice with `eveningCloseCents`, `daysToPreHarvestPeak`, `daysToHarvestPeak` and `expectedSeasonalFactor` derived from `[src/farmbench/engine/markets.ts#seasonalMarketFactor]`.
-- Add a `pricePulseAlerts()` source with `enablingTool:'sell_spot'` and lift the `sell_spot` opportunity relevance when a pulse is within ~10 days of a saleable lot.
+## Verdict
 
-## Evidence
+**Partially functional.** Current close and peak-day profiles are exposed source-verified; the deterministic forward path is not pre-quoted (S1-03). No runtime probe.
 
-- `observe-views.ts:325-375`; `observe.ts:1305-1312`; `profit-opportunities.ts:308-313,645-650`; `registry/observe.ts:746,1324`; `prompt.ts:107-121`; `markets.ts:337-361`.
-- Fixed-seed probe unrun: `bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1` failed with `EIO reading ".../cli/commands/verify-bundle.ts"`. All claims above are source-verified. See [findings-and-fixes.md](findings-and-fixes.md#F-07).
+## Findings raised by this stage
+
+### S1-03 — Low — Price observation exposes only the current close, not the deterministic forward path
+
+`get_market_prices` returns `state.market ?? createMarketState()` (`tools/registry/observe.ts:831-836`), so the agent sees `pricesCents`, `priceProfiles` (peak days) and `lastClose` but not the seeded future closes. The path is replayable, not pre-quoted; pulse timing must be inferred from peak days.
+
+**Fix:** Add a read-only `get_market_path` tool that steps `stepMarketPrices` over the remaining horizon on a cloned state without mutating live state, and label it provisional.
+
+**Positive regression:** An agent can read projected closes for days 150/225 before selling.
+
+**Negative regression:** No forward path is available and the agent must guess peak days; test must fail after fix.
+
+## Regression scenarios
+
+Positive: read prices before selling and see `lastClose`/`priceProfiles`. Negative: assert a future path is returned; today it is not.
+
+## Audit frame
+
+Seed `1` (`--seed 1`), ruleset `standard`, opening `default opening via buildStartingState(catalog), --seed 1`, horizon 365 days / 1460 phase ticks. No dispatcher probe was run; every claim is source-verified, committed-artifact, or explicitly marked not re-probed.

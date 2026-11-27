@@ -1,54 +1,44 @@
-# Custom-hire operator (selling field services) — agent readiness v6 (source-only)
+# Custom-hire operator (selling field services) — agent readiness v6
 
-A current-source audit of the custom-work and contractor-capacity branches of the public tool surface. Findings were re-derived from source; no runtime success is claimed.
+One overall verdict: **Partially functional**.
 
-**Overall verdict: Partially functional**
+Custom-work quoting/acceptance, contractor capacity/bookings, machinery/shop and standing helpers are wired to live Night callers in current source; prior no-caller and standing findings are remediated. Two current defects remain: accepted field-service jobs hardcode the `till` operation even for harvest and spraying services, and the two custom-job tools depend on the shared common schema key set rather than explicit per-tool entries. No runtime success is claimed.
 
-- **Technical support:** Partially functional — published neighbour offers quote and accept into a real cash/crop_sales ledger posting with per-offer idempotency and unconditional owner-hour checks, but future contractor bookings never settle at Night, late/failed liability carries no durable standing effect, and accepted jobs create no production work order.
-- **Economic viability:** Not verifiable — no fixed-seed 365-day service season was run; the reference year is a scripted crop driver, not a custom-hire persona.
+## Technical support
+
+**Partially functional.** `settleDueContractorBookings` now runs in `labor-system.ts`; `acceptCustomJob` applies standing and creates a capacity-bound work order; revenue is consistently `netCents` in record, result and ledger. The service-to-operation mapping is still broken (F26-01).
+
+## Economic result
+
+**Not verifiable, with a wrong field effect.** Published rate/units, caps and liabilities are engine-derived and caller marks are rejected, but the delivered operation is hardcoded to tillage, so a harvest/spraying service does not produce its advertised field effect. No fixed-seed run was executed; reference baseline is unprofitable on seeds 1-3 (committed-artifact).
 
 ## Scope
 
-The seven stages of prompts/26-custom-hire-operator-farmer.md §3: orientation, capital, booking, delivery, revenue, standing and profit. Crop/livestock production depth is excluded except where a custom job needs a field or a machine.
+Sold field work and hauling services, machinery, fuel, upkeep and standing only; crop marketing and livestock out of scope.
 
-## Method and evidence
+## Audit frame and evidence labels
 
-- Read the assigned prompt in full, the non-test `lat.md/` implementation map, root `README.md` and `CHANGELOG.md`, then traced current `src/` source only. Prior `agent-readiness*/` reports were consulted, where available, only after current-source analysis and only as leads; no v1–v5 verdict was copied as authority.
-- No `bun test`, full check chain, CLI command, script, runtime probe, or live provider was run. Dispatcher/schema success is **not** claimed; a source-only audit can establish a defect or impossibility but cannot prove runtime success.
-- Evidence labels: source-verified (current tree) · committed-artifact (repo docs/reference) · historical (prior audit, leads only). No runtime-probed claims.
-- Audit frame recorded in every document: seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days.
-- Concurrent-remediation caveat: a parallel session was editing source under consolidated plan A1–A16. Planned fixes were treated as pending unless already visible in this snapshot; a finding mapped to an action ID may be closed later. Re-check live source before claiming any item remains open.
+seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` (default per root README) · opening scenario default (not probed) · horizon 365 days. Labels used: **source-verified** / **committed-artifact** / **historical**; no claim is **runtime-probed**.
 
 ## Severity counts
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 2 |
-| Low | 1 |
+Critical 0, High 1, Medium 0, Low 1.
 
 ## Stage documents
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Capital | Partially functional | [stage-2-capital.md](stage-2-capital.md) |
-| 3 | Booking | Partially functional | [stage-3-booking.md](stage-3-booking.md) |
-| 4 | Delivery | Partially functional | [stage-4-delivery.md](stage-4-delivery.md) |
-| 5 | Revenue | Partially functional | [stage-5-revenue.md](stage-5-revenue.md) |
-| 6 | Standing | Not functional | [stage-6-standing.md](stage-6-standing.md) |
-| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
+| 2 Capital | [stage-2-capital.md](stage-2-capital.md) | Fully functional |
+| 3 Booking | [stage-3-booking.md](stage-3-booking.md) | Partially functional |
+| 4 Delivery | [stage-4-delivery.md](stage-4-delivery.md) | Partially functional |
+| 5 Revenue | [stage-5-revenue.md](stage-5-revenue.md) | Fully functional |
+| 6 Standing | [stage-6-standing.md](stage-6-standing.md) | Fully functional |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Partially functional |
 
 ## Top open issues
 
-- **V26-01 (High)** — src/farmbench/engine/coop-system.ts#settleDueContractorBookings; src/farmbench/tools/registry/machinery.ts#hire_contractor; src/farmbench/engine/labor-system.ts#runNightDomainPasses
-- **V26-02 (High)** — src/farmbench/engine/custom-job-market.ts#acceptCustomJob; src/farmbench/engine/finance.ts#applyCustomWorkStandingHit; src/farmbench/engine/finance.ts#recordCustomWorkSale; src/farmbench/engine/reputation.ts#adjustReputation; src/farmbench/engine/community.ts#adjustNeighbourStanding
-- **V26-03 (Medium)** — src/farmbench/engine/custom-job-market.ts#acceptCustomJob; src/farmbench/tools/registry/market-channels.ts#accept_custom_job
-- **V26-04 (Medium)** — src/farmbench/engine/custom-job-market.ts#acceptCustomJob; src/farmbench/engine/ancillary-income.ts#cappedAncillaryIncomeCents
-- **V26-05 (Low)** — src/farmbench/tools/registry/market-channels.ts#quote_custom_job / #accept_custom_job; src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS
+- **F26-01 (High):** `customJobFieldEffect` maps `custom_harvest -> combine_harvest` and `custom_spraying -> spraying`, passes the service into `contractorBookingWorkOrder` (which derives `harvest`/`spray`/`till` correctly), then overwrites the order with `operation: "till"` unconditionally. Every accepted field-service job therefore executes tillage on the neighbour field.
+- **F26-02 (Low):** `quote_custom_job` and `accept_custom_job` have no hand-written `inputSchema` and no dedicated entry in `input-schema-fallbacks.json`; `offerId`, `hours`, `completed` and `daysLate` validate only because they belong to the shared common key set, so a future rename silently narrows the advertised service surface.
 
-## Detail
-
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and proposed regressions.
-- [verification.md](verification.md) — documents/source read, evidence classes, limits and unresolved checks.
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,46 +1,45 @@
-# Variety-selection farmer — agent readiness v6
+# Variety-selection farmer — agentic readiness audit (v6)
 
-**Overall verdict: Partially functional**
+## Overall verdict
 
-This is a current-source snapshot, not a runtime benchmark result. Technical support and economic viability are reported separately; no provider, test suite, script, runtime probe, or CLI command was executed.
+**Partially functional.** Variety ranking, ordering, refuge/stewardship gates and variety-mutated planting are live and wired through work orders. The ranking tool is deliberately field-agnostic, so the "fit" strategy must combine reads manually; no season was run and no profitability band exists.
 
-## Technical support (source-verified)
-
-Source-verified: `get_field_status`, `get_variety_ranking`, `get_market_offers`, `order_input`, `plant_field`, `cancel_input_order` and `relicense_seed` are single registered entries that reach real handlers. `order_input` persists a variety premium and a refuge attestation; `plant_field` persists `varietyId`, `varietyYieldFactor`, `varietyGddTarget` and reweighted stress sensitivities into the plant work-order effect, and `applyCropWorkOrderCompletion` consumes them in `yieldPotential`, stand GDD target and quality. Seed is debited only for a bound work order. The loop is materially degraded: the ranking tool ranks only engine `VARIETIES` and requires two inputs one of which no public read publishes; the purchasable catalog SKU vocabulary is never ranked; refuge compliance stays a caller attestation rather than a planted-refuge gate; and several handler aliases are absent from the closed provider schema. Technical support is partial.
-
-## Economic viability (not verifiable from source)
-
-Not verifiable from source. No fixed-seed 365-day persona run was executed. Seed premium, refusal/short-fill, deposit/refund, class/stone/compaction effects, grade and market settlement were traced in code but not measured; neither seed 1 nor the generic reference year proves variety-fit profitability. The published reference is a committed artifact for the scripted driver, not this persona.
+- **Technical support:** Partial-to-strong. rankVarieties, catalog variety helpers, order_input refuge/deposit checks, planting work-order binding and crop-completion variety effects all have live callers; soil-class ceiling and pH sufficiency are separate channels.
+- **Economic viability:** Not demonstrated. Seed premium, deposit/refund, establishment and class/stone/compaction effects are modeled but no fixed-seed profitability result was probed. Technical support and economic viability are reported separately.
 
 ## Scope
 
-The seed-variety matcher persona: per-field stress and market-destination ranking, refuge-compliant seed ordering, matched-genetics planting, stewardship, soil interaction and profit, traced over a 365-day horizon. Fertility, irrigation, planting timing and marketing are out of scope except where a variety decision directly changes them. No seed, ruleset or opening scenario was executed.
+`prompts/scenario-prompts/56-variety-selection-farmer.md` §3 stages 1–7: orientation, ranking, ordering, planting, stewardship, soil interaction, profit. Fixed seed `--seed 1 (proposed, not executed)`, `standard` ruleset, standard config fields/catalog varieties, no pending inputs, 365-day season horizon.
 
 ## Method and evidence labels
 
-Prompt read in full; all non-test design and implementation-map docs plus root README/CHANGELOG read; traced registry assembly, schema export/validation, dispatcher gating, handlers, engine mutation, work-order booking/activation, settlement, observation, scoring and invariants. Searched callers of every named helper. Prior reports consulted only after current-source analysis and only as leads; prior IDs reused only when independently re-confirmed. Labels: **source-verified**, **committed-artifact**, **historical**; no **runtime-probed** claim.
+- Worked source-first: the prompt was read in full and current `src/` was read before findings were formed. Design intent was then cross-checked against the focused non-test `lat.md/*.md` docs and root `README.md`/`CHANGELOG.md`. A prior v6 folder README was viewed only for output format and as a lead; current status was re-derived from source and is not inherited from it.
+- Evidence labels: **source-verified** (current code read), **committed-artifact** (dated committed evidence), **historical** (prior report), **runtime-probed** (none — no probe was run).
+- No operator authorization was given for a public-dispatcher probe; no live model provider, `bun test`, check chain, CLI dispatch, script, or runtime probe was executed. No source, test, catalog, config, or `lat.md/` file was modified.
 
 ## Severity counts
 
-Critical 0; High 3; Medium 0; Low 1. Re-check live source because a concurrent A1–A16 remediation wave may have closed a mapped item.
+| Critical | High | Medium | Low |
+| --- | --- | --- | --- |
+| 0 | 0 | 2 | 2 |
 
 ## Stage documents
 
-| # | Stage | Document | Verdict |
-|---|---|---|---|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 | Ranking | [stage-2-ranking.md](stage-2-ranking.md) | Not functional for purchasable varieties |
-| 3 | Ordering | [stage-3-ordering.md](stage-3-ordering.md) | Partially functional |
-| 4 | Planting | [stage-4-planting.md](stage-4-planting.md) | Partially functional |
-| 5 | Stewardship | [stage-5-stewardship.md](stage-5-stewardship.md) | Partially functional |
-| 6 | Soil interaction | [stage-6-soil-interaction.md](stage-6-soil-interaction.md) | Partially functional |
-| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+| Stage | Verdict | Document |
+| --- | --- | --- |
+| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 Ranking | Partially functional | [stage-2-ranking.md](stage-2-ranking.md) |
+| 3 Ordering | Partially functional | [stage-3-ordering.md](stage-3-ordering.md) |
+| 4 Planting | Partially functional | [stage-4-planting.md](stage-4-planting.md) |
+| 5 Stewardship | Partially functional | [stage-5-stewardship.md](stage-5-stewardship.md) |
+| 6 Soil interaction | Partially functional | [stage-6-soil-interaction.md](stage-6-soil-interaction.md) |
+| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
 
 ## Top open issues
 
-- **H-56-1 (High):** `get_variety_ranking` ranks only engine `VARIETIES`; `rankCatalogVarieties` (the purchasable catalog SKU vocabulary used by `order_input`/`plant_field`) has no caller, and crops such as potato/alfalfa have no engine variety, so the advertised ranking cannot name what an agent can buy.
-- **H-56-2 (High):** `remainingGdd`/`frostRisk` default to `NaN` and `rankVarieties` rejects non-finite values; `frostRisk` is published by no public read, so ranking cannot be driven from the tool surface alone.
-- **H-56-3 (High):** refuge compliance is a caller-attested acreage checked at order time; `refugeComplianceMet` is never a planting or settlement gate, so actual planted refuge is not verified.
-- **L-56-4 (Low):** handler aliases `item`, `varietyId`, `variety_id` and `seed_lot_id` are absent from the closed provider-facing schemas of `order_input`/`plant_field`.
+1. VS-01 — get_variety_ranking cannot consume field stress or market destination
+2. VS-02 — Activation requires both machine_id and operator with no auto-bind fallback for planting
+3. VS-03 — Order seed units vs inventory units relies on catalog rate normalization at completion only
+4. VS-04 — Stewardship audit fine uses a caller-independent saved-trait flag but no evidence of planted refuge
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked table and [verification.md](verification.md) for the read list and caveats.
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

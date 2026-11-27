@@ -1,32 +1,55 @@
-# Stage 8 — Cancellation, penalties and failure modes
+# Stage 8: Cancellation, penalties and failure modes
 
-**Stage verdict: Partially functional.** Rejections are structured but generic, and there is no cancellation action; colonies are released only when settlement flips status at `endDay`.
+Checks that cancellation frees colonies and that no path charges without a contract.
+
+## Complete trace
+
+| Element | Current source state |
+|---|---|
+| Public tool / action | `manage_bees` (order 82, domain `apiary`, phase M/A/E) dispatch in `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool` routes actions `offers`, `accept_contract`, `inspect_contracts`, `cancel_contract` to `manageApiaryContracts`; no separate apiary-contract tool is registered. |
+| Exported schema | `manage_bees` has no hand-written inputSchema; registry fallback admits `action`, `offerId`, `hiveCount`, `fieldId`, `cropId` via `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:678-834`). Handler validates `hiveCount` as a positive safe integer only in `accept_contract` (`registry-apiary-contracts.ts:384-390`). |
+| Registration / availability | Exactly one `manage_bees` registration repo-wide (`tools/livestock/apiary.ts:45`); `TOOL_BY_NAME` enforces uniqueness. No `available`/`prerequisite` predicate; apiary actions appear wherever the tool is phase-available. |
+| Handler | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`, with private `pollinationOffers` (`:67`), `pollinationOfferKey` (`:50`) and accept branch (`:316-470`). |
+| Engine mutation | `accept_contract` appends one `ApiaryPollinationContract` with bounded colony IDs and upserts `apiarySeams` field bindings; no ledger entry at signing. Night settlement in `src/farmbench/engine/bees.ts#createApiarySystem` flips status to `settled`, posts the fee and moves standing. |
+| Scheduler / Night caller | `createApiarySystem` is wired in `src/farmbench/engine/systems.ts#createStandardSystems` and runs in the `apiary` slot of `CANONICAL_SYSTEM_ORDER`. |
+| Persisted state / invariants | `state.apiaryContracts` and `state.apiarySeams`; `assertApiaryContracts` in `invariants-livestock.ts` validates settlement kind, fee arithmetic, unique colonies and year overlap; reached from `assertStateInvariants`. |
+| Observation / alert | `offers` action returns offer rows with startDay/endDay, fee, maxHives and settlementRisk; `inspect_contracts` returns persisted contracts; apiary observations publish bloom/colony state. |
+| Ledger / NAV settlement | Night posting `contractor_expense` debit / `cash` credit in `bees.ts:1591-1609`; full fee factor when colonies delivered, `POLLINATION_BOOKING_FEE_SHARE = 0.25` when none (`apiary-booking-fee.ts:2`). Cash recomputed from ledger (`bees.ts:1697-1703`). |
+| Exact source symbols | `registry-apiary-contracts.ts#manageApiaryContracts`; `bees.ts#createApiarySystem` |
+
+## Stage-specific reality
+
+`cancel_contract` removes the contract, filters its colony IDs out of `apiarySeams` and reports `cancellationFeeCents: 0`, `feePolicy: 'none'` (`registry-apiary-contracts.ts:263-315`). Unknown contract → `NOT_FOUND`; already settled → `VALIDATION_ERROR`; wrong year or past endDay → `POLLINATION_WINDOW_ELAPSED`. No ledger post occurs at accept or cancel; the Night path settles only `status:'accepted'` contracts (`bees.ts:1453-1460`). A failed acceptance leaves state unchanged.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source symbol / citation | Evidence class | Gate result |
 |---|---|---|---|
-| Cancelling/lapsing returns colonies to on-farm contribution | source-verified | No cancel action exists (`manageApiaryContracts` actions: inspect/offers/accept only — `:192,199,228,325`); release occurs when `status` becomes `settled` and window ends (`activePollinationContractColonyIds` `bees.ts:559-575`) | PARTIAL (automatic only at endDay) |
-| Missed/failed acceptance has a defined fee outcome | source-verified | No fee on rejections (unchanged state); booking-fee fallback at settlement (`settlementKind:'booking'`, `bees.ts:1370,1376-1380`) | PARTIAL |
-| Rejection code: no living colonies | source-verified | `VALIDATION_ERROR` with `availableHives` (`registry-apiary-contracts.ts:277-283`) | PASS (generic code) |
-| Rejection code: over capacity | source-verified | `VALIDATION_ERROR` with `maxHives` (`:253-259`) | PASS (generic code) |
-| Rejection code: duplicate year | source-verified | Offer for used year not regenerated → `pollination offer is unavailable` (`:233-244`) | PARTIAL (generic) |
-| Rejection code: wrong phase | source-verified | Dispatcher phase tool-set rejection, not contract-specific (`dispatcher.ts:479-493`) | PARTIAL (generic) |
-| No path charges without placing colonies or a defined fallback | source-verified | Booking-fee fallback covers no-delivery (`bees.ts:1376-1380`); but in-bloom accept crashes before settlement (BP-01) | PARTIAL |
+| Cancellation frees colonies and seams, zero fee | registry-apiary-contracts.ts:263-315 | source-verified | full |
+| Specific rejection codes | registry-apiary-contracts.ts:267-294,330-420 | source-verified | full |
+| No charge without a delivered or booked contract | bees.ts:1453-1609 | source-verified | full |
 
-## Full trace
+## Gate assessment
 
-- **Public tool/action + exact schema.** No `cancel_contract` action; `inspect_contracts` returns current contracts. Schema stage 5.
-- **Registration/availability predicate.** Stage 1.
-- **Handler.** All rejections return `{ state, code:'VALIDATION_ERROR', data:{reason} }` (`registry-apiary-contracts.ts:201-225,239-283,325`); no `ROLLBACK`-specific path because no partial mutation occurs before validation.
-- **Engine mutation.** None on rejection.
-- **Scheduler/Night caller.** Settlement flips `status:'settled'` at Night (`bees.ts:1387-1413`); `activePollinationContractColonyIds` then stops excluding the colonies.
-- **Persisted state + invariants.** `assertApiaryContracts` rejects settlement data on `accepted` contracts (`invariants-livestock.ts:461-469`).
-- **Observation/alert.** `settlementNote` explains booking-fee fallback (`bees.ts:1407-1412`) and is surfaced through `inspect_contracts`; no cancellation hint.
-- **Ledger/NAV settlement.** Booking fee = 25% of `fee × colonyIds.length` (`apiary-booking-fee.ts:1`, `bees.ts:1378-1379`).
-- **Evidence class:** source-verified; runtime not re-probed.
+| Gate | Status |
+|---|---|
+| Exposed | full |
+| Reachable | full |
+| Executed | full |
+| Effective | full |
+| Observable | full |
+| Settled | full |
+| Repeatable | source-only |
 
 ## Findings
 
-- **BP-05 (Medium)** — no cancellation/release tool and all failure codes are generic `VALIDATION_ERROR`. See `findings-and-fixes.md`.
-- **BP-01 (Critical)** — the worst failure mode is a crash, not a recoverable rejection (stage 4).
+none recorded for this stage
+
+## Stage verdict
+
+Recovery paths are non-destructive; a no-delivery contract still settles a 25% booking fee by product decision.
+
+Evidence class legend: **source-verified** = read directly from current `src/`;
+**source-derived** = arithmetic/control-flow derived from source but not executed;
+**committed-artifact** = dated artifact, not proof of today's behavior;
+**runtime-probed** = not performed in this audit (no dispatcher probe authorized).

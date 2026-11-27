@@ -1,39 +1,48 @@
 # Stage 2 — Trigger detection
 
-Stage verdict: Partially functional — weather/market/program/loss signals exist with dated information and `get_events` staging, but observation alerts surface events only on their onset day.
+Stage verdict: **Fully functional by source**.
 
 ## Scope
 
-Follow a signal into a decision while the planting/insurance/lease/response window is open; forecast confidence, event lifecycle, and rejection recovery.
+Weather/market/program/loss signal into a decision while the planting, insurance, lease or response window is open.
 
-## Evidence chain
+## Evidence matrix
 
-| Gate | Evidence | Label |
+| Gate | Evidence in current source | Class |
 |---|---|---|
-| Registry entry + phase | `src/farmbench/tools/registry/events.ts#eventsToolEntries`, `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_weather_forecast`), `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries` (`get_climate`), `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` | source-verified |
-| Provider schema / fallback / aliases | `action`/`view` aliases; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
-| Dispatcher validation | `src/farmbench/runner/dispatcher.ts#invokeToolCore` | source-verified |
-| Handler | `get_events summary` calls `summarizeEventBreadth(state.events, state.clock.ticks)` and reports onset/active stages | source-verified |
-| Engine mutation | none for reads | source-verified |
-| Scheduler / Night caller | event lifecycle advanced by canonical tick | source-verified |
-| Persisted state / invariants | event records with start/expiry ticks | source-verified |
-| Observation | `src/farmbench/engine/observe-alerts.ts#previousDayResult` filters events to the previous day; `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Ledger / NAV / scoring | n/a for trigger reads | source-verified |
+| Exposed | Weather/market/program/loss signal into a decision while the planting, insurance, lease or response window is open. | source-verified |
+| Reachable | `get_events`, `get_weather_forecast`, `get_climate`, `manage_markets action=calendar`, `get_observation`. | source-verified |
+| Executed | Read-only triggers in phase `'*'` or M/A/E; `manage_markets calendar` exposes report days. | source-verified |
+| Effective | Alert builders derive severity from state-backed event stage and remaining days. | source-verified |
+| Observable/recoverable | Observation alerts now include active events with `expiresAtTick` (prior F15-03 fixed). | source-verified |
+| Settled/durable | No settlement effect until the agent acts on the trigger. | source-verified |
+| Repeatable/economical | Read an active drought event on day 3 of 5; assert an observation alert names it and its response window. / Read an expired event; assert no alert and no duplicate event id. | source-verified |
+
+## Complete trace
+
+- **Public tool / action and schema:** Weather/market/program/loss signal into a decision while the planting, insurance, lease or response window is open.
+- **Registration and availability predicate:** `get_events`, `get_weather_forecast`, `get_climate`, `manage_markets action=calendar`, `get_observation`.
+- **Handler:** Read-only triggers in phase `'*'` or M/A/E; `manage_markets calendar` exposes report days.
+- **Engine mutation:** Alert builders derive severity from state-backed event stage and remaining days.
+- **Scheduler / Night caller:** Events advance in the canonical `events` system; no hidden onset-only state.
+- **Persisted state and invariants:** Active events persist with start/expiry ticks and pass invariant checks.
+- **Observation / alert:** Observation alerts now include active events with `expiresAtTick` (prior F15-03 fixed).
+- **Ledger / NAV / settlement:** No settlement effect until the agent acts on the trigger.
+
+Exact source symbols: src/farmbench/engine/observe-views.ts#buildObservationContext; src/farmbench/tools/registry/events.ts#eventsToolEntries; src/farmbench/tools/registry/market-rhythm.ts; src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference.
 
 ## Positive path
 
-An agent that calls `get_events action=summary` sees staged, active, and magnitude-breadth data for a multi-day event and can pivot while the window is open; forecasts are dated with confidence bands.
+Read an active drought event on day 3 of 5; assert an observation alert names it and its response window.
 
 ## Negative / guard path
 
-`Observation.alerts` derived from `previousDayResult` include events only on the morning after onset; a later-day pivot driven solely by observation alerts may miss the window. `get_events summary` mitigates but does not change the observation slice.
+Read an expired event; assert no alert and no duplicate event id.
 
-## Source citations
+## Findings raised in this stage
 
-- `src/farmbench/tools/registry/events.ts#eventsToolEntries`
-- `src/farmbench/engine/observe-alerts.ts#previousDayResult`
-- `src/farmbench/engine/events-breadth.ts#summarizeEventBreadth`
+none. See `findings-and-fixes.md` for the ranked fix and proposed regression scenarios.
 
-## Findings
+## Evidence caveat
 
-- **F15-03 (Low)** — `src/farmbench/engine/observe-alerts.ts#previousDayResult` exposes events at onset only; see findings-and-fixes.md.
+Source-only audit. No dispatcher call, `bun test`, CLI run or live provider was executed; runtime behavior is **not re-probed**. Persona parameters: --seed 1 (persona parameter recorded; dispatcher run NOT executed); ruleset standard; livestock detail herd; opening scenario default/base opening state; horizon 365 days (1460 ticks).

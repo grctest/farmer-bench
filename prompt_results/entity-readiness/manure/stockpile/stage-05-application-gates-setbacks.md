@@ -1,38 +1,24 @@
-# Stage 05 — Application gates and setbacks — manure stockpile
+# Application gates and setbacks — Manure stockpile (`stockpile`)
 
-Gate classification: **Partial (F-04)**.
+Evidence matrix (stage 5 of 9). All rows are current-source reads; no probe was executed.
 
-## Evidence matrix
+| Claim | Source symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Setback 30/30/90 m; 200/50/800 ft | manure-application.ts:560-579, :630-687 | source-verified | present |
+| Winter assessment + state variance | manure-application.ts:205-281, :183-193; registry/manure.ts:461 | source-verified | present |
+| Field state changes + violation | registry/manure.ts:473-620, :678-686 | source-verified | present (risk-priced, not blocked) |
 
-| Claim (label) | Source |
-|---|---|
-| source-verified: water/well/house 30/30/90 m | `manure-application.ts#MANURE_SETBACK_M:527-531` |
-| source-verified: 200/50/800 ft classes | `manure-application.ts#MANURE_SETBACK_FT:540-546`, `#manureSetbackMetres:554-580` |
-| source-verified: winter windows and liquid-CFO >500 AU applicability | `manure-application.ts:142-248` |
-| source-verified: breach committable at 0.5 efficacy + violation | `tools/registry/manure.ts:397-540` |
-| source-verified: fines at Night | `finance/compliance-night.ts:57-85` |
-| source-verified: variance/mitigation caller-supplied | `manure.ts:302-362`, `:417-427` |
+- **Public tool/action + schema:** `manage_manure` (`tools/registry/manure-storage.ts:27-205`), single registered entry, domain `field_work`, phase `M/A/E`, no hand-written `inputSchema` → generated from `input-schema-fallbacks.json#TOOL_ARG_KEYS_BY_NAME` (`tools/registry.ts:590-605`); `TOOL_REGISTRY` uniqueness asserted (`:635-644`), `providerVisibleTools()` excludes placeholders only (`:736-738`), `exportToolSchemas()` emits it (`:802-859`). `apply_manure` and `sell_bulk_lot` are separate `manureToolEntries` (`tools/registry/manure.ts:730-755`).
+- **Registration/availability:** `order 19.1`; `availableToolsForState` filters by phase through `toolsForPhase` and optional `available`/`prerequisite` predicates (`tools/registry.ts:714-733`). `manage_manure` declares neither, so it is reachable in M/A/E whenever the phase is open. No hidden caller-forged capability was found.
+- **Dispatcher/handler:** `invokeTool` → `invokeToolCore` validates via `validateToolArgs` and normalizes via `normalizeToolArgKeys` (`runner/dispatcher.ts:1218`, `:1436`); `manage_manure` switches on `action`/`verb` → register/status/haul/sell/pile/turn/apply (`registry/manure-storage.ts:44-201`).
+- **Engine mutation:** entity Manure stockpile (`stockpile`): `MANURE_STORAGE_KINDS.stockpile = { label: "Solid stockpile", overflowFineCents: 8_000 }` (`manure-storage.ts:78-82`); `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY.stockpile = 0.4` (`:266-272`) — the cheapest capacity and the smallest overflow fine among the three kinds. `registerManureFacility` accepts `kind:"stockpile"` (`tools/registry/manure-storage.ts:48`).
+- **Night/scheduler:** `advanceManureStorageNight` is called from `createFinanceSystem` only on `phase === 'night'` (`finance-system.ts:97-148`, call at `:147`); waste penalties via `advanceWasteNightTick` from `finance/lending-night.ts:166`; MMP via `sweepMmpDeadlines` from `finance/lending-night.ts:124`.
+- **Persisted state/invariants:** `extendedSystems.manureStorage` (facilities/windrows/hauls), `manureStorageLastHerdKg`, `compliance.manureApplicationRecords`, `programsState.applications` markers. `assertStateInvariants` (`state/invariants.ts:104-179`) calls `assertManureStorageState` (`:163`), `assertWasteState` (`:149`), `assertManureApplicationRecords` (`:432`), `assertManureManagementPlanState` (`:455`).
+- **Observation/alert:** `manureAlerts` (`manure-storage.ts:919-1006`) joined into `buildObservation` via `observe-views.ts:2889`; notice-code → enabling tool map at `observe-alerts.ts#NOTICE_TOOL_BY_CODE:2301-2306`.
+- **Ledger/NAV settlement:** `pay`/`postLedgerEntry` debit expense and credit `cash` (`ledger.ts:141-199`, `accountBalanceCents` `:203-220`); `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) into `structures` (`scoring.ts:558-565`); compliance fee exposure via `complianceLiabilityNavValueCents` (`:81-88`).
+- **Evidence class:** source-verified throughout; no runtime probe run.
 
-## Full implementation trace
-
-Public tool/action: `apply_manure` (field_work, `*`); `manage_manure action:apply` for finished compost with no gate at all (F-12).
-
-Schema/registration: one `apply_manure` entry; all aliases admitted.
-
-Availability: field/herd/kg/method checks; no gate precondition.
-
-Handler → engine mutation: state-derived AU selects calibrated winter branch; efficacy multiplied for winter/frozen/rain/setback/late incorporation; violation records; scaled nutrients applied; herd/facility debited.
-
-Scheduler/Night: inspection lottery settles violations at Night.
-
-Observation/alert: warnings in tool data only.
-
-Ledger/NAV/settlement: no direct fine; probabilistic Night fine.
-
-Invariants: record unit validation throws on mismatch.
-
-Evidence class: source-verified; no runtime probe.
-
-## Conclusion
-
-Stockpile spreading changes field nutrients under a priced risk model, not a prohibition. The emergency variance and mitigation inputs are caller-controlled, and the finished-compost application route omits the same checks entirely.
+## Stage-specific trace — application gates/setbacks
+- `apply_manure` (`tools/registry/manure.ts:206-726`) derives water class/mitigation from **field state**, echoes caller flags as `ignoredArgs` (`:325-330`, `:456-460`, `:517-531`), derives animal units from `manureManagementStatus` (`:318-324`), and uses a state-issued `emergencyDnrVariance` via `manureVarianceActive` (`:461-472`).
+- `manureSetbackCheck` (`manure-application.ts:630-687`) uses `MANURE_SETBACK_M` water 30 m / well 30 m / house 90 m (`:560-564`) and `MANURE_SETBACK_FT` 200/50/800 ft (`:573-579`, `:587-613`). `manureWinterSpreadAssessment` (`:205-281`) and `manureIncorporationTiming` (`:701-724`) cut efficacy.
+- Gate semantics are **"free will with fines"** (`manure.ts:430-432`, `:512-516`): breaches do not block the work order; they cut efficacy and call `recordViolation` (`:473-620`), and write `applyNutrients(field.soil, scaled.soilApplication)` (`:678-686`). The field nutrient state genuinely changes; caller cannot forge the nutrient value (computed from state/catalog at `:400-417`). So "gate" means risk-price + violation, not hard refusal — a material nuance for Manure stockpile (`stockpile`).

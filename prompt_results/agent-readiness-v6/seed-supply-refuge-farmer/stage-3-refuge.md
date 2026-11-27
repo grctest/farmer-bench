@@ -1,38 +1,46 @@
-# Stage 3 — Refuge
+# Stage 3: Refuge — seed-supply-refuge-farmer
 
-## Stage verdict: Not functional
+## Stage verdict
 
-The refuge gate exists in code but cannot fire in shipped play: no `SPECIALTY_PROGRAMME_TERMS` document contains `refuge_record`, so `refugeRequirementForSeedProduct` always returns no requirement.
+Not functional for the advertised refuge gate (source-verified).
 
 ## Scope
 
-Trace order-time `refugeAcres`/`refugeTotalAcres` validation and the planting-side refuge gate; verify persisted evidence, required share, shortfall codes and recovery.
+Order-time `refugeAcres`/`refugeTotalAcres` validation and the planting-side refuge gate, persisted evidence, required share, shortfall codes and recovery.
 
 ## Evidence chain
 
-| Gate | Finding | Evidence |
+| Layer | Current source | Evidence label |
 |---|---|---|
-| Registry entry + phase | `order_input` inputs `*`; `get_specialty_terms` read publishes `requiredRefugePct` | source-verified |
-| Provider schema/fallback/aliases | `refuge`, `refugeAcres`/`refuge_acres`, `refugeTotalAcres`/`refuge_total_acres`, `totalAcres` admitted | source-verified |
-| Dispatcher validation | inputs.ts:176-200 rejects `refugeTotal <= 0` and `refugeAcres` outside `[0,total]` with `VALIDATION_ERROR` | source-verified |
-| Handler | `refugeOrderGate(state, productId, attested)` called at inputs.ts:202-217 and again in `placeInputOrder` (input-market.ts:527-544) | source-verified |
-| Engine mutation | `refugeOrderGate` reads `refugeRequirementForSeedProduct`, which scans signed contracts whose programme documents match `/refuge/i` (input-market.ts:1017-1061); no such document exists in `SPECIALTY_PROGRAMME_TERMS` (specialty-contracts.ts:584-700) | source-verified |
-| Persisted evidence | `persistedRefugeAcres` reads `specialtyIdentity` on lots, scheduled items and fields (input-market.ts:1064-1101) | source-verified |
-| Planting-side gate | none: `requireSeedInventoryForPlantOrder` checks inventory only, not refuge share | source-verified |
-| Observation | `refugeTerms` published with required share and enabling tool (market-input-read.ts:22-25) | source-verified |
-| Ledger/NAV/scoring | no refuge-specific settlement gate in current specialty settlement (specialty-contracts.ts:794-802 only checks when `refuge_record` already present) | source-verified |
+| Requirement source | `refugeRequirementForSeedProduct` scans signed specialty contracts and `SPECIALTY_PROGRAMME_TERMS` for documents matching `/refuge/i` | source-verified |
+| Catalogue terms | Every `SPECIALTY_PROGRAMME_TERMS.documents` list uses ids such as `approved_seed_sku`, `isolation_record`, `cleanout_log`, `off_type_sample`; no list contains `refuge` | source-verified |
+| Result | `refugeRequirementForSeedProduct` always returns `undefined`, so `seedOrderRefugeCheck` returns `{ checked: false }` for every seed order | source-verified |
+| Attestation handling | Caller `refugeAcres`/`totalAcres` are echoed in `ignoredArgs`; only persisted identity on lots/scheduled items/fields is read by `persistedRefugeAcres` | source-verified |
+| Shortfall codes | `REFUGE_REQUIRED`, `REFUGE_SHORTFALL`, `SEED_REFUGE_SHORTFALL` notice and `REFUGE_ENABLING_TOOL` are implemented | source-verified |
+| Compliance math | `refugeComplianceMet` uses `REFUGE_REQUIRED_PCT` from `specialty-contracts` | source-verified |
+| Settlement gate | `specialtyIdentityGates` considers `refuge_record` and persisted acres, but only on identities that exist | source-verified |
+| Planting-side gate | No refuge reference exists in `registry-work-order-planting.ts` or activation; the shortfall notice claims a block that is not implemented | source-verified |
+| Ledger / NAV | No refuge-specific posting | source-verified |
 
-## Positive path
+## Positive path (unreachable as written)
 
-With a signed contract carrying a `refuge_record` document, `refugeOrderGate` returns `REFUGE_SHORTFALL` below 20% and compliant orders pass; `relicense_seed` and saved trait seed have explicit recovery/fine paths.
+If a programme published a refuge document, a signed contract would require persisted refuge acres and a short order would be refused with a specific enabling tool.
 
-## Negative/guard path
+## Negative / guard path
 
-Caller-supplied compliant acres can pass the arithmetic check without any planted refuge because the requirement never activates; zero/total bounds are validated.
+**M-64-2:** no programme publishes such a document, so the whole gate is inert. **M-64-3:** even a shortfall notice claims a planting-side block that no registration enforces. An honest agent cannot satisfy or even discover the requirement.
 
-## Findings
+## Exact source citations
 
-- **SS-03 (High):** add `'refuge_record'` to an insect-protected/trait seed programme in `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` so `refugeRequirementForSeedProduct` can fire, and fail closed at settlement when persisted refuge is absent.
-- **SS-05 (Medium):** no planting-side verification of actual refuge acres; fix by calling `refugeComplianceMet` from `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` against field `specialtyIdentity.refugeAcres` and returning `REFUGE_SHORTFALL` with `enablingTool:'order_input'`.
+- src/farmbench/engine/input-market.ts#refugeRequirementForSeedProduct#programmeRequiresRefuge#seedOrderRefugeCheck#persistedRefugeAcres#REFUGE_ENABLING_TOOL
+- src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS#REFUGE_REQUIRED_PCT#refugeComplianceMet#specialtyIdentityGates
+- src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder
 
-Source label: source-verified throughout. No runtime probe was run.
+## Evidence labels
+
+**source-verified** for all rows; prior SS-03/SS-05 leads **historical**. No **runtime-probed** claim.
+
+## Stage-specific findings
+
+- **M-64-2 (Medium):** unreachable refuge requirement.
+- **M-64-3 (Medium):** advertised planting-side block is absent.

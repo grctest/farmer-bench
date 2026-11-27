@@ -1,23 +1,30 @@
 # Step 5 — Ruleset isolation
 
-Verifies a `standard` run remains bit-identical with or without realism code present, and that realism draws use their own gated streams.
+Verify a standard run stays bit-identical with or without realism code present, and realism draws use gated streams.
 
-## Gating surface
+## Source-verified isolation seams
 
-- `src/farmbench/engine/run-config.ts:90-95` (`parseRulesetId`) accepts only `standard` and `realism_v1`; invalid values fail closed (`run-config.ts:74`).
-- `STANDARD_SPATIAL` pins `cellM: 10`, `zonesEnabled: false`, `gridEnabled: false` (`run-config.ts:54-58`); `REALISM_SPATIAL` pins `cellM: 1`, both enabled (`run-config.ts:68-72`). `resolveSpatialConfig` forces zones/grid off for `standard` regardless of overrides (`run-config.ts:136-153`).
-- `resolveLivestockDetail` rejects non-`herd` detail under `standard` (`run-config.ts:157-175`). `isCanonicalStandardConfig` (`run-config.ts:307-324`) detects the canonical standard selection so it is not stamped onto hashed state.
-- `src/farmbench/engine/facade.ts:93-179` (`createRun`) builds opening state with the resolved ruleset/spatial params, and only applies config provenance when non-canonical (`facade.ts:152-156`). Competitor arena state is allocated only for realism or explicit competitor requests (`facade.ts:157-168`).
-- `src/farmbench/engine/systems.ts#catalogSystemOptions` (`systems.ts:69-112`) supplies supply-shock and competitor system hooks only for `realism_v1`; `standardSystemNames` consequently omits those slots (`systems.ts:150-151`). `gridTickEnabled` self-gates on grid presence (`src/farmbench/engine/spatial/grid-tick.ts`, cited in `lat.md/design-decisions.md#Realism behind data presence`).
-- Optional realism seams (`workWindow`, `marketRhythm`, etc.) are declared as augmentations of `ExtendedSystemsState` and are canonically omitted when absent (e.g. `src/farmbench/engine/work-windows.ts:32-37`, `src/farmbench/engine/market-rhythm.ts:52-57`), matching `lat.md/state-model.md#Core and extensions`.
+- `src/farmbench/engine/run-config.ts:62-76` — `STANDARD_SPATIAL = { cellM: 10, zonesEnabled: false, gridEnabled: false }`, `REALISM_SPATIAL = { cellM: 1, zonesEnabled: true, gridEnabled: true }`. `:98` `parseRulesetId` accepts only `standard`/`realism_v1`; `:113` `parseSpatialCellM` admits 1/5/10; `:129` `parseLivestockDetail` admits herd/cohort/individual; `:144-184` `resolveSpatialConfig`/`resolveLivestockDetail` force standard off for zones/grid/cohort. `:318-337` `isCanonicalStandardConfig` prevents stamping a canonical standard config onto hashed state.
+- `src/farmbench/engine/state/types.ts#FarmState` is `FarmCore & Partial<ExtendedFarmSystems>` (`lat.md/state-model.md:5,11`), so absent realism keys are omitted by canonical serialization (`canonical.ts:139-157`) rather than written as `undefined`.
+- `src/farmbench/core/rng.ts:64-66` publishes dedicated gated streams `grid.soil`, `grid.weather_noise`, `herd.individual` and many realism-specific names; `lat.md/design-decisions.md:43-49` states standard runs never allocate realism structures.
+- `src/farmbench/engine/tick.ts:87-89,113-127` throws on system-set divergence so a ruleset cannot silently add/remove physics slots.
 
-## Verification against intent
+## Runtime-probed isolation checks
 
-- The prior High finding (explicit `--ruleset standard` produced a different state) is **fixed**: `facade.ts:108` excludes `rulesetId === 'standard'` from `explicitConfig`, and `tests/unit/p0-canonical-persistence.test.ts:73-81` asserts `stateHash` equality between `createRun({seed})` and `createRun({seed, rulesetId:'standard', spatial:{cellM:10}})`.
-- **Partial fix remains (L-2):** `facade.ts:152-155` still stamps `runConfig` whenever `options.difficulty !== undefined`, even if the resolved config is canonical standard (`isCanonicalStandardConfig` true). That makes `createRun({seed, difficulty:'standard'})` hash differently from `createRun({seed})`. No test covers this case.
-- Realism draws use dedicated streams: `grid.soil`, `grid.weather_noise`, `herd.individual`, `pen.health` (`src/farmbench/core/rng.ts:64-67`) and cell addressing via `cellRngIndex` (`src/farmbench/engine/spatial/grid.ts:152-166`), with `chunkPhase` embedding field/chunk identity (`grid.ts:144-150`). `tests/unit/rng-isolation.test.ts:13-49` asserts those reserved streams do not perturb existing ones.
-- The default-enabled work-window seam is not realism-gated (`src/farmbench/engine/weather.ts:956-961` enables it for every ruleset), so it is present in standard hashed state by design (a comparability-neutral feature once correctly seeded).
+```
+$ bun run golden           EXIT=0   (whole no-op run hashes match committed fixtures)
+$ bun run reference:check  EXIT=0   (scripted-year baseline unchanged)
+$ bun run catalog          EXIT=0
+$ bun test tests/unit/engine/realism-legacy.test.ts tests/unit/engine/canonical-omission.test.ts
+    (not run in this audit — no claim made)
+```
 
-## Conclusion
+Golden passing is consistent with standard hashes staying legacy-identical in this tree. A full standard-vs-realism A/B hash comparison across a 1,460-tick season was **not** performed; this audit relies on the source seams plus the golden/reference gates.
 
-Ruleset isolation is largely implemented and the main prior regression is fixed. The one remaining comparability defect in this step is the explicit-canonical `difficulty` stamp (L-2). No code was changed.
+## Stated gap
+
+`lat.md/code-quality-improvements.md:50` records that explicit-vs-implicit `standard` ruleset unification is *not applied* and that `runRunCommand` (`src/farmbench/cli/commands/run.ts`) accepts both `standard` and `realism_v1` as distinct ids. This affects CLI ergonomics and seed/config disclosure, not the hash isolation contract itself (F2 is the related default-seed gap).
+
+## Proposed fixes
+
+No change to ruleset gating is recommended; keep `isCanonicalStandardConfig` and canonical omission intact. See F2 for seed default and F1 for ordering.
