@@ -79,3 +79,15 @@ An optional per-herd seam adds seeded predation risk, priced controls, a dead-st
 An optional seam books mustered hoof-trim, weigh and FEC-directed drench sessions and tracks a vaccine fridge cold chain.
 
 [[src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay]] books a priced muster, [[src/farmbench/engine/herd-work.ts#runWeighSession]] updates average weight from a seeded reading, defaulting an unweighed herd to the species baseline in [[src/farmbench/engine/livestock-breeding.ts#DEFAULT_CULL_WEIGHT_KG]] so a weigh session cannot invent a 500 kg sheep and inflate cull revenue, and [[src/farmbench/engine/herd-work.ts#runDrenchDecision]] reuses `drenchEfficacy` and `recordTreatment` with a compounding resistance accumulator. [[src/farmbench/engine/herd-work.ts#advanceHerdWorkNight]] warms the fridge without power, lowering `vaccineEfficacy`. Tools are [[src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries]] (`manage_herd_work`).
+
+### Vaccine efficacy after fridge excursions
+
+[[src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy]] returns bounded `[0,1]` vaccine potency after fridge excursions, computed as `max(0, 1 - excursions * 0.1)`.
+
+The excursion count is read from `state.extendedSystems?.herdWork?.fridgeExcursions`, so a run with no herd-work seam gets full efficacy. Each night [[src/farmbench/engine/herd-work.ts#advanceHerdWorkNight]] warms the fridge when power is unavailable and increments the counter once the temperature reaches the excursion threshold; this is the cold-chain breach the [[livestock-systems#Herd-work days]] section describes. The value is consumed by [[src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic]], which rolls on the `health.treatment` stream and treats a vaccination as effective only when the roll falls below the returned efficacy. Ten or more excursions collapse efficacy to zero, making further vaccination ineffective. The function is re-exported from [[src/farmbench/engine/herd-work.ts]] for callers using the herd-work barrel.
+
+## Forage test turnaround
+
+[[src/farmbench/engine/forage-constants.ts#FORAGE_TEST_TURNAROUND_DAYS]] fixes the lab turnaround for a paid forage analysis at three days and is kept dependency-free so engine modules can share it without an import cycle.
+
+[[src/farmbench/engine/forage.ts#testForageLot]] charges the test and stamps its result day as `clock + FORAGE_TEST_TURNAROUND_DAYS`; [[src/farmbench/engine/forage.ts#advanceForageNight]] resolves the seeded RFV result on that day and revalues the lot. The same constant is published to agents as `labTurnaroundDays` by [[src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries]] and is borrowed as `dueDays` for the postal `lab_report` template in [[src/farmbench/engine/letters.ts#LETTER_TEMPLATES]], so a mailed analysis and a real lab test share one timing number. It lives in its own module rather than in `forage.ts` because both the forage engine and the letters engine import it.

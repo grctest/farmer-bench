@@ -39,6 +39,7 @@ export interface SpeciesLifecycleBaseline {
   readonly manureKgPerHeadPerDay: number;
 }
 
+// @lat: [[livestock-systems#Nutrition and growth]]
 export const SPECIES_LIFECYCLE_BASELINES: Readonly<
   Record<CalibratedSpeciesId, SpeciesLifecycleBaseline>
 > = {

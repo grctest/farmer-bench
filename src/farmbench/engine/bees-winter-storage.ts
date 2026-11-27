@@ -10,6 +10,7 @@ import { beeFeedTicksRemaining } from './operational-rule-helpers.ts';
 import type { weatherForRunDay } from './weather.ts';
 
 /** Settles one colony's winter reserve, starvation, taint, and honey lot. */
+// @lat: [[livestock#Apiary#Winter ration and honey storage]]
 export function settleApiaryWinterAndStorage(input: {
   readonly day: number;
   readonly night: boolean;

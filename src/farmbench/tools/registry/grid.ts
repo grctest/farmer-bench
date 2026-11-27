@@ -74,6 +74,7 @@ function liveGridSummary(
   };
 }
 
+// @lat: [[tool-plumbing#Grid observability tool#get_grid_status entry]]
 export const gridToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 1.7,

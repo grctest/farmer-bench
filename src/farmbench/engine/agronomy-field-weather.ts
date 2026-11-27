@@ -64,6 +64,7 @@ import {
 } from './weather.ts';
 
 /** Prefix of the agronomy per-field settlement that derives weather and soil state. */
+// @lat: [[weather#Field weather#Per-field weather and soil settlement]]
 export function settleFieldWeatherAndSoil(input: {
   readonly state: FarmState;
   readonly field: FarmState['fields'][number];

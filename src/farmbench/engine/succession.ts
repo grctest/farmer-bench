@@ -115,6 +115,7 @@ export function planSuccession(
  * run and there is no family inheritance of the operating farm. This stub
  * documents the removed surface; do not reintroduce transfer machinery. */
 
+// @lat: [[community-welfare#Succession]]
 /** Files an illness succession automatically after a prolonged owner injury. */
 export function advanceSuccessionNight(
   state: FarmState,

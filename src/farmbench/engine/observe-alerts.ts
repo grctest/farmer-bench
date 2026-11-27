@@ -914,6 +914,7 @@ export function perennialPaybackAlerts(state: FarmState): AlertObservation[] {
   return alerts;
 }
 
+// @lat: [[environmental-systems#Environmental readiness integration]]
 /** Environmental-readiness alerts; every actionable alert names its enabling tool. */
 export function environmentalReadinessAlerts(
   state: FarmState,

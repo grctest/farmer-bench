@@ -2,6 +2,7 @@ import type { SimClock } from './clock.ts';
 import { sprayEfficacyMultiplier } from './sprayer-hygiene.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[crop-operations#Field spray efficacy and over-application]]
 export function sprayEfficacyForField(
   state: FarmState,
   fieldId: string,

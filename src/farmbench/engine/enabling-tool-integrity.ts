@@ -110,6 +110,7 @@ export function installedRegisteredToolNames():
   return installedToolNames;
 }
 
+// @lat: [[environmental-sales-remediation#Tool contracts and perception]]
 /**
  * Validates a published tool reference against the live registry. Until the
  * registry is installed (bare state builders and unit fixtures) references are

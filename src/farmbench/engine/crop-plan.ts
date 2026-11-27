@@ -217,6 +217,7 @@ export function cropPlanLedgerVariance(
   };
 }
 
+// @lat: [[crops#Tillage strategy and field plans]]
 /** Validates and records one crop plan against a real field. */
 export function recordCropPlan(
   state: FarmState,

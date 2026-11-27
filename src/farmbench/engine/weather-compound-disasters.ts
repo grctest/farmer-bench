@@ -32,6 +32,7 @@ export interface CompoundDisasterCampaign {
   readonly steps: readonly CompoundDisasterStep[];
 }
 
+// @lat: [[weather#Climate regimes]]
 /** Built-in compound disaster campaigns, all provisional magnitudes. */
 export const COMPOUND_DISASTER_CAMPAIGNS: Readonly<
   Record<string, CompoundDisasterCampaign>

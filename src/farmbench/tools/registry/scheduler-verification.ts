@@ -14,6 +14,7 @@ export function missingRecordFindings(outcome: VerificationOutcome): number {
   ).length;
 }
 
+// @lat: [[scheduler#Scheduler verification and missing-record pricing#Priced re-filing]]
 /**
  * Books the bounded published re-filing cost and the owner's rework hours.
  * The price is independent of check kind and of whether the operator is hired:

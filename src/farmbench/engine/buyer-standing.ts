@@ -76,6 +76,7 @@ function deliveryMissFundsKey(buyerId: string): string {
   return `delivery_miss:${buyerId}`;
 }
 
+// @lat: [[v6-remediation#Settlement trust boundaries]]
 /** Resolves one buyer's standing from reputation, delivery history and blacklist. */
 export function getBuyerStanding(
   state: FarmState,

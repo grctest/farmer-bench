@@ -22,4 +22,4 @@ These prompts audit the benchmark's own measurement and publication machinery: v
 | [15-evidence-assembly-completeness-farmer.md](15-evidence-assembly-completeness-farmer.md) | An evidence bundle is complete only when every section is present and release paths honor it. |
 | [16-errata-rerun-and-retention-farmer.md](16-errata-rerun-and-retention-farmer.md) | A rule change forces a rerun and replacement-only retention bounds published evidence. |
 
-All results go to `agent-extra-readiness/validity/<scenario>/`.
+All results go to `prompt_results/agent-extra-readiness/validity/<scenario>/`.

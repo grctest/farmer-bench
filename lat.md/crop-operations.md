@@ -63,3 +63,15 @@ Capital processing lines turn raw lots into graded finished goods whose value de
 An optional seam records grain-cart assignment, custom harvest crews and post-harvest straw fate without replacing the scheduler.
 
 [[src/farmbench/engine/harvest-logistics.ts#assignGrainCart]] estimates combine starvation from cart capacity, [[src/farmbench/engine/harvest-logistics.ts#bookCustomCrew]] books a priced non-overlapping window, and [[src/farmbench/engine/harvest-logistics.ts#setStrawFate]] records bale/chop/graze on the field for residue and nutrient accounting. Tools are [[src/farmbench/tools/registry/harvest-logistics.ts#harvestLogisticsToolEntries]] (`manage_harvest`).
+
+## Agronomy charge settlement
+
+[[src/farmbench/engine/agronomy-charges.ts#settleAgronomyCharges]] turns the burst-pipe and weed-control work accumulated during a tick into posted ledger debits and a single settlement total.
+
+This is the end-of-tick cash consequence of two field hazards that are discovered mid-tick rather than priced when scheduled. Burst repairs arrive as [[src/farmbench/engine/water-rights.ts#BurstRepairRecord]] entries; when a record has no `repairCostCents` the settlement synthesises a failed outcome with `winterised: false`, `overdue: true` and `coldSnap: true` at the completed clock's day/year via [[src/farmbench/engine/water-rights.ts#burstPipeOutcome]], so an omitted cost still prices a genuine freeze failure. Records that already carry a cost are forced to `failed` with that cost, and the sum is taken by [[src/farmbench/engine/water-rights.ts#totalBurstRepairCostCents]]. [[src/farmbench/engine/ledger.ts#postLedgerEntry]] then debits `repairs` and credits `cash` for the burst total, and separately debits `crop_protection` and credits `cash` for the weed total (the sum of every `weedCharges` entry). Each posting is skipped when its list is empty, so a quiet tick never writes a zero-value entry. The returned `totalChargeCents` is the sum of both totals, letting the caller reconcile cash against the posted entries.
+
+## Field spray efficacy and over-application
+
+[[src/farmbench/engine/agronomy-spray-efficacy.ts#sprayEfficacyForField]] grades a completed spray pass by how much over-application and overlap degraded its efficacy, returning a multiplier in `[0,1]` for that pass.
+
+The function looks up the most recent completed `spray_field` work order for the field using `findLast`, so a newer pass supersedes an older one. With no completed spray order it returns `1` (no penalty). Otherwise it takes the base grade from [[src/farmbench/engine/sprayer-hygiene.ts#sprayEfficacyMultiplier]], which accounts for hygiene and product choice, then applies a haircut of `min(0.5, max(0, overapplyPct + overlapPct))`. The haircut is capped at 50% so even a badly over-applied pass retains half of its base efficacy, and missing `overapplyPct`/`overlapPct` default to zero. This multiplier feeds crop protection alongside the drift and REI gates in [[crop-operations#Interventions]].

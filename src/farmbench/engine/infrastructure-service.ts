@@ -186,6 +186,7 @@ export function infrastructureKindFactor(
   return Math.round(Math.max(0, Math.min(1, factor)) * 1000) / 1000;
 }
 
+// @lat: [[land-water#Drainage]]
 /**
  * Combined drainage service factor for a field from failed access/water
  * assets. Purpose: persistent derate that tile drainage and status reads share

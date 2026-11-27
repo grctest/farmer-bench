@@ -28,6 +28,7 @@ import { asRecord } from '../registry-types.ts';
  * irrigation checks. Owner: field-work tool registry. Sync: returns the created
  * order unchanged on success and mirrors `irrigate_field` rejection codes.
  */
+// @lat: [[land-water#Water rights]]
 export function assertIrrigationOrderGates(
   state: FarmState,
   created: ToolInvocationResult,

@@ -1,0 +1,2 @@
+v6:9b43c78f5e3e98639d8b9e4dfc43149c8660c160
+{"path":"src/farmbench/tools/registry/sprayer-hygiene.ts","symbols":[{"name":"sprayerHygieneToolEntries","kind":"const","startLine":24,"endLine":232,"signature":"const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.420351999999184,"hashMs":0.028440000000045984,"cacheReadMs":1.3771660000002157,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":33.702768999999535}}

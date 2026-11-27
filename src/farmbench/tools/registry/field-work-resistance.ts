@@ -26,6 +26,7 @@ const SPRAY_RESISTANCE_GATE = 0.9;
  * One per-field same-mode resistance decision shared by the booking gate and
  * the scouting advice, so neither surface can disagree about a streak.
  */
+// @lat: [[crops#Soil]]
 export function sprayResistanceDecision(state: FarmState, fieldId: string) {
   const resistance = fieldMoaResistance(state.workOrders, fieldId);
   return { resistance, blocked: resistance >= SPRAY_RESISTANCE_GATE };

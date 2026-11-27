@@ -366,6 +366,7 @@ export function herdSufficiency(input: {
   };
 }
 
+// @lat: [[livestock#Herds]]
 /** Settles daily losses, the mortality debt and the combined loss rate. */
 export function settleMortality(input: {
   readonly speciesId: string;

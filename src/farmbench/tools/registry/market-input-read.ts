@@ -7,6 +7,7 @@ import {
 } from '../../engine/input-market.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 
+// @lat: [[marketing-channels#Input market read extras#In-transit exposure and refuge terms]]
 /** In-transit exposure and the published refuge terms an agent must honour. */
 export function inputMarketExtras(state: FarmState): {
   readonly inputOrdersInTransitCents: number;

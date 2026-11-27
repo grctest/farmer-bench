@@ -10,6 +10,7 @@ import type { OwnerLifecycleState } from './owner-lifecycle.ts';
 import type { FarmState } from './state/types.ts';
 import type { OwnerInjurySeam } from './wellbeing-system.ts';
 
+// @lat: [[community-welfare#Owner wellbeing]]
 /**
  * True when the owner can still perform work.
  * Purpose: distinguishes a healthy operator from genuinely unavailable ones.

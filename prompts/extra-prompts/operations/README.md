@@ -22,4 +22,4 @@ These prompts audit the daily machinery: the four-phase clock, Night mutation ga
 | [15-night-asset-effects-farmer.md](15-night-asset-effects-farmer.md) | Powered, serviced assets apply their night effect and wear once per night. |
 | [16-night-labour-finance-close-farmer.md](16-night-labour-finance-close-farmer.md) | Night labour, delegation and finance passes run in fixed order and fail closed on unreviewed work. |
 
-All results go to `agent-extra-readiness/operations/<scenario>/`.
+All results go to `prompt_results/agent-extra-readiness/operations/<scenario>/`.

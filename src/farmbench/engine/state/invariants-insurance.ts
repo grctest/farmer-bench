@@ -9,6 +9,7 @@
 
 import type { FarmState } from './types.ts';
 
+// @lat: [[invariants#Invariants#Invariant hub]]
 /** Rejects insurance state that cannot have arisen from the claim workflow. */
 export function assertInsuranceState(state: FarmState): void {
   const policies = state.insurance?.policies ?? [];

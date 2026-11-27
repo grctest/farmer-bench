@@ -22,6 +22,7 @@ export function fuelBulkDiscountRate(litres: number): number {
   return 0;
 }
 
+// @lat: [[machinery-labor#Fuel and logistics]]
 /**
  * Delivered-diesel cost in cents for a yard order after the bulk tier. The
  * per-litre base is the shared macro/shock-aware quote when a caller has one;

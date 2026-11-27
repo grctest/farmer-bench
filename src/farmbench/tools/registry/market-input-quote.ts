@@ -49,6 +49,7 @@ function scheduledInputEta(
   };
 }
 
+// @lat: [[marketing-channels#Input market quote derivation#Product quote]]
 /** One product quote derived from catalog policies, live stock and shocks. */
 export function inputMarketQuote(
   state: FarmState,

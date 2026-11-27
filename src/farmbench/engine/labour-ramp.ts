@@ -76,6 +76,7 @@ export function onboardingRampDaysRemaining(
   );
 }
 
+// @lat: [[machinery-labor#Hiring, morale, and comp]]
 /**
  * Hours multiplier for one worker's ramp state: >1 while onboarding, else 1.
  * Purpose: single state-derived lever shared by chore pricing and the crew

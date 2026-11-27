@@ -20,4 +20,4 @@ Standalone prompts for testing **failure paths, guards, and time horizons** — 
 | [14-extreme-events-crisis-farmer.md](14-extreme-events-crisis-farmer.md) | Compound disasters | Events, emergency playbooks, aid, insurance, scoring |
 | [15-argument-schema-fuzz-farmer.md](15-argument-schema-fuzz-farmer.md) | Malformed tool inputs | Fallback schemas, alias normalization, error codes |
 
-Run one prompt at a time. Each asks for its own `testing-readiness/<test>/` output folder, distinct from the `agent-readiness/` production audits.
+Run one prompt at a time. Each asks for its own `prompt_results/testing-readiness/<test>/` output folder, distinct from the `agent-readiness/` production audits.

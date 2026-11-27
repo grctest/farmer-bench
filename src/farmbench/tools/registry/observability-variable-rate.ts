@@ -14,6 +14,7 @@ function fieldZoneIds(field: FarmState['fields'][number]): readonly string[] {
   return [...new Set([...realism, ...managed])];
 }
 
+// @lat: [[tool-domains#Variable-rate application tool#variable_rate_apply entry]]
 export const variableRateApply: OrderedToolDefinition = {
   order: 16.6,
   tool: {

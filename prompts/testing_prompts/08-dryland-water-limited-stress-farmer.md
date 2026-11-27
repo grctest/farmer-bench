@@ -44,4 +44,4 @@ Keep scope focused on agentic farming operations and system functionality — th
 
 ## 6. Deliverables
 
-Create a new folder named `testing-readiness/dryland-water-limited-stress-farmer/` in the root of the project (separate from `agent-readiness/`). Within it create markdown documents per constraint, citing the relevant `lat.md` docs and source files, recording what was visible and reachable, and finish with `findings-and-fixes.md` ranked by severity with exact file/symbol-level fixes.
+Create a new folder named `prompt_results/testing-readiness/dryland-water-limited-stress-farmer/` under `prompt_results/` (separate from `agent-readiness/`). Within it create markdown documents per constraint, citing the relevant `lat.md` docs and source files, recording what was visible and reachable, and finish with `findings-and-fixes.md` ranked by severity with exact file/symbol-level fixes.

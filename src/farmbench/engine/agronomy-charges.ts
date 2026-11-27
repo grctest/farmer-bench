@@ -7,6 +7,7 @@ import {
   totalBurstRepairCostCents,
 } from './water-rights.ts';
 
+// @lat: [[crop-operations#Agronomy charge settlement]]
 export function settleAgronomyCharges(input: {
   readonly ledger: FarmState['ledger'];
   readonly completedClock: SimClock;

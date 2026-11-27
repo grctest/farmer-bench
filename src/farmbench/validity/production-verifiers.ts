@@ -29,6 +29,7 @@ export interface ProductionVerifiers {
 }
 
 /** Recomputes seed commitments and archive roots before gates consume them. */
+// @lat: [[remediation-state#Publication and validity]]
 export async function createProductionVerifiers(
   input: ProductionVerifierInput = {},
 ): Promise<ProductionVerifiers> {

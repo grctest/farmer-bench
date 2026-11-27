@@ -89,6 +89,7 @@ export function harvestImplementCoversCrop(
   );
 }
 
+// @lat: [[scheduler#Work orders]]
 /**
  * The one gate used by both `activate_work_order` and scheduler auto-dispatch.
  *

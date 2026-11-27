@@ -8,6 +8,7 @@
  * market-sale-paths and elevator only forward these bindings for consumers.
  */
 
+// @lat: [[flowers#Quality, storage, and postharvest]]
 /**
  * Published grade haircuts, as a share of the reference price. Covers every
  * grade emitted by harvest/crop-quality, forage, malting, apiary, ornamental

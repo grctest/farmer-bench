@@ -20,4 +20,4 @@ These prompts test state and settlement integrity: fail-fast invariants, ledger 
 | [13-bankruptcy-terminal-freeze-farmer.md](13-bankruptcy-terminal-freeze-farmer.md) | Bankruptcy freezes settlement and blocks post-termination calls across snapshots, dispatcher and scoring. |
 | [14-collateral-lien-sale-guard-farmer.md](14-collateral-lien-sale-guard-farmer.md) | Pledged assets cannot be sold and covenant remedies change cash rather than only emitting notices. |
 
-All results go to `agent-extra-readiness/integrity/<scenario>/`.
+All results go to `prompt_results/agent-extra-readiness/integrity/<scenario>/`.

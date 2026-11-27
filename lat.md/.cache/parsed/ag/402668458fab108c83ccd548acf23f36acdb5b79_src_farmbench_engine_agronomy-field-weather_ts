@@ -1,0 +1,2 @@
+v6:0ff7c848bf33e03a408be3c95e3243c829993c01
+{"path":"src/farmbench/engine/agronomy-field-weather.ts","symbols":[{"name":"canonicalPollinationFactor","kind":"function","startLine":8,"endLine":28,"signature":"function canonicalPollinationFactor(input: {"},{"name":"settleFieldWeatherAndSoil","kind":"function","startLine":68,"endLine":352,"signature":"function settleFieldWeatherAndSoil(input: {"}],"timings":{"readMs":2.0860650000031455,"hashMs":0.025600000000849832,"cacheReadMs":1.3258669999995618,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.7979149999955553}}

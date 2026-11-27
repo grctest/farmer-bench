@@ -2722,6 +2722,7 @@ export function buildObservationContext(
     ) as Record<string, number>,
   };
 }
+// @lat: [[entity-readiness-implementation#Cross-cutting provider and observation sweep]]
 /** Builds the alert, deadline and remaining observation sections. */
 export function buildObservationTail(
   state: FarmState,

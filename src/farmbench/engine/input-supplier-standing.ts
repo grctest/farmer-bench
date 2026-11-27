@@ -14,6 +14,7 @@ export function inputSupplierSettlementKey(orderId: string): string {
   return `input_supplier_settled:${orderId}`;
 }
 
+// @lat: [[community-welfare#Counterparty reputation]]
 /**
  * Credits the supplier once per settled order, preserving other reputation seams.
  * Purpose: a re-delivered order must never earn a second standing bump.

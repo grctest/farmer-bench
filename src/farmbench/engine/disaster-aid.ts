@@ -142,6 +142,7 @@ export interface DisasterAidDecision {
   readonly dueDay: number;
 }
 
+// @lat: [[information-programs#Programs]]
 /** Checks event linkage, the 30-day notice clock, documents and acres. */
 export function evaluateDisasterAid(
   state: FarmState,

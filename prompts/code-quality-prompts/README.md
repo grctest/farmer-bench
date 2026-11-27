@@ -2,7 +2,7 @@
 
 Each file in this folder is a standalone prompt for an **agent tasked with improving the implementation quality of FarmBench itself** — not for auditing whether a farmer strategy works. Where the prompts in [`../prompts/`](../prompts/), [`../sales-prompts/`](../sales-prompts/), [`../environmental-prompts/`](../environmental-prompts/), and [`../testing_prompts/`](../testing_prompts/) ask whether a narrow slice of the farming world is reachable and profitable, these ask whether the **source code is clean, documented, self-descriptive, well tested, modular, and faithful to the architecture in `lat.md/`**.
 
-Every prompt follows the same six-section structure: read the design docs, adopt a code-improvement role, trace the improvement loop, verify reality against intent in the codebase, observe scope guardrails, and produce a `code-quality/<focus>/` audit **and actually apply the fixes in source**. Together they cover documentation, naming, modularity, testing, type safety, architecture, determinism, immutability, error handling, async correctness, validation boundaries, prompt-analysis isolation, performance, and the public API surface.
+Every prompt follows the same six-section structure: read the design docs, adopt a code-improvement role, trace the improvement loop, verify reality against intent in the codebase, observe scope guardrails, and produce a `prompt_results/code-quality-v2/<focus>/` audit **and actually apply the fixes in source**. Together they cover documentation, naming, modularity, testing, type safety, architecture, determinism, immutability, error handling, async correctness, validation boundaries, prompt-analysis isolation, performance, and the public API surface.
 
 | Prompt | Quality lens | Primary target |
 |---|---|---|
@@ -26,4 +26,4 @@ Every prompt follows the same six-section structure: read the design docs, adopt
 | [18-hot-path-performance.md](18-hot-path-performance.md) | Faster hot paths, identical output | Tick, rollup, and canonical hashing |
 | [19-public-api-surface-hygiene.md](19-public-api-surface-hygiene.md) | Curated, stable public exports | `public/` barrels and `api-manifest.json` |
 
-Run one prompt at a time. Each asks for its own `code-quality/<focus>/` output folder so results do not overwrite one another or the existing `agent-readiness/`, `testing-readiness/`, or `agent-sales-readiness/` audits.
+Run one prompt at a time. Each asks for its own `prompt_results/code-quality-v2/<focus>/` output folder so results do not overwrite one another or the existing `agent-readiness/`, `testing-readiness/`, or `agent-sales-readiness/` audits.

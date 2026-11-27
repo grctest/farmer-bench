@@ -1120,6 +1120,7 @@ const assessHiveSitingTool: Entry = {
   },
 };
 
+// @lat: [[environmental-sales-remediation#Tool contracts and perception]]
 export const quotesToolEntries: readonly OrderedToolDefinition[] = [
   getSpotQuote,
   getFuturesCurve,

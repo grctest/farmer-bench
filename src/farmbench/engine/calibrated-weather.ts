@@ -13,6 +13,7 @@ export const CALIBRATED_WEATHER_SOURCE = {
   tolerancePct: 10,
 } as const;
 
+// @lat: [[weather#Daily weather]]
 /** Ames/ISU Agronomy Farm station anchor (Plan 29 §D). */
 export const AMES_ANCHOR = {
   stationIds: ['USW00014933', 'AMW'],

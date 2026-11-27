@@ -13,6 +13,7 @@ export interface CropSaleRedirect {
   readonly unit?: string;
 }
 
+// @lat: [[marketing-channels#Unit-aware crop sale routing#Crop sale redirect]]
 /**
  * Route a crop product to sale tools that can actually accept its unit.
  * Bushel grain can reach the elevator; weight-unit lots (roots, hay, produce)

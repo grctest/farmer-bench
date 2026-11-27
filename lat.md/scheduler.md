@@ -67,3 +67,51 @@ Standing Night rules are free intents; a purchased asset is the priced equipment
 [[src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES]] is the floor and `get_action_capacity` reports the same slots. Crop-work tools bind a runnable machine/operator or queue work rather than charging a `proposed` order that never runs; [[src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder]] only treats crew as saturated when the schedulable budget is positive, so a zero productive-hours reserve cannot queue an otherwise free machine/operator as `phase_capacity`. Specialist root harvesters activate, and repairing a machine auto-resumes paused orders.
 
 The foreman staffing caveat is an open design item, not shipped behavior: [[src/farmbench/engine/delegation.ts#FOREMAN_SPAN_OF_CONTROL]] bounds direct reports, but [[src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState]] derives slots only from hands and the serviceable fleet. Installed automation returns its published net labour saving through [[src/farmbench/engine/automation-assets.ts#automationLabourHoursForState]] into [[src/farmbench/engine/scheduler/capacity.ts#overheadReserveHoursForState]], so hours saved less still-required hands change the schedulable budget once per day with a positive overhead floor.
+
+## Work-order planning helpers
+
+Pure planning and annotation helpers turn state into windows, gates, deadlines and spray labels for work-order tools.
+
+[[src/farmbench/tools/work-order-planning.ts]] is a helper module rather than a registered tool group: its exports are consumed by field-work and work-order handlers to derive timing windows, nitrogen gates, spray-label context and result annotations. It mirrors engine constants instead of accepting caller authority. See [[scheduler#Work orders]] for the order lifecycle these helpers annotate and [[tool-domains#Work-order tools]] for the handler path.
+
+### Planting windows and deadlines
+
+Planting windows are published in March-based run days and converted from the crop catalog where available.
+
+[[src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop]] prefers [[src/farmbench/engine/timing-curves.ts#calibratedPlantingCropForCrop]] and [[src/farmbench/engine/timing-curves.ts#CALIBRATED_PLANTING_WINDOWS]], falling back to [[src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES]]; when a catalog crop is supplied its `window`/`optimal_window` from [[src/farmbench/catalog/crops.ts#cropCalendarWindow]] become the published optimum while the slope still supplies the soil-temperature gate and late penalty tiers. The view type [[src/farmbench/tools/work-order-planning.ts#PlantingWindowView]] carries optimal start/end run days, optional catalog window fields, `minSoilTempC`, an optional `soilTempGateSource` (populated for pumpkin), `finalPlantingRunDay` from [[src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_DAYS]] and `lateTiers` converted from Jan-day ordinals. [[src/farmbench/tools/work-order-planning.ts#plantingWindowDeadlines]] emits `planting_window` `DeadlineObservation`s for unplanted fields without a pending order, keyed by field and crop, with `enablingTool: 'plant_field'` and sorted by due day. [[src/farmbench/tools/work-order-planning.ts#outsideCatalogWindowWarning]] returns a non-blocking `outside_catalog_window` reason when a plant or harvest day falls outside the catalog window, and [[src/farmbench/tools/work-order-planning.ts#plantingFrostStandFails]] draws a seeded frost override on the dedicated [[src/farmbench/tools/work-order-planning.ts#PLANTING_FROST_STREAM]] stream keyed by year, day and field.
+
+### Fall nitrogen and split-N staging
+
+Fall-N orders are gated by form, inhibitor and spring precipitation, and staged applications are annotated from completed order history.
+
+[[src/farmbench/tools/work-order-planning.ts#fallNitrogenOrderCheck]] is a no-op (`null`) unless the product is `fertilizer-n` and at least one of `form`, `inhibitorUsed` or `springPrecipMm` is supplied; it defaults an unrecognised form to `urea`, calls [[src/farmbench/engine/nutrient-recommendations.ts#fallNitrogenAssessment]] and maps a refusal to `FALL_N_GATED` in the returned [[src/farmbench/tools/work-order-planning.ts#FallNitrogenOrderCheck]]. [[src/farmbench/tools/work-order-planning.ts#splitNStagingNotes]] scans completed `fertilize_soil` orders for recorded `growthStageAtApplication`, warning `same_stage_split:second_layer_discounted` when every stage matches, returning `genuine_split:second_layer_counts_fully` when a distinct stage is present, and warning `single_pass_upfront:leaching_before_peak_demand` when no current stage is supplied but a prior one exists.
+
+### Spray legal context and standing
+
+Spray label gates are derived from persisted field stamps, with caller values treated only as overrides.
+
+[[src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer]] builds a `ZoneSprayLegalContext`: a pending harvest order's `dueDay` supplies `harvestDay`, remaining REI ticks minus the product's `reiHours` at [[src/farmbench/tools/work-order-planning.ts#SPRAY_HOURS_PER_TICK]] supply `hoursSinceApplication`, absolute day ordinals from `plantBackAppliedYear`/`plantBackAppliedDay` supply `plantBackElapsedDays`, and [[src/farmbench/engine/community.ts#nearestSensitiveNeighbour]] or the field's `distanceToWaterM` supplies `distanceToSensitiveM`; numeric caller values take precedence over each derived value. [[src/farmbench/tools/work-order-planning.ts#pricedSprayStandingMultiplier]] reads the same neighbour through [[src/farmbench/engine/community.ts#communityStandingMultiplier]] so a priced spray and its gate share one standing value, defaulting to 1 when no neighbour exists. The blocking-label taxonomy itself is pinned in [[tool-domains#Work-order tools]].
+
+### Activation view and spill records
+
+Small helpers annotate mutation results and record metered mixing-pad spills without changing work-order accounting.
+
+[[src/farmbench/tools/work-order-planning.ts#withActivationView]] stamps `workOrderId`, `workOrderStatus` (or `unknown`) and an optional `enablingTool` onto a [[src/farmbench/tools/registry-types.ts#ToolInvocationResult]], which is how a proposal that cannot bind resources stays visible to the agent; see [[tool-domains#Work-order tools]]. [[src/farmbench/tools/work-order-planning.ts#recordFertilizerSpill]] appends a bounded record to `extendedSystems.waste.spills` with an `SP-000N` id, `fertilizer:<productId>` material, kilogram quantity, field id, recorded/contained clock stamps and `reportingThresholdStatus: 'unconfigured'`; a `null` spill is a no-op.
+
+## Scheduler verification and missing-record pricing
+
+Missing operations-log records found by verification are counted and priced into a bounded re-filing cost.
+
+The helpers in [[src/farmbench/tools/registry/scheduler-verification.ts]] turn a [[src/farmbench/engine/verification.ts#VerificationOutcome]] into a ledger debit and an owner-hours charge, so an unpapered work pass has a real cost rather than a notice alone. The price is independent of check kind and of whether the operator is hired.
+
+### Missing-record findings
+
+Findings are counted from the canonical `missing_record:` reason prefix.
+
+[[src/farmbench/tools/registry/scheduler-verification.ts#missingRecordFindings]] returns the number of reasons in a `VerificationOutcome` that start with `missing_record:`, giving the pricing helper a single bounded count instead of parsing free-form text at each call site.
+
+### Priced re-filing
+
+The re-filing price and rework hours come from published operations-log constants and are capped.
+
+[[src/farmbench/tools/registry/scheduler-verification.ts#priceMissingRecord]] calls [[src/farmbench/engine/operations-log.ts#missingRecordCostCents]] and reads [[src/farmbench/engine/operations-log.ts#MISSING_RECORD_REWORK_HOURS]]; when the cost is zero it returns the state unchanged with zero hours, otherwise it books a `Re-filing missing field record` entry that debits `labor` and credits `cash`, recomputes `finance.cashCents` through [[src/farmbench/engine/ledger.ts#accountBalanceCents]], and adds `min(floor(findings), 2) * MISSING_RECORD_REWORK_HOURS` to `extendedSystems.wellbeing.workedHoursToday`, capped at 24 hours. See [[finance#Ledger]] for posting semantics and [[scheduler#Work orders]] for the passes that produce verification outcomes.

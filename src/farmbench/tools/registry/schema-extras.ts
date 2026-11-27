@@ -30,6 +30,7 @@ const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
  * Builds a closed JSON Schema containing all generated keys for the tool plus
  * the named extras. Extra keys keep their declared fragment when supplied.
  */
+// @lat: [[finance#Final finance parity pass]]
 export function schemaWithExtraArgs(
   name: string,
   domain: string,

@@ -22,4 +22,4 @@ These prompts audit information honesty and value: advice truth leakage, rumour 
 | [15-soil-lab-latency-farmer.md](15-soil-lab-latency-farmer.md) | Soil tests deliver delayed, noisy value rather than instant ground truth. |
 | [16-hidden-pressure-threshold-farmer.md](16-hidden-pressure-threshold-farmer.md) | Hidden pressure stays unpublished while noisy sightings and thresholds still drive treatments. |
 
-All results go to `agent-extra-readiness/information/<scenario>/`.
+All results go to `prompt_results/agent-extra-readiness/information/<scenario>/`.

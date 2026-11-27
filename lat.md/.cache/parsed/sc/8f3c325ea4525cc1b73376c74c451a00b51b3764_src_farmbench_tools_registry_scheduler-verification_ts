@@ -1,0 +1,2 @@
+v6:53801e129a134ab0e277187ce40a77c2f5167413
+{"path":"src/farmbench/tools/registry/scheduler-verification.ts","symbols":[{"name":"missingRecordFindings","kind":"function","startLine":11,"endLine":15,"signature":"function missingRecordFindings(outcome: VerificationOutcome): number {"},{"name":"priceMissingRecord","kind":"function","startLine":23,"endLine":75,"signature":"function priceMissingRecord("}],"timings":{"readMs":2.1053649999994377,"hashMs":0.02186000000074273,"cacheReadMs":1.395356000000902,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.4682390000016312}}

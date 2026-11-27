@@ -120,6 +120,7 @@ function withUpdatedBatchCounts(
   };
 }
 
+// @lat: [[v6-remediation#Settlement trust boundaries]]
 /**
  * Removes live head and writes `valueCents` down in the same step. The fine is
  * proportional, capped at book value, and forced to zero at zero head; a

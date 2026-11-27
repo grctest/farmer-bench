@@ -52,6 +52,7 @@ export function createOwnerLifecycle(): OwnerLifecycleState {
   return { status: 'active', landlordMode: false };
 }
 
+// @lat: [[community-welfare#Succession]]
 /**
  * Retirement removes active operator field labor (factor 0) and shifts the
  * farm to landlord/manager behavior without ending the run.

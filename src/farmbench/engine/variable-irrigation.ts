@@ -133,6 +133,7 @@ export function withIrrigationSettlement(
   return { ...field, vriSettlement: settlement } as FieldState;
 }
 
+// @lat: [[land-water#Farm utilities]]
 /** Stores bounded per-zone irrigation multipliers for a field. */
 export function setVariableIrrigation(
   state: FarmState,

@@ -84,6 +84,7 @@ export function precisionGridPrescription(
  * Purpose: the scout card must name the profile settlement uses. Owner: this
  * advisory module delegates to `profileForCropState`; Sync: pass a persisted
  * profile id or stage so a settled disease is not shadowed by a weed. */
+// @lat: [[precision-agronomy#Pest pressure]]
 export function pestProfileForCrop(
   cropId: string,
   components: {

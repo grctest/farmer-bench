@@ -76,6 +76,7 @@ export interface SplitGateResult {
  * split handler must agree so an advertised split is executable. Owner: apiary
  * engine; sync with SPLIT_MIN_* and the catalog requeening recovery window.
  */
+// @lat: [[livestock#Apiary#Shared apiary gates]]
 export function splitGate(
   entry: ApiaryState,
   ticks: number,

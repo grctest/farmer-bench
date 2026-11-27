@@ -43,4 +43,4 @@ Keep scope focused on agentic farming operations and system functionality — ho
 
 ## 6. Deliverables
 
-Create a new folder named `testing-readiness/incapacitated-owner-hired-cover-farmer/` in the root of the project (separate from `agent-readiness/`). Within it create markdown documents per stage, citing the relevant `lat.md` docs and source files, recording which tools locked/unlocked and when, and finish with `findings-and-fixes.md` ranked by severity with exact file/symbol-level fixes.
+Create a new folder named `prompt_results/testing-readiness/incapacitated-owner-hired-cover-farmer/` under `prompt_results/` (separate from `agent-readiness/`). Within it create markdown documents per stage, citing the relevant `lat.md` docs and source files, recording which tools locked/unlocked and when, and finish with `findings-and-fixes.md` ranked by severity with exact file/symbol-level fixes.

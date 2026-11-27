@@ -78,6 +78,7 @@ export function disasterAidDedupeKey(
 }
 
 /** Shared disaster-aid tool entries constant used across registry construction. */
+// @lat: [[tool-plumbing#Machinery and operations tools]]
 export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 59.95,

@@ -150,6 +150,7 @@ export function installedAutomationLoadKw(state: FarmState): number {
     );
 }
 
+// @lat: [[land-water#Farm utilities]]
 /** True when power reaches automated equipment at the installed load. */
 export function powerAvailable(state: FarmState): boolean {
   const power = state.extendedSystems?.power;

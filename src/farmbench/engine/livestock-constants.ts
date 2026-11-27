@@ -46,6 +46,7 @@ export const WATER_TEST_FEE_CENTS = 750;
  */
 export const MANURE_HANDLING_CENTS_PER_HEAD_DAY = 1;
 
+// @lat: [[livestock#Herds]]
 export const HERD_HOUSING_CAPS: Readonly<Record<string, number>> = {
   layer: 1500,
   broiler: 2500,

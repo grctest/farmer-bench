@@ -155,6 +155,7 @@ function tierToRunDay(
   };
 }
 
+// @lat: [[scheduler#Work-order planning helpers#Planting windows and deadlines]]
 /**
  * Canonical planting window in March-based run days, or null when unpublished.
  * When the catalog crop definition is supplied its `window`/`optimal_window`

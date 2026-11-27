@@ -60,6 +60,7 @@ export function moistureNoiseMultiplier(
   return Math.max(0.2, Math.min(1, multiplier));
 }
 
+// @lat: [[land-water#Farm utilities]]
 /** Returns advice from a noisy reading of field moisture. */
 export function sensorIrrigationAdvice(
   field: FieldState,

@@ -51,3 +51,33 @@ Tool arguments are normalized at the invoke boundary so persisted aliases do not
 The `manage_bees` tool dispatches more actions than its handler file name suggests, each with its own state effect.
 
 [[src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesWater]] and [[src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesFeed]] sustain colonies, while [[src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesTreat]], [[src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesRequeue]], [[src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesSplit]], and [[src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesReposition]] manage health and colony structure. [[src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesGrade]], [[src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesExtraction]], [[src/farmbench/tools/livestock/registry-livestock-bees-storage.ts#manageBeesStorage]], and [[src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesForage]] handle harvest and stores. [[src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesStanding]] derives buyer standing, while `plan_move` via [[src/farmbench/tools/livestock/registry-apiary-upkeep.ts#planHiveMove]] and `stand_upkeep` via [[src/farmbench/tools/livestock/registry-apiary-upkeep.ts#manageApiaryUpkeep]] are also routed through the single tool; `extraction` with `quantityKg` mutates the lot.
+
+## Negotiation session redaction
+
+Negotiation sessions are projected into a public shape before any response reaches an agent.
+
+The helper in [[src/farmbench/tools/registry/advanced-systems-negotiation.ts]] exists so hidden reservation prices stay engine-internal while the observable session fields remain inspectable. It is a pure projection over farm state and never mutates negotiation state.
+
+### Public negotiation sessions
+
+The projection filters sessions by id and omits every hidden reservation-price field.
+
+[[src/farmbench/tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions]] reads `state.negotiation?.sessions`, applies an optional `sessionId` filter and maps each session to `id`, counterparty id/kind, subject kind/id, status, opened and expires year/day, `maxRounds`, `relationshipScore`, the optional `relationshipFactor`, `offers` and `agreedPriceCents` from [[src/farmbench/engine/negotiation.ts#negotiationAgreedPriceCents]]. Reservation prices are deliberately absent from the returned shape, so an agent cannot recover a counterparty's hidden bound by listing sessions. See [[tool-catalog#Tool catalog#Info, compliance, and systems]] for where these tools are registered.
+
+## Variable-rate application tool
+
+The VRA tool persists approved per-zone rates and audits every applied line without settling lime.
+
+[[src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply]] is a single `field_work` entry at order 16.6, action `variable_rate`, phase `M/A/E`. It mutates `field.prescriptions` and `field.zoneApplicationLogs` with deterministic ids so a replay of the same field/zone/product on the same day is a no-op. Rejection codes follow [[tool-domains#Result codes]].
+
+### variable_rate_apply entry
+
+The entry validates a bounded batch and reports per-zone outcomes before applying any mutation.
+
+`zoneRates`, `zone_rates` or `items` must be a non-empty array or the handler returns `VALIDATION_ERROR` with `zoneRates[] is required`; more than 25 entries return `BATCH_TOO_LARGE` with `max: 25`. An unknown explicit `fieldId`/`field_id` returns `UNKNOWN_ID`. Per entry, a missing or unknown zone yields `OBS_ERRORS.zoneNotFound` from [[src/farmbench/engine/zone-observability.ts#OBS_ERRORS]]; a `lime` or `lime:*` product returns `UNSUPPORTED_PRODUCT` with a `redirect` to `apply_lime`; a missing product or a non-finite/non-positive `ratePerAcre` (or `rate_lb_ac`) returns `VALIDATION_ERROR`. Accepted entries carry the ids of matching prescriptions and a note distinguishing a planned match from an ad-hoc zone rate. If nothing is approved the state is returned unchanged with only `results` and a `summary`; otherwise the mutation pass mirrors realism zones into `managementZones` when absent, writes `applied` prescriptions with `unit: 'lb/ac'` and the clock's year/day, appends `ZoneApplicationLogEntry` lines only for non-replayed work orders, enriches successful results with `prescriptionIds`, and returns `mutated: true` plus an `applicationLog` whose work order ids are `VRA-<field>-<year>-<day>-<zone>-<product>`.
+
+### Field zone id resolution
+
+Zone membership is resolved across both the realism and management-zone seams.
+
+[[src/farmbench/tools/registry/observability-variable-rate.ts#fieldZoneIds]] unions `field.zones[].id` with `field.managementZones[].id` into a deduplicated set, so a rate aimed at a realism zone is still recognised when the field only declares management zones, and vice versa.

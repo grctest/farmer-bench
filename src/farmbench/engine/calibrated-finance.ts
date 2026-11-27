@@ -525,6 +525,7 @@ export interface LenderUnderwritingInputs {
   readonly dscr: number;
 }
 
+// @lat: [[finance#Credit and debt]]
 /** Commercial denial reason, or null when the loan clears the screen. */
 export function commercialDenialReason(
   input: LenderUnderwritingInputs,

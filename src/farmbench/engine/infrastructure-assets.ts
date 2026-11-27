@@ -129,6 +129,7 @@ export const SHED_SQ_FT_PER_IMPLEMENT = 200;
  */
 export const SANDBAGGING_COST_CENTS = 25_000;
 
+// @lat: [[land-water#Farm utilities]]
 /** Asset kinds tracked by the infrastructure inventory. */
 export const INFRASTRUCTURE_ASSET_KINDS = [
   'ditch',

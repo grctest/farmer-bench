@@ -38,6 +38,7 @@ export interface GridSnapshot {
 }
 
 /** Serializes a field grid + dirty bits with an FNV checksum over rasters. */
+// @lat: [[spatial-internals#Grid IO]]
 export function snapshotGrid(
   field: FieldGrid,
   dirty: DirtyChunks,

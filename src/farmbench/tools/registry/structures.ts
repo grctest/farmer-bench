@@ -126,6 +126,7 @@ function structureSaleGrossCents(
   return structureResaleValueAtCondition(structure);
 }
 
+// @lat: [[tool-plumbing#Structure sale and build tools#Structure tool entries]]
 /** Shared structure sale tool entries constant used across structure calculations. */
 export const structuresToolEntries: readonly OrderedToolDefinition[] = [
   {

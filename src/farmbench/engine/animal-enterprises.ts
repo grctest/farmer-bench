@@ -227,6 +227,7 @@ export type AnimalEnterpriseResult =
       readonly enablingTool?: string;
     };
 
+// @lat: [[livestock-systems#Routine procedures]]
 /** Takes one annual wool clip and creates a saleable wool lot. */
 export function shearWool(
   state: FarmState,

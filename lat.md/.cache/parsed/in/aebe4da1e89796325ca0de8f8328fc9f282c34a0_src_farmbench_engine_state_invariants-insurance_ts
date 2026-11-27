@@ -1,0 +1,2 @@
+v6:7e00499b7cd1a23408551b489a62c9ae2412d563
+{"path":"src/farmbench/engine/state/invariants-insurance.ts","symbols":[{"name":"assertInsuranceState","kind":"function","startLine":14,"endLine":107,"signature":"function assertInsuranceState(state: FarmState): void {"}],"timings":{"readMs":2.1357549999993353,"hashMs":0.03801899999962188,"cacheReadMs":1.4030459999994491,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7714670000023034}}

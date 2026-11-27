@@ -1,0 +1,2 @@
+v6:c977315f0eaccd343aa2dbda507e2bb6b54cc77a
+{"path":"src/farmbench/engine/forage-constants.ts","symbols":[{"name":"FORAGE_TEST_TURNAROUND_DAYS","kind":"const","startLine":4,"endLine":4,"signature":"const FORAGE_TEST_TURNAROUND_DAYS = 3;"}],"timings":{"readMs":1.7970160000004398,"hashMs":0.02373000000079628,"cacheReadMs":1.4067959999993036,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.10392900000078953}}

@@ -1,0 +1,2 @@
+v6:53704291de041cd4970775e3bfd063cdba335cd1
+{"path":"src/farmbench/engine/vaccine-efficacy.ts","symbols":[{"name":"vaccineEfficacy","kind":"function","startLine":6,"endLine":9,"signature":"function vaccineEfficacy(state: FarmState): number {"}],"timings":{"readMs":1.7866350000003877,"hashMs":0.01653000000078464,"cacheReadMs":1.3957269999991695,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.18733900000006543}}

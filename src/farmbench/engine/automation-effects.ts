@@ -502,6 +502,7 @@ function autoGrainDrying(
   };
 }
 
+// @lat: [[scheduler#Capital automation]]
 /** Applies the Night effect for one installed asset kind. */
 export function applyAutomationEffect(
   state: FarmState,

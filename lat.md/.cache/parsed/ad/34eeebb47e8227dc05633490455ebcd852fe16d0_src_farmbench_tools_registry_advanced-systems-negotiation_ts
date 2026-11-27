@@ -1,0 +1,2 @@
+v6:168ee25495ca598c02579c15f95a2ae7d8db2cb3
+{"path":"src/farmbench/tools/registry/advanced-systems-negotiation.ts","symbols":[{"name":"publicNegotiationSessions","kind":"function","startLine":8,"endLine":32,"signature":"function publicNegotiationSessions("}],"timings":{"readMs":2.266093999998702,"hashMs":0.020150000000285218,"cacheReadMs":1.3335659999975178,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3440389999996114}}

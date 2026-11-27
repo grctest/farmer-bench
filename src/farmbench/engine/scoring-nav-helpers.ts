@@ -23,6 +23,7 @@ export function bounded(
     : fallback;
 }
 
+// @lat: [[scoring#NAV and outcomes#Optional NAV buckets and settlement posting]]
 /**
  * Book value of registered infrastructure assets: published registration cost
  * scaled by persisted condition, with a failed asset carrying one repair-cost

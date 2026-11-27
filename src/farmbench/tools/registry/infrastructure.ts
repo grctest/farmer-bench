@@ -97,6 +97,7 @@ export function dryingHeatShare(
 }
 
 /** Shared infrastructure tool entries constant used across registry construction. */
+// @lat: [[tool-plumbing#Machinery and operations tools]]
 export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 59.91,

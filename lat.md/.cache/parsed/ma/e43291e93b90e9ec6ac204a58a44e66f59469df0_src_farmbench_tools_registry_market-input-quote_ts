@@ -1,0 +1,2 @@
+v6:828c0d56eef5ac1ad4caae1ba5ce2b028a1f9b0b
+{"path":"src/farmbench/tools/registry/market-input-quote.ts","symbols":[{"name":"scheduledInputEta","kind":"function","startLine":26,"endLine":50,"signature":"function scheduledInputEta("},{"name":"inputMarketQuote","kind":"function","startLine":54,"endLine":144,"signature":"function inputMarketQuote("}],"timings":{"readMs":2.2479439999988244,"hashMs":0.023519000002124812,"cacheReadMs":1.4228380000022298,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8830769999985932}}

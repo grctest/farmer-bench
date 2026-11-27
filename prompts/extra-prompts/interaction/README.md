@@ -18,4 +18,4 @@ These prompts audit cross-domain interaction: domain activation versus the stati
 | [11-wear-breakdown-capacity-farmer.md](11-wear-breakdown-capacity-farmer.md) | Wear, breakdown, lay-up and repair delay rebind dispatch capacity and charge finance. |
 | [12-fuel-reserve-gating-farmer.md](12-fuel-reserve-gating-farmer.md) | Fuel burn, tank reserve and delivery gate field work and post real costs. |
 
-All results go to `agent-extra-readiness/interaction/<scenario>/`.
+All results go to `prompt_results/agent-extra-readiness/interaction/<scenario>/`.

@@ -18,4 +18,4 @@ These prompts audit what the agent can actually see: observation slices, notice 
 | [11-observation-delta-integrity-farmer.md](11-observation-delta-integrity-farmer.md) | Observation deltas report only real changes that reconcile to the full observation. |
 | [12-prompt-budget-truncation-farmer.md](12-prompt-budget-truncation-farmer.md) | Final prompt-window trimming preserves decision-critical alerts, deadlines and enabling tools. |
 
-All results go to `agent-extra-readiness/observability/<scenario>/`.
+All results go to `prompt_results/agent-extra-readiness/observability/<scenario>/`.

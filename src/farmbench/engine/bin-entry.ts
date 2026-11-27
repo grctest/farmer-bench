@@ -265,6 +265,7 @@ export function binSafetyStatus(
   };
 }
 
+// @lat: [[environmental-systems#Worker safety]]
 /** Records an entry and applies a dust/fire consequence when risk is high. */
 export function recordBinEntry(
   state: FarmState,

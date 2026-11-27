@@ -22,4 +22,4 @@ These prompts audit the zone and raster contract: burn thresholds, partial-cover
 | [15-field-delta-codec-farmer.md](15-field-delta-codec-farmer.md) | Replay uses the live grid-chunk delta codec, not the bench codec. |
 | [16-rollup-cache-coherence-farmer.md](16-rollup-cache-coherence-farmer.md) | Zone rollups are invalidated on every dirty tick so cell changes reach quality and NAV. |
 
-All results go to `agent-extra-readiness/spatial/<scenario>/`.
+All results go to `prompt_results/agent-extra-readiness/spatial/<scenario>/`.

@@ -4,7 +4,7 @@ Seven focused audit families for the parts of FarmBench that are neither a produ
 
 Every prompt follows the six-section audit structure and is deliberately suspicious: a documented helper with no live caller, an advisory-only record, a stale view, or a guarantee that cannot change a decision is a **finding**, not a passing result. Each names a suspected seam, requires live-caller tracing, and demands evidence via file/symbol chains or fixed-seed `--seed 1` probes.
 
-Results go to `agent-extra-readiness/<category>/<scenario>/`, kept separate from `agent-readiness/`, `agent-sales-readiness/` and `testing-readiness/` so runs do not clobber one another. Run one prompt at a time.
+Results go to `prompt_results/agent-extra-readiness/<category>/<scenario>/`, kept separate from `agent-readiness/`, `agent-sales-readiness/` and `testing-readiness/` so runs do not clobber one another. Run one prompt at a time.
 
 | Category | Scope | Prompts |
 |---|---|---|

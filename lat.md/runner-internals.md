@@ -75,3 +75,13 @@ Prompt observations are cached by state identity and options, and result sizing 
 Replay frames expose committed state for inspection, and perturbation rewrites only the prompt surface.
 
 [[src/farmbench/runner/replay-cursor.ts#buildFullReplayTimeline]] and [[src/farmbench/runner/replay-cursor.ts#seekCursor]] assemble and seek a frame timeline, with [[src/farmbench/runner/replay-cursor.ts#formatFrameDiff]] rendering changes. [[src/farmbench/runner/perturbation.ts#PERTURBATION_PROFILE_IDS]] enumerates profiles, [[src/farmbench/runner/perturbation.ts#applyPromptPerturbation]] rewrites the prompt, and [[src/farmbench/runner/perturbation.ts#translatePerturbedCall]] maps renamed calls back to canonical tools.
+
+## Scripted recovery
+
+[[src/farmbench/runner/scripted-recovery.ts]] houses the daily machinery restoration and cash-reserve draw for scripted runs, keeping the long year loop focused on field operations.
+
+[[src/farmbench/runner/scripted-recovery.ts#recoverScriptedMachinery]] runs before a scripted field's work each day. It selects paused/queued work orders with `effectData` for the field, and for each finds the bound machine (throwing `TypeError` on a dangling reference) and books a `repair_machine` at `conditionGain: 20` only when the machine is out of service or [[src/farmbench/engine/machinery.ts#machineGrounded]], and is not already awaiting the shop (`outOfService` with a `readyTick`). `MACHINE_AT_FULL_CONDITION` and `INSUFFICIENT_CASH` are tolerated, the latter skipping the outage. Harvest orders also repair their configured or recorded header, and a machine still grounded after repair is skipped rather than resumed. Resumption uses `activate_work_order` with `operatorId: 'W-owner'`; a fixed set of timing/availability codes (`SMOKE_RESTRICTED`, `LIGHTNING_WINDOW`, `OPERATOR_EXHAUSTED`, `OWNER_HOURS_EXCEEDED`, `MACHINE_OUT_OF_SERVICE`) is tolerated and every other code aborts. The primary machine is repaired with no tolerated failure code, while other work machines (plant, implement, harvest and header) are repaired at `conditionGain: 45` with the two benign codes tolerated.
+
+[[src/farmbench/runner/scripted-recovery.ts#borrowScriptedOperatingReserve]] draws operating credit when cash falls below the target reserve, capped by `operatingLineCents - debtCents`, and throws on any `borrow_operating_line` failure so a hidden bailout cannot make a scripted result look healthier than the farm.
+
+The accepted error-code sets mirror the work-order activation and lending guards behind [[tools#Dispatcher sessions]]; a new guard code must be added here and in the dispatcher contract together.

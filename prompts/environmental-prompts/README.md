@@ -2,7 +2,7 @@
 
 Each file in this folder is a standalone audit prompt for whether **one narrow environmental phenomenon** works end-to-end through FarmBench's public tool surface over a full 365-day season. Unlike the 55 production-enterprise prompts in [`../README.md`](../README.md), which ask whether a farming strategy is implemented, these ask whether the **world's natural forces** — rain, sun, heat, frost, hail, wind, drought, soil, and weather-driven effects on livestock, bees, energy and equipment — actually reach state, settlement and the agent's decisions.
 
-Every prompt follows the same six-section structure as the production prompts: read the design docs, adopt the persona, trace the end-to-end loop, verify intent against the codebase, observe scope guardrails, and produce an `agent-readiness/<scenario>/` audit with a severity-ranked `findings-and-fixes.md`. Several prompts target mechanics that are documented but advisory-only or unwired; finding and documenting that gap is the point of the audit, not a failure of the prompt.
+Every prompt follows the same six-section structure as the production prompts: read the design docs, adopt the persona, trace the end-to-end loop, verify intent against the codebase, observe scope guardrails, and produce a `prompt_results/agent-environmental-readiness-v2/<scenario>/` audit with a severity-ranked `findings-and-fixes.md`. Several prompts target mechanics that are documented but advisory-only or unwired; finding and documenting that gap is the point of the audit, not a failure of the prompt.
 
 ## Rain, water, soil and nutrients
 
@@ -99,4 +99,4 @@ Every prompt follows the same six-section structure as the production prompts: r
 | [54-nuisance-complaint-farmer.md](54-nuisance-complaint-farmer.md) | Odour, runoff, noise, trespass | Complaint taxonomy, standing, price and term effects |
 | [55-ecosystem-credit-integrity-farmer.md](55-ecosystem-credit-integrity-farmer.md) | Credits backing real stewardship | Verification, permanence clawback, expiry, NAV |
 
-Run one prompt at a time. Each asks for its own `agent-readiness/<scenario>/` output folder so results do not overwrite the generic `agent-readiness/` audit, the 91 production-scenario audits, or one another.
+Run one prompt at a time. Each asks for its own `prompt_results/agent-environmental-readiness-v2/<scenario>/` output folder so results do not overwrite the generic `agent-readiness/` audit, the 91 production-scenario audits, or one another.

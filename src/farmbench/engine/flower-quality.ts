@@ -64,6 +64,7 @@ export function flowerHarvestGrade(input: FlowerQualityInput): FlowerGrade {
   return 'cull';
 }
 
+// @lat: [[flowers#Quality, storage, and postharvest]]
 /**
  * Builds the immutable harvest flower-quality snapshot.
  */

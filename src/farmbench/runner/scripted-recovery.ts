@@ -36,6 +36,7 @@ interface ScriptedMachineryIds {
  * Owner: scripted runner. Sync: mirrors the work-order activation guards; any
  * new accepted error code must be added here and in the dispatcher contract.
  */
+// @lat: [[runner-internals#Scripted recovery]]
 export async function recoverScriptedMachinery(
   session: ToolSession,
   invoke: ScriptedInvoke,

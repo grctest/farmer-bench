@@ -137,6 +137,7 @@ export type AutomationResult =
   | { readonly ok: true; readonly state: FarmState; readonly costCents: number }
   | { readonly ok: false; readonly code: string };
 
+// @lat: [[scheduler#Capital automation]]
 /** Buys and installs one automation asset after scale and cash gates. */
 export function buyAutomationAsset(
   state: FarmState,

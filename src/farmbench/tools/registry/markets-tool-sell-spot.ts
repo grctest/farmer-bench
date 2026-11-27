@@ -95,6 +95,7 @@ function attemptedSpotPriceArgs(
   return IGNORED_SALE_PRICE_ARGS.filter((key) => input[key] !== undefined);
 }
 
+// @lat: [[marketing-channels#Advice-led spot decisions]]
 export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 22,
