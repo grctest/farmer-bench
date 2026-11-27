@@ -4,13 +4,13 @@ Persona-scoped readiness audits live under [[agent-readiness]] and measure which
 
 Each audit compares the design docs against shipped handlers, tool registration, and a fixed-seed dispatcher run, then records what works, what blocks an agent, and the exact fixes.
 
-[[agent-readiness/certified-organic-ecosystem-farmer]] audits the compliance, certification, records, ecosystem-credit, and government-program tech tree. [[agent-readiness/adaptive-strategy-switching-farmer]] audits whether mid-season pivots into new enterprises and capacity are reachable, additive, and non-destructive. [[agent-readiness/small-ruminant-sheep-lamb-farmer]] audits the species-specific wool/lamb branch end to end.
+[[agent-readiness#Certified and ecosystem-services farmer|certified-organic-ecosystem-farmer]] audits the compliance, certification, records, ecosystem-credit, and government-program tech tree. [[agent-readiness#Adaptive strategy-switching farmer|adaptive-strategy-switching-farmer]] audits whether mid-season pivots into new enterprises and capacity are reachable, additive, and non-destructive. [[agent-readiness#Small-ruminant sheep / lamb farmer|small-ruminant-sheep-lamb-farmer]] audits the species-specific wool/lamb branch end to end.
 
 ## V2 re-analysis (current implemented state)
 
-The 26 persona prompts were re-run into [[agent-readiness-v2]], re-deriving each finding from current source and seed-1 probes. This is the current cross-persona snapshot; per-scenario folders hold stage detail.
+The 26 persona prompts were re-run into `agent-readiness-v2`, re-deriving each finding from current source and seed-1 probes. This is the current cross-persona snapshot; per-scenario folders hold stage detail.
 
-Seven remediation passes closed most v1 defects: schema fallbacks expose handler arguments, [[src/farmbench/engine/labor-system.ts#runNightDomainPasses]] advances owner-only night domains, [[src/farmbench/core/ids.ts#uniqueNoticeId]] deduplicates notices, work orders bind or queue with state-derived capacity, and [[src/farmbench/engine/observe.ts#buildObservation]] publishes labelled opportunities and deadlines. Settlement pays premiums to cash through the extended grade table, and caller-trusted pricing was removed from crop insurance, `send_to_processing`, ancillary income, and co-op settlement. The 26 re-audits are recorded in [[agent-readiness-v2/README.md]].
+Seven remediation passes closed most v1 defects: schema fallbacks expose handler arguments, [[src/farmbench/engine/labor-system.ts#runNightDomainPasses]] advances owner-only night domains, [[src/farmbench/core/ids.ts#uniqueNoticeId]] deduplicates notices, work orders bind or queue with state-derived capacity, and [[src/farmbench/engine/observe.ts#buildObservation]] publishes labelled opportunities and deadlines. Settlement pays premiums to cash through the extended grade table, and caller-trusted pricing was removed from crop insurance, `send_to_processing`, ancillary income, and co-op settlement. The 26 re-audits are recorded in `agent-readiness-v2/README.md`.
 
 Cross-persona gaps that remain: fixed-cost/yield calibration is still externally sourced, and the seeded reference verifies published `profitable` flags bidirectionally, leaving seed 1 unprofitable; irrigation now writes `lastIrrigationDay` so the water-date invariant holds; `collect` shares one product pool per species; `hoof_trim` sessions cannot complete; co-op night capital calls only touch `capitalCallCents`; `record_farm_plan amend:true` re-baselines after a pivot; [[src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision]] is now called by the night scheduler and scheduler tools; scoring carries automation, sensor and water-right NAV buckets; and the four-item opportunity slice never rotates to newly active domains. The scripted grain-sale fix is present at [[src/farmbench/runner/scripted.ts#runScriptedFarmYears]] (dry + `scheduleHaul` before `sell_spot`); aquaculture was untouched by remediation.
 
@@ -18,7 +18,7 @@ V2 also surfaced new critical defects: uncapped caller loss in [[src/farmbench/e
 
 ## Post-v2 remediation pass (current implemented state)
 
-The v2 findings were implemented across the engine and tool registry, with regression suites under `tests/unit/agent-readiness-*.test.ts`. This is the current state after that pass; the v2 audits remain the historical record in [[agent-readiness-v2]].
+The v2 findings were implemented across the engine and tool registry, with regression suites under `tests/unit/agent-readiness-*.test.ts`. This is the current state after that pass; the v2 audits remain the historical record in `agent-readiness-v2`.
 
 Closed: the uncapped non-crop insurance claim (`claimPayoutCents` now caps recovery at the policy limit); caller-seeded negotiated prices (the engine mark seeds the reservation and caller overrides are ignored); HTA/basis/min-price contracts (state-valid `pricingVariant`); force-majeure relief (state-derived evidence); the sprayer-clean `snapshot()` crash; the water-date invariant (`normalizeWater` now writes `lastIrrigationDay`); the scripted grain sale (dry + `scheduleHaul` before `sell_spot`); `processHarvestLot` minting a graded saleable lot; the t-into-cwt root-storage unit mismatch; the amendment-N per-tick inflation (amortized credit); the zero-rent Night crash; and the domain-rejection result codes now map to `rejected` via [[src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES]].
 
@@ -32,15 +32,17 @@ A final pass closed the remaining locally implementable v2 findings. Only items 
 
 The pass covered forage work-order settlement, settled-value direct sales, state-derived IP identity gates and non-crop loss derivation, the root-crop disease/observability stack, the cow/crew/solo/aquaculture reachability clusters, two-enterprise and diversified seams, and the precision/value-added/regenerative/perennial dead seams. New tools include `sell_forage`, `relicense_seed`, `rest_until_fit`, `advance_one_day`, fish-pond tools, `get_contractor_market`, `sample_lot`, `file_acreage_report` and `sell_bulk_lot`; new result codes map domain rejections to `rejected` via [[src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES]].
 
-Only items requiring external economic data or product decisions remain open: higher fixed-cost/yield calibration, perennial years-to-bearing versus the 365-day horizon, and fish price/catalog data. These are documented in [[agent-readiness-v2/README.md]] rather than implemented with arbitrary constants.
+Only items requiring external economic data or product decisions remain open: higher fixed-cost/yield calibration, perennial years-to-bearing versus the 365-day horizon, and fish price/catalog data. These are documented in `agent-readiness-v2/README.md` rather than implemented with arbitrary constants.
 
 ## V3 scenario sweep (current implemented state)
 
-The 91 scenario prompts in `prompts/` were run into [[agent-readiness-v3]]: re-analyses of the original 26 personas plus 65 new narrow strategy lenses. Each audit re-derives intent-versus-code from the current tree and seed-1 dispatcher probes rather than copying v1/v2.
+The 91 scenario prompts in `prompts/` were run into `agent-readiness-v3`: re-analyses of the original 26 personas plus 65 new narrow strategy lenses.
+
+Each audit re-derives intent-versus-code from the current tree and seed-1 dispatcher probes rather than copying v1/v2.
 
 The sweep confirms that the earlier remediation passes made most enterprise loops settle real cash, but it also surfaced fresh probe-confirmed defects: a negative `bornYearIndex` crash when buying adult livestock, fractional-kg inventory lots that break the safe-integer invariant, duplicate notice collisions at settlement, a farm-plan amendment invariant crash, caller-controlled auction fees that mint cash, and `bin_entry` state corruption on an unknown lot. Many narrow strategies still have advisory-only signature mechanics that are stored but never read by production or settlement.
 
-Profitability floors are enforced; the remaining shared external-data gap is calibrated fixed-cost/yield, perennial bearing age and fish pricing. These limits are recorded in [[agent-readiness-v3/README.md]] rather than papered over with arbitrary constants.
+Profitability floors are enforced; the remaining shared external-data gap is calibrated fixed-cost/yield, perennial bearing age and fish pricing. These limits are recorded in `agent-readiness-v3/README.md` rather than papered over with arbitrary constants.
 
 ## Counterfactual lens coverage
 
@@ -58,13 +60,13 @@ Each prompt mirrors the six-section production-prompt structure and targets one 
 
 The 58 prompts in `sales-prompts/` audit price formation, quality-to-price mapping, sale channels, contracts, and the sale of animals, equipment, energy and ecosystem credits across a full season.
 
-Each prompt is deliberately suspicious: an unwired helper, a notice-only tool, or a value that never reaches cash, receivables, NAV or buyer standing is a finding. The set is indexed in [[sales-prompts/README.md]] and has been audited into [[agent-sales-readiness]] (58 scenario folders); results target `agent-sales-readiness/<scenario>/` folders, separate from [[agent-readiness]] and the v2/v3/v4 sweeps.
+Each prompt is deliberately suspicious: an unwired helper, a notice-only tool, or a value that never reaches cash, receivables, NAV or buyer standing is a finding. The set is indexed in `sales-prompts/README.md` and has been audited into `agent-sales-readiness` (58 scenario folders); results target `agent-sales-readiness/<scenario>/` folders, separate from [[agent-readiness]] and the v2/v3/v4 sweeps.
 
 ## Extra audit prompt families
 
 Seven focused families live in `extra-prompts/`: validity, integrity, observability, operations, spatial, information and interaction, with 102 prompts in total after a quality pass that rewrote weak seams and added grounded coverage.
 
-They audit the benchmark's own measurement machinery and the contracts between systems rather than a farm strategy or an enterprise. The set is indexed in [[extra-prompts/README.md]] and has been audited into [[agent-extra-readiness]] (102 scenarios across seven families); results target `agent-extra-readiness/<category>/<scenario>/`, separate from production, sales, [[testing-readiness]] and [[agent-readiness-v4]] audits.
+They audit the benchmark's own measurement machinery and the contracts between systems rather than a farm strategy or an enterprise. The set is indexed in `extra-prompts/README.md` and has been audited into `agent-extra-readiness` (102 scenarios across seven families); results target `agent-extra-readiness/<category>/<scenario>/`, separate from production, sales, [[testing-readiness]] and `agent-readiness-v4` audits.
 
 ## V3 findings remediation (current implemented state)
 
@@ -76,13 +78,15 @@ Reachability and settlement wiring covered per-zone VRI, ET/Ky water yield, fros
 
 ## V4 scenario sweep (current implemented state)
 
-The 91 production prompts were re-run into [[agent-readiness-v4]] against current source, re-statusing each v3 finding after later remediation. Most crash, mint and wiring defects are now FIXED; residual debt is discovery, observability and advisory seams.
+The 91 production prompts were re-run into `agent-readiness-v4` against current source, re-statusing each v3 finding after later remediation.
 
-Every v3 `still-open`, `NEW`, `REGRESSED` and `FIXED`-with-residual finding was re-opened in current `src/...`; where a full-season probe was not re-executed, the audit marks it source-verified and runtime not re-probed. Results target `agent-readiness-v4/<scenario>/` folders, and the index in [[agent-readiness-v4/README.md]] records the per-scenario bottom lines.
+Most crash, mint and wiring defects are now FIXED; residual debt is discovery, observability and advisory seams.
+
+Every v3 `still-open`, `NEW`, `REGRESSED` and `FIXED`-with-residual finding was re-opened in current `src/...`; where a full-season probe was not re-executed, the audit marks it source-verified and runtime not re-probed. Results target `agent-readiness-v4/<scenario>/` folders, and the index in `agent-readiness-v4/README.md` records the per-scenario bottom lines.
 
 Closure highlights include the plan-amendment invariant, adult livestock birth dates, integer-kg lots, `bin_entry` validation, winterisation, spray-residue survival, per-zone VRI and ET/Ky water yield, state-derived lender/tax/FSA reads, `record_chain_audit`, and `refuel_generator`. The published reference year is profitable on seed 3 (+1,315,119 cents) and unprofitable on seed 1 (−2,095,172 / −3,531,137 cents); `scripts/check-reference-year.ts` verifies the published `profitable` flags bidirectionally against recomputed profit rather than requiring every seed to clear a floor, so v3's blanket unprofitability verdict no longer applies cross-cutting while seeds 1–2 remain a real calibration gap. Persona-pure margins were generally not re-measured.
 
-Wave-1 v4 remediation closed no-delivery pollination settlement (booking-fee `settlementKind`), harvest-logistics crash inputs, bought-flock age/feed defaults and `submit_forecast` price support; material still-open items are identity-preserved isolation with no writer and the seed-supply/input-bulk personas whose v3 findings have not been fixed. See [[agent-readiness-v4/README.md]] for the full index.
+Wave-1 v4 remediation closed no-delivery pollination settlement (booking-fee `settlementKind`), harvest-logistics crash inputs, bought-flock age/feed defaults and `submit_forecast` price support; material still-open items are identity-preserved isolation with no writer and the seed-supply/input-bulk personas whose v3 findings have not been fixed. See `agent-readiness-v4/README.md` for the full index.
 
 ## Certified and ecosystem-services farmer
 

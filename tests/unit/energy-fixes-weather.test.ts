@@ -79,7 +79,7 @@ async function toolCall(
   return result as unknown as LooseToolResult;
 }
 
-// @lat: [[tests/unit#Energy weather and annual settlement readouts]]
+// @lat: [[tests/unit#Automation and energy readiness fixes#Energy weather and annual settlement readouts]]
 describe('energy fixes: weather regime and annual horizon', () => {
   test('F-07 status publishes the regime-adjusted weather used by settlement', async () => {
     const state = withWetRegime(withSolarSite(120));

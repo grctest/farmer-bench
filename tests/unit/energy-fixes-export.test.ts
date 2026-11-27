@@ -55,7 +55,7 @@ async function toolCall(
   return result as unknown as LooseToolResult;
 }
 
-// @lat: [[tests/unit#Energy export meter durability and settlement gates]]
+// @lat: [[tests/unit#Automation and energy readiness fixes#Energy export meter durability and settlement gates]]
 describe('energy fixes: export meter and settlement', () => {
   test('F-02 a reported outage preserves the export meter and cumulative totals', () => {
     const state = metered();

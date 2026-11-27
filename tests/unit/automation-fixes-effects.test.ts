@@ -54,7 +54,7 @@ async function toolCall(
   return result as unknown as LooseToolResult;
 }
 
-// @lat: [[tests/unit#Automation effect notices are honest about their seams]]
+// @lat: [[tests/unit#Automation and energy readiness fixes#Automation effect notices are honest about their seams]]
 describe('automation fixes: sparse effects and notices', () => {
   test('F10 robotic milker stamps milking state but creates no milk lot', () => {
     const state = {

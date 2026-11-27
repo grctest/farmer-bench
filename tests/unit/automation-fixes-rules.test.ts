@@ -267,7 +267,7 @@ describe('automation fixes: rule authority and enterprise scope', () => {
   });
 });
 
-// @lat: [[tests/unit#Automation Night billing and published seams]]
+// @lat: [[tests/unit#Automation and energy readiness fixes#Automation Night billing and published seams]]
 describe('automation fixes: billing and published seams', () => {
   test('F6 annual maintenance posts once at the year boundary with a dated stamp', () => {
     const base = fundedState({ clock: { day: 1 } });
