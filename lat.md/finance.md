@@ -39,3 +39,11 @@ Unpaid obligations, accruals, and tax filings feed both NAV and the bankruptcy g
 Expiry and settlement advance automatically, and reports derive from the same postings.
 
 [[src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles]] advances market, land, and financial expiries. [[src/farmbench/engine/financial-report.ts#buildFinancialReport]] computes period totals, while [[src/farmbench/engine/financial-report.ts#buildBalanceSheetReport]] and [[src/farmbench/engine/financial-report.ts#buildCashFlowReport]] produce statement views.
+
+## Final finance parity pass
+
+Provider schemas, aliases and observation now share one authority for finance terms.
+
+[[src/farmbench/tools/registry/schema-extras.ts#schemaWithExtraArgs]] adds the handler keys the generated vocabulary omitted without editing the generated table; [[src/farmbench/tools/registry/finance-credit.ts#creditAliasInvoke]] backs the `record_collateral_pledge`/`record_lien_release` aliases. `get_upcoming_obligations` names loan, covenant, option, futures and contract deadlines with enabling tools, and `get_credit_status` names `request_credit` as the single loan opener.
+
+Standing now reaches market terms: [[src/farmbench/engine/options.ts#standingPriceFactor]] widens option premium for low-reputation counterparties, and [[src/farmbench/engine/market-system.ts#futuresMaintenanceFloorCents]] raises the futures maintenance floor from the same persisted score. The prompt-compatible constant aliases in [[src/farmbench/engine/markets.ts#_MAINTENANCE_MARGIN_RATE]] forward to the published values, and [[src/farmbench/engine/market-sale-paths.ts#contractFallbackPriceCents]] uses the cited settlement factor.

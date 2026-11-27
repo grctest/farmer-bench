@@ -14,6 +14,10 @@ import {
   recordFarmPlan,
 } from '../../../src/farmbench/engine/farm-plan.ts';
 import {
+  accountBalanceCents,
+  postLedgerEntry,
+} from '../../../src/farmbench/engine/ledger.ts';
+import {
   buildPostharvestLine,
   processHarvestLot,
 } from '../../../src/farmbench/engine/postharvest.ts';
@@ -288,6 +292,15 @@ describe('v3 W1c regressions', () => {
     const state = run.state;
     const extended = state.extendedSystems as Record<string, unknown>;
     extended['coop'] = { equityCents: 1_000_000 };
+    const ledger = postLedgerEntry(state.ledger, state.clock, 'Co-op equity', [
+      { accountId: 'coop_equity', direction: 'debit', amountCents: 1_000_000 },
+      { accountId: 'cash', direction: 'credit', amountCents: 1_000_000 },
+    ]);
+    (state as { ledger: unknown }).ledger = ledger;
+    (state as { finance: { cashCents: number } }).finance = {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    };
     (state as { scheduled: unknown }).scheduled = [
       {
         id: `COOPCALL-${state.clock.yearIndex}-${state.clock.day}-2`,

@@ -19,7 +19,7 @@ function acceptedContractState(): FarmState {
   const established = manageBees(initial, { action: 'establish' }, { catalog });
   const accepted = manageApiaryContracts(
     established.state,
-    { action: 'accept_contract', offerId: 'POLL-1-60-240', hiveCount: 1 },
+    { action: 'accept_contract', offerId: 'POLL-0-60-240', hiveCount: 1 },
     { catalog },
   );
   if (accepted.code !== 'OK') throw new Error('contract was not accepted');
@@ -118,7 +118,7 @@ describe('W1 honey pollination settlement invariants', () => {
     const contract = state.apiaryContracts?.[0];
     if (contract === undefined) throw new Error('missing accepted contract');
 
-    const settled = settle(state, 240, 'night', 1);
+    const settled = settle(state, 240, 'night', 0);
     const settledContract = settled.apiaryContracts?.[0];
     expect(settledContract).toMatchObject({
       status: 'settled',
@@ -126,7 +126,7 @@ describe('W1 honey pollination settlement invariants', () => {
       fulfilledColonies: 0,
       pollinationDelivered: false,
       settlementNote:
-        'booking fee only: no field pollination delivery recorded',
+        'booking fee only: no field pollination delivery recorded; offered risk nectar season fallback differs from delivery basis',
     });
     expect(settledContract?.settlementCents).toBe(
       Math.round(

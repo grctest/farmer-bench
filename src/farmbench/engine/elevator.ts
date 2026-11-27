@@ -2,9 +2,11 @@
 import { compareCodeUnits } from '../core/canonical.ts';
 import { uniform } from '../core/rng.ts';
 import {
+  CANONICAL_GRADE_DISCOUNTS,
   DEFAULT_GRADE_DISCOUNT,
   GRADE_DISCOUNTS,
-} from './market-sale-paths.ts';
+} from './grade-discounts.ts';
+import { bushelOnlyLotBlock } from './market-sale-paths.ts';
 import { reputationTermsMultiplier } from './reputation.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
@@ -286,9 +288,14 @@ export function elevatorSettlementCents(
   );
 }
 
-/** The single canonical grade-to-haircut table shared by every grain path. */
-export const CANONICAL_GRADE_DISCOUNTS: Readonly<Record<string, number>> =
-  GRADE_DISCOUNTS;
+/**
+ * The single canonical grade-to-haircut table shared by every grain path.
+ * Purpose: the identity-checked object settlement helpers and quotes compare,
+ * sourced from the neutral module so no path can drift to a second table.
+ * Owner: engine/grade-discounts.ts. Sync: this forwarded binding stays the same
+ * object as GRADE_DISCOUNTS; keep the alias when the canonical table changes.
+ */
+export { CANONICAL_GRADE_DISCOUNTS };
 
 /** Haircut rate for a grade from the canonical table, with a safe default. */
 export function canonicalGradeDiscountRate(grade: string): number {
@@ -387,6 +394,16 @@ export interface LotSaleGate {
   readonly enablingTool: 'manage_storage';
   readonly action: 'dry_batch';
   readonly targetMoisturePct: number;
+  /**
+   * Non-moisture block reason carried on the same gate shape. Purpose: an
+   * ornamental lot is rejected by every elevator caller with the shared
+   * bushel-only code, without changing the published gate shape.
+   * Owner: elevator. Sync: `code`/`reason` mirror the market-sale-paths block.
+   */
+  readonly code?: string;
+  readonly reason?: string;
+  readonly expectedUnit?: string;
+  readonly actualUnit?: string;
 }
 
 /** Minimal grain-handling shape needed by the shared sale gate. */
@@ -409,9 +426,27 @@ export function assertLotSaleable(
     readonly productId: string;
     readonly moisturePct?: number | null;
     readonly unit?: string;
+    readonly id?: string;
+    readonly storageQuality?: { readonly handlingClass?: string | null };
   },
   grainHandling: GrainHandlingSaleGate | undefined,
 ): LotSaleGate | null {
+  // Ornamental lots are never elevator-receivable. The shared bushel-only
+  // gate keeps the code identical across elevator, direct and night paths.
+  const ornamental = bushelOnlyLotBlock(lot);
+  if (ornamental !== null) {
+    return {
+      severeMoistureGatePct: 0,
+      moisturePct: 0,
+      enablingTool: 'manage_storage',
+      action: 'dry_batch',
+      targetMoisturePct: 0,
+      code: ornamental.code,
+      reason: ornamental.reason,
+      expectedUnit: ornamental.expectedUnit,
+      actualUnit: ornamental.actualUnit,
+    };
+  }
   const cropId = lot.productId === 'corn_early' ? 'corn' : lot.productId;
   const profile = grainHandling?.profiles.find(
     (candidate) =>

@@ -63,6 +63,7 @@ import {
   auctionSettlement,
   coldStartFailureRisk,
   dayOrdinal,
+  defaultFuelCapacityL,
   equipmentLeadTimeDays,
   FUEL_TANK_RESERVE_L,
   factoryOptionCapabilityMismatch,
@@ -146,6 +147,31 @@ import { repairToolEntries } from './machinery-repair.ts';
 const EQUIPMENT_LIFTING_CROP: Readonly<Record<string, string>> = {
   beet_defoliator_lifter: 'sugar_beet',
 };
+
+/**
+ * On-board fuel seam stamped on every loader-family acquisition.
+ * Purpose: a skid loader and its bucket/blade/forks variants share the base
+ * loader's published tank, so a bought or leased attachment can burn fuel and
+ * be refused by the cold-start gate instead of being a tankless phantom.
+ * Owner: tools machinery acquisition. Sync: capacity comes from the catalog
+ * row or `defaultFuelCapacityL('loader')`; no caller value is accepted.
+ */
+function loaderFuelStamp(equipment: {
+  readonly kind?: string;
+  readonly fuel_capacity_l?: number | null;
+}): {
+  readonly fuelCapacityL?: number;
+  readonly fuelTankL?: number;
+  readonly winterDiesel?: boolean;
+} {
+  if (equipment.kind !== 'loader') return {};
+  const capacity =
+    typeof equipment.fuel_capacity_l === 'number' &&
+    equipment.fuel_capacity_l > 0
+      ? equipment.fuel_capacity_l
+      : defaultFuelCapacityL('loader');
+  return { fuelCapacityL: capacity, fuelTankL: capacity, winterDiesel: false };
+}
 
 /**
  * Refusal for an acquisition that cannot reach the current lifting window.
@@ -911,8 +937,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         // ignoredArgs so a forged id cannot mint or reserve an asset identity.
         const callerMachineId = stringArg(input, 'machineId');
         const machineId = nextMachineId(state.machinery.machines);
-        const ignoredBuyArgs =
-          callerMachineId.length > 0 ? ['machineId'] : [];
+        const ignoredBuyArgs = callerMachineId.length > 0 ? ['machineId'] : [];
         const orderKey = equipmentOrderKey(
           state,
           input,
@@ -1237,6 +1262,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 winterDiesel: false,
               }
             : {}),
+          ...loaderFuelStamp(equipment),
           ...(leadTimeDays > 0
             ? {
                 leadTimeDays,
@@ -1308,7 +1334,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                   optionsApplied: [...parsedOptions.ids],
                   optionsPriceCents: optionsAdjust.priceCents,
                 }
-                : {}),
+              : {}),
             ...(financing === null ? {} : { financing }),
             ...(ignoredBuyArgs.length > 0
               ? { ignoredArgs: ignoredBuyArgs }
@@ -1737,9 +1763,14 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           baseMonthlyCents + optionShareCents,
           1,
         );
-        const requestedMachineId = stringArg(input, 'machineId');
-        const machineId =
-          requestedMachineId || nextMachineId(state.machinery.machines);
+        // Lease ids are issued from the same persisted issued-id set as
+        // purchases. A caller-supplied machineId is never authoritative: a
+        // forged id must not mint or reserve an asset identity. Echo the
+        // ignored label so the provider can see why its id was not used.
+        const callerMachineId = stringArg(input, 'machineId');
+        const machineId = nextMachineId(state.machinery.machines);
+        const ignoredLeaseArgs =
+          callerMachineId.length > 0 ? ['machineId'] : [];
         if (
           state.machinery.machines.some((item) => item.machineId === machineId)
         ) {
@@ -1860,6 +1891,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           fullConditionValueCents: leaseMachineCostCents(monthlyCents, 12),
           leaseExpiryYearIndex: expiryYearIndex,
           leaseExpiryDay: expiryDay,
+          ...loaderFuelStamp(equipment),
           ...(typeof equipment.stalls === 'number'
             ? { parlorStalls: equipment.stalls }
             : {}),
@@ -1922,6 +1954,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               : {}),
             leaseExpiryYearIndex: expiryYearIndex,
             leaseExpiryDay: expiryDay,
+            ...(ignoredLeaseArgs.length > 0
+              ? { ignoredArgs: ignoredLeaseArgs }
+              : {}),
           },
         };
       },

@@ -5,7 +5,9 @@ import {
   activeCertifications,
   type CertificationDefinition,
   certificationDaysRemaining,
+  certificationEvidenceCorroborated,
   certificationExpectedRecords,
+  certificationPracticeReady,
   certificationRecordsComplete,
   certificationStatus,
   certificationsWithTransitional,
@@ -46,7 +48,21 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply_certification',
       phase: 'M/A/E',
       description:
-        'Enrol in a certification program (organic, organic_transitional, welfare, grass-fed, local/CSA, pollinator-friendly). organic_transitional is a record-heavy, reduced-premium profile reachable in one season; other transition years must pass before the premium is paid. Audits are seeded by the run seed and cannot be booked or scheduled; a seeded audit can catch a claim without records. Use get_certifications to read each program auditProbabilityPct and annualRecordRequirement before enrolling.',
+        'Enrol in a certification program (organic, organic_transitional, welfare, grass-fed, local/CSA, pollinator-friendly). organic_transitional is a record-heavy, reduced-premium profile reachable in one season; a multi-year transition cannot pay inside 365 days and returns CONFIRM_REQUIRED (pass confirm:true to pay the fee anyway). Enrolment is state-gated on eligible crop acres plus welfare/grazing/habitat practice records, never on caller answers. Audits are seeded by the run seed and cannot be booked or scheduled. Use get_certifications to read each program auditProbabilityPct and annualRecordRequirement before enrolling.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          certification: { type: 'string' },
+          certificationId: { type: 'string' },
+          certification_id: { type: 'string' },
+          program: { type: 'string' },
+          acres: { type: 'number', exclusiveMinimum: 0 },
+          confirm: { type: 'boolean' },
+          answers: { type: 'object' },
+          notes: { type: 'string' },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const certificationId = stringArgAny(
@@ -103,6 +119,35 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
           clock: state.clock,
           acres: acresValue,
         });
+        if (
+          certificationUnreachableThisRun(definition, state.clock) &&
+          input['confirm'] !== true
+        ) {
+          return {
+            state,
+            code: 'CONFIRM_REQUIRED',
+            data: {
+              certificationId: definition.id,
+              unreachableThisRun: true,
+              daysRemaining: certificationDaysRemaining(
+                application,
+                definition,
+                state.clock,
+              ),
+              reason:
+                'transition cannot complete inside this 365-day run; no premium will be paid',
+              feeCents: application.feeCents,
+            },
+          };
+        }
+        const practice = certificationPracticeReady(definition, state);
+        if (!practice.ready) {
+          return {
+            state,
+            code: 'FIELD_PRACTICE_INELIGIBLE',
+            data: { certificationId: definition.id, reason: practice.reason },
+          };
+        }
         if (state.finance.cashCents < application.feeCents) {
           return {
             state,
@@ -170,6 +215,25 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'File a dated compliance record for an enrolled certification, backed by a completed field/herd operation (fieldId or herdId, kind, day, yearIndex). Bare counters do not count as evidence: a seeded audit checks records with real work references, and a certified claim without them risks a fraud finding, fine and suspension.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          applicationId: { type: 'string' },
+          application_id: { type: 'string' },
+          id: { type: 'string' },
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          herdId: { type: 'string' },
+          herd_id: { type: 'string' },
+          kind: { type: 'string' },
+          recordKind: { type: 'string' },
+          record_kind: { type: 'string' },
+          day: { type: 'integer', minimum: 1, maximum: 365 },
+          yearIndex: { type: 'integer', minimum: 0 },
+          year_index: { type: 'integer', minimum: 0 },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const applicationId = stringArgAny(
@@ -210,6 +274,20 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               applicationId,
               reason: 'fieldId/herdId must reference existing farm work',
+            },
+          };
+        }
+        if (
+          evidence !== undefined &&
+          !certificationEvidenceCorroborated(state, evidence)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              applicationId,
+              reason:
+                'evidence must reference completed field/herd work on or before the declared day',
             },
           };
         }
@@ -270,6 +348,7 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
         const definitions = definitionsFrom(context);
         const applications =
           state.extendedSystems?.certifications?.applications ?? [];
+        const programKeys = state.programsState?.applications ?? [];
         return {
           state,
           code: 'OK',
@@ -283,6 +362,11 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
               feeCentsPerAcre: definition.fee_cents_per_acre,
               auditProbabilityPct: definition.audit_probability_pct,
               annualRecordRequirement: definition.annual_record_requirement,
+              eligibleCrops: definition.crop_ids,
+              reachableThisRun: !certificationUnreachableThisRun(
+                definition,
+                state.clock,
+              ),
             })),
             certifications: applications.map((application) => {
               const definition = definitions.find(
@@ -326,6 +410,21 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
                 ),
                 lastAuditYearIndex: application.lastAuditYearIndex,
                 lastAuditPassed: application.lastAuditPassed,
+                lastAuditSkipped: programKeys.some((entry) =>
+                  entry.startsWith(
+                    `cert_audit_skipped:${application.id}:${state.clock.yearIndex}:`,
+                  ),
+                ),
+                enablingTool:
+                  certificationStatus(application, definition, state.clock) ===
+                    'certified' &&
+                  !certificationRecordsComplete(
+                    application,
+                    definition,
+                    state.clock,
+                  )
+                    ? 'log_certification_record'
+                    : 'get_certifications',
               };
             }),
             active: activeCertifications(

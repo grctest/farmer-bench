@@ -34,6 +34,7 @@ import {
   forageFor,
 } from './forage.ts';
 import { FORAGE_EARLY_PREMIUM, foragePriceFactor } from './harvest.ts';
+import { PUBLISHED_ADVICE_SOURCES } from './info-network.ts';
 import { activeAdviceReads } from './info-state.ts';
 import {
   activeSubscriptions,
@@ -100,6 +101,33 @@ interface V6AssetRow {
 
 function sortedDistinct(values: readonly string[]): string[] {
   return [...new Set(values.filter((value) => value.length > 0))].sort();
+}
+
+/**
+ * Published cost, lag and precision for an advice source.
+ * Purpose: the compact info view discloses the terms an agent pays for instead
+ * of leaving them in the catalog. Owner: engine/observe.ts. Sync: values come
+ * from `PUBLISHED_ADVICE_SOURCES`; an unknown persisted id gets neutral terms.
+ */
+function publishedAdviceTerms(sourceId: string): {
+  readonly costCents: number;
+  readonly ownerHours: number;
+  readonly lagDays: number;
+  readonly accuracy: number;
+  readonly bias: number;
+} {
+  const source = PUBLISHED_ADVICE_SOURCES.find(
+    (entry) => entry.id === sourceId,
+  );
+  return source === undefined
+    ? { costCents: 0, ownerHours: 0, lagDays: 0, accuracy: 0.5, bias: 0 }
+    : {
+        costCents: source.costCents,
+        ownerHours: source.ownerHours,
+        lagDays: source.lagDays,
+        accuracy: source.accuracy,
+        bias: source.bias,
+      };
 }
 
 /**
@@ -728,6 +756,16 @@ export interface FieldObservation {
     readonly nextEnablingTool: string;
     readonly activationTool: string;
   };
+  /** Bounded orchard/vineyard block view, including the next care tool. */
+  readonly perennialBlock?: {
+    readonly cropId: string;
+    readonly ageYears: number;
+    readonly yearsToBearing: number;
+    readonly cropLoadPct: number;
+    readonly lastPruneYearIndex: number | null;
+    readonly lastThinYearIndex: number | null;
+    readonly enablingTool: string;
+  };
   readonly limeStatus?: string;
   readonly tileInstalled?: boolean;
   readonly tileBlowout?: boolean;
@@ -769,12 +807,33 @@ export interface FieldObservation {
   readonly etDeficitFactor?: number;
   readonly ph?: number;
   readonly limeStale?: boolean;
+  /** Active beneficial releases with the settlement suppression factor. */
+  readonly beneficialReleases?: readonly {
+    readonly id: string;
+    readonly beneficialId: string;
+    readonly targetPestIds: readonly string[];
+    readonly daysRemaining: number;
+    readonly suppression: number;
+    readonly enablingTool: string;
+  }[];
   readonly waterBudget?: {
     readonly rightsMl: number;
     readonly usedMl: number;
+    readonly remainingLitres: number;
     readonly wellCapacityLpm: number;
     readonly lastIrrigationDay: number | null;
     readonly irrigationWindowAdvice: object | null;
+    readonly droughtSeverity: number;
+    readonly sources: readonly {
+      readonly id: string;
+      readonly sourceType: string;
+      readonly reliabilityPct: number;
+      readonly availabilityFactor: number;
+      readonly reliableFlowLpm: number;
+      readonly costCentsPerMl: number;
+      readonly recommended: boolean;
+    }[];
+    readonly enablingTool: string;
   };
   readonly establishment?: {
     readonly populationFactor: number | null;
@@ -1453,6 +1512,11 @@ export interface SalesObservation {
     readonly daysSinceDeath: number;
     readonly enablingTool: string;
   }[];
+  /** Enrolled programs with a provider-visible next enabling tool. */
+  readonly programHints?: readonly {
+    readonly id: string;
+    readonly enablingTool: string;
+  }[];
   /** Certification, welfare, identity-preserved and chain-duty status. */
   readonly credentials?: {
     readonly certifications: readonly {
@@ -1460,6 +1524,11 @@ export interface SalesObservation {
       readonly certificationId: string;
       readonly status: string;
       readonly recordCount: number;
+      readonly expectedRecords?: number;
+      readonly recordsComplete?: boolean;
+      readonly cropIds?: readonly string[];
+      readonly feeCentsPerAcre?: number;
+      readonly premiumPct?: number;
       readonly enablingTool: string;
     }[];
     readonly identityPreserved: readonly {
@@ -1741,6 +1810,9 @@ export interface Observation {
     readonly prerequisite: string;
     /** Advisory helpers made visible rather than silently dropped. */
     readonly communityTermsMultiplier: number;
+    /** Human-readable label for the standing-derived community terms factor. */
+    readonly communityTermsMultiplierLabel: string;
+    readonly label: string;
     readonly retainedMarginCents: number;
     readonly cooldownDaysRemaining: number;
   };
@@ -1767,6 +1839,20 @@ export interface Observation {
       readonly sourceId: string;
       readonly topic: string;
       readonly expiresAt: { readonly yearIndex: number; readonly day: number };
+      readonly costCents: number;
+      readonly ownerHours: number;
+      readonly lagDays: number;
+      readonly accuracy: number;
+      readonly bias: number;
+    }[];
+    /** Paid reads still in flight, with the state-derived delivery date. */
+    readonly pendingAdvice: readonly {
+      readonly id: string;
+      readonly sourceId: string;
+      readonly signalRef: string;
+      readonly dueAt: { readonly yearIndex: number; readonly day: number };
+      readonly costCents: number;
+      readonly ownerHours: number;
     }[];
     readonly enablingTool: string;
   };
@@ -1782,6 +1868,30 @@ export interface Observation {
   };
   /** v6 completeness views: all derived from live seams, never caller-supplied. */
   readonly v6?: ReturnType<typeof v6ObservationViews>;
+  /** Static beneficial catalogue from the same authority the release tool uses. */
+  readonly catalogues?: {
+    readonly beneficials: readonly {
+      readonly id: string;
+      readonly targetPestIds: readonly string[];
+      readonly efficacy: number;
+      readonly costCentsPerAcre: number;
+      readonly persistenceDays: number;
+    }[];
+    readonly enablingTool?: string;
+  };
+  /** Wildlife control catalogue: costs, targets and efficacy from WILDLIFE_CONTROLS. */
+  readonly wildlife?: {
+    readonly controls: readonly {
+      readonly id: string;
+      readonly name: string;
+      readonly targetIds: readonly string[];
+      readonly costCentsPerAcre: number;
+      readonly efficacy: number;
+      readonly persistenceDays: number;
+      readonly habituationPerDay: number;
+    }[];
+    readonly enablingTool?: string;
+  };
   /** Diversified-enterprise counts; present only when the seam exists. */
   readonly diversified?: {
     readonly events: number;
@@ -2286,7 +2396,21 @@ export function buildObservation(
               sourceId: read.sourceId,
               topic: read.topic,
               expiresAt: read.expiresAt,
+              ...publishedAdviceTerms(read.sourceId),
             })),
+            pendingAdvice: (infoNetwork.pendingAdviceRequests ?? []).map(
+              (request) => {
+                const terms = publishedAdviceTerms(request.sourceId);
+                return {
+                  id: request.id,
+                  sourceId: request.sourceId,
+                  signalRef: request.signalRef,
+                  dueAt: request.dueAt,
+                  costCents: terms.costCents,
+                  ownerHours: terms.ownerHours,
+                };
+              },
+            ),
             enablingTool: 'get_advice',
           };
         })();
@@ -2402,6 +2526,9 @@ export function buildObservation(
               enablingTool: enabling.ok ? enabling.tool : fallback.tool,
               prerequisite,
               communityTermsMultiplier: communityStandingNavHint(state),
+              communityTermsMultiplierLabel:
+                'state-derived co-op buyer standing multiplier applied to payable terms',
+              label: 'community terms multiplier',
               retainedMarginCents: retainedMarginCents(
                 coop.deliveredBushels ?? 0,
                 COOP_PATRONAGE_CENTS_PER_BU,
@@ -2433,6 +2560,26 @@ export function buildObservation(
           },
         }),
     v6,
+    ...{
+      catalogues: {
+        ...v6.catalogues,
+        ...(() => {
+          const tool = validateRegisteredToolReference(
+            v6.catalogues.enablingTool,
+          );
+          return tool.ok ? { enablingTool: tool.tool } : {};
+        })(),
+      },
+      wildlife: {
+        ...v6.wildlife,
+        ...(() => {
+          const tool = validateRegisteredToolReference(
+            v6.wildlife.enablingTool,
+          );
+          return tool.ok ? { enablingTool: tool.tool } : {};
+        })(),
+      },
+    },
     weather: weatherView,
     climate: climateView,
     infrastructure: infrastructureView,

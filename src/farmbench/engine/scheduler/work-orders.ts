@@ -272,6 +272,21 @@ export type WorkOrderEffectData =
       readonly kind: 'construct_structure';
       readonly structureId: string;
       readonly conditionGain?: number;
+      /**
+       * Catalog id of the attachment this job was scoped to at booking.
+       * Purpose: keeps catalog-distinct skid-loader attachments from being
+       * work-interchangeable at activation. Owner: work-order domain; stamped
+       * from the start_work_order args by the construct path. Sync: must match
+       * an equipment catalog id and is enforced by `machineCapabilityVerdict`.
+       */
+      readonly requiredAttachmentId?: string;
+      /**
+       * Catalog `kind` required of the construct implement (e.g. `loader`).
+       * Purpose: permits any attachment of the published kind when no single
+       * id was requested. Owner: work-order domain; stamped at booking. Sync:
+       * compared against the bound machine/attachment catalog row at dispatch.
+       */
+      readonly attachmentKind?: string;
       readonly trafficOverride?: boolean;
     };
 

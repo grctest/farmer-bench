@@ -213,11 +213,28 @@ describe('land auctions and rent renegotiation', () => {
       proposedRentCentsPerAcre: 15_000,
     });
     expect(result.code).toBe('OK');
+    // The request only records a pending offer; the landlord's decision
+    // applies the engine-priced rent to both installments and the parcel.
+    const offer = (
+      result.data as { quotedOffer: { newAnnualRentCents: number } }
+    ).quotedOffer;
+    const requestId = (result.data as { request: { id: string } }).request.id;
+    expect(session.run.state.landAuctions?.renegotiations?.[0]?.status).toBe(
+      'pending',
+    );
+    const decided = await invokeTool(session, 'decide_rent_renegotiation', {
+      requestId,
+      decision: 'accept',
+    });
+    expect(decided.code).toBe('OK');
     const lease = session.run.state.leases?.agreements.find(
       (candidate) => candidate.leaseId === 'home_place_40',
     );
-    expect(lease?.annualRentCents).toBe(15_000 * 40);
-    expect(lease?.installments).toEqual([300_000, 300_000]);
+    expect(lease?.annualRentCents).toBe(offer.newAnnualRentCents);
+    expect(lease?.installments).toEqual([
+      Math.floor(offer.newAnnualRentCents / 2),
+      Math.ceil(offer.newAnnualRentCents / 2),
+    ]);
     expect(lease?.lastRenegotiatedDay).toBe(1);
     expect(session.run.state.landAuctions?.renegotiations?.[0]?.status).toBe(
       'accepted',

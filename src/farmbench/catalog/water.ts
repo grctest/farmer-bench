@@ -32,7 +32,12 @@ export function parseWaterCatalog(value: unknown): WaterCatalog {
   return catalog;
 }
 
-/** Finds a water source by id. */
+/**
+ * Finds a water source by id.
+ * Purpose: canonical catalog lookup for acquisition and status readouts.
+ * Owner: catalog/water.ts. Sync: ids must match catalog/data/water/water.json
+ * and the authoritative `reliability_pct`/tariff rows on that source.
+ */
 export function waterSourceById(
   catalog: WaterCatalog,
   sourceId: string,
@@ -86,25 +91,56 @@ export function waterSourceCostCents(
   );
 }
 
+/**
+ * Deliverable flow of a catalog source at its published reliability and the
+ * current drought cut, rounded to whole LPM like the purchased well capacity.
+ * Purpose: one capacity basis for source choice, advice and the status readout.
+ * Owner: catalog/water.ts. Sync: must match `buy_water_right`'s capacity basis
+ * and the 1,440 min/day convention in engine/water-rights.ts.
+ */
+export function waterSourceDailyCapacityLpm(
+  source: WaterCatalog['sources'][number],
+  droughtSeverity = 0,
+): number {
+  return Math.round(
+    waterSourceReliableFlowLpm(source, source.reliability_pct / 100) *
+      waterSourceDroughtAvailability(source, droughtSeverity),
+  );
+}
+
 // @lat: [[catalog-domains#Catalog domains#Water, sensors, and contracts]]
 /**
  * Chooses the cheapest source that can physically deliver the required annual
- * volume, preferring reliable wells when costs are close.
+ * volume and, when supplied, the required daily litres; reliable wells win ties.
+ * Purpose: never recommend a source the purchase would not be able to pump.
+ * Owner: catalog/water.ts. Sync: capacity uses `waterSourceDailyCapacityLpm`.
  */
 export function selectWaterSource(input: {
   readonly catalog: WaterCatalog;
   readonly requiredMl: number;
   readonly droughtSeverity?: number;
+  readonly requiredDailyLpm?: number;
 }): WaterCatalog['sources'][number] | undefined {
   if (!Number.isFinite(input.requiredMl) || input.requiredMl < 0) {
     throw new RangeError('required volume must be finite and non-negative');
+  }
+  if (
+    input.requiredDailyLpm !== undefined &&
+    (!Number.isFinite(input.requiredDailyLpm) || input.requiredDailyLpm < 0)
+  ) {
+    throw new RangeError(
+      'required daily litres must be finite and non-negative',
+    );
   }
   const severity = Math.max(0, Math.min(1, input.droughtSeverity ?? 0));
   return [...input.catalog.sources]
     .filter(
       (source) =>
         source.annual_limit_ml >= input.requiredMl &&
-        waterSourceDroughtAvailability(source, severity) > 0,
+        waterSourceDroughtAvailability(source, severity) > 0 &&
+        (input.requiredDailyLpm === undefined ||
+          waterSourceDailyCapacityLpm(source, severity) >=
+            input.requiredDailyLpm),
     )
     .sort(
       (left, right) =>

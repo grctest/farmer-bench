@@ -377,7 +377,11 @@ describe('P0 co-op patronage integrity', () => {
       },
       extendedSystems: {
         ...base.extendedSystems,
-        coop: { equityCents: 100_000, membershipShares: 1 },
+        coop: {
+          equityCents: 100_000,
+          membershipShares: 1,
+          deliveredBushels: 10_000,
+        },
       },
     };
     const ctx = { clock, seed: 'p0-coop', inspectionProbability: 0.1 };
@@ -386,10 +390,10 @@ describe('P0 co-op patronage integrity', () => {
     expect(after.extendedSystems?.coop?.cashPatronageCents).toBe(25_000);
     expect(after.extendedSystems?.coop?.equityCents).toBe(125_000);
     expect(accountBalanceCents(after.ledger, 'coop_equity')).toBe(125_000);
-    expect(accountBalanceCents(after.ledger, 'coop_patronage')).toBe(25_000);
+    expect(accountBalanceCents(after.ledger, 'coop_patronage')).toBe(50_000);
     expect(after.finance.cashCents).toBe(state.finance.cashCents + 25_000);
     expect(taxableIncomeIncludingPatronageCents(after)).toBe(
-      beforeIncome + 25_000,
+      beforeIncome + 50_000,
     );
     assertLedgerBalanced(after.ledger);
     const again = patronageNight(after, ctx);

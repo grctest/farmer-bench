@@ -325,13 +325,14 @@ describe('SUB-06 lease persistence and sale guards', () => {
       machineId: 'M-SUB-LEASE',
     });
     expect(leased.code).toBe('OK');
+    const leaseId = String(dataOf(leased)['machineId']);
     const unit = leased.state.machinery.machines.find(
-      (m) => m.machineId === 'M-SUB-LEASE',
+      (m) => m.machineId === leaseId,
     );
     expect(unit?.leased).toBe(true);
     expect(unit?.leaseExpiryDay).toBeGreaterThan(0);
     const sale = invoke('sell_machine', leased.state, {
-      machineId: 'M-SUB-LEASE',
+      machineId: leaseId,
     });
     expect(sale.code).toBe('LEASED_MACHINE');
   });

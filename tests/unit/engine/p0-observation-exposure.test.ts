@@ -527,6 +527,7 @@ describe('sell-side opportunity exposure', () => {
               certificationId: 'organic',
               status: 'certified',
               startedAt: base.state.clock,
+              certifiedAt: base.state.clock,
               acres: 10,
               feeCents: 100,
               recordCount: 1,

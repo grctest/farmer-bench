@@ -2,6 +2,7 @@
 import type { NegotiationProfile } from '../catalog/schemas.ts';
 import { uniform } from '../core/rng.ts';
 import { COOP_DELIVERY_BUYER_ID, COOP_NEIGHBOUR_ID } from './coop.ts';
+import { NAMED_LANDLORD_ID } from './lease-shared.ts';
 import { COUNTERPARTY } from './reputation.ts';
 import type {
   NegotiationOfferState,
@@ -47,7 +48,12 @@ export function counterpartyKind(counterpartyId: string): CounterpartyKind {
     return 'buyer';
   }
   if (counterpartyId === COUNTERPARTY.inputSupplier) return 'supplier';
-  if (counterpartyId === COUNTERPARTY.landlord) return 'landlord';
+  if (
+    counterpartyId === COUNTERPARTY.landlord ||
+    counterpartyId === NAMED_LANDLORD_ID
+  ) {
+    return 'landlord';
+  }
   if (
     counterpartyId === COUNTERPARTY.workers ||
     counterpartyId === COUNTERPARTY.contractor ||

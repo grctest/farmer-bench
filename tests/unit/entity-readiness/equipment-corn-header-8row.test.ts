@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import {
   combineLossFromSettings,
   harvestToInventory,
@@ -15,6 +16,7 @@ import { machineCapabilityVerdict } from '../../../src/farmbench/engine/schedule
 import {
   activateWorkOrder,
   advanceWorkOrder,
+  completeWorkOrder,
   createWorkOrder,
   reserveWorkOrder,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
@@ -600,5 +602,104 @@ describe('F-12 condition-band service alert names repair_machine', () => {
         (item) => item.id === `machine:condition_service:${HEADER}`,
       ),
     ).toBe(false);
+  });
+});
+
+describe('F-13 a full bin queues the harvest instead of minting a lot', () => {
+  function withMatureCorn(state: FarmState): FarmState {
+    return {
+      ...state,
+      fields: state.fields.map((field) =>
+        field.id === 'F-001'
+          ? ({
+              ...field,
+              cropStand: {
+                cropId: 'corn',
+                plantingYear: state.clock.yearIndex,
+                plantingDay: 121,
+                stage: 'mature',
+                populationFactor: 1,
+                seedQuality: 1,
+                cumulativeQuality: 1,
+                dailyQuality: 1,
+                biologicalYieldPerAcre: 180,
+                yieldPotentialPerAcre: 180,
+                yieldUnit: 'bu',
+                qualityHistory: [],
+                valuation: {
+                  kind: 'annual',
+                  referencePriceCentsPerUnit: 500,
+                  harvestCostCentsPerUnit: 40,
+                  expectedCutsPerYear: 1,
+                  standLifeYears: 1,
+                  establishmentCostCentsPerAcre: 100,
+                },
+              },
+            } as unknown as typeof field)
+          : field,
+      ),
+    } as unknown as FarmState;
+  }
+
+  test('negative: no free bin capacity leaves the stand intact and queues the order', () => {
+    const base = withMatureCorn(baseState());
+    const completed = completeWorkOrder({
+      ...harvestOrder(base, 'WO-CORN-BIN-FULL', HEADER, 'W-owner'),
+      progressPct: 100,
+    });
+    const full: FarmState = {
+      ...base,
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-BIN-FULL',
+          productId: 'corn',
+          quantity: 1_000,
+          unit: 'bu',
+          valueCents: 0,
+          storageStructureId: 'grain_bin_hopper',
+        },
+      ],
+      workOrders: [completed],
+    };
+    const after = applyCropWorkOrderCompletion(
+      full,
+      completed,
+      catalog.crops,
+      full.clock,
+      catalog.grainHandling,
+      'corn-bin-full',
+    );
+    expect(after.inventory.some((lot) => lot.id === `L-${completed.id}`)).toBe(
+      false,
+    );
+    expect(after.fields[0]?.cropStand?.stage).toBe('mature');
+    expect(after.workOrders[0]?.status).toBe('queued');
+    expect(after.workOrders[0]?.pausedReason).toBe('BIN_FULL');
+    const notice = after.notices.find((item) => item.code === 'BIN_FULL');
+    expect(notice?.message).toContain('sell_grain');
+    expect(notice?.message).toContain('build_structure');
+  });
+
+  test('positive: a bin with room settles the harvest lot normally', () => {
+    const base = withMatureCorn(baseState());
+    const completed = completeWorkOrder({
+      ...harvestOrder(base, 'WO-CORN-BIN-OPEN', HEADER, 'W-owner'),
+      progressPct: 100,
+    });
+    const staged: FarmState = { ...base, workOrders: [completed] };
+    const after = applyCropWorkOrderCompletion(
+      staged,
+      completed,
+      catalog.crops,
+      staged.clock,
+      catalog.grainHandling,
+      'corn-bin-open',
+    );
+    expect(after.inventory.some((lot) => lot.id === `L-${completed.id}`)).toBe(
+      true,
+    );
+    expect(after.fields[0]?.cropStand).toBeUndefined();
+    expect(after.notices.some((item) => item.code === 'BIN_FULL')).toBe(false);
   });
 });

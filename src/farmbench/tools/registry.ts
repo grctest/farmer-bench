@@ -103,7 +103,7 @@ import type {
   OrderedToolDefinition,
   ToolDefinition,
 } from './registry-types.ts';
-import { isToolAvailableInPhase } from './registry-types.ts';
+import { isToolAvailableInPhase, PHASE_CODES } from './registry-types.ts';
 import { forageToolEntries } from './registry-work-order-forage.ts';
 
 export type {
@@ -328,6 +328,90 @@ const REQUIRED_TOOL_ARGS: Readonly<
     ['buyer', 'buyerId'],
     ['evidence', 'evidenceType', 'notes', 'reason'],
   ],
+  // Cross-wave provider-surface fixes: the handler already reads these spellings
+  // through stringArgAny, so an empty call must fail as VALIDATION_ERROR with a
+  // named path instead of reaching a domain UNKNOWN_* result.
+  buy_water_right: [
+    ['fieldId', 'field_id'],
+    ['sourceId', 'source_id', 'source'],
+  ],
+  test_well: [['wellId', 'well_id', 'fieldId', 'field_id']],
+  release_beneficials: [
+    ['fieldId', 'field_id'],
+    ['beneficialId', 'beneficial_id'],
+  ],
+  perform_species_chore: [['choreId', 'chore']],
+  // Cross-cutting provider surfaces: these mutations read the named aliases at
+  // the handler seam, so an incomplete empty call is a boundary validation
+  // failure rather than a domain unknown-id result. Owner: tools/registry.ts.
+  // Sync: groups mirror the finance, infrastructure, land, advice, community
+  // and perennial handler reads documented in input-schema-fallbacks.ts.
+  open_option: [
+    ['contractId', 'contract_id'],
+    ['quantity'],
+    ['strikeCentsPerUnit'],
+  ],
+  settle_option: [['positionId', 'position']],
+  roll_forward_contract: [['positionId', 'position']],
+  borrow_operating_line: [['amountCents', 'amount']],
+  refinance_loan: [['loanId', 'loan_id']],
+  request_credit: [['amountCents', 'amount']],
+  file_lender_package: [['documents', 'doc', 'documentIds']],
+  enroll_insurance: [['crop']],
+  register_infrastructure_asset: [['assetId', 'asset_id'], ['kind']],
+  inspect_infrastructure_asset: [['assetId', 'asset_id']],
+  repair_infrastructure_asset: [['assetId', 'asset_id']],
+  protect_flood_assets: [['assetId', 'asset_id']],
+  buy_land: [['parcelId', 'parcel_id']],
+  establish_perennial_block: [
+    ['fieldId', 'field_id'],
+    ['cropId', 'crop', 'crop_id'],
+    ['trainingSystem', 'training_system'],
+  ],
+  thin_perennial_fruit: [['fieldId', 'field_id'], ['cropLoadPct']],
+  get_reputation: [['counterpartyId', 'counterparty_id', 'id']],
+  share_equipment: [
+    ['neighbourId', 'neighbour_id', 'counterpartyId', 'counterparty_id'],
+  ],
+  file_complaint: [
+    ['neighbourId', 'neighbour_id', 'counterpartyId', 'counterparty_id'],
+  ],
+  respond_to_complaint: [
+    ['neighbourId', 'neighbour_id', 'counterpartyId', 'counterparty_id'],
+  ],
+};
+
+/**
+ * Action-scoped required alternatives for multi-action tools.
+ *
+ * Purpose: provider schemas must reject an incomplete `request`/`install`
+ * call at the boundary without also invalidating the read actions of the same
+ * tool. Owner: tools/registry.ts. Sync: the action spellings mirror the
+ * `stringArgAny(input, 'action', 'verb')` reads in each handler; groups use the
+ * same alias families as `REQUIRED_TOOL_ARGS`.
+ */
+const CONDITIONAL_REQUIRED_TOOL_ARGS: Readonly<
+  Record<
+    string,
+    readonly {
+      readonly actions: readonly string[];
+      readonly groups: readonly (readonly string[])[];
+    }[]
+  >
+> = {
+  manage_predation: [
+    { actions: ['install'], groups: [['controlId', 'control_id']] },
+  ],
+  manage_consultation: [
+    {
+      actions: ['request'],
+      groups: [
+        ['specialistId', 'specialist_id'],
+        ['topic', 'subject'],
+        ['brief', 'question'],
+      ],
+    },
+  ],
 };
 
 /** Broad closed validation keys, including aliases the static sets omit. */
@@ -336,6 +420,9 @@ const VALIDATION_ARG_KEYS: readonly string[] = [
     ...ALL_TOOL_ARG_KEYS,
     ...Object.values(TOOL_ARG_KEYS_BY_NAME).flatMap((keys) => keys),
     ...Object.values(REQUIRED_TOOL_ARGS).flatMap((groups) => groups.flat()),
+    ...Object.values(CONDITIONAL_REQUIRED_TOOL_ARGS).flatMap((rules) =>
+      rules.flatMap((rule) => rule.groups.flat()),
+    ),
     'strict',
     'strictLabelMode',
     'dry_run',
@@ -367,7 +454,39 @@ const REQUIRED_ARG_EXTRAS: readonly string[] = [
   'operator',
   'operator_id',
   'operatorId',
+  'verb',
 ];
+
+/** JSON Schema conditional keywords, kept as constants for the linter. */
+const IF_KEYWORD = 'if';
+const THEN_KEYWORD = 'then';
+
+/** Builds the `allOf` clauses that gate required keys on a tool action. */
+function conditionalRequiredClauses(
+  name: string,
+  properties: Record<string, unknown>,
+): readonly Record<string, unknown>[] {
+  return (CONDITIONAL_REQUIRED_TOOL_ARGS[name] ?? []).map(
+    ({ actions, groups }) => ({
+      [IF_KEYWORD]: {
+        anyOf: actions.map((action) => ({
+          anyOf: [
+            { required: ['action'], properties: { action: { const: action } } },
+            { required: ['verb'], properties: { verb: { const: action } } },
+          ],
+        })),
+      },
+      [THEN_KEYWORD]: {
+        allOf: groups.map((alternatives) => ({
+          anyOf: alternatives.map((key) => ({
+            required: [key],
+            properties: { [key]: properties[key] ?? {} },
+          })),
+        })),
+      },
+    }),
+  );
+}
 
 /** Adds closed required alternatives without duplicating property tables. */
 function withRequiredArgs(
@@ -375,23 +494,81 @@ function withRequiredArgs(
   schema: Record<string, unknown>,
 ): Record<string, unknown> {
   const required = REQUIRED_TOOL_ARGS[name];
-  if (required === undefined) return schema;
+  const conditional = CONDITIONAL_REQUIRED_TOOL_ARGS[name];
+  if (required === undefined && conditional === undefined) return schema;
   const perTool = (schema['properties'] ?? {}) as Record<string, unknown>;
   const knownKeys = fallbackArgKeysFor(name);
+  const conditionalKeys = (conditional ?? []).flatMap((rule) => [
+    ...rule.groups.flat(),
+    ...rule.actions.flatMap((action) => ['action', 'verb', action]),
+  ]);
   const properties = Object.fromEntries(
     [
-      ...new Set([...required.flat(), ...knownKeys, ...REQUIRED_ARG_EXTRAS]),
+      ...new Set([
+        ...(required ?? []).flat(),
+        ...conditionalKeys,
+        ...knownKeys,
+        ...REQUIRED_ARG_EXTRAS,
+      ]),
     ].map((key) => [key, perTool[key] ?? toolArgSchema(key)]),
   );
   return {
     ...schema,
     properties,
-    allOf: required.map((alternatives) => ({
-      anyOf: alternatives.map((key) => ({
-        required: [key],
-        properties: { [key]: properties[key] ?? {} },
+    allOf: [
+      ...(required ?? []).map((alternatives) => ({
+        anyOf: alternatives.map((key) => ({
+          required: [key],
+          properties: { [key]: properties[key] ?? {} },
+        })),
       })),
-    })),
+      ...conditionalRequiredClauses(name, properties),
+    ],
+  };
+}
+
+/**
+ * Adds the declared required alternatives to a hand-written schema without
+ * replacing its authority table. Purpose: finance and option tools declare a
+ * narrow schema but still need the same named-argument boundary check as the
+ * generated surfaces. Owner: tools/registry.ts. Sync: the `allOf` clauses are
+ * the same `REQUIRED_TOOL_ARGS` groups used for generated tools.
+ */
+function withDeclaredRequiredArgs(
+  name: string,
+  schema: Record<string, unknown>,
+): Record<string, unknown> {
+  const groups = REQUIRED_TOOL_ARGS[name];
+  const conditional = CONDITIONAL_REQUIRED_TOOL_ARGS[name];
+  if (groups === undefined && conditional === undefined) return schema;
+  const perTool = (schema['properties'] ?? {}) as Record<string, unknown>;
+  const requiredKeys = [
+    ...new Set([
+      ...(groups ?? []).flat(),
+      ...(conditional ?? []).flatMap((rule) => rule.groups.flat()),
+    ]),
+  ];
+  const properties = {
+    ...perTool,
+    ...Object.fromEntries(
+      requiredKeys
+        .filter((key) => !(key in perTool))
+        .map((key) => [key, toolArgSchema(key)]),
+    ),
+  };
+  return {
+    ...schema,
+    properties,
+    allOf: [
+      ...((schema['allOf'] ?? []) as readonly unknown[]),
+      ...(groups ?? []).map((alternatives) => ({
+        anyOf: alternatives.map((key) => ({
+          required: [key],
+          properties: { [key]: properties[key] ?? {} },
+        })),
+      })),
+      ...conditionalRequiredClauses(name, properties),
+    ],
   };
 }
 
@@ -410,21 +587,26 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
   return sorted.map(({ tool }) => {
     const wrapped = wrappedByName.get(tool.name) ?? tool;
     const acceptsDryRun = DRY_RUN_DOMAINS.has(wrapped.domain);
+    const declaredSchema = wrapped.inputSchema as
+      | Record<string, unknown>
+      | undefined;
     const baseSchema =
-      wrapped.inputSchema ??
-      withRequiredArgs(
-        wrapped.name,
-        fallbackInputSchema(wrapped.name, wrapped.domain),
-      );
+      declaredSchema === undefined
+        ? withRequiredArgs(
+            wrapped.name,
+            fallbackInputSchema(wrapped.name, wrapped.domain),
+          )
+        : withDeclaredRequiredArgs(wrapped.name, declaredSchema);
     const inputSchema = {
       title: `${wrapped.name}Input`,
       description: wrapped.description,
       ...baseSchema,
     };
-    if (wrapped.inputSchema !== undefined) {
+    if (declaredSchema !== undefined) {
       return { ...wrapped, acceptsDryRun, inputSchema };
     }
-    return REQUIRED_TOOL_ARGS[wrapped.name] === undefined
+    return REQUIRED_TOOL_ARGS[wrapped.name] === undefined &&
+      CONDITIONAL_REQUIRED_TOOL_ARGS[wrapped.name] === undefined
       ? {
           ...wrapped,
           acceptsDryRun,
@@ -498,9 +680,22 @@ export function listTools(): readonly ToolDefinition[] {
   return TOOL_REGISTRY;
 }
 
-/** Selects registered tools whose phase declaration includes the requested phase. */
+/** Full phase names keyed by their published code, built once from PHASE_CODES. */
+const PHASE_NAMES_BY_CODE: Readonly<Record<string, string>> = Object.freeze(
+  Object.fromEntries(
+    Object.entries(PHASE_CODES).map(([name, code]) => [code, name]),
+  ),
+);
+
+/**
+ * Selects registered tools whose phase declaration includes the requested phase.
+ * Purpose: the phase index is keyed by full names while tool declarations and
+ * phase-clock callers may carry the published codes. Owner: tools/registry.ts.
+ * Sync: normalize codes through PHASE_NAMES_BY_CODE before the lookup so the
+ * index and isToolAvailableInPhase agree on either spelling.
+ */
 export function toolsForPhase(phase: string): readonly ToolDefinition[] {
-  return TOOLS_BY_PHASE.get(phase) ?? [];
+  return TOOLS_BY_PHASE.get(PHASE_NAMES_BY_CODE[phase] ?? phase) ?? [];
 }
 
 const LIVESTOCK_ONLY_TOOLS: ReadonlySet<string> = new Set([

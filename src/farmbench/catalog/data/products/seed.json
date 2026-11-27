@@ -241,6 +241,38 @@
         "source": "estimate",
         "confidence": "low"
       }
+    },
+    {
+      "id": "seed-cut_flowers",
+      "name": "Annual cut flower seed mix",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 8,
+        "unit": "seeds"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional per-seed price for a mixed annual bedding cut-flower stand; 45,000 seeds/ac reference rate.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-sunflower_flowers",
+      "name": "Ornamental sunflower seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 12,
+        "unit": "seeds"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional per-seed price for ornamental cut-stem sunflowers; 18,000 seeds/ac reference rate.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     }
   ]
 }

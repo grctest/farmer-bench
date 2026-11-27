@@ -322,6 +322,7 @@ describe('compact read-only view fields', () => {
         employed: true,
       }),
       id: 'W-W3',
+      payAccruedCents: 1234,
       withheldPayCents: 1234,
     };
     const state = stateWith({

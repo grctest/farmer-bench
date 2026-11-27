@@ -42,12 +42,16 @@ describe('calibration release report', () => {
     expect(release.status).toBe('blocked');
     expect(release.sourceCoverage.missing).toEqual([]);
     expect(release.provisionalGap.untagged).toEqual([]);
-    expect(release.acceptance.missing).toBe(0);
+    expect(release.acceptance.missing).toBe(2);
     expect(release.acceptance.incompatible).toBe(0);
     expect(release.acceptanceGate.ok).toBe(false);
     expect(release.acceptanceGate.blockers).toEqual([
-      'waterlogging-onset: unreviewed out-of-band deviation',
+      'market-analyst-accuracy: missing observation',
+      'market-analyst-bias: missing observation',
     ]);
+    expect(release.blockers).toContain(
+      'calibration deviation rejected: waterlogging-onset',
+    );
     expect(release.report.blockers.length).toBeGreaterThan(0);
   });
 
@@ -58,10 +62,15 @@ describe('calibration release report', () => {
     expect(accepted.ok).toBe(false);
     expect(accepted.status).toBe('blocked');
     expect(accepted.provisionalGap.untagged).toEqual([]);
-    expect(accepted.blockers).toEqual([
+    expect(accepted.blockers).toContain(
       'calibration deviation rejected: waterlogging-onset',
-      'waterlogging-onset: unreviewed out-of-band deviation',
-    ]);
+    );
+    expect(accepted.blockers).toContain(
+      'market-analyst-accuracy: missing observation',
+    );
+    expect(accepted.blockers).toContain(
+      'market-analyst-bias: missing observation',
+    );
   });
 
   test('writes V8-consumable evidence from the measured bands', () => {

@@ -7,6 +7,7 @@ import {
 } from '../../src/farmbench/engine/herd-health-programme.ts';
 import {
   advanceHerdDisease,
+  pathogensForHerd,
   programmeCoveragePct,
   VACCINATION_MIN_INTERVAL_DAYS,
   vaccinateHerd,
@@ -130,11 +131,16 @@ describe('livestock disease vaccination coverage', () => {
   });
 
   test('irrelevant and expired records do not zero the infection risk', () => {
-    const seed = infectionSeed(bareHerd());
+    const herd = bareHerd();
+    const seed = infectionSeed(herd);
     expect(
-      advanceHerdDisease(bareHerd(), { ...diseaseInput, seed }).newInfection,
+      advanceHerdDisease(herd, { ...diseaseInput, seed }).newInfection,
     ).not.toBeNull();
-    for (const pathogen of ['enteric', 'mastitis', 'lameness']) {
+    const pathogens = pathogensForHerd(herd);
+    const striking =
+      pathogens[Math.abs(DAY + herd.id.length) % pathogens.length];
+    if (striking === undefined) throw new Error('no striking pathogen');
+    for (const pathogen of pathogens.filter((entry) => entry !== striking)) {
       const irrelevant: HerdState = {
         ...bareHerd(),
         vaccinations: doses(pathogen, 4),
@@ -145,14 +151,14 @@ describe('livestock disease vaccination coverage', () => {
     }
     const expired: HerdState = {
       ...bareHerd(),
-      vaccinations: doses('respiratory', 4, 0, 1),
+      vaccinations: doses(striking, 4, 0, 1),
     };
     expect(
       advanceHerdDisease(expired, { ...diseaseInput, seed }).newInfection,
     ).not.toBeNull();
     const protectedHerd: HerdState = {
       ...bareHerd(),
-      vaccinations: doses('respiratory', 4),
+      vaccinations: doses(striking, 4),
     };
     expect(
       advanceHerdDisease(protectedHerd, { ...diseaseInput, seed }).newInfection,

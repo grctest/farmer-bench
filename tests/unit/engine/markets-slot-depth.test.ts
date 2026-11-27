@@ -472,9 +472,10 @@ describe('regional bids, basis and buyer premiums', () => {
 
   test('per-buyer basis overrides shift the ranking', async () => {
     const run = await createRun({ seed: 'haul-basis' });
-    const state: FarmState = eveningState(run.state, run.state.clock.day, {
-      corn: 500,
-    });
+    const state: FarmState = {
+      ...eveningState(run.state, run.state.clock.day, { corn: 500 }),
+      neighbours: [],
+    };
     const context = {
       catalog: {
         grainHandling: { profiles: [] },

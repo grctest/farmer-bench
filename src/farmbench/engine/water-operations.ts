@@ -6,11 +6,18 @@
 
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
+import { infrastructureKindFactor } from './infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import type { FarmState } from './state/types.ts';
 import type { IrrigationEventState } from './state/water-state.ts';
-import { frostProtectionOutcome } from './water-rights.ts';
+import {
+  cropDayOrdinal,
+  FROST_PROTECTION_COST_CENTS,
+  FROST_TENDER_CROPS,
+  frostGuardActiveOn,
+  frostProtectionOutcome,
+} from './water-rights.ts';
 import { dailyWeather } from './weather.ts';
 
 declare module './state/field-state.ts' {
@@ -23,8 +30,13 @@ declare module './state/field-state.ts' {
 export const PIVOT_SERVICE_COST_CENTS = 6_000;
 /** Frost buffer added by an armed protection night, in degrees C. */
 export const FROST_GUARD_BUFFER_C = 3;
-/** Cost of a frost-protection night (fan/fuel/labour). */
-export const FROST_PROTECTION_COST_CENTS = 18_000;
+/**
+ * Cost of a frost-protection night (fan/fuel/labour).
+ * Purpose: the arming debit and the advisory outcome must share one price.
+ * Owner: engine/water-rights.ts owns and defines it; this module re-exports
+ * the authority for its existing callers. Sync: never declare a second literal.
+ */
+export { FROST_PROTECTION_COST_CENTS };
 /** Uniformity gain from one service, percentage points. */
 export const PIVOT_SERVICE_GAIN = 8;
 export const TROUGH_HEATER_COST_CENTS = 3_500;
@@ -40,6 +52,11 @@ export interface FrostArmRecord {
   readonly targetYearIndex: number;
   readonly targetDay: number;
   readonly resolved: boolean;
+  /**
+   * Tender crop the arm protects, when bought through the public tool. Legacy
+   * arms without a crop stay eligible so recorded seasons keep their outcome.
+   */
+  readonly cropId?: string;
 }
 
 /** One stock-water check. */
@@ -167,6 +184,10 @@ export interface WaterSystemStatus {
   readonly freezeFraction: number;
   readonly heaterEffective: boolean;
   readonly failed: boolean;
+  /** Condition-derived pump service; 0 when a pump asset has failed. */
+  readonly pumpServiceFactor: number;
+  /** Failed pump ids that stop stock water from the yard system. */
+  readonly failedPumpAssetIds: readonly string[];
 }
 
 /**
@@ -198,15 +219,31 @@ export function waterSystemStatus(
     heaterEffective,
   );
   const condition = structure?.condition ?? 100;
-  const failed = structure !== undefined && condition <= 0;
+  const pumpServiceFactor = infrastructureKindFactor(state, 'pump');
+  const failedPumpAssetIds = (
+    state.extendedSystems?.infrastructure?.assets ?? []
+  )
+    .filter((asset) => asset.kind === 'pump' && asset.failed === true)
+    .map((asset) => asset.id);
+  const failed =
+    (structure !== undefined && condition <= 0) || pumpServiceFactor <= 0;
   const reserve = Math.max(0, herd.waterReserveL ?? 0);
   const supplyL =
-    structure === undefined
+    structure === undefined && failedPumpAssetIds.length === 0
       ? reserve
       : failed
         ? 0
-        : Math.round(reserve * (1 - freezeFraction) * 100) / 100;
-  return { supplyL, condition, freezeFraction, heaterEffective, failed };
+        : Math.round(reserve * (1 - freezeFraction) * pumpServiceFactor * 100) /
+          100;
+  return {
+    supplyL,
+    condition,
+    freezeFraction,
+    heaterEffective,
+    failed,
+    pumpServiceFactor,
+    failedPumpAssetIds,
+  };
 }
 
 function pay(
@@ -236,6 +273,7 @@ export function armFrostProtection(
   state: FarmState,
   fieldId: string,
   clock: SimClock,
+  cropId?: string,
 ): WaterOpsResult {
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
@@ -262,6 +300,7 @@ export function armFrostProtection(
     targetYearIndex: clock.yearIndex,
     targetDay: clock.day,
     resolved: false,
+    ...(cropId === undefined ? {} : { cropId }),
   };
   return {
     ok: true,
@@ -286,25 +325,46 @@ export function advanceWaterOpsNight(
   seed: string,
 ): FarmState {
   const ops = waterOpsFor(state);
-  const now = clock.yearIndex * 365 + clock.day;
+  const now = cropDayOrdinal(clock.yearIndex, clock.day);
   const due = ops.frostArms.filter(
     (arm) => !arm.resolved && arm.targetYearIndex * 365 + arm.targetDay <= now,
   );
   if (due.length === 0) return state;
+  // A guard stamped on the previous crop-year night is still authoritative
+  // today; re-resolving an arm cannot overwrite it with a weaker survival
+  // factor or re-stamp an older guard as fresh.
+  const activeGuards = new Map(
+    state.fields
+      .filter((field) =>
+        frostGuardActiveOn(field.frostGuardOrdinal, clock.yearIndex, clock.day),
+      )
+      .map((field) => [field.id, field.frostGuardSurvivalFactor ?? 1] as const),
+  );
   const weather = dailyWeather(seed, clock.day);
-  const outcome = frostProtectionOutcome({
-    forecastMinC: weather.tMinC,
-    protectedCrop: true,
+  // An arm bought through the tool names its tender crop; a non-tender crop
+  // cannot earn a survival guard even if a stale arm was stamped by a caller.
+  const protectedCropFor = (arm: FrostArmRecord): boolean =>
+    arm.cropId === undefined || FROST_TENDER_CROPS.includes(arm.cropId);
+  const guarded = new Map<string, number>();
+  const notices = due.map((arm) => {
+    const outcome = frostProtectionOutcome({
+      forecastMinC: weather.tMinC,
+      protectedCrop: protectedCropFor(arm),
+    });
+    if (!protectedCropFor(arm)) return undefined;
+    guarded.set(arm.fieldId, outcome.survivalFactor);
+    return {
+      id: uniqueNoticeId(`NOTICE-FROST-${arm.id}`, state.notices),
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: 'FROST_PROTECTION_RESULT',
+      message: `Frost protection on ${arm.fieldId}: survival ${outcome.survivalFactor.toFixed(2)}`,
+    };
   });
-  const notices = due.map((arm) => ({
-    id: uniqueNoticeId(`NOTICE-FROST-${arm.id}`, state.notices),
-    day: clock.day,
-    yearIndex: clock.yearIndex,
-    phase: clock.phase,
-    code: 'FROST_PROTECTION_RESULT',
-    message: `Frost protection on ${arm.fieldId}: survival ${outcome.survivalFactor.toFixed(2)}`,
-  }));
-  const guarded = new Set(due.map((arm) => arm.fieldId));
+  const publishedNotices = notices.filter(
+    (notice): notice is NonNullable<typeof notice> => notice !== undefined,
+  );
   return {
     ...withOps(state, {
       ...ops,
@@ -314,16 +374,22 @@ export function advanceWaterOpsNight(
           : arm,
       ),
     }),
-    fields: state.fields.map((field) =>
-      guarded.has(field.id)
-        ? {
-            ...field,
-            frostGuardOrdinal: now,
-            frostGuardSurvivalFactor: outcome.survivalFactor,
-          }
-        : field,
-    ),
-    notices: [...state.notices, ...notices],
+    fields: state.fields.map((field) => {
+      const survivalFactor = guarded.get(field.id);
+      const activeFactor = activeGuards.get(field.id);
+      if (
+        survivalFactor === undefined ||
+        (activeFactor !== undefined && activeFactor >= survivalFactor)
+      ) {
+        return field;
+      }
+      return {
+        ...field,
+        frostGuardOrdinal: now,
+        frostGuardSurvivalFactor: survivalFactor,
+      };
+    }),
+    notices: [...state.notices, ...publishedNotices],
   };
 }
 

@@ -1,6 +1,7 @@
 /** Acceptance regressions for the stockperson entity-readiness fixes. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { absoluteRunDay } from '../../../src/farmbench/core/calendar.ts';
 import {
   ORG_OWNER_ID,
   verifyTask,
@@ -8,6 +9,10 @@ import {
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  choreHoursByOperatorForState,
+  choreHoursForWorkerOnDay,
+} from '../../../src/farmbench/engine/task-assignments.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
@@ -333,5 +338,39 @@ describe('SP-12 stock-health tools bind a qualified operator', () => {
     });
     expect(chore.code).toBe('OPERATOR_NOT_QUALIFIED');
     expect(chore.state).toBe(state);
+  });
+});
+
+describe('SP-07 one-off chore hours are a persisted daily capacity claim', () => {
+  test('assign_task stores effective hours and get_action_capacity reports them', () => {
+    const state = specialised(hired(base(), 'W-SP'), 'W-SP');
+    const day = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+    const assigned = invoke('assign_task', state, nightChore('W-SP'));
+    expect(assigned.code).toBe('OK');
+    const effectiveHours = Number(dataOf(assigned)['effectiveHours']);
+    expect(Number.isFinite(effectiveHours)).toBe(true);
+    const seam = assigned.state.workerSeams?.find(
+      (entry) => entry.workerId === 'W-SP',
+    );
+    expect(seam?.choreHoursTodayDay).toBe(day);
+    expect(seam?.choreHoursToday).toBe(effectiveHours);
+    expect(
+      choreHoursForWorkerOnDay(
+        assigned.state,
+        'W-SP',
+        state.clock.yearIndex,
+        state.clock.day,
+      ),
+    ).toBe(effectiveHours);
+    expect(choreHoursByOperatorForState(assigned.state).get('W-SP')).toBe(
+      effectiveHours,
+    );
+    const capacity = invoke('get_action_capacity', assigned.state, {});
+    expect(capacity.code).toBe('OK');
+    const capacityData = dataOf(capacity);
+    expect(capacityData['choreHoursReserved']).toBe(effectiveHours);
+    expect(capacityData['choreHoursByOperator']).toMatchObject({
+      'W-SP': effectiveHours,
+    });
   });
 });

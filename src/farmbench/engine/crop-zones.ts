@@ -32,6 +32,15 @@ import {
   rotationAcceptance,
 } from './field-history.ts';
 import {
+  createFlowerCuttingState,
+  FLOWER_HANDLING_CLASS,
+  FLOWER_SALE_UNIT,
+  type FlowerCutWindow,
+  isFlowerCropId,
+} from './flower-contract.ts';
+import { type FlowerQualityState, isFlowerGrade } from './flower-quality.ts';
+import { GRADE_DISCOUNTS } from './grade-discounts.ts';
+import {
   harvestGrade,
   harvestToInventory,
   type InventoryLot,
@@ -39,16 +48,19 @@ import {
 import {
   diseaseInfectionPressure,
   leafWetnessHours,
-  PEST_PROFILES,
+  profileForCropState,
 } from './pests.ts';
 import {
   advanceCropStandTick,
   type CropStand,
   createCropStand,
   type DailyQualityInputs,
+  flowerCutCycleForYear,
+  flowerStandHarvestReady,
   gddForDay,
 } from './phenology.ts';
 import type { ZoneState } from './state/realism-contracts.ts';
+import type { InventoryStorageQualityState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import {
   calibratedPlantingCropForCrop,
@@ -270,6 +282,11 @@ export interface ZonePlantInput {
   readonly yieldPotentialPct?: number;
   readonly gddTarget?: number;
   readonly baseTempC?: number;
+  /** Catalog cutting plan for repeat-cut flowers; never caller-authored. */
+  readonly cuttingPlan?: {
+    readonly expected_cuts_per_year: number;
+    readonly windows: readonly FlowerCutWindow[];
+  };
   readonly priorHistory?: readonly FieldHistoryRecord[];
   readonly plantBackUntilDay?: number;
   readonly plantBackUntilYear?: number;
@@ -400,7 +417,7 @@ export function validateZonePlant(
  * (already on `ZonePlantInput`) is the single source; harvest cost follows the
  * provisional rate shared with the whole-field planter.
  */
-function zoneValuationFor(input: ZonePlantInput) {
+function zoneValuationFor(input: ZonePlantInput, expectedCutsPerYear = 1) {
   const referencePriceCentsPerUnit = Number.isFinite(
     input.referencePriceCentsPerUnit,
   )
@@ -412,7 +429,7 @@ function zoneValuationFor(input: ZonePlantInput) {
     harvestCostCentsPerUnit: Math.round(
       referencePriceCentsPerUnit * PROVISIONAL_HARVEST_COST_RATE,
     ),
-    expectedCutsPerYear: 1,
+    expectedCutsPerYear,
     standLifeYears: 1,
     establishmentCostCentsPerAcre: 0,
   };
@@ -462,6 +479,21 @@ export function plantZone(
     }) * Math.max(0, Math.min(2, zoneFactor));
   const gddTarget = input.gddTarget ?? ZONE_GDD_TARGETS[input.cropId] ?? 1200;
   const baseTempC = input.baseTempC ?? ZONE_GDD_BASE_C[input.cropId] ?? 10;
+  // Purpose: a repeat-cut flower zone carries the same catalog cutting plan and
+  // per-cut yield division as a whole-field stand, so zone cuts count and open
+  // on identical terms. Owner: zone planting. Sync: plan comes from the catalog
+  // cutting contract, never from a caller's work-order arguments.
+  const cuttingPlan = input.cuttingPlan;
+  const flowerCutting =
+    cuttingPlan === undefined
+      ? undefined
+      : createFlowerCuttingState({
+          expectedCutsPerYear: cuttingPlan.expected_cuts_per_year,
+          windows: cuttingPlan.windows,
+          yearIndex: input.yearIndex,
+          day: input.day,
+        });
+  const cutsPerYear = flowerCutting?.expectedCutsPerYear ?? 1;
   const stand = createCropStand({
     cropId: input.cropId,
     baseTempC,
@@ -473,9 +505,10 @@ export function plantZone(
     seedQuality,
     soilClassMultiplier: 1,
     plantingFitness,
-    yieldPotentialPerAcre: Math.round(potential * 1000) / 1000,
+    yieldPotentialPerAcre: Math.round((potential / cutsPerYear) * 1000) / 1000,
     yieldUnit: input.yieldUnit ?? 'bu',
-    valuation: zoneValuationFor(input),
+    ...(flowerCutting === undefined ? {} : { flowerCutting }),
+    valuation: zoneValuationFor(input, cutsPerYear),
   });
   return zones.map((zone) =>
     zone.id !== input.zoneId
@@ -613,6 +646,26 @@ export function isZoneMature(zone: ZoneWithCrop): boolean {
   const stand = zone.cropStand;
   if (stand === undefined) return false;
   return stand.stage === 'mature' || stand.gddAccrued >= stand.gddTarget * 0.95;
+}
+
+/**
+ * Shared per-zone harvest gate. Purpose: repeat-cut flower zones open only at
+ * `flowering` inside a catalog cut window with cuts remaining, while every other
+ * zone keeps the canonical maturity rule. Owner: crop zones. Sync: delegates
+ * to the whole-field `flowerStandHarvestReady` helper so zoned and
+ * whole-field bookings can never disagree on the same stand.
+ */
+export function isZoneHarvestReady(
+  zone: ZoneWithCrop,
+  day: number,
+  yearIndex: number,
+): boolean {
+  const stand = zone.cropStand;
+  if (stand === undefined) return false;
+  if (isFlowerCropId(stand.cropId)) {
+    return flowerStandHarvestReady(stand, day, yearIndex);
+  }
+  return isZoneMature(zone);
 }
 
 /** True when a spray PHI still blocks harvest on the given day. */
@@ -798,6 +851,8 @@ export interface ZoneHarvestInput {
   readonly day: number;
   readonly yearIndex: number;
   readonly referencePriceCentsPerUnit: number;
+  readonly flowerQuality?: FlowerQualityState;
+  readonly flowerGrade?: string | null;
   readonly moisturePct?: number | null;
   readonly testWeight?: number | null;
   readonly harvestEfficiency?: number;
@@ -811,6 +866,7 @@ export interface ZoneHarvestInput {
 export interface ZoneCommodityLot extends InventoryLot {
   readonly fieldId: string;
   readonly zoneId: string;
+  readonly storageQuality?: InventoryStorageQualityState;
 }
 
 /**
@@ -847,7 +903,7 @@ export function harvestZone(
       `ZONE_FAILED: zone ${input.zoneId} stand failed; terminate or replant first`,
     );
   }
-  if (!isZoneMature(zone)) {
+  if (!isZoneHarvestReady(zone, input.day, input.yearIndex)) {
     throw new TypeError(
       `ZONE_NOT_MATURE: zone ${input.zoneId} stage ${stand.stage} gdd ${Math.round(stand.gddAccrued)}/${stand.gddTarget}`,
     );
@@ -857,10 +913,30 @@ export function harvestZone(
       `ZONE_PHI_BLOCKED: zone ${input.zoneId} PHI until day ${zone.pesticidePhiUntilDay}`,
     );
   }
+  const isFlower = isFlowerCropId(stand.cropId);
+  const flowerCycle =
+    stand.flowerCutting === undefined
+      ? undefined
+      : flowerCutCycleForYear(stand.flowerCutting, input.yearIndex, input.day);
+  const flowerQuality = input.flowerQuality;
+  if (
+    isFlower &&
+    (flowerCycle === undefined || !isFlowerGrade(input.flowerGrade))
+  ) {
+    throw new TypeError(
+      `FLOWER_QUALITY_MISSING: zone ${input.zoneId} has no state-derived ornamental grade`,
+    );
+  }
+  if (isFlower && flowerQuality === undefined) {
+    throw new TypeError(
+      `FLOWER_QUALITY_MISSING: zone ${input.zoneId} has no flower quality snapshot`,
+    );
+  }
   const efficiency = input.harvestEfficiency ?? 0.97;
   const daysDelayed = input.daysDelayed ?? 0;
-  const spoilage =
-    (input.delaySpoilageBuPerDay ?? 0.5) * Math.max(0, daysDelayed);
+  const spoilage = isFlower
+    ? 0
+    : (input.delaySpoilageBuPerDay ?? 0.5) * Math.max(0, daysDelayed);
   const bioYield =
     stand.biologicalYieldPerAcre ??
     biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality);
@@ -879,18 +955,39 @@ export function harvestZone(
     54 + 6 * Math.max(0, Math.min(1, stand.cumulativeQuality));
   const moisture = input.moisturePct ?? null;
   const cracked = input.crackedGrainPct ?? 0;
+  // Purpose: an ornamental bunch carries the quality agent's florist grade and
+  // no grain moisture/test weight; the immutable snapshot rides on the lot so a
+  // later sale cannot regrade it. Owner: per-zone harvest settlement. Sync:
+  // grade discounts use the shared published ladder, and the handling class
+  // comes from the flower contract.
+  const flowerStorageQuality: InventoryStorageQualityState | undefined =
+    isFlower
+      ? {
+          cropId: stand.cropId,
+          storedYearIndex: input.yearIndex,
+          storedDay: input.day,
+          handlingClass: FLOWER_HANDLING_CLASS,
+          storageLossPct: 0,
+          ...(flowerQuality === undefined ? {} : { flowerQuality }),
+        }
+      : undefined;
   let grade: string | null;
-  if (cracked > 0.08) {
-    grade = 'sample';
-  } else if (moisture !== null && moisture > ZONE_SAFE_MOISTURE_PCT) {
-    grade = 'high moisture';
-  } else if (testWeight < 54) {
-    grade = 'light test weight';
+  let dockRate: number;
+  if (isFlower) {
+    grade = input.flowerGrade ?? null;
+    dockRate = GRADE_DISCOUNTS[grade ?? ''] ?? 0;
   } else {
-    grade = harvestGrade(moisture ?? 13.5, testWeight);
+    if (cracked > 0.08) {
+      grade = 'sample';
+    } else if (moisture !== null && moisture > ZONE_SAFE_MOISTURE_PCT) {
+      grade = 'high moisture';
+    } else if (testWeight < 54) {
+      grade = 'light test weight';
+    } else {
+      grade = harvestGrade(moisture ?? 13.5, testWeight);
+    }
+    dockRate = grade === 'sample' ? 0.12 : grade === 'high moisture' ? 0.06 : 0;
   }
-  const dockRate =
-    grade === 'sample' ? 0.12 : grade === 'high moisture' ? 0.06 : 0;
   const valueCentsPerUnit = Math.max(
     0,
     Math.round(input.referencePriceCentsPerUnit * (1 - dockRate)),
@@ -900,11 +997,18 @@ export function harvestZone(
     id: lotId,
     cropId: stand.cropId,
     harvestedQuantity: yieldPerAcre * zone.acres,
-    unit: stand.yieldUnit,
-    ...(moisture === null ? {} : { moisturePct: moisture }),
-    testWeight: Math.round(testWeight * 10) / 10,
+    unit: isFlower ? FLOWER_SALE_UNIT : stand.yieldUnit,
+    ...(isFlower
+      ? { moisturePct: null, testWeight: null }
+      : {
+          ...(moisture === null ? {} : { moisturePct: moisture }),
+          testWeight: Math.round(testWeight * 10) / 10,
+        }),
     grade,
     valueCentsPerUnit,
+    ...(flowerStorageQuality === undefined
+      ? {}
+      : { storageQuality: flowerStorageQuality }),
     harvestReport: {
       yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
       biologicalYieldPerAcre: bioYield,
@@ -918,9 +1022,13 @@ export function harvestZone(
     fieldId: input.fieldId,
     zoneId: input.zoneId,
   };
+  const finalFlowerCut =
+    flowerCycle === undefined ||
+    flowerCycle.cutsThisYear + 1 >= flowerCycle.expectedCutsPerYear;
   const nextZones = zones
     .map((candidate) => {
       if (candidate.id !== input.zoneId) return candidate;
+      if (isFlower && !finalFlowerCut) return candidate;
       return {
         ...candidate,
         priorCropHistory: [
@@ -935,6 +1043,35 @@ export function harvestZone(
     })
     .map((candidate) => {
       if (candidate.id !== input.zoneId) return candidate;
+      // Purpose: an earlier flower cut resets the zone's thermal cycle and
+      // quality integral but keeps its own cut counter; only the final cut
+      // returns the zone to fallow. Owner: per-zone harvest settlement. Sync:
+      // the counter comes from the same yearly-normalized cycle used by gates.
+      if (isFlower && flowerCycle !== undefined && !finalFlowerCut) {
+        return {
+          ...candidate,
+          standStatus: 'active' as const,
+          cropStand: {
+            ...stand,
+            stage: 'planted' as const,
+            gddAccrued: 0,
+            dailyQuality: 1,
+            cumulativeQuality: 1,
+            biologicalYieldPerAcre: 0,
+            soilNutrientUptakeKgHa: {
+              nitrogenKgHa: 0,
+              phosphorusKgHa: 0,
+              potassiumKgHa: 0,
+            },
+            qualityAccumulator: null,
+            qualityHistory: [],
+            flowerCutting: {
+              ...flowerCycle,
+              cutsThisYear: flowerCycle.cutsThisYear + 1,
+            },
+          },
+        };
+      }
       const { cropStand: _removed, standStatus: _status, ...rest } = candidate;
       void _removed;
       void _status;
@@ -1343,16 +1480,19 @@ export function cropWeatherStress(input: {
           humidityPct:
             weather.relativeHumidityPct ?? NEUTRAL_RELATIVE_HUMIDITY_PCT,
         });
-  const diseaseProfile =
+  // One profile authority for scouting and settlement: a disease profile wins
+  // only when the persisted infection pressure is the leading component, and
+  // the canonical tie-break replaces the former insertion-order `.find`.
+  const candidateProfile =
     stand === undefined
       ? undefined
-      : Object.values(PEST_PROFILES).find(
-          (profile) =>
-            profile.kind === 'disease' &&
-            profile.cropIds?.includes(stand.cropId) &&
-            (profile.susceptibleStages === undefined ||
-              profile.susceptibleStages.includes(stand.stage)),
+      : profileForCropState(
+          stand.cropId,
+          { weeds: 0, insects: 0, disease: stand.infectionPressure ?? 0 },
+          { stage: stand.stage },
         );
+  const diseaseProfile =
+    candidateProfile?.kind === 'disease' ? candidateProfile : undefined;
   const recentFungicide = sprayedRecently(workOrders, field.id, ticks);
   const infectionPressure =
     diseaseProfile === undefined || stand === undefined

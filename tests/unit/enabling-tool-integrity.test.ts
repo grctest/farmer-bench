@@ -190,11 +190,18 @@ describe('source reference integrity', () => {
     expect(invalid).toEqual([]);
   });
 
-  test('no reference carries an embedded action in the tool field', () => {
-    expect(references.filter(({ raw }) => /action[:=]/.test(raw))).toEqual([]);
+  test('embedded actions in references parse to registered tools', () => {
+    const embedded = references.filter(({ raw }) => /action[:=]/.test(raw));
+    expect(embedded.length).toBeGreaterThan(0);
+    for (const { raw } of embedded) {
+      const parsed = parseToolReference(raw);
+      expect(parsed.embeddedAction).toBe(true);
+      expect(toolNames).toContain(parsed.tool);
+      expect(validateToolReference(raw, toolNames).ok).toBe(true);
+    }
     expect(
       references.filter(({ raw }) => parseToolReference(raw).embeddedAction),
-    ).toEqual([]);
+    ).toEqual(embedded);
   });
 
   test('known notice codes map to a registered enabling tool', () => {

@@ -17,12 +17,14 @@ import { resolveNightEmergency } from '../../../src/farmbench/engine/labour-mana
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { SPECIALTY_TASK_REQUIREMENTS } from '../../../src/farmbench/engine/task-assignments.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import { manageBees } from '../../../src/farmbench/tools/livestock/registry-livestock-bees.ts';
 import { certificationToolEntries } from '../../../src/farmbench/tools/registry/certification.ts';
 import { fieldWorkToolEntries } from '../../../src/farmbench/tools/registry/field-work.ts';
 import { laborToolEntries } from '../../../src/farmbench/tools/registry/labor.ts';
 import { schedulerToolEntries } from '../../../src/farmbench/tools/registry/scheduler.ts';
+import { workforceToolEntries } from '../../../src/farmbench/tools/registry/workforce.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -34,12 +36,20 @@ function baseState(): FarmState {
 }
 
 /** Invoke labor. */
-function invokeLabor(state: FarmState, name: string, args: unknown) {
+function invokeLabor(
+  state: FarmState,
+  name: string,
+  args: unknown,
+  seed?: string,
+) {
   const entry = laborToolEntries.find(
     (candidate) => candidate.tool.name === name,
   );
   if (!entry) throw new Error(`missing labor tool ${name}`);
-  return entry.tool.invoke(state, args, { catalog });
+  return entry.tool.invoke(state, args, {
+    catalog,
+    ...(seed === undefined ? {} : { seed }),
+  });
 }
 
 /** Invoke scheduler. */
@@ -77,6 +87,25 @@ function hireSteady(
   });
   expect(hired.code).toBe('OK');
   return hired.state;
+}
+
+/** Grants the earned specialty a gated chore checks. */
+function withSpecialty(
+  state: FarmState,
+  workerId: string,
+  specialty: string,
+): FarmState {
+  const entry = workforceToolEntries.find(
+    (candidate) => candidate.tool.name === 'manage_workforce',
+  );
+  if (!entry) throw new Error('missing workforce tool');
+  const result = entry.tool.invoke(state, {
+    action: 'specialty',
+    workerId,
+    specialty,
+  });
+  expect(result.code).toBe('OK');
+  return result.state;
 }
 
 /** Establish. */
@@ -145,6 +174,28 @@ function priorOrder(
   };
 }
 
+/** Supplies the persisted ration readings a feed audit reads. */
+function withFeedAudit(state: FarmState, fedComponents: number): FarmState {
+  const herd = state.livestock[0];
+  if (herd === undefined) throw new Error('no starting herd');
+  const components = Array.from({ length: 5 }, (_, index) => `feed-${index}`);
+  return {
+    ...state,
+    rationSpecs: [{ rationId: 'R-AUDIT', components }],
+    livestock: state.livestock.map((entry) =>
+      entry.id === herd.id
+        ? {
+            ...entry,
+            feedLot: {
+              rationId: 'R-AUDIT',
+              components: components.slice(0, fedComponents),
+            },
+          }
+        : entry,
+    ),
+  };
+}
+
 /** Verify args. */
 function verifyArgs(
   state: FarmState,
@@ -185,14 +236,24 @@ describe('task kinds bind real work', () => {
       'lane_culvert_check',
     ];
     for (const kind of kinds) {
+      const specialty =
+        SPECIALTY_TASK_REQUIREMENTS[
+          kind as keyof typeof SPECIALTY_TASK_REQUIREMENTS
+        ];
+      if (specialty !== undefined) {
+        state = withSpecialty(state, 'W-T1', specialty);
+      }
       const before = state.labour?.workers.find(
         (worker) => worker.id === 'W-T1',
       );
       const assigned = invokeLabor(state, 'assign_task', {
         kind,
         workerId: 'W-T1',
-        instructionText: `Do the ${kind.replace(/_/g, ' ')} round on field F-001 and report numbers back.`,
-        targetId: 'F-001',
+        instructionText: `Do the ${kind.replace(/_/g, ' ')} round on F-001 and report numbers back.`,
+        targetId:
+          kind === 'feeding_assist' || kind === 'forage_cut_check'
+            ? (state.livestock[0]?.id ?? 'F-001')
+            : 'F-001',
         stopRule: 'Stop and call the owner if anything looks wrong.',
       });
       expect(assigned.code).toBe('OK');
@@ -202,13 +263,19 @@ describe('task kinds bind real work', () => {
         payCents: number;
         auditId: string;
         taskId: string;
+        attendance?: string;
       };
       expect(data.effectiveHours).toBeGreaterThan(0);
       expect(data.payCents).toBeGreaterThan(0);
       const after = state.labour?.workers.find(
         (worker) => worker.id === 'W-T1',
       );
-      expect(after?.fatigue ?? 0).toBeGreaterThan(before?.fatigue ?? 0);
+      const overtime = Math.max(0, data.effectiveHours - 8);
+      expect(after?.fatigue ?? 0).toBe(
+        (before?.fatigue ?? 0) +
+          5 * overtime +
+          (data.attendance === 'late' ? 1 : 0),
+      );
       expect(after?.payAccruedCents ?? 0).toBeGreaterThan(
         before?.payAccruedCents ?? 0,
       );
@@ -237,7 +304,8 @@ describe('task kinds bind real work', () => {
     const short = invokeLabor(state, 'assign_task', {
       kind: 'fence_patrol',
       workerId: 'W-T2',
-      instructionText: 'Check fences now please urgently.',
+      instructionText: 'Check fences.',
+      targetId: 'F-001',
     });
     expect(short.code).toBe('OK');
     const shortData = short.data as {
@@ -252,7 +320,11 @@ describe('task kinds bind real work', () => {
   });
 
   test('unsupervised night stock work fails closed without an escalation number', () => {
-    const state = hireSteady(baseState(), 'W-T3', 0.5);
+    const state = withSpecialty(
+      hireSteady(baseState(), 'W-T3', 0.5),
+      'W-T3',
+      'stockperson',
+    );
     const refused = invokeLabor(state, 'assign_task', {
       kind: 'night_check',
       workerId: 'W-T3',
@@ -515,7 +587,7 @@ describe('verify observations carry downstream effects', () => {
   });
 
   test('feed_audit issues order the ration correction at a priced cost', () => {
-    let state = hireSteady(baseState(), 'W-V4', 1.5);
+    let state = withFeedAudit(hireSteady(baseState(), 'W-V4', 1.5), 2);
     const prior = priorOrder(state, 'plant', {
       kind: 'plant_crop',
       cropId: 'corn',
@@ -544,10 +616,11 @@ describe('verify observations carry downstream effects', () => {
     expect(data.downstreamCode).toBe('FEED_RATION_CORRECTION');
     expect(data.extraCostCents).toBe(1500);
     expect(checked.state.finance.cashCents).toBe(cashBefore - 1500);
+    const complete = withFeedAudit(state, 5);
     const passed = invokeScheduler(
-      state,
+      complete,
       'verify_field',
-      verifyArgs(state, 'W-V4', prior.id, 'feed_audit', {
+      verifyArgs(complete, 'W-V4', prior.id, 'feed_audit', {
         rationComponentsFed: 5,
         rationComponentsExpected: 5,
       }),
@@ -567,6 +640,7 @@ describe('verify observations carry downstream effects', () => {
           quantity: 100,
           unit: 'bu',
           valueCents: 10000,
+          moisturePct: 18,
         },
       ],
     };
@@ -593,10 +667,16 @@ describe('verify observations carry downstream effects', () => {
     expect(
       checked.state.inventory.find((lot) => lot.id === 'L-CORN')?.valueCents,
     ).toBe(9500);
+    const dry = {
+      ...state,
+      inventory: state.inventory.map((lot) =>
+        lot.id === 'L-CORN' ? { ...lot, moisturePct: 12 } : lot,
+      ),
+    };
     const passed = invokeScheduler(
-      state,
+      dry,
       'verify_field',
-      verifyArgs(state, 'W-V5', prior.id, 'bin_probe', {
+      verifyArgs(dry, 'W-V5', prior.id, 'bin_probe', {
         grainMoisturePct: 12,
       }),
     );
@@ -610,8 +690,8 @@ describe('verify observations carry downstream effects', () => {
       groundSpeedKph: 6,
     });
     const withSettings = {
-      ...state,
-      workOrders: [...state.workOrders, setPrior],
+      ...dry,
+      workOrders: [...dry.workOrders, setPrior],
     };
     const clean = invokeScheduler(
       withSettings,
@@ -778,11 +858,17 @@ describe('audit linkage and the certification premium', () => {
         definitions,
         'corn',
         passed.state.clock,
+        { outletRequiresCertification: true },
       ),
     ).toBeGreaterThan(0);
 
     const unfiledSetup = enrolled();
-    const failed = invokeLabor(unfiledSetup.state, 'compile_audit_packet', {});
+    const failed = invokeLabor(
+      unfiledSetup.state,
+      'compile_audit_packet',
+      {},
+      'audit-35',
+    );
     expect(failed.code).toBe('AUDIT_FAILED');
     expect(
       (

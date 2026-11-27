@@ -552,12 +552,12 @@ describe('DB-11 stony ground and pod-fill naming are published', () => {
 });
 
 describe('DB-12 the co-op channel lists dry beans', () => {
-  test('the catalog channel is available and its elevator route is unchanged', () => {
+  test('the catalog channel is available and keeps its own receiving key', () => {
     const coop = requireCatalog().markets.channels.find(
       (channel) => channel.id === 'coop_contract',
     );
     expect(coop?.crop_ids).toContain('dry_bean');
-    expect(canonicalDeliveryDest('coop_contract')).toBe('elevator');
+    expect(canonicalDeliveryDest('coop_contract')).toBe('coop_contract');
     const result = invokeTool(
       'sell_direct',
       buildStartingState(requireCatalog()),

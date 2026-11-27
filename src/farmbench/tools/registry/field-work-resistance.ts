@@ -8,7 +8,16 @@ import type { ToolInvocationResult } from '../registry-types.ts';
 import { pestProfileForCrop } from './field-work-advisory.ts';
 
 /** How long a scouting threshold decision stays valid for spray gating. */
-const SPRAY_SCOUT_FRESHNESS_DAYS = 45;
+export const SPRAY_SCOUT_FRESHNESS_DAYS = 45;
+
+/**
+ * Machine-readable reason attached when a spray has no fresh scouting read.
+ * Purpose: tells the agent which enabling tool unlocks the booking without
+ * inventing an unregistered result code. Owner: field-work resistance gate.
+ * Sync: the wire code stays `ENABLING_TOOL_REQUIRED`; this tag and
+ * `enablingTool: 'scout_field'` carry the specific requirement.
+ */
+export const SCOUT_REQUIRED = 'SCOUT_REQUIRED';
 
 /** Resistance level above which another chemistry pass is refused. */
 const SPRAY_RESISTANCE_GATE = 0.9;
@@ -87,42 +96,77 @@ function scoutingPressureBlock(
   };
 }
 
-/** Refuses sprays contradicted by fresh scouting or extreme resistance. */
+/** Refuses a spray with no fresh scouting or extreme same-mode resistance. */
 export function sprayThresholdBlock(
   state: FarmState,
   fieldId: string,
 ): { readonly code: string; readonly data: Record<string, unknown> } | null {
   const field = state.fields.find((candidate) => candidate.id === fieldId);
   if (field === undefined || field.cropStand === undefined) return null;
+  // Scouting is a pest-threshold decision. On a crop with no published pest
+  // profile there is no economic threshold a scout read could decide, so the
+  // audit's "scout before spray" rule is not applicable: requiring it would
+  // block legitimate protective passes on those crops outright. The
+  // consultation and resistance gates below still apply to every crop.
+  const scoutingApplicable =
+    pestProfileForCrop(field.cropStand.cropId, {
+      weeds: 1,
+      insects: 1,
+      disease: 1,
+    }) !== undefined;
   const now = state.clock.yearIndex * 365 + state.clock.day;
   const latest = (field.scoutingHistory ?? []).find(
     (entry) => now - (entry.yearIndex * 365 + entry.day) >= 0,
   );
+  if (latest === undefined && scoutingApplicable) {
+    return {
+      code: 'ENABLING_TOOL_REQUIRED',
+      data: {
+        fieldId,
+        code: SCOUT_REQUIRED,
+        enablingTool: 'scout_field',
+        freshnessDays: SPRAY_SCOUT_FRESHNESS_DAYS,
+        reason: 'no scouting record exists for an economic spray decision',
+      },
+    };
+  }
   if (latest !== undefined) {
     const age = now - (latest.yearIndex * 365 + latest.day);
-    if (age <= SPRAY_SCOUT_FRESHNESS_DAYS) {
-      const treatment = latest.treatment;
-      if (treatment !== undefined && treatment !== null && !treatment.treat) {
-        return {
-          code: 'BELOW_ACTION_THRESHOLD',
-          data: {
-            fieldId,
-            enablingTool: 'scout_field',
-            scoutedDay: latest.day,
-            reason:
-              'most recent scouting is below the economic treatment threshold',
-          },
-        };
-      }
-      if (treatment === undefined || treatment === null) {
-        const pressureBlock = scoutingPressureBlock(
-          latest.pressure,
-          field.cropStand.cropId,
+    if (age > SPRAY_SCOUT_FRESHNESS_DAYS && scoutingApplicable) {
+      return {
+        code: 'ENABLING_TOOL_REQUIRED',
+        data: {
           fieldId,
-          latest.day,
-        );
-        if (pressureBlock !== null) return pressureBlock;
-      }
+          code: SCOUT_REQUIRED,
+          enablingTool: 'scout_field',
+          lastScoutedDay: latest.day,
+          scoutAgeDays: age,
+          freshnessDays: SPRAY_SCOUT_FRESHNESS_DAYS,
+          reason: 'the latest scouting read is stale for a spray decision',
+        },
+      };
+    }
+    const treatment = latest.treatment;
+    if (treatment !== undefined && treatment !== null && !treatment.treat) {
+      return {
+        code: 'BELOW_ACTION_THRESHOLD',
+        data: {
+          fieldId,
+          enablingTool: 'scout_field',
+          scoutedDay: latest.day,
+          reason:
+            'most recent scouting is below the economic treatment threshold',
+        },
+      };
+    }
+    if (treatment === undefined || treatment === null) {
+      const pressureBlock = scoutingPressureBlock(
+        latest.pressure,
+        field.cropStand.cropId,
+        fieldId,
+        latest.day,
+      );
+      if (pressureBlock !== null) return pressureBlock;
     }
   }
   const cropConsult = (state.extendedSystems?.consultations?.requests ?? [])

@@ -33,7 +33,19 @@ async function base(): Promise<FarmState> {
 }
 
 function registered(state: FarmState, capacity = 10_000): FarmState {
-  const result = registerManureFacility(state, FACILITY, 'pit', capacity);
+  const withHerdPool: FarmState = {
+    ...state,
+    livestock: state.livestock.map((herd) => ({
+      ...herd,
+      manureKg: (herd.manureKg ?? 0) + 1_000,
+    })),
+  };
+  const result = registerManureFacility(
+    withHerdPool,
+    FACILITY,
+    'pit',
+    capacity,
+  );
   if (!result.ok) throw new TypeError('register failed');
   return result.state;
 }
@@ -46,6 +58,13 @@ function facilityLevel(state: FarmState): number {
 function withLevel(state: FarmState, nights = 40): FarmState {
   let next = state;
   for (let index = 0; index < nights; index += 1) {
+    next = {
+      ...next,
+      livestock: next.livestock.map((herd) => ({
+        ...herd,
+        manureKg: (herd.manureKg ?? 0) + 100,
+      })),
+    };
     next = advanceManureStorageNight(next, next.clock, SEED);
   }
   return next;

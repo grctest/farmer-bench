@@ -9,6 +9,17 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { AmendmentRecord, FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
 
+declare module './state/field-state.ts' {
+  interface AmendmentRecord {
+    /** True (full authored duration) rather than the capped expiry-day stamp. */
+    readonly durationDays?: number;
+    /** Crop year in which the authored duration actually ends. */
+    readonly untilYearIndex?: number;
+    /** Extra charge for stacking the same amendment while one is active. */
+    readonly overApplicationPenaltyCents?: number;
+  }
+}
+
 // @lat: [[crops#Soil amendments and biologicals]]
 /** Published amendment profiles with provisional efficacy bands. */
 export const AMENDMENT_PROFILES = {
@@ -69,31 +80,63 @@ export type AmendmentResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly fieldId: string; readonly costCents: number };
+      readonly data: {
+        readonly fieldId: string;
+        readonly costCents: number;
+        readonly overApplicationPenaltyCents?: number;
+      };
     }
   | { readonly ok: false; readonly code: string };
 
-/** Dated record carrying the crop year in which its capped window ends. */
-type PersistentAmendmentRecord = AmendmentRecord & {
-  readonly untilYearIndex?: number;
-};
+/** Dated record carrying its authored duration and capped expiry-day stamp. */
+type PersistentAmendmentRecord = AmendmentRecord;
 
-/** True while an application is inside its persistence window. */
-function isActive(record: PersistentAmendmentRecord, clock: SimClock): boolean {
-  if (clock.yearIndex < record.appliedYearIndex) return false;
+/**
+ * Effective duration in days for one application. Purpose: `untilDay` is capped
+ * by the persisted invariant at 730, so a 730-day biochar applied on day 100
+ * must not silently shrink to 630 days. Owner: soil amendments; Sync: fall back
+ * to the stamped window for legacy records that predate `durationDays`.
+ */
+export function amendmentDurationDays(record: AmendmentRecord): number {
   if (
-    record.untilYearIndex !== undefined &&
-    clock.yearIndex > record.untilYearIndex
+    typeof record.durationDays === 'number' &&
+    Number.isFinite(record.durationDays) &&
+    record.durationDays >= 0
   ) {
-    return false;
+    return record.durationDays;
   }
-  // `untilDay` is an absolute day in the applied-year frame, capped at the
-  // persisted invariant limit of 730, so it can span into a later year.
-  const start = record.appliedYearIndex * 365 + record.appliedDay;
-  const end = record.appliedYearIndex * 365 + record.untilDay;
-  const now = clock.yearIndex * 365 + clock.day;
-  return now >= start && now <= end;
+  return Math.max(0, record.untilDay - record.appliedDay);
 }
+
+/** Absolute ordinal on which one application stops contributing. */
+function amendmentEndOrdinal(record: AmendmentRecord): number {
+  return (
+    record.appliedYearIndex * 365 +
+    record.appliedDay +
+    amendmentDurationDays(record)
+  );
+}
+
+/** True while an application is inside its authored persistence window. */
+export function isActiveAmendment(
+  record: AmendmentRecord,
+  clock: SimClock,
+): boolean {
+  const now = clock.yearIndex * 365 + clock.day;
+  return (
+    now >= record.appliedYearIndex * 365 + record.appliedDay &&
+    now <= amendmentEndOrdinal(record)
+  );
+}
+
+/** Legacy name retained for internal callers. */
+const isActive = isActiveAmendment;
+
+/** Penalty per acre for stacking the same amendment past its overlap cap. */
+export const AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE = 900;
+
+/** Maximum count of simultaneously active records of one amendment id. */
+export const MAX_ACTIVE_AMENDMENTS_PER_ID = 2;
 
 /** Buys and records one soil amendment on a field. */
 export function applySoilAmendment(
@@ -111,23 +154,54 @@ export function applySoilAmendment(
   if (records.length >= MAX_AMENDMENTS_PER_FIELD) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
-  const costCents = Math.max(
-    1,
-    Math.round(field.acres * profile.costCentsPerAcre),
-  );
+  // Idempotency: a repeat of the same application on the same clock stamp is a
+  // no-op acknowledgement, not a second charge or a second record. The record
+  // cap stays authoritative first, so a full history still refuses new writes.
+  if (
+    records.some(
+      (record) =>
+        record.amendmentId === amendmentId &&
+        record.appliedYearIndex === clock.yearIndex &&
+        record.appliedDay === clock.day,
+    )
+  ) {
+    return { ok: true, state, data: { fieldId, costCents: 0 } };
+  }
+  const activeSameId = records.filter(
+    (record) =>
+      record.amendmentId === amendmentId && isActiveAmendment(record, clock),
+  ).length;
+  const overApplicationPenaltyCents =
+    activeSameId >= MAX_ACTIVE_AMENDMENTS_PER_ID
+      ? Math.max(
+          1,
+          Math.round(
+            field.acres * AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE,
+          ),
+        )
+      : 0;
+  const costCents =
+    Math.max(1, Math.round(field.acres * profile.costCentsPerAcre)) +
+    overApplicationPenaltyCents;
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  // Cap the absolute expiry day at the persisted invariant limit (730) and
-  // record the expiry year so multi-year products survive the year boundary.
+  // The persisted expiry-day stamp stays inside the 730-day invariant while
+  // `durationDays` carries the authored span, so biochar keeps its full 730
+  // days even when applied late in the year.
   const untilDay = Math.min(730, clock.day + profile.persistenceDays);
+  const endOrdinal =
+    clock.yearIndex * 365 + clock.day + profile.persistenceDays;
+  const untilYearIndex = Math.floor((endOrdinal - 1) / 365);
   const record: PersistentAmendmentRecord = {
     id: `AM-${clock.yearIndex}-${clock.day}-${records.length + 1}`,
     amendmentId,
     appliedYearIndex: clock.yearIndex,
     appliedDay: clock.day,
     untilDay,
-    untilYearIndex: clock.yearIndex + Math.floor((untilDay - 1) / 365),
+    durationDays: profile.persistenceDays,
+    untilYearIndex,
+    ...(overApplicationPenaltyCents > 0 ? { overApplicationPenaltyCents } : {}),
   };
   const ledger = postLedgerEntry(
     state.ledger,
@@ -155,8 +229,113 @@ export function applySoilAmendment(
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
     },
-    data: { fieldId, costCents },
+    data: {
+      fieldId,
+      costCents,
+      ...(overApplicationPenaltyCents > 0
+        ? { overApplicationPenaltyCents }
+        : {}),
+    },
   };
+}
+
+/** Days inside which an active amendment is reported as expiring. */
+export const AMENDMENT_EXPIRY_ALERT_DAYS = 30;
+
+/**
+ * Agent-facing expiry and stale-waste alerts for soil amendments. Purpose: a
+ * watcher can see an expiring biological or an over-applied stack before it
+ * quietly stops contributing. Owner: soil amendments; Sync: uses the authored
+ * `durationDays` clock, never the capped expiry stamp.
+ */
+export function amendmentAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
+}[] {
+  const alerts: {
+    readonly id: string;
+    readonly kind: 'event';
+    readonly message: string;
+    readonly severity: 'low' | 'medium' | 'high';
+    readonly enablingTool: string;
+  }[] = [];
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  for (const field of state.fields) {
+    for (const record of field.amendments ?? []) {
+      if (!isActiveAmendment(record, state.clock)) continue;
+      const remaining = amendmentEndOrdinal(record) - now;
+      if (
+        record.overApplicationPenaltyCents !== undefined &&
+        record.overApplicationPenaltyCents > 0
+      ) {
+        alerts.push({
+          id: `amendment:over_applied:${field.id}:${record.id}`,
+          kind: 'event',
+          message: `${field.id} over-applied ${record.amendmentId}; waste penalty charged`,
+          severity: 'medium',
+          enablingTool: 'apply_amendment',
+        });
+      }
+      if (remaining <= AMENDMENT_EXPIRY_ALERT_DAYS) {
+        alerts.push({
+          id: `amendment:expiring:${field.id}:${record.id}`,
+          kind: 'event',
+          message: `${field.id} ${record.amendmentId} expires in ${Math.max(0, remaining)} days`,
+          severity: 'low',
+          enablingTool: 'apply_amendment',
+        });
+      }
+    }
+  }
+  return alerts;
+}
+
+/**
+ * Records an amendment whose price was already paid at input purchase (for
+ * example a seed-applied biological on a treated seed lot). Purpose: planting
+ * must not double-charge the treatment it carries in from inventory. Owner:
+ * soil amendments; Sync: uses the same capped expiry stamp and authored
+ * `durationDays` as the paid path.
+ */
+export function recordPrepaidAmendment(
+  state: FarmState,
+  fieldId: string,
+  amendmentId: AmendmentId,
+  clock: SimClock,
+): FarmState {
+  const fieldIndex = state.fields.findIndex((item) => item.id === fieldId);
+  const field = state.fields[fieldIndex];
+  const profile = AMENDMENT_PROFILES[amendmentId];
+  if (field === undefined || profile === undefined) return state;
+  const records = field.amendments ?? [];
+  if (
+    records.some(
+      (record) =>
+        record.amendmentId === amendmentId &&
+        record.appliedYearIndex === clock.yearIndex &&
+        record.appliedDay === clock.day,
+    )
+  ) {
+    return state;
+  }
+  const untilDay = Math.min(730, clock.day + profile.persistenceDays);
+  const endOrdinal =
+    clock.yearIndex * 365 + clock.day + profile.persistenceDays;
+  const record: PersistentAmendmentRecord = {
+    id: `AM-${clock.yearIndex}-${clock.day}-PREPAID-${records.length + 1}`,
+    amendmentId,
+    appliedYearIndex: clock.yearIndex,
+    appliedDay: clock.day,
+    untilDay,
+    durationDays: profile.persistenceDays,
+    untilYearIndex: Math.floor((endOrdinal - 1) / 365),
+  };
+  const fields = [...state.fields];
+  fields[fieldIndex] = { ...field, amendments: [...records, record] };
+  return { ...state, fields };
 }
 
 /** Crop-uptake multiplier from active amendments (1 when none). */

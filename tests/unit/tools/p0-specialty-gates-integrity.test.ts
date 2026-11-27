@@ -265,6 +265,7 @@ describe('p0 specialty gates integrity', () => {
       state: {
         ...cleanState,
         inventory: [lot],
+        market: { pricesCents: { processed_cheese: 8_500 } },
         extendedSystems: {
           ...cleanState.extendedSystems,
           valueAdded: { lines: [], batches: [batch] },
@@ -345,10 +346,20 @@ describe('p0 specialty gates integrity', () => {
     });
     expect(unfiledSale.premiumPct).toBe(unfiledRate);
 
-    const filed = recordCertificationPractice(
-      baseState.extendedSystems?.certifications,
-      application.id,
-    );
+    let filed = baseState.extendedSystems?.certifications;
+    for (
+      let year = startClock.yearIndex;
+      year <= saleClock.yearIndex;
+      year += 1
+    ) {
+      filed = recordCertificationPractice(filed, application.id, {
+        fieldId: 'F-001',
+        kind: 'plant',
+        day: startClock.day,
+        yearIndex: year,
+      });
+    }
+    if (filed === undefined) throw new TypeError('missing certifications');
     const filedRate = certificationPremiumPct(
       filed,
       [definition],

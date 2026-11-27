@@ -1,5 +1,9 @@
 /** Tracks crop growth stages, accumulated development, and daily quality exposure. */
 import { PHASES, type Phase } from './clock.ts';
+import {
+  type FlowerCuttingState,
+  flowerHarvestReady,
+} from './flower-contract.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 
 /**
@@ -202,6 +206,14 @@ export interface CropStand {
   readonly etDeficitFactor?: number;
   /** One-based cutting number already taken from a perennial stand. */
   readonly cutIndex?: number;
+  /**
+   * Repeat-cut cycle ledger for ornamental flowers. Purpose: whole-field and
+   * zoned cuts must share one persisted counter and cut-window contract so an
+   * exhausted or out-of-window stand cannot be cut twice. Owner: phenology
+   * (state shape) / flower-contract (rules). Sync: initialized from the crop
+   * catalog cutting plan at planting, advanced only by harvest completion.
+   */
+  readonly flowerCutting?: FlowerCuttingState;
   /** Season-to-date soil lost to erosion (kg/ha). */
   readonly soilLostKgHa?: number;
 }
@@ -266,6 +278,53 @@ export interface CropStandInput {
     number,
     number,
   ];
+  /** Initial flower cut-cycle ledger; only flower plantings supply one. */
+  readonly flowerCutting?: FlowerCuttingState;
+}
+
+/**
+ * Normalizes persisted flower cut state at a year boundary. Purpose: a stand
+ * that carried unused cuts into a new crop year must not be blocked by the old
+ * counter, and the reset must be derived from the persisted cycle year rather
+ * than a caller argument. Owner: phenology. Sync: used by every whole-field and
+ * zoned readiness gate before `flowerHarvestReady` is evaluated.
+ */
+export function flowerCutCycleForYear(
+  cutting: FlowerCuttingState,
+  yearIndex: number,
+  day: number,
+): FlowerCuttingState {
+  if (yearIndex <= cutting.cycleStartYearIndex) return cutting;
+  return {
+    ...cutting,
+    cutsThisYear: 0,
+    cycleStartYearIndex: yearIndex,
+    cycleStartDay: day,
+  };
+}
+
+/**
+ * Single state-derived readiness gate for a repeat-cut flower stand. Purpose:
+ * whole-field booking, zoned fan-out and completion all consult this helper so
+ * stale bookings, bud-stage stands and exhausted cycles are rejected by the
+ * same rule. Owner: phenology. Sync: delegates to `flowerHarvestReady` with the
+ * persisted catalog windows and per-year cut counter.
+ */
+export function flowerStandHarvestReady(
+  stand: Pick<CropStand, 'stage' | 'flowerCutting'>,
+  day: number,
+  yearIndex: number,
+): boolean {
+  const cutting = stand.flowerCutting;
+  if (cutting === undefined) return false;
+  const cycle = flowerCutCycleForYear(cutting, yearIndex, day);
+  return flowerHarvestReady({
+    stage: stand.stage,
+    cutsThisYear: cycle.cutsThisYear,
+    expectedCutsPerYear: cycle.expectedCutsPerYear,
+    day,
+    windows: cycle.windows,
+  });
 }
 
 /** Structured daily quality inputs exchanged between phenology callers. */
@@ -554,7 +613,17 @@ export function advanceCropStandTick(
       plantingDay: stand.plantingDay,
       gddTarget: stand.gddTarget,
     }),
-    stage: stageForGdd(gddAccrued, stand.gddTarget),
+    // Purpose: a repeat-cut flower stand holds at `flowering` for the whole cut
+    // window instead of aging into the grain `mature` stage, so the shared
+    // readiness gate can open on a catalog window. Owner: phenology. Sync: the
+    // flowering threshold is `STAGE_GDD_FRACTIONS.flowering`; non-flower stands
+    // keep the canonical stage ladder bit-identically.
+    stage:
+      stand.flowerCutting === undefined
+        ? stageForGdd(gddAccrued, stand.gddTarget)
+        : gddAccrued >= stand.gddTarget * STAGE_GDD_FRACTIONS.flowering
+          ? 'flowering'
+          : stageForGdd(gddAccrued, stand.gddTarget),
     qualityAccumulator: accumulator,
   };
   if (input.phase !== 'night') {
@@ -671,6 +740,10 @@ export const CROP_STRESS_WEIGHTS: Readonly<
   pumpkin: [0.19, 0.2, 0.16, 0.18, 0.14, 0.13],
   alfalfa: [0.18, 0.12, 0.16, 0.15, 0.15, 0.24],
   cover_mix: [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6],
+  // Ornamental cut stems: water and thermal stress dominate vase-quality and
+  // stem length, with management standing for cutting/timing discipline.
+  cut_flowers: [0.24, 0.12, 0.19, 0.13, 0.12, 0.2],
+  sunflower_flowers: [0.23, 0.13, 0.18, 0.14, 0.12, 0.2],
 };
 
 /** Stress-integration weights for a crop (uniform neutral when unpublished). */

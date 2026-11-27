@@ -56,7 +56,19 @@ export const CROP_IDS = [
   'sugar_beet',
   'alfalfa',
   'cover_mix',
+  'cut_flowers',
+  'sunflower_flowers',
 ] as const;
+
+/**
+ * Flower enterprise crop ids. Purpose: keeps unit, grade, handling, and market
+ * gates on one closed identity set. Owner: catalog/schemas.ts. Sync: these ids
+ * must be a subset of CROP_IDS and carry `category: 'flowers'`.
+ */
+export const FLOWER_CROP_IDS = ['cut_flowers', 'sunflower_flowers'] as const;
+
+/** Flower crop identity derived from the canonical id tuple. */
+export type FlowerCropId = (typeof FLOWER_CROP_IDS)[number];
 
 /** Canonical crop key.
  *
@@ -90,6 +102,7 @@ const YieldCeilingSchema = Type.Object(
       Type.Literal('lb/ac'),
       Type.Literal('cwt/ac'),
       Type.Literal('t/ac'),
+      Type.Literal('bunch/ac'),
     ]),
   },
   { additionalProperties: false },
@@ -104,6 +117,7 @@ const BasePriceSchema = Type.Object(
       Type.Literal('cwt'),
       Type.Literal('t'),
       Type.Literal('acre'),
+      Type.Literal('bunch'),
     ]),
     basis: Type.Union([
       Type.Literal('spot_reference'),
@@ -148,11 +162,40 @@ const HarvestWindowSchema = Type.Union([
   ),
 ]);
 
+/** TypeBox schema validating one bounded repeat-cut window. */
+export const CutWindowSchema = Type.Object(
+  {
+    start: CalendarDateSchema,
+    end: CalendarDateSchema,
+  },
+  { additionalProperties: false },
+);
+
+/** TypeBox schema validating a repeat-cut cycle plan. */
+export const CuttingPlanSchema = Type.Object(
+  {
+    expected_cuts_per_year: Type.Integer({ minimum: 1, maximum: 12 }),
+    maturity_stage: Type.Literal('flowering'),
+    windows: Type.Array(CutWindowSchema, { minItems: 1 }),
+  },
+  { additionalProperties: false },
+);
+
 /** TypeBox schema validating the crop definition section of the catalog. */
 export const CropDefinitionSchema = Type.Object(
   {
     id: CropIdSchema,
     name: Type.String({ minLength: 1 }),
+    category: Type.Optional(
+      Type.Union([
+        Type.Literal('field_crop'),
+        Type.Literal('forage'),
+        Type.Literal('cover'),
+        Type.Literal('flowers'),
+      ]),
+    ),
+    stand_life_years: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
+    cutting: Type.Optional(CuttingPlanSchema),
     gdd: Type.Object(
       {
         base_c: Type.Number(),
@@ -222,6 +265,7 @@ export const CropDefinitionSchema = Type.Object(
         Type.Literal('pollination_dependent'),
         Type.Literal('storage_sensitive'),
         Type.Literal('straw_yielding'),
+        Type.Literal('ornamental'),
       ]),
       { uniqueItems: true },
     ),
@@ -245,7 +289,7 @@ export const CropDefinitionSchema = Type.Object(
 export const CropCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
-    crops: Type.Array(CropDefinitionSchema, { minItems: 15, maxItems: 15 }),
+    crops: Type.Array(CropDefinitionSchema, { minItems: 17, maxItems: 17 }),
   },
   { additionalProperties: false },
 );
@@ -367,6 +411,14 @@ export const MarketChannelSchema = Type.Object(
     ),
     /** Daily volume the channel will take, in inventory units. */
     daily_capacity_units: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+    /** Canonical inventory unit used by this channel's capacity and lots. */
+    capacity_unit: Type.Optional(Type.String({ minLength: 1 })),
+    /** Lot grades accepted by the buyer; absent means no grade gate. */
+    accepted_grades: Type.Optional(
+      Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+    ),
+    /** Per-crop sale unit override for mixed-unit channels. */
+    unit_by_crop: Type.Optional(Type.Record(Type.String(), Type.String())),
     /** Packing/delivery labour minutes per inventory unit. */
     labour_minutes_per_unit: Type.Optional(Type.Number({ minimum: 0 })),
     /** Certification ID the channel requires, if any. */

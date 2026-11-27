@@ -314,7 +314,14 @@ describe('W4 care ledger', () => {
         .care;
       expect(care.reasons).not.toContain('feed_reserve_empty');
       expect(care.reasons).not.toContain('water_reserve_empty');
-      state = runNights(watered.state, 1, `care-night-${day}`);
+      state = {
+        ...runNights(watered.state, 1, `care-night-${day}`),
+        clock: {
+          ...watered.state.clock,
+          day: watered.state.clock.day + 1,
+          ticks: watered.state.clock.ticks + 4,
+        },
+      };
       expect(state.livestock[0]?.feedReserveKg ?? 0).toBeGreaterThan(0);
       expect(state.livestock[0]?.waterReserveL ?? 0).toBeGreaterThan(0);
     }

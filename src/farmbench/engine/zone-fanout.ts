@@ -7,7 +7,7 @@
  * reaches this module.
  */
 import {
-  isZoneMature,
+  isZoneHarvestReady,
   isZonePhiBlocked,
   validateZonePlant,
   type ZoneWithCrop,
@@ -224,7 +224,7 @@ export function planHarvestFanout(
         detail: `zone ${zoneId} stand failed; terminate or replant first`,
       };
     }
-    if (!isZoneMature(zone)) {
+    if (!isZoneHarvestReady(zone, day, yearIndex)) {
       return {
         zoneId,
         ok: false,

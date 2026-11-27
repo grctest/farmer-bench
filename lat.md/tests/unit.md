@@ -1,7 +1,3 @@
----
-lat:
-  require-code-mention: true
----
 # Unit test suite
 
 Top-level unit tests covering architecture boundaries and cross-cutting engine behavior.
@@ -77,3 +73,63 @@ Covers [[tests/unit/settings.test.ts]] with 3 tests.
 Verifies todo v3 contracts: every non-placeholder tool has a closed schema and one view; required mutation args and unknown fields fail at the boundary.
 
 Covers [[tests/unit/zz-todo-v3-contracts.test.ts]] with 38 tests.
+
+## Automation and energy readiness fixes
+
+Verifies the rule-bound Night loop, enterprise-scoped purchases, duplicate rejection, labour and maintenance charges, durable export metering and the published energy tool contract.
+
+Covers [[tests/unit/automation-fixes-rules.test.ts]] with 5 tests.
+
+### Automation Night billing and published seams
+
+Verifies that annual maintenance is stamped once per year, labour charges follow the published profile hours, rated draw has one authority, and condition/reserve alerts name their enabling tools.
+
+Covers [[tests/unit/automation-fixes-rules.test.ts]] with 4 tests.
+
+### Automation effect notices are honest about their seams
+
+Verifies that milker, irrigation, camera and generator effects disclose their gated or indirect seams and that status tools publish the camera and generator readouts.
+
+Covers [[tests/unit/automation-fixes-effects.test.ts]] with 4 tests.
+
+### Energy export meter durability and settlement gates
+
+Verifies that outages preserve the meter, grid-down settlement is refused without cash movement, both export tool names settle one balance, and the technology argument is schema-visible.
+
+Covers [[tests/unit/energy-fixes-export.test.ts]] with 4 tests.
+
+### Energy weather and annual settlement readouts
+
+Verifies that status publishes regime-adjusted weather, settlement uses a full annual horizon, and site status exposes condition, shares and due day.
+
+Covers [[tests/unit/energy-fixes-weather.test.ts]] with 3 tests.
+
+## Worker entity-readiness fix regressions
+
+Verifies the deduped Critical/High worker fixes across the owner, hiring, delegation, fatigue, specialty and community domains using source-verified acceptance scenarios.
+
+Covers [[tests/unit/workerfixes-owner.test.ts]], [[tests/unit/workerfixes-hire-delegation.test.ts]], [[tests/unit/workerfixes-fatigue-specialty.test.ts]] and [[tests/unit/workerfixes-community.test.ts]] with 35 tests.
+
+## Final finance schema, aliases and deadlines
+
+Verifies provider schema parity, registered enabling tools, collateral aliases, the signup gate, named finance deadlines and the derived program readout.
+
+Covers [[tests/unit/final-finance-schema-deadlines.test.ts]] with 9 tests.
+
+## Final finance math and standing terms
+
+Verifies the cited constant aliases, re-exported settlement math, the anchor-normalized solar fallback and standing-derived option premium and futures margin.
+
+Covers [[tests/unit/final-finance-math-standing.test.ts]] with 5 tests.
+
+## Final energy guards and coproduct reporting
+
+Verifies the lien gate on both export tools, digester status fields, separate flat and coproduct revenue, registered digestate guard codes, the byproduct sale gate and the calibrated CRP payment day.
+
+Covers [[tests/unit/final-finance-energy.test.ts]] with 7 tests.
+
+## Final certification and program settlement
+
+Verifies the certification premium at specialty settlement, CRP eligibility disclosure, calibrated CRP terms and once-per-year rental settlement.
+
+Covers [[tests/unit/final-finance-certification-programs.test.ts]] with 4 tests.

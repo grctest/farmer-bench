@@ -2,6 +2,10 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { findCropDefinition } from '../../../src/farmbench/catalog/crops.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  canonicalForageInventoryLotId,
+  canonicalForageLotId,
+} from '../../../src/farmbench/core/ids.ts';
 import { initialClock } from '../../../src/farmbench/engine/clock.ts';
 import {
   applyCropWorkOrderCompletion,
@@ -48,6 +52,7 @@ import {
   specialtyIdentityGates,
   specialtyProgrammeTerms,
 } from '../../../src/farmbench/engine/specialty-contracts.ts';
+import { assertForageState } from '../../../src/farmbench/engine/state/invariants-extra.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   CONTRACT_FALLBACK_FACTOR,
@@ -357,6 +362,140 @@ describe('ALF-02 wet baling is a hard combustion rejection', () => {
     expect(forageLotSaleBlockReason(heated, 'L-FORAGE-WET')).toBe(
       'WET_BALING_COMBUSTION_RISK',
     );
+  });
+});
+
+describe('ALF-03 the bale loop mints one graded hay row per cut', () => {
+  function baleCut(plantingYear: number, rainHits: number) {
+    const fixture = requireCatalog();
+    const base = buildStartingState(fixture);
+    const original = base.fields[0];
+    if (original === undefined) throw new Error('fixture has no field');
+    const stand = alfalfaStand({
+      stage: 'mature',
+      gddAccrued: 1000,
+      cumulativeQuality: 0.96,
+      plantingYear,
+    });
+    const field = { ...original, cropStand: stand };
+    const clock = { ...initialClock(), yearIndex: 3, day: 152 };
+    const windrowState: FarmState = {
+      ...base,
+      clock,
+      fields: [field, ...base.fields.slice(1)],
+      market: {
+        ...base.market,
+        pricesCents: { ...(base.market?.pricesCents ?? {}), hay: 18 },
+      },
+      extendedSystems: {
+        ...base.extendedSystems,
+        forage: {
+          fields: [
+            {
+              fieldId: field.id,
+              cropId: 'alfalfa',
+              status: 'ready',
+              cutYearIndex: clock.yearIndex,
+              cutDay: 152,
+              moisturePct: 15,
+              rainHits,
+              qualityPct: 90,
+            },
+          ],
+          lots: [],
+          tests: [],
+        },
+      },
+    };
+    const order: WorkOrderState = {
+      ...harvestOrder(field),
+      id: 'WO-ALF-BALE',
+      acres: 4,
+      effectData: {
+        kind: 'forage_field',
+        operation: 'bale_forage',
+        cropId: 'alfalfa',
+        storageId: 'barn',
+      } as WorkOrderEffectData,
+    };
+    const effectData = order.effectData as Extract<
+      NonNullable<WorkOrderState['effectData']>,
+      { readonly kind: 'forage_field' }
+    >;
+    const result = applyForageWorkOrderCompletion(
+      windrowState,
+      order,
+      effectData,
+      clock,
+      'alfalfa-bale',
+    );
+    const record = forageFor(result)?.lots[0];
+    if (record === undefined) throw new Error('bale minted no forage lot');
+    const row = result.inventory.find(
+      (item) => item.id === record.inventoryLotId,
+    );
+    return { fixture, windrowState, result, record, row };
+  }
+
+  test('a 4th-year cut mints one canonical hay row and holds one-to-one', () => {
+    const { result, windrowState, record, row } = baleCut(0, 0);
+    expect(record.id).toBe(canonicalForageLotId(record.inventoryLotId));
+    expect(record.inventoryLotId).toBe(
+      canonicalForageInventoryLotId(3, 152, 0),
+    );
+    expect(
+      result.inventory.filter((item) => item.id === record.inventoryLotId),
+    ).toHaveLength(1);
+    expect(result.inventory.length).toBe(windrowState.inventory.length + 1);
+    expect(row?.productId).toBe('hay');
+    expect(row?.quantity).toBe(record.quantityKg);
+    expect(row?.grade).toBe('sample');
+    expect(() => assertForageState(result)).not.toThrow();
+  });
+
+  test('grade reflects stand age and rain and sell_forage prices the row', () => {
+    const { fixture, result: young } = baleCut(3, 0);
+    const { result: rained } = baleCut(3, 2);
+    const { result: old } = baleCut(0, 0);
+    const gradeOf = (state: FarmState): string | null | undefined =>
+      forageFor(state)?.lots[0]?.inventoryLotId === undefined
+        ? undefined
+        : state.inventory.find(
+            (item) => item.id === forageFor(state)?.lots[0]?.inventoryLotId,
+          )?.grade;
+    expect(gradeOf(young)).toBe('US No. 1');
+    expect(gradeOf(rained)).toBe('US No. 2');
+    expect(gradeOf(old)).toBe('sample');
+    const priceOf = (state: FarmState): number => {
+      const lotId = forageFor(state)?.lots[0]?.inventoryLotId ?? '';
+      const sold = tool('sell_forage').invoke(
+        state,
+        { product: 'hay', quantityKg: 100, lotId },
+        { catalog: fixture },
+      );
+      expect(sold.code).toBe('OK');
+      return (sold.data as { priceCentsPerKg: number }).priceCentsPerKg;
+    };
+    expect(priceOf(old)).toBeLessThan(priceOf(young));
+  });
+
+  test('a second provenance record claiming the same row is refused', () => {
+    const { result, record, row } = baleCut(0, 0);
+    if (row === undefined) throw new Error('bale minted no inventory row');
+    const duplicated: FarmState = {
+      ...result,
+      extendedSystems: {
+        ...result.extendedSystems,
+        forage: {
+          ...(forageFor(result) as NonNullable<ReturnType<typeof forageFor>>),
+          lots: [
+            ...(forageFor(result)?.lots ?? []),
+            { ...record, id: 'FORAGE-DUPLICATE' },
+          ],
+        },
+      },
+    };
+    expect(() => assertForageState(duplicated)).toThrow(/one-to-one/);
   });
 });
 

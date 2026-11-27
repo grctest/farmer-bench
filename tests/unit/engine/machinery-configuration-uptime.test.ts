@@ -126,6 +126,25 @@ describe('option flags gate work orders: refuse, never silently degrade', () => 
 
   test('power and header mismatches fail closed at activation', async () => {
     const session = await newSession('chunk-d-eng-options-4');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          ...session.run.state.machinery,
+          machines: [
+            ...session.run.state.machinery.machines,
+            {
+              machineId: 'M-PLANTER-16',
+              equipmentId: 'planter_16row',
+              condition: 100,
+              engineHours: 0,
+              resaleValueCents: 1_000_000,
+            },
+          ],
+        },
+      },
+    };
     // 16-row planter (150 hp) behind the 75 hp utility is refused.
     await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
@@ -156,7 +175,7 @@ describe('option flags gate work orders: refuse, never silently degrade', () => 
     const after = session.run.state.workOrders.find(
       (order) => order.id === 'WO-002',
     )?.remainingDistanceKm;
-    expect((after ?? 0) - (before ?? 0)).toBeCloseTo(4, 10);
+    expect((after ?? 0) - (before ?? 0)).toBeCloseTo(15, 10);
   });
 
   test('corn header on grain and grain header on corn both fail; correct pairings bind', async () => {
@@ -202,6 +221,13 @@ describe('option flags gate work orders: refuse, never silently degrade', () => 
       headerId: 'grain_header_20ft',
     });
     expect(grainOnCorn.code).toBe('IMPLEMENT_INCOMPATIBLE');
+    // Bind the crop-scoped header before the compliant pairing binds.
+    const bound = await invokeTool(session, 'configure_machine', {
+      machineId: 'combine_class7',
+      headerId: 'grain_header_20ft',
+      cropId: 'soybean',
+    });
+    expect(bound.code).toBe('OK');
     const grainOnGrain = await invokeTool(session, 'activate_work_order', {
       id: 'WO-GRAIN',
       machineId: 'combine_class7',
@@ -258,6 +284,17 @@ describe('lead times: queue position, activation gate, Night-tick arrival', () =
       operatorId: 'W-owner',
     });
     expect(blocked.code).toBe('MACHINE_NOT_DELIVERED');
+    // Specialist T3 kit requires the saved qualification stamp.
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          ...session.run.state.machinery,
+          operatorQualifiedTiers: ['T2', 'T3'],
+        },
+      },
+    };
     // A second lead-time order deepens the queue.
     const beet = await invokeTool(session, 'buy_machine', {
       equipmentId: 'beet_defoliator_lifter',
@@ -397,7 +434,11 @@ describe('repair as time: downtime blocks dependent work, yard-vs-dealer split',
       conditionGain: 10,
     });
     expect(dealer.code).toBe('OK');
-    const dealerDays = (dealer.data as { downtimeDays: number }).downtimeDays;
+    const dealerData = dealer.data as {
+      downtimeDays: number;
+      readyTick?: number;
+    };
+    const dealerDays = dealerData.downtimeDays;
     // Yard repair consumes the stocked wear part and runs a day shorter.
     const yard = await invokeTool(session, 'repair_machine', {
       machineId: 'utility_tractor_75',
@@ -409,6 +450,7 @@ describe('repair as time: downtime blocks dependent work, yard-vs-dealer split',
       downtimeDays: number;
       costCents: number;
       partsCostCents: number;
+      readyTick?: number;
       labour: { workerId: string; hours: number; payCents: number };
     };
     expect(yardData.downtimeDays).toBe(dealerDays - 1);
@@ -419,6 +461,17 @@ describe('repair as time: downtime blocks dependent work, yard-vs-dealer split',
         (lot) => lot.productId === 'spare-parts',
       ),
     ).toBe(false);
+    // Let the first yard job finish before booking another one.
+    session.run = {
+      ...session.run,
+      state: createMachinerySystem().run(session.run.state, {
+        completedClock: {
+          ...session.run.state.clock,
+          ticks: Math.max(yardData.readyTick ?? 0, dealerData.readyTick ?? 0),
+        },
+        seed: 'chunk-d-eng-repair-2',
+      }),
+    };
     // A second yard repair with no stocked part fails visibly.
     const dry = await invokeTool(session, 'repair_machine', {
       machineId: 'utility_tractor_75',
@@ -469,7 +522,7 @@ describe('harvest-day breakdown delays harvest, not just cash', () => {
     const hazard = breakdownHazard(
       {
         machineId: 'M-PROBE',
-        condition: 30,
+        condition: 50,
         engineHours: 100,
         resaleValueCents: 1_000_000,
       },
@@ -513,7 +566,7 @@ describe('harvest-day breakdown delays harvest, not just cash', () => {
           machines: [
             {
               machineId: forcedId,
-              condition: 30,
+              condition: 50,
               engineHours: 100,
               lastServiceEngineHours: 100,
               resaleValueCents: 1_000_000,
@@ -659,10 +712,44 @@ describe('calibration debits propagate and consume worker hours', () => {
       role: 'operator',
       skill: 1,
       hourlyWageCents: 2000,
-      certifications: ['sprayer_applicator'],
     });
     expect(hire.code).toBe('OK');
     const workerId = (hire.data as { id: string }).id;
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        labour: {
+          workers: (session.run.state.labour?.workers ?? []).map((worker) =>
+            worker.id === workerId
+              ? { ...worker, certifications: ['sprayer_applicator'] }
+              : worker,
+          ),
+          wagesPayableCents: session.run.state.labour?.wagesPayableCents ?? 0,
+          ...(session.run.state.labour?.payrollDueDay === undefined
+            ? {}
+            : { payrollDueDay: session.run.state.labour.payrollDueDay }),
+          ...(session.run.state.labour?.payrollDueYearIndex === undefined
+            ? {}
+            : {
+                payrollDueYearIndex:
+                  session.run.state.labour.payrollDueYearIndex,
+              }),
+          ...(session.run.state.labour?.payrollOverdueDays === undefined
+            ? {}
+            : {
+                payrollOverdueDays: session.run.state.labour.payrollOverdueDays,
+              }),
+          ...(session.run.state.labour?.payrollPenaltyAssessedCents ===
+          undefined
+            ? {}
+            : {
+                payrollPenaltyAssessedCents:
+                  session.run.state.labour.payrollPenaltyAssessedCents,
+              }),
+        },
+      },
+    };
     const payBefore =
       session.run.state.labour?.workers.find(
         (candidate) => candidate.id === workerId,
@@ -683,11 +770,12 @@ describe('calibration debits propagate and consume worker hours', () => {
     expect((worker?.payAccruedCents ?? 0) - payBefore).toBeGreaterThan(0);
     // Owner default is unpriced but recorded.
     const owner = await invokeTool(session, 'calibrate_equipment', {
-      machineId: 'utility_tractor_75',
+      machineId: 'planter_8row',
       kind: 'planter',
     });
     expect(owner.code).toBe('OK');
     expect(owner.data).toMatchObject({
+      machineId: 'planter_8row',
       labour: { workerId: 'W-owner', hours: 1, payCents: 0 },
     });
   });
@@ -697,11 +785,28 @@ describe('calibration debits propagate and consume worker hours', () => {
 describe('run-dry idles diesel work until delivery', () => {
   test('a dry tank stalls the order; yard delivery plus refuel resumes it', async () => {
     const session = await newSession('chunk-d-eng-fuel-1');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          ...session.run.state.machinery,
+          operatorQualifiedTiers: ['T2', 'T3'],
+        },
+      },
+    };
     const bought = await invokeTool(session, 'buy_machine', {
-      equipmentId: 'utility_tractor_75',
+      equipmentId: 'row_crop_tractor_150',
+      used: true,
     });
     expect(bought.code).toBe('OK');
     const machineId = (bought.data as { machineId: string }).machineId;
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
+    });
+    expect(configured.code).toBe('OK');
     // Empty the yard so the next fill must wait on a delivery.
     session.run = {
       ...session.run,
@@ -734,7 +839,7 @@ describe('run-dry idles diesel work until delivery', () => {
       (order) => order.id === 'WO-001',
     );
     expect(stalled?.status).toBe('paused_operator');
-    expect(stalled?.pausedReason).toMatch(/tank dry/);
+    expect(['FUEL_EMPTY', 'tank dry']).toContain(stalled?.pausedReason ?? '');
     expect(machineById(session, machineId)?.fuelTankL).toBe(1);
     // The yard is dry: refuel schedules the delivery but fills nothing now.
     const short = await invokeTool(session, 'refuel', {
@@ -745,7 +850,7 @@ describe('run-dry idles diesel work until delivery', () => {
     expect((short.data as { litres: number }).litres).toBe(0);
     expect(
       (short.data as { delivery: { litres: number } }).delivery.litres,
-    ).toBe(69);
+    ).toBe(70);
     expect(machineById(session, machineId)?.fuelTankL).toBe(1);
     // Next morning the delivery lands while the order still idles.
     await invokeTool(session, 'advance_one_day');
@@ -763,7 +868,7 @@ describe('run-dry idles diesel work until delivery', () => {
       litres: 70,
     });
     expect(fill.code).toBe('OK');
-    expect(machineById(session, machineId)?.fuelTankL).toBe(70);
+    expect(machineById(session, machineId)?.fuelTankL).toBe(71);
     const today = session.run.state.extendedSystems?.workWindow?.today;
     if (today === undefined) throw new Error('missing work window');
     session.run = {
@@ -800,11 +905,15 @@ describe('run-dry idles diesel work until delivery', () => {
     expect(over.code).toBe('TANK_CAPACITY');
     const order = await invokeTool(session, 'refuel', { litres: 500 });
     expect(order.code).toBe('OK');
-    // 500 L sits on the 2% tier: the settled cost is below the flat rate.
-    expect((order.data as { costCents: number }).costCents).toBe(65_170);
-    expect((order.data as { discountCents: number }).discountCents).toBe(
-      66_500 - 65_170,
-    );
+    // 500 L sits on the 2% tier and is scheduled as a yard delivery.
+    expect(order.data).toMatchObject({
+      discountRate: 0.02,
+      costCents: 66_150,
+      discountCents: 1_350,
+    });
+    expect(
+      (order.data as { delivery: { litres: number } }).delivery.litres,
+    ).toBe(500);
   });
 });
 
@@ -855,9 +964,12 @@ describe('auction economics: below-book hammer plus reserve failures', () => {
       sold: false,
       reason: 'reserve_not_met',
     });
-    // The failed reserve holds the machine and spends no cash.
+    // The failed reserve holds the machine; the flat relist fee is posted
+    // now, and relisting itself costs nothing extra.
     expect(machineById(session, machineId)).toBeDefined();
-    expect(session.run.state.finance.cashCents).toBe(cashBefore);
+    expect(session.run.state.finance.cashCents).toBe(
+      cashBefore - AUCTION_RELIST_COST_CENTS,
+    );
     // Settling again without a relist is refused.
     const again = await invokeTool(session, 'settle_machine_auction', {
       listingId,

@@ -1013,17 +1013,30 @@ export function activateOperationWorkOrder(
   if (boundOperatorIds(otherOrders).includes(operatorId)) {
     return { state: gatedState, code: 'OPERATOR_BUSY', data: { operatorId } };
   }
+  // A zero productive-hours budget must not turn "no operator is bound" into
+  // a saturated crew: `0 >= 0` would queue every order even when the machine
+  // and its operator are free. Only an actually positive crew budget can be
+  // saturated; the reserve gate is enforced by the hour math, not by a phantom
+  // slot claim that strands otherwise runnable harvest orders.
   if (
     boundMachineIds(otherOrders).length >= effectiveResources.machines ||
-    boundOperatorIds(otherOrders).length >= schedulableCrew
+    (schedulableCrew > 0 &&
+      boundOperatorIds(otherOrders).length >= schedulableCrew)
   ) {
     const queued = queueWorkOrder(order, 'phase_capacity');
     const workOrders = [...gatedState.workOrders];
     workOrders[index] = queued;
+    // Capacity pressure is recoverable, not a rejection: name the phase
+    // boundary that frees the bound slot so a queued plant/harvest order can
+    // be re-dispatched instead of stalling until its pause TTL cancels it.
     return {
       state: { ...gatedState, workOrders },
       code: 'OK',
-      data: queued,
+      data: {
+        ...queued,
+        queuedReason: 'phase_capacity',
+        enablingTool: 'end_phase',
+      },
     };
   }
 

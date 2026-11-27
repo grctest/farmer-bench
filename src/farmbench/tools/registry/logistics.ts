@@ -1,5 +1,8 @@
 /** Defines agent tools for transporting, storing, and moving farm inventory. */
 
+import receivingBands from '../../catalog/data/grain-handling/receiving.json' with {
+  type: 'json',
+};
 import {
   buyerStandingBlock,
   getBuyerStanding,
@@ -49,7 +52,6 @@ import {
   elevatorQueueCost,
   elevatorScaleShrink,
   elevatorSettlementTicketId,
-  elevatorSettlementWithReputation,
   freightCostCents,
   INSPECTION_DEFECT_DOCKAGE_SHARE,
   inspectionDefectReveal,
@@ -101,25 +103,83 @@ import {
 export const ELEVATOR_DAILY_BU_CAP = 5000;
 
 /**
+ * Published receiving capacity (bu/day) per ranked buyer. Purpose: the second
+ * truck must be able to reach a receiver with free capacity instead of merely
+ * re-ordering one shared elevator queue. Owner: the logistics receiving
+ * domain. Sync: each key matches `canonicalDeliveryDest`; the bands are
+ * provisional and are disclosed in `get_elevator_matrix` as remaining capacity.
+ */
+const BUYER_RECEIVING_CAPACITY_BU: Readonly<Record<string, number>> =
+  Object.fromEntries(
+    receivingBands.receiving.map((band) => [
+      band.receiving_key,
+      band.capacity_bu_per_day,
+    ]),
+  );
+
+/**
+ * Capacity for one receiving key, cross-checked against the grain-handling
+ * catalog. Purpose: an unknown destination falls back to the published
+ * elevator slot instead of minting unlimited capacity. Owner: logistics;
+ * catalog profiles stay authoritative for moisture/drying, while the per-buyer
+ * receiving band is published here. Sync: use the same value in the booking
+ * gate, `remainingReceivingBu` and the matrix readout.
+ */
+export function receivingCapacityBu(
+  catalog: ToolInvocationContext['catalog'] | undefined,
+  dest: string,
+): number {
+  const published = BUYER_RECEIVING_CAPACITY_BU[dest];
+  if (published !== undefined && catalog?.grainHandling.profiles.length) {
+    return published;
+  }
+  return published ?? ELEVATOR_DAILY_BU_CAP;
+}
+
+/**
  * Remaining receiving capacity for a ranked buyer on the current day.
  * Purpose: lets the matrix show which buyers still have room before a truck
- * is booked, using the same shared physical key the booking gate enforces.
- * Owner: the logistics receiving domain. Sync: must read the same day/year and
- * canonical key as `bookedDeliveryBu` and the booking capacity checks.
+ * is booked, using that buyer's own key and capacity. Owner: the logistics
+ * receiving domain. Sync: must read the same day/year and canonical key as
+ * `bookedDeliveryBu` and the booking capacity checks.
  */
 export function remainingReceivingBu(
   state: Parameters<typeof bookedDeliveryBu>[0],
   dest: string,
+  catalog?: ToolInvocationContext['catalog'],
 ): number {
   return Math.max(
     0,
-    ELEVATOR_DAILY_BU_CAP -
+    receivingCapacityBu(catalog, dest) -
       bookedDeliveryBu(
         state,
         canonicalDeliveryDest(dest),
         state.clock.day,
         state.clock.yearIndex,
       ),
+  );
+}
+
+/**
+ * Per-receiver capacity readout for the elevator matrix.
+ * Purpose: an agent with two trucks can see which receiving key still has room
+ * instead of inferring it from a single shared queue. Owner: logistics; the
+ * same keys feed `bookedDeliveryBu` and the booking capacity checks.
+ */
+export function receivingDestinationCapacities(
+  state: Parameters<typeof bookedDeliveryBu>[0],
+  catalog?: ToolInvocationContext['catalog'],
+): readonly {
+  readonly dest: string;
+  readonly capacityBu: number;
+  readonly remainingBu: number;
+}[] {
+  return Object.entries(BUYER_RECEIVING_CAPACITY_BU).map(
+    ([dest, capacityBu]) => ({
+      dest,
+      capacityBu,
+      remainingBu: remainingReceivingBu(state, dest, catalog),
+    }),
   );
 }
 
@@ -160,18 +220,17 @@ export function haulDistanceKm(
 }
 
 /**
- * Every catalog buyer receives grain at the same physical elevator, so
- * bookings and the daily cap share one canonical key. The ranked buyer id is
- * preserved separately on the lot for premium and standing at settlement.
+ * Canonical receiving key per ranked buyer. Purpose: buyers with distinct
+ * receiving bands each get their own booking queue so the second truck can
+ * route to a free receiver. Owner: logistics; the ranked buyer id on the lot
+ * remains authoritative for premium and standing at settlement. Sync: every
+ * key has an entry in `BUYER_RECEIVING_CAPACITY_BU`; unknown buyers keep their
+ * own id (the legacy shared-elevator alias is no longer applied).
  */
-const CANONICAL_DELIVERY_DEST: Readonly<Record<string, string>> = {
-  spot_elevator: 'elevator',
-  coop_contract: 'elevator',
-  processor: 'elevator',
-  feed_mill: 'elevator',
-  food_hub: 'elevator',
-  direct_csa: 'elevator',
-};
+const CANONICAL_DELIVERY_DEST: Readonly<Record<string, string>> =
+  Object.fromEntries(
+    receivingBands.receiving.map((band) => [band.buyer_id, band.receiving_key]),
+  );
 
 /** Maps a ranked buyer id to its physical receiving key for bookings. */
 export function canonicalDeliveryDest(dest: string): string {
@@ -582,7 +641,8 @@ export function scheduleHaulBooking(
   }
   const booked = bookedDeliveryBu(state, bookingDest, dueDay, dueYearIndex);
   const npcBooked = competitorQueueBuForDay(state, dueDay);
-  if (booked + npcBooked + bushels > ELEVATOR_DAILY_BU_CAP + 1e-9) {
+  const capacityBu = receivingCapacityBu(context?.catalog, bookingDest);
+  if (booked + npcBooked + bushels > capacityBu + 1e-9) {
     return {
       state,
       code: 'SLOT_FULL',
@@ -593,7 +653,7 @@ export function scheduleHaulBooking(
         booked: booked + npcBooked,
         farmBookedBu: booked,
         npcBookedBu: npcBooked,
-        capacityBu: ELEVATOR_DAILY_BU_CAP,
+        capacityBu,
       },
     };
   }
@@ -699,7 +759,7 @@ const getElevatorMatrix: OrderedToolDefinition = {
     action: 'preview_haul_destinations',
     phase: '*',
     description:
-      'Read-only elevator matrix: rank haul destinations by net revenue for a lot or crop/quantity, then print the chosen buyer’s realized price, queue wait/idle cost and settlement dockage lines before the truck rolls.',
+      'Read-only elevator matrix: rank haul destinations by net revenue for a lot or crop/quantity, then print each buyer’s own remaining receiving capacity (bu/day) plus the chosen buyer’s realized price, queue wait/idle cost and settlement dockage lines before the truck rolls.',
     readOnly: true,
     invoke: (state, args, context) => {
       const input = asRecord(args);
@@ -791,6 +851,15 @@ const getElevatorMatrix: OrderedToolDefinition = {
           farmBookedBu: receiving.farmBookedBu,
           npcBookedBu: receiving.npcBookedBu,
           queuedBu: receiving.queuedBu,
+          remainingCapacityBu: remainingReceivingBu(
+            state,
+            chosen?.buyerId ?? 'elevator',
+            context?.catalog,
+          ),
+          receivingDestinations: receivingDestinationCapacities(
+            state,
+            context?.catalog,
+          ),
           ticketLines: ticket.lines,
           settlementCents: ticket.netCents,
           destinations: ranked.map((offer) => ({
@@ -806,7 +875,11 @@ const getElevatorMatrix: OrderedToolDefinition = {
             queueIdleCostCents: offer.queueIdleCostCents ?? 0,
             acceptedTodayBu: offer.acceptedTodayBu,
             deferredBu: offer.deferredBu,
-            remainingCapacityBu: remainingReceivingBu(state, offer.buyerId),
+            remainingCapacityBu: remainingReceivingBu(
+              state,
+              offer.buyerId,
+              context?.catalog,
+            ),
           })),
         },
       };
@@ -1158,7 +1231,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             : state.clock.yearIndex;
         const already = bookedDeliveryBu(state, dest, dueDay, dueYearIndex);
         const npcBooked = competitorQueueBuForDay(state, dueDay);
-        if (already + npcBooked + bushels > ELEVATOR_DAILY_BU_CAP + 1e-9) {
+        const capacityBu = receivingCapacityBu(context?.catalog, dest);
+        if (already + npcBooked + bushels > capacityBu + 1e-9) {
           let nextAvailableDay: number | null = null;
           for (let offset = 1; offset <= 8; offset += 1) {
             const day = ((dueDay - 1 + offset) % 365) + 1;
@@ -1168,7 +1242,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               bookedDeliveryBu(state, dest, day, year) +
                 competitorQueueBuForDay(state, day) +
                 bushels <=
-              ELEVATOR_DAILY_BU_CAP + 1e-9
+              capacityBu + 1e-9
             ) {
               nextAvailableDay = day;
               break;
@@ -1184,7 +1258,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               booked: already + npcBooked,
               farmBookedBu: already,
               npcBookedBu: npcBooked,
-              capacityBu: ELEVATOR_DAILY_BU_CAP,
+              capacityBu,
               nextAvailableDay,
             },
           };
@@ -1223,6 +1297,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         'Settle an elevator ticket: pass lot_id for a hauled lot (applies drying, shrink, grade and mycotoxin dockage at the market price; inspect=true adds a seeded defect reveal that can only downgrade), or quantityBu/priceCentsPerBu for the legacy calculator.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        const suppliedTicketId = stringArgAny(input, 'ticketId');
         const lotId = stringArgAny(input, 'lotId', 'lot_id', 'ticketId');
         if (lotId.length === 0) {
           const amount =
@@ -1253,15 +1328,25 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           day: state.clock.day,
           workOrderId,
         });
-        if (
-          (state.elevator?.settlements ?? []).some(
-            (settlement) => settlement.ticketId === ticketId,
-          )
-        ) {
+        // A retry may name the lot again or echo the receipt id returned by the
+        // first posting. Both forms must hit the same one-posting guard; the
+        // receipt id is not a lot lookup key, so checking only the derived id
+        // would let an echoed `ticketId` reach a second ledger post.
+        const replayed = (state.elevator?.settlements ?? []).find(
+          (settlement) =>
+            settlement.ticketId === ticketId ||
+            (suppliedTicketId.length > 0 &&
+              settlement.ticketId === suppliedTicketId),
+        );
+        if (replayed !== undefined) {
           return {
             state,
             code: 'ALREADY_SETTLED',
-            data: { ticketId, lotId, workOrderId },
+            data: {
+              ticketId: replayed.ticketId,
+              lotId,
+              workOrderId,
+            },
           };
         }
         const lotIndex = state.inventory.findIndex(
@@ -1652,9 +1737,13 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           marketPriceCents,
           settlement.paidQuantityBu,
         );
-        const ticketGrossCents = Math.round(quantity * marketPriceCents);
+        const ticketPriceCentsPerBu = Math.max(
+          marketPriceCents,
+          priceBeforeCertification,
+        );
+        const ticketGrossCents = Math.round(quantity * ticketPriceCentsPerBu);
         const ticketShrinkCents = Math.round(
-          settlement.shrinkQuantityBu * marketPriceCents,
+          settlement.shrinkQuantityBu * ticketPriceCentsPerBu,
         );
         const gradeHaircutCents = Math.max(
           0,
@@ -1736,7 +1825,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         // actually paid by sellSpotLot.
         const settlementTicketInput: SettlementTicketInput = {
           quantityBu: quantity,
-          priceCentsPerBu: marketPriceCents,
+          priceCentsPerBu: ticketPriceCentsPerBu,
           certificationPremiumCents,
           shrinkQuantityBu: settlement.shrinkQuantityBu,
           dryingFeeCents,
@@ -1746,10 +1835,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           inspectionDockageCents: inspectionDockage,
           queueCostCents,
         };
-        const settlementTicket = elevatorSettlementWithReputation(
-          settlementTicketInput,
-          buyerScore,
-        );
+        const settlementTicket = buildSettlementTicket(settlementTicketInput);
         const settlementCents = settlementTicket.netCents;
         // Reconcile the advertised receipt to the cash the ledger actually
         // posted. A variance means the ticket is not authoritative, so fail

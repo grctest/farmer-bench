@@ -12,10 +12,11 @@ import type { CropCatalog } from '../catalog/schemas.ts';
 import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
 import type { SimClock } from './clock.ts';
 import { residueKgHaForHarvest } from './crop-completion.ts';
+import { harvestQualityOverlay } from './crop-quality.ts';
 import {
   abandonZone,
   harvestZone,
-  isZoneMature,
+  isZoneHarvestReady,
   isZonePhiBlocked,
   plantZone,
   replantZone,
@@ -23,6 +24,7 @@ import {
   type ZoneWithCrop,
 } from './crop-zones.ts';
 import { mergePriorCropHistoriesToField } from './field-history.ts';
+import { flowerBunchesToPounds, isFlowerCropId } from './flower-contract.ts';
 import { type PenSpreadPlan, penManureZoneSpread } from './grazing.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
@@ -234,6 +236,14 @@ export function applyZoneDECommit(
                 ),
                 ...(gddTarget === undefined ? {} : { gddTarget }),
                 ...(baseTempC === undefined ? {} : { baseTempC }),
+                ...(isFlowerCropId(cropId) && catalogCrop?.cutting !== undefined
+                  ? {
+                      cuttingPlan: catalogCrop.cutting,
+                      yieldUnit:
+                        catalogCrop.yield_ceiling?.unit.split('/')[0] ??
+                        'bunch',
+                    }
+                  : {}),
                 ...(typeof effectData['populationFactor'] === 'number'
                   ? { populationFactor: effectData['populationFactor'] }
                   : {}),
@@ -270,6 +280,14 @@ export function applyZoneDECommit(
                 ),
                 ...(gddTarget === undefined ? {} : { gddTarget }),
                 ...(baseTempC === undefined ? {} : { baseTempC }),
+                ...(isFlowerCropId(cropId) && catalogCrop?.cutting !== undefined
+                  ? {
+                      cuttingPlan: catalogCrop.cutting,
+                      yieldUnit:
+                        catalogCrop.yield_ceiling?.unit.split('/')[0] ??
+                        'bunch',
+                    }
+                  : {}),
                 ...(typeof effectData['populationFactor'] === 'number'
                   ? { populationFactor: effectData['populationFactor'] }
                   : {}),
@@ -307,8 +325,12 @@ export function applyZoneDECommit(
       if (effectData?.kind !== 'harvest_crop') return state;
       const zone = zones.find((zoneRow) => zoneRow.id === zoneId);
       if (zone === undefined) return state;
-      // Fan-out skip: only mature/unblocked zones harvest; the rest stay.
-      if (!isZoneMature(zone)) return state;
+      // Fan-out skip: only ready/unblocked zones harvest; the rest stay.
+      if (
+        !isZoneHarvestReady(zone, completedClock.day, completedClock.yearIndex)
+      ) {
+        return state;
+      }
       if (
         isZonePhiBlocked(zone, completedClock.day, completedClock.yearIndex)
       ) {
@@ -323,6 +345,32 @@ export function applyZoneDECommit(
         catalogCrop?.base_price?.amount_cents ??
         0;
       if (!Number.isFinite(referencePrice) || referencePrice <= 0) return state;
+      // Purpose: zoned ornamental cuts stamp the same quality overlay as a
+      // whole-field cut, and fail closed if the agent's ornaments-only branch
+      // is missing. Owner: zone harvest commit. Sync: grade and handling class
+      // come from the overlay, never from work-order arguments.
+      const flowerHarvest = isFlowerCropId(cropId)
+        ? harvestQualityOverlay({
+            cropId,
+            stand: zone.cropStand as NonNullable<typeof zone.cropStand>,
+            field,
+            daysDelayed: 0,
+            yearIndex: completedClock.yearIndex,
+            day: completedClock.day,
+            harvestMoisturePct: null,
+            rainDamagePct: 0,
+            daysBeforeMaturity: 0,
+          })
+        : undefined;
+      const flowerQuality = flowerHarvest?.quality?.flowerQuality;
+      if (
+        flowerHarvest !== undefined &&
+        (flowerQuality === undefined ||
+          flowerHarvest.moisturePct !== null ||
+          flowerHarvest.testWeight !== null)
+      ) {
+        return state;
+      }
       try {
         const { zones: harvested, lot } = harvestZone(zones, {
           fieldId: field.id,
@@ -330,18 +378,31 @@ export function applyZoneDECommit(
           day: completedClock.day,
           yearIndex: completedClock.yearIndex,
           referencePriceCentsPerUnit: referencePrice,
+          ...(flowerQuality === undefined
+            ? {}
+            : {
+                flowerGrade: flowerHarvest?.grade ?? null,
+                flowerQuality,
+              }),
         });
         next = writeZones(next, field.id, harvested);
         const harvestedZone = zones.find((zoneRow) => zoneRow.id === zoneId);
         const zoneAcres = harvestedZone?.acres ?? 1;
-        const yieldPerAcre =
-          (lot as { readonly quantity?: number }).quantity !== undefined
-            ? (lot.quantity as number) / zoneAcres
-            : 0;
+        const lotUnit = (lot as { readonly unit?: string }).unit ?? 'bu';
+        const lotQuantity =
+          (lot as { readonly quantity?: number }).quantity ?? 0;
+        // Purpose: a bunch lot is a count, not a ton. Mass-based residue math
+        // receives the flower net-weight pounds so no generic ton fallback can
+        // mint residue from a florist bunch. Owner: zone harvest commit. Sync:
+        // conversion uses the same flower contract as whole-field settlement.
+        const isFlowerLot = isFlowerCropId(cropId);
+        const massYieldPerAcre = isFlowerLot
+          ? flowerBunchesToPounds(cropId, lotQuantity) / zoneAcres
+          : lotQuantity / zoneAcres;
         const residue = residueKgHaForHarvest(
           cropId,
-          Number.isFinite(yieldPerAcre) ? yieldPerAcre : 0,
-          (lot as { readonly unit?: string }).unit ?? 'bu',
+          Number.isFinite(massYieldPerAcre) ? massYieldPerAcre : 0,
+          isFlowerLot ? 'lb' : lotUnit,
         );
         const withResidue: FarmState = {
           ...next,
@@ -370,6 +431,9 @@ export function applyZoneDECommit(
               ...(lot.testWeight === undefined
                 ? {}
                 : { testWeight: lot.testWeight }),
+              ...(lot.storageQuality === undefined
+                ? {}
+                : { storageQuality: lot.storageQuality }),
             },
           ],
           harvestLog: [

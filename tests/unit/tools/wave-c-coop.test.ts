@@ -1,5 +1,6 @@
 /** Wave C regressions: computed co-op/hedging economics must reach cash and state. */
 import { describe, expect, test } from 'bun:test';
+import { buyerStandingKey } from '../../../src/farmbench/engine/buyer-standing.ts';
 import {
   COOP_CAPITAL_CALL_KIND,
   settleDueCoopCapitalCalls,
@@ -106,7 +107,10 @@ describe('Wave C: accepted negotiation settles at the agreed price', () => {
     expect(ledgerCash(after) - cashBefore).toBe(agreed * 10);
     expect(after.finance.cashCents).toBe(ledgerCash(after));
     expect(after.inventory[0]?.quantity).toBe(90);
-    expect(getReputationScore(after, BUYER)).toBeGreaterThan(50);
+    const buyer = (settled.data as { counterpartyId: string }).counterpartyId;
+    expect(getReputationScore(after, buyerStandingKey(buyer))).toBeGreaterThan(
+      50,
+    );
     assertLedgerBalanced(after.ledger);
 
     const again = await invokeTool(session, 'settle_negotiated_sale', {
@@ -223,8 +227,13 @@ describe('Wave C: co-op capital calls and failures reach the Night path', () => 
       true,
     );
 
+    const callDueDay = (scheduled.data as { dueDay: number }).dueDay;
+    const callDueYearIndex = (scheduled.data as { dueYearIndex: number })
+      .dueYearIndex;
     const nightClock = {
       ...session.run.state.clock,
+      day: callDueDay,
+      yearIndex: callDueYearIndex,
       phase: 'night' as const,
     };
     const afterCall = settleDueCoopCapitalCalls(session.run.state, nightClock);

@@ -113,7 +113,7 @@ describe('E2-01 persisted herd condition, feed/water and movement state', () => 
     const initial = buildStartingState(catalog);
     const bought = buyLivestock(
       initial,
-      { speciesId: 'dairy_cow', head: 1 },
+      { speciesId: 'dairy_cow', head: 6 },
       { catalog },
     );
     expect(bought.code).toBe('OK');
@@ -123,7 +123,7 @@ describe('E2-01 persisted herd condition, feed/water and movement state', () => 
     expect(dairy?.premisesId).toBeDefined();
     expect(dairy?.movements?.[0]).toMatchObject({
       kind: 'purchase',
-      head: 1,
+      head: 6,
       premisesId: 'PREM-H-002',
     });
 
@@ -155,12 +155,18 @@ describe('E2-01 persisted herd condition, feed/water and movement state', () => 
       { catalog },
     );
     expect(tested.code).toBe('OK');
+    expect((tested.data as { ignoredArgs?: string[] }).ignoredArgs).toContain(
+      'tMinC',
+    );
+    const frozenFraction = (tested.data as { frozenFraction: number })
+      .frozenFraction;
+    expect(frozenFraction).toBeGreaterThan(0);
     const testedDairy = tested.state.livestock.find(
       (herd) => herd.id === dairy?.id,
     );
     expect(testedDairy?.waterQuality).toMatchObject({
       qualityScore: 0.95,
-      frozenFraction: 1,
+      frozenFraction,
       heated: false,
     });
 
@@ -174,7 +180,7 @@ describe('E2-01 persisted herd condition, feed/water and movement state', () => 
       herds: [
         {
           herdId: dairy?.id,
-          waterQuality: { frozenFraction: 1 },
+          waterQuality: { frozenFraction },
         },
       ],
     });
@@ -185,7 +191,7 @@ describe('E2-01 persisted herd condition, feed/water and movement state', () => 
     const initial = buildStartingState(catalog);
     const bought = buyLivestock(
       initial,
-      { speciesId: 'dairy_cow', head: 1 },
+      { speciesId: 'dairy_cow', head: 6 },
       { catalog },
     );
     expect(bought.code).toBe('OK');
@@ -268,10 +274,14 @@ describe('E2-02 reportable orders, minerals and colostrum', () => {
       { catalog },
     );
     expect(reported.code).toBe('OK');
+    expect((reported.data as { ignoredArgs?: string[] }).ignoredArgs).toContain(
+      'standstillDays',
+    );
     const infected = reported.state.livestock[0];
     expect(infected?.disease).toMatchObject({
       pathogen: 'foot_and_mouth',
-      daysRemaining: 21,
+      daysRemaining: 30,
+      severity: 0.6,
       quarantined: true,
     });
     if (infected === undefined) throw new Error('missing infected herd');

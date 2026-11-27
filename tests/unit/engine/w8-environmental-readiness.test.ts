@@ -120,7 +120,7 @@ describe('W8 weather-driven machinery effects', () => {
       ],
     };
     const next = createMachinerySystem().run(ready, {
-      completedClock: { ...base.clock, day: 340, phase: 'night' },
+      completedClock: { ...base.clock, day: 330, phase: 'night' },
       seed: 'w8-cold-risk',
     });
     expect(next.machinery.machines[0]?.coldStartRiskPct).toBeGreaterThan(0);
@@ -283,7 +283,34 @@ describe('W8 storage and structure consequences', () => {
       binDustFireRisk(lot, 30, 35),
     );
     const entered = performBinEntry(
-      { ...base, inventory: [lot] },
+      {
+        ...base,
+        inventory: [
+          lot,
+          {
+            id: 'L-HARNESS',
+            productId: 'safety_harness',
+            quantity: 1,
+            unit: 'each',
+            valueCents: 1,
+          },
+        ],
+        labour: {
+          wagesPayableCents: 0,
+          workers: [
+            {
+              id: 'W-OBSERVER',
+              role: 'observer',
+              skill: 0.6,
+              hourlyWageCents: 1_000,
+              shiftHours: 8,
+              fatigue: 0,
+              payAccruedCents: 0,
+              employed: true,
+            },
+          ],
+        },
+      },
       {
         lotId: 'L-RISK',
         oxygenPct: 21,

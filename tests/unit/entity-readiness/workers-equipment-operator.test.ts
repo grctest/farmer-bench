@@ -1,8 +1,11 @@
 /** Equipment operator entity-readiness regressions (EO-01..EO-12). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { absoluteRunDay } from '../../../src/farmbench/core/calendar.ts';
 import {
   FATIGUE_RECOVERY_PER_NIGHT,
+  operatorHoursWorkedOnDay,
+  recordOperatorHoursWorked,
   updateWorkerDay,
   type WorkerState,
   workerAvailable,
@@ -386,6 +389,81 @@ describe('EO-05 fatigue and overtime cycle', () => {
     expect(operatorQualifiedForOperation(state, 'W-1', 'till', normal)).toBe(
       true,
     );
+  });
+
+  test('progressed orders accumulate to the absolute-day seam and the 1.5x band binds', () => {
+    const state = withWorker(
+      {},
+      { noShowProb: 0, specialty: 'machine_operator' },
+    );
+    const day = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+    const orders = [{ ...boundOrder(state, 'W-1', 4000), id: 'WO-EO-DAY' }];
+    let working: FarmState = { ...state, workOrders: orders };
+    for (let tick = 0; tick < 6; tick += 1) {
+      working = runScheduler(
+        working,
+        2,
+        state.clock,
+        RESOURCES,
+        undefined,
+        'eo-daily-hours',
+      ).state;
+    }
+    expect(operatorHoursWorkedOnDay(working, 'W-1', day)).toBe(12);
+    expect(working.workerSeams?.[0]?.hoursWorkedTodayDay).toBe(day);
+    const overBand: WorkOrderState = {
+      ...(orders[0] as WorkOrderState),
+      lastProgressHours: 2,
+    };
+    expect(
+      operatorQualifiedForOperation(working, 'W-1', 'till', overBand),
+    ).toBe(false);
+    const reset = createLaborSystem().run(working, {
+      completedClock: { ...state.clock, phase: 'night' },
+      seed: 'eo-daily-reset',
+    });
+    expect(operatorHoursWorkedOnDay(reset, 'W-1', day)).toBe(0);
+    expect(operatorQualifiedForOperation(reset, 'W-1', 'till', overBand)).toBe(
+      true,
+    );
+  });
+
+  test('one more two-hour tick fits at 10h but a booking at 12h is refused', () => {
+    const state = withWorker({}, { specialty: 'machine_operator' });
+    const day = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+    const tenHours = recordOperatorHoursWorked(state, 'W-1', 10, day);
+    expect(
+      operatorQualifiedForOperation(tenHours, 'W-1', 'till', {
+        ...boundOrder(tenHours, 'W-1'),
+        lastProgressHours: 2,
+      }),
+    ).toBe(true);
+    const twelveHours = recordOperatorHoursWorked(state, 'W-1', 12, day);
+    const proposed = createWorkOrder({
+      id: 'WO-EO-CAP',
+      operation: 'till',
+      fieldId: state.fields[0]?.id ?? '',
+      acres: 10,
+      plan: planOperation(
+        { acres: 10, widthM: 100, lengthM: 100 },
+        { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.8 },
+      ),
+      createdTick: 0,
+    });
+    const activation = activateOperationWorkOrder(
+      { ...twelveHours, workOrders: [proposed] },
+      {
+        id: 'WO-EO-CAP',
+        machineId: state.machinery.machines[0]?.machineId,
+        operatorId: 'W-1',
+      },
+      RESOURCES,
+    );
+    expect(activation.code).toBe('DAILY_HOURS_EXCEEDED');
+    expect(activation.data).toMatchObject({
+      dailyCapHours: 12,
+      enablingTool: 'end_day',
+    });
   });
 });
 

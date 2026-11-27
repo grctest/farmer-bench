@@ -1,0 +1,265 @@
+/** Biofix acceptance tests: beneficial release cap, ids, lots, crop gate and provenance. */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import {
+  PROVISIONAL_REGISTER,
+  untaggedProvisional,
+} from '../../src/farmbench/catalog/provisional.ts';
+import {
+  findSource,
+  SOURCE_REGISTER,
+} from '../../src/farmbench/catalog/source-register.ts';
+import {
+  activeBeneficialReleaseView,
+  BENEFICIAL_PROFILES,
+  beneficialInputProductId,
+  cropRelevantBeneficialSuppression,
+  isActiveBeneficialRelease,
+  releaseBeneficials,
+} from '../../src/farmbench/engine/beneficials.ts';
+import type { SimClock } from '../../src/farmbench/engine/clock.ts';
+import { createRun } from '../../src/farmbench/engine/facade.ts';
+import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../src/farmbench/runner/dispatcher.ts';
+import { toolStatusForCode } from '../../src/farmbench/tools/registry-types.ts';
+import {
+  isDomainRejectionCode,
+  isKnownToolCode,
+} from '../../src/farmbench/tools/tool-codes.ts';
+
+const catalog = await loadCatalogBundle();
+const clock: SimClock = {
+  yearIndex: 1,
+  day: 20,
+  ticks: 1,
+  phase: 'morning',
+};
+
+function baseState() {
+  return buildStartingState(catalog);
+}
+
+function withField(fieldId: string, patch: Record<string, unknown>) {
+  const state = baseState();
+  const index = state.fields.findIndex((field) => field.id === fieldId);
+  if (index < 0) throw new Error(`missing field ${fieldId}`);
+  const fields = [...state.fields];
+  fields[index] = { ...fields[index], ...patch } as (typeof fields)[number];
+  return { ...state, fields };
+}
+
+describe('biofixes: beneficial releases', () => {
+  test('retired releases stop consuming the six-release cap', () => {
+    const expired = Array.from({ length: 6 }, (_, index) => ({
+      id: `B-OLD-${index}`,
+      beneficialId: 'lady_beetle',
+      releasedYearIndex: 0,
+      releasedDay: 1,
+      untilDay: 10,
+    }));
+    expect(
+      expired.every((release) => !isActiveBeneficialRelease(release, clock)),
+    ).toBe(true);
+    const state = withField('F-001', { beneficials: expired });
+    const result = releaseBeneficials(state, 'F-001', 'lady_beetle', clock);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const field = result.state.fields.find((item) => item.id === 'F-001');
+    expect(field?.beneficials?.length).toBe(1);
+    expect(field?.beneficials?.[0]?.id).toMatch(/^BEN-/);
+    expect(result.state.finance.cashCents).toBeLessThan(
+      state.finance.cashCents,
+    );
+  });
+
+  test('six currently active releases still reject a seventh without charge', () => {
+    const active = Array.from({ length: 6 }, (_, index) => ({
+      id: `B-ACTIVE-${index}`,
+      beneficialId: 'lady_beetle',
+      releasedYearIndex: 1,
+      releasedDay: 1,
+      untilDay: 200,
+    }));
+    const state = withField('F-001', { beneficials: active });
+    const result = releaseBeneficials(state, 'F-001', 'lady_beetle', clock);
+    expect(result).toEqual({ ok: false, code: 'RECORD_CAP_EXCEEDED' });
+  });
+
+  test('release ids are unique across fields on the same day', () => {
+    const base = baseState();
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const twoFields = {
+      ...base,
+      fields: [field, { ...field, id: 'F-002' }],
+    };
+    const first = releaseBeneficials(twoFields, 'F-001', 'lady_beetle', clock);
+    const second = first.ok
+      ? releaseBeneficials(first.state, 'F-002', 'lady_beetle', clock)
+      : first;
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+    expect(first.releaseId).not.toBe(second.releaseId);
+  });
+
+  test('a persisted beneficial input lot is consumed exactly once', () => {
+    const productId = beneficialInputProductId('lady_beetle');
+    const state = {
+      ...baseState(),
+      inventory: [
+        {
+          id: 'LOT-BEN-1',
+          productId,
+          quantity: 2,
+          unit: 'each',
+          valueCents: 1800,
+        },
+      ],
+    };
+    const result = releaseBeneficials(state, 'F-001', 'lady_beetle', clock, {
+      lotId: 'LOT-BEN-1',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.lotId).toBe('LOT-BEN-1');
+    expect(result.state.inventory[0]?.quantity).toBe(1);
+    const short = releaseBeneficials(
+      { ...state, inventory: [] },
+      'F-001',
+      'lady_beetle',
+      clock,
+      { lotId: 'LOT-BEN-1' },
+    );
+    expect(short).toEqual({ ok: false, code: 'INSUFFICIENT_INVENTORY' });
+  });
+
+  test('the crop/pest gate refuses a beneficial with no target guild', () => {
+    const corn = withField('F-001', {
+      cropStand: { cropId: 'corn', plantingYear: 1, plantingDay: 1 },
+    });
+    expect(releaseBeneficials(corn, 'F-001', 'lady_beetle', clock)).toEqual({
+      ok: false,
+      code: 'INCOMPATIBLE_BENEFICIAL',
+    });
+    const soybean = withField('F-001', {
+      cropStand: { cropId: 'soybean', plantingYear: 1, plantingDay: 1 },
+    });
+    expect(releaseBeneficials(soybean, 'F-001', 'lady_beetle', clock).ok).toBe(
+      true,
+    );
+  });
+
+  test('single-guild suppression is live on a target crop only', () => {
+    const field = {
+      id: 'F-001',
+      beneficials: [
+        {
+          id: 'B-1',
+          beneficialId: 'lady_beetle' as const,
+          releasedYearIndex: 1,
+          releasedDay: 1,
+          untilDay: 40,
+        },
+      ],
+    };
+    expect(
+      cropRelevantBeneficialSuppression(field as never, 'soybean', clock),
+    ).toBeLessThan(1);
+    expect(
+      cropRelevantBeneficialSuppression(field as never, 'winter_wheat', clock),
+    ).toBe(1);
+  });
+
+  test('active releases are observable with days remaining and suppression', () => {
+    const state = withField('F-001', {
+      beneficials: [
+        {
+          id: 'B-VIEW',
+          beneficialId: 'lady_beetle',
+          releasedYearIndex: 1,
+          releasedDay: 1,
+          untilDay: 40,
+        },
+      ],
+    });
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    expect(activeBeneficialReleaseView(field, clock)).toEqual([
+      {
+        id: 'B-VIEW',
+        beneficialId: 'lady_beetle',
+        targetPestIds: ['soybean_aphid'],
+        daysRemaining: 20,
+        suppression: 0.65,
+        enablingTool: 'release_beneficials',
+      },
+    ]);
+    const later = { ...clock, day: 41 };
+    expect(activeBeneficialReleaseView(field, later)).toEqual([]);
+  });
+
+  test('INCOMPATIBLE_BENEFICIAL is a registered domain rejection', () => {
+    expect(isKnownToolCode('INCOMPATIBLE_BENEFICIAL')).toBe(true);
+    expect(isDomainRejectionCode('INCOMPATIBLE_BENEFICIAL')).toBe(true);
+    expect(toolStatusForCode('INCOMPATIBLE_BENEFICIAL')).toBe('rejected');
+  });
+
+  test('an incompatible greenhouse release is rejected, not a harness fault', async () => {
+    const run = await createRun({ seed: 'biofixes-incompatible' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        fields: [
+          {
+            ...field,
+            cropStand: {
+              cropId: 'corn',
+              baseTempC: 10,
+              gddTarget: 1200,
+              plantingYear: 0,
+              plantingDay: 1,
+              stage: 'vegetative',
+              gddAccrued: 0,
+              valuation: {
+                kind: 'annual',
+                referencePriceCentsPerUnit: 20,
+                harvestCostCentsPerUnit: 2,
+                expectedCutsPerYear: 1,
+                standLifeYears: 1,
+                establishmentCostCentsPerAcre: 100,
+              },
+            },
+          } as typeof field,
+          ...run.state.fields.slice(1),
+        ],
+      },
+    });
+    const response = await invokeTool(session, 'manage_greenhouse', {
+      action: 'beneficials',
+      fieldId: 'F-001',
+      beneficialId: 'lady_beetle',
+    });
+    expect(response.code).toBe('INCOMPATIBLE_BENEFICIAL');
+    expect(response.status).toBe('rejected');
+  });
+
+  test('beneficial efficacy bands carry provisional provenance', () => {
+    const required = Object.keys(BENEFICIAL_PROFILES).map(
+      (id) => `beneficial-${id.replaceAll('_', '-')}-release-band`,
+    );
+    expect(
+      untaggedProvisional(PROVISIONAL_REGISTER, required).untagged,
+    ).toEqual([]);
+    for (const id of required) {
+      const source = findSource(SOURCE_REGISTER, id);
+      expect(source?.confidence).toBe('low');
+    }
+  });
+});

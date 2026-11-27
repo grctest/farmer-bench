@@ -6,6 +6,8 @@ import { isHeterogeneousField } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
 import { isFertilizerProductId } from '../engine/fertilizer.ts';
 import { activeAdviceReads } from '../engine/info-state.ts';
+import { CONSTRUCT_CONDITION_GAIN_PCT } from '../engine/infrastructure-assets.ts';
+import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
 import { COMBINE_SETTING_WINDOWS } from '../engine/machinery.ts';
 import {
   authoritativeCreditedNRecommendation,
@@ -57,6 +59,7 @@ import {
 import {
   applyWinteriseCompletion,
   hasIrrigationSystem,
+  WINTERISATION_COST_CENTS,
   winterisationStatus,
 } from '../engine/water-rights.ts';
 import { frostHarvestGate } from '../engine/weather.ts';
@@ -88,6 +91,46 @@ interface ZoneLike {
   readonly id: string;
   readonly acres: number;
   readonly cropStand?: { readonly cropId: string } | undefined;
+  readonly standStatus?: string | undefined;
+}
+
+/** Tool code for terminating a stand that has no bankable cover credit. */
+export const NOT_A_COVER = 'NOT_A_COVER';
+
+/** Crop ids whose termination banks an N/residue credit instead of losing it. */
+const COVER_TERMINATION_CROP_IDS: readonly string[] = ['cover_mix', 'alfalfa'];
+
+/**
+ * True when a stand is a cover whose termination has a bankable credit.
+ * Purpose: keeps the mulcher termination effect from silently erasing a cash
+ * crop. Owner: work-order termination domain; the same predicate guards both
+ * whole-field and zoned orders. Sync: the crop ids mirror the cover profiles
+ * published in the grain-handling catalog.
+ */
+export function coverTerminationEligible(
+  stand: { readonly cropId: string } | undefined,
+): boolean {
+  return (
+    stand !== undefined && COVER_TERMINATION_CROP_IDS.includes(stand.cropId)
+  );
+}
+
+/**
+ * True when a stand may be cleared without erasing bankable value.
+ * Purpose: the audit's cover-only gate protects healthy cash crops, but a
+ * failed stand is residue that must be cleared before replanting and a zone
+ * with no stand has nothing to bank. Owner: work-order termination domain;
+ * used by both the whole-field and zoned termination paths. Sync: a stand is
+ * failed when either its stage or its zone status says so, so legacy zone
+ * state that only carries `standStatus` is still terminable.
+ */
+export function terminationAllowedForStand(
+  stand: { readonly cropId?: string; readonly stage?: string } | undefined,
+  standStatus?: string,
+): boolean {
+  if (stand === undefined) return true;
+  if (stand.stage === 'failed' || standStatus === 'failed') return true;
+  return coverTerminationEligible(stand as { readonly cropId: string });
 }
 
 /** Catalog equipment slice that owns published field-work capacity. */
@@ -154,6 +197,26 @@ function createZonedTerminateWorkOrder(
   const standing = ordered.filter((line) => line.ok).map((line) => line.zoneId);
   const bookedIds = standing.length > 0 ? standing : [...scope.zoneIds];
   const booked = fieldZones.filter((zone) => bookedIds.includes(zone.id));
+  const notCover = booked.find((zone) => {
+    const stand = zone.cropStand as
+      | { cropId?: string; stage?: string }
+      | undefined;
+    return !terminationAllowedForStand(stand, zone.standStatus);
+  });
+  if (notCover !== undefined) {
+    return {
+      state,
+      code: NOT_A_COVER,
+      data: {
+        fieldId,
+        zoneId: notCover.id,
+        cropId:
+          (notCover.cropStand as { cropId?: string } | undefined)?.cropId ??
+          null,
+        reason: 'termination requires a failed stand or a bankable cover crop',
+      },
+    };
+  }
   const bookedAcres = booked.reduce((sum, zone) => sum + zone.acres, 0);
   if (!(bookedAcres > 0)) {
     return { state, code: 'NO_CROP', data: { fieldId } };
@@ -238,6 +301,10 @@ export function createOperationWorkOrder(
     operation === 'construct'
       ? stringArgAny(input, 'structureId', 'structure_id')
       : '';
+  const callerConditionGain = numberArg(input, 'conditionGain', 0);
+  const ignoredConditionGain =
+    input['conditionGain'] !== undefined &&
+    callerConditionGain !== CONSTRUCT_CONDITION_GAIN_PCT;
   let constructEffect: WorkOrderEffectData | undefined;
   if (structureId.length > 0) {
     const structure = state.structures.find((item) => item.id === structureId);
@@ -250,13 +317,19 @@ export function createOperationWorkOrder(
         state.fields[0]?.id ??
         '';
     }
-    const rawGain = numberArg(input, 'conditionGain', 0);
+    const requiredAttachmentId =
+      stringArgAny(input, 'requiredAttachmentId', 'required_attachment_id') ||
+      undefined;
+    const attachmentKind =
+      stringArgAny(input, 'attachmentKind', 'attachment_kind') || undefined;
     constructEffect = {
       kind: 'construct_structure',
       structureId,
-      ...(Number.isFinite(rawGain) && rawGain > 0
-        ? { conditionGain: rawGain }
-        : {}),
+      // Published construction gain, never the caller's number: a single job
+      // must not be able to restore a structure by more than 10 points.
+      conditionGain: CONSTRUCT_CONDITION_GAIN_PCT,
+      ...(requiredAttachmentId === undefined ? {} : { requiredAttachmentId }),
+      ...(attachmentKind === undefined ? {} : { attachmentKind }),
     };
   }
   if (operation === 'construct' && structureId.length === 0) {
@@ -798,6 +871,7 @@ export function createOperationWorkOrder(
   const ignoredArgs = [
     ...new Set([
       ...(ignoredToolArg ? ['tool'] : []),
+      ...(ignoredConditionGain ? ['conditionGain'] : []),
       ...(capacityRow !== undefined && input['implementWidthM'] !== undefined
         ? ['implementWidthM']
         : []),
@@ -1835,10 +1909,58 @@ export function createWinteriseIrrigationWorkOrder(
   };
   if (status.winterised) {
     return {
-      ...created,
-      data: { ...asRecord(created.data), ...view, alreadyWinterised: true },
+      state,
+      code: 'ALREADY_CONTAINED',
+      data: {
+        ...view,
+        fieldId,
+        rejectionCode: 'ALREADY_WINTERISED',
+        alreadyWinterised: true,
+      },
     };
   }
+  if (state.finance.cashCents < WINTERISATION_COST_CENTS) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        fieldId,
+        requiredCents: WINTERISATION_COST_CENTS,
+        cashCents: state.finance.cashCents,
+      },
+    };
+  }
+  // One balanced utilities/cash posting for the priced close-out. It is booked
+  // once per crop year because an already-winterised field returns above;
+  // both the direct and queued completion paths settle the same fee.
+  const ledger = postLedgerEntry(
+    created.state.ledger,
+    created.state.clock,
+    `Winterise irrigation: ${fieldId}`,
+    [
+      {
+        accountId: 'utilities',
+        direction: 'debit',
+        amountCents: WINTERISATION_COST_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: WINTERISATION_COST_CENTS,
+      },
+    ],
+  );
+  const paid = {
+    ...created,
+    state: {
+      ...created.state,
+      ledger,
+      finance: {
+        ...created.state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+  };
   const machineId = stringArgAny(input, 'machineId', 'machine_id');
   const operatorId = stringArgAny(
     input,
@@ -1847,16 +1969,20 @@ export function createWinteriseIrrigationWorkOrder(
     'operator_id',
   );
   if (machineId.length > 0 && operatorId.length > 0) {
-    const activated = maybeActivateCropWorkOrder(input, undefined, created, {
+    const activated = maybeActivateCropWorkOrder(input, undefined, paid, {
       requireRunnable: false,
     });
     return {
       ...activated,
-      data: { ...asRecord(activated.data), ...view },
+      data: {
+        ...asRecord(activated.data),
+        ...view,
+        winterisationCostCents: WINTERISATION_COST_CENTS,
+      },
     };
   }
-  const order = created.state.workOrders.at(-1);
-  if (order === undefined) return created;
+  const order = paid.state.workOrders.at(-1);
+  if (order === undefined) return paid;
   const completedOrder = {
     ...order,
     status: 'complete' as const,
@@ -1865,18 +1991,19 @@ export function createWinteriseIrrigationWorkOrder(
   const workOrders = [...created.state.workOrders];
   workOrders[workOrders.length - 1] = completedOrder;
   const stamped = applyWinteriseCompletion(
-    { ...created.state, workOrders },
+    { ...paid.state, workOrders },
     completedOrder,
-    created.state.clock,
+    paid.state.clock,
   );
   return {
     state: stamped,
     code: 'OK',
     data: {
-      ...asRecord(created.data),
+      ...asRecord(paid.data),
       ...view,
       winterised: true,
       completed: true,
+      winterisationCostCents: WINTERISATION_COST_CENTS,
     },
   };
 }
@@ -1910,6 +2037,17 @@ export function createTerminateWorkOrder(
   }
   if (field.cropStand === undefined) {
     return { state, code: 'NO_CROP', data: { fieldId } };
+  }
+  if (!terminationAllowedForStand(field.cropStand)) {
+    return {
+      state,
+      code: NOT_A_COVER,
+      data: {
+        fieldId,
+        cropId: field.cropStand.cropId,
+        reason: 'termination requires a failed stand or a bankable cover crop',
+      },
+    };
   }
   return createOperationWorkOrder(
     state,

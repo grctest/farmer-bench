@@ -41,6 +41,21 @@ export const CONTRACTOR_SERVICE_IDS: readonly ContractorService[] = [
   'drill',
 ];
 
+/** Published display names for contractor services used by discovery readouts. */
+export const CONTRACTOR_SERVICE_LABELS: Readonly<
+  Record<ContractorService, string>
+> = {
+  combine_harvest: 'Custom combine harvest',
+  spraying: 'Custom spraying',
+  hauling: 'Custom hauling',
+  tiling: 'Tile drainage installation',
+  baling: 'Custom baling',
+  trucking: 'Custom trucking',
+  till: 'Custom tillage',
+  plant: 'Custom planting',
+  drill: 'Custom drilling',
+};
+
 /** Provisional base price for each service in cents per acre-equivalent unit. */
 export const BASE_RATE_CENTS: Record<ContractorService, number> = {
   combine_harvest: 3500,

@@ -6,7 +6,10 @@
  * assumptions, so an external planner can do the arithmetic itself; the tool
  * only provides a bookkeeping view of what a real farmer could compute.
  */
+import { ToolInputError } from '../core/errors.ts';
 import type { SimClock } from './clock.ts';
+import { isFlowerCropId } from './flower-contract.ts';
+import { NON_BUSHEL_LOT_CODE } from './market-sale-paths.ts';
 import type { FarmState } from './state/types.ts';
 
 /** One agent-authored crop plan for a field and season. */
@@ -89,6 +92,11 @@ export function cropPlanBudget(
   plan: CropPlan,
   reference?: CropPlanReference,
 ): CropPlanBudget {
+  if (isFlowerCropId(plan.cropId)) {
+    throw new ToolInputError(
+      `${NON_BUSHEL_LOT_CODE}: ${plan.cropId} is a bunch crop and has no per-bushel enterprise budget`,
+    );
+  }
   const costCentsPerAcre = Math.max(
     0,
     Math.round(
@@ -226,6 +234,12 @@ export function recordCropPlan(
   }
   if (plan.fieldId.length === 0 || plan.cropId.length === 0) {
     return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  // Enterprise budgets are per-bushel. Purpose: a flower plan is denominated
+  // in bunches and must be refused instead of silently pricing a bunch as a bu.
+  // Owner: crop-plan. Sync: uses the shared bushel-only rejection code.
+  if (isFlowerCropId(plan.cropId)) {
+    return { ok: false, code: NON_BUSHEL_LOT_CODE };
   }
   const numbers = [
     plan.plannedAcres,

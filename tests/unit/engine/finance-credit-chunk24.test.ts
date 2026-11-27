@@ -161,12 +161,19 @@ describe('government product ledgers', () => {
         applications: [
           ...(recorded.state.programsState?.applications ?? []),
           'credit_rating:C',
+          'filed:cash_flow_projection:0',
         ],
         funds: recorded.state.programsState?.funds ?? {},
       },
     };
     const packaged = invokeFinance(rated, 'file_lender_package', {
-      documents: ['cash_flow_projection', 'crop_plan'],
+      documents: [
+        'balance_sheet',
+        'prior_year_tax_return',
+        'insurance_proof',
+        'lease_copies',
+        'crop_plan',
+      ],
     });
     expect(packaged.code).toBe('OK');
     const approved = invokeFinance(packaged.state, 'request_credit', {
@@ -547,6 +554,7 @@ describe('MMP enforcement', () => {
     for (const filingId of [
       'minimum_wage_report',
       'guest_worker_plan',
+      'pesticide_applicator_filing',
     ] as const) {
       const result = fileLabourFiling(filed, filingId, clock);
       if (!result.ok) throw new TypeError(result.code);
@@ -778,8 +786,9 @@ describe('filing audit and counterparty scores', () => {
     );
     const before = getCounterpartyReputation(filed.state, 'regulator').score;
     const next = nightTick(filed.state, 200);
-    // Violation hit (-4) plus the schedule's published reputation hit (-2).
-    expect(getCounterpartyReputation(next, 'regulator').score).toBe(before - 6);
+    // The violation carries -4; the sweeper's -2 on the same day is suppressed
+    // by the per-day dedupe so one filing miss is not charged twice.
+    expect(getCounterpartyReputation(next, 'regulator').score).toBe(before - 4);
   });
 
   test('audit passes clean snapshots and flags drifted ones once', async () => {

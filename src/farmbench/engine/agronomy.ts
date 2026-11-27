@@ -7,8 +7,15 @@ import {
 } from './agronomy-field-weather.ts';
 import { sprayEfficacyForField } from './agronomy-spray-efficacy.ts';
 import {
+  CROP_PROTECTION_LABELS,
+  DEFAULT_HERBICIDE_CARRYOVER,
+  DEFAULT_WEED_SEEDBANK,
+  firstTankMixConflict,
   resistanceFactorAfterSpray,
+  subLabelRateOutcome,
+  type WeedTool,
   weedPassChargeCents,
+  weedToolForOrder,
 } from './application-constraints.ts';
 import {
   activePollinationContractColonyIds,
@@ -19,6 +26,7 @@ import {
   type beneficialSuppression,
   cropRelevantBeneficialSuppression,
 } from './beneficials.ts';
+import { clockAtTick } from './clock.ts';
 import { advanceFieldCrop } from './crop-completion.ts';
 import {
   amendmentNitrogenCreditPerTick,
@@ -52,7 +60,13 @@ import { greenhouseSettlementDiseaseFactor } from './greenhouse-climate.ts';
 import { intercropFactor } from './intercropping.ts';
 import { croppingAcresForLandEnterprise } from './land-enterprises.ts';
 import { perennialBlockFactor } from './perennial-blocks.ts';
-import { advancePestPressure, pestQuality } from './pests.ts';
+import {
+  advancePestPressure,
+  type PestProfile,
+  pestQuality,
+  profileForCropState,
+  projectResistanceTrajectory,
+} from './pests.ts';
 import {
   type CropStand,
   coverMixBiomassKgHa,
@@ -289,10 +303,51 @@ export function fieldMoaResistance(
   fieldId: string,
 ): number {
   const resistance = new Map<string, number>();
+  // Prior-year sprays seed the season-opening factor through the published
+  // projection, so the advisory trajectory and settlement cannot diverge.
+  const completionYears = workOrders
+    .filter(
+      (order) =>
+        order.fieldId === fieldId &&
+        order.status === 'complete' &&
+        order.lastProgressTick !== null,
+    )
+    .map((order) => clockAtTick(order.lastProgressTick as number).yearIndex);
+  const currentYear = Math.max(-1, ...completionYears);
+  if (currentYear >= 0) {
+    const priorUses = new Map<string, number>();
+    for (const order of workOrders) {
+      if (
+        order.fieldId !== fieldId ||
+        order.status !== 'complete' ||
+        order.effectData?.kind !== 'spray_field' ||
+        order.lastProgressTick === null ||
+        clockAtTick(order.lastProgressTick).yearIndex >= currentYear
+      ) {
+        continue;
+      }
+      const mode = sprayModeOfAction(order.effectData);
+      priorUses.set(mode, (priorUses.get(mode) ?? 0) + 1);
+    }
+    for (const [mode, uses] of priorUses) {
+      const trajectory = projectResistanceTrajectory({
+        seasons: uses,
+        sameModeUsesPerSeason: 1,
+      });
+      resistance.set(mode, trajectory.at(-1) ?? 0);
+    }
+  }
   let lastMode: string | undefined;
   let streak = 0;
   for (const order of workOrders) {
     if (order.fieldId !== fieldId || order.status !== 'complete') {
+      continue;
+    }
+    if (
+      currentYear >= 0 &&
+      order.lastProgressTick !== null &&
+      clockAtTick(order.lastProgressTick).yearIndex < currentYear
+    ) {
       continue;
     }
     if (order.operation === 'weed') {
@@ -318,12 +373,27 @@ export function fieldMoaResistance(
     const mode = sprayModeOfAction(order.effectData);
     streak = mode === lastMode ? streak + 1 : 1;
     lastMode = mode;
+    // The standard whole-field path now reads the same stamped inputs as the
+    // zone path: applied rate vs the catalog label and the booked tank mix.
+    const label = CROP_PROTECTION_LABELS[order.effectData.productId];
+    const underDosed =
+      label === undefined
+        ? false
+        : subLabelRateOutcome(
+            order.effectData.rateLPerAcre,
+            label.maxRateLPerAcre,
+          ).underDosed;
+    const tankMixConflict =
+      firstTankMixConflict(
+        order.effectData.productId,
+        order.effectData.tankMixIds,
+      ) !== null;
     resistance.set(
       mode,
       resistanceFactorAfterSpray(resistance.get(mode) ?? 0, {
-        underDosed: false,
+        underDosed,
         sameModeStreak: streak,
-        tankMixConflict: false,
+        tankMixConflict,
       }),
     );
   }
@@ -354,11 +424,14 @@ export function weedCompletionCharges(
     ) {
       continue;
     }
-    const attachment = (order.configuredAttachmentId ?? '').toLowerCase();
-    const tool =
-      attachment.includes('hoe') && !attachment.includes('weeder')
-        ? 'hoe'
-        : 'weeder';
+    // Charge from the same resolved implement completion uses, so a row hoe
+    // bound through the owned fleet is not billed as a cheap weeder.
+    const chemistry =
+      order.effectData?.kind === 'spray_field' ||
+      (order.configuredAttachmentId ?? '').toLowerCase().includes('herbicide');
+    const tool: WeedTool = chemistry
+      ? 'herbicide'
+      : weedToolForOrder(state, order);
     const cents = weedPassChargeCents(tool, order.acres);
     if (cents > 0) charges.push({ orderId: order.id, cents });
   }
@@ -424,6 +497,8 @@ export function pestPressureComponents(
   fieldId: string,
   cropId: string,
   daysPlanted: number,
+  profile?: PestProfile | undefined,
+  stage?: string | undefined,
 ): {
   readonly weeds: number;
   readonly insects: number;
@@ -435,7 +510,7 @@ export function pestPressureComponents(
   for (let charIndex = 0; charIndex < key.length; charIndex += 1) {
     hash = (hash * 31 + key.charCodeAt(charIndex)) >>> 0;
   }
-  return advancePestPressure(
+  const pressure = advancePestPressure(
     { weeds: 0.1, insects: 0.08, disease: 0.05 },
     {
       untreatedWeedGrowth: Math.min(
@@ -458,6 +533,25 @@ export function pestPressureComponents(
       fungicideEfficacy: 0,
     },
   );
+  if (profile === undefined) return pressure;
+  // A live pressure read is now profile-aware: only the selected guild counts,
+  // and a stage outside `susceptibleStages` contributes no damage at all.
+  const susceptible =
+    stage === undefined ||
+    profile.susceptibleStages === undefined ||
+    profile.susceptibleStages.includes(stage);
+  const relevant =
+    profile.kind === 'weed'
+      ? pressure.weeds
+      : profile.kind === 'insect'
+        ? pressure.insects
+        : pressure.disease;
+  const value = susceptible ? relevant : 0;
+  return {
+    weeds: profile.kind === 'weed' ? value : 0,
+    insects: profile.kind === 'insect' ? value : 0,
+    disease: profile.kind === 'disease' ? value : 0,
+  };
 }
 
 /** Pest quality from seeded pressure, reduced to ~0.55 without spray, 1.0 within 21d of spray. */
@@ -477,6 +571,8 @@ export function fieldPestQuality(
   wildlifeFactor = 1,
   diseaseFactor = 1,
   sprayEfficacy = 1,
+  profile?: PestProfile | undefined,
+  stage?: string | undefined,
 ): number {
   if (
     !Number.isFinite(wildlifeFactor) ||
@@ -511,12 +607,21 @@ export function fieldPestQuality(
       withWildlife(withBeneficials(Math.max(0, controlled - seedbankPenalty))),
     );
   }
+  const selectedProfile =
+    profile ??
+    profileForCropState(
+      cropId,
+      undefined,
+      stage === undefined ? {} : { stage },
+    );
   const pressure = pestPressureComponents(
     seed,
     day,
     fieldId,
     cropId,
     daysPlanted,
+    selectedProfile,
+    stage,
   );
   const floor = pestOutbreakActive ? 0.3 : 0.55;
   return withDisease(
@@ -868,26 +973,26 @@ export function createAgronomySystem(
           field.id,
           context.completedClock,
         );
-        const weedSeedbank = managedField
-          ? advanceWeedSeedbank({
-              current: field.weedSeedbank ?? 0.15,
-              escaped:
-                field.cropStand !== undefined &&
-                !weedControl &&
-                field.cropStand.stage !== 'failed',
-              controlled: weedControl,
-              coverCrop:
-                field.cropStand?.cropId === 'cover_mix' ||
-                field.cropStand?.cropId === 'alfalfa',
-              days: 1 / AGRONOMY_TICKS_PER_DAY,
-            })
-          : field.weedSeedbank;
-        const herbicideCarryover = managedField
-          ? decayHerbicideCarryover(
-              field.herbicideCarryover ?? 0,
-              field.soil.organicMatterPct,
-            )
-          : field.herbicideCarryover;
+        // Dynamics run on every field: an unmanaged stand still loses residue
+        // and still banks the small cosmetic-weed increment, so a bare field
+        // cannot freeze its seedbank across seasons.
+        const weedSeedbank = advanceWeedSeedbank({
+          current: field.weedSeedbank ?? DEFAULT_WEED_SEEDBANK,
+          escaped:
+            field.cropStand !== undefined &&
+            !weedControl &&
+            field.cropStand.stage !== 'failed',
+          controlled: weedControl,
+          coverCrop:
+            field.cropStand?.cropId === 'cover_mix' ||
+            field.cropStand?.cropId === 'alfalfa',
+          days: 1 / AGRONOMY_TICKS_PER_DAY,
+        });
+        const herbicideCarryover = decayHerbicideCarryover(
+          field.herbicideCarryover ?? DEFAULT_HERBICIDE_CARRYOVER,
+          field.soil.organicMatterPct,
+          1 / AGRONOMY_TICKS_PER_DAY,
+        );
         const phosphorusStratification = managedField
           ? updatePhosphorusStratification({
               current: field.phosphorusStratification ?? 0.2,
@@ -1073,6 +1178,8 @@ export function createAgronomySystem(
                     )) *
                   (1 + 0.5 * infectionPressure),
                 sprayEfficacy,
+                undefined,
+                field.cropStand.stage,
               )) *
           (blightPressure === undefined
             ? 1

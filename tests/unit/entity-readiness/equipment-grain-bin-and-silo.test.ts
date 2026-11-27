@@ -20,6 +20,7 @@ import {
 } from '../../../src/farmbench/engine/markets.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { WORK_ORDER_OPERATIONS } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { InventoryLotState } from '../../../src/farmbench/engine/state/storage-state.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -223,7 +224,7 @@ describe('GB-02 hopper-bin acquisition and priced infrastructure', () => {
     expect(result.state).toBe(broke);
     expect(
       result.state.extendedSystems?.infrastructure?.assets.length ?? 0,
-    ).toBe(0);
+    ).toBe(state.extendedSystems?.infrastructure?.assets.length ?? 0);
   });
 });
 
@@ -481,6 +482,113 @@ describe('GB-11 storage observation publishes prep and risk', () => {
       storage?.structures.find((item) => item.id === 'grain_bin_hopper')
         ?.prepFreshDaysRemaining,
     ).toBeGreaterThanOrEqual(0);
+  });
+});
+
+/** Persisted harness lot + standby worker required for a safe bin entry. */
+function withBinEntryPrereqs(state: FarmState): FarmState {
+  return {
+    ...state,
+    inventory: [
+      ...state.inventory,
+      {
+        id: 'L-HARNESS',
+        productId: 'safety_harness',
+        quantity: 1,
+        unit: 'each',
+        valueCents: 10_000,
+      },
+    ],
+    labour: {
+      wagesPayableCents: 0,
+      workers: [
+        {
+          id: 'W-OBSERVER',
+          role: 'standby observer',
+          skill: 0.6,
+          hourlyWageCents: 1_000,
+          shiftHours: 8,
+          fatigue: 0,
+          payAccruedCents: 0,
+          employed: true,
+        },
+      ],
+    },
+  };
+}
+
+describe('GB-07 bin-entry safety is state-derived, not caller-attested', () => {
+  test('positive: persisted harness and observer open the bin; caller oxygen is ignored', () => {
+    const state = withBinEntryPrereqs(base());
+    const result = invoke('manage_storage', state, {
+      action: 'enter_bin',
+      lotId: 'L-SAFE',
+      oxygenPct: 21,
+      crustedGrain: false,
+      harnessUsed: true,
+      standbyObserver: true,
+    });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['allowed']).toBe(true);
+    expect(dataOf(result)['ignoredArgs']).toEqual(
+      expect.arrayContaining(['oxygenPct', 'harnessUsed', 'standbyObserver']),
+    );
+  });
+
+  test('negative: forged harness/observer cannot open a bin without persisted evidence', () => {
+    const state = base();
+    const before = state.inventory.find((lot) => lot.id === 'L-HARNESS');
+    const result = invoke('manage_storage', state, {
+      action: 'enter_bin',
+      lotId: 'L-FORCED',
+      oxygenPct: 21,
+      crustedGrain: false,
+      harnessUsed: true,
+      standbyObserver: true,
+    });
+    expect(result.code).toBe('ENTRY_DENIED');
+    const reasons = dataOf(result)['reasons'] as readonly string[];
+    expect(reasons).toContain('safety harness required');
+    expect(reasons).toContain('standby observer required');
+    expect(result.state.finance.cashCents).toBe(state.finance.cashCents);
+    expect(before).toBeUndefined();
+  });
+
+  test('negative: a forged low oxygen reading cannot override the engine default', () => {
+    const state = withBinEntryPrereqs(base());
+    const result = invoke('manage_storage', state, {
+      action: 'enter_bin',
+      lotId: 'L-OXY',
+      oxygenPct: 5,
+      crustedGrain: false,
+    });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['ignoredArgs']).toContain('oxygenPct');
+    expect(dataOf(result)['reasons']).not.toContain('oxygen below 19.5%');
+  });
+});
+
+describe('GB-08 storage fill/draw capacity blocks are explicit and actionable', () => {
+  test('positive: the storage work-order vocabulary is registered', () => {
+    expect(WORK_ORDER_OPERATIONS).toContain('store_grain');
+    expect(WORK_ORDER_OPERATIONS).toContain('draw_grain');
+  });
+
+  test('negative: an over-capacity store is rejected with an enabling tool, not queued', () => {
+    const state = withLot(
+      withStructure(base(), 'grain_bin_hopper', { capacity: 100 }),
+      grainLot({ id: 'L-OVERFILL', quantity: 1_000 }),
+    );
+    const result = invoke('store_grain', state, {
+      lotId: 'L-OVERFILL',
+      structureId: 'grain_bin_hopper',
+    });
+    expect(result.code).toBe('UNSAFE_STORAGE');
+    const data = dataOf(result);
+    expect(data['operation']).toBe('store_grain');
+    expect(data['enablingTool']).toBe('build_structure');
+    expect(data['queued']).toBe(false);
+    expect(result.state).toBe(state);
   });
 });
 

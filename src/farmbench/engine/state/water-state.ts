@@ -14,6 +14,14 @@ export interface WaterAllocationState {
   readonly usedMl: number;
   readonly priorityYear?: number;
   readonly expiresYearIndex?: number;
+  /**
+   * Catalog electricity tariff fixed at purchase (cents per kWh).
+   * Purpose: the posted irrigation bill reads this instead of a second
+   * hardcoded tariff authority, so catalog edits reach settlement.
+   * Owner: engine/state/. Sync: written by buy_water_right from the catalog
+   * row; a right without it falls back to the legacy source-type tariff.
+   */
+  readonly energyCostCentsPerKwh?: number;
   /** Foundation seam (05): curtailment + metered use; undefined means unmetered. */
   readonly allocationMl?: number;
   readonly curtailmentPct?: number;

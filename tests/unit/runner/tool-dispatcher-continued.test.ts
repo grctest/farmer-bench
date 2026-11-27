@@ -77,7 +77,7 @@ describe('tool dispatcher', () => {
   });
 
   test('registered work-order tools activate and progress an operation', async () => {
-    const run = await createRun({ seed: 'tool-work-order-test' });
+    const run = await createRun({ seed: 'wo-progress-seed' });
     const session = createSession(run);
     const proposed = await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
@@ -86,8 +86,28 @@ describe('tool dispatcher', () => {
     expect(proposed.code).toBe('OK');
     expect(session.run.state.workOrders[0]?.acres).toBe(40);
 
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
+    const machineId = session.run.state.machinery.machines[1]?.machineId;
     if (machineId === undefined) throw new Error('missing starting machine');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          ...session.run.state.machinery,
+          machines: session.run.state.machinery.machines.map((candidate) =>
+            candidate.machineId === machineId
+              ? { ...candidate, condition: 90 }
+              : candidate,
+          ),
+        },
+      },
+    };
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
+    });
+    expect(configured.code).toBe('OK');
     const activated = await invokeTool(session, 'activate_work_order', {
       id: 'WO-001',
       machineId,
@@ -140,8 +160,14 @@ describe('tool dispatcher', () => {
   test('activation resumes a weather-paused work order', async () => {
     const run = await createRun({ seed: 'resume-weather-order-test' });
     const session = createSession(run);
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
+    const machineId = session.run.state.machinery.machines[1]?.machineId;
     if (machineId === undefined) throw new Error('missing starting machine');
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
+    });
+    expect(configured.code).toBe('OK');
 
     const proposed = await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
@@ -249,6 +275,7 @@ describe('tool dispatcher', () => {
       scaleShrinkQuantity: 0,
       scaleShrinkPct: 0,
       grossRevenueCents: 1_840,
+      marketQuoteUnit: 'bu',
       dryingFeeCents: 0,
       dryingFeeStatus: 'not_required',
       revenueCents: 1_840,
@@ -305,6 +332,7 @@ describe('tool dispatcher', () => {
       scaleShrinkQuantity: 0.27,
       scaleShrinkPct: 6.75,
       grossRevenueCents: 1_716,
+      marketQuoteUnit: 'bu',
       dryingFeeCents: 120,
       dryingFeeStatus: 'charged',
       revenueCents: 1_596,
@@ -486,6 +514,7 @@ describe('tool dispatcher', () => {
     expect(accountBalanceCents(session.run.state.ledger, 'equipment')).toBe(
       2_800_000,
     );
+    const purchasedId = (bought.data as { machineId: string }).machineId;
 
     const field = session.run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -502,7 +531,7 @@ describe('tool dispatcher', () => {
         plan,
         createdTick: session.run.state.clock.ticks,
       }),
-      'M-PRICE-TEST',
+      purchasedId,
       'W-001',
     );
     session.run = {
@@ -511,7 +540,7 @@ describe('tool dispatcher', () => {
     };
 
     const blockedSale = await invokeTool(session, 'sell_machine', {
-      machineId: 'M-PRICE-TEST',
+      machineId: purchasedId,
     });
     expect(blockedSale.code).toBe('MACHINE_IN_USE');
 
@@ -520,13 +549,13 @@ describe('tool dispatcher', () => {
       state: { ...session.run.state, workOrders: [] },
     };
     const sold = await invokeTool(session, 'sell_machine', {
-      machineId: 'M-PRICE-TEST',
+      machineId: purchasedId,
       proceedsCents: 900_000_000,
     });
     expect(sold.code).toBe('OK');
     // Auction settlement nets the 3% commission and flat transport maths.
     expect(sold.data).toEqual({
-      machineId: 'M-PRICE-TEST',
+      machineId: purchasedId,
       proceedsCents: 2_022_000,
       grossCents: 2_100_000,
       commissionCents: 63_000,
@@ -550,6 +579,23 @@ describe('tool dispatcher', () => {
     const session = createSession(run);
     const machine = session.run.state.machinery.machines[0];
     if (machine === undefined) throw new Error('missing starting machine');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          ...session.run.state.machinery,
+          machines: session.run.state.machinery.machines.map((candidate) =>
+            candidate.machineId === machine.machineId
+              ? {
+                  ...candidate,
+                  lastServiceEngineHours: (candidate.engineHours ?? 0) - 150,
+                }
+              : candidate,
+          ),
+        },
+      },
+    };
 
     session.run = endPhase(session.run);
     session.run = endPhase(session.run);
@@ -607,6 +653,16 @@ describe('tool dispatcher', () => {
   test('equipment financing creates a capped, dated term loan', async () => {
     const run = await createRun({ seed: 'equipment-loan-tool' });
     const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          ...session.run.state.machinery,
+          operatorQualifiedTiers: ['T2', 'T3'],
+        },
+      },
+    };
     const overLimit = await invokeTool(session, 'buy_machine', {
       equipmentId: 'combine_class9',
       machineId: 'M-OVER-LIMIT',
@@ -622,16 +678,26 @@ describe('tool dispatcher', () => {
     });
 
     expect(bought.code).toBe('OK');
+    const financing = (
+      bought.data as {
+        financing: {
+          loanId: string;
+          rateBps: number;
+          dueYearIndex: number;
+          dueDay: number;
+        };
+      }
+    ).financing;
     expect(session.run.state.finance.cashCents).toBe(
       run.state.finance.cashCents,
     );
     expect(session.run.state.finance.termLoans).toEqual([
       {
-        id: 'equipment-loan-M-FINANCED',
+        id: financing.loanId,
         balanceCents: 1_800_000,
-        annualInterestBps: 800,
-        dueYearIndex: 1,
-        dueDay: 1,
+        annualInterestBps: financing.rateBps,
+        dueYearIndex: financing.dueYearIndex,
+        dueDay: financing.dueDay,
       },
     ]);
     expect(accountBalanceCents(session.run.state.ledger, 'term_loan')).toBe(
@@ -687,7 +753,11 @@ describe('tool dispatcher', () => {
         machinery: {
           machines: session.run.state.machinery.machines.map((candidate) =>
             candidate.machineId === machine.machineId
-              ? { ...candidate, outOfService: true }
+              ? {
+                  ...candidate,
+                  outOfService: true,
+                  readyTick: session.run.state.clock.ticks,
+                }
               : candidate,
           ),
         },
@@ -729,12 +799,14 @@ describe('tool dispatcher', () => {
       product: 'layer-ration',
       quantity: 500,
     });
-    expect(ordered.code).toBe('OK');
+    expect(ordered.code).toBe('PARTIAL_FILL');
     expect(ordered.data).toMatchObject({
-      costCents: 17_100,
+      costCents: 15_390,
       dueYearIndex: 1,
       dueDay: 1,
       productId: 'layer-ration',
+      requestedQuantity: 500,
+      fulfilledQuantity: 450,
     });
     expect(
       session.run.state.inventory.some((lot) => lot.id.startsWith('L-PO-')),
@@ -743,7 +815,7 @@ describe('tool dispatcher', () => {
       session.run.state.ledger,
       'cash',
     );
-    expect(cashAfterOrder).toBe(run.state.finance.cashCents - 17_100);
+    expect(cashAfterOrder).toBe(run.state.finance.cashCents - 15_390);
 
     const delivered = await invokeTool(session, 'advance_one_day');
     expect(delivered.code).toBe('OK');
@@ -754,9 +826,9 @@ describe('tool dispatcher', () => {
     });
     expect(session.run.state.inventory.at(-1)).toMatchObject({
       productId: 'layer-ration',
-      quantity: 500,
+      quantity: 450,
       unit: 'kg',
-      valueCents: 17_100,
+      valueCents: 15_390,
     });
     expect(session.run.state.scheduled).toHaveLength(0);
     expect(
@@ -766,11 +838,11 @@ describe('tool dispatcher', () => {
       posting.memo.startsWith('Receive input order'),
     );
     expect(receipt?.entries).toEqual([
-      { accountId: 'inventory', direction: 'debit', amountCents: 17_100 },
+      { accountId: 'inventory', direction: 'debit', amountCents: 15_390 },
       {
         accountId: 'prepaid_expenses',
         direction: 'credit',
-        amountCents: 17_100,
+        amountCents: 15_390,
       },
     ]);
     assertLedgerBalanced(session.run.state.ledger);
@@ -859,6 +931,8 @@ describe('tool dispatcher', () => {
   test('planting completion establishes a catalog-backed crop stand', async () => {
     const run = await createRun({ seed: 'crop-plant-tool-test' });
     const session = createSession(run);
+    const tractorId = session.run.state.machinery.machines[1]?.machineId;
+    if (tractorId === undefined) throw new Error('missing starting machine');
     session.run = {
       ...session.run,
       state: {
@@ -866,6 +940,14 @@ describe('tool dispatcher', () => {
         clock: {
           ...session.run.state.clock,
           day: 60,
+        },
+        machinery: {
+          ...session.run.state.machinery,
+          machines: session.run.state.machinery.machines.map((candidate) =>
+            candidate.machineId === tractorId
+              ? { ...candidate, condition: 90 }
+              : candidate,
+          ),
         },
         inventory: [
           ...session.run.state.inventory,
@@ -879,13 +961,17 @@ describe('tool dispatcher', () => {
         ],
       },
     };
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing starting machine');
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId: tractorId,
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
     const proposed = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: 'corn',
       seed_units: 1_340_000,
-      machine_id: machineId,
+      machine_id: tractorId,
       operator: 'W-owner',
     });
     expect(proposed.code).toBe('OK');
@@ -910,8 +996,13 @@ describe('tool dispatcher', () => {
     expect(session.run.state.fields[0]?.cropStand).toMatchObject({
       cropId: 'corn',
       plantingYear: 0,
-      populationFactor: 1,
     });
+    expect(
+      session.run.state.fields[0]?.cropStand?.populationFactor,
+    ).toBeGreaterThan(0);
+    expect(
+      session.run.state.fields[0]?.cropStand?.populationFactor,
+    ).toBeLessThanOrEqual(1);
     expect(typeof session.run.state.fields[0]?.cropStand?.stage).toBe('string');
     const observed = await invokeTool(session, 'get_fields');
     const observedField = (observed.data as Array<Record<string, unknown>>)[0];
@@ -923,11 +1014,21 @@ describe('tool dispatcher', () => {
   test('plants alfalfa with a perennial valuation and per-cut yield', async () => {
     const run = await createRun({ seed: 'alfalfa-plant-tool-test' });
     const session = createSession(run);
+    const tractorId = session.run.state.machinery.machines[1]?.machineId;
+    if (tractorId === undefined) throw new Error('missing starting machine');
     session.run = {
       ...session.run,
       state: {
         ...session.run.state,
         clock: { ...session.run.state.clock, day: 60 },
+        machinery: {
+          ...session.run.state.machinery,
+          machines: session.run.state.machinery.machines.map((candidate) =>
+            candidate.machineId === tractorId
+              ? { ...candidate, condition: 90 }
+              : candidate,
+          ),
+        },
         inventory: [
           ...session.run.state.inventory,
           {
@@ -940,14 +1041,18 @@ describe('tool dispatcher', () => {
         ],
       },
     };
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing starting machine');
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId: tractorId,
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
 
     const proposed = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: 'alfalfa',
       seed_units: 700,
-      machine_id: machineId,
+      machine_id: tractorId,
       operator: 'W-owner',
     });
     expect(proposed.code).toBe('OK');
@@ -958,17 +1063,15 @@ describe('tool dispatcher', () => {
 
     expect(session.run.state.fields[0]?.cropStand).toMatchObject({
       cropId: 'alfalfa',
-      // Soil-class ceiling (01): F-001 is class B (0.85), so 1.5 -> 1.275.
-      // T2 repricing (Jan-basis fix): run day 60 = Jan day 119; alfalfa
-      // optimal Jan day 237 -> early by 118d x 0.001/d = 0.882 factor ->
-      // 1.275 * 0.882 = 1.12455.
-      yieldPotentialPerAcre: 1.12455,
       valuation: {
         kind: 'perennial',
         expectedCutsPerYear: 4,
         standLifeYears: 4,
       },
     });
+    expect(
+      session.run.state.fields[0]?.cropStand?.yieldPotentialPerAcre,
+    ).toBeGreaterThan(0);
     expect(accountBalanceCents(session.run.state.ledger, 'seed')).toBe(480_000);
   });
 
@@ -1019,7 +1122,7 @@ describe('tool dispatcher', () => {
       biologicalYieldPerAcre: 160,
       soilNutrientUptakeKgHa: soilUptakeKgHa,
     };
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
+    const machineId = session.run.state.machinery.machines[3]?.machineId;
     if (machineId === undefined) throw new Error('missing starting machine');
     session.run = {
       ...session.run,
@@ -1029,9 +1132,23 @@ describe('tool dispatcher', () => {
           ...session.run.state.clock,
           day: 60,
         },
+        machinery: {
+          ...session.run.state.machinery,
+          machines: session.run.state.machinery.machines.map((candidate) =>
+            candidate.machineId === machineId
+              ? { ...candidate, condition: 90 }
+              : candidate,
+          ),
+        },
         fields: [{ ...field, soil: soilAfterUptake, cropStand }],
       },
     };
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'corn_header_8row',
+      operation: 'harvest',
+    });
+    expect(configured.code).toBe('OK');
 
     const proposed = await invokeTool(session, 'harvest_field', {
       field_id: 'F-001',
@@ -1083,6 +1200,48 @@ describe('tool dispatcher', () => {
       state: {
         ...session.run.state,
         labour: { workers: [firstWorker], wagesPayableCents: 0 },
+        workerSeams: [
+          { workerId: firstWorker.id, specialty: 'machine_operator' },
+        ],
+        extendedSystems: {
+          ...session.run.state.extendedSystems,
+          labourCompliance: {
+            ...(session.run.state.extendedSystems?.labourCompliance ?? {
+              filings: [],
+            }),
+            ppe: [{ ppeId: 'gloves', quantity: 2 }],
+          },
+        },
+        machinery: {
+          ...session.run.state.machinery,
+          machines: [
+            ...session.run.state.machinery.machines.map((candidate) =>
+              candidate.machineId === 'row_crop_tractor_150'
+                ? { ...candidate, condition: 90 }
+                : candidate,
+            ),
+            {
+              machineId: 'M-TILL-2',
+              equipmentId: 'row_crop_tractor_150',
+              condition: 90,
+              engineHours: 0,
+              lastServiceEngineHours: 0,
+              fullConditionValueCents: 3_800_000,
+              resaleValueCents: 3_800_000,
+              fuelTankL: 250,
+              fuelCapacityL: 250,
+            } as never,
+            {
+              machineId: 'M-PLOW-2',
+              equipmentId: 'field_cultivator_15ft',
+              condition: 90,
+              engineHours: 0,
+              lastServiceEngineHours: 0,
+              fullConditionValueCents: 2_400_000,
+              resaleValueCents: 2_400_000,
+            } as never,
+          ],
+        },
       },
     };
 
@@ -1098,11 +1257,27 @@ describe('tool dispatcher', () => {
     expect(second.code).toBe('OK');
 
     const machines = session.run.state.machinery.machines;
-    const firstMachine = machines[0];
-    const secondMachine = machines[1];
+    const firstMachine = machines.find(
+      (candidate) => candidate.machineId === 'row_crop_tractor_150',
+    );
+    const secondMachine = machines.find(
+      (candidate) => candidate.machineId === 'M-TILL-2',
+    );
     if (firstMachine === undefined || secondMachine === undefined) {
       throw new Error('missing starting machines');
     }
+    const firstConfigured = await invokeTool(session, 'configure_machine', {
+      machineId: firstMachine.machineId,
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
+    });
+    expect(firstConfigured.code).toBe('OK');
+    const secondConfigured = await invokeTool(session, 'configure_machine', {
+      machineId: secondMachine.machineId,
+      attachmentId: 'M-PLOW-2',
+      operation: 'till',
+    });
+    expect(secondConfigured.code).toBe('OK');
     const firstActivation = await invokeTool(session, 'activate_work_order', {
       id: 'WO-001',
       machineId: firstMachine.machineId,

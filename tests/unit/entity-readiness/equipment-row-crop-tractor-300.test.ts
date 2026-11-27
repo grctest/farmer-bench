@@ -71,8 +71,9 @@ function leaseTractor() {
     { catalog },
   );
   if (result.code !== 'OK') throw new Error('tractor lease failed');
+  const leaseId = String(dataOf(result)['machineId']);
   const unit = result.state.machinery.machines.find(
-    (machine) => machine.machineId === 'M-RCT300-LEASED',
+    (machine) => machine.machineId === leaseId,
   );
   if (unit === undefined) throw new Error('leased tractor not persisted');
   return { state: result.state, unit };
@@ -387,6 +388,27 @@ describe('F09 no stale intentional-unwired marker on calibration helpers', () =>
     expect(source('engine/calibration.ts')).not.toContain(
       '@intentional-unwired',
     );
+  });
+});
+
+describe('F11 buy_machine issues ids from state and ignores caller machineId', () => {
+  test('a forged machineId is echoed in ignoredArgs and never persisted', () => {
+    const tool = findTool('buy_machine');
+    if (tool === undefined) throw new Error('buy_machine missing');
+    const result = tool.invoke(
+      baseState(),
+      { equipmentId: tractorEquipmentId, used: true, machineId: 'M-FORGED' },
+      { catalog },
+    );
+    expect(result.code).toBe('OK');
+    const data = dataOf(result);
+    expect(data['machineId']).not.toBe('M-FORGED');
+    expect(data['ignoredArgs']).toContain('machineId');
+    expect(
+      result.state.machinery.machines.some(
+        (machine) => machine.machineId === 'M-FORGED',
+      ),
+    ).toBe(false);
   });
 });
 

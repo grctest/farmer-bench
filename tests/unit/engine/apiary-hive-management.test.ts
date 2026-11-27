@@ -58,6 +58,24 @@ function withHoney(state: FarmState, honeyKg: number): FarmState {
   };
 }
 
+function traceableHoneyLots(state: FarmState): FarmState {
+  return {
+    ...state,
+    inventory: state.inventory.map((lot) =>
+      lot.productId === 'honey_extracted'
+        ? {
+            ...lot,
+            origin: {
+              herdId: state.apiary[0]?.colony.id ?? 'apiary',
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+            },
+          }
+        : lot,
+    ),
+  };
+}
+
 // @lat: [[unit-engine#Engine unit tests#hive-move task shape]]
 describe('hive-move task shape', () => {
   test('briefed moves record field, stand plan and water check', () => {
@@ -281,15 +299,16 @@ describe('extraction, storage and buyer capacity gates', () => {
     );
     const harvested = manageBees(state, { action: 'harvest' }, { catalog });
     expect(harvested.code).toBe('OK');
+    const traceable = traceableHoneyLots(harvested.state);
     const small = sellLivestockProduct(
-      harvested.state,
+      traceable,
       { product: 'honey_extracted', qty: 3 },
       { catalog },
     );
     expect(small.code).toBe('OK');
 
     const standing = manageBees(
-      harvested.state,
+      traceable,
       {
         action: 'standing',
         deliveredContracts: 0,
@@ -323,7 +342,7 @@ describe('extraction, storage and buyer capacity gates', () => {
     const available = lots.reduce((total, lot) => total + lot.quantity, 0);
     expect(available).toBeGreaterThan(0);
     const oversize = sellLivestockProduct(
-      harvested.state,
+      traceableHoneyLots(harvested.state),
       { product: 'honey_extracted', qty: available },
       { catalog },
     );

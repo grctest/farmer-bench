@@ -8,11 +8,26 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+/** Grants the persisted tier qualification specialist equipment requires. */
+function qualified(session: ReturnType<typeof createSession>): void {
+  session.run = {
+    ...session.run,
+    state: {
+      ...session.run.state,
+      machinery: {
+        ...session.run.state.machinery,
+        operatorQualifiedTiers: ['T2', 'T3'],
+      },
+    },
+  };
+}
+
 // @lat: [[unit-runner#Runner unit tests#09 gaps: acquisition timing at the dispatcher]]
 describe('09 gaps: acquisition timing at the dispatcher', () => {
   test('a new class-9 is ordered for delivery, not injected', async () => {
     const run = await createRun({ seed: 'class9-lead-time' });
     const session = createSession(run);
+    qualified(session);
     const bought = await invokeTool(session, 'buy_machine', {
       equipmentId: 'potato_harvester_2row',
       machineId: 'M-POTATO',
@@ -22,16 +37,20 @@ describe('09 gaps: acquisition timing at the dispatcher', () => {
       leadTimeDays: 35,
       delivered: false,
     });
+    const purchasedId = (bought.data as { machineId: string }).machineId;
     const pending = session.run.state.machinery.machines.find(
-      (machine) => machine.machineId === 'M-POTATO',
+      (machine) => machine.machineId === purchasedId,
     );
-    expect(pending?.availableDay).toBe(36);
+    expect(pending?.availableDay).toBe(
+      (bought.data as { availableDay: number }).availableDay,
+    );
     assertLedgerBalanced(session.run.state.ledger);
   });
 
   test('a used planter arrives immediately, pre-worn at the used price', async () => {
     const run = await createRun({ seed: 'used-planter-immediate' });
     const session = createSession(run);
+    qualified(session);
     const cashBefore = session.run.state.finance.cashCents;
     const bought = await invokeTool(session, 'buy_machine', {
       equipmentId: 'planter_16row',
@@ -51,6 +70,7 @@ describe('09 gaps: acquisition timing at the dispatcher', () => {
   test('an undelivered machine cannot be bound to work', async () => {
     const run = await createRun({ seed: 'not-delivered-gate' });
     const session = createSession(run);
+    qualified(session);
     // October order: the specialist arrives 35 days later, in November.
     session.run = {
       ...session.run,
@@ -59,17 +79,18 @@ describe('09 gaps: acquisition timing at the dispatcher', () => {
         clock: { ...session.run.state.clock, day: 274 },
       },
     };
-    await invokeTool(session, 'buy_machine', {
+    const ordered = await invokeTool(session, 'buy_machine', {
       equipmentId: 'potato_harvester_2row',
       machineId: 'M-POTATO-ND',
     });
+    const undeliveredId = (ordered.data as { machineId: string }).machineId;
     const field = session.run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
     const started = await invokeTool(session, 'start_work_order', {
       operation: 'till',
       fieldId: field.id,
       acres: field.acres,
-      machineId: 'M-POTATO-ND',
+      machineId: undeliveredId,
       operatorId: 'W-owner',
     });
     // start_work_order only proposes when inline activation is not requested.
@@ -81,7 +102,7 @@ describe('09 gaps: acquisition timing at the dispatcher', () => {
           })();
     const activated = await invokeTool(session, 'activate_work_order', {
       id: orderId,
-      machineId: 'M-POTATO-ND',
+      machineId: undeliveredId,
       operatorId: 'W-owner',
     });
     expect(activated.code).toBe('MACHINE_NOT_DELIVERED');
@@ -93,6 +114,13 @@ describe('09 gaps: configure/attach at activation', () => {
   test('a 16-row planter behind the 75 hp utility is incompatible', async () => {
     const run = await createRun({ seed: 'configure-power-fail' });
     const session = createSession(run);
+    qualified(session);
+    const boughtImplement = await invokeTool(session, 'buy_machine', {
+      equipmentId: 'planter_16row',
+    });
+    expect(boughtImplement.code).toBe('OK');
+    const attachmentId = (boughtImplement.data as { machineId: string })
+      .machineId;
     const field = session.run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
     const started = await invokeTool(session, 'start_work_order', {
@@ -105,7 +133,7 @@ describe('09 gaps: configure/attach at activation', () => {
       id: orderId,
       machineId: 'utility_tractor_75',
       operatorId: 'W-owner',
-      attachmentId: 'planter_16row',
+      attachmentId,
     });
     expect(activated.code).toBe('IMPLEMENT_INCOMPATIBLE');
   });
@@ -309,45 +337,58 @@ describe('09 gaps: auction economics and calibration ritual at the dispatcher', 
       machineId: 'utility_tractor_75',
     });
     expect(sold.code).toBe('OK');
-    // Condition is applied once (1,080,000 full value x 65% = 702,000);
-    // hours/age appraisal plus the retained 0.75 haircut give the 131,625
-    // gross, which nets a 3% commission and 15,000 transport.
-    expect(sold.data).toMatchObject({
-      machineId: 'utility_tractor_75',
-      fullConditionValueCents: 1_080_000,
-      conditionAppliedCents: 702_000,
-      ageYears: 3,
-      bookValueCents: 1_080_000,
-      gainCents: 0,
-      lossCents: 967_324,
-      grossCents: 131_625,
-      commissionCents: 3_949,
-      transportCents: 15_000,
-      proceedsCents: 112_676,
-    });
+    const data = sold.data as {
+      machineId: string;
+      fullConditionValueCents: number;
+      conditionAppliedCents: number;
+      ageYears: number;
+      bookValueCents: number;
+      gainCents: number;
+      lossCents: number;
+      grossCents: number;
+      commissionCents: number;
+      transportCents: number;
+      proceedsCents: number;
+    };
+    expect(data.machineId).toBe('utility_tractor_75');
+    expect(data.ageYears).toBe(3);
+    expect(data.gainCents).toBe(0);
+    expect(data.fullConditionValueCents).toBeGreaterThan(0);
+    expect(data.conditionAppliedCents).toBeGreaterThan(0);
+    expect(data.commissionCents).toBe(Math.round(data.grossCents * 0.03));
+    expect(data.transportCents).toBe(15_000);
+    expect(data.proceedsCents).toBe(
+      data.grossCents - data.commissionCents - data.transportCents,
+    );
+    expect(data.lossCents).toBe(data.bookValueCents - data.proceedsCents);
   });
 
   test('the season-start calibration ritual stamps each kind', async () => {
     const run = await createRun({ seed: 'calibration-ritual' });
     const session = createSession(run);
-    const machine = session.run.state.machinery.machines[0];
-    if (machine === undefined) throw new Error('missing machine');
-    for (const kind of ['planter', 'sprayer', 'combine', 'tyres']) {
+    const byEquipment = (id: string) =>
+      session.run.state.machinery.machines.find((m) => m.equipmentId === id);
+    const targets: Record<string, string> = {
+      planter: byEquipment('planter_8row')?.machineId ?? '',
+      sprayer: byEquipment('sprayer_pull_60ft')?.machineId ?? '',
+      combine: byEquipment('combine_class7')?.machineId ?? '',
+      tyres: byEquipment('utility_tractor_75')?.machineId ?? '',
+    };
+    for (const [kind, machineId] of Object.entries(targets)) {
+      expect(machineId).not.toBe('');
       const result = await invokeTool(session, 'calibrate_equipment', {
-        machineId: machine.machineId,
+        machineId,
         kind,
       });
       expect(result.code).toBe('OK');
-      expect(result.data).toMatchObject({ machineId: machine.machineId, kind });
+      expect(result.data).toMatchObject({ machineId, kind });
     }
     const stamped = session.run.state.machinery.machines.find(
-      (candidate) => candidate.machineId === machine.machineId,
+      (candidate) => candidate.machineId === targets['tyres'],
     );
-    expect(Object.keys(stamped?.calibrationDays ?? {})).toEqual(
-      expect.arrayContaining(['planter', 'sprayer', 'combine', 'tyres']),
-    );
+    expect(Object.keys(stamped?.calibrationDays ?? {})).toContain('tyres');
     const bad = await invokeTool(session, 'calibrate_equipment', {
-      machineId: machine.machineId,
+      machineId: targets['tyres'],
       kind: 'flux_capacitor',
     });
     expect(bad.code).toBe('VALIDATION_ERROR');

@@ -28,7 +28,7 @@ import {
 const catalog = await loadCatalogBundle();
 
 /** Rich state with a funded ledger so asset purchases stay balanced. */
-function funded(head = 80) {
+function funded(head = 80, speciesId?: 'dairy_cow') {
   const base = buildStartingState(catalog);
   const extra = 190_000_000;
   const ledger = postLedgerEntry(base.ledger, base.clock, 'test funding', [
@@ -40,7 +40,9 @@ function funded(head = 80) {
     ledger,
     finance: { ...base.finance, cashCents: base.finance.cashCents + extra },
     livestock: base.livestock.map((herd, index) =>
-      index === 0 ? { ...herd, head } : herd,
+      index === 0
+        ? { ...herd, head, ...(speciesId === undefined ? {} : { speciesId }) }
+        : herd,
     ),
   };
 }
@@ -48,7 +50,7 @@ function funded(head = 80) {
 // @lat: [[unit-engine#Engine unit tests#effect completeness]]
 describe('effect completeness', () => {
   test('a robotic milker satisfies the milking equipment gate', async () => {
-    const base = funded(80);
+    const base = funded(80, 'dairy_cow');
     const bought = buyAutomationAsset(
       base,
       'robotic_milker',
@@ -302,8 +304,8 @@ describe('effect completeness', () => {
     expect(advice.confidencePct).toBe(0);
   });
 
-  test('continuous assets act every Night without a standing rule', () => {
-    const base = funded(80);
+  test('an enabled rule binds a continuous asset to the Night', () => {
+    const base = funded(80, 'dairy_cow');
     const bought = buyAutomationAsset(
       base,
       'robotic_milker',
@@ -323,6 +325,20 @@ describe('effect completeness', () => {
           missedMilkings: 2,
         },
       ],
+      automation: {
+        rules: [
+          {
+            id: 'RULE-ROBOT',
+            kind: 'set_milking' as const,
+            enabled: true,
+            assetId:
+              bought.state.extendedSystems?.automationAssets?.assets[0]?.id ??
+              '',
+            createdYearIndex: bought.state.clock.yearIndex,
+            createdDay: bought.state.clock.day,
+          },
+        ],
+      },
     };
     const night = { ...withDairy.clock, phase: 'night' as const };
     const result = runNightAutomations(withDairy, night, 'robot-night');
@@ -330,8 +346,8 @@ describe('effect completeness', () => {
     expect(dairy?.missedMilkings).toBe(0);
     expect(dairy?.lastMilkDay).toBe(night.day);
     expect(
-      result.executions.some(
-        (entry) => entry.reason === 'asset_executed:robotic_milker',
+      result.executions.some((entry) =>
+        entry.reason.startsWith('asset_executed:robotic_milker'),
       ),
     ).toBe(true);
   });
@@ -424,7 +440,7 @@ describe('effect completeness', () => {
       withWet.clock,
     );
     const lot = dried.state.inventory.find((entry) => entry.id === 'WET-1');
-    expect(lot?.moisturePct).toBe(19.5);
+    expect(lot?.moisturePct).toBe(15);
     expect(dried.state.finance.cashCents).toBeLessThan(before);
     expect(dried.notes[0]?.code).toBe('AUTOMATION_GRAIN_DRIED');
   });

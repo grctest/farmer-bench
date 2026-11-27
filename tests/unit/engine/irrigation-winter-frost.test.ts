@@ -324,6 +324,21 @@ describe('frost planting gates', () => {
           ? { ...candidate, soil: { ...candidate.soil, temperatureC: 15 } }
           : candidate,
       ),
+      machinery: {
+        ...run.state.machinery,
+        machines: run.state.machinery.machines.map((machine) =>
+          machine.machineId === 'row_crop_tractor_150'
+            ? {
+                ...machine,
+                attachmentId: 'planter_8row',
+                configure: {
+                  ...machine.configure,
+                  attachmentId: 'planter_8row',
+                },
+              }
+            : machine,
+        ),
+      },
     };
     const gated = createPlantingWorkOrder(
       state,
@@ -332,6 +347,8 @@ describe('frost planting gates', () => {
         crop_id: 'pumpkin',
         seed_units: seedUnits,
         forecast_min_c: -2,
+        machine_id: 'row_crop_tractor_150',
+        operator: 'W-owner',
       },
       { catalog, seed: run.seed },
     );
@@ -345,6 +362,8 @@ describe('frost planting gates', () => {
         seed_units: seedUnits,
         forecast_min_c: -2,
         frost_override: true,
+        machine_id: 'row_crop_tractor_150',
+        operator: 'W-owner',
       },
       { catalog, seed: run.seed },
     );

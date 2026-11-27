@@ -7,10 +7,22 @@ import {
 } from '../core/calendar.ts';
 import { uniform } from '../core/rng.ts';
 import type { CreditRating } from './credit.ts';
+import {
+  inputSupplierSettlementKey,
+  withSupplierSettlementStanding,
+} from './input-supplier-standing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+
+export { inputSupplierSettlementKey };
+
+import {
+  COUNTERPARTY,
+  getReputationScore,
+  recordInputSupplierStanding,
+  reputationServiceFeeMultiplier,
+} from './reputation.ts';
 import {
   isApprovedSeedSku,
-  REFUGE_REQUIRED_PCT,
   refugeComplianceMet,
   SPECIALTY_PROGRAMME_TERMS,
   type SpecialtyIdentityRecord,
@@ -23,6 +35,7 @@ import type {
 import type { InventoryLotState } from './state/storage-state.ts';
 import type {
   FarmState,
+  ReputationState,
   ScheduledItemState,
   SupplyShockRecordState,
 } from './state/types.ts';
@@ -376,13 +389,38 @@ export function cancelInputOrder(
       },
     ],
   );
+  const cancelMarker = `input_supplier_cancelled:${orderId}`;
+  const applications = state.programsState?.applications ?? [];
+  const docked = applications.includes(cancelMarker) ? 0 : -1;
+  const standingState =
+    docked === 0
+      ? state
+      : (() => {
+          const written = recordInputSupplierStanding(
+            state,
+            docked,
+            `input order cancelled: ${orderId}`,
+          );
+          return {
+            ...written,
+            reputation: {
+              ...state.reputation,
+              ...written.reputation,
+            } as ReputationState,
+          };
+        })();
   return {
     state: {
-      ...state,
+      ...standingState,
       ledger,
       finance: {
-        ...state.finance,
+        ...standingState.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      programsState: {
+        applications:
+          docked === 0 ? applications : [...applications, cancelMarker],
+        funds: state.programsState?.funds ?? {},
       },
       scheduled: state.scheduled.filter((item) => item.id !== orderId),
       notices: [
@@ -398,7 +436,13 @@ export function cancelInputOrder(
       ],
     },
     code: 'OK',
-    data: { orderId, refundCents, feeCents, depositForfeitedCents: feeCents },
+    data: {
+      orderId,
+      refundCents,
+      feeCents,
+      depositForfeitedCents: feeCents,
+      supplierStandingDelta: docked,
+    },
   };
 }
 
@@ -573,9 +617,15 @@ export function placeInputOrder(
       : cap;
   const ignoredArgs =
     options?.supplierStockUnits === undefined ? [] : ['supplierStockUnits'];
+  // The supplier's persisted standing is the availability authority: a neutral
+  // record yields the published 0.9 factor, never the hard-coded full 1.0.
+  const supplierScore = getReputationScore(state, COUNTERPARTY.inputSupplier);
+  const supplierStandingFactor = supplierScore / 100;
+  const supplierStandingPriceMultiplier =
+    reputationServiceFeeMultiplier(supplierScore);
   const stocked = Math.min(
     quantity,
-    inputAvailability(orderStock, quantity, 1),
+    inputAvailability(orderStock, quantity, supplierStandingFactor),
   );
   if (stocked <= 0) {
     return {
@@ -680,6 +730,12 @@ export function placeInputOrder(
       priceShockApplied = true;
     }
   }
+  // Better supplier standing lowers the quote; a weak record raises it. The
+  // multiplier is state-derived and neutral (50) leaves published prices intact.
+  unitPriceCents = Math.max(
+    1,
+    Math.round(unitPriceCents * supplierStandingPriceMultiplier),
+  );
   const discountCents =
     tier === undefined || fulfillable < tier.minimum_units
       ? 0
@@ -853,11 +909,19 @@ export function placeInputOrder(
         ledger,
         scheduled: [...state.scheduled, scheduled],
       };
+  const settledCode = fulfillable < quantity ? 'PARTIAL_FILL' : 'OK';
+  const supplierSettlement =
+    settledCode === 'OK' || settledCode === 'PARTIAL_FILL'
+      ? withSupplierSettlementStanding(resultState, orderId, costCents)
+      : { state: resultState, delta: 0 };
   return {
-    state: resultState,
-    code: fulfillable < quantity ? 'PARTIAL_FILL' : 'OK',
+    state: supplierSettlement.state,
+    code: settledCode,
     data: {
       ...scheduled,
+      supplierStandingScore: supplierScore,
+      supplierStandingPriceMultiplier,
+      supplierStandingDelta: supplierSettlement.delta,
       etaTick:
         dueYearIndex * TICKS_PER_CROP_YEAR + (dueDay - 1) * PHASES_PER_DAY,
       costCents,
@@ -1015,8 +1079,8 @@ declare module './state/types.ts' {
   }
 }
 
-/** Published refuge share and enabling tool for refuge-requiring programmes. */
-export const REQUIRED_REFUGE_PCT = REFUGE_REQUIRED_PCT;
+/** Published refuge share and enabling tool for refuge-requiring programmes. Sync: specialty-contracts.REFUGE_REQUIRED_PCT; literal avoids an initialization cycle. */
+export const REQUIRED_REFUGE_PCT = 0.2;
 export const REFUGE_ENABLING_TOOL = 'order_input' as const;
 
 /** Whether a programme's published document list carries a refuge record. */

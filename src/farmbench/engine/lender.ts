@@ -9,9 +9,20 @@
  */
 
 import type { SimClock } from './clock.ts';
-import { COLLATERAL_ADVANCE_PCT, collateralValueKey } from './credit.ts';
+import {
+  COLLATERAL_ADVANCE_PCT,
+  collateralValueKey,
+  recordLoanDefaultConsequences,
+} from './credit.ts';
+import { cropPolicyActiveFor } from './insurance-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
+
+/** Refinance fee as a fraction of the rolled balance. */
+export const REFINANCE_FEE_PCT = 0.01;
+
+/** Rate step-up applied to a refinanced term loan, in basis points. */
+export const REFINANCE_RATE_STEP_UP_BPS = 100;
 
 /** Day the annual operating-loan review window opens. */
 export const REVIEW_WINDOW_OPEN_DAY = 1;
@@ -741,6 +752,7 @@ function withApplications(
 export function covenantInputsFromState(
   state: FarmState,
   navCents: number,
+  cropId?: string,
 ): CovenantInputs {
   const applications = state.programsState?.applications ?? [];
   const cashCents = state.finance.cashCents;
@@ -763,7 +775,9 @@ export function covenantInputsFromState(
     currentLiabilitiesCents,
     capexCents: state.programsState?.funds?.['capex_cents'] ?? 0,
     newDebtWithoutConsent: applications.includes('new_debt_without_consent'),
-    insuranceMaintained: (state.insurance?.policies?.length ?? 0) > 0,
+    // A lapsed, settled or wrong-crop policy cannot satisfy the covenant when
+    // a sale names the crop it is supposed to insure.
+    insuranceMaintained: cropPolicyActiveFor(state, cropId),
     collateralSoldWithoutConsent: applications.includes(
       'collateral_sold_without_consent',
     ),
@@ -869,14 +883,18 @@ export function checkLenderCovenants(
     !(next.programsState?.applications ?? []).includes(defaultKey)
   ) {
     const defaultedLoan = (next.finance.termLoans ?? [])[0];
+    const remembered = recordLoanDefaultConsequences(
+      next,
+      defaultedLoan?.balanceCents ?? next.finance.debtCents,
+    );
     return {
-      ...withApplications(next, [
-        ...(next.programsState?.applications ?? []),
+      ...withApplications(remembered, [
+        ...(remembered.programsState?.applications ?? []),
         defaultKey,
         ...yearBreaches,
       ]),
       finance: {
-        ...next.finance,
+        ...remembered.finance,
         ...(defaultedLoan === undefined
           ? {}
           : { defaultedLoanId: defaultedLoan.id }),

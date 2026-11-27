@@ -1,2 +1,2 @@
-v6:80fd9ece5a829463ec53ae70ba7d860591f95b5d
-{"path":"src/farmbench/tools/registry/herd-health.ts","symbols":[{"name":"herdHealthToolEntries","kind":"const","startLine":20,"endLine":169,"signature":"const herdHealthToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.348313999998936,"hashMs":0.023571999998239335,"cacheReadMs":2.242277000001195,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9970609999982116}}
+v6:dd8a8c5ff430ddbad2eed7b540d85bf364655e97
+{"path":"src/farmbench/tools/registry/herd-health.ts","symbols":[{"name":"herdHealthToolEntries","kind":"const","startLine":20,"endLine":166,"signature":"const herdHealthToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.3819920000005368,"hashMs":0.03530999999929918,"cacheReadMs":2.4819859999988694,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0432639999999083}}

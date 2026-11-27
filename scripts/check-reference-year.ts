@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COUNTERFACTUAL_LENSES } from '../src/farmbench/runner/lifecycle-drivers-environmental.ts';
 import {
   assertLensCounterfactualDelta,
   runAllLensCounterfactuals,
@@ -192,7 +193,10 @@ if (!Array.isArray(committedScenarios)) {
 }
 
 const committedLenses = artifact['lensCounterfactuals'];
-if (!Array.isArray(committedLenses) || committedLenses.length !== 113) {
+if (
+  !Array.isArray(committedLenses) ||
+  committedLenses.length !== COUNTERFACTUAL_LENSES.length
+) {
   problems.push('artifact lensCounterfactuals is missing or incomplete');
 } else {
   const freshLenses = await runAllLensCounterfactuals();

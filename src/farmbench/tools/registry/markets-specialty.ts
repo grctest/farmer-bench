@@ -1,5 +1,10 @@
 /** Specialty-contract settlement market tools (split from markets.ts). */
 import {
+  type CertificationDefinition,
+  resolveCertificationSale,
+} from '../../engine/certifications.ts';
+import { recordViolation } from '../../engine/compliance.ts';
+import {
   COVENANT_COLLATERAL_SALE_MARKER,
   withCovenantMarker,
 } from '../../engine/credit.ts';
@@ -8,7 +13,13 @@ import {
   MALTING_PROTEIN_BAND_PCT,
   oilseedLbPerBushel,
 } from '../../engine/crop-quality.ts';
+import { byproductSaleGate } from '../../engine/diversified-enterprises.ts';
 import { assertLotSaleable } from '../../engine/elevator.ts';
+import {
+  FLOWER_GRADES,
+  FLOWER_SALE_UNIT,
+  isFlowerLot,
+} from '../../engine/flower-contract.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
@@ -16,6 +27,7 @@ import {
   MALTING_PREMIUM_CENTS_PER_BU,
   MAX_IP_PREMIUM_CENTS_PER_BU,
   settledLotPriceCents,
+  UNIT_MISMATCH_CODE,
 } from '../../engine/market-sale-paths.ts';
 import {
   createMarketState,
@@ -31,10 +43,12 @@ import {
   contaminationDowngrade,
   contractSettlementCents,
   DEFAULT_SPECIALTY_DELIVERY_DAY,
+  FLORIST_PROGRAMME_ID,
   failedLotPriceCents,
   honeyOversupplyDiscountForSale,
   IP_ISOLATION_REQUIRED_M,
   identityPreservedSettlementCents,
+  isFloristProgramme,
   maltingBarleySettlementCents,
   maltingContractClaimStatus,
   OFF_TYPE_TOLERANCE_PCT,
@@ -44,8 +58,13 @@ import {
   type SpecialtyIdentityRecord,
   specialtyIdentityFailures,
   specialtyIdentityGates,
+  specialtyProgrammeAcceptsCrop,
+  specialtyProgrammeDeliverySlots,
   specialtyProgrammePremiumCentsPerBu,
+  specialtyProgrammeRecurring,
   specialtyProgrammeTerms,
+  specialtyProgrammeUnit,
+  specialtyShortfallCents,
   stewardshipAudit,
 } from '../../engine/specialty-contracts.ts';
 import { hygieneFor } from '../../engine/sprayer-hygiene.ts';
@@ -57,9 +76,9 @@ import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
-  stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 /** One signed specialty programme contract carried on the extended seam. */
 export interface SignedSpecialtyContract {
@@ -76,6 +95,11 @@ export interface SignedSpecialtyContract {
   readonly premiumCentsPerBu?: number;
   readonly documents: readonly string[];
   readonly settledLotIds: readonly string[];
+  /** Programme settlement unit; bunch for the recurring florist contract. */
+  readonly unit?: string;
+  /** Quantity committed at signing, used to price delivery shortfall. */
+  readonly committedQuantity?: number;
+  readonly recurring?: boolean;
 }
 
 /** Bounded set of signed specialty contracts. */
@@ -309,6 +333,11 @@ function deriveIdentityRecord(
   const audit = stewardshipAudit(savedTraitSeed);
   const purity = chain.seedLot?.seedLot?.purity;
   const refuge = chain.seedLot?.specialtyIdentity;
+  // Variety evidence is state-derived: a persisted lot/field variety record
+  // or the seed chain's product id. A caller `variety` argument is never read.
+  const persistedVariety =
+    lot.specialtyIdentity?.variety ?? field?.specialtyIdentity?.variety;
+  const variety = persistedVariety ?? chain.seedLot?.productId;
   const cleanoutHoursLogged = cleanoutHoursLoggedFromRecords(
     cleanedEquipmentCount,
     preppedBins,
@@ -319,6 +348,12 @@ function deriveIdentityRecord(
   );
   return {
     programmeId,
+    ...(variety === undefined
+      ? {}
+      : {
+          variety,
+          varietyApproved: lot.specialtyIdentity?.varietyApproved ?? true,
+        }),
     ...(chain.seedLot?.specialtyIdentity?.approvedSkuId === undefined
       ? chain.seedLot?.productId === undefined
         ? {}
@@ -415,6 +450,26 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // A recurring florist buyer only receives its published slots; an
+        // arbitrary caller slot cannot create a delivery obligation.
+        const publishedSlots = specialtyProgrammeDeliverySlots(programmeId);
+        if (
+          publishedSlots.length > 0 &&
+          rawSlot.length > 0 &&
+          !publishedSlots.includes(rawSlot)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reason: 'deliverySlot is not published for this programme',
+              deliverySlot: rawSlot,
+              acceptedSlots: [...publishedSlots],
+              enablingTool: 'get_specialty_terms',
+            },
+          };
+        }
+        const committedQuantity = numberArg(input, 'quantity', 0);
         const requestedDay = numberArg(input, 'deliveryDay', NaN);
         if (
           !Number.isNaN(requestedDay) &&
@@ -480,6 +535,13 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           premiumCentsPerBu: specialtyProgrammePremiumCentsPerBu(programmeId),
           documents: [],
           settledLotIds: [],
+          unit: isFloristProgramme(programmeId)
+            ? FLOWER_SALE_UNIT
+            : specialtyProgrammeUnit(programmeId),
+          ...(Number.isFinite(committedQuantity) && committedQuantity > 0
+            ? { committedQuantity }
+            : {}),
+          recurring: specialtyProgrammeRecurring(programmeId),
         };
         const scheduledId = `SPEC-DELIVERY-${contract.id}`;
         const withDelivery = state.scheduled.some(
@@ -594,6 +656,9 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Draw a state-derived identity sample for an inventory lot, persisting approved SKU, isolation, cleanout, off-type, refuge and stewardship audit evidence on the lot and field so settlement cannot be gated by caller booleans.',
+      inputSchema: schemaWithExtraArgs('sample_lot', 'markets', {
+        contractKind: { type: 'string' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
@@ -776,7 +841,13 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
       action: 'settle_specialty',
       phase: 'M/A/E',
       description:
-        'Settle a specialty contract against a real inventory lot (lotId required; quantity capped at the lot and decremented). Prices mark to the engine market; caller price marks are accepted but ignored (see ignoredArgs).',
+        'Settle a specialty contract against a real inventory lot (lotId required; quantity capped at the lot and decremented). Prices mark to the engine market; caller price marks are accepted but ignored (see ignoredArgs). The same certification premium gate as spot sales applies to the settled cash.',
+      inputSchema: schemaWithExtraArgs('settle_specialty_contract', 'markets', {
+        priceCentsPerUnit: { type: 'number' },
+        feedPriceCentsPerBu: { type: 'number' },
+        maltingPriceCentsPerBu: { type: 'number' },
+        diversion: { type: 'string' },
+      }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const lotId = stringArgAny(input, 'lotId', 'lot_id') || undefined;
@@ -866,14 +937,42 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         if (lot === undefined) {
           return { state, code: 'UNKNOWN_LOT', data: { lotId } };
         }
+        const byproductGate = byproductSaleGate(lot.productId);
+        if (!byproductGate.sellable) {
+          return {
+            state,
+            code: byproductGate.code,
+            data: {
+              lotId: lot.id,
+              productId: lot.productId,
+              reason: byproductGate.reason,
+              ...(byproductGate.enablingTool === undefined
+                ? {}
+                : { enablingTool: byproductGate.enablingTool }),
+            },
+          };
+        }
+        const certificationContext = {
+          cropId: marketCrop(lot.productId),
+          definitions: context?.catalog?.certifications.certifications ?? [],
+          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+        };
         const saleGate = assertLotSaleable(
           lot,
           context?.catalog?.grainHandling,
         );
-        if (saleGate !== null) {
+        // The shared gate also flags ornamental lots; a flower programme
+        // settles bunches, so only the later programme-unit gate decides
+        // whether that lot is eligible here.
+        const ornamentalGate =
+          saleGate !== null &&
+          'code' in saleGate &&
+          typeof saleGate.code === 'string';
+        if (saleGate !== null && !(ornamentalGate && isFlowerLot(lot))) {
+          const blockCode = ornamentalGate ? saleGate.code : undefined;
           return {
             state,
-            code: 'ELEVATOR_REJECTED',
+            code: blockCode ?? 'ELEVATOR_REJECTED',
             data: { lotId: lot.id, ...saleGate },
           };
         }
@@ -1009,6 +1108,69 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           ) ??
           knownProgramme(contractKind ?? null) ??
           null;
+        if (isFlowerLot(lot) && programmeId !== FLORIST_PROGRAMME_ID) {
+          return {
+            state,
+            code: 'SPECIALTY_PROGRAMME_REQUIRED',
+            data: {
+              lotId: lot.id,
+              crop: lot.productId,
+              reason: 'ornamental bunches need the recurring florist programme',
+              enablingTool: 'sign_specialty_contract',
+            },
+          };
+        }
+        if (
+          programmeId !== null &&
+          (isFloristProgramme(programmeId) || isFlowerLot(lot))
+        ) {
+          const expectedUnit = specialtyProgrammeUnit(programmeId);
+          const oilseedPoundsEquivalent =
+            expectedUnit === 'bu' &&
+            lot.unit === 'lb' &&
+            isOilseedWeightLot(lot) &&
+            !isFlowerLot(lot);
+          if (
+            (lot.unit !== expectedUnit && !oilseedPoundsEquivalent) ||
+            !specialtyProgrammeAcceptsCrop(programmeId, lot.productId)
+          ) {
+            return {
+              state,
+              code: UNIT_MISMATCH_CODE,
+              data: {
+                lotId: lot.id,
+                crop: lot.productId,
+                programmeId,
+                expectedUnit,
+                actualUnit: lot.unit,
+                reason: 'programme unit or crop scope does not match the lot',
+              },
+            };
+          }
+        }
+        if (isFloristProgramme(programmeId ?? undefined)) {
+          const acceptedGrades = FLOWER_GRADES.filter(
+            (grade) => grade !== 'cull',
+          );
+          if (
+            typeof lot.grade !== 'string' ||
+            !acceptedGrades.includes(
+              lot.grade as (typeof acceptedGrades)[number],
+            )
+          ) {
+            return {
+              state,
+              code: 'UNACCEPTED_GRADE',
+              data: {
+                lotId: lot.id,
+                crop: lot.productId,
+                grade: lot.grade ?? null,
+                accepted: [...acceptedGrades],
+                enablingTool: 'sample_lot',
+              },
+            };
+          }
+        }
         const identity =
           programmeId === null
             ? undefined
@@ -1079,6 +1241,7 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
                 identityGates: gates,
                 identityRecord: identity,
               },
+              certificationContext,
             );
           }
           return {
@@ -1120,9 +1283,12 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const callerPrice = numberArg(input, 'priceCentsPerUnit', 0);
+        // Grade is a persisted lot fact. A caller label cannot regrade a cull
+        // bunch into a premium bunch at this outlet.
         const gradeInput =
-          stringArg(input, 'grade') ||
-          (typeof lot.grade === 'string' ? lot.grade : 'grade_1');
+          typeof lot.grade === 'string' && lot.grade.length > 0
+            ? lot.grade
+            : 'grade_1';
         const grade = contaminationDowngrade(
           gradeInput,
           input['contaminated'] === true,
@@ -1166,7 +1332,12 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         const ignoredArgs: string[] = [
           ...(callerPrice > 0 ? ['priceCentsPerUnit'] : []),
         ];
-        const callerDiscount = numberArg(input, 'discountCents', 0);
+        // A recurring florist contract has no caller discount or grade/variety
+        // knob: the premium is state-derived and shortfall-priced only.
+        const floristProgramme = isFloristProgramme(programmeId ?? undefined);
+        const callerDiscount = floristProgramme
+          ? 0
+          : numberArg(input, 'discountCents', 0);
         const appliedDiscount = clampSpecialtyDiscountCents(
           callerDiscount,
           quantity,
@@ -1198,6 +1369,9 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           'cleanoutHoursRequired',
           'offTypePct',
           'isolationDistanceM',
+          'grade',
+          'variety',
+          'varietyApproved',
         ]) {
           if (input[ignored] !== undefined && !ignoredArgs.includes(ignored)) {
             ignoredArgs.push(ignored);
@@ -1217,9 +1391,22 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         );
         // The premium-bearing IP settlement is what actually posts to cash,
         // not the flat commodity amount that was previously only reported.
+        // Shortfall is priced from the committed quantity recorded at signing,
+        // never from a caller discount. A recurring florist delivery that falls
+        // short reduces payable cash by the published per-bunch charge.
+        const shortfallUnits =
+          contract?.committedQuantity === undefined
+            ? 0
+            : Math.max(0, contract.committedQuantity - quantity);
+        const shortfallPenaltyCents = specialtyShortfallCents(
+          programmeId ?? undefined,
+          shortfallUnits,
+        );
         const ipPayableCents = Math.max(
           0,
-          Math.max(amount, ipSettlementCents) - oversupplyDiscountCents,
+          Math.max(amount, ipSettlementCents) -
+            oversupplyDiscountCents -
+            shortfallPenaltyCents,
         );
         // Malting-barley contract wiring: the published 9-12.5% protein band,
         // moisture and germination decide premium vs feed fallback; a claim
@@ -1389,6 +1576,7 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
                 : {}),
               ...(identity === undefined ? {} : { identityRecord: identity }),
             },
+            certificationContext,
           );
         }
         return postSpecialtySettlement(
@@ -1407,11 +1595,15 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             settlementCents: ipPayableCents,
             lotId,
             oversupplyDiscountCents,
+            shortfallQuantity: shortfallUnits,
+            shortfallPenaltyCents,
             ignoredArgs,
             grade,
             priceCentsPerUnit: price,
             ipPremiumCentsPerBu,
             ipSettlementCents,
+            settlementUnit: specialtyProgrammeUnit(programmeId ?? undefined),
+            recurring: specialtyProgrammeRecurring(programmeId ?? undefined),
             cleanoutMet,
             offTypeMet,
             ...(gates === undefined ? {} : { identityGates: gates }),
@@ -1420,6 +1612,7 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
               : {}),
             ...(identity === undefined ? {} : { identityRecord: identity }),
           },
+          certificationContext,
         );
       },
     },
@@ -1500,13 +1693,46 @@ function postSpecialtySettlement(
   label: string,
   payableCents: number,
   data: Record<string, unknown>,
+  certification?: {
+    readonly cropId: string;
+    readonly definitions: readonly CertificationDefinition[];
+    readonly seed: string;
+  },
 ): {
   readonly state: FarmState;
   readonly code: string;
   readonly data: unknown;
 } {
   let next = state;
-  const payable = Math.max(0, Math.round(payableCents));
+  let certificationPremiumPct = 0;
+  let certificationWithheldReason: string | null = null;
+  if (certification !== undefined) {
+    const outcome = resolveCertificationSale({
+      state: next,
+      definitions: certification.definitions,
+      cropId: certification.cropId,
+      seed: certification.seed,
+      clock: next.clock,
+      ...(typeof data['quantity'] === 'number'
+        ? { saleUnits: data['quantity'] }
+        : {}),
+      recordViolation,
+    });
+    next = outcome.state;
+    certificationPremiumPct = outcome.premiumPct;
+    certificationWithheldReason = outcome.premiumWithheldReason;
+  }
+  const payable = Math.max(
+    0,
+    Math.round(payableCents * (1 + certificationPremiumPct / 100)),
+  );
+  const settledData = {
+    ...data,
+    ...(certificationPremiumPct > 0 ? { certificationPremiumPct } : {}),
+    ...(certificationWithheldReason === null
+      ? {}
+      : { certificationPremiumWithheldReason: certificationWithheldReason }),
+  };
   if (payable > 0) {
     const ledger = postLedgerEntry(
       next.ledger,
@@ -1616,7 +1842,7 @@ function postSpecialtySettlement(
     state: next,
     code: 'OK',
     data: {
-      ...data,
+      ...settledData,
       payableCents: payable,
       ...(slotConsumed === null
         ? {}

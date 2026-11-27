@@ -83,3 +83,9 @@ Covers [[tests/unit/persistence/verify-bundle.test.ts]] with 2 tests.
 Verifies that malformed persisted score, tool-call, and outcome artifacts fail with typed `INVALID_PERSISTED_DATA` errors instead of leaking partial state.
 
 Covers [[tests/unit/persistence/persisted-json-boundaries.test.ts]] with 9 tests.
+
+## P0 persistence invariants
+
+Verifies P0 persistence invariants: retries deduplicate snapshot and timeline ids while keeping the final tick row as the authoritative replay state.
+
+Covers [[tests/unit/p0-canonical-persistence.test.ts]].

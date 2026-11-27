@@ -5,6 +5,10 @@ import {
   SUGAR_BEET_QUALITY_BANDS,
 } from '../../engine/crop-quality.ts';
 import {
+  channelSaleUnit,
+  directSalesCounterKey,
+} from '../../engine/direct-channels.ts';
+import {
   aidFilingFor,
   DISASTER_AID_DOCUMENT_IDS,
   DISASTER_AID_NOTICE_DAYS,
@@ -40,6 +44,10 @@ import {
   fullConditionValueCents,
 } from '../../engine/machinery.ts';
 import {
+  bushelOnlyCropBlock,
+  bushelOnlyLotBlock,
+  CONTRACT_FALLBACK_FACTOR,
+  contractFallbackPriceCents,
   GRADE_DISCOUNTS,
   MALTING_PREMIUM_CENTS_PER_BU,
 } from '../../engine/market-sale-paths.ts';
@@ -73,6 +81,7 @@ import {
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 type Entry = OrderedToolDefinition;
 
@@ -114,6 +123,12 @@ const getSpotQuote: Entry = {
           data: { lotId: stringArg(input, 'lotId') },
         };
       }
+      // Ornamental bunches are not bushel spot lots; report the same
+      // fail-closed code the sale dispatcher uses, with no quote attached.
+      const bushelBlock = bushelOnlyLotBlock(lot);
+      if (bushelBlock !== null) {
+        return { state, code: bushelBlock.code, data: { ...bushelBlock } };
+      }
       const buyerId = stringArgAny(input, 'buyerId', 'buyer');
       const quote = spotQuoteForLot(
         state,
@@ -144,6 +159,11 @@ const getFuturesCurve: Entry = {
       const crop = stringArgAny(input, 'cropId', 'crop');
       if (crop.length === 0) {
         return { state, code: 'VALIDATION_ERROR', data: { field: 'cropId' } };
+      }
+      // Futures are bushel-only; a flower bunch has no term structure to quote.
+      const bushelBlock = bushelOnlyCropBlock(crop);
+      if (bushelBlock !== null) {
+        return { state, code: bushelBlock.code, data: { ...bushelBlock } };
       }
       const market = state.market;
       if (market === undefined) {
@@ -277,9 +297,26 @@ const getMarketChannels: Entry = {
           (channel) => cropId.length === 0 || channel.crop_ids.includes(cropId),
         )
         .map((channel) => {
+          // Sale and read share one canonical key, so the capacity readout
+          // reflects the exact bucket the dispatcher increments.
+          const channelCrop = cropId.length > 0 ? cropId : '*';
+          const saleUnit = channelSaleUnit(channel, channelCrop);
+          const counterKey = directSalesCounterKey(
+            channel.id,
+            channelCrop,
+            saleUnit,
+          );
           const sold =
             channel.channel_type === 'direct'
-              ? (directSales[channel.id] ?? 0)
+              ? cropId.length > 0
+                ? (directSales[counterKey] ?? 0)
+                : Object.entries(directSales)
+                    .filter(([key]) => key.startsWith(`${channel.id}:`))
+                    .reduce(
+                      (total, [, value]) =>
+                        total + (typeof value === 'number' ? value : 0),
+                      0,
+                    )
               : 0;
           const capacity = channel.daily_capacity_units ?? 0;
           const requiredCertification =
@@ -297,6 +334,8 @@ const getMarketChannels: Entry = {
             ...channel,
             effectivePremiumPct: (channel.price_premium_pct ?? 0) + defaults,
             soldToday: sold,
+            saleUnit,
+            counterKey,
             remainingCapacity: Math.max(0, capacity - sold),
             gateSatisfied: certified,
             enablingTool:
@@ -322,6 +361,9 @@ const getQualitySchedule: Entry = {
     readOnly: true,
     description:
       'Published grain grade haircuts, test-weight bands and malting premium so a lot can be priced before sale; all values come from the canonical engine tables.',
+    inputSchema: schemaWithExtraArgs('get_quality_schedule', 'markets', {
+      cumulativeQuality: { type: 'number' },
+    }),
     invoke: (state, args) => {
       const input = asRecord(args);
       const cropId = stringArgAny(input, 'cropId', 'crop') || 'corn';
@@ -336,6 +378,8 @@ const getQualitySchedule: Entry = {
           defaultDiscountRate: canonicalGradeDiscountRate('US No. 1'),
           testWeight: grainTestWeightBand(cropId, quality),
           maltingPremiumCentsPerBu: MALTING_PREMIUM_CENTS_PER_BU,
+          contractFallbackFactor: CONTRACT_FALLBACK_FACTOR,
+          contractFallbackPriceCents: contractFallbackPriceCents(10000),
           ...(cropId === 'sugar_beet'
             ? {
                 sugarBeetBands: {
@@ -373,6 +417,9 @@ const getCullQuote: Entry = {
     readOnly: true,
     description:
       'Pre-sale cull price per head from state-derived species weight, condition and published class/timing curves; caller prices are ignored.',
+    inputSchema: schemaWithExtraArgs('get_cull_quote', 'markets', {
+      avgWeightKg: { type: 'number' },
+    }),
     invoke: (state, args) => {
       const input = asRecord(args);
       const herd = state.livestock.find(
@@ -665,7 +712,7 @@ const getContractSettlement: Entry = {
         settlementCents: contract.settlementCents,
         receivableCents: contract.receivableCents ?? 0,
         status: contract.status,
-        enablingTool: 'settle_forward_contract',
+        enablingTool: 'get_contract_terms',
       }));
       return { state, code: 'OK', data: { settlements: rows } };
     },

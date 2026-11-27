@@ -7,6 +7,7 @@ import {
   createLivestockSystem,
   GROWTH_SPECIES,
 } from '../../../src/farmbench/engine/livestock.ts';
+import { advanceHerdGestation } from '../../../src/farmbench/engine/livestock-breeding.ts';
 import {
   advanceAnimalsGrowth,
   calveAnimals,
@@ -359,6 +360,49 @@ describe('BC-08 / BC-09 gate and parturition scheduling', () => {
       return;
     }
     throw new Error('no seed produced a successful natural breeding');
+  });
+});
+
+describe('BC-09 parturition rows are forecast-only', () => {
+  test('positive: breeding and purchase both label the due row forecast-only', () => {
+    const state = withHerd(
+      beefHerd({
+        daysSinceBirth: 500,
+        avgWeightKg: 550,
+        conditionScore: 4,
+      }),
+    );
+    const clock = clockAtTick(4 * 299);
+    const breedingState: FarmState = { ...state, clock };
+    for (const seed of ['bc09-a', 'bc09-b', 'bc09-c', 'bc09-d', 'bc09-e']) {
+      const result = invoke(
+        'manage_livestock',
+        breedingState,
+        { action: 'breed', herdId: 'H-BEEF', method: 'natural' },
+        seed,
+      );
+      if (result.code !== 'OK') continue;
+      const item = result.state.scheduled.find(
+        (candidate) => candidate.kind === 'parturition',
+      );
+      expect(item?.forecastOnly).toBe(true);
+      return;
+    }
+    throw new Error('no seed produced a successful natural breeding');
+  });
+
+  test('negative: a due forecast row never births an open herd', () => {
+    const clockArgs = { seed: 'bc09-authority', yearIndex: 0, day: 1 };
+    const open = beefHerd({
+      breeding: { status: 'open', daysBred: 0, species: 'cow' },
+    });
+    const openResult = advanceHerdGestation(open, 'night', clockArgs);
+    expect(openResult.head ?? open.head).toBe(open.head);
+    const bred = beefHerd({
+      breeding: { status: 'bred', daysBred: 282, species: 'cow' },
+    });
+    const bredResult = advanceHerdGestation(bred, 'night', clockArgs);
+    expect((bredResult.head ?? bred.head) - bred.head).toBe(1);
   });
 });
 

@@ -39,10 +39,26 @@ export interface FieldDrainage {
   readonly outletControl?: 'free' | 'controlled';
   /** Day the outlet setting was last changed. */
   readonly outletSetDay?: number;
+  /**
+   * Service derate 0..1 persisted from failed ditch/culvert/lane/entrance
+   * assets. Purpose: agronomy reads this seam directly, so the published
+   * infrastructure derate must travel with the field. Owner: infrastructure.
+   * Sync: written by `applyInfrastructureServiceDerates`; 1 means no asset
+   * derate, so legacy fields are unchanged.
+   */
+  readonly assetServiceFactor?: number;
   /** Grassed waterway condition 0..1; omitted means fully functional. */
   readonly waterwayCondition?: number;
   /** Last night's remaining surface pond depth (mm) after drainage. */
   readonly pondDepthMm?: number;
+  /**
+   * Last night's persisted trafficability gain (0..0.25).
+   * Purpose: a Night pass records the drained reopening benefit once so the
+   * trafficability gate can read it without re-deriving the curve.
+   * Owner: engine/tile-drainage.ts. Sync: `drainageNightEffects` writes it on
+   * its decayed field; blowout/blocked outlets drive it toward 0.
+   */
+  readonly trafficabilityGain?: number;
   /** Crop-year day of the last tile inspection or repair. */
   readonly lastTileInspectionDay?: number;
   readonly lastTileInspectionYear?: number;
@@ -56,19 +72,62 @@ export const DEFAULT_TILE_SYSTEM: TileSystem = {
   installCostCentsPerAcre: 95000,
 };
 
+/**
+ * Provisional physical envelope around the published 15 m / 1.1 m / 12 mm/day
+ * design. Purpose: reject an unbounded caller-supplied drain at a fixed price.
+ * Owner: engine/tile-drainage.ts; validation limits, estimate/low, not claimed
+ * calibrated catalog values (pending M2-14/M2-20). Sync: the shipped default
+ * must remain inside every band.
+ */
+export const TILE_DESIGN_BOUNDS: Readonly<{
+  readonly spacingM: readonly [number, number];
+  readonly depthM: readonly [number, number];
+  readonly drainageCoefficientMmPerDay: readonly [number, number];
+}> = {
+  spacingM: [5, 60],
+  depthM: [0.3, 3],
+  drainageCoefficientMmPerDay: [1, 50],
+};
+
 /** Validates a tile design before it is applied to a field. */
 export function validateTileSystem(system: TileSystem): void {
   if (!Number.isFinite(system.spacingM) || system.spacingM <= 0) {
     throw new RangeError('tile spacing must be finite and positive');
   }
+  if (
+    system.spacingM < TILE_DESIGN_BOUNDS.spacingM[0] ||
+    system.spacingM > TILE_DESIGN_BOUNDS.spacingM[1]
+  ) {
+    throw new RangeError(
+      `tile spacing must be within ${TILE_DESIGN_BOUNDS.spacingM.join('..')} m`,
+    );
+  }
   if (!Number.isFinite(system.depthM) || system.depthM <= 0) {
     throw new RangeError('tile depth must be finite and positive');
+  }
+  if (
+    system.depthM < TILE_DESIGN_BOUNDS.depthM[0] ||
+    system.depthM > TILE_DESIGN_BOUNDS.depthM[1]
+  ) {
+    throw new RangeError(
+      `tile depth must be within ${TILE_DESIGN_BOUNDS.depthM.join('..')} m`,
+    );
   }
   if (
     !Number.isFinite(system.drainageCoefficientMmPerDay) ||
     system.drainageCoefficientMmPerDay <= 0
   ) {
     throw new RangeError('drainage coefficient must be finite and positive');
+  }
+  if (
+    system.drainageCoefficientMmPerDay <
+      TILE_DESIGN_BOUNDS.drainageCoefficientMmPerDay[0] ||
+    system.drainageCoefficientMmPerDay >
+      TILE_DESIGN_BOUNDS.drainageCoefficientMmPerDay[1]
+  ) {
+    throw new RangeError(
+      `drainage coefficient must be within ${TILE_DESIGN_BOUNDS.drainageCoefficientMmPerDay.join('..')} mm/day`,
+    );
   }
   if (
     !Number.isSafeInteger(system.installCostCentsPerAcre) ||
@@ -125,12 +184,14 @@ export function effectiveDrainageCoefficientMmPerDay(
   const blowout = field.tileBlowout === true ? 0.15 : 1;
   const outlet = field.outletBlocked === true ? 0.25 : 1;
   const control = outletControlFactor(field);
+  const assetService = Math.max(0, Math.min(1, field.assetServiceFactor ?? 1));
   return (
     field.tile.drainageCoefficientMmPerDay *
     condition *
     blowout *
     outlet *
-    control
+    control *
+    assetService
   );
 }
 
@@ -299,8 +360,8 @@ export function drainageTrafficabilityGain(field: FieldDrainage): number {
       Math.min(
         0.25,
         0.25 * (effectiveDrainageCoefficientMmPerDay(field) / design),
-      ) * 1000,
-    ) / 1000
+      ) * 10_000,
+    ) / 10_000
   );
 }
 
@@ -335,7 +396,21 @@ export function tileReopensField(
   if (span <= 0) return false;
   const excessMm = waterMm - (wiltingPointMm + 0.95 * span);
   if (excessMm <= 0) return true;
-  return excessMm <= effectiveDrainageCoefficientMmPerDay(field);
+  // A persisted Night gain is authoritative when present; otherwise derive it.
+  // A blowout or blocked outlet cuts the gain to 0.0375 / 0.0625 of the 0.25
+  // design gain, so a stale high reading can never exceed the live coefficient.
+  const gain = Math.max(
+    0,
+    Math.min(
+      0.25,
+      field.trafficabilityGain ?? drainageTrafficabilityGain(field),
+    ),
+  );
+  const gainCapacity = field.tile.drainageCoefficientMmPerDay * (gain / 0.25);
+  return (
+    excessMm <=
+    Math.min(effectiveDrainageCoefficientMmPerDay(field), gainCapacity)
+  );
 }
 
 /** Rejects drainage records with impossible areas or fractions. */
@@ -357,6 +432,8 @@ function assertFieldDrainage(field: FieldDrainage): void {
   for (const [label, value] of [
     ['tileCondition', field.tileCondition],
     ['waterwayCondition', field.waterwayCondition],
+    ['assetServiceFactor', field.assetServiceFactor],
+    ['trafficabilityGain', field.trafficabilityGain],
   ] as const) {
     if (
       value !== undefined &&
@@ -624,6 +701,11 @@ export interface DrainageNightInput {
 
 /** Pure drainage effects a night pass can apply without duplicating the curves. */
 export interface DrainageNightEffects {
+  /**
+   * Advisory mm computed from the same curve as the agronomy quarter-day flux;
+   * that flux is the sole writer of soil water, so a Night pass must not apply
+   * this value again.
+   */
   readonly drainedMm: number;
   readonly pondDepthMm: number;
   readonly trafficabilityGain: number;
@@ -638,7 +720,8 @@ export interface DrainageNightEffects {
  * Published pure seam over the caller-free drainage helpers. Night soil,
  * trafficability and upkeep passes can read one field-night's drainage,
  * ponding, maintenance, decay and yard-runoff outcome without re-deriving any
- * of the individual curves. No state is mutated.
+ * of the individual curves. No state is mutated here: `decayed` carries the
+ * computed trafficability gain so the Night caller can persist it in one write.
  */
 export function drainageNightEffects(
   field: FieldDrainage,
@@ -672,6 +755,9 @@ export function drainageNightEffects(
       contained: input.contained,
       rainMm: input.rainMm,
     }),
-    decayed: decayTileCondition(field, input.years ?? 1),
+    decayed: {
+      ...decayTileCondition(field, input.years ?? 1),
+      trafficabilityGain,
+    },
   };
 }

@@ -2,12 +2,21 @@
 import {
   AGRITOURISM_OFFERINGS,
   applyDigestate,
+  BIOGAS_REVENUE_IS_FLAT,
   buildDigester,
   convertFieldToEnergy,
+  DIGESTATE_PRODUCT_ID,
+  DIGESTER_ANNUAL_REVENUE_CENTS,
+  DIGESTER_MIN_HEAD,
   diversifiedDecommissionLiabilityCents,
   diversifiedDisposalProceedsCents,
+  ENERGY_CONTRACTED_FLOOR_SHARE,
   ENERGY_ECONOMICS,
+  ENERGY_GRID_EXPORT_SHARE,
+  ENERGY_METER_PROFILES,
+  ENERGY_SETTLEMENT_DAYS,
   ENERGY_TECHNOLOGIES,
+  energyCapacityFactor,
   energyNavDeltaCentsPerAcre,
   energyPaybackYears,
   energySeasonSolarMjTotal,
@@ -21,9 +30,11 @@ import {
   windSeasonMeanMs,
 } from '../../engine/diversified-enterprises.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   powerExportQuoteCents,
   settlePowerExport,
+  standalonePowerSurplusKwh,
 } from '../../engine/power-system.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
 import {
@@ -32,6 +43,49 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+
+/**
+ * State-derived weather for one settlement day. Purpose: observation and
+ * settlement must read the same climate-regime-adjusted signal, never the raw
+ * daily curve. Owner: diversification tool layer; Sync: uses the authoritative
+ * run seed from `energyWeatherSeedForState` and never a caller-supplied seed.
+ */
+function regimeWeatherForDay(
+  state: Parameters<typeof energyWeatherSeedForState>[0],
+  day: number,
+) {
+  try {
+    return weatherForRunDay({
+      seed: energyWeatherSeedForState(state),
+      climate: state.climate,
+      yearIndex: state.clock.yearIndex,
+      day,
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Lien gate applied by both metered-export tools. Purpose: export cash is a
+ * sale of pledged collateral and must obey the same release rule as every
+ * other sale outlet. Owner: diversification tool layer. Sync: uses the lender
+ * guard on the meter id and on each converted energy-site id.
+ */
+function powerExportLienBlock(
+  state: Parameters<typeof powerExportQuoteCents>[0],
+): Record<string, unknown> | null {
+  const applications = state.programsState?.applications ?? [];
+  const sites = state.extendedSystems?.diversified?.energySites ?? [];
+  const blocked = ['power_export', ...sites.map((site) => site.id)]
+    .map((collateralId) => lienSaleGuard(applications, collateralId))
+    .find((check) => !check.allowed);
+  if (blocked === undefined) return null;
+  return {
+    reason: blocked.reason ?? 'pledged collateral needs a lien release',
+    enablingTool: 'release_lien',
+  };
+}
 
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /** Diversified enterprise tool entries. */
@@ -83,6 +137,38 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Convert an empty field to a solar or wind installation. Capital is paid up front, the field stops cropping, and annual contract revenue is settled separately.',
+      // Hand-written because the generated closed argument schema has no
+      // `technology` key, which makes a native tool call unable to name the
+      // technology the handler requires.
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          technology: {
+            type: 'string',
+            enum: [...ENERGY_TECHNOLOGIES],
+          },
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          acres: { type: 'number' },
+          dry_run: { type: 'boolean' },
+        },
+        required: ['technology'],
+        allOf: [
+          {
+            anyOf: [
+              {
+                properties: { fieldId: { type: 'string' } },
+                required: ['fieldId'],
+              },
+              {
+                properties: { field_id: { type: 'string' } },
+                required: ['field_id'],
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const technology = stringArgAny(input, 'technology');
@@ -123,26 +209,15 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Collect one year of contracted solar/wind revenue for all converted fields; each site settles at most once per year.',
       invoke: (state) => {
-        const seed = energyWeatherSeedForState(state);
-        const observedWeather = (day: number) => {
-          try {
-            return weatherForRunDay({
-              seed,
-              climate: state.climate,
-              yearIndex: state.clock.yearIndex,
-              day,
-            });
-          } catch {
-            return undefined;
-          }
-        };
+        const observedWeather = (day: number) =>
+          regimeWeatherForDay(state, day);
         const seasonSolarMj = energySeasonSolarMjTotal(
-          state.clock.day,
+          ENERGY_SETTLEMENT_DAYS,
           (day) => observedWeather(day)?.solarMj ?? Number.NaN,
         );
         const windMultiplier = windResourceMultiplier(
           windSeasonMeanMs(
-            state.clock.day,
+            ENERGY_SETTLEMENT_DAYS,
             (day) => observedWeather(day)?.windMs ?? Number.NaN,
           ),
         );
@@ -181,6 +256,19 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           'tariffCentsPerKwh',
           'exportKwh',
         ].filter((key) => input[key] !== undefined);
+        const lienBlock = powerExportLienBlock(state);
+        if (lienBlock !== null) {
+          return {
+            state,
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: {
+              ...lienBlock,
+              exportKwh: quote.exportableKwh,
+              tariffCentsPerKwh: quote.tariffCentsPerKwh,
+              creditCents: quote.creditCents,
+            },
+          };
+        }
         const result = settlePowerExport(state, state.clock);
         return result.ok
           ? {
@@ -192,17 +280,25 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                 tariffCentsPerKwh: quote.tariffCentsPerKwh,
                 creditCents: quote.creditCents,
                 ignoredArgs,
+                canonicalTool: 'sell_power_export',
+                aliasTool: 'settle_power_export',
               },
             }
           : {
               state,
-              code: result.code,
+              // `GRID_DOWN` is engine-specific; the tool boundary uses the
+              // registered precondition code and exposes the reason.
+              code:
+                result.code === 'GRID_DOWN'
+                  ? 'PRECONDITION_FAILED'
+                  : result.code,
               data: {
                 ...(result.data ?? {}),
                 exportKwh: quote.exportableKwh,
                 tariffCentsPerKwh: quote.tariffCentsPerKwh,
                 creditCents: quote.creditCents,
                 ignoredArgs,
+                canonicalTool: 'sell_power_export',
               },
             };
       },
@@ -216,7 +312,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'settle_power_export',
       phase: 'M/A/E',
       description:
-        'Settle state-metered surplus electricity exported to the grid. The tariff and exported kWh are engine/state-derived; caller price and quantity arguments are ignored.',
+        'Alias of sell_power_export: settles the same state-metered export balance once, at the engine tariff, with no caller price or quantity authority. Both names share one settlement engine and code.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const ignoredArgs = [
@@ -224,20 +320,38 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           'tariffCentsPerKwh',
           'exportKwh',
         ].filter((key) => input[key] !== undefined);
+        const lienBlock = powerExportLienBlock(state);
+        if (lienBlock !== null) {
+          return {
+            state,
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: { ...lienBlock, aliasOf: 'sell_power_export' },
+          };
+        }
         const result = settlePowerExport(state, state.clock);
         return result.ok
           ? {
               state: result.state,
               code: 'OK',
-              data: { ...(result.data ?? {}), ignoredArgs },
+              data: {
+                ...(result.data ?? {}),
+                ignoredArgs,
+                aliasOf: 'sell_power_export',
+              },
             }
           : {
               state,
               code:
                 result.code === 'NO_POWER_EXPORT'
                   ? 'NOTHING_TO_SETTLE'
-                  : result.code,
-              data: { ...(result.data ?? {}), ignoredArgs },
+                  : result.code === 'GRID_DOWN'
+                    ? 'PRECONDITION_FAILED'
+                    : result.code,
+              data: {
+                ...(result.data ?? {}),
+                ignoredArgs,
+                aliasOf: 'sell_power_export',
+              },
             };
       },
     },
@@ -318,9 +432,11 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           },
           code: 'OK',
           data: {
-            revenueCents: result.revenueCents - coproductCents,
-            digestateCoproductCents: coproductCents,
             ...(result.data ?? {}),
+            revenueCents: DIGESTER_ANNUAL_REVENUE_CENTS,
+            flatCashCents: DIGESTER_ANNUAL_REVENUE_CENTS,
+            digestateCoproductCents: coproductCents,
+            coproductInventoryCents: coproductCents,
           },
         };
       },
@@ -350,8 +466,18 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
             }
           : {
               state,
-              code: result.code,
-              data: { ...(result.data ?? {}) },
+              // Engine guard codes must stay inside the registered tool-code
+              // vocabulary or the dispatcher classifies them as harness faults.
+              code:
+                result.code === 'NO_DIGESTATE_INPUT'
+                  ? 'INVENTORY_SHORT'
+                  : result.code,
+              data: {
+                ...(result.data ?? {}),
+                ...(result.code === 'NO_DIGESTATE_INPUT'
+                  ? { engineCode: result.code }
+                  : {}),
+              },
             };
       },
     },
@@ -365,41 +491,128 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Report agritourism events, energy sites with conversion and annual revenue, digesters, apiary colonies/contracts, and the published offering catalogue.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          diversified: state.extendedSystems?.diversified ?? {
-            events: [],
-            energySites: [],
-            digesters: [],
+      invoke: (state) => {
+        const energySites =
+          state.extendedSystems?.diversified?.energySites ?? [];
+        return {
+          state,
+          code: 'OK',
+          data: {
+            diversified: state.extendedSystems?.diversified ?? {
+              events: [],
+              energySites: [],
+              digesters: [],
+            },
+            apiary: {
+              colonies: state.apiary.length,
+              liveColonies: state.apiary.filter(
+                (hive) => hive.colony.population > 0,
+              ).length,
+              seams: state.apiarySeams?.length ?? 0,
+              contracts: (state.apiaryContracts ?? []).map((contract) => ({
+                id: contract.id,
+                status: contract.status,
+              })),
+            },
+            energyEconomics: Object.fromEntries(
+              ENERGY_TECHNOLOGIES.map((technology) => [
+                technology,
+                {
+                  ...ENERGY_ECONOMICS[technology],
+                  paybackYears: energyPaybackYears(technology),
+                  navDeltaCentsPerAcre: energyNavDeltaCentsPerAcre(technology),
+                },
+              ]),
+            ),
+            energyWeather: {
+              ...(() => {
+                const weather = regimeWeatherForDay(state, state.clock.day);
+                return {
+                  day: state.clock.day,
+                  solarMjToday: weather?.solarMj ?? 0,
+                  windMs: weather?.windMs ?? 0,
+                };
+              })(),
+              settlementDays: ENERGY_SETTLEMENT_DAYS,
+              source: 'weatherForRunDay',
+              enablingTool: 'settle_energy_contracts',
+            },
+            energySiteStatus: energySites.map((site) => {
+              const structure = state.structures.find(
+                (candidate) => candidate.id === site.id,
+              );
+              const condition = structure?.condition ?? 100;
+              return {
+                id: site.id,
+                fieldId: site.fieldId,
+                technology: site.technology,
+                condition,
+                capacityKw:
+                  site.capacityKw ??
+                  site.acres *
+                    ENERGY_METER_PROFILES[site.technology].capacityKwPerAcre,
+                performanceRatio:
+                  site.performanceRatio ??
+                  ENERGY_METER_PROFILES[site.technology].performanceRatio,
+                conditionFactor: energyCapacityFactor(condition),
+                contractedFloorShare: ENERGY_CONTRACTED_FLOOR_SHARE,
+                gridExportShare: ENERGY_GRID_EXPORT_SHARE,
+                settlementDueDay: ENERGY_SETTLEMENT_DAYS,
+                lastSettledYearIndex: site.lastSettledYearIndex ?? null,
+                enablingTool: 'settle_energy_contracts',
+              };
+            }),
+            digesterStatus: (() => {
+              const digester =
+                state.extendedSystems?.diversified?.digesters?.[0];
+              const head = state.livestock.reduce(
+                (total, herd) => total + herd.head,
+                0,
+              );
+              const digestateLots = state.inventory.filter(
+                (lot) => lot.productId === DIGESTATE_PRODUCT_ID,
+              );
+              const structure = state.structures.find(
+                (candidate) => candidate.id === digester?.id,
+              );
+              return {
+                installed: digester !== undefined,
+                digesterId: digester?.id ?? null,
+                herdHead: head,
+                requiredHead: DIGESTER_MIN_HEAD,
+                headShortfall: Math.max(0, DIGESTER_MIN_HEAD - head),
+                gateMet: head >= DIGESTER_MIN_HEAD,
+                flatRevenue: BIOGAS_REVENUE_IS_FLAT,
+                annualRevenueCents:
+                  digester?.annualRevenueCents ?? DIGESTER_ANNUAL_REVENUE_CENTS,
+                condition: structure?.condition ?? null,
+                settlementDueDay: 365,
+                lastSettledYearIndex: digester?.lastSettledYearIndex ?? null,
+                digestateLots: digestateLots.map((lot) => ({
+                  lotId: lot.id,
+                  quantityKg: lot.quantity,
+                  valueCents: lot.valueCents,
+                })),
+                enablingTool:
+                  digester === undefined
+                    ? 'buy_livestock'
+                    : 'settle_biogas_revenue',
+              };
+            })(),
+            standalonePowerSurplus: {
+              advisory: true,
+              reason:
+                'creditStandalonePowerSurplus is a bounded helper with no public settlement tool; surplus is credited only through metered export settlement',
+              enablingTool: 'get_power_status',
+              creditTool: 'sell_power_export',
+              boundedKwhForNominalDay: standalonePowerSurplusKwh(state, 24_000),
+            },
+            decommissionLiabilityCents:
+              diversifiedDecommissionLiabilityCents(state),
+            offerings: AGRITOURISM_OFFERINGS,
           },
-          apiary: {
-            colonies: state.apiary.length,
-            liveColonies: state.apiary.filter(
-              (hive) => hive.colony.population > 0,
-            ).length,
-            seams: state.apiarySeams?.length ?? 0,
-            contracts: (state.apiaryContracts ?? []).map((contract) => ({
-              id: contract.id,
-              status: contract.status,
-            })),
-          },
-          energyEconomics: Object.fromEntries(
-            ENERGY_TECHNOLOGIES.map((technology) => [
-              technology,
-              {
-                ...ENERGY_ECONOMICS[technology],
-                paybackYears: energyPaybackYears(technology),
-                navDeltaCentsPerAcre: energyNavDeltaCentsPerAcre(technology),
-              },
-            ]),
-          ),
-          decommissionLiabilityCents:
-            diversifiedDecommissionLiabilityCents(state),
-          offerings: AGRITOURISM_OFFERINGS,
-        },
-      }),
+        };
+      },
     },
   },
   {

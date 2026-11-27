@@ -1,5 +1,7 @@
 /** Tools for establishing and managing orchard and vineyard blocks. */
 // @lat: [[crops#Orchard and perennial husbandry]]
+
+import { OWNER_OPERATOR_BANDS } from '../../engine/labor.ts';
 import {
   establishBlock,
   FAST_BEARING_PERENNIAL_PROVISIONAL,
@@ -8,7 +10,6 @@ import {
   isTrainingSystem,
   PERENNIAL_PROFILES,
   perennialBlockAlerts,
-  perennialBlockValueCents,
   pruneBlock,
   recordBlockYield,
   removeBlock,
@@ -23,7 +24,67 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
+  type ToolInvocationResult,
 } from '../registry-types.ts';
+
+/** Published owner hours charged by each paid perennial action. */
+export const PERENNIAL_OWNER_HOURS: Readonly<
+  Record<'establish' | 'prune' | 'thin' | 'harvest' | 'remove', number>
+> = { establish: 4, prune: 2, thin: 2, harvest: 3, remove: 2 };
+
+/**
+ * Enforces the shared owner-hour cap for synchronous perennial actions.
+ * Purpose: paid care must not bypass the scheduler's daily capacity just
+ * because it does not create a work order. Owner: perennial tool registry.
+ * Sync: uses `OWNER_OPERATOR_BANDS` from the labour catalog and the persisted
+ * `workedHoursToday` seam; absent seam keeps legacy no-cap behaviour.
+ */
+function perennialCapacityGate(
+  state: FarmState,
+  action: keyof typeof PERENNIAL_OWNER_HOURS,
+): ToolInvocationResult | undefined {
+  const wellbeing = state.extendedSystems?.wellbeing;
+  if (wellbeing === undefined) return undefined;
+  const workedHoursToday = wellbeing.workedHoursToday ?? 0;
+  const hours = PERENNIAL_OWNER_HOURS[action];
+  if (workedHoursToday + hours > OWNER_OPERATOR_BANDS.maxHoursPerDay) {
+    return {
+      state,
+      code: 'OWNER_HOURS_EXCEEDED',
+      data: {
+        action,
+        workedHoursToday,
+        requestedHours: hours,
+        maxHoursPerDay: OWNER_OPERATOR_BANDS.maxHoursPerDay,
+        enablingTool: 'end_day',
+      },
+    };
+  }
+  return undefined;
+}
+
+/** Charges owner hours once after a paid perennial action succeeds. */
+function chargePerennialHours(
+  result: ToolInvocationResult,
+  action: keyof typeof PERENNIAL_OWNER_HOURS,
+): ToolInvocationResult {
+  const wellbeing = result.state.extendedSystems?.wellbeing;
+  if (wellbeing === undefined) return result;
+  const workedHoursToday = wellbeing.workedHoursToday ?? 0;
+  return {
+    ...result,
+    state: {
+      ...result.state,
+      extendedSystems: {
+        ...result.state.extendedSystems,
+        wellbeing: {
+          ...wellbeing,
+          workedHoursToday: workedHoursToday + PERENNIAL_OWNER_HOURS[action],
+        },
+      },
+    },
+  };
+}
 
 /** Care-window disclosure attached to care successes and rejections. */
 function careWindowData(
@@ -63,6 +124,59 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Establish a priced apple, grape, peach, cherry or first-year-bearing strawberry block with a training system. Orchard ids are block-level and never enter the annual crop catalog.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          cropId: { type: 'string' },
+          crop: { type: 'string' },
+          crop_id: { type: 'string' },
+          trainingSystem: { type: 'string' },
+          training_system: { type: 'string' },
+          dry_run: { type: 'boolean' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['fieldId'],
+                properties: { fieldId: { type: 'string' } },
+              },
+              {
+                required: ['field_id'],
+                properties: { field_id: { type: 'string' } },
+              },
+            ],
+          },
+          {
+            anyOf: [
+              {
+                required: ['cropId'],
+                properties: { cropId: { type: 'string' } },
+              },
+              { required: ['crop'], properties: { crop: { type: 'string' } } },
+              {
+                required: ['crop_id'],
+                properties: { crop_id: { type: 'string' } },
+              },
+            ],
+          },
+          {
+            anyOf: [
+              {
+                required: ['trainingSystem'],
+                properties: { trainingSystem: { type: 'string' } },
+              },
+              {
+                required: ['training_system'],
+                properties: { training_system: { type: 'string' } },
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -83,6 +197,8 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const gated = perennialCapacityGate(state, 'establish');
+        if (gated !== undefined) return gated;
         const result = establishBlock(
           state,
           fieldId,
@@ -91,7 +207,10 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
         );
         return result.ok
-          ? { state: result.state, code: 'OK', data: result.data }
+          ? chargePerennialHours(
+              { state: result.state, code: 'OK', data: result.data },
+              'establish',
+            )
           : { state, code: result.code, data: { fieldId, cropId } };
       },
     },
@@ -107,16 +226,21 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
         'Perform one dormant-season pruning pass on a perennial block. Paid, annual and rejected outside the crop dormancy window.',
       invoke: (state, args) => {
         const fieldId = stringArgAny(asRecord(args), 'fieldId', 'field_id');
+        const gated = perennialCapacityGate(state, 'prune');
+        if (gated !== undefined) return gated;
         const result = pruneBlock(state, fieldId, state.clock);
         return result.ok
-          ? {
-              state: result.state,
-              code: 'OK',
-              data: {
-                ...result.data,
-                ...careWindowData(state, fieldId, 'prune'),
+          ? chargePerennialHours(
+              {
+                state: result.state,
+                code: 'OK',
+                data: {
+                  ...result.data,
+                  ...careWindowData(state, fieldId, 'prune'),
+                },
               },
-            }
+              'prune',
+            )
           : {
               state,
               code: result.code,
@@ -134,18 +258,51 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Set a fruit-thinning crop-load percentage on a perennial block within its thinning window. Overloading the block lowers fruit quality.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          cropLoadPct: { type: 'number' },
+          dry_run: { type: 'boolean' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['fieldId'],
+                properties: { fieldId: { type: 'string' } },
+              },
+              {
+                required: ['field_id'],
+                properties: { field_id: { type: 'string' } },
+              },
+            ],
+          },
+          {
+            required: ['cropLoadPct'],
+            properties: { cropLoadPct: { type: 'number' } },
+          },
+        ],
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-        const cropLoadPct = numberArg(input, 'cropLoadPct', 0);
+        const cropLoadPct = numberArg(input, 'cropLoadPct', Number.NaN);
+        const gated = perennialCapacityGate(state, 'thin');
+        if (gated !== undefined) return gated;
         const result = thinFruit(state, fieldId, cropLoadPct, state.clock);
         const window = careWindowData(state, fieldId, 'thin');
         return result.ok
-          ? {
-              state: result.state,
-              code: 'OK',
-              data: { ...result.data, ...window },
-            }
+          ? chargePerennialHours(
+              {
+                state: result.state,
+                code: 'OK',
+                data: { ...result.data, ...window },
+              },
+              'thin',
+            )
           : {
               state,
               code: result.code,
@@ -166,6 +323,8 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const gated = perennialCapacityGate(state, 'harvest');
+        if (gated !== undefined) return gated;
         const result = harvestBlock(
           state,
           fieldId,
@@ -173,8 +332,23 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
           typeof context?.seed === 'string' ? context.seed : 'farmbench',
         );
         return result.ok
-          ? { state: result.state, code: 'OK', data: result.data }
-          : { state, code: result.code, data: { fieldId } };
+          ? chargePerennialHours(
+              { state: result.state, code: 'OK', data: result.data },
+              'harvest',
+            )
+          : {
+              state,
+              code:
+                result.code === 'DUPLICATE_LOT'
+                  ? 'PRECONDITION_FAILED'
+                  : result.code,
+              data: {
+                fieldId,
+                ...(result.code === 'DUPLICATE_LOT'
+                  ? { reason: 'DUPLICATE_LOT' }
+                  : {}),
+              },
+            };
       },
     },
   },
@@ -205,7 +379,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'record_block_yield',
       phase: 'M/A/E',
       description:
-        'Record one bounded annual yield observation on a perennial block so biennial-bearing quality effects can fire. Duplicate-year and invalid scores are ignored.',
+        'Record one bounded annual advisory yield observation on a perennial block. Advisory only: it never changes biennial bearing and never consumes the year’s real harvest record. Duplicate-year and invalid scores are ignored.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -220,7 +394,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state: next,
           code: next === state ? 'PRECONDITION_FAILED' : 'OK',
-          data: { fieldId, yieldScore },
+          data: { fieldId, yieldScore, advisory: true },
         };
       },
     },
@@ -233,13 +407,18 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'remove_perennial_block',
       phase: 'M/A/E',
       description:
-        'Remove an established block, release its NAV-bearing structure and recover an age-based salvage cash payment. The only capital exit for an orchard investment.',
+        'Remove an established block, release its NAV-bearing structure and recover its current structure resale value as cash (no age adjustment). The only capital exit for an orchard investment.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const gated = perennialCapacityGate(state, 'remove');
+        if (gated !== undefined) return gated;
         const result = removeBlock(state, fieldId, state.clock);
         return result.ok
-          ? { state: result.state, code: 'OK', data: result.data }
+          ? chargePerennialHours(
+              { state: result.state, code: 'OK', data: result.data },
+              'remove',
+            )
           : { state, code: result.code, data: { fieldId } };
       },
     },
@@ -327,14 +506,10 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
                 : Math.max(0, profile.bearingAgeYears - ageYears);
             const trainingFactors =
               TRAINING_SYSTEM_FACTORS[block.trainingSystem as TrainingSystem];
+            const structureId = `PERENNIAL-${field.id}`;
             const salvageValueCents =
-              profile === undefined
-                ? null
-                : perennialBlockValueCents(
-                    field,
-                    block.cropId as keyof typeof PERENNIAL_PROFILES,
-                    block.trainingSystem as TrainingSystem,
-                  );
+              state.structures.find((structure) => structure.id === structureId)
+                ?.resaleValueCents ?? null;
             const costVsRealizableValue =
               profile === undefined
                 ? null

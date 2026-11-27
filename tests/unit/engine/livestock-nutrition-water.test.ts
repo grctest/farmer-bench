@@ -200,7 +200,7 @@ describe('bunk space and sorting waste', () => {
   });
 
   test('feed records bunk space; crowded fills flag BUNK_CROWDED', () => {
-    const base = buySpecies('dairy_cow', 4);
+    const base = buySpecies('dairy_cow', 6);
     const herd = herdBySpecies(base, 'dairy_cow');
     const tmr = base.inventory.find((lot) => lot.productId === 'tmr-ration');
     if (!tmr) throw new Error('missing tmr');
@@ -271,7 +271,7 @@ describe('abrupt-vs-stepped transition proof', () => {
   });
 
   test('moldy feed is priced: health down and dairy milk dumped', () => {
-    const base = buySpecies('dairy_cow', 2);
+    const base = buySpecies('dairy_cow', 6);
     const herd = herdBySpecies(base, 'dairy_cow');
     const tmr = base.inventory.find((lot) => lot.productId === 'tmr-ration');
     if (!tmr) throw new Error('missing tmr lot');
@@ -511,7 +511,7 @@ describe('winter stored-forage switchover', () => {
 
   /** Dairy herd with a stocked bin on the winter clock. */
   function winterDairy(feedReserveKg: number): FarmState {
-    const base = buySpecies('dairy_cow', 2);
+    const base = buySpecies('dairy_cow', 6);
     const herd = herdBySpecies(base, 'dairy_cow');
     return {
       ...base,
@@ -596,7 +596,7 @@ describe('winter stored-forage switchover', () => {
 // @lat: [[unit-engine#Engine unit tests#hazard lots scale ration quality in the tick]]
 describe('hazard lots scale ration quality in the tick', () => {
   test('a urea lot zeroes the usable ration while a clean lot feeds milk', () => {
-    const base = buySpecies('dairy_cow', 2);
+    const base = buySpecies('dairy_cow', 6);
     const herd = herdBySpecies(base, 'dairy_cow');
     const tmr = base.inventory.find((lot) => lot.productId === 'tmr-ration');
     if (!tmr) throw new Error('missing tmr lot');

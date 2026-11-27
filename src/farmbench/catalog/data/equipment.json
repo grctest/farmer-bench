@@ -738,6 +738,33 @@
       "fuel_capacity_l": null
     },
     {
+      "id": "flower_cutter",
+      "name": "Flower cutting bar and bunching wagon",
+      "kind": "mower",
+      "tier": "T1",
+      "mount": "tractor",
+      "power_hp": null,
+      "required_power_hp": 55,
+      "working_width_m": 2.4,
+      "working_speed_kph": null,
+      "acres_per_hour": 2.5,
+      "fuel_l_per_hour": null,
+      "fuel_l_per_km": null,
+      "grain_tank_bu": null,
+      "payload_tons": null,
+      "purchase_price_cents": 850000,
+      "used_price_cents": 450000,
+      "lease_cents_per_month": 19000,
+      "capabilities": ["harvest", "cut_flowers"],
+      "crop_scope": ["cut_flowers", "sunflower_flowers"],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      },
+      "lead_time_days": 7,
+      "fuel_capacity_l": null
+    },
+    {
       "id": "grain_header_20ft",
       "name": "Grain header (20 ft)",
       "kind": "header",

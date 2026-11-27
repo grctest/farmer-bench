@@ -240,7 +240,7 @@ function autoMilking(
     notes: [
       {
         code: 'AUTOMATION_MILKING_DONE',
-        message: `Robotic milker completed all scheduled milkings for ${dairy.length} herd(s); hands still required for cups and cleaning`,
+        message: `Robotic milker stamped all scheduled milkings for ${dairy.length} herd(s); it creates no milk lot — call collect with parlor-or-robot, withdrawal, SCC and tank gates; hands still required for cups and cleaning`,
       },
     ],
   };
@@ -366,7 +366,7 @@ function autoIrrigationTuning(
     notes: [
       {
         code: 'AUTOMATION_IRRIGATION_TUNED',
-        message: `Irrigation controller improved uniformity on ${tuned.length} pivot(s)`,
+        message: `Irrigation controller improved uniformity on ${tuned.length} pivot(s); this tuning is separate from the irrigation_timer work order, which still needs activate_work_order to deliver field water`,
       },
     ],
   };
@@ -530,7 +530,8 @@ export function applyAutomationEffect(
         notes: [
           {
             code: 'AUTOMATION_SECURITY_MONITORED',
-            message: 'Yard cameras monitored overnight; theft loss is deterred',
+            message:
+              'Yard cameras monitored overnight; this notice alone changes no state. Theft deterrence applies only while a serviced, powered camera exists and is read by the gated theft-night path',
           },
         ],
       };
@@ -541,7 +542,7 @@ export function applyAutomationEffect(
           {
             code: 'AUTOMATION_GENERATOR_READY',
             message:
-              'Automatic transfer kept critical systems on standby power',
+              'Automatic transfer is on standby; this notice alone changes no state. Capacity and fuel were installed at purchase and backup burns fuel only on a carried outage while the switch is serviced',
           },
         ],
       };

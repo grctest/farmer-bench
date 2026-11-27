@@ -19,6 +19,7 @@ import {
   leaseRenews,
 } from '../../../src/farmbench/engine/leases.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
+import { landlordReputationKey } from '../../../src/farmbench/engine/reputation.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { financeToolEntries } from '../../../src/farmbench/tools/registry/finance.ts';
 import { leasesToolEntries } from '../../../src/farmbench/tools/registry/leases.ts';
@@ -240,8 +241,9 @@ describe('lease renewal on notice day', () => {
     expect(next.notices.some((notice) => notice.code === 'LEASE_RENEWAL')).toBe(
       true,
     );
+    const standingKey = landlordReputationKey(next, renewed?.leaseId);
     expect(
-      next.reputation?.counterparties[`lease:${renewed?.leaseId}`]?.score,
+      next.reputation?.counterparties[standingKey]?.score,
     ).toBeGreaterThanOrEqual(50);
   });
 

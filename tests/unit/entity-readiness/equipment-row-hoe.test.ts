@@ -33,7 +33,6 @@ import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-
 const catalog = await loadCatalogBundle();
 const catalogView = { machines: catalog.equipment.machines };
 const TRACTOR = 'utility_tractor_75';
-const HOE = 'M-HOE';
 
 function baseState(): FarmState {
   return buildStartingState(catalog);
@@ -49,11 +48,16 @@ function invoke(name: string, state: FarmState, args: Record<string, unknown>) {
   return tool.invoke(state, args, { catalog });
 }
 
-function withHoe(state: FarmState, machineId = HOE): FarmState {
-  const bought = invoke('buy_machine', state, {
-    equipmentId: 'row_hoe',
-    machineId,
-  });
+function issuedMachineId(equipmentId: string): string {
+  const bought = invoke('buy_machine', baseState(), { equipmentId });
+  if (bought.code !== 'OK') throw new Error(`buy failed: ${bought.code}`);
+  return String(dataOf(bought)['machineId']);
+}
+
+const HOE = issuedMachineId('row_hoe');
+
+function withHoe(state: FarmState): FarmState {
+  const bought = invoke('buy_machine', state, { equipmentId: 'row_hoe' });
   if (bought.code !== 'OK') throw new Error(`buy failed: ${bought.code}`);
   return bought.state;
 }
@@ -459,9 +463,10 @@ describe('RH-009 / RH-010 acquisition and lease seams', () => {
       machineId: 'M-LEASE',
     });
     expect(lease.code).toBe('OK');
-    expect(machineOf(lease.state, 'M-LEASE').leased).toBe(true);
+    const leaseId = String(dataOf(lease)['machineId']);
+    expect(machineOf(lease.state, leaseId).leased).toBe(true);
     const list = invoke('list_machine_auction', lease.state, {
-      machineId: 'M-LEASE',
+      machineId: leaseId,
     });
     expect(list.code).toBe('LEASED_MACHINE');
   });

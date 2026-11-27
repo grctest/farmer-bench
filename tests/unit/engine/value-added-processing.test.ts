@@ -110,6 +110,13 @@ describe('value-added processing', () => {
           unit: 'kg',
           valueCents: 100,
         },
+        {
+          id: 'LOT-WRONG-2',
+          productId: 'milk',
+          quantity: 500,
+          unit: 'kg',
+          valueCents: 100,
+        },
       ],
     };
     const partial = processValueAddedBatch(
@@ -129,10 +136,19 @@ describe('value-added processing', () => {
         lineId
       ],
     ).toBe(120);
-    const second = processValueAddedBatch(
+    // Re-running the same source lot is a duplicate; a fresh lot on the same
+    // day is the path that hits the published daily capacity.
+    const duplicate = processValueAddedBatch(
       partial.state,
       lineId,
       'LOT-WRONG',
+      state.clock,
+    );
+    expect(duplicate).toMatchObject({ ok: false, code: 'DUPLICATE_BATCH' });
+    const second = processValueAddedBatch(
+      partial.state,
+      lineId,
+      'LOT-WRONG-2',
       state.clock,
     );
     expect(second).toMatchObject({ ok: false, code: 'CAPACITY_EXCEEDED' });

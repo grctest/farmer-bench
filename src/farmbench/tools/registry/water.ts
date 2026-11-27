@@ -1,21 +1,79 @@
 /** Water-right acquisition, well testing and status tools. */
 import {
   selectWaterSource,
+  waterSourceById,
+  waterSourceCostCents,
+  waterSourceDailyCapacityLpm,
   waterSourceDroughtAvailability,
   waterSourceReliableFlowLpm,
 } from '../../catalog/water.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   acquireWaterRight,
   DEFAULT_WELL_FLOW_LPM,
   droughtSeverityForState,
   irrigationWindowAdvice,
+  LITRES_PER_ACRE_MM,
+  LITRES_PER_ML,
   type WaterSourceLike,
 } from '../../engine/water-rights.ts';
-import type { OrderedToolDefinition } from '../registry-types.ts';
+import type {
+  OrderedToolDefinition,
+  ToolInvocationContext,
+} from '../registry-types.ts';
 import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
 
 const WELL_TEST_COST_CENTS = 25_000;
+
+/**
+ * Published ceiling on a single right purchase (crop years).
+ * Purpose: keeps the purchase price a safe integer before the ledger call.
+ * Owner: tools/registry/water.ts; provisional validation bound, not a
+ * calibrated catalog value. Sync: a caller above the bound is rejected with a
+ * typed VALIDATION_ERROR instead of reaching `postLedgerEntry`.
+ */
+export const MAX_WATER_RIGHT_YEARS = 10;
+
+/**
+ * Catalog-derived capacity baseline for a field with no recorded well.
+ * Purpose: a domestic well bought on a home_yard field must not be reported as
+ * a spurious regression against the provisional 3,000 LPM default. Owner:
+ * water tool registry. Sync: existing wells stay authoritative, so a real
+ * downgrade (for example 420 -> 150 LPM) still trips the regression guard.
+ */
+export function parityWellCapacityLpm(
+  state: FarmState,
+  fieldId: string,
+  context?: ToolInvocationContext,
+): number {
+  const existing = state.water?.wells?.find(
+    (well) => well.id === `WELL-${fieldId}`,
+  )?.capacityLpm;
+  if (existing !== undefined) return existing;
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  const features =
+    context?.catalog?.parcels.parcels.find(
+      (parcel) => parcel.id === field?.parcelId,
+    )?.features ?? field?.parcelFeatures;
+  const sourceId = features?.includes('home_yard')
+    ? 'domestic_well'
+    : features?.includes('irrigation_pivot')
+      ? 'river_surface_right'
+      : undefined;
+  if (sourceId !== undefined && context?.catalog !== undefined) {
+    const source = waterSourceById(context.catalog.water, sourceId);
+    // Purchased capacity is the reliability-adjusted catalog flow, so the
+    // baseline must use the same authority (domestic_well 150 LPM at its
+    // published reliability yields 138 LPM, not a 3,000 LPM default).
+    if (source !== undefined) {
+      return Math.round(
+        waterSourceReliableFlowLpm(source, source.reliability_pct / 100),
+      );
+    }
+  }
+  return DEFAULT_WELL_FLOW_LPM;
+}
 
 /** Source to engine. */
 function sourceToEngine(source: {
@@ -49,11 +107,60 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Return water rights, well capacity, annual use and recent irrigation energy.',
       invoke: (state, _args, context) => {
-        const requiredMl =
-          (state.water?.rights ?? []).reduce(
-            (sum, right) => sum + right.annualLimitMl,
+        const rights = state.water?.rights ?? [];
+        const severity = droughtSeverityForState(state);
+        // Crop-stage demand is the soil's remaining fill to field capacity,
+        // weighted by the published growth-stage value. A farm with no stand
+        // keeps the legacy 25 ML planning allowance.
+        const cropDemandLitres = state.fields.reduce((sum, field) => {
+          if (field.cropStand === undefined) return sum;
+          const deficitMm = Math.max(
             0,
-          ) || 25;
+            field.soil.fieldCapacityMm - field.soil.waterMm,
+          );
+          const weight = irrigationWindowAdvice(
+            field.cropStand.cropId,
+            field.cropStand.stage,
+          ).weight;
+          return sum + deficitMm * field.acres * LITRES_PER_ACRE_MM * weight;
+        }, 0);
+        const requiredMl =
+          cropDemandLitres > 0
+            ? cropDemandLitres / LITRES_PER_ML
+            : rights.reduce((sum, right) => sum + right.annualLimitMl, 0) || 25;
+        const requiredDailyLpm =
+          cropDemandLitres > 0
+            ? Math.round(cropDemandLitres / 1440)
+            : undefined;
+        const recommended =
+          context?.catalog === undefined
+            ? undefined
+            : selectWaterSource({
+                catalog: context.catalog.water,
+                requiredMl,
+                droughtSeverity: severity,
+                ...(requiredDailyLpm === undefined ? {} : { requiredDailyLpm }),
+              });
+        const sources =
+          context?.catalog === undefined
+            ? []
+            : context.catalog.water.sources.map((source) => ({
+                id: source.id,
+                sourceType: source.source_type,
+                reliabilityPct: source.reliability_pct,
+                droughtSeverity: severity,
+                availabilityFactor: waterSourceDroughtAvailability(
+                  source,
+                  severity,
+                ),
+                reliableFlowLpm: waterSourceReliableFlowLpm(
+                  source,
+                  source.reliability_pct / 100,
+                ),
+                capacityLpm: waterSourceDailyCapacityLpm(source, severity),
+                costCentsPerMl: waterSourceCostCents(source, 1),
+                recommended: recommended?.id === source.id,
+              }));
         return {
           state,
           code: 'OK',
@@ -66,13 +173,19 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             ...(context?.catalog === undefined
               ? {}
               : {
-                  recommendedSourceId:
-                    selectWaterSource({
-                      catalog: context.catalog.water,
-                      requiredMl,
-                      droughtSeverity: droughtSeverityForState(state),
-                    })?.id ?? null,
+                  recommendedSourceId: recommended?.id ?? null,
+                  requiredMl,
+                  ...(requiredDailyLpm === undefined
+                    ? {}
+                    : { requiredDailyLpm }),
+                  sources,
                 }),
+            rights: rights.map((right) => ({
+              rightId: right.id,
+              remainingLitres: Math.round(
+                Math.max(0, right.annualLimitMl - right.usedMl) * LITRES_PER_ML,
+              ),
+            })),
             fields: state.fields.map((field) => ({
               fieldId: field.id,
               ...(field.cropStand === undefined
@@ -106,9 +219,10 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
         if (field === undefined) {
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
         }
-        const source = context?.catalog?.water.sources.find(
-          (candidate) => candidate.id === sourceId,
-        );
+        const source =
+          context?.catalog === undefined
+            ? undefined
+            : waterSourceById(context.catalog.water, sourceId);
         if (source === undefined) {
           return { state, code: 'UNKNOWN_SOURCE', data: { sourceId } };
         }
@@ -120,12 +234,35 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             data: { field: 'acres', fieldAcres: field.acres, acres },
           };
         }
-        const years = Math.max(1, Math.floor(numberArg(input, 'years', 1)));
+        const yearsRaw = Math.max(1, Math.floor(numberArg(input, 'years', 1)));
+        if (!Number.isFinite(yearsRaw) || yearsRaw > MAX_WATER_RIGHT_YEARS) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'years',
+              reason: `years must be at most ${MAX_WATER_RIGHT_YEARS}`,
+              maximum: MAX_WATER_RIGHT_YEARS,
+              years: yearsRaw,
+            },
+          };
+        }
+        const years = yearsRaw;
         const costCents = Math.round(
           source.annual_limit_ml * 2_500 * years +
             source.max_flow_lpm * 100 * years +
             acres * 1_000,
         );
+        if (!Number.isSafeInteger(costCents) || costCents <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'years',
+              reason: 'purchase price is not a safe integer',
+            },
+          };
+        }
         if (state.finance.cashCents < costCents) {
           return {
             state,
@@ -137,17 +274,38 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const severity = droughtSeverityForState(state);
+        const availabilityFactor = waterSourceDroughtAvailability(
+          source,
+          severity,
+        );
         const reliableFlowLpm = waterSourceReliableFlowLpm(
           source,
           source.reliability_pct / 100,
         );
-        const capacityLpm = Math.round(
-          reliableFlowLpm * waterSourceDroughtAvailability(source, severity),
+        // Design capacity is permanent state: the drought cut is recorded for
+        // advice but applied once, transiently, at settlement. Availability
+        // zero is a hard rejection, never a zero-capacity well.
+        const deliverableCapacityLpm = waterSourceDailyCapacityLpm(
+          source,
+          severity,
         );
-        const priorCapacityLpm =
-          (state.water?.wells ?? []).find(
-            (well) => well.id === `WELL-${fieldId}`,
-          )?.capacityLpm ?? DEFAULT_WELL_FLOW_LPM;
+        if (deliverableCapacityLpm <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              fieldId,
+              sourceId,
+              rejectionCode: 'SOURCE_UNAVAILABLE_DROUGHT',
+              droughtSeverity: severity,
+              availabilityFactor,
+              reason:
+                'source has no deliverable capacity under the active drought; wait for the drought to end or choose another source',
+            },
+          };
+        }
+        const capacityLpm = Math.round(reliableFlowLpm);
+        const priorCapacityLpm = parityWellCapacityLpm(state, fieldId, context);
         const capacityRegression = capacityLpm < priorCapacityLpm;
         if (capacityRegression && input['allowCapacityRegression'] === false) {
           return {
@@ -173,6 +331,16 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
           state.clock.day,
           capacityLpm,
         );
+        const rightWithTariff = {
+          ...acquired.right,
+          energyCostCentsPerKwh: source.energy_cost_cents_per_kwh,
+        };
+        const waterWithTariff: typeof acquired.water = {
+          ...acquired.water,
+          rights: (acquired.water.rights ?? []).map((candidate) =>
+            candidate.id === acquired.right.id ? rightWithTariff : candidate,
+          ),
+        };
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
@@ -185,7 +353,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state: {
             ...state,
-            water: acquired.water,
+            water: waterWithTariff,
             ledger,
             finance: {
               ...state.finance,
@@ -201,15 +369,32 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             costCents,
             annualLimitMl: acquired.right.annualLimitMl,
             capacityLpm: acquired.well.capacityLpm,
+            parityBasisLpm: priorCapacityLpm,
             reliableFlowLpm,
             droughtSeverity: severity,
+            availabilityFactor,
+            droughtAdjustedCapacityLpm: deliverableCapacityLpm,
+            energyCostCentsPerKwh: source.energy_cost_cents_per_kwh,
+            ...(input['energyCostCentsPerKwh'] !== undefined ||
+            input['energy_cost_cents_per_kwh'] !== undefined
+              ? { ignoredArgs: ['energyCostCentsPerKwh'] }
+              : {}),
             ...(capacityRegression && input['allowCapacityRegression'] !== true
               ? {
                   warnings: [
                     `capacity_regression:${priorCapacityLpm}->${capacityLpm} LPM; pass allowCapacityRegression to accept`,
                   ],
                 }
-              : {}),
+              : input['allowCapacityRegression'] !== true &&
+                  !capacityRegression &&
+                  capacityLpm < DEFAULT_WELL_FLOW_LPM &&
+                  priorCapacityLpm !== DEFAULT_WELL_FLOW_LPM
+                ? {
+                    warnings: [
+                      `capacity_regression:provisional-default-${DEFAULT_WELL_FLOW_LPM}->${capacityLpm} LPM; catalog parity baseline is ${priorCapacityLpm} LPM`,
+                    ],
+                  }
+                : {}),
           },
         };
       },

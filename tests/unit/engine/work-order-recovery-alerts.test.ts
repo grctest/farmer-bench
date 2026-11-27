@@ -26,6 +26,12 @@ async function plantedState(): Promise<FarmState> {
       ],
     },
   });
+  const configured = await invokeTool(session, 'configure_machine', {
+    machineId: 'row_crop_tractor_150',
+    attachmentId: 'planter_8row',
+    operation: 'plant',
+  });
+  expect(configured.code).toBe('OK');
   const planted = await invokeTool(session, 'plant_field', {
     field_id: 'F-001',
     crop: 'corn_early',

@@ -6,6 +6,11 @@
  * grants twelfth, CRP fifteenth in the Night order.
  */
 
+import {
+  CALIBRATED_PROGRAMS,
+  CRP_PAYMENT_DAY,
+  crpAnnualPaymentCents,
+} from '../calibrated-finance.ts';
 import { PATRONAGE_CASH_PCT, patronageSplitCents } from '../coop.ts';
 import { coopPatronageCents } from '../coop-system.ts';
 import { applyEffects } from '../effects.ts';
@@ -60,6 +65,32 @@ export function patronageNight(
       const totalPatronage = coopPatronageCents(eligibleBushels);
       if (totalPatronage > 0) {
         const split = patronageSplitCents(totalPatronage, PATRONAGE_CASH_PCT);
+        next = {
+          ...next,
+          extendedSystems: {
+            ...next.extendedSystems,
+            coop: {
+              ...coop,
+              equityCents: coop.equityCents + split.equityCents,
+              cashPatronageCents:
+                (coop.cashPatronageCents ?? 0) + split.cashCents,
+              patronizedBushels:
+                (coop.patronizedBushels ?? 0) + eligibleBushels,
+              lastPatronageYearIndex: clock.yearIndex,
+            },
+          },
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-COOP-PATRONAGE-${clock.yearIndex}`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'COOP_PATRONAGE',
+              message: `Cooperative patronage: ${split.cashCents}c cash, ${split.equityCents}c equity`,
+            },
+          ],
+        };
         next = applyEffects(
           next,
           [
@@ -102,32 +133,6 @@ export function patronageNight(
           ],
           clock,
         );
-        next = {
-          ...next,
-          extendedSystems: {
-            ...next.extendedSystems,
-            coop: {
-              ...coop,
-              equityCents: coop.equityCents + split.equityCents,
-              cashPatronageCents:
-                (coop.cashPatronageCents ?? 0) + split.cashCents,
-              patronizedBushels:
-                (coop.patronizedBushels ?? 0) + eligibleBushels,
-              lastPatronageYearIndex: clock.yearIndex,
-            },
-          },
-          notices: [
-            ...next.notices,
-            {
-              id: `NOTICE-COOP-PATRONAGE-${clock.yearIndex}`,
-              day: clock.day,
-              yearIndex: clock.yearIndex,
-              phase: clock.phase,
-              code: 'COOP_PATRONAGE',
-              message: `Cooperative patronage: ${split.cashCents}c cash, ${split.equityCents}c equity`,
-            },
-          ],
-        };
       } else {
         next = {
           ...next,
@@ -261,23 +266,41 @@ export function grantReceiptsNight(
   return next;
 }
 
+/**
+ * CRP payment day derived from the calibrated payment month. Purpose: the
+ * published October sweep must be the authority instead of an inline day
+ * literal. Owner: finance/transfers-night. Sync: month comes from
+ * CALIBRATED_PROGRAMS.crp.paymentMonth; legacy day 200 remains an accepted
+ * alias for older fixtures but pays at most once per year.
+ */
+export function crpPaymentDay(): number {
+  const month = CALIBRATED_PROGRAMS.crp.paymentMonth;
+  return Math.round(((month - 1) / 12) * 365) + 1;
+}
+
 /** Pays CRP annual rental, withholding on planted-cover breaches. */
 export function crpRentalNight(
   state: FarmState,
   ctx: FinanceNightContext,
 ): FarmState {
-  // CRP annual rental: enrolled parcels pay on day 200, including leased
-  // parcels that carry an active conservation-restricted lease.
-  // Provisional $150/acre; mirrors the enroll_crp tool quote.
+  // CRP annual rental: enrolled parcels pay on the published October sweep,
+  // including leased parcels that carry an active conservation-restricted lease.
+  // The rate and annual cap come from the calibrated central-Iowa band shared
+  // with quotes, so an underpaid provisional $150/acre cannot persist.
   // Cash-crop planting on enrolled cover voids the rental: no payment,
   // a $250 breach fine (or the lease clawback), and unenrollment.
   const clock = ctx.clock;
   let next = state;
-  if (clock.day === 200) {
+  const paidKey = `crp_paid:${clock.yearIndex}`;
+  if ((next.programsState?.funds?.[paidKey] ?? 0) === 1) return next;
+  const paymentDue =
+    clock.day === crpPaymentDay() || clock.day === CRP_PAYMENT_DAY;
+  if (paymentDue) {
     const enrolled = (next.programsState?.applications ?? []).filter(
       (application) => application.startsWith('crp:'),
     );
     const unenrolled: string[] = [];
+    let remainingCapCents = CALIBRATED_PROGRAMS.crp.annualCapCents;
     for (const key of enrolled) {
       const parcelId = key.slice('crp:'.length);
       const parcel = next.land.parcels.find(
@@ -340,8 +363,12 @@ export function crpRentalNight(
         };
         continue;
       }
-      const amount = parcel.acres * 15000;
+      const amount = Math.min(
+        remainingCapCents,
+        crpAnnualPaymentCents(parcel.acres),
+      );
       if (amount <= 0) continue;
+      remainingCapCents -= amount;
       next = applyEffects(
         next,
         [
@@ -376,6 +403,13 @@ export function crpRentalNight(
         },
       };
     }
+    next = {
+      ...next,
+      programsState: {
+        applications: next.programsState?.applications ?? [],
+        funds: { ...(next.programsState?.funds ?? {}), [paidKey]: 1 },
+      },
+    };
   }
   return next;
 }

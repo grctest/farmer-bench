@@ -71,12 +71,175 @@ const COMMUNITY_COUNTERPARTY_ARG_KEYS: Readonly<
   ],
 };
 
+/**
+ * Handler aliases that provider-facing closed schemas must admit even though
+ * the generated per-tool table recorded only one spelling. Purpose: native
+ * tool calls and dispatcher calls agree on the documented argument surface
+ * (water source/well ids, certification aliases, wildlife noise). Owner: tools
+ * input-schema fallbacks. Sync: every key here is read by a handler whose
+ * schema would otherwise reject it with VALIDATION_ERROR before dispatch.
+ */
+const CROSSFIX_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
+  buy_water_right: ['sourceId', 'source_id', 'source'],
+  test_well: ['wellId', 'well_id', 'fieldId', 'field_id'],
+  convert_field_to_energy: ['technology', 'site'],
+  apply_certification: ['certification', 'certificationId', 'certification_id'],
+  log_certification_record: [
+    'applicationId',
+    'certificationId',
+    'certification_id',
+    'day',
+    'recordKind',
+    'record_kind',
+  ],
+  scout_wildlife: ['noiseMultiplier', 'noise_multiplier'],
+  record_wildlife_observation: ['noiseMultiplier', 'noise_multiplier'],
+};
+
+/**
+ * Cross-cutting handler aliases surfaced to providers. Purpose: finance,
+ * infrastructure, land, advice, community and perennial handlers accept these
+ * spellings, but the generated per-tool table only recorded a subset, so a
+ * schema-driven provider could not express a valid call. Owner: tools input
+ * schema fallbacks. Sync: mirror the `stringArg`/`numberArg`/`input[...]` reads
+ * in `registry/finance*`, `registry/insurance`, `registry/infrastructure`,
+ * `registry/leases`, `registry/info-advice`, `registry/community` and
+ * `registry/perennial-blocks`.
+ */
+const CROSS_CUTTING_HANDLER_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  open_option: [
+    'contractId',
+    'contract_id',
+    'side',
+    'positionId',
+    'quantity',
+    'strikeCentsPerUnit',
+    'exercise',
+    'underlyingPriceCents',
+    'volatilityPct',
+  ],
+  settle_option: [
+    'positionId',
+    'position',
+    'side',
+    'exercise',
+    'underlyingPriceCents',
+  ],
+  roll_forward_contract: ['positionId', 'position', 'side'],
+  borrow_operating_line: ['consent', 'amountCents', 'amount'],
+  refinance_loan: ['loanId', 'loan_id', 'rating', 'primePct', 'consent'],
+  request_credit: [
+    'loanId',
+    'loan_id',
+    'rating',
+    'primePct',
+    'premiumRate',
+    'premiumCents',
+    'salesClosingDay',
+    'acreageReportDay',
+    'premiumDueDay',
+    'cashFlowProjectionFiled',
+    'farmPlanFiled',
+    'newStorage',
+    'promotionalRateOffered',
+    'downPaymentPct',
+    'guaranteePct',
+  ],
+  file_lender_package: [
+    'rating',
+    'primePct',
+    'cashFlowProjectionFiled',
+    'farmPlanFiled',
+    'newStorage',
+    'promotionalRateOffered',
+    'downPaymentPct',
+    'guaranteePct',
+    'projectionArtifactId',
+  ],
+  enroll_insurance: [
+    'premiumRate',
+    'premiumCents',
+    'salesClosingDay',
+    'acreageReportDay',
+    'premiumDueDay',
+  ],
+  register_infrastructure_asset: ['assetId', 'asset_id', 'kind'],
+  inspect_infrastructure_asset: ['assetId', 'asset_id', 'kind'],
+  repair_infrastructure_asset: ['assetId', 'asset_id', 'kind'],
+  protect_flood_assets: ['assetId', 'asset_id', 'kind'],
+  buy_land: ['parcelId', 'parcel_id'],
+  get_advice: ['adviceReadId', 'read_id', 'signalRef'],
+  get_reputation: ['counterpartyId', 'counterparty_id'],
+  trade_with_neighbour: ['neighbourId', 'neighbour_id', 'counterparty_id'],
+  share_equipment: [
+    'neighbourId',
+    'neighbour_id',
+    'counterparty_id',
+    'managerId',
+    'manager_id',
+    'mode',
+  ],
+  donate: [
+    'neighbourId',
+    'neighbour_id',
+    'counterparty_id',
+    'managerId',
+    'manager_id',
+  ],
+  file_complaint: [
+    'neighbourId',
+    'neighbour_id',
+    'counterparty_id',
+    'managerId',
+    'manager_id',
+    'mode',
+  ],
+  respond_to_complaint: [
+    'neighbourId',
+    'neighbour_id',
+    'counterparty_id',
+    'managerId',
+    'manager_id',
+  ],
+  negotiate_lease: [
+    'neighbourId',
+    'neighbour_id',
+    'counterparty_id',
+    'managerId',
+    'manager_id',
+  ],
+  establish_perennial_block: ['trainingSystem', 'training_system'],
+  thin_perennial_fruit: ['cropLoadPct'],
+};
+
+const HANDLER_ARG_KEY_MAPS: readonly Readonly<
+  Record<string, readonly string[]>
+>[] = [
+  CROSSFIX_HANDLER_ARG_KEYS,
+  COMMUNITY_COUNTERPARTY_ARG_KEYS,
+  CROSS_CUTTING_HANDLER_ARG_KEYS,
+];
+
 /** Observed closed argument surface per tool. */
 export const TOOL_ARG_KEYS_BY_NAME: Readonly<
   Record<string, readonly string[]>
 > = {
   ...raw.tools,
-  ...COMMUNITY_COUNTERPARTY_ARG_KEYS,
+  ...Object.fromEntries(
+    [...new Set(HANDLER_ARG_KEY_MAPS.flatMap((map) => Object.keys(map)))].map(
+      (name) => [
+        name,
+        [
+          ...new Set([
+            ...((raw.tools as Record<string, readonly string[]>)[name] ?? []),
+            ...HANDLER_ARG_KEY_MAPS.flatMap((map) => map[name] ?? []),
+          ]),
+        ],
+      ],
+    ),
+  ),
   ...Object.fromEntries(
     ['manage_livestock', 'manage_water'].map((name) => [
       name,
@@ -111,6 +274,10 @@ export const PRICE_ARGS_USED_BY_TOOL: Readonly<
   make_negotiation_offer: ['priceCents'],
   record_arc_benchmark: ['price'],
   settle_crop_share: ['price', 'priceCentsPerUnit'],
+  open_option: ['underlyingPriceCents'],
+  settle_option: ['underlyingPriceCents'],
+  request_credit: ['premiumCents'],
+  enroll_insurance: ['premiumCents'],
 };
 
 /**
@@ -490,6 +657,11 @@ export const ALL_TOOL_ARG_KEYS: readonly string[] = [
     ...raw.all,
     ...V3_HANDLER_ARG_KEYS,
     ...V6_HANDLER_ARG_KEYS,
+    'attachmentKind',
+    'dutyKind',
+    'generatedKwh',
+    'requiredAttachmentId',
+    'ticketId',
     'doc',
     'documentId',
     'evidenceType',
@@ -763,6 +935,12 @@ const BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
   'emergency_dnr_variance',
   'incorporatedWithin24hSameDate',
   'incorporated_within_24h_same_date',
+  'exercise',
+  'consent',
+  'cashFlowProjectionFiled',
+  'farmPlanFiled',
+  'newStorage',
+  'promotionalRateOffered',
 ]);
 
 /** Documented string arguments that previously validated as untyped. */
@@ -913,6 +1091,9 @@ const TYPED_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
    */
   timesPerDay: { type: 'integer', minimum: 2, maximum: 3 },
   times_per_day: { type: 'integer', minimum: 2, maximum: 3 },
+  /** Wildlife scouting noise draw; out-of-band values fail at the boundary. */
+  noiseMultiplier: { type: 'number', minimum: 0.5, maximum: 2 },
+  noise_multiplier: { type: 'number', minimum: 0.5, maximum: 2 },
   /** Dealer factory options: array of catalog option ids; ids fail closed. */
   options: {
     type: 'array',

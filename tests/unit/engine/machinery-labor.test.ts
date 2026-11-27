@@ -62,7 +62,8 @@ describe('machinery', () => {
     expect(machineWorkRateFactor(70)).toBe(1);
     expect(machineWorkRateFactor(55)).toBeCloseTo(0.85, 12);
     expect(machineWorkRateFactor(40)).toBe(0.8);
-    expect(machineWorkRateFactor(20)).toBe(0.8);
+    // Below the published grounding floor a machine cannot work at all.
+    expect(machineWorkRateFactor(20)).toBe(0);
   });
 
   test('zero operating hours have no breakdown risk', () => {

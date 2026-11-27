@@ -2,6 +2,7 @@
 // @lat: [[land-water#Water operations]]
 
 import type { FarmState } from '../../engine/state/types.ts';
+import { setOutletBlocked } from '../../engine/tile-drainage.ts';
 import {
   armFrostProtection,
   checkStockWater,
@@ -12,6 +13,11 @@ import {
   waterOpsAlerts,
   waterOpsFor,
 } from '../../engine/water-operations.ts';
+import {
+  frostGuardActiveOn,
+  frostProtectionEligibility,
+} from '../../engine/water-rights.ts';
+import { dailyWeather } from '../../engine/weather.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -42,7 +48,26 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
         switch (action) {
           case 'frost': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-            const result = armFrostProtection(state, fieldId, state.clock);
+            const field = state.fields.find((item) => item.id === fieldId);
+            const eligibility = frostProtectionEligibility({
+              ...(field?.cropStand === undefined
+                ? {}
+                : { cropId: field.cropStand.cropId }),
+              forecastMinC: dailyWeather(seed, state.clock.day).tMinC,
+            });
+            if (!eligibility.eligible) {
+              return {
+                state,
+                code: eligibility.code,
+                data: { fieldId, thresholdC: eligibility.thresholdC ?? null },
+              };
+            }
+            const result = armFrostProtection(
+              state,
+              fieldId,
+              state.clock,
+              field?.cropStand?.cropId,
+            );
             return result.ok
               ? {
                   state: result.state,
@@ -145,10 +170,35 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
               fieldId,
               action === 'block',
             );
+            if (!result.ok) {
+              return {
+                state: result.state,
+                code: result.code,
+                data: { fieldId, ...result.data },
+              };
+            }
+            // The pure tile helper is the single writer of the blocked-outlet
+            // seam; `setDrainageBlocked` only locates and validates the field.
+            const fields = result.state.fields.map((field) =>
+              field.id === fieldId && field.drainage !== undefined
+                ? {
+                    ...field,
+                    drainage: setOutletBlocked(
+                      field.drainage,
+                      action === 'block',
+                    ),
+                  }
+                : field,
+            );
             return {
-              state: result.state,
-              code: result.ok ? ('OK' as const) : result.code,
-              data: { fieldId, ...result.data },
+              state: { ...result.state, fields },
+              code: 'OK' as const,
+              data: {
+                fieldId,
+                ...result.data,
+                outletBlocked: action === 'block',
+                enablingTool: action === 'block' ? 'unblock' : 'block',
+              },
             };
           }
           case 'status': {
@@ -160,6 +210,18 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                 frostArms: ops.frostArms,
                 troughChecks: ops.troughChecks.slice(-3),
                 heatedTroughs: ops.heatedTroughs,
+                frostGuards: state.fields
+                  .filter((field) =>
+                    frostGuardActiveOn(
+                      field.frostGuardOrdinal,
+                      state.clock.yearIndex,
+                      state.clock.day,
+                    ),
+                  )
+                  .map((field) => ({
+                    fieldId: field.id,
+                    survivalFactor: field.frostGuardSurvivalFactor ?? null,
+                  })),
                 pivots: state.fields
                   .filter((field) => field.pivotUniformityPct !== undefined)
                   .map((field) => ({

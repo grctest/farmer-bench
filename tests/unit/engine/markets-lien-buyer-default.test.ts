@@ -280,17 +280,31 @@ describe('market channels lien guard', () => {
     );
     if (entry === undefined) throw new Error('missing sell_direct');
     void marketsToolEntries;
+    // The lien guard keys on the resolved lot id, not the crop description,
+    // and a direct channel must belong to the loaded catalog.
+    const lotId = 'L-LIEN-PUMPKIN';
     const pledged: FarmState = {
       ...run.state,
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: lotId,
+          productId: 'pumpkin',
+          quantity: 100,
+          unit: 'lb',
+          valueCents: 100_000,
+          grade: 'grade_1',
+        },
+      ],
       programsState: {
-        applications: ['collateral_pledge:corn'],
+        applications: [`collateral_pledge:${lotId}`],
         funds: {},
       },
     };
     const result = entry.tool.invoke(
       pledged,
-      { channel: 'x', crop: 'corn' },
-      undefined,
+      { channel: 'direct_local', crop: 'pumpkin', quantity: 10 },
+      { catalog: run.catalog, seed: run.seed },
     );
     expect(result.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
   });

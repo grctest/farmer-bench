@@ -45,8 +45,39 @@ export const COUNTERPARTY = {
 export type ReputationCounterparty =
   (typeof COUNTERPARTY)[keyof typeof COUNTERPARTY];
 
+/**
+ * Per-day regulator violation marks.
+ * Purpose: compliance files one missed obligation through two writers, so the
+ * second writer must not apply a second published hit to the same score.
+ * Owner: engine/reputation.ts. Sync: keyed by violation kind and absolute run
+ * day; only negative regulator adjustments whose reason names that kind are
+ * suppressed.
+ */
+interface ViolationHitMark {
+  readonly day: number;
+  readonly hit: number;
+}
+
+type ReputationWithViolationMarks = ReputationState & {
+  readonly violationMarks?: Readonly<Record<string, ViolationHitMark>>;
+};
+
+/** Absolute run day used by the one-hit-per-violation seam. */
+function reputationAbsoluteDay(clock: SimClock): number {
+  return clock.yearIndex * 365 + clock.day;
+}
+
 /** Neutral starting score for a counterparty with no history. */
 export const DEFAULT_REPUTATION_SCORE = 50;
+
+/**
+ * Reputation key used for lender defaults.
+ * Purpose: credit defaults need a stable reader/writer key that is created on
+ * first write, so an untouched farm keeps its seeded reputation graph and its
+ * golden state snapshot. Owner: reputation domain. Sync: readers must use this
+ * exact key; it is deliberately not pre-seeded by createReputationState.
+ */
+export const LENDER_REPUTATION_KEY = 'lender';
 
 /** Shared reputation min score constant used across reputation calculations. */
 export const REPUTATION_MIN_SCORE = 0;
@@ -137,10 +168,14 @@ export function landlordReputationKey(
   state: FarmState,
   leaseId?: string,
 ): string {
-  if (leaseId === undefined) return COUNTERPARTY.landlord;
-  const lease = state.leases?.agreements.find(
-    (candidate) => candidate.leaseId === leaseId,
-  );
+  const agreements = state.leases?.agreements ?? [];
+  if (leaseId === undefined) {
+    // NAV and generic readers have no lease argument; resolve the named lessor
+    // of the first agreement so the priced bucket cannot silently read the
+    // abstract fallback while every lease writer uses the named id.
+    return agreements[0]?.landlordId ?? COUNTERPARTY.landlord;
+  }
+  const lease = agreements.find((candidate) => candidate.leaseId === leaseId);
   return lease?.landlordId ?? COUNTERPARTY.landlord;
 }
 
@@ -173,6 +208,17 @@ export function adjustReputation(
   }
   if (!Number.isFinite(delta)) {
     throw new RangeError('reputation delta must be finite');
+  }
+  if (counterpartyId === COUNTERPARTY.regulator && delta < 0) {
+    const marks =
+      (state.reputation as ReputationWithViolationMarks | undefined)
+        ?.violationMarks ?? {};
+    const day = reputationAbsoluteDay(clock);
+    const alreadyCharged = Object.entries(marks).some(
+      ([kind, mark]) =>
+        mark.day === day && (reason === kind || reason.startsWith(`${kind} `)),
+    );
+    if (alreadyCharged) return state;
   }
   const current = getCounterpartyReputation(state, counterpartyId);
   const nextScore = clampScore(current.score + Math.round(delta));
@@ -225,14 +271,54 @@ export function recordViolationReputation(
   state: FarmState,
   violationKind: string,
   severe = false,
+  clock: SimClock = state.clock,
 ): FarmState {
   const hit = severe ? 12 : 4;
-  return adjustReputation(
+  const charged = adjustReputation(
     state,
     COUNTERPARTY.regulator,
     -hit,
     `violation: ${violationKind}`,
+    clock,
   );
+  const reputation = charged.reputation as ReputationWithViolationMarks;
+  const marked: ReputationWithViolationMarks = {
+    ...reputation,
+    violationMarks: {
+      ...(reputation.violationMarks ?? {}),
+      [violationKind]: { day: reputationAbsoluteDay(clock), hit },
+    },
+  };
+  return { ...charged, reputation: marked as ReputationState };
+}
+
+/**
+ * Single authority for processor standing. Purpose: every welfare, clawback
+ * and processor-facing consequence writes the same keyed record, so callers
+ * cannot bypass the score by inlining a raw adjustment. Owner: reputation
+ * domain. Sync: uses COUNTERPARTY.processor and the bounded adjustReputation.
+ */
+export function recordProcessorStanding(
+  state: FarmState,
+  delta: number,
+  reason: string,
+): FarmState {
+  return adjustReputation(state, COUNTERPARTY.processor, delta, reason);
+}
+
+/**
+ * Single authority for input-supplier standing. Purpose: a settled or
+ * cancelled purchase writes the same key the availability and price readers
+ * use, so a supplier cannot be credited without a real order. Owner:
+ * reputation domain. Sync: uses COUNTERPARTY.inputSupplier and the bounded
+ * adjustReputation with no caller-supplied score.
+ */
+export function recordInputSupplierStanding(
+  state: FarmState,
+  delta: number,
+  reason: string,
+): FarmState {
+  return adjustReputation(state, COUNTERPARTY.inputSupplier, delta, reason);
 }
 
 /** Records a serious welfare finding against the farm's buyer/processor. */
@@ -242,16 +328,10 @@ export function recordWelfareReputation(
   welfareScore: number,
 ): FarmState {
   if (welfareScore >= 50) {
-    return adjustReputation(
-      state,
-      COUNTERPARTY.processor,
-      1,
-      `welfare standard met: ${herdId}`,
-    );
+    return recordProcessorStanding(state, 1, `welfare standard met: ${herdId}`);
   }
-  return adjustReputation(
+  return recordProcessorStanding(
     state,
-    COUNTERPARTY.processor,
     -Math.max(1, Math.round((50 - welfareScore) / 10)),
     `welfare below standard: ${herdId}`,
   );

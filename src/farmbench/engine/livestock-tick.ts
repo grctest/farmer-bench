@@ -381,7 +381,12 @@ function herdHasTickReserves(
   if (tick.night && !waterOk) {
     const clock = tick.context.completedClock;
     const failed = water.failed;
-    const code = failed ? 'WATER_SYSTEM_FAILED' : 'STOCK_WATER_FROZEN';
+    const pumpFailed = water.failedPumpAssetIds.length > 0;
+    const code = failed
+      ? pumpFailed
+        ? 'STOCK_WATER_PUMP_FAILED'
+        : 'WATER_SYSTEM_FAILED'
+      : 'STOCK_WATER_FROZEN';
     tick.notices.push({
       id: uniqueNoticeId(
         `NOTICE-${code}-${herd.id}-${clock.yearIndex}-${clock.day}`,
@@ -392,8 +397,16 @@ function herdHasTickReserves(
       phase: clock.phase,
       code,
       message: failed
-        ? `${herd.id} stock water unavailable: water_system failed; use repair_structure`
+        ? pumpFailed
+          ? `${herd.id} stock water unavailable: failed pump ${water.failedPumpAssetIds.join(', ')}; use repair_infrastructure_asset`
+          : `${herd.id} stock water unavailable: water_system failed; use repair_structure`
         : `${herd.id} stock water frozen: only ${water.supplyL} L drinkable of ${waterNeedL} L needed; use heat_trough or thaw`,
+      ...(pumpFailed
+        ? {
+            failedAssetIds: water.failedPumpAssetIds,
+            enablingTool: 'repair_infrastructure_asset',
+          }
+        : {}),
     });
   }
   return feedOk && waterOk;

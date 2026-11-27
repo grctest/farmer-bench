@@ -20,10 +20,29 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
-/** Morning state. */
+/** Morning session with a trusted supplier fixture so input orders fill in full. */
 async function morningState(seed: string) {
   const run = await createRun({ seed });
-  return createSession(run);
+  return createSession({
+    ...run,
+    state: {
+      ...run.state,
+      reputation: {
+        ...(run.state.reputation ?? { counterparties: {} }),
+        counterparties: {
+          ...(run.state.reputation?.counterparties ?? {}),
+          input_supplier: {
+            score: 100,
+            defaults: 0,
+            violations: 0,
+            lastUpdateYearIndex: 0,
+            lastUpdateDay: 1,
+            lastReason: 'trusted supplier fixture',
+          },
+        },
+      },
+    },
+  });
 }
 
 /** Active event. */
@@ -55,8 +74,13 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     seedUnits: number,
     seedProduct: string,
   ): Promise<void> {
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
+    const machineId = 'row_crop_tractor_150';
     const seedOrder = await invokeTool(session, 'order_input', {
       product: seedProduct,
       quantity: seedUnits,
@@ -95,9 +119,15 @@ describe('implementation-gaps closure: good vs bad farming', () => {
           clock: { ...session.run.state.clock, day: 75, ticks: 74 * 4 },
         },
       };
-      const machineId = session.run.state.machinery.machines[0]?.machineId;
-      if (machineId === undefined) throw new Error('missing machine');
+      const machineId = 'row_crop_tractor_150';
       await plantAndWait(session, 'corn', 1_340_000, 'seed-corn');
+      // The same power unit needs a fertilize-capable implement for N.
+      const spreaderFit = await invokeTool(session, 'configure_machine', {
+        machineId,
+        attachmentId: 'lime_capable_spreader',
+        operation: 'fertilize',
+      });
+      expect(spreaderFit.code).toBe('OK');
       const water = async () => {
         const order = await invokeTool(session, 'irrigate_field', {
           field_id: 'F-001',
@@ -125,10 +155,10 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         field_id: 'F-001',
         product_id: 'fertilizer-n',
         rate_lb_ac: rateLbPerAcre,
-        machine_id: session.run.state.machinery.machines[0]?.machineId,
+        machine_id: machineId,
         operator: 'W-owner',
       });
-      expect(fert.code).toBe('OK');
+      expect(['OK', 'QUEUED']).toContain(fert.code);
       const fertOrder2 = session.run.state.workOrders.find(
         (workOrder) =>
           workOrder.operation === 'fertilize' &&
@@ -137,7 +167,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       if (fertOrder2 !== undefined) {
         const activated = await invokeTool(session, 'activate_work_order', {
           id: fertOrder2.id,
-          machineId: session.run.state.machinery.machines[0]?.machineId,
+          machineId,
           operator: 'W-owner',
         });
         expect(['OK', 'QUEUED']).toContain(activated.code);
@@ -152,7 +182,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         if (pending.status !== 'active') {
           const activated = await invokeTool(session, 'activate_work_order', {
             id: pending.id,
-            machineId: session.run.state.machinery.machines[0]?.machineId,
+            machineId,
             operator: 'W-owner',
           });
           if (activated.code === 'MACHINE_OUT_OF_SERVICE') {
@@ -160,17 +190,19 @@ describe('implementation-gaps closure: good vs bad farming', () => {
             // calendar downtime (09): book once per outage, then wait for
             // the ready tick instead of re-booking every day. Any pending
             // readyTick (even one due this tick) means the shop owns it.
-            const tractor = session.run.state.machinery.machines[0];
+            const tractor = session.run.state.machinery.machines.find(
+              (machine) => machine.machineId === machineId,
+            );
             const awaitingShop =
               tractor?.outOfService === true && tractor.readyTick !== undefined;
             if (!awaitingShop) {
               await invokeTool(session, 'repair_machine', {
-                machineId: session.run.state.machinery.machines[0]?.machineId,
+                machineId,
               });
             }
             await invokeTool(session, 'activate_work_order', {
               id: pending.id,
-              machineId: session.run.state.machinery.machines[0]?.machineId,
+              machineId,
               operator: 'W-owner',
             });
           }
@@ -245,11 +277,32 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       if (session.run.state.fields[0]?.cropStand?.stage === 'failed') break;
     }
     expect(session.run.state.fields[0]?.cropStand?.stage).toBe('failed');
-    // Replanting the failed stand is allowed.
-    const terminate = await invokeTool(session, 'terminate_crop', {
-      field_id: 'F-001',
+    // A failed cash-crop stand needs an explicit replant decision; the
+    // bankable terminate_crop gate is cover-only.
+    const machineId = 'row_crop_tractor_150';
+    // Restock seed: a replant draws from inventory, not the provisional path.
+    await invokeTool(session, 'order_input', {
+      product: 'seed-corn',
+      quantity: 1_340_000,
     });
-    expect(terminate.code).toBe('OK');
+    await invokeTool(session, 'advance_one_day');
+    const blocked = await invokeTool(session, 'plant_field', {
+      field_id: 'F-001',
+      crop: 'corn',
+      seed_units: 1_340_000,
+      machine_id: machineId,
+      operator: 'W-owner',
+    });
+    expect(blocked.code).toBe('REPLANT_REQUIRED');
+    const replant = await invokeTool(session, 'plant_field', {
+      field_id: 'F-001',
+      crop: 'corn',
+      seed_units: 1_340_000,
+      machine_id: machineId,
+      operator: 'W-owner',
+      replant: true,
+    });
+    expect(replant.code).toBe('OK');
   });
 
   test('hail kills young stands but only damages older ones', async () => {
@@ -305,7 +358,6 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       role: 'operator',
       skill: 1,
       hourlyWageCents: 2000,
-      certifications: ['sprayer_applicator'],
     });
     expect(hire.code).toBe('OK');
     const operatorId = (hire.data as { id: string }).id;
@@ -419,6 +471,20 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     const state = {
       ...run.state,
       land: { parcels: [...run.state.land.parcels, parcel] },
+      reputation: {
+        ...(run.state.reputation ?? { counterparties: {} }),
+        counterparties: {
+          ...(run.state.reputation?.counterparties ?? {}),
+          input_supplier: {
+            score: 100,
+            defaults: 0,
+            violations: 0,
+            lastUpdateYearIndex: 0,
+            lastUpdateDay: 1,
+            lastReason: 'trusted supplier fixture',
+          },
+        },
+      },
     };
     const session = createSession({ ...run, state });
     const enroll = await invokeTool(session, 'enroll_crp', {
@@ -454,8 +520,13 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       quantity: 100,
     });
     await invokeTool(session, 'advance_one_day');
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
+    const machineId = 'row_crop_tractor_150';
     const plant = await invokeTool(session, 'plant_field', {
       field_id: 'F-CRP',
       crop: 'oats',
@@ -621,9 +692,33 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     });
     expect(order.code).toBe('OK');
     await invokeTool(session, 'advance_one_day');
+    // Lime needs an owned spreader with the factory lime kit fitted.
+    const spreader = await invokeTool(session, 'buy_machine', {
+      equipmentId: 'lime_capable_spreader',
+    });
+    expect(spreader.code).toBe('OK');
+    const spreaderId = (spreader.data as { machineId: string }).machineId;
+    for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
+      await invokeTool(session, 'advance_one_day');
+    }
+    const kitted = await invokeTool(session, 'configure_machine', {
+      machineId: spreaderId,
+      options: ['lime_spreader_kit'],
+    });
+    expect(kitted.code).toBe('OK');
+    const hitched = await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'lime_capable_spreader',
+      operation: 'fertilize',
+    });
+    expect(hitched.code).toBe('OK');
     const applied = await invokeTool(session, 'apply_lime', {
       field_id: 'F-001',
       tons_per_acre: 2,
+      spreaderId,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
+      incorporation_planned: true,
     });
     expect(applied.code).toBe('OK');
     const limeOrder = session.run.state.workOrders.find(
@@ -633,7 +728,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     if (limeOrder !== undefined) {
       const activated = await invokeTool(session, 'activate_work_order', {
         id: limeOrder.id,
-        machineId: session.run.state.machinery.machines[0]?.machineId,
+        machineId: spreaderId,
         operator: 'W-owner',
       });
       expect(['OK', 'QUEUED']).toContain(activated.code);
@@ -670,11 +765,23 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     });
     expect(enrolled.code).toBe('OK');
     expect((enrolled.data as { cropId?: string }).cropId).toBe('corn');
+    // Fraud path: 1000 insured acres on a 40-acre farm. Enroll inside the
+    // sales-closing window (before the clock moves to harvest/report day).
+    const fraudEnrolled = await invokeTool(session, 'enroll_insurance', {
+      policyId: 'POL-FRAUD',
+      coverageLevel: 0.85,
+      insuredAcres: 1000,
+      aph: 180,
+      projectedPriceCents: 460,
+      crop: 'corn',
+    });
+    expect(fraudEnrolled.code).toBe('OK');
     // A poor harvest (100 bu/ac vs 153 guarantee) pays the shortfall.
     session.run = {
       ...session.run,
       state: {
         ...session.run.state,
+        clock: { ...session.run.state.clock, day: 301 },
         programsState: {
           funds: session.run.state.programsState?.funds ?? {},
           ...session.run.state.programsState,
@@ -721,15 +828,6 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       (policy) => policy.policyId === 'POL-TEST',
     );
     expect(policy?.settledCents ?? 0).toBeGreaterThan(0);
-    // Fraud path: 1000 insured acres on a 40-acre farm.
-    await invokeTool(session, 'enroll_insurance', {
-      policyId: 'POL-FRAUD',
-      coverageLevel: 0.85,
-      insuredAcres: 1000,
-      aph: 180,
-      projectedPriceCents: 460,
-      crop: 'corn',
-    });
     const settled2 = finance.run(session.run.state, {
       completedClock: {
         ...session.run.state.clock,
@@ -820,8 +918,12 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       financed: true,
     });
     expect(bought.code).toBe('OK');
-    const loanId = `equipment-loan-${(bought.data as { machineId: string }).machineId}`;
     const before = await invokeTool(session, 'get_lender_status', {});
+    const loanId = (
+      (before.data as { termLoans: { id: string }[] }).termLoans[0] as {
+        id: string;
+      }
+    ).id;
     const beforeDue = (
       (before.data as { termLoans: { dueYearIndex: number }[] })
         .termLoans[0] as {
@@ -863,6 +965,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     };
     expect(filedData.violations).toContain('UNSUPPORTED_DEDUCTIONS');
     expect(filedData.unsupportedPenaltyCents).toBeGreaterThan(0);
+    const cashBeforeRepair = filingSession.run.state.finance.cashCents;
     const repair = await invokeTool(filingSession, 'repair_structure', {
       structureId: 'perimeter_fence',
       conditionGain: 10,
@@ -871,7 +974,12 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       'OK',
       'STRUCTURE_AT_FULL_CONDITION',
       'INSUFFICIENT_CASH',
+      'PRECONDITION_FAILED',
     ]).toContain(repair.code);
+    if (repair.code === 'PRECONDITION_FAILED') {
+      // Without a completed loader construct order the repair books nothing.
+      expect(filingSession.run.state.finance.cashCents).toBe(cashBeforeRepair);
+    }
   });
 });
 

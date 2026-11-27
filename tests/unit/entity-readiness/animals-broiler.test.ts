@@ -16,6 +16,7 @@ import {
   evaluateRation,
 } from '../../../src/farmbench/engine/livestock-ration.ts';
 import {
+  insideControlZone,
   orderStandstill,
   standstillStatus,
 } from '../../../src/farmbench/engine/livestock-reportable.ts';
@@ -578,6 +579,57 @@ describe('BR-09: HPAI control zone and evidence-gated report', () => {
     expect(
       (reported.data as { controlZoneMiles: number }).controlZoneMiles,
     ).toBe(6.2);
+  });
+
+  test('positive: a flock inside the persisted 6.2-mile zone cannot sell', () => {
+    const zoned = broilerHerd({
+      disease: {
+        pathogen: 'high_path_ai',
+        severity: 1,
+        daysRemaining: 10,
+        quarantined: false,
+        controlZoneMiles:
+          CALIBRATED_DISEASE_RESPONSE.poultryHpai.controlZoneMiles,
+      },
+    });
+    expect(insideControlZone(zoned, 6)).toBe(true);
+    const gate = livestockSaleGate(broilerState(zoned), {
+      herd: zoned,
+      ordinal: 64,
+      currentTick: 64 * 4,
+      distanceToInfectedPremisesMiles: 6,
+    });
+    expect(gate.allowed).toBe(false);
+    expect(gate.code).toBe(LIVESTOCK_SALE_GATE_CODES.CONTROL_ZONE_BLOCK);
+    expect(gate.enablingTool).toBe('manage_livestock action:standstill_status');
+  });
+
+  test('negative: outside the zone and flocks without a zone clear the gate', () => {
+    const zoned = broilerHerd({
+      disease: {
+        pathogen: 'high_path_ai',
+        severity: 1,
+        daysRemaining: 10,
+        quarantined: false,
+        controlZoneMiles: 6.2,
+      },
+    });
+    expect(insideControlZone(zoned, 6.2)).toBe(false);
+    const outside = livestockSaleGate(broilerState(zoned), {
+      herd: zoned,
+      ordinal: 64,
+      currentTick: 64 * 4,
+      distanceToInfectedPremisesMiles: 7,
+    });
+    expect(outside.code).toBe(LIVESTOCK_SALE_GATE_CODES.OK);
+    const clean = broilerHerd();
+    const noZone = livestockSaleGate(broilerState(clean), {
+      herd: clean,
+      ordinal: 64,
+      currentTick: 64 * 4,
+      distanceToInfectedPremisesMiles: 1,
+    });
+    expect(noZone.code).toBe(LIVESTOCK_SALE_GATE_CODES.OK);
   });
 });
 

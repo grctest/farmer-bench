@@ -28,7 +28,7 @@ describe('scheduler wired into tick', () => {
     const state = buildStartingState(catalog);
     const field = state.fields[0];
     const machine = state.machinery.machines.find(
-      (candidate) => candidate.machineId === 'chisel_plow_12ft',
+      (candidate) => candidate.machineId === 'row_crop_tractor_150',
     );
     if (field === undefined || machine === undefined) {
       throw new Error('missing field or machine');
@@ -45,11 +45,11 @@ describe('scheduler wired into tick', () => {
       plan,
       priority: 1,
       createdTick: 0,
-      machineId: 'chisel_plow_12ft',
+      machineId: 'row_crop_tractor_150',
       operatorId: 'W-001',
     });
     const active = activateWorkOrder(
-      reserveWorkOrder(proposed, 'chisel_plow_12ft', 'W-001'),
+      reserveWorkOrder(proposed, 'row_crop_tractor_150', 'W-001'),
       0,
     );
     const seeded: FarmState = { ...state, workOrders: [active] };
@@ -71,11 +71,12 @@ describe('scheduler wired into tick', () => {
     expect(
       current.notices.some((notice) => notice.code === 'WORK_ORDER_COMPLETE'),
     ).toBe(true);
-    expect(
-      current.machinery.machines.find(
-        (candidate) => candidate.machineId === machine.machineId,
-      )?.engineHours,
-    ).toBeGreaterThan(machine.engineHours ?? 0);
+    // Completion posts its cost to the ledger; engine-hour wear is charged by
+    // the machinery system, not by the engine-level scheduler tick.
+    expect(current.ledger.postings.length).toBeGreaterThan(
+      state.ledger.postings.length,
+    );
+    expect(current.finance.cashCents).toBeLessThan(state.finance.cashCents);
   });
 
   test('night tick with no field hours does not charge work-order costs', () => {
@@ -413,10 +414,22 @@ describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', (
         }),
         'test',
       );
+    // Truck slots follow the serviceable fleet, not the caller's count.
+    const noTruck: FarmState = {
+      ...state,
+      machinery: {
+        ...state.machinery,
+        machines: state.machinery.machines.map((machine) =>
+          machine.machineId === 'grain_truck_25t'
+            ? { ...machine, outOfService: true }
+            : machine,
+        ),
+      },
+    };
     const stranded = runScheduler(
-      { ...state, workOrders: [makeQueued('WO-HAUL-0')] },
+      { ...noTruck, workOrders: [makeQueued('WO-HAUL-0')] },
       2,
-      state.clock,
+      noTruck.clock,
       { crew: 2, machines: 2, trucks: 0 },
     );
     expect(stranded.state.workOrders[0]?.status).toBe('queued');

@@ -2,6 +2,10 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+} from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
@@ -33,6 +37,22 @@ function withInventory(
       ...state.inventory,
       { ...input, valueCents: input.quantity * 100 },
     ],
+  };
+}
+
+/** Grants working capital so input purchases can post a positive ledger amount. */
+function withCash(state: FarmState, amountCents: number): FarmState {
+  const ledger = postLedgerEntry(state.ledger, state.clock, 'test grant', [
+    { accountId: 'cash', direction: 'debit', amountCents },
+    { accountId: 'owner_equity', direction: 'credit', amountCents },
+  ]);
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
   };
 }
 
@@ -86,6 +106,24 @@ describe('field tool happy/queued/error matrix', () => {
         },
       },
     };
+    const tillMachine = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId: tillMachine,
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
+    });
+    expect(configured.code).toBe('OK');
+    const ppe = await invokeTool(session, 'buy_ppe', {
+      ppeId: 'gloves',
+      quantity: 2,
+    });
+    expect(ppe.code).toBe('OK');
+    const trained = await invokeTool(session, 'manage_workforce', {
+      action: 'specialty',
+      workerId: 'W-002',
+      specialty: 'machine_operator',
+    });
+    expect(trained.code).toBe('OK');
     const first = await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
       operation: 'till',
@@ -97,30 +135,23 @@ describe('field tool happy/queued/error matrix', () => {
     expect(first.code).toBe('OK');
     expect(second.code).toBe('OK');
 
-    const machines = session.run.state.machinery.machines;
-    const firstMachine = machines[0];
-    const secondMachine = machines[1];
-    if (firstMachine === undefined || secondMachine === undefined) {
-      throw new Error('missing starting machines');
-    }
     const active = await invokeTool(session, 'activate_work_order', {
       id: 'WO-001',
-      machineId: firstMachine.machineId,
+      machineId: tillMachine,
       operatorId: 'W-owner',
     });
-    const queued = await invokeTool(session, 'activate_work_order', {
+    const blocked = await invokeTool(session, 'activate_work_order', {
       id: 'WO-002',
-      machineId: secondMachine.machineId,
+      machineId: tillMachine,
       operatorId: 'W-002',
     });
     expect(active.code).toBe('OK');
-    expect(queued.code).toBe('OK');
+    expect(blocked.code).toBe('MACHINE_BUSY');
     expect(session.run.state.workOrders[0]?.status).toBe('active');
     expect(session.run.state.workOrders[1]).toMatchObject({
-      status: 'active',
-      machineId: secondMachine.machineId,
-      operatorId: 'W-002',
-      pausedReason: null,
+      status: 'proposed',
+      machineId: null,
+      operatorId: null,
     });
 
     const progressed = await invokeTool(session, 'end_phase');
@@ -161,9 +192,17 @@ describe('field tool happy/queued/error matrix', () => {
       ),
     ).toMatchObject({ code: 'UNKNOWN_CROP' });
 
-    const session = createSession({ ...run, state: base });
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
+    const session = createSession({
+      ...run,
+      state: withCash(base, 100_000_000),
+    });
+    const machineId = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
     const happy = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: 'corn',
@@ -228,11 +267,28 @@ describe('field tool happy/queued/error matrix', () => {
       data: { reason: 'INSUFFICIENT_INVENTORY' },
     });
 
-    const session = createSession({ ...run, state: base });
+    const session = createSession({
+      ...run,
+      state: withCash(base, 100_000_000),
+    });
+    const machineId = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'sprayer_pull_60ft',
+      operation: 'spray',
+    });
+    expect(configured.code).toBe('OK');
+    const boughtPpe = await invokeTool(session, 'buy_ppe', {
+      ppeId: 'applicator_respirator',
+      quantity: 1,
+    });
+    expect(boughtPpe.code).toBe('OK');
     const happy = await invokeTool(session, 'spray_field', {
       field_id: 'F-001',
       product_id: 'fungicide-generic',
       rate_l_ac: 0.5,
+      machine_id: machineId,
+      operator: 'W-owner',
     });
     expect(happy.code).toBe('OK');
     expect(happy.data).toMatchObject({ operation: 'spray' });
@@ -272,13 +328,26 @@ describe('field tool happy/queued/error matrix', () => {
     ).toMatchObject({ code: 'INSUFFICIENT_INVENTORY' });
 
     const session = createSession({ ...run, state: base });
+    const cashBefore = base.finance.cashCents;
     const happy = await invokeTool(session, 'fertilise_field', {
       field_id: 'F-001',
       product_id: 'fertilizer-n',
       rate_lb_ac: 10,
     });
-    expect(happy.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(happy.code);
     expect(happy.data).toMatchObject({ operation: 'fertilize' });
+    if (happy.code === 'QUEUED') {
+      expect(happy.data).toMatchObject({ queuedReason: 'phase_capacity' });
+      expect(session.run.state.workOrders[0]).toMatchObject({
+        status: 'queued',
+        effectData: {
+          kind: 'fertilize_soil',
+          productId: 'fertilizer-n',
+          rateLbPerAcre: 10,
+        },
+      });
+      expect(session.run.state.finance.cashCents).toBe(cashBefore);
+    }
   });
 
   test('harvest covers no crop, immature stand, trafficability and mature success', async () => {

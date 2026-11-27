@@ -12,11 +12,19 @@ NAV is the single source of truth for farm value, with bankruptcy forcing the li
 
 ### Single-authority valuation adjustments
 
+Terminal herd value and structure write-downs are each owned by one authority so NAV moves once per change.
+
 Terminal herd value follows [[src/farmbench/engine/zone-observability.ts#livestockNavValueCents]], which rescales the opening baseline by surviving head, health and condition; the signed delta lands in the herd bucket of [[src/farmbench/engine/scoring.ts#environmentalQualityBreakdown]] so head loss moves NAV once. Structure write-downs are owned by [[src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage]]: scoring prices the published `fullResaleValueCents` basis and applies one condition write-down, so the net equals the recorded resale value. [[src/farmbench/engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS]] is the sole growing-crop haircut authority; [[src/farmbench/engine/crop-valuation.ts#growingCropValueCents]] reports the unhaircut mark.
 
 ### Optional NAV buckets and settlement posting
 
-[[src/farmbench/engine/scoring.ts#environmentalQualityBreakdown]] also prices neighbour standing, soil N/P/K with compaction and stone, structure condition, honey grade, herd condition, power continuity and traceability credit; every new bucket is signed and neutral when its state is absent. Power continuity reads `extendedSystems.power.availabilityFactor` and traceability reads `extendedSystems.verification.traceabilityCreditCents`; both are defined but have no producer yet and stay neutral until one is wired. [[src/farmbench/season/attempt.ts#terminalSettlementPosting]] calls [[src/farmbench/engine/scoring.ts#terminalSettlementPayout]] only on the forced-liquidation basis, returning balanced ledger entries and the resulting cash; holding attempts post nothing, leaving golden manifests unchanged.
+Optional NAV buckets are signed, neutral when their seam is absent, and priced by the shared NAV and posting seams.
+
+[[src/farmbench/engine/scoring.ts#environmentalQualityBreakdown]] also prices neighbour standing, soil N/P/K with compaction and stone, structure condition, honey grade, herd condition, power continuity and traceability credit; every new bucket is signed and neutral when its state is absent. Power continuity reads `extendedSystems.power.availabilityFactor` and traceability reads `extendedSystems.verification.traceabilityCreditCents`; both are defined but have no producer yet and stay neutral until one is wired. Registered infrastructure assets are priced by [[src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents]] from the published registration cost, persisted condition and a single failure/repair write-down; the signed bucket participates in both NAV bases and stays neutral when the seam is absent. Registered manure-storage facilities are priced by [[src/farmbench/engine/scoring-nav-helpers.ts#manureFacilityNavValueCents]] inside the structures bucket from the published registration cost and condition, and the MMP filing fee stays in [[src/farmbench/engine/scoring-nav-helpers.ts#complianceLiabilityNavValueCents]] inside obligations only while `recordsRetainedThroughYearIndex` has not passed; both named audit buckets are zero when their seams are absent. [[src/farmbench/season/attempt.ts#terminalSettlementPosting]] calls [[src/farmbench/engine/scoring.ts#terminalSettlementPayout]] only on the forced-liquidation basis, returning balanced ledger entries and the resulting cash; holding attempts post nothing, leaving golden manifests unchanged.
+
+#### Audit bucket serialization
+
+The two audit buckets are enumerable, optional NAV fields with slots in [[src/farmbench/runner/results.ts]], so score cards survive validation and persistence. They stay outside all NAV sums, so values already inside structures and obligations are never counted twice.
 
 ## Season orchestration
 

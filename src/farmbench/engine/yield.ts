@@ -201,6 +201,12 @@ export const WATER_STRESS_KY = {
   // Dry beans are most sensitive at pod set (catalog water_sensitivity_peak);
   // provisional band pending calibration, with a shallower vegetative response.
   dry_bean: { overall: 0.9, pod_fill: 1.15 },
+  // Provisional ornamental Ky bands (estimate/low). Purpose: drought in the
+  // catalog's `flowering` water-sensitivity peak must cut bunch yield, not pass
+  // through as a neutral grain fallback. Owner: yield water stress; Sync: the
+  // `flowering` stage key matches the flower catalog water peak and stand stage.
+  cut_flowers: { overall: 1.0, flowering: 1.3 },
+  sunflower_flowers: { overall: 1.0, flowering: 1.25 },
 } as const;
 
 export type WaterStressCropId = keyof typeof WATER_STRESS_KY;
@@ -217,6 +223,7 @@ export function waterStressCropIdFor(
   if (cropId === 'alfalfa') return 'alfalfa';
   if (cropId === 'sorghum') return 'sorghum';
   if (cropId === 'dry_bean') return 'dry_bean';
+  if (cropId === 'cut_flowers' || cropId === 'sunflower_flowers') return cropId;
   if (
     cropId === 'winter_wheat' ||
     cropId === 'spring_wheat' ||
@@ -257,6 +264,14 @@ export function waterStressStageFor(
   // Machine stage `grain_fill` is pod set for dry beans; vegetative and
   // flowering stages fall back to the crop's overall band.
   if (cropId === 'dry_bean' && stage === 'grain_fill') return 'pod_fill';
+  // Ornamental stands stay in `flowering` across repeat cuts; that is their
+  // published water-sensitive peak, so drought at bloom uses the higher Ky.
+  if (
+    (cropId === 'cut_flowers' || cropId === 'sunflower_flowers') &&
+    stage === 'flowering'
+  ) {
+    return 'flowering';
+  }
   return undefined;
 }
 

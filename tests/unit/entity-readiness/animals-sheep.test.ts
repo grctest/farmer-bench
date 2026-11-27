@@ -5,8 +5,11 @@ import {
   woolGradeForHerd,
 } from '../../../src/farmbench/engine/animal-enterprises.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import { advanceHerdGestation } from '../../../src/farmbench/engine/livestock-breeding.ts';
+import { sireEpdHerdProjection } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import { herdDiscipline } from '../../../src/farmbench/engine/livestock-husbandry.ts';
+import { applyNightlyCopperDose } from '../../../src/farmbench/engine/livestock-nutrition.ts';
 import {
   evaluateRation,
   heatIntakeFactor,
@@ -398,5 +401,136 @@ describe('sheep entity-readiness — SH-13 humidity reaches intake', () => {
     const legacy = heatIntakeFactor(35);
     expect(heatIntakeFactor(35, 30)).toBe(legacy);
     expect(heatIntakeFactor(30, 85)).toBe(1);
+  });
+});
+
+describe('sheep entity-readiness — SH-05 nightly copper dose stamp', () => {
+  function copperState(speciesId = 'sheep'): FarmState {
+    const herd = sheepHerd({
+      speciesId,
+      feedLot: { feedLotId: 'L-MIN' },
+      minerals: {
+        inventoryKg: 10,
+        lastSupplementedYearIndex: 0,
+        lastSupplementedDay: 1,
+        deficiencyFlags: [],
+      },
+    });
+    return {
+      ...stateWith(herd),
+      inventory: [
+        ...starter().inventory,
+        {
+          id: 'L-MIN',
+          productId: 'mineral-mix',
+          quantity: 50,
+          unit: 'kg',
+          valueCents: 5_000,
+        },
+      ],
+    };
+  }
+
+  test('positive: one Night tick settles the persisted dose and stamps lot/year/day', () => {
+    const state = copperState();
+    const clock = { ...state.clock, phase: 'night' as const };
+    const next = createLivestockSystem(catalog.animals).run(state, {
+      completedClock: clock,
+      seed: 'sh05-copper',
+    }) as FarmState;
+    const herd = next.livestock.find((candidate) => candidate.id === 'H-SHEEP');
+    expect(herd?.copperDoseStamps?.length).toBe(1);
+    expect(herd?.copperDoseStamps?.[0]).toContain('L-MIN:0-');
+    expect(herd?.healthPct ?? 100).toBeLessThan(95);
+    expect(herd?.head ?? 0).toBeLessThan(40);
+  });
+
+  test('negative: a repeat on the same day does not settle twice, and non-sheep stay clean', () => {
+    const state = copperState();
+    const clock = { ...state.clock, phase: 'night' as const };
+    const system = createLivestockSystem(catalog.animals);
+    const first = system.run(state, {
+      completedClock: clock,
+      seed: 'sh05-repeat',
+    }) as FarmState;
+    const second = system.run(first, {
+      completedClock: clock,
+      seed: 'sh05-repeat',
+    }) as FarmState;
+    const stamped = second.livestock.find(
+      (candidate) => candidate.id === 'H-SHEEP',
+    );
+    expect(stamped?.copperDoseStamps?.length).toBe(1);
+    const firstHerd = first.livestock.find(
+      (candidate) => candidate.id === 'H-SHEEP',
+    );
+    if (firstHerd === undefined) throw new Error('missing sheep herd');
+    const once = applyNightlyCopperDose({
+      herd: firstHerd,
+      inventory: first.inventory,
+      clock: { yearIndex: clock.yearIndex, day: clock.day },
+      currentTick: clock.ticks,
+    });
+    expect(once.applied).toBe(false);
+
+    const cattle = copperState('beef_cow_calf');
+    const clean = createLivestockSystem(catalog.animals).run(cattle, {
+      completedClock: clock,
+      seed: 'sh05-cattle',
+    }) as FarmState;
+    expect(
+      clean.livestock.find((candidate) => candidate.id === 'H-SHEEP')
+        ?.copperDoseStamps,
+    ).toBeUndefined();
+  });
+});
+
+describe('sheep entity-readiness — SH-15 herd-level sire-EPD growth', () => {
+  const sire = {
+    id: 'SIRE-1',
+    herdId: 'H-SHEEP',
+    speciesId: 'sheep',
+    role: 'sire' as const,
+    status: 'active' as const,
+    epds: { weaning_weight: 20, yearling_weight: 30 },
+  };
+
+  function grownHerd(sireId?: string): HerdState {
+    return sheepHerd({
+      daysSinceBirth: 50,
+      avgWeightKg: 12,
+      ...(sireId === undefined ? {} : { breedingInputs: { sireId } }),
+    });
+  }
+
+  test('positive: a resolved sire shortens days to market and raises NAV within the band', () => {
+    const herd = grownHerd('SIRE-1');
+    const base = sireEpdHerdProjection({ herd });
+    const projection = sireEpdHerdProjection({ herd, records: [sire] });
+    expect(projection.sireResolved).toBe(true);
+    expect(projection.multiplier).toBeGreaterThan(1);
+    expect(projection.multiplier).toBeLessThanOrEqual(1.1);
+    expect(projection.daysToMarket).toBeLessThan(base.daysToMarket);
+    expect(projection.valueCents).toBeGreaterThan(herd.valueCents);
+    expect(projection.valueCents).toBeLessThanOrEqual(
+      Math.round(herd.valueCents * 1.1),
+    );
+  });
+
+  test('negative: no sire or an unresolved id leaves the published values bit-identical', () => {
+    const herd = grownHerd();
+    const noSire = sireEpdHerdProjection({ herd, records: [sire] });
+    expect(noSire).toEqual({
+      multiplier: 1,
+      daysToMarket: sireEpdHerdProjection({ herd }).daysToMarket,
+      valueCents: herd.valueCents,
+      sireResolved: false,
+    });
+    const missing = sireEpdHerdProjection({
+      herd: grownHerd('NOPE'),
+      records: [sire],
+    });
+    expect(missing.sireResolved).toBe(false);
+    expect(missing.valueCents).toBe(grownHerd('NOPE').valueCents);
   });
 });

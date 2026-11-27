@@ -3,6 +3,7 @@ import type {
   AnimalCatalog,
   ManureFacilityDefinition,
 } from '../catalog/schemas.ts';
+import { SPECIES_LIFECYCLE_BASELINES } from './calibrated-livestock.ts';
 import { auPerHeadForSpecies } from './housing-grazing.ts';
 import type { FarmState, ManureFacilityInstanceState } from './state/types.ts';
 
@@ -20,6 +21,37 @@ export const MMP_ANNUAL_FEE_CAP_CENTS = 50_000;
 
 /** Record retention for application, yield and soil records (Plan 29 §B). */
 export const MMP_RECORD_RETENTION_YEARS = 5;
+
+/**
+ * Provisional (estimate/low) animal-unit equivalent of one kilogram of storage
+ * design capacity. Purpose: registered pits/lagoons must contribute to the
+ * same AU authority that drives MMP applicability and the 1,000 AU permit
+ * review; Owner: manure management; Sync: derived from the published beef
+ * cow/calf daily manure baseline so no new calibrated number is invented, and
+ * consumed by `manureStorageAnimalUnits` and `manureManagementStatus` only.
+ */
+export const MANURE_STORAGE_AU_PER_KG_CAPACITY =
+  1 / SPECIES_LIFECYCLE_BASELINES.beef_cow_calf.manureKgPerHeadPerDay;
+
+/**
+ * Single authority for the animal units represented by registered storage
+ * design capacity. Purpose: a lagoon registered in `manureStorage` must feed
+ * MMP status and, through the filed `animalUnitCapacity`, the construction
+ * review sweep; Owner: manure management; Sync: keep this the only kg→AU
+ * conversion so filing and review quote the same threshold.
+ */
+export function manureStorageAnimalUnits(state: FarmState): number {
+  const facilities = state.extendedSystems?.manureStorage?.facilities ?? [];
+  return (
+    Math.round(
+      facilities.reduce(
+        (total, facility) =>
+          total + facility.capacityKg * MANURE_STORAGE_AU_PER_KG_CAPACITY,
+        0,
+      ) * 100,
+    ) / 100
+  );
+}
 
 /**
  * Calibrated MMP framework constants (Plan 29 §B). CFO classification is fixed
@@ -65,7 +97,13 @@ const STARTING_FACILITIES_BY_CONFIG: Readonly<
   ],
 };
 
-/** Evaluates MMP applicability and fee quotes from fixed design capacity. */
+/**
+ * Evaluates MMP applicability and fee quotes from design capacity. Purpose:
+ * CFO classification and the construction review need one AU authority that
+ * includes registered storage; Owner: manure management; Sync: the returned
+ * `animalUnitCapacity` is persisted on the filing and later read by the review
+ * sweep, so it must include `manureStorageAnimalUnits` exactly once.
+ */
 export function manureManagementStatus(
   state: FarmState,
   catalog: AnimalCatalog,
@@ -98,10 +136,9 @@ export function manureManagementStatus(
     }
     return manureFacilityCapacity(instance, definition);
   });
-  const animalUnitCapacity = facilities.reduce(
-    (total, facility) => total + facility.contributingAu,
-    0,
-  );
+  const animalUnitCapacity =
+    facilities.reduce((total, facility) => total + facility.contributingAu, 0) +
+    manureStorageAnimalUnits(state);
   const herdAnimalUnits =
     Math.round(
       state.livestock.reduce(

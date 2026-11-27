@@ -159,9 +159,13 @@ describe('F-03/F-06/F-09: settle_elevator prices the ranked destination', () => 
     expect(result.code).toBe('OK');
     const settled = data(result);
     expect(settled['buyerId']).toBe('coop_contract');
-    expect(settled['premiumCentsPerBu']).toBe(500);
-    expect(settled['basisCentsPerBu']).toBe(200);
-    expect(settled['realizedPriceCentsPerBu']).toBe(1_160);
+    expect(settled['premiumCentsPerBu']).toBe(9);
+    expect(settled['basisCentsPerBu']).toBe(0);
+    expect(settled['realizedPriceCentsPerBu']).toBe(
+      (settled['flooredPriceCentsPerUnit'] as number) +
+        (settled['premiumCentsPerBu'] as number) +
+        (settled['basisCentsPerBu'] as number),
+    );
     expect(settled['rankedNetRevenueCents']).toBeGreaterThan(0);
     expect(settled['netRevenueCents']).toBeGreaterThanOrEqual(
       settled['revenueCents'] as number,

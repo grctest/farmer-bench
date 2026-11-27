@@ -11,6 +11,74 @@ import type { FarmState } from './state/types.ts';
 /** Published provisional hourly cost of direct-market labour. */
 export const DIRECT_LABOUR_CENTS_PER_HOUR = 1_800;
 
+/**
+ * Canonical direct-sale capacity counter key: `channel:crop:unit`.
+ * Purpose: the sale writer and the channel read model must count the same
+ * buckets, or a bunch sale would appear as free capacity in `get_market_channels`.
+ * Owner: engine/direct-channels.ts. Sync: `sell_direct` and quotes.ts both call
+ * this helper; never hand-build the key at either call site.
+ */
+export function directSalesCounterKey(
+  channelId: string,
+  crop: string,
+  unit: string,
+): string {
+  return `${channelId}:${crop}:${unit}`;
+}
+
+/** Minimal catalog channel shape needed for unit and grade resolution. */
+export interface DirectChannelTerms {
+  readonly capacity_unit?: string | null;
+  readonly unit_by_crop?: Readonly<Record<string, string>> | null;
+  readonly accepted_grades?: readonly string[] | null;
+}
+
+/**
+ * Resolves the unit a channel books for a crop. Purpose: an oilseed buyer
+ * takes pounds while a florist takes bunches; mixing them would inflate a
+ * capacity readout. Owner: engine/direct-channels.ts. Sync: per-crop override
+ * first, then the channel unit, then the published bushel default.
+ */
+export function channelSaleUnit(
+  channel: DirectChannelTerms | undefined,
+  crop: string,
+): string {
+  return channel?.unit_by_crop?.[crop] ?? channel?.capacity_unit ?? 'bu';
+}
+
+/**
+ * Published cull grade. Purpose: a cull bunch is a disposal sale, never a
+ * premium florist bunch; a caller grade label cannot change it. Owner:
+ * engine/direct-channels.ts. Sync: mirrors FLOWER_GRADES in flower-contract.
+ */
+export const CULL_GRADE = 'cull';
+
+/**
+ * Whether a lot grade is accepted by a channel. Purpose: the accepted-grade
+ * list is the single authority for both florist and cull routing; an absent
+ * list keeps legacy grain channels open except for cull lots. Owner:
+ * engine/direct-channels.ts. Sync: the grade comes from persisted lot state,
+ * never from a caller argument.
+ */
+export function channelAcceptsGrade(
+  channel: DirectChannelTerms | undefined,
+  grade: string | null | undefined,
+): boolean {
+  const accepted = channel?.accepted_grades;
+  const effective = grade ?? '';
+  if (accepted !== undefined && accepted !== null) {
+    return accepted.includes(effective);
+  }
+  return effective !== CULL_GRADE;
+}
+
+/** True when a channel is the dedicated cull/disposal outlet. */
+export function isCullChannel(
+  channel: DirectChannelTerms | undefined,
+): boolean {
+  return channel?.accepted_grades?.includes(CULL_GRADE) ?? false;
+}
+
 /** Clamps a percentage-like value into 0..200. */
 function clampPct(value: number): number {
   if (!Number.isFinite(value)) {

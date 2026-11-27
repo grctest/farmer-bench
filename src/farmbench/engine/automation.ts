@@ -5,8 +5,11 @@ import {
   AUTOMATION_ASSET_PROFILES,
   type AutomationAssetState,
   assetForRule,
+  automationLabourHoursForState,
   automationLoadKw,
   automationLoadWithinBackup,
+  boundAssetIdsForRules,
+  chargeAutomationAnnualMaintenance,
   useAutomationAsset,
 } from './automation-assets.ts';
 import {
@@ -15,6 +18,7 @@ import {
   applyAutomationEffect,
 } from './automation-effects.ts';
 import type { SimClock } from './clock.ts';
+import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
 import { advanceInfrastructureNight } from './infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { planOperation } from './physics.ts';
@@ -133,6 +137,58 @@ function executeAutomationAsset(
     if (worn !== undefined) next = worn.state;
   }
   return { state: next, notes: effect.notes };
+}
+
+/**
+ * Books the still-required human hours of the installed automation fleet at
+ * the published direct-labour rate. Purpose: make the profile labour saving a
+ * real Night cost rather than an inert readout. Owner: automation Night loop;
+ * Sync: hours come only from `automationLabourHoursForState`, so a profile edit
+ * changes charge, notice and status together. No assets means no posting.
+ */
+function chargeAutomationLabourNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const labour = automationLabourHoursForState(state);
+  if (labour.assetCount === 0 || labour.hoursStillRequiredPerDay <= 0) {
+    return state;
+  }
+  const costCents = Math.round(
+    labour.hoursStillRequiredPerDay * DIRECT_LABOUR_CENTS_PER_HOUR,
+  );
+  if (costCents <= 0) return state;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    'Automation labour upkeep',
+    [
+      { accountId: 'custom_work', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(
+          `NOTICE-AUTOMATION-LABOUR-${clock.yearIndex}-${clock.day}`,
+          state.notices,
+        ),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'AUTOMATION_LABOUR_UPKEEP',
+        message: `Automation saved ${labour.netHoursSavedPerDay}h and still requires ${labour.hoursStillRequiredPerDay}h of hands (${costCents}c)`,
+      },
+    ],
+  };
 }
 
 /**
@@ -329,6 +385,8 @@ export function runNightAutomations(
   );
   next = advanceDrainageNight(next, clock, seed);
   next = advanceWasteInspectionNight(next, clock, seed);
+  next = chargeAutomationAnnualMaintenance(next, clock);
+  next = chargeAutomationLabourNight(next, clock);
   const rules = state.automation?.rules ?? [];
   const executions: AutomationExecution[] = [];
   const wornAssets = new Set<string>();
@@ -455,14 +513,19 @@ export function runNightAutomations(
         ruleId: rule.id,
         kind: rule.kind,
         applied: true,
-        reason: `needs_activation: ${order.id} is proposed; call activate_work_order with machine_id and operator`,
+        reason: `needs_activation: ${order.id} is proposed; call activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water`,
       });
       continue;
     }
-    // Non-irrigation intents execute only when a serviced capital asset is
-    // installed and power reaches it. Without an asset the rule stays a
-    // placeholder; without power it is a priced failure, not free behaviour.
-    const asset = assetForRule(next, rule.kind, rule.herdId ?? rule.fieldId);
+    // Non-irrigation intents (including `set_milking`) execute only when a
+    // serviced capital asset is installed and power reaches it. An exact
+    // `assetId` binding selects that asset rather than the first same-kind one.
+    const asset = assetForRule(
+      next,
+      rule.kind,
+      rule.herdId ?? rule.fieldId,
+      rule.assetId,
+    );
     if (asset === undefined) {
       executions.push({
         ruleId: rule.id,
@@ -515,13 +578,24 @@ export function runNightAutomations(
       reason: `asset_executed:${asset.kind}:${profile?.labourHoursStillRequiredPerDay ?? 0}h_hands_required`,
     });
   }
-  // Continuous automation: a serviced, powered asset acts every Night even
-  // without a standing rule (robotic milker, scrapers, ventilation, feeders,
-  // collectors). Rules remain the explicit intent layer for scheduled or
-  // conditional work such as the irrigation timer.
+  // Capital assets are continuous once enabled, not unconditional: the rule
+  // layer is authoritative for which asset runs. An enabled explicit or
+  // legacy-kind rule binds exactly one asset; an unbound asset stays idle and
+  // reports why in the execution log. `set_milking` reaches the robotic milker
+  // through this same rule-bound path.
   const assets = next.extendedSystems?.automationAssets?.assets ?? [];
+  const boundAssetIds = boundAssetIdsForRules(next);
   for (const asset of assets) {
     if (wornAssets.has(asset.id)) continue;
+    if (!boundAssetIds.has(asset.id)) {
+      executions.push({
+        ruleId: `asset:${asset.id}`,
+        kind: asset.kind,
+        applied: false,
+        reason: 'no_enabled_rule',
+      });
+      continue;
+    }
     if (!powerAvailable(next) || !automationLoadWithinBackup(next)) {
       executions.push({
         ruleId: `asset:${asset.id}`,

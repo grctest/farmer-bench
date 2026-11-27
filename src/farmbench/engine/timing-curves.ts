@@ -16,7 +16,9 @@ export type TimingCropId =
   | 'dry_bean'
   | 'pumpkin'
   | 'alfalfa'
-  | 'cover_mix';
+  | 'cover_mix'
+  | 'cut_flowers'
+  | 'sunflower_flowers';
 
 /** Structured planting slope exchanged between timing curves callers. */
 export interface PlantingSlope {
@@ -136,6 +138,22 @@ export const PLANTING_SLOPES: Readonly<Record<TimingCropId, PlantingSlope>> = {
     lossPerDayEarly: 0.001,
     lossPerDayLate: 0.003,
     minSoilTempC: 4,
+  },
+  // Provisional ornamental slopes (estimate/low). Purpose: repeat-cut stands
+  // need a planting-timing penalty like other annuals so a late transplant is
+  // not free. Owner: timing curves; Sync: optima are the catalog optimal-window
+  // midpoints and the soil gates match each crop's catalog GDD base.
+  cut_flowers: {
+    optimalDay: 112,
+    lossPerDayEarly: 0.003,
+    lossPerDayLate: 0.006,
+    minSoilTempC: 5,
+  },
+  sunflower_flowers: {
+    optimalDay: 140,
+    lossPerDayEarly: 0.003,
+    lossPerDayLate: 0.007,
+    minSoilTempC: 6.7,
   },
 };
 
@@ -707,6 +725,11 @@ const PLANTER_DEPTH: Readonly<
   pumpkin: { optimalIn: 1, lossPerIn: 0.2 },
   alfalfa: { optimalIn: 0.5, lossPerIn: 0.3 },
   cover_mix: { optimalIn: 0.75, lossPerIn: 0.2 },
+  // Provisional shallow ornamental seeding depths (estimate/low). Purpose:
+  // fine flower seed must not be buried like a grain crop. Owner: timing curves;
+  // Sync: applies to both repeat-cut flower ids in `PLANTING_SLOPES`.
+  cut_flowers: { optimalIn: 0.25, lossPerIn: 0.3 },
+  sunflower_flowers: { optimalIn: 0.5, lossPerIn: 0.3 },
 };
 
 /**

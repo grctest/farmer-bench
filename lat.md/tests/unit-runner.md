@@ -116,7 +116,7 @@ Covers [[tests/unit/runner/envelope-cache.test.ts]] with 1 test.
 
 ## F2 run provenance, direct mode and delegation persistence
 
-Verifies F2 run provenance, direct mode and delegation persistence: lifecycle drivers accept direct mode and stamp observability/perturbation; canonical survivalist driver has direct-vs-dispatcher parity.
+Verifies F2 run provenance, direct mode and delegation persistence: lifecycle drivers accept direct mode and stamp observability/perturbation; canonical survivalist driver completes through both execution paths with distinct digests.
 
 Covers [[tests/unit/runner/f2-runtime-observability.test.ts]] with 6 tests.
 
@@ -380,7 +380,7 @@ Covers [[tests/unit/runner/results.test.ts]] with 6 tests.
 
 ## scripted whole-farm run
 
-Verifies scripted whole-farm runs: deterministic one- and two-year lifecycle completion, direct/dispatcher equivalence, and optional rotation across all starting fields.
+Verifies scripted whole-farm runs: deterministic one- and two-year lifecycle completion, distinct direct/dispatcher digests, and optional rotation across all starting fields.
 
 Covers [[tests/unit/runner/scripted.test.ts]] with 5 tests.
 

@@ -52,6 +52,13 @@ function hire(state: FarmState): FarmState {
   return hired.state;
 }
 
+function hireStockperson(state: FarmState): FarmState {
+  const hired = hire(state);
+  const assigned = setWorkerSpecialty(hired, WORKER, 'stockperson');
+  if (!assigned.ok) throw new TypeError('stockperson specialty failed');
+  return assigned.state;
+}
+
 function withHerd(state: FarmState): FarmState['livestock'][number] {
   const herd = state.livestock[0];
   if (herd === undefined) throw new TypeError('missing herd');
@@ -251,7 +258,7 @@ describe('worker skill, authority, and standing rosters', () => {
   });
 
   test('duty round charges the published care cost', async () => {
-    const state = hire(await base());
+    const state = hireStockperson(await base());
     const herd = withHerd(state);
     const booked = setStandingDuty(
       state,
@@ -291,7 +298,7 @@ describe('worker skill, authority, and standing rosters', () => {
   });
 
   test('roster alerts appear in the daily observation', async () => {
-    const state = hire(await base());
+    const state = hireStockperson(await base());
     const herd = withHerd(state);
     const booked = setStandingDuty(
       state,

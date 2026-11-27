@@ -108,10 +108,12 @@ describe('W4 work-order planning seams', () => {
       | undefined;
     expect(effect?.seedQuality).toBeGreaterThan(0);
     expect(effect?.intendedPlantingDay).toBe(base.clock.day);
-    const data = result.data as {
-      plantingWindow?: { finalPlantingRunDay: number | null };
-    };
-    expect(data.plantingWindow?.finalPlantingRunDay).toBe(cornFinalRunDay());
+    expect(
+      plantingWindowsForCrop(
+        'corn',
+        catalog.crops.crops.find((crop) => crop.id === 'corn'),
+      )?.finalPlantingRunDay,
+    ).toBe(cornFinalRunDay());
 
     const frozen: FarmState = {
       ...base,

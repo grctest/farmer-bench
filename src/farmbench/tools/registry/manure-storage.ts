@@ -8,6 +8,7 @@ import {
   haulManure,
   MANURE_PROVISIONAL_CENTS_PER_KG,
   manureAlerts,
+  manureReconciliation,
   manureStorageFor,
   registerManureFacility,
   turnCompost,
@@ -71,7 +72,13 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
               state,
               code: 'OK' as const,
               data: {
+                // The Night sweep credits the live-herd delta, not the
+                // calibrated per-head estimate. Publish both with labels so a
+                // status read cannot be mistaken for the settlement figure.
                 dailyGenerationKg: dailyManureKg(state),
+                generationEstimator: 'calibrated_per_head',
+                nightFillKg: manureReconciliation(state).fillKg,
+                nightFillEstimator: 'herd_pool_delta',
                 facilities: (manureStorageFor(state)?.facilities ?? []).map(
                   (facility) => ({
                     id: facility.id,

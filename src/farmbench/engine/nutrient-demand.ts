@@ -1,5 +1,6 @@
 /** Defines crop nutrient requirements and distributes demand across growth stages. */
 import { poundsPerAcreToKilogramsPerHectare } from '../core/units.ts';
+import { flowerBunchesToPounds, isFlowerCropId } from './flower-contract.ts';
 import {
   k2oKgHaToElementalKKgHa,
   nutrientSufficiency,
@@ -105,6 +106,20 @@ const SHAPES: Readonly<Record<string, CropUptakeShapes>> = {
     phosphorus: { alpha: 3, beta: 3 },
     potassium: { alpha: 2.5, beta: 3.5 },
   },
+  // Provisional repeat-cut ornamental shapes (estimate/low). Purpose: a broad
+  // beta spreads uptake across successive bloom cuts instead of a single grain
+  // fill peak. Owner: nutrient-demand; Sync: keeps flower demand distinct from
+  // the oilseed `sunflower` entry and matches the catalog's flowering water peak.
+  cut_flowers: {
+    nitrogen: { alpha: 2.8, beta: 3.2 },
+    phosphorus: { alpha: 3.4, beta: 2.8 },
+    potassium: { alpha: 2.6, beta: 3.6 },
+  },
+  sunflower_flowers: {
+    nitrogen: { alpha: 3, beta: 3 },
+    phosphorus: { alpha: 3.8, beta: 2.4 },
+    potassium: { alpha: 2.8, beta: 3.4 },
+  },
 };
 
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Uptake shapes]]
@@ -128,7 +143,7 @@ export interface CropNutrientAmounts {
 }
 
 interface NutrientRemovalBaseline {
-  readonly yieldUnit: 'bu' | 'lb' | 'short ton';
+  readonly yieldUnit: 'bu' | 'lb' | 'short ton' | 'bunch';
   readonly nitrogenLbPerUnit: number;
   readonly phosphorusP2O5LbPerUnit: number;
   readonly potassiumK2OLbPerUnit: number;
@@ -257,6 +272,25 @@ const UPTAKE_BASELINES: Readonly<Record<string, CropUptakeBaseline>> = {
     includesBiologicalNitrogenFixation: true,
     biologicalNitrogenFixationFraction: 0.3,
   },
+  // Provisional ornamental baselines (estimate/low). Purpose: tie gross uptake
+  // to the catalog nitrogen references (130/95 lb N/ac) at the published bunch
+  // ceilings so bunch yield scaling and net removal share one basis. Owner:
+  // nutrient-demand; Sync: N equals the catalog reference at 12,000 / 5,400
+  // bunch/ac; P2O5 (60/45 lb/ac) and K2O (120/75 lb/ac) mirror the removal rows.
+  cut_flowers: {
+    targetYield: 12_000,
+    targetYieldUnit: 'bunch/ac',
+    nitrogenKgHa: poundsPerAcreToKilogramsPerHectare(130),
+    phosphorusP2O5KgHa: poundsPerAcreToKilogramsPerHectare(60),
+    potassiumK2OKgHa: poundsPerAcreToKilogramsPerHectare(120),
+  },
+  sunflower_flowers: {
+    targetYield: 5_400,
+    targetYieldUnit: 'bunch/ac',
+    nitrogenKgHa: poundsPerAcreToKilogramsPerHectare(95),
+    phosphorusP2O5KgHa: poundsPerAcreToKilogramsPerHectare(45),
+    potassiumK2OKgHa: poundsPerAcreToKilogramsPerHectare(75),
+  },
 };
 
 const NUTRIENT_REMOVALS: Readonly<Record<string, NutrientRemovalBaseline>> = {
@@ -344,6 +378,23 @@ const NUTRIENT_REMOVALS: Readonly<Record<string, NutrientRemovalBaseline>> = {
     phosphorusP2O5LbPerUnit: 12,
     potassiumK2OLbPerUnit: 45,
   },
+  // Provisional per-bunch net exports (estimate/low). Purpose: settlement must
+  // remove nutrients in bunch units without treating a bunch as a bushel or a
+  // ton. Owner: nutrient-demand; Sync: N coefficients are the catalog nitrogen
+  // references divided by the bunch yield ceilings; P/K follow the paired
+  // uptake baselines above (60/120 and 45/75 lb/ac at ceiling yield).
+  cut_flowers: {
+    yieldUnit: 'bunch',
+    nitrogenLbPerUnit: 130 / 12_000,
+    phosphorusP2O5LbPerUnit: 60 / 12_000,
+    potassiumK2OLbPerUnit: 120 / 12_000,
+  },
+  sunflower_flowers: {
+    yieldUnit: 'bunch',
+    nitrogenLbPerUnit: 95 / 5_400,
+    phosphorusP2O5LbPerUnit: 45 / 5_400,
+    potassiumK2OLbPerUnit: 75 / 5_400,
+  },
 };
 
 const LANCZOS_COEFFICIENTS = [
@@ -420,6 +471,7 @@ export function cropNutrientYieldScale(input: {
     baseline.targetYield,
     targetUnit,
     input.yieldUnit,
+    input.cropId,
   );
   return input.yieldPotentialPerAcre / targetInYieldUnits;
 }
@@ -448,6 +500,7 @@ export function cropNutrientRemovalKgHa(input: {
     input.harvestedYieldPerAcre,
     input.yieldUnit,
     removal.yieldUnit,
+    input.cropId,
   );
   const poundsPerAcre = yieldInRemovalUnits * removal.nitrogenLbPerUnit;
   const phosphorusPoundsPerAcre =
@@ -497,14 +550,46 @@ export function cropNitrogenFixationFraction(
   return fraction;
 }
 
-/** Converts a yield quantity into the units expected by the nutrient model. */
+/**
+ * Converts a yield quantity into the units expected by the nutrient model.
+ * Purpose: bunch counts convert through the crop's catalog net weight, never
+ * through the weight/bushel table (a bunch is not a bushel or a ton).
+ * Owner: nutrient-demand; this helper is private, so both call sites in this
+ * module pass `cropId` explicitly and there is no external caller to update.
+ * Sync: net weights come from flower-contract's `flowerBunchesToPounds`.
+ */
 function convertYieldUnits(
   value: number,
   fromUnit: string,
   toUnit: string,
+  cropId?: string,
 ): number {
   if (fromUnit === toUnit || (isTonUnit(fromUnit) && isTonUnit(toUnit))) {
     return value;
+  }
+  const sourceIsBunch = fromUnit === 'bunch' || fromUnit === 'bunch/ac';
+  const targetIsBunch = toUnit === 'bunch' || toUnit === 'bunch/ac';
+  if (sourceIsBunch || targetIsBunch) {
+    if (sourceIsBunch && targetIsBunch) return value;
+    const sourceIsLb = fromUnit === 'lb' || fromUnit === 'lb/ac';
+    const targetIsLb = toUnit === 'lb' || toUnit === 'lb/ac';
+    if (!sourceIsLb && !targetIsLb) {
+      throw new TypeError(
+        `cannot convert crop yield from ${fromUnit} to ${toUnit}`,
+      );
+    }
+    const netWeightLbPerBunch =
+      cropId !== undefined && isFlowerCropId(cropId)
+        ? flowerBunchesToPounds(cropId, 1)
+        : undefined;
+    if (netWeightLbPerBunch === undefined || netWeightLbPerBunch <= 0) {
+      throw new TypeError(
+        `cannot convert crop yield from ${fromUnit} to ${toUnit} without a flower net-weight contract`,
+      );
+    }
+    return sourceIsBunch
+      ? value * netWeightLbPerBunch
+      : value / netWeightLbPerBunch;
   }
   const poundsPerUnit: Readonly<Record<string, number>> = {
     lb: 1,

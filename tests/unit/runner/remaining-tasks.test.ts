@@ -42,13 +42,18 @@ describe('infrastructure asset lifecycle', () => {
       session,
       'register_infrastructure_asset',
       {
+        assetId: 'A-CULVERT',
         kind: 'culvert',
         fieldId: 'F-001',
-        conditionPct: 20,
-        repairCostCents: 50_000,
       },
     );
     expect(registered.code).toBe('OK');
+    expect(registered.data).toMatchObject({
+      id: 'A-CULVERT',
+      conditionPct: 80,
+      repairCostCents: 15_000,
+      ignoredArgs: [],
+    });
     const assetId = (registered.data as { id: string }).id;
 
     const inspected = await invokeTool(
@@ -62,16 +67,22 @@ describe('infrastructure asset lifecycle', () => {
     expect(
       (inspected.data as { asset: { conditionPct: number } }).asset
         .conditionPct,
-    ).toBe(20);
+    ).toBe(80);
 
     const repaired = await invokeTool(session, 'repair_infrastructure_asset', {
       assetId,
     });
     expect(repaired.code).toBe('OK');
     const status = await invokeTool(session, 'get_infrastructure_status', {});
-    expect(status.data).toMatchObject([
-      { id: assetId, conditionPct: 100, failed: false },
-    ]);
+    expect(status.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: assetId,
+          conditionPct: 100,
+          failed: false,
+        }),
+      ]),
+    );
   });
 });
 
@@ -129,7 +140,7 @@ describe('event-linked disaster aid', () => {
     );
 
     const insured = await invokeTool(session, 'enroll_insurance', {
-      policyId: 'POL-DISASTER',
+      crop: 'corn',
       coverageLevel: 0.8,
       insuredAcres: 40,
     });

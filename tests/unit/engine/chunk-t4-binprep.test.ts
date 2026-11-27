@@ -720,7 +720,36 @@ describe('storage tool wiring: dryer caps, bin entry, and lot moves', () => {
   });
 
   test('enter_bin allows a safe bin and denies with reasons otherwise', () => {
-    const ok = manageStorage(baseState(), {
+    // GB-07: harness and observer are persisted prerequisites, not caller flags.
+    const crewed = (state: FarmState): FarmState => ({
+      ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'L-HARNESS',
+          productId: 'safety_harness',
+          quantity: 1,
+          unit: 'each',
+          valueCents: 1,
+        },
+      ],
+      labour: {
+        wagesPayableCents: 0,
+        workers: [
+          {
+            id: 'W-OBSERVER',
+            role: 'observer',
+            skill: 0.6,
+            hourlyWageCents: 1_000,
+            shiftHours: 8,
+            fatigue: 0,
+            payAccruedCents: 0,
+            employed: true,
+          },
+        ],
+      },
+    });
+    const ok = manageStorage(crewed(baseState()), {
       action: 'enter_bin',
       oxygenPct: 20.5,
       crustedGrain: false,
@@ -728,7 +757,7 @@ describe('storage tool wiring: dryer caps, bin entry, and lot moves', () => {
       standbyObserver: true,
     });
     expect(ok.code).toBe('OK');
-    expect(ok.data).toEqual({
+    expect(ok.data).toMatchObject({
       action: 'enter_bin',
       allowed: true,
       reasons: [],
@@ -742,11 +771,15 @@ describe('storage tool wiring: dryer caps, bin entry, and lot moves', () => {
     });
     expect(denied.code).toBe('ENTRY_DENIED');
     const reasons = (denied.data as { reasons: readonly string[] }).reasons;
-    expect(reasons).toHaveLength(4);
-    expect(reasons).toContain('oxygen below 19.5%');
+    expect(reasons).toContain('safety harness required');
+    expect(reasons).toContain('standby observer required');
+    expect(reasons).toContain(
+      'crusted or bridged grain must be broken externally',
+    );
     expect(() =>
       manageStorage(baseState(), {
         action: 'enter_bin',
+        oxygenPct: 'not-a-number',
         crustedGrain: false,
         harnessUsed: true,
         standbyObserver: true,

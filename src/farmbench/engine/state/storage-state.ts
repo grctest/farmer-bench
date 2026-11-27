@@ -2,6 +2,7 @@
  * Storage state (split from `types.ts` for the 1,250-line file-size gate).
  * Pure move with re-exports; no behavior change (POST hardening).
  */
+import type { FlowerQualityState } from '../flower-quality.ts';
 import type { QualityGrade, SeedLotState } from './foundation-seams.ts';
 
 // @lat: [[state-seams#State seams#Field and records]]
@@ -86,6 +87,28 @@ export interface InventoryLotState {
    */
   readonly donRiskPct?: number;
   readonly fusariumRejected?: boolean;
+  /**
+   * Pesticide-profile economics settled on this lot. Purpose: a spray booked
+   * from a `PEST_PROFILES` entry carries its cost and efficacy into grading so
+   * advisory profile figures cannot diverge from the paid treatment.
+   * Owner: the spray work-order completion path; Sync: profile id must resolve
+   * in `PEST_PROFILES` and the figures stay bounded to that entry.
+   */
+  readonly pestEconomics?: import('../pests.ts').PestSettlementEconomics;
+  /**
+   * Combine-loss idempotency stamp. Purpose: a repeated completion cannot
+   * apply the same rotor/header loss twice to one harvested lot.
+   * Owner: the harvest completion path; Sync: written once per harvest work
+   * order and read by later sale and NAV consumers.
+   */
+  readonly combineLossApplied?: boolean;
+  /**
+   * Forage price factor captured at cutting. Purpose: stage and curing quality
+   * must persist on the lot so a later sale cannot regrade it from a caller
+   * label. Owner: the forage cutting/termination path; Sync: bounded to the
+   * published forage price band and read by storage/spoilage settlement.
+   */
+  readonly foragePriceFactor?: number;
   /** Foundation seam (06): explicit degrade ladder for settlement. */
   readonly qualityGrade?: QualityGrade;
   harvestReport?: import('../harvest.ts').CropHarvestReport;
@@ -181,11 +204,18 @@ export interface InventoryStorageQualityState {
   readonly storedDay?: number;
   /**
    * Handling class of the stored lot. Purpose: lets one night pass apply the
-   * correct loss curve (root/grain shrink vs produce rot and chilling injury)
-   * without trusting a caller label. Owner: crop quality; Sync: must match the
-   * catalog grain-handling profile's `handling_class` for `cropId`.
+   * correct loss curve (root/grain shrink vs produce rot, chilling injury and
+   * ornamental vase-life decay) without trusting a caller label. Owner: crop
+   * quality; Sync: must match the catalog grain-handling profile's
+   * `handling_class` for `cropId`, including `ornamental` for cut flowers.
    */
-  readonly handlingClass?: 'grain' | 'oilseed' | 'root' | 'produce' | 'forage';
+  readonly handlingClass?:
+    | 'grain'
+    | 'oilseed'
+    | 'root'
+    | 'produce'
+    | 'forage'
+    | 'ornamental';
   /** Forage bale moisture percent at storage entry. */
   readonly moisturePct?: number;
   /** Forage storage kind; selects the published monthly loss band. */
@@ -203,4 +233,18 @@ export interface InventoryStorageQualityState {
    * storage; Sync: defaults to on at store entry and is bounded to a boolean.
    */
   readonly ventilationOn?: boolean;
+  /**
+   * Immutable-at-harvest flower grade snapshot decayed by the Night pass.
+   * Purpose: a later sale cannot regrade a bunch by caller label, and vase-life
+   * decay has a persisted starting point. Owner: crop quality/flower quality;
+   * Sync: written by `harvestQualityOverlay` and advanced by
+   * `advanceStoredCropQuality`; validated by the storage invariant.
+   */
+  readonly flowerQuality?: FlowerQualityState;
+  /**
+   * Ordinal of the last Night flower-decay pass. Purpose: a repeated Night tick
+   * cannot decay the same bunch twice. Owner: crop quality; Sync: written with
+   * `flowerQuality` and bounded to a non-negative safe integer.
+   */
+  readonly lastFlowerDecayOrdinal?: number;
 }

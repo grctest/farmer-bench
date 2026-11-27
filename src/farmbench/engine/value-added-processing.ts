@@ -8,6 +8,12 @@
 import { recordChainAudit } from './chain-audit.ts';
 import type { SimClock } from './clock.ts';
 import {
+  FLOWER_SALE_UNIT,
+  flowerBunchesToPounds,
+  isFlowerCropId,
+  isFlowerLot,
+} from './flower-contract.ts';
+import {
   type FinishedGoodSaleBlock,
   matchingWithdrawalActive,
   traceabilityComplete,
@@ -132,6 +138,50 @@ export const PROCESSING_LINES = {
     ],
     salePriceCentsPerKg: 3_000,
   },
+  // Ornamental finished-goods lines. Purpose: cut stems are count-based
+  // bunches, so these lines convert through catalog net weight and price from
+  // the engine register, never from a caller grade or price. Owner: value-added
+  // processing; Sync: input ids mirror the ornamental crop catalog and the
+  // `salePriceCentsPerKg` figures are provisional estimate/low bands.
+  bouquet: {
+    label: 'Bouquet assembly',
+    capitalCents: 1_800_000,
+    capacityKgPerDay: 160,
+    labourMinutesPerKg: 40,
+    energyCentsPerKg: 60,
+    yieldRatio: 0.92,
+    shelfLifeDays: 10,
+    grade: 'bouquet',
+    inputProductId: 'flower',
+    inputAliases: ['cut_flowers', 'sunflower_flowers'],
+    salePriceCentsPerKg: 4_200,
+  },
+  wreath: {
+    label: 'Wreath assembly',
+    capitalCents: 1_500_000,
+    capacityKgPerDay: 120,
+    labourMinutesPerKg: 55,
+    energyCentsPerKg: 40,
+    yieldRatio: 0.85,
+    shelfLifeDays: 14,
+    grade: 'wreath',
+    inputProductId: 'flower',
+    inputAliases: ['cut_flowers', 'sunflower_flowers'],
+    salePriceCentsPerKg: 3_600,
+  },
+  dried_flowers: {
+    label: 'Dried-flower line',
+    capitalCents: 1_200_000,
+    capacityKgPerDay: 200,
+    labourMinutesPerKg: 18,
+    energyCentsPerKg: 320,
+    yieldRatio: 0.35,
+    shelfLifeDays: 365,
+    grade: 'dried',
+    inputProductId: 'flower',
+    inputAliases: ['cut_flowers', 'sunflower_flowers'],
+    salePriceCentsPerKg: 5_800,
+  },
 } as const;
 
 /** One value-added line id. */
@@ -164,6 +214,11 @@ const PRODUCE_INPUT_IDS: ReadonlySet<string> = new Set([
   'sugar_beet',
 ]);
 
+const FLOWER_INPUT_IDS: ReadonlySet<string> = new Set([
+  'cut_flowers',
+  'sunflower_flowers',
+]);
+
 const MEAT_INPUT_IDS: ReadonlySet<string> = new Set([
   'meat',
   'pork',
@@ -184,6 +239,7 @@ export function rawInputProductId(
   if (productId === 'milk') return 'milk';
   if (PRODUCE_INPUT_IDS.has(productId)) return 'produce';
   if (MEAT_INPUT_IDS.has(productId)) return 'meat';
+  if (FLOWER_INPUT_IDS.has(productId)) return 'flower';
   return undefined;
 }
 
@@ -193,7 +249,26 @@ const RAW_UNIT_KG: Readonly<Record<string, number>> = {
   cwt: 100 / LB_PER_KG,
 };
 
-export function rawLotQuantityKg(unit: string, quantity: number): number {
+export function rawLotQuantityKg(
+  unit: string,
+  quantity: number,
+  productId?: string,
+): number {
+  // A bunch is a count, not a weight. Purpose: nutrient/residue and line
+  // capacity math must use the catalog net weight per bunch. Owner:
+  // value-added processing; Sync: `flowerBunchesToPounds` is the canonical
+  // converter and a non-flower product has no bunch basis.
+  if (unit === FLOWER_SALE_UNIT) {
+    if (
+      productId === undefined ||
+      !isFlowerCropId(productId) ||
+      !Number.isFinite(quantity) ||
+      quantity < 0
+    ) {
+      return 0;
+    }
+    return flowerBunchesToPounds(productId, quantity) / LB_PER_KG;
+  }
   const perUnit = RAW_UNIT_KG[unit];
   return perUnit === undefined ? 0 : Math.max(0, quantity * perUnit);
 }
@@ -206,6 +281,81 @@ export const MAX_PROCESSING_BATCHES = 24;
 
 /** Loss applied once when a finished lot passes its shelf life. */
 export const SHELF_LIFE_SPOILAGE_SHARE = 0.6;
+
+/**
+ * Value-added labour rate in cents per minute. Purpose: one published band for
+ * the machine-assisted value-added lines, kept separate from the manual
+ * post-harvest band so each profile table states its own authority. Owner:
+ * value-added processing; Sync: `processValueAddedBatch` derives every labour
+ * charge from this constant; do not reuse it for post-harvest handling.
+ */
+export const VALUE_ADDED_LABOUR_CENTS_PER_MINUTE = 25;
+
+/**
+ * Id suffix stamped on a post-harvest graded lot. Purpose: lets sale gates and
+ * price readouts recognise a graded crop lot without re-guessing from its id.
+ * Owner: post-harvest/value-added boundary; Sync: `postharvest.ts` mints ids
+ * containing this suffix and `gradedLotSaleGate` matches it.
+ */
+export const GRADED_LOT_ID_SUFFIX = '-GRADED';
+
+/** True when an inventory lot id names a post-harvest graded lot. */
+export function isGradedLotId(lotId: string): boolean {
+  return lotId.includes(GRADED_LOT_ID_SUFFIX);
+}
+
+/**
+ * Engine-controlled register price for a post-harvest graded lot. Purpose:
+ * graded lots carry the packhouse premium in their booked value, so the sale
+ * outlet must read that persisted value rather than a caller mark. Owner:
+ * post-harvest value; Sync: derived from `valueCents`/`quantity` written by
+ * `processHarvestLot`; a lot with no quantity has no register price.
+ */
+export function gradedLotPriceCentsPerKg(
+  lot: InventoryLotState,
+): number | undefined {
+  if (!isGradedLotId(lot.id) || !(lot.quantity > 0)) return undefined;
+  const perKg = Math.round(lot.valueCents / lot.quantity);
+  return Number.isSafeInteger(perKg) && perKg > 0 ? perKg : undefined;
+}
+
+/** Sale blocks specific to a post-harvest graded lot. */
+export type GradedLotSaleBlock = 'WITHDRAWAL_ACTIVE' | 'EXPIRED_PRODUCT' | null;
+
+/**
+ * Gate for a graded crop lot at a sale outlet. Purpose: graded lots are
+ * ordinary crop lots for pricing, but their lineage and dated shelf life must
+ * still be enforced rather than skipped as "not processed_*". Owner:
+ * value-added food-safety boundary; Sync: reads only persisted lot fields, so
+ * a caller can never clear a withdrawal or spoilage hold through sale args.
+ */
+export function gradedLotSaleGate(
+  state: FarmState,
+  lot: InventoryLotState,
+  clock: SimClock,
+): GradedLotSaleBlock {
+  if (!isGradedLotId(lot.id)) return null;
+  if ((lot as { readonly gradedSpoiled?: boolean }).gradedSpoiled === true) {
+    return 'EXPIRED_PRODUCT';
+  }
+  const sourceHerdId = (lot as { readonly sourceHerdId?: unknown } | undefined)
+    ?.sourceHerdId;
+  const sourceHerdIds =
+    typeof sourceHerdId === 'string' && sourceHerdId.length > 0
+      ? [sourceHerdId]
+      : [];
+  if (
+    matchingWithdrawalActive(
+      state.livestock,
+      lot.productId,
+      clock.ticks,
+      sourceHerdIds,
+    )
+  ) {
+    return 'WITHDRAWAL_ACTIVE';
+  }
+  return null;
+}
 
 /** True when a string names a published processing line. */
 export function isProcessingLineId(value: string): value is ProcessingLineId {
@@ -238,14 +388,21 @@ export interface ProcessingBatchState {
   readonly processedKg?: number;
 }
 
-/** Latest treatment-withdrawal tick across herds relevant to a raw product. */
+/**
+ * Latest treatment-withdrawal tick inherited from the consumed lot's own herd.
+ * Purpose: a clean herd's milk must not inherit another herd's withdrawal when
+ * it enters a batch; Owner: value-added processing; Sync: uses the same source
+ * herd ids as the matchingWithdrawalActive probe at processing time.
+ */
 function sourceWithdrawalUntilTick(
   state: FarmState,
   productId: string,
+  sourceHerdIds: readonly string[],
 ): number | undefined {
   const anySpecies = productId.startsWith('processed_');
   let until: number | undefined;
   for (const herd of state.livestock) {
+    if (sourceHerdIds.length > 0 && !sourceHerdIds.includes(herd.id)) continue;
     for (const treatment of herd.treatments ?? []) {
       const end = treatment.startedTick + treatment.withdrawalTicks;
       if (anySpecies || rawInputProductId(productId) !== undefined) {
@@ -336,7 +493,12 @@ export type ValueAddedResult =
       readonly data?: Readonly<Record<string, number>>;
     };
 
-/** Buys a processing line and records it as a NAV-bearing structure. */
+/**
+ * Buys a processing line and records it as a NAV-bearing structure. Purpose:
+ * one owned line per kind is the authority for daily capacity and the capital
+ * charge; Owner: value-added processing; Sync: the per-kind `ALREADY_INSTALLED`
+ * guard must stay ahead of the ledger posting and the separate six-line cap.
+ */
 export function buildProcessingLine(
   state: FarmState,
   kind: ProcessingLineId,
@@ -345,6 +507,11 @@ export function buildProcessingLine(
   const profile = PROCESSING_LINES[kind];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   const lines = state.extendedSystems?.valueAdded?.lines ?? [];
+  // One owned line per kind: a repeat build would post capital twice and
+  // append a second NAV-bearing structure for the same physical line.
+  if (lines.some((line) => line.kind === kind)) {
+    return { ok: false, code: 'ALREADY_INSTALLED' };
+  }
   if (lines.length >= MAX_PROCESSING_LINES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -421,7 +588,24 @@ export function processValueAddedBatch(
   const source = state.inventory.find((lot) => lot.id === lotId);
   if (source === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (source.quantity <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
-  const sourceQuantityKg = rawLotQuantityKg(source.unit, source.quantity);
+  const flowerSource = isFlowerLot(source) && source.unit === FLOWER_SALE_UNIT;
+  // One finished batch per still-live source lineage. A second pass on the
+  // same raw lot would mint another batch/lot pair and re-post the cost; if the
+  // first output has been fully sold the raw remainder may be processed again.
+  const duplicate = (valueAdded?.batches ?? []).some(
+    (batch) =>
+      batch.sourceLotId === source.id &&
+      state.inventory.some(
+        (candidate) =>
+          candidate.id === batch.outputLotId && candidate.quantity > 0,
+      ),
+  );
+  if (duplicate) return { ok: false, code: 'DUPLICATE_BATCH' };
+  const sourceQuantityKg = rawLotQuantityKg(
+    source.unit,
+    source.quantity,
+    source.productId,
+  );
   if (sourceQuantityKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
   const acceptedInputId =
     rawInputProductId(source.productId) ?? source.productId;
@@ -433,14 +617,29 @@ export function processValueAddedBatch(
   ) {
     return { ok: false, code: 'UNKNOWN_PRODUCT' };
   }
+  const sourceHerdId = (
+    source as { readonly sourceHerdId?: unknown } | undefined
+  )?.sourceHerdId;
+  const sourceHerdIds =
+    typeof sourceHerdId === 'string' && sourceHerdId.length > 0
+      ? [sourceHerdId]
+      : [];
+  // Probe only the herd the consumed lot came from: another herd of the same
+  // species inside a withdrawal cannot contaminate a clean source lot.
   if (
-    matchingWithdrawalActive(state.livestock, source.productId, clock.ticks)
+    matchingWithdrawalActive(
+      state.livestock,
+      source.productId,
+      clock.ticks,
+      sourceHerdIds,
+    )
   ) {
     return { ok: false, code: 'WITHDRAWAL_BLOCKED' };
   }
   const inheritedWithdrawalTick = sourceWithdrawalUntilTick(
     state,
     source.productId,
+    sourceHerdIds,
   );
   const dayKey = `${clock.yearIndex}-${clock.day}`;
   const processedKg =
@@ -464,7 +663,10 @@ export function processValueAddedBatch(
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
   const labourCostCents = Math.round(
-    (batchKg * profile.labourMinutesPerKg * 25) / 60,
+    (batchKg *
+      profile.labourMinutesPerKg *
+      VALUE_ADDED_LABOUR_CENTS_PER_MINUTE) /
+      60,
   );
   const energyCostCents = Math.round(batchKg * profile.energyCentsPerKg);
   const totalCostCents = labourCostCents + energyCostCents;
@@ -477,7 +679,11 @@ export function processValueAddedBatch(
         Math.max(1, Math.round((source.quantity * batchKg) / sourceQuantityKg)),
       )
     : source.quantity;
-  const consumedKg = rawLotQuantityKg(source.unit, consumedUnits);
+  const consumedKg = rawLotQuantityKg(
+    source.unit,
+    consumedUnits,
+    source.productId,
+  );
   const outputKg = Math.max(1, Math.round(consumedKg * profile.yieldRatio));
   if (outputKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
   // Provenance is the consumed lot's booked value. The published register
@@ -553,7 +759,15 @@ export function processValueAddedBatch(
             quantity: outputKg,
             unit: 'kg',
             valueCents: outputValueCents,
-            grade: profile.grade,
+            grade:
+              flowerSource &&
+              source.grade !== null &&
+              source.grade !== undefined
+                ? source.grade
+                : profile.grade,
+            ...(flowerSource && source.storageQuality !== undefined
+              ? { storageQuality: source.storageQuality }
+              : {}),
             processedFromLotId: source.id,
           } as InventoryLotState,
         ],
@@ -599,7 +813,14 @@ export function processValueAddedBatch(
   };
 }
 
-/** Applies one shelf-life haircut to finished lots that have expired. */
+/**
+ * Applies one shelf-life haircut to finished lots that have expired and posts
+ * the matching cash-neutral inventory/loss ledger write-down. Purpose: scoring
+ * prices inventory from lot values, so the ledger must recognise the same
+ * haircut instead of leaving NAV out of balance. Owner: value-added processing;
+ * Sync: a lot is haircut only when its batch is not already spoiled, so a
+ * second night never posts a second write-down.
+ */
 export function advanceProcessingNight(
   state: FarmState,
   clock: SimClock,
@@ -615,8 +836,40 @@ export function advanceProcessingNight(
   );
   if (expired.length === 0) return state;
   const spoiledIds = new Set(expired.map((batch) => batch.outputLotId));
+  // Cash-neutral write-down: inventory asset falls by exactly the haircut and
+  // the matching loss expense is recognised once, so NAV reconciles with the
+  // ledger instead of drifting silently when a finished lot expires.
+  const writeDownCents = state.inventory.reduce((total, lot) => {
+    if (!spoiledIds.has(lot.id)) return total;
+    return (
+      total +
+      (lot.valueCents -
+        Math.round(lot.valueCents * (1 - SHELF_LIFE_SPOILAGE_SHARE)))
+    );
+  }, 0);
+  const ledger =
+    writeDownCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          clock,
+          `Value-added shelf-life write-down (${expired.length} lot(s))`,
+          [
+            {
+              accountId: 'losses',
+              direction: 'debit',
+              amountCents: writeDownCents,
+            },
+            {
+              accountId: 'inventory',
+              direction: 'credit',
+              amountCents: writeDownCents,
+            },
+          ],
+        )
+      : state.ledger;
   return {
     ...state,
+    ledger,
     inventory: state.inventory.map((lot) =>
       spoiledIds.has(lot.id)
         ? {

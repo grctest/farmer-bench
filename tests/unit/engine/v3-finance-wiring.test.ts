@@ -313,15 +313,50 @@ describe('v3: lender package vocabulary', () => {
       (candidate) => candidate.tool.name === 'file_lender_package',
     );
     expect(entry).toBeDefined();
-    const filed = entry!.tool.invoke(baseState(), {
+    // The projection is a verified accountant deliverable, not a bare name.
+    const base = baseState();
+    const artifactId = 'lender_doc:cash_flow_projection:V3-ACCOUNTANT';
+    const withConsult: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        consultations: {
+          requests: [
+            {
+              id: 'V3-ACCOUNTANT',
+              specialistId: 'accountant',
+              topic: 'finance',
+              brief: 'cash flow projection',
+              costCents: 1_000,
+              requestedYearIndex: 0,
+              requestedDay: 1,
+              arrivalYearIndex: 0,
+              arrivalDay: 2,
+              briefQuality: 1,
+              confidence: 1,
+              suggestion: 'no_action',
+              conflictOfInterest: false,
+              deliverable: {
+                kind: 'cash_flow_projection',
+                basisYearIndex: 0,
+                basisDay: 1,
+                documentKey: artifactId,
+                quality: 1,
+              },
+            },
+          ],
+        },
+      },
+    };
+    const filed = entry!.tool.invoke(withConsult, {
       documents: [
         'balance_sheet',
-        'cash_flow_projection',
         'prior_year_tax_return',
         'insurance_proof',
         'lease_copies',
         'crop_plan',
       ],
+      projectionArtifactId: artifactId,
     });
     expect(filed.code).toBe('OK');
     expect((filed.data as { filedCount: number }).filedCount).toBe(6);

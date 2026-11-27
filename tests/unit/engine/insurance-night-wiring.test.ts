@@ -66,6 +66,14 @@ function withDenial(
           : policy,
       ),
     },
+    programsState: {
+      funds: state.programsState?.funds ?? {},
+      applications: [
+        ...(state.programsState?.applications ?? []),
+        `acreage_report:${state.clock.yearIndex}:corn:100`,
+        'program_doc:proof_of_loss:corn',
+      ],
+    },
     notices: [
       ...state.notices,
       {
@@ -75,7 +83,7 @@ function withDenial(
           deniedCents,
           lossDay,
           yearIndex: state.clock.yearIndex,
-          day: state.clock.day,
+          day: lossDay,
           reason: 'adjuster denial',
         }),
         day: state.clock.day,

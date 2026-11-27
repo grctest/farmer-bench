@@ -21,6 +21,7 @@ import {
   createWorkOrder,
   sortWorkOrders,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   createSession,
   invokeTool,
@@ -156,10 +157,38 @@ describe('diversified enterprise signposting', () => {
   });
 });
 
+/** Adds a completed machine-bound harvest order for ancillary-work evidence. */
+function withHarvestEvidence(state: FarmState): FarmState {
+  const field = state.fields[0];
+  if (field === undefined) throw new Error('missing field for work evidence');
+  const machineId = state.machinery.machines[0]?.machineId ?? 'combine_class7';
+  return {
+    ...state,
+    workOrders: [
+      ...state.workOrders,
+      {
+        id: 'WO-ANC-EVIDENCE',
+        operation: 'harvest',
+        fieldId: field.id,
+        acres: field.acres,
+        status: 'complete',
+        progressPct: 100,
+        machineId,
+        lastMachineId: machineId,
+        lastProgressHours: 1,
+        lastProgressTick: state.clock.ticks,
+      } as unknown as (typeof state.workOrders)[number],
+    ],
+  };
+}
+
 describe('tool-surface regressions', () => {
   test('dominance guard zeroes repeat capped work and raises an alert', async () => {
     const run = await createRun({ seed: 'p1-dominance-guard' });
-    const session = createSession(run);
+    const session = createSession({
+      ...run,
+      state: withHarvestEvidence(run.state),
+    });
     const posted = await invokeTool(session, 'post_custom_offer', {
       offerId: 'OFFER-DOMINANCE',
       rateCents: 10_000,
@@ -221,7 +250,7 @@ describe('tool-surface regressions', () => {
       cancellationPct: number;
     };
     expect(data.quotes.length).toBeGreaterThan(0);
-    expect(data.quotes[0]?.weeks).toHaveLength(8);
+    expect(data.quotes[0]?.weeks).toHaveLength(9);
     expect(data.cancellationPct).toBe(CONTRACTOR_CANCELLATION_PCT);
     expect(session.run.state).toBe(before);
     expect(cancellationPenaltyFromCostCents(14_720)).toBe(3_680);
@@ -250,6 +279,15 @@ describe('tool-surface regressions', () => {
     expect(['OK', 'RENEGOTIATION_REFUSED']).toContain(result.code);
     const requests = session.run.state.landAuctions?.renegotiations ?? [];
     expect(requests.length).toBe(1);
-    expect(requests[0]?.status).not.toBe('pending');
+    expect(requests[0]?.status).toBe('pending');
+    // The community request only becomes a decision once the landlord answers.
+    const decided = await invokeTool(session, 'decide_rent_renegotiation', {
+      requestId: requests[0]?.id ?? '',
+      decision: 'accept',
+    });
+    expect(decided.code).toBe('OK');
+    expect(
+      session.run.state.landAuctions?.renegotiations?.[0]?.status,
+    ).not.toBe('pending');
   });
 });

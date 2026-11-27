@@ -37,26 +37,34 @@ const EXPECTED_YIELDS: Readonly<
   sugar_beet: { quantity: 35, unit: 't/ac' },
   alfalfa: { quantity: 6, unit: 't/ac' },
   cover_mix: { quantity: 0, unit: 'none' },
+  cut_flowers: { quantity: 12000, unit: 'bunch/ac' },
+  sunflower_flowers: { quantity: 5400, unit: 'bunch/ac' },
 };
 
 const EXPECTED_PRICES: Readonly<
-  Record<string, { amount_cents: number; unit: string }>
+  Record<string, { amount_cents: number; unit: string; basis: string }>
 > = {
-  corn: { amount_cents: 460, unit: 'bu' },
-  corn_early: { amount_cents: 460, unit: 'bu' },
-  soybean: { amount_cents: 1150, unit: 'bu' },
-  winter_wheat: { amount_cents: 600, unit: 'bu' },
-  oats: { amount_cents: 400, unit: 'bu' },
-  sorghum: { amount_cents: 450, unit: 'bu' },
-  sunflower: { amount_cents: 25, unit: 'lb' },
-  canola: { amount_cents: 1050, unit: 'bu' },
-  pumpkin: { amount_cents: 4, unit: 'lb' },
-  dry_bean: { amount_cents: 35, unit: 'lb' },
-  barley: { amount_cents: 450, unit: 'bu' },
-  potato: { amount_cents: 1200, unit: 'cwt' },
-  sugar_beet: { amount_cents: 4800, unit: 't' },
-  alfalfa: { amount_cents: 20000, unit: 't' },
-  cover_mix: { amount_cents: 0, unit: 'none' },
+  corn: { amount_cents: 460, unit: 'bu', basis: 'spot_reference' },
+  corn_early: { amount_cents: 460, unit: 'bu', basis: 'spot_reference' },
+  soybean: { amount_cents: 1150, unit: 'bu', basis: 'spot_reference' },
+  winter_wheat: { amount_cents: 600, unit: 'bu', basis: 'spot_reference' },
+  oats: { amount_cents: 400, unit: 'bu', basis: 'spot_reference' },
+  sorghum: { amount_cents: 450, unit: 'bu', basis: 'spot_reference' },
+  sunflower: { amount_cents: 25, unit: 'lb', basis: 'spot_reference' },
+  canola: { amount_cents: 1050, unit: 'bu', basis: 'spot_reference' },
+  pumpkin: { amount_cents: 4, unit: 'lb', basis: 'spot_reference' },
+  dry_bean: { amount_cents: 35, unit: 'lb', basis: 'spot_reference' },
+  barley: { amount_cents: 450, unit: 'bu', basis: 'feed_bid_reference' },
+  potato: { amount_cents: 1200, unit: 'cwt', basis: 'contract_estimate' },
+  sugar_beet: { amount_cents: 4800, unit: 't', basis: 'cooperative_contract' },
+  alfalfa: { amount_cents: 15000, unit: 't', basis: 'spot_reference' },
+  cover_mix: { amount_cents: 0, unit: 'none', basis: 'none' },
+  cut_flowers: { amount_cents: 650, unit: 'bunch', basis: 'spot_reference' },
+  sunflower_flowers: {
+    amount_cents: 900,
+    unit: 'bunch',
+    basis: 'spot_reference',
+  },
 };
 
 /** Crop by id. */
@@ -124,8 +132,8 @@ describe('crop catalog acceptance', () => {
     }
   });
 
-  test('all 15 crops report complete provenance and real seeding units', () => {
-    expect(bundle.crops.crops).toHaveLength(15);
+  test('all 17 crops report complete provenance and real seeding units', () => {
+    expect(bundle.crops.crops).toHaveLength(17);
     expect(bundle.crops.crops.map((crop) => crop.id).sort()).toEqual(
       [...CROP_IDS].sort(),
     );

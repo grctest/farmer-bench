@@ -28,7 +28,9 @@ function base(): FarmState {
   return {
     ...state,
     livestock: state.livestock.map((herd) =>
-      herd.id === HERD ? { ...herd, speciesId: 'dairy_cow' } : herd,
+      herd.id === HERD
+        ? { ...herd, speciesId: 'dairy_cow', daysSinceBirth: 500 }
+        : herd,
     ),
   };
 }

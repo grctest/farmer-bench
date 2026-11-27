@@ -424,7 +424,31 @@ describe('lime capability and incorporation', () => {
       unit: 't',
       valueCents: 100_000,
     };
-    state = { ...state, inventory: [...state.inventory, limeProduct] };
+    state = {
+      ...state,
+      inventory: [...state.inventory, limeProduct],
+      machinery: {
+        ...state.machinery,
+        machines: [
+          ...state.machinery.machines.map((machine) =>
+            machine.machineId === 'row_crop_tractor_150'
+              ? { ...machine, attachmentId: 'M-LIME-SPREADER' }
+              : machine,
+          ),
+          {
+            machineId: 'M-LIME-SPREADER',
+            equipmentId: 'lime_capable_spreader',
+            condition: 100,
+            engineHours: 0,
+            lastServiceEngineHours: 0,
+            fullConditionValueCents: 2_400_000,
+            resaleValueCents: 2_400_000,
+            winterDiesel: true,
+            configure: { installedOptions: ['lime_spreader_kit'] },
+          } as never,
+        ],
+      },
+    };
     const tractor = state.machinery.machines[0];
     if (tractor === undefined) throw new Error('missing machine');
     const rejected = createLimeWorkOrder(
@@ -436,7 +460,8 @@ describe('lime capability and incorporation', () => {
       },
       { catalog, seed: 'chunk-a-lime' },
     );
-    expect(rejected.code).toBe('LIME_SPREADER_INCOMPATIBLE');
+    expect(rejected.code).toBe('LIME_SPREADER_REQUIRED');
+    expect(rejected.state).toBe(state);
     // No-incorporation lime: partial credit now, pending status.
     const before = state.fields[0]?.soil.ph ?? 6;
     const applied = createLimeWorkOrder(
@@ -444,11 +469,12 @@ describe('lime capability and incorporation', () => {
       {
         fieldId: state.fields[0]?.id,
         tonsPerAcre: 2,
+        spreaderId: 'M-LIME-SPREADER',
         incorporationPlanned: false,
       },
       { catalog, seed: 'chunk-a-lime' },
     );
-    expect(applied.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(applied.code);
     const pendingOrder = applied.state.workOrders.at(-1);
     if (pendingOrder === undefined) throw new Error('no lime order');
     const completed = {
@@ -810,7 +836,7 @@ describe('soil ceilings per crop and guide surfacing', () => {
 
 // @lat: [[unit-engine#Engine unit tests#lime legacy warning and stale drag]]
 describe('lime legacy warning and stale drag', () => {
-  test('missing spreader ships the provisional legacy warning', async () => {
+  test('missing spreader is refused before any lime is committed', async () => {
     const catalog = await loadCatalogBundle();
     const run = await createRun({ seed: 'chunk-a-lime-legacy' });
     let state = run.state;
@@ -832,14 +858,11 @@ describe('lime legacy warning and stale drag', () => {
       { fieldId: state.fields[0]?.id, tonsPerAcre: 2 },
       { catalog, seed: 'chunk-a-lime-legacy' },
     );
-    expect(applied.code).toBe('OK');
-    const warnings =
-      (applied.data as { warnings?: string[] } | undefined)?.warnings ?? [];
-    expect(
-      warnings.some((warning) =>
-        warning.startsWith('lime_spreader_unspecified'),
-      ),
-    ).toBe(true);
+    expect(applied.code).toBe('LIME_SPREADER_REQUIRED');
+    expect(applied.state).toBe(state);
+    expect((applied.data as { enablingTool?: string }).enablingTool).toBe(
+      'buy_machine',
+    );
   });
 
   test('lime three seasons old without re-test stays stale and keeps drag', async () => {

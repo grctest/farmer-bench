@@ -497,3 +497,52 @@ describe('PWS-12 session-level priced delta', () => {
     expect((advice.data as { costCents: number }).costCents).toBe(2_000);
   });
 });
+
+describe('PWS-04 detailed forecast bands require weather_premium', () => {
+  type ForecastPayload = {
+    readonly weatherPremium: boolean;
+    readonly bandDetail?: string;
+    readonly enablingTool?: string;
+    readonly forecasts: readonly {
+      readonly bandDetail: string;
+      readonly confidence: {
+        readonly tMaxC: { readonly p10: number; readonly p90: number };
+      };
+    }[];
+  };
+
+  test('free readers get a usable coarse band; subscribers get the detailed band', async () => {
+    const freeSession = createSession(await createRun({ seed: SEED }));
+    const free = await invokeTool(freeSession, 'get_weather_forecast', {
+      days: 3,
+    });
+    expect(free.ok).toBe(true);
+    const freeData = free.data as ForecastPayload;
+    expect(freeData.weatherPremium).toBe(false);
+    expect(freeData.bandDetail).toBe('coarse');
+    expect(freeData.enablingTool).toBe('subscribe');
+    expect(freeData.forecasts[0]?.bandDetail).toBe('coarse');
+    const freeWidth =
+      (freeData.forecasts[0]?.confidence.tMaxC.p90 ?? 0) -
+      (freeData.forecasts[0]?.confidence.tMaxC.p10 ?? 0);
+    expect(freeWidth).toBeGreaterThan(0);
+
+    const premiumSession = createSession(await createRun({ seed: SEED }));
+    const subscribed = await invokeTool(premiumSession, 'subscribe', {
+      subscriptionId: 'weather_premium',
+    });
+    expect(subscribed.ok).toBe(true);
+    const premium = await invokeTool(premiumSession, 'get_weather_forecast', {
+      days: 3,
+    });
+    expect(premium.ok).toBe(true);
+    const premiumData = premium.data as ForecastPayload;
+    expect(premiumData.weatherPremium).toBe(true);
+    expect(premiumData.forecasts[0]?.bandDetail).toBe('premium');
+    const premiumWidth =
+      (premiumData.forecasts[0]?.confidence.tMaxC.p90 ?? 0) -
+      (premiumData.forecasts[0]?.confidence.tMaxC.p10 ?? 0);
+    expect(premiumWidth).toBeLessThan(freeWidth);
+    assertStateInvariants(premiumSession.run.state);
+  });
+});

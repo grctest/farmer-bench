@@ -140,11 +140,15 @@ describe('v6 finance/lease/insurance guards', () => {
       reportedDay: 82,
       documentsComplete: true,
     };
+    const atReportDay = {
+      ...enrolled.state,
+      clock: { ...enrolled.state.clock, day: 82 },
+    };
     expect(
-      requireTool('report_crop_loss').invoke(enrolled.state, report).code,
+      requireTool('report_crop_loss').invoke(atReportDay, report).code,
     ).toBe('MISSING_DOCUMENT');
     const filed = {
-      ...enrolled.state,
+      ...atReportDay,
       programsState: {
         applications: [
           ...(enrolled.state.programsState?.applications ?? []),

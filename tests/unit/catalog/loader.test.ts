@@ -32,9 +32,9 @@ function cropById(bundle: CatalogBundle, id: string) {
 describe('catalog bundle loader', () => {
   test('loads every catalog and returns a stable content hash', async () => {
     expect(loaded.calendar.checkpoints).toHaveLength(20);
-    expect(loaded.crops.crops).toHaveLength(15);
+    expect(loaded.crops.crops).toHaveLength(17);
     expect(loaded.products.products.length).toBeGreaterThan(0);
-    expect(loaded.grainHandling.profiles).toHaveLength(14);
+    expect(loaded.grainHandling.profiles).toHaveLength(16);
     expect(loaded.equipment.machines.length).toBeGreaterThan(0);
     expect(loaded.equipment.starting_fleet).toHaveLength(10);
     expect(loaded.parcels.parcels).toHaveLength(6);

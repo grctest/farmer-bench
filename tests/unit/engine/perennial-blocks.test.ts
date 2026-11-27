@@ -270,8 +270,20 @@ describe('orchard and perennial husbandry', () => {
     expect(harvested.ok).toBe(true);
     if (!harvested.ok) throw new TypeError('harvest failed');
     const lotId = harvested.data['lotId'] as string;
-    const cashBefore = harvested.state.finance.cashCents;
-    const sold = sellPerennialFruitLot(harvested.state, lotId, bearingClock);
+    const lot = harvested.state.inventory.find((entry) => entry.id === lotId);
+    if (lot === undefined) throw new TypeError('missing fruit lot');
+    const priced: FarmState = {
+      ...harvested.state,
+      market: {
+        ...harvested.state.market,
+        pricesCents: {
+          ...(harvested.state.market?.pricesCents ?? {}),
+          apple: Math.ceil(lot.valueCents / lot.quantity),
+        },
+      },
+    };
+    const cashBefore = priced.finance.cashCents;
+    const sold = sellPerennialFruitLot(priced, lotId, bearingClock);
     expect(sold.ok).toBe(true);
     if (!sold.ok) throw new TypeError('sale failed');
     expect(sold.state.finance.cashCents).toBeGreaterThan(cashBefore);
@@ -281,7 +293,7 @@ describe('orchard and perennial husbandry', () => {
     const run = await createRun({ seed: 'orchard-fruit-sale' });
     const session = createSession({
       ...run,
-      state: harvested.state,
+      state: priced,
     });
     const dispatched = await invokeTool(session, 'sell_perennial_fruit', {
       lotId,

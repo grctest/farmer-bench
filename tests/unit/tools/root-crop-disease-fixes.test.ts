@@ -274,13 +274,25 @@ describe('NEW-2 cold seedbed and RC5 rotation at planting', () => {
           ? {
               ...candidate,
               soil: { ...candidate.soil, temperatureC: 20 },
-              fieldHistory: [
-                { cropId: 'potato', yearIndex: state.clock.yearIndex },
-                { cropId: 'potato', yearIndex: state.clock.yearIndex - 1 },
-              ],
+              fieldHistory: [{ cropId: 'potato', yearIndex: 0 }],
             }
           : candidate,
       ),
+      machinery: {
+        ...state.machinery,
+        machines: state.machinery.machines.map((machine) =>
+          machine.machineId === 'row_crop_tractor_150'
+            ? {
+                ...machine,
+                attachmentId: 'planter_8row',
+                configure: {
+                  ...machine.configure,
+                  attachmentId: 'planter_8row',
+                },
+              }
+            : machine,
+        ),
+      },
     };
     const accepted = createPlantingWorkOrder(
       patched,
@@ -289,6 +301,8 @@ describe('NEW-2 cold seedbed and RC5 rotation at planting', () => {
         cropId: 'potato',
         seedUnits: 2000,
         frostOverride: true,
+        machineId: 'row_crop_tractor_150',
+        operator: 'W-owner',
       },
       { catalog, seed: 'rc5-rotation' },
     );

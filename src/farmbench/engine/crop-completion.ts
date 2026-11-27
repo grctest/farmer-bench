@@ -26,7 +26,10 @@ import {
 import { clockAtTick, type SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
 import { applyHaulWorkOrder } from './crop-haul.ts';
-import { plantingSeedbedFactor } from './crop-interventions.ts';
+import {
+  applyTileRepairCompletion,
+  plantingSeedbedFactor,
+} from './crop-interventions.ts';
 import {
   barleyProteinPctFromNitrogen,
   settleCropNutrientsAtHarvest,
@@ -61,6 +64,14 @@ import {
 import { withWetHoldingClockAtHarvest } from './drying.ts';
 import { withFieldHistory } from './field-history.ts';
 import {
+  createFlowerCuttingState,
+  FLOWER_HANDLING_CLASS,
+  FLOWER_SALE_UNIT,
+  flowerBunchesToPounds,
+  isFlowerCropId,
+} from './flower-contract.ts';
+import { isFlowerGrade } from './flower-quality.ts';
+import {
   applyHarvestDowntime,
   combineLossFromSettings,
   effectHeaderMismatch,
@@ -88,10 +99,18 @@ import {
   cropNitrogenFixationFraction,
   cropUptakeBaseline,
 } from './nutrient-demand.ts';
-import { PEST_PROFILES, sclerotiniaDiseasePressure } from './pests.ts';
+import {
+  PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
+  PEST_PROFILES,
+  pestSettlementEconomics,
+  profileForCropState,
+  sclerotiniaDiseasePressure,
+} from './pests.ts';
 import {
   advanceCropStandTick,
   createCropStand,
+  flowerCutCycleForYear,
+  flowerStandHarvestReady,
   sensitivitiesForCrop,
 } from './phenology.ts';
 import type {
@@ -110,9 +129,25 @@ import {
   stoneDockageSensitivityForCrop,
   withOrganicMatter,
 } from './soil.ts';
+import { recordPrepaidAmendment } from './soil-amendments.ts';
 import { soilGradingQualityFactor } from './soil-grading.ts';
 import { gridQualityFactorFor } from './spatial/grid-tick.ts';
 import type { SeedLotState } from './state/foundation-seams.ts';
+
+declare module './state/foundation-seams.ts' {
+  interface SeedLotState {
+    /** Seed-applied biological treatment paid for at input purchase. */
+    readonly seedTreatment?: string | true;
+  }
+}
+
+declare module './state/field-state.ts' {
+  interface FieldCropQualityState {
+    /** Profile named by scouting and carried into harvest settlement. */
+    readonly settledPestProfileId?: string;
+  }
+}
+
 import type { FarmState } from './state/types.ts';
 import {
   isRootWeightUnit,
@@ -202,6 +237,10 @@ const RESIDUE_FACTOR_BY_CROP: Readonly<Record<string, number>> = {
   pumpkin: 0.3,
   dry_bean: 0.5,
   cover_mix: 0.4,
+  // Cut stems leave mostly roots/stubble in the field; the harvested bunch
+  // mass is converted to pounds before this factor is applied.
+  cut_flowers: 0.15,
+  sunflower_flowers: 0.2,
 };
 
 /** Bushel weights (lb/bu) for residue mass conversion. */
@@ -952,9 +991,19 @@ function applyPlantCompletion(
     scaledSensitivities[4] / weightTotal,
     scaledSensitivities[5] / weightTotal,
   ] as const;
-  const perennial = crop.gdd.basis === 'per_cut';
-  const expectedCutsPerYear =
-    perennial && crop.harvest.kind === 'months'
+  const isFlower = isFlowerCropId(crop.id);
+  // Purpose: ornamental flowers repeat-cut within one annual season, so they
+  // borrow the catalog cutting plan for cut count and windows but keep an
+  // annual stand valuation (no perennial establishment life). Alfalfa keeps
+  // its unchanged per-cut perennial path. Owner: planting settlement. Sync:
+  // expected cuts and windows come only from `crop.cutting`.
+  if (isFlower && crop.cutting === undefined) {
+    throw new TypeError(`flower crop ${crop.id} has no catalog cutting plan`);
+  }
+  const perennial = crop.gdd.basis === 'per_cut' && !isFlower;
+  const expectedCutsPerYear = isFlower
+    ? (crop.cutting?.expected_cuts_per_year ?? 1)
+    : perennial && crop.harvest.kind === 'months'
       ? crop.harvest.months.length
       : 1;
   const yieldPotentialPerAcre =
@@ -988,6 +1037,16 @@ function applyPlantCompletion(
       crop.yield_ceiling?.unit.split('/')[0] ??
       crop.yield_ceiling?.unit ??
       'lb',
+    ...(isFlower && crop.cutting !== undefined
+      ? {
+          flowerCutting: createFlowerCuttingState({
+            expectedCutsPerYear: crop.cutting.expected_cuts_per_year,
+            windows: crop.cutting.windows,
+            yearIndex: completedClock.yearIndex,
+            day: completedClock.day,
+          }),
+        }
+      : {}),
     valuation: {
       kind: perennial ? 'perennial' : 'annual',
       referencePriceCentsPerUnit,
@@ -1072,7 +1131,18 @@ function applyPlantCompletion(
       : {}),
     ...(compacted <= 0 ? {} : { compaction: compacted }),
   };
-  const completed = { ...state, fields };
+  let completed: FarmState = { ...state, fields };
+  // A treated seed lot carries a paid seed-applied biological into the stand;
+  // consume that state-derived flag at planting without charging twice.
+  const plantedSeedLot = resolvedSeedLotForHarvest(state, field.id);
+  if (plantedSeedLot?.seedTreatment !== undefined) {
+    completed = recordPrepaidAmendment(
+      completed,
+      field.id,
+      'seed_treatment',
+      completedClock,
+    );
+  }
   if (seedbedFactor === 1) return completed;
   return {
     ...completed,
@@ -1169,6 +1239,201 @@ export function potatoBlightProtectantWindow(input: {
   };
 }
 
+/**
+ * Settles one repeat-cut ornamental harvest. Purpose: cut flowers are annual
+ * bunch inventory, so grain moisture, test-weight, futures and combine logic
+ * must never touch their lots, residue or nutrient settlement. Owner: harvest
+ * settlement. Sync: readiness, grade and cut windows come from persisted stand
+ * state and the quality overlay; bunch mass converts through the flower
+ * net-weight contract before any mass-based subsystem runs.
+ */
+function applyFlowerHarvestCompletion(
+  state: FarmState,
+  order: WorkOrderState,
+  field: FarmState['fields'][number],
+  fieldIndex: number,
+  crop: CropCatalog['crops'][number],
+  completedClock: SimClock,
+): FarmState {
+  const rawStand = field.cropStand;
+  if (
+    rawStand === undefined ||
+    rawStand.cropId !== crop.id ||
+    rawStand.flowerCutting === undefined
+  ) {
+    throw new TypeError(
+      `flower harvest work order ${order.id} cannot be applied`,
+    );
+  }
+  // Purpose: re-check at completion so a booking made in a cut window cannot
+  // settle after the window closed, after the cycle was exhausted, or against
+  // a stand that has since failed. Owner: harvest settlement. Sync: shares the
+  // whole-field/zoned gate through `flowerStandHarvestReady`.
+  if (
+    !flowerStandHarvestReady(
+      rawStand,
+      completedClock.day,
+      completedClock.yearIndex,
+    )
+  ) {
+    throw new TypeError(
+      `harvest work order ${order.id} is outside the flower cut window or the cycle is exhausted`,
+    );
+  }
+  if (
+    crop.base_price === null ||
+    crop.base_price.unit !== FLOWER_SALE_UNIT ||
+    rawStand.yieldUnit !== FLOWER_SALE_UNIT
+  ) {
+    throw new TypeError(
+      `crop ${crop.id} has no compatible bunch reference price`,
+    );
+  }
+  const cutting = flowerCutCycleForYear(
+    rawStand.flowerCutting,
+    completedClock.yearIndex,
+    completedClock.day,
+  );
+  const gridFactor = gridQualityFactorFor(state, field.id);
+  const stand =
+    gridFactor === 1
+      ? rawStand
+      : {
+          ...rawStand,
+          cumulativeQuality: Math.max(
+            0,
+            Math.min(1, rawStand.cumulativeQuality * gridFactor),
+          ),
+          ...(rawStand.biologicalYieldPerAcre === undefined
+            ? {}
+            : {
+                biologicalYieldPerAcre:
+                  rawStand.biologicalYieldPerAcre * gridFactor,
+              }),
+        };
+  const daysDelayed = harvestDelayDays(stand, completedClock);
+  const quality = harvestQualityOverlay({
+    cropId: crop.id,
+    stand,
+    field,
+    daysDelayed,
+    yearIndex: completedClock.yearIndex,
+    day: completedClock.day,
+    harvestMoisturePct: null,
+    rainDamagePct: 0,
+    daysBeforeMaturity: 0,
+  });
+  const storageQuality = quality.quality;
+  if (
+    quality.moisturePct !== null ||
+    quality.testWeight !== null ||
+    storageQuality === undefined ||
+    storageQuality.handlingClass !== FLOWER_HANDLING_CLASS ||
+    storageQuality.flowerQuality === undefined ||
+    !isFlowerGrade(quality.grade)
+  ) {
+    throw new TypeError(
+      `crop ${crop.id} has no state-derived ornamental harvest overlay`,
+    );
+  }
+  const biologicalYieldPerAcre = biologicalYield(
+    stand.yieldPotentialPerAcre,
+    stand.cumulativeQuality,
+  );
+  const harvestedYieldPerAcre = Math.max(
+    0,
+    biologicalYieldPerAcre * quality.quantityFactor,
+  );
+  const bunches = harvestedYieldPerAcre * field.acres;
+  const harvestedPounds = flowerBunchesToPounds(crop.id, bunches);
+  const nutrientSettlement = settleCropNutrientsAtHarvest({
+    soil: field.soil,
+    cropId: crop.id,
+    soilUptakeKgHa: stand.soilNutrientUptakeKgHa ?? ZERO_NUTRIENT_UPTAKE,
+    harvestedYieldPerAcre: harvestedPounds,
+    yieldUnit: 'lb',
+  });
+  const residueKgHa = residueKgHaForHarvest(crop.id, harvestedPounds, 'lb');
+  const carriedResidueKgHa = (field.residueKgHa ?? 0) * 0.2 + residueKgHa;
+  const valueCentsPerUnit = Math.max(
+    0,
+    Math.round(
+      crop.base_price.amount_cents *
+        quality.valueFactor *
+        workerSkillFactor(state, order.operatorId),
+    ),
+  );
+  const baseLot = harvestToInventory({
+    id: `L-${order.id}`,
+    cropId: crop.id,
+    handlingClass: FLOWER_HANDLING_CLASS,
+    basePriceCentsPerUnit: crop.base_price.amount_cents,
+    harvestedQuantity: bunches,
+    unit: FLOWER_SALE_UNIT,
+    moisturePct: null,
+    testWeight: null,
+    grade: quality.grade,
+    valueCentsPerUnit,
+    storageQuality,
+    harvestReport: {
+      yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
+      biologicalYieldPerAcre,
+      harvestedYieldPerAcre,
+      cumulativeDailyQuality: stand.cumulativeQuality,
+      qualityHistory: stand.qualityHistory,
+    },
+  });
+  const cutsThisYear = cutting.cutsThisYear + 1;
+  const finalCut = cutsThisYear >= cutting.expectedCutsPerYear;
+  const fields = [...state.fields];
+  if (finalCut) {
+    const { cropStand: _removed, ...cleared } = field;
+    fields[fieldIndex] = withFieldHistory(
+      {
+        ...cleared,
+        soil: nutrientSettlement.soil,
+        residueKgHa: carriedResidueKgHa,
+      },
+      crop.id,
+      completedClock.yearIndex,
+      harvestedYieldPerAcre * cutsThisYear,
+    );
+  } else {
+    fields[fieldIndex] = {
+      ...field,
+      soil: nutrientSettlement.soil,
+      residueKgHa: carriedResidueKgHa,
+      cropStand: {
+        ...stand,
+        stage: 'planted',
+        gddAccrued: 0,
+        dailyQuality: 1,
+        cumulativeQuality: 1,
+        biologicalYieldPerAcre: 0,
+        soilNutrientUptakeKgHa: ZERO_NUTRIENT_UPTAKE,
+        qualityAccumulator: null,
+        qualityHistory: [],
+        flowerCutting: { ...cutting, cutsThisYear },
+      },
+    };
+  }
+  return {
+    ...state,
+    fields,
+    inventory: [...state.inventory, baseLot],
+    harvestLog: [
+      ...(state.harvestLog ?? []),
+      {
+        cropId: crop.id,
+        yearIndex: completedClock.yearIndex,
+        day: completedClock.day,
+        bushels: 0,
+        acres: field.acres,
+      },
+    ],
+  };
+}
+
 /** Applies a completed harvest work order (including cover termination). */
 function applyHarvestCompletion(
   state: FarmState,
@@ -1213,6 +1478,16 @@ function applyHarvestCompletion(
       compaction: (field.compaction ?? 0) * 0.7,
     };
     return { ...state, fields };
+  }
+  if (isFlowerCropId(crop.id)) {
+    return applyFlowerHarvestCompletion(
+      state,
+      order,
+      field,
+      fieldIndex,
+      crop,
+      completedClock,
+    );
   }
   if (rawStand.stage !== 'mature') {
     throw new TypeError(
@@ -1776,11 +2051,12 @@ function applyHarvestCompletion(
       // Humidity-driven leaf-wetness infection now reaches the lot for the
       // persona's corn/soybean crops, graded by the profile's published loss.
       diseasePressure = Math.max(0, Math.min(1, stand.infectionPressure ?? 0));
-      const profile = Object.values(PEST_PROFILES).find(
-        (candidate) =>
-          candidate.kind === 'disease' &&
-          candidate.cropIds?.includes(crop.id) === true,
+      const candidate = profileForCropState(
+        crop.id,
+        { weeds: 0, insects: 0, disease: diseasePressure },
+        { stage: stand.stage },
       );
+      const profile = candidate?.kind === 'disease' ? candidate : undefined;
       diseaseFactor = diseaseSeverityYieldFactor(
         diseasePressure,
         profile?.maxYieldLossPct,
@@ -1906,6 +2182,24 @@ function applyHarvestCompletion(
     stand.yieldUnit,
     stand.cumulativeQuality,
   );
+  const settlementProfile = profileForCropState(
+    crop.id,
+    { weeds: 0, insects: 0, disease: diseasePressure },
+    {
+      ...(stand.stage === undefined ? {} : { stage: stand.stage }),
+      ...(field.cropQuality?.settledPestProfileId === undefined
+        ? {}
+        : { persistedProfileId: field.cropQuality.settledPestProfileId }),
+    },
+  );
+  const pestEconomics =
+    settlementProfile === undefined || diseasePressure <= 0
+      ? undefined
+      : pestSettlementEconomics({
+          profile: settlementProfile,
+          pressure: diseasePressure,
+          cropValueCentsPerAcre: PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
+        });
   const baseLot = harvestToInventory({
     id: `L-${order.id}`,
     cropId: crop.id,
@@ -2034,6 +2328,7 @@ function applyHarvestCompletion(
     ...(maltingProteinPct === undefined
       ? {}
       : { proteinPct: maltingProteinPct }),
+    ...(pestEconomics === undefined ? {} : { pestEconomics }),
   };
   // Wet barley enters the stored-quality ladder so a hot/wet bin can regrade
   // malting/feed lots at night; dry lots keep the canonical Night shrink only.
@@ -2354,6 +2649,9 @@ export function applyCropWorkOrderCompletion(
   if (effectData.kind === 'construct_structure') {
     return state;
   }
+  if (effectData.kind === 'repair_tile') {
+    return applyTileRepairCompletion(state, order, effectData, completedClock);
+  }
   if (effectData.kind === 'fertilize_soil') {
     return applyFertilizerWorkOrder(state, order, effectData, completedClock);
   }
@@ -2474,7 +2772,23 @@ export function advanceFieldCrop(
     const { cropStand: _cropStand, ...expiredField } = field;
     return expiredField;
   }
-  const advancedStand = advanceCropStandTick(stand, {
+  // Purpose: a flower stand's annual cut allowance renews with the crop-year
+  // boundary, even when no cut is taken until later in the new year. Owner:
+  // crop tick. Sync: uses the same persisted-cycle normalizer as every gate.
+  const tickStand =
+    stand.flowerCutting !== undefined &&
+    input.day === 365 &&
+    input.phase === 'night'
+      ? {
+          ...stand,
+          flowerCutting: flowerCutCycleForYear(
+            stand.flowerCutting,
+            input.yearIndex + 1,
+            1,
+          ),
+        }
+      : stand;
+  const advancedStand = advanceCropStandTick(tickStand, {
     day: input.day,
     yearIndex: input.yearIndex,
     phase: input.phase,

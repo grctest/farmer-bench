@@ -1780,7 +1780,7 @@ export function buyLivestock(
       bornYearIndex,
       bornDay,
       status: 'active',
-      ...(purchaseEpds === undefined ? {} : { epds: purchaseEpds }),
+      ...(purchaseEpds === undefined ? {} : { epds: { ...purchaseEpds } }),
     });
   }
   const parturitionItem =

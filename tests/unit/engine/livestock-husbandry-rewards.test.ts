@@ -233,7 +233,7 @@ describe('complete rations price the forgotten input', () => {
   });
 
   test('dairy TMR incomplete halves the milk while the mixed ration pays', () => {
-    const base = buySpecies('dairy_cow', 4);
+    const base = buySpecies('dairy_cow', 6);
     const herd = herdBySpecies(base, 'dairy_cow');
     const tmr = base.inventory.find((lot) => lot.productId === 'tmr-ration');
     const hay = base.inventory.find((lot) => lot.productId === 'hay');
@@ -313,7 +313,7 @@ describe('ration cards stay sheep-safe by construction', () => {
 // @lat: [[unit-engine#Engine unit tests#feed hazards and switches have health consequences]]
 describe('feed hazards and switches have health consequences', () => {
   test('moldy feed is priced: health down and dairy milk dumped', () => {
-    const base = buySpecies('dairy_cow', 2);
+    const base = buySpecies('dairy_cow', 6);
     const herd = herdBySpecies(base, 'dairy_cow');
     const tmr = base.inventory.find((lot) => lot.productId === 'tmr-ration');
     if (!tmr) throw new Error('missing tmr lot');

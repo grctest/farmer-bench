@@ -18,9 +18,12 @@ import {
 import { machineryLeaseNight } from '../../../src/farmbench/engine/finance/obligations-night.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import {
+  auctionRealisedGrossCents,
   MACHINE_SERVICE_INTERVAL_HOURS,
+  machineAgeYearsAt,
   machineMaintenanceCostCents,
   machineWorkRateFactor,
+  realisticResaleValueCents,
 } from '../../../src/farmbench/engine/machinery.ts';
 import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
@@ -303,13 +306,14 @@ describe('BT-03 lease is stamped, guarded and returned', () => {
       machineId: TANK_ID,
     });
     expect(leased.code).toBe('OK');
+    const leaseId = String(dataOf(leased)['machineId']);
     const unit = leased.state.machinery.machines.find(
-      (candidate) => candidate.machineId === TANK_ID,
+      (candidate) => candidate.machineId === leaseId,
     );
     expect(unit?.leased).toBe(true);
     expect(unit?.leaseExpiryYearIndex).toBeTypeOf('number');
     const listed = invoke('list_machine_auction', leased.state, {
-      machineId: TANK_ID,
+      machineId: leaseId,
     });
     expect(listed.code).toBe('LEASED_MACHINE');
     expect(listed.state).toBe(leased.state);
@@ -324,8 +328,9 @@ describe('BT-03 lease is stamped, guarded and returned', () => {
       equipmentId: 'bulk_tank',
       machineId: TANK_ID,
     });
+    const leaseId = String(dataOf(leased)['machineId']);
     const unit = leased.state.machinery.machines.find(
-      (candidate) => candidate.machineId === TANK_ID,
+      (candidate) => candidate.machineId === leaseId,
     );
     const returned = machineryLeaseNight(leased.state, {
       clock: {
@@ -339,7 +344,7 @@ describe('BT-03 lease is stamped, guarded and returned', () => {
     });
     expect(
       returned.machinery.machines.some(
-        (candidate) => candidate.machineId === TANK_ID,
+        (candidate) => candidate.machineId === leaseId,
       ),
     ).toBe(false);
   });
@@ -543,5 +548,78 @@ describe('BT-09 provider-facing schemas admit handler keys', () => {
     expect(buyKeys).toContain('options');
     expect(leaseKeys).toContain('options');
     expect(layUpKeys).toContain('machine_id');
+  });
+});
+
+describe('BT-11 a milk tank ages on the calendar, not its hours', () => {
+  test('positive: buy and lease persist the acquisition year/day; other kit stays untouched', () => {
+    const base = baseState();
+    const cash = {
+      ...base,
+      finance: { ...base.finance, cashCents: 20_000_000 },
+    };
+    const bought = invoke('buy_machine', cash, {
+      equipmentId: 'bulk_tank',
+      machineId: TANK_ID,
+    });
+    expect(bought.code).toBe('OK');
+    const purchased = bought.state.machinery.machines.find(
+      (machine) => machine.equipmentId === 'bulk_tank',
+    );
+    expect(purchased?.acquisitionYearIndex).toBe(base.clock.yearIndex);
+    expect(purchased?.acquisitionDay).toBe(base.clock.day);
+    expect(
+      bought.state.machinery.machines.find(
+        (machine) => machine.equipmentId === 'utility_tractor_75',
+      )?.acquisitionYearIndex,
+    ).toBeUndefined();
+
+    const leased = invoke('lease_machine', cash, {
+      equipmentId: 'bulk_tank',
+      machineId: `${TANK_ID}-LEASE`,
+    });
+    expect(leased.code).toBe('OK');
+    const leaseId = String(dataOf(leased)['machineId']);
+    const rented = leased.state.machinery.machines.find(
+      (machine) => machine.machineId === leaseId,
+    );
+    expect(rented?.acquisitionYearIndex).toBe(base.clock.yearIndex);
+    expect(rented?.acquisitionDay).toBe(base.clock.day);
+  });
+
+  test('positive: auction and resale use calendar age instead of a low-hour proxy', () => {
+    const tank = withTank(baseState(), {
+      acquisitionYearIndex: 0,
+      acquisitionDay: 1,
+      engineHours: 0,
+      condition: 100,
+    }).machinery.machines.find((machine) => machine.machineId === TANK_ID);
+    if (tank === undefined) throw new Error('missing tank');
+    const later = { yearIndex: 4, day: 1 };
+    expect(machineAgeYearsAt(tank, later)).toBe(4);
+    const input = {
+      bookCents: 2_200_000,
+      condition: 100,
+      engineHours: 0,
+      seed: SEED,
+      yearIndex: later.yearIndex,
+      day: later.day,
+      machineId: TANK_ID,
+    };
+    const calendar = auctionRealisedGrossCents({
+      ...input,
+      ...(tank.acquisitionYearIndex === undefined ||
+      tank.acquisitionDay === undefined
+        ? {}
+        : {
+            acquisitionYearIndex: tank.acquisitionYearIndex,
+            acquisitionDay: tank.acquisitionDay,
+          }),
+    });
+    const hoursProxy = auctionRealisedGrossCents(input);
+    expect(calendar.grossCents).toBeLessThan(hoursProxy.grossCents);
+    expect(realisticResaleValueCents(tank, 100, later)).toBeLessThan(
+      realisticResaleValueCents(tank, 100),
+    );
   });
 });

@@ -77,3 +77,9 @@ Covers [[tests/unit/validity/season-gates.test.ts]] with 1 test.
 Verifies validity gates: V1: scripted runs complete without engine errors across seeds; V1: models under different run knobs do not share a leaderboard.
 
 Covers [[tests/unit/validity/validity-gates.test.ts]] with 3 tests.
+
+## release verifiers
+
+Verifies release verifiers: publication fails closed when verifiers do not publish passing recomputation results, so evidence is recomputed rather than trusted.
+
+Covers [[tests/unit/validity/release-verifiers.test.ts]].

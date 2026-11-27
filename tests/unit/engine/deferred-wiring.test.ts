@@ -80,6 +80,12 @@ describe('deferred wiring', () => {
     });
     expect(hire.code).toBe('OK');
     const workerId = (hire.data as { id: string }).id;
+    const trained = await invokeTool(session, 'manage_workforce', {
+      action: 'specialty',
+      workerId,
+      specialty: 'machine_operator',
+    });
+    expect(trained.code).toBe('OK');
     const start = await invokeTool(session, 'start_work_order', {
       operation: 'till',
       fieldId: session.run.state.fields[0]?.id ?? 'F-001',
@@ -262,6 +268,7 @@ describe('deferred wiring', () => {
     const seeded = {
       ...base,
       labour: { workers: [hired], wagesPayableCents: 0 },
+      workerSeams: [{ workerId: hired.id, specialty: 'machine_operator' }],
       workOrders: [queued],
     };
     const delegated = delegateWorkOrder(seeded, 'WO-DELEGATE-1', 'W-DELEGATED');
@@ -310,6 +317,7 @@ describe('deferred wiring', () => {
     const seeded = {
       ...base,
       labour: { workers: [hired], wagesPayableCents: 0 },
+      workerSeams: [{ workerId: hired.id, specialty: 'machine_operator' }],
       workOrders: [proposed],
     };
     const delegated = delegateWorkOrder(

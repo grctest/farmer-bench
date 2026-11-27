@@ -13,13 +13,22 @@ const catalogInput = await loadEquipmentCatalog();
 describe('equipment catalog', () => {
   test('loads the machine catalog and canonical starting fleet', () => {
     const catalog = parseEquipmentCatalog(catalogInput);
-    expect(catalog.machines).toHaveLength(32);
+    expect(catalog.machines).toHaveLength(36);
     expect(catalog.starting_fleet).toHaveLength(10);
 
     const machineIds = new Set(catalog.machines.map((machine) => machine.id));
     for (const starting of catalog.starting_fleet) {
       expect(machineIds.has(starting.machine_id)).toBe(true);
     }
+
+    const flowerCutter = catalog.machines.find(
+      (machine) => machine.id === 'flower_cutter',
+    );
+    expect(flowerCutter?.capabilities).toContain('cut_flowers');
+    expect(flowerCutter?.crop_scope).toEqual([
+      'cut_flowers',
+      'sunflower_flowers',
+    ]);
 
     const capabilities = new Set(
       catalog.machines.flatMap((machine) => machine.capabilities),

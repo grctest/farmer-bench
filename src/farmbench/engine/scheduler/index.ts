@@ -827,15 +827,26 @@ export function runScheduler(
       (!field.trafficable && !trafficOverrideFor(order)) ||
       infrastructureBlocksField(state, order.fieldId)
     ) {
+      const reason =
+        field === undefined ? 'unknown field' : 'field not trafficable';
       const pausedOrder = pauseWorkOrder(
         order,
         'weather',
-        field === undefined ? 'unknown field' : 'field not trafficable',
+        reason,
         completedClock.day,
         completedClock.yearIndex,
       );
       byId.set(order.id, pausedOrder);
       paused.push(order.id);
+      // Weather holds are recoverable: the paused order keeps its machine and
+      // auto-resumes once conditions clear. Name the day-advance tool so the
+      // hold is actionable rather than a silent stall into auto-cancellation.
+      effects.push({
+        type: 'emit',
+        code: 'WORK_ORDER_PAUSED',
+        enablingTool: 'advance_one_day',
+        message: `${order.id} paused: ${reason}; advance_one_day then resume_work_order`,
+      });
       continue;
     }
 

@@ -21,6 +21,7 @@ import { manageLivestock } from '../../../src/farmbench/tools/livestock/registry
 import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 import { animalCareToolEntries } from '../../../src/farmbench/tools/registry/animal-care.ts';
 import { laborToolEntries } from '../../../src/farmbench/tools/registry/labor.ts';
+import { workforceToolEntries } from '../../../src/farmbench/tools/registry/workforce.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -86,7 +87,7 @@ describe('AI and conception are a real decision', () => {
   });
 
   test('the AI roll is seeded: fee spent, inputs recorded either way', () => {
-    const state = buySpecies(baseState(), 'dairy_cow', 2);
+    const state = buySpecies(baseState(), 'dairy_cow', 6);
     const herd = herdBySpecies(state, 'dairy_cow');
     const clock = state.clock;
     const result = manageLivestock(
@@ -131,7 +132,7 @@ describe('AI and conception are a real decision', () => {
   });
 
   test('nitrogen service restores the tank; natural service still settles', () => {
-    let state = buySpecies(baseState(), 'dairy_cow', 2);
+    let state = buySpecies(baseState(), 'dairy_cow', 6);
     let herd = herdBySpecies(state, 'dairy_cow');
     const serviced = manageLivestock(
       state,
@@ -158,7 +159,7 @@ describe('AI and conception are a real decision', () => {
   });
 
   test('readiness rejects under-age and under-condition females before AI spends', () => {
-    const state = buySpecies(baseState(), 'dairy_cow', 2);
+    const state = buySpecies(baseState(), 'dairy_cow', 6);
     const herd = herdBySpecies(state, 'dairy_cow');
     // Past the rebreeding wait (60d) but below the cow age floor (450d).
     const young: FarmState = {
@@ -229,13 +230,13 @@ describe('dystocia and the calving-jack-vs-vet branch', () => {
   });
 
   test('jack on a severe presentation can lose the calf; the vet does not', () => {
-    let state = buySpecies(baseState(), 'dairy_cow', 2);
+    let state = buySpecies(baseState(), 'dairy_cow', 6);
     const herd = herdBySpecies(state, 'dairy_cow');
     state = {
       ...state,
       livestock: state.livestock.map((candidateHerd) =>
         candidateHerd.id === herd.id
-          ? { ...candidateHerd, avgWeightKg: 550 }
+          ? { ...candidateHerd, avgWeightKg: 450 }
           : candidateHerd,
       ),
     };
@@ -246,7 +247,6 @@ describe('dystocia and the calving-jack-vs-vet branch', () => {
         herdId: herd.id,
         gestationDays: 283,
         sireId: 'S-HEAVY',
-        sireBirthWeightKg: 60,
       },
       { catalog, seed: 'natural-ok' },
     );
@@ -310,8 +310,16 @@ describe('farrowing creep discipline', () => {
         { catalog },
       );
       expect(micro.code).toBe('OK');
+      const mature: FarmState = {
+        ...micro.state,
+        livestock: micro.state.livestock.map((candidateHerd) =>
+          candidateHerd.id === herd.id
+            ? { ...candidateHerd, daysSinceBirth: 300 }
+            : candidateHerd,
+        ),
+      };
       const bred = manageLivestock(
-        micro.state,
+        mature,
         { action: 'breed', herdId: herd.id, gestationDays: 114 },
         { catalog, seed: 'natural-ok' },
       );
@@ -485,7 +493,7 @@ describe('parasite and chronic-care programmes', () => {
 describe('treatment precision', () => {
   /** Dairy with mastitis. */
   function dairyWithMastitis(): { state: FarmState; herd: HerdState } {
-    const state = buySpecies(baseState(), 'dairy_cow', 2);
+    const state = buySpecies(baseState(), 'dairy_cow', 6);
     const herd = herdBySpecies(state, 'dairy_cow');
     const next: FarmState = {
       ...state,
@@ -500,7 +508,7 @@ describe('treatment precision', () => {
 
   test('wrong product for the species is blocked', () => {
     const { state, herd } = dairyWithMastitis();
-    const sheepState = buySpecies(baseState(), 'sheep', 5);
+    const sheepState = buySpecies(baseState(), 'sheep', 8);
     const ewe = herdBySpecies(sheepState, 'sheep');
     const wrong = manageLivestock(
       sheepState,
@@ -649,12 +657,27 @@ describe('chore delegation through assign_task', () => {
     if (!hireEntry || !assignEntry) throw new Error('missing labor tools');
     const hiredState = hireEntry.invoke(
       baseState(),
-      { role: 'livestock', skill: 1.5, hourlyWageCents: 2000 },
+      {
+        role: 'livestock',
+        skill: 1.5,
+        hourlyWageCents: 2000,
+        specialty: 'stockperson',
+      },
       { catalog },
     );
     expect(hiredState.code).toBe('OK');
     const workerId = (hiredState.data as { id: string }).id;
-    return { state: hiredState.state, workerId };
+    const workforceEntry = workforceToolEntries.find(
+      (entry) => entry.tool.name === 'manage_workforce',
+    )?.tool;
+    if (!workforceEntry) throw new Error('missing manage_workforce tool');
+    const specialised = workforceEntry.invoke(
+      hiredState.state,
+      { action: 'specialty', workerId, specialty: 'stockperson' },
+      { catalog },
+    );
+    expect(specialised.code).toBe('OK');
+    return { state: specialised.state, workerId };
   }
 
   test('lambing-watch and night checks bind hours, pay and audit', () => {

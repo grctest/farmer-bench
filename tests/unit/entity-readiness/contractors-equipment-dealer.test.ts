@@ -140,7 +140,8 @@ describe('ED-01 / ED-05 / ED-08 financed purchase identity and underwriting', ()
     };
     const first = buy(run.state, args, context);
     expect(first.code).toBe('OK');
-    const sold = sell(first.state, { machineId: 'M-ED01' }, context);
+    const firstId = String(dataOf(first)['machineId']);
+    const sold = sell(first.state, { machineId: firstId }, context);
     expect(sold.code).toBe('OK');
     const second = buy(sold.state, args, context);
     expect(second.code).toBe('OK');
@@ -173,7 +174,8 @@ describe('ED-01 / ED-05 / ED-08 financed purchase identity and underwriting', ()
       },
       context,
     );
-    const sold = sell(first.state, { machineId: 'M-ED01' }, context);
+    const firstId = String(dataOf(first)['machineId']);
+    const sold = sell(first.state, { machineId: firstId }, context);
     const colliding: FarmState = {
       ...sold.state,
       programsState: {
@@ -257,7 +259,28 @@ describe('ED-01 / ED-05 / ED-08 financed purchase identity and underwriting', ()
       machineId: 'M-ED08',
     };
     const first = buy(run.state, args, context);
-    const replay = buy(first.state, args, context);
+    const firstId = String(dataOf(first)['machineId']);
+    const nextId = `M-${Number(firstId.slice(2)) + 1}`;
+    const firstMarker = (first.state.programsState?.applications ?? []).find(
+      (marker) =>
+        marker.startsWith('equipment_order:') && marker.endsWith(`:${firstId}`),
+    );
+    if (firstMarker === undefined) throw new Error('missing order marker');
+    const replayMarker = firstMarker.replace(
+      `|${firstId}:${firstId}`,
+      `|${nextId}:${firstId}`,
+    );
+    const replayState: FarmState = {
+      ...first.state,
+      programsState: {
+        applications: [
+          ...(first.state.programsState?.applications ?? []),
+          replayMarker,
+        ],
+        funds: first.state.programsState?.funds ?? {},
+      },
+    };
+    const replay = buy(replayState, args, context);
     expect(replay.code).toBe('OK');
     expect(dataOf(replay)['idempotentReplay']).toBe(true);
     expect(dataOf(replay)['machineId']).toBe(dataOf(first)['machineId']);
@@ -476,11 +499,12 @@ describe('ED-06 / ED-07 / ED-10 / ED-12 / ED-13 dealer operations', () => {
       context,
     );
     expect(ordered.code).toBe('OK');
-    const cancelled = cancel(ordered.state, { machineId: 'M-ED06' }, context);
+    const orderedId = String(dataOf(ordered)['machineId']);
+    const cancelled = cancel(ordered.state, { machineId: orderedId }, context);
     expect(cancelled.code).toBe('OK');
     expect(
       cancelled.state.machinery.machines.some(
-        (machine) => machine.machineId === 'M-ED06',
+        (machine) => machine.machineId === orderedId,
       ),
     ).toBe(false);
     expect(cancelled.state.finance.termLoans ?? []).toEqual([]);
@@ -513,8 +537,9 @@ describe('ED-06 / ED-07 / ED-10 / ED-12 / ED-13 dealer operations', () => {
       context,
     );
     expect(ordered.code).toBe('OK');
+    const orderedId = String(dataOf(ordered)['machineId']);
     const machine = ordered.state.machinery.machines.find(
-      (item) => item.machineId === 'M-ED07',
+      (item) => item.machineId === orderedId,
     );
     if (machine === undefined) throw new Error('missing late-order machine');
     expect(machine.leadTimeDays).toBe(42);
@@ -619,8 +644,9 @@ describe('ED-06 / ED-07 / ED-10 / ED-12 / ED-13 dealer operations', () => {
     );
     expect(result.code).toBe('OK');
     expect(dataOf(result)['optionsApplied']).toContain('calibration_kit');
+    const mintedId = String(dataOf(result)['machineId']);
     const machine = result.state.machinery.machines.find(
-      (item) => item.machineId === 'M-ED12',
+      (item) => item.machineId === mintedId,
     );
     const stamp = machine?.calibrationDays?.['sprayer'];
     expect(stamp).toBe(dayOrdinal(0, 1));

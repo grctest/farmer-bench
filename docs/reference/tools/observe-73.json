@@ -1,0 +1,320 @@
+[
+  {
+    "name": "manage_consultation",
+    "description": "Paid specialist opinions with latency and confidence: book a consult with a graded brief (request), read pending and resolved replies with the 24/6 yearly budget (status), or cancel an unreplied request (cancel; accountant and union-rep consults refund). Fees, lags, accuracy, bias, conflict and topics are listed in status. Lawyer: 30000c, 6-day lag, 0.84 accuracy, 0.03 bias, no conflict, contract topic only. Accountant: 20000c, 5-day lag, 0.88 accuracy, 0.02 bias, finance topic only. Lawyer is no-conflict and standing-neutral: advice never changes reputation or lien standing, but an adverse contract review can hold a sale until rebooked. Crop: 15000c, 3-day lag, 0.86 accuracy, 0.12 disclosed bias; resolve_second_opinion clears a conflict-verification spray hold. Union rep: 5000c, 1-day lag, 0.80 accuracy, 0.06 bias, no conflict, labour topic only; its advice gates payroll. Nutritionist: 12000c, 2-day lag, 0.82 accuracy, 0.10 disclosed bias, nutrition topic only; apply_advice with consultationId turns a resolved reply into a bounded, state-priced ration/mineral change (copper-gated). Replies are advisory and never publish hidden farm truth.",
+    "domain": "observe",
+    "action": "manage_consultation",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_consultationInput",
+      "description": "Paid specialist opinions with latency and confidence: book a consult with a graded brief (request), read pending and resolved replies with the 24/6 yearly budget (status), or cancel an unreplied request (cancel; accountant and union-rep consults refund). Fees, lags, accuracy, bias, conflict and topics are listed in status. Lawyer: 30000c, 6-day lag, 0.84 accuracy, 0.03 bias, no conflict, contract topic only. Accountant: 20000c, 5-day lag, 0.88 accuracy, 0.02 bias, finance topic only. Lawyer is no-conflict and standing-neutral: advice never changes reputation or lien standing, but an adverse contract review can hold a sale until rebooked. Crop: 15000c, 3-day lag, 0.86 accuracy, 0.12 disclosed bias; resolve_second_opinion clears a conflict-verification spray hold. Union rep: 5000c, 1-day lag, 0.80 accuracy, 0.06 bias, no conflict, labour topic only; its advice gates payroll. Nutritionist: 12000c, 2-day lag, 0.82 accuracy, 0.10 disclosed bias, nutrition topic only; apply_advice with consultationId turns a resolved reply into a bounded, state-priced ration/mineral change (copper-gated). Replies are advisory and never publish hidden farm truth.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "specialistId": {
+          "type": "string"
+        },
+        "specialist_id": {
+          "type": "string"
+        },
+        "topic": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "requestKey": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "consultationId": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "action": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            {
+              "properties": {
+                "verb": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "verb"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "not": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "request"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "verb": {
+                        "type": "string",
+                        "const": "request"
+                      }
+                    },
+                    "required": [
+                      "verb"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "specialistId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "specialistId"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "specialist_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "specialist_id"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "topic": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "topic"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "subject": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "subject"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "brief": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "brief"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "question": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "question"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "request"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "request"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "specialistId"
+                    ],
+                    "properties": {
+                      "specialistId": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "specialist_id"
+                    ],
+                    "properties": {
+                      "specialist_id": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "topic"
+                    ],
+                    "properties": {
+                      "topic": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "subject"
+                    ],
+                    "properties": {
+                      "subject": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "brief"
+                    ],
+                    "properties": {
+                      "brief": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "question"
+                    ],
+                    "properties": {
+                      "question": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "manage_consultationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

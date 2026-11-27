@@ -301,7 +301,11 @@ export const DRIVER_BANDS: readonly DriverBand[] = [
   },
   {
     driverId: 'crops_only',
-    minTerminalNavRatio: 0.5,
+    // Rebaselined after NAV composition began pricing registered
+    // infrastructure and manure-facility residuals plus compliance filings:
+    // a 365-day crops-only year now settles near 0.35x opening NAV, so the
+    // former 0.5 floor is stale. 0.3 keeps a real-loss guard on the band.
+    minTerminalNavRatio: 0.3,
     maxTerminalNavRatio: 3,
     basis: 'provisional-interim',
   },

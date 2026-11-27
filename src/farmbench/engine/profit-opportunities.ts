@@ -782,7 +782,15 @@ export function visibleProfitOpportunities(
         right.relevance - left.relevance || left.index - right.index,
     )
     .flatMap((entry) => {
-      const tool = validateRegisteredToolReference(entry.item.tool);
+      // A metered export is paid by the canonical meter tool; an unmetered
+      // site must first settle its energy contract. Advertising one tool for
+      // both states made the agent call a no-op and hid the payout.
+      const advertisedTool =
+        entry.item.id === 'sell_power_export' &&
+        (state.extendedSystems?.power?.exportMeterKwh ?? 0) > 0
+          ? 'sell_power_export'
+          : entry.item.tool;
+      const tool = validateRegisteredToolReference(advertisedTool);
       return tool.ok ? [{ ...entry.item, tool: tool.tool }] : [];
     });
 }

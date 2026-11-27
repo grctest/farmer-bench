@@ -39,8 +39,13 @@ import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   adviceSaleDecision,
   adviceSaleMemo,
+  adviceSalePriceMultiplier,
 } from '../../engine/market-advice.ts';
-import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
+import {
+  bushelOnlyCropBlock,
+  bushelOnlyLotBlock,
+  settledLotPriceCents,
+} from '../../engine/market-sale-paths.ts';
 import { counterpartySalePriceCents } from '../../engine/market-system.ts';
 import {
   createMarketState,
@@ -104,6 +109,22 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
         let state = initialState;
         const input = asRecord(args);
         const crop = stringArg(input, 'crop');
+        // Spot is a bushel-denominated elevator outlet. Reject ornamentals
+        // before any quote, haul or ledger posting can treat a bunch as a bu.
+        const cropBlock = bushelOnlyCropBlock(crop);
+        if (cropBlock !== null) {
+          return { state, code: cropBlock.code, data: { ...cropBlock } };
+        }
+        const namedLotId = stringArgAny(input, 'lotId', 'lot_id');
+        const namedLot =
+          namedLotId.length === 0
+            ? undefined
+            : state.inventory.find((lot) => lot.id === namedLotId);
+        const lotBlock =
+          namedLot === undefined ? null : bushelOnlyLotBlock(namedLot);
+        if (lotBlock !== null) {
+          return { state, code: lotBlock.code, data: { ...lotBlock } };
+        }
         const signalRefArg = stringArgAny(input, 'signalRef');
         const signalDecision =
           signalRefArg.length > 0
@@ -484,6 +505,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                       lot as Parameters<typeof lotBinTemperatureC>[0],
                     ),
                 lot?.wetHoldingHours ?? 0,
+                { donRiskPct: lot?.donRiskPct },
               );
           const mycotoxinSuspect =
             !isProduceLot && mycotoxinRisk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD;
@@ -532,12 +554,23 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             counterpartyScore: destStanding.score,
             deliveryMissPenaltyCents: destStanding.deliveryMissPenaltyCents,
           });
-          const effectivePrice = Math.max(
+          const baseEffectivePrice = Math.max(
             1,
             Math.round(
               settledPricing.priceCentsPerUnit *
                 (1 + certificationPremiumPct / 100),
             ),
+          );
+          // A fresh, state-derived signal is a real decision input, but only
+          // inside the published cap; the caller supplies a reference, never a
+          // value, band or multiplier.
+          const advicePriceMultiplier =
+            signalDecision?.ok === true
+              ? adviceSalePriceMultiplier(signalDecision.signal, price)
+              : 1;
+          const effectivePrice = Math.max(
+            1,
+            Math.round(baseEffectivePrice * advicePriceMultiplier),
           );
           let deliveryQueue: ReturnType<typeof elevatorQueueCost> | null = null;
           let deliveryQueueWaitHours = 0;
@@ -722,6 +755,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               marketQuoteUnit:
                 lotUnit !== undefined && lotUnit !== 'bu' ? lotUnit : 'bu',
               effectivePriceCentsPerUnit: effectivePrice,
+              ...(advicePriceMultiplier === 1 ? {} : { advicePriceMultiplier }),
               grade: effectiveGrade,
               ...(certificationPremiumPct > 0
                 ? { certificationPremiumPct }

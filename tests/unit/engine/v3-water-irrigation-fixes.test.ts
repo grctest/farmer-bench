@@ -415,7 +415,15 @@ describe('v3 reliable well flow', () => {
     expect(allowed.code).toBe('OK');
     const allowedData = allowed.data as { warnings?: readonly string[] };
     expect(allowedData.warnings).toBeUndefined();
-    const refused = await invokeTool(createSession(run), 'buy_water_right', {
+    // A refusal needs an actual regression target: book the higher-flow river
+    // right first, then the lower-flow well must be rejected explicitly.
+    const regressionSession = createSession(run);
+    const higher = await invokeTool(regressionSession, 'buy_water_right', {
+      fieldId: run.state.fields[0]?.id,
+      sourceId: 'river_surface_right',
+    });
+    expect(higher.code).toBe('OK');
+    const refused = await invokeTool(regressionSession, 'buy_water_right', {
       fieldId: run.state.fields[0]?.id,
       sourceId: 'domestic_well',
       allowCapacityRegression: false,

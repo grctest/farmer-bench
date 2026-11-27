@@ -330,6 +330,11 @@ describe('T11 payroll deadline: late payroll compounds at Night', () => {
     });
     expect(reserve.code).toBe('OK');
     state = reserve.state;
+    // A real worked wage bill is the precondition for the deadline path; idle
+    // hands no longer accrue phantom pay.
+    const labour = state.labour;
+    if (labour === undefined) throw new Error('missing labour');
+    state = { ...state, labour: { ...labour, wagesPayableCents: 24_000 } };
 
     const fines: number[] = [];
     for (let day = 1; day <= 12; day += 1) {
@@ -567,14 +572,10 @@ describe('T11 four-posting separation with the reserve overtime line', () => {
             ? { ...worker, fatigue, payAccruedCents: 16000 }
             : worker,
         ),
-        wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
-        ...(state.labour?.payrollDueDay === undefined
-          ? {}
-          : { payrollDueDay: state.labour.payrollDueDay }),
-        ...(state.labour?.payrollDueYearIndex === undefined
-          ? {}
-          : { payrollDueYearIndex: state.labour.payrollDueYearIndex }),
-        payrollOverdueDays: state.labour?.payrollOverdueDays ?? 0,
+        wagesPayableCents: 16_000,
+        payrollDueDay: 1,
+        payrollDueYearIndex: 0,
+        payrollOverdueDays: 3,
       },
     };
     state = nightTick(

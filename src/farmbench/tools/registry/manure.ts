@@ -12,17 +12,20 @@ import {
   type ManureWaterClass,
   manureIncorporationTiming,
   manureSetbackCheck,
+  manureVarianceActive,
   manureWinterSpreadAssessment,
   validateManureApplicationRecordUnits,
   validateManureProfile,
 } from '../../engine/manure-application.ts';
 import { manureManagementStatus } from '../../engine/manure-management.ts';
-import { drawManureFromStorage } from '../../engine/manure-storage.ts';
+import type { DrawnApplicationRecord } from '../../engine/manure-storage.ts';
+import {
+  drawManureFromStorage,
+  MANURE_PROVISIONAL_FREEBOARD_PCT,
+} from '../../engine/manure-storage.ts';
 import { applyNutrients, withOrganicMatter } from '../../engine/soil.ts';
-import type {
-  FarmState,
-  ManureApplicationRecord,
-} from '../../engine/state/types.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import { manureStorageSafe } from '../../engine/waste-system.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import {
   asRecord,
@@ -44,9 +47,35 @@ function sellBulkLot(
     'inventory_lot_id',
   );
   const index = state.inventory.findIndex((lot) => lot.id === lotId);
-  const lot = state.inventory[index];
+  const lot = state.inventory[index] as
+    | ((typeof state.inventory)[number] & { readonly saleSettled?: boolean })
+    | undefined;
   if (lot === undefined || lot.unit !== 'kg') {
     return { state, code: 'UNKNOWN_ID', data: { inventoryLotId: lotId } };
+  }
+  // `manage_manure action:sell` already credited cash when it minted this lot.
+  // Retire the paid lot without a second credit; a repeat then reports the
+  // registered settled code instead of minting income from the same manure.
+  if (lot.saleSettled === true) {
+    if (lot.quantity <= 0) {
+      return {
+        state,
+        code: 'ALREADY_SETTLED',
+        data: { inventoryLotId: lotId, reason: 'haul sale already settled' },
+      };
+    }
+    const settledInventory = [...state.inventory];
+    settledInventory[index] = { ...lot, quantity: 0, valueCents: 0 };
+    return {
+      state: { ...state, inventory: settledInventory },
+      code: 'OK',
+      data: {
+        inventoryLotId: lotId,
+        productId: lot.productId,
+        revenueCents: 0,
+        saleSettled: true,
+      },
+    };
   }
   const lien = lienSaleGuard(state.programsState?.applications ?? [], lot.id);
   if (!lien.allowed) {
@@ -334,10 +363,14 @@ function applyManure(
       },
     };
   }
-  const waterClass =
-    requestedWaterClass === undefined
-      ? undefined
-      : (requestedWaterClass as ManureWaterClass);
+  // Water class is a persisted field attribute, not a caller claim; the
+  // caller value is validated above but echoed as ignored below.
+  const waterClass = (field as { readonly waterClass?: ManureWaterClass })
+    .waterClass;
+  const fieldMitigation = field as {
+    readonly incorporatedWithin24hSameDate?: boolean;
+    readonly permanentVegetatedBufferFt?: number;
+  };
   for (const [field, keyA, keyB] of [
     ['ground_frozen', 'groundFrozen', 'ground_frozen'],
     [
@@ -399,6 +432,10 @@ function applyManure(
   // runoff losses. Nothing here blocks the act itself.
   let flagged: FarmState = state;
   const manureWarnings: string[] = [];
+  const ignoredArgs: string[] = [
+    ...((ignoredCapacityArgs as { ignoredArgs?: readonly string[] })
+      .ignoredArgs ?? []),
+  ];
   let efficacyFactor = 1;
   const winterWeather = dailyWeather(
     context?.seed ?? 'farmbench',
@@ -414,9 +451,16 @@ function applyManure(
       winterWeather.precipMm > 0 && winterWeather.tMinC <= 0 ? 5 : 0;
     const groundFrozen =
       winterWeather.tMinC <= 0 || field.soil.temperatureC <= 0;
-    const emergencyDnrVariance = booleanArg(
-      'emergencyDnrVariance',
-      'emergency_dnr_variance',
+    // The exemption is issued by the regulator into state; a caller boolean
+    // is echoed as ignored so it cannot lift the efficacy cut by itself.
+    if (
+      booleanArg('emergencyDnrVariance', 'emergency_dnr_variance') !== undefined
+    ) {
+      ignoredArgs.push('emergencyDnrVariance');
+    }
+    const emergencyDnrVariance = manureVarianceActive(
+      state,
+      state.clock.yearIndex,
     );
     winterAssessment = manureWinterSpreadAssessment({
       cropYearDay: state.clock.day,
@@ -424,7 +468,7 @@ function applyManure(
       animalUnitCapacity,
       ...(snowCoverCm === undefined ? {} : { snowCoverCm }),
       ...(groundFrozen === undefined ? {} : { groundFrozen }),
-      ...(emergencyDnrVariance === undefined ? {} : { emergencyDnrVariance }),
+      ...(emergencyDnrVariance ? { emergencyDnrVariance: true } : {}),
     });
     if (winterAssessment.prohibited) {
       manureWarnings.push(`winter_rule:${winterAssessment.reasons.join('+')}`);
@@ -470,10 +514,24 @@ function applyManure(
   // the inspection lottery; late incorporation of surface manure does the
   // same. Repeated runoff breaches escalate through the neighbour-complaint
   // path toward formal restriction.
-  const incorporatedWithin24hSameDate = booleanArg(
-    'incorporatedWithin24hSameDate',
-    'incorporated_within_24h_same_date',
-  );
+  for (const [argKey, keyA, keyB] of [
+    ['waterClass', 'waterClass', 'water_class'],
+    [
+      'incorporatedWithin24hSameDate',
+      'incorporatedWithin24hSameDate',
+      'incorporated_within_24h_same_date',
+    ],
+    [
+      'permanentVegetatedBufferFt',
+      'permanentVegetatedBufferFt',
+      'permanent_vegetated_buffer_ft',
+    ],
+  ] as const) {
+    if (hasArg(keyA, keyB)) ignoredArgs.push(argKey);
+  }
+  const incorporatedWithin24hSameDate =
+    fieldMitigation.incorporatedWithin24hSameDate;
+  const fieldBufferFt = fieldMitigation.permanentVegetatedBufferFt;
   const setback = manureSetbackCheck({
     ...(field.distanceToWaterM === undefined
       ? {}
@@ -488,9 +546,9 @@ function applyManure(
     ...(incorporatedWithin24hSameDate === undefined
       ? {}
       : { incorporatedWithin24hSameDate }),
-    ...(permanentVegetatedBufferFt === undefined
+    ...(fieldBufferFt === undefined
       ? {}
-      : { permanentVegetatedBufferFt }),
+      : { permanentVegetatedBufferFt: fieldBufferFt }),
   });
   const setbackDistancesUnknown =
     field.distanceToWaterM === undefined ||
@@ -527,6 +585,28 @@ function applyManure(
       herdId,
     });
   }
+  // Freeboard is checked from stored levels, never from a caller flag; an
+  // unsafe store cuts efficacy and records the same runoff violation so the
+  // shared safety helper has a live caller in the spread path.
+  const storageFacilities =
+    flagged.extendedSystems?.manureStorage?.facilities ?? [];
+  const unsafeStore = storageFacilities.some(
+    (facility) =>
+      !manureStorageSafe(
+        facility.capacityKg,
+        facility.levelKg,
+        facility.capacityKg * MANURE_PROVISIONAL_FREEBOARD_PCT,
+      ),
+  );
+  if (unsafeStore) {
+    manureWarnings.push('unsafe_freeboard:storage_too_full');
+    efficacyFactor *= 0.5;
+    flagged = recordViolation(flagged, {
+      kind: 'manure_runoff',
+      fieldId,
+      herdId,
+    });
+  }
   const priorRunoffBreaches = (
     flagged.extendedSystems?.compliance?.violations ?? []
   ).filter((violation) => violation.kind === 'manure_runoff').length;
@@ -546,7 +626,7 @@ function applyManure(
   // efficacy factor explicit, so the ledger stays invariant-clean
   // (applied == yearOneAvailable - volatilized) and MRTN consumers apply the
   // factor exactly once. The SCALED values settle into the soil above.
-  const record: ManureApplicationRecord = {
+  const record: DrawnApplicationRecord = {
     id: `MANURE-${String(priorRecords.length + 1).padStart(5, '0')}`,
     appliedAt: { ...flagged.clock },
     herdId,
@@ -569,6 +649,9 @@ function applyManure(
     ...(setback.breach
       ? { setbackBreach: true, setbackWarnings: [...setback.warnings] }
       : { setbackBreach: false }),
+    // The synchronous draw below is the single mass debit; the Night pass
+    // skips flagged records so the same kilograms are never removed twice.
+    storageDrawn: true,
     evidenceStatus: 'provisional',
   };
   const recordIssues = validateManureApplicationRecordUnits({
@@ -637,7 +720,7 @@ function applyManure(
         ? {}
         : { winterRuleAssessment: winterAssessment }),
       evidenceStatus: 'provisional',
-      ...ignoredCapacityArgs,
+      ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
     },
   };
 }

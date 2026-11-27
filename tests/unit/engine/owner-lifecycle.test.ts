@@ -115,44 +115,65 @@ describe('owner illness lifecycle', () => {
   });
 
   test('an absent lifecycle seam is left untouched', () => {
-    const state = buildStartingState(catalog);
+    const base = buildStartingState(catalog);
+    const { ownerLifecycle: _lifecycle, ...extended } =
+      base.extendedSystems ?? {};
+    void _lifecycle;
+    const state: FarmState = { ...base, extendedSystems: extended };
     expect(state.extendedSystems?.ownerLifecycle).toBeUndefined();
     expect(advanceOwnerIllnessNight(state, state.clock, 'illness-test')).toBe(
       state,
     );
   });
 
-  test('a seeded Night roll opens an illness episode and recovery resolves it', () => {
+  test('uncaused Night draws never open an illness episode', () => {
     const base = buildStartingState(catalog);
-    const onsetClock = { ...base.clock, day: 227, phase: 'night' as const };
-    const onset = advanceOwnerIllnessNight(
-      {
-        ...base,
-        extendedSystems: {
-          ...base.extendedSystems,
-          ownerLifecycle: createOwnerLifecycle(),
-        },
+    const nightClock = { ...base.clock, day: 227, phase: 'night' as const };
+    let healthy: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        ownerLifecycle: createOwnerLifecycle(),
       },
-      onsetClock,
-      'illness-test',
-    );
-    expect(onset.extendedSystems?.ownerLifecycle?.status).toBe('ill');
-    expect(
-      onset.notices.some((notice) => notice.code === 'OWNER_ILLNESS_ONSET'),
-    ).toBe(true);
-    let resolving = onset;
-    for (let day = 228; day <= 320; day += 1) {
-      resolving = advanceOwnerIllnessNight(
-        resolving,
-        { ...onsetClock, day },
+    };
+    for (let day = 227; day <= 320; day += 1) {
+      healthy = advanceOwnerIllnessNight(
+        healthy,
+        { ...nightClock, day },
         'illness-test',
       );
     }
-    expect(resolving.extendedSystems?.ownerLifecycle?.status).toBe('active');
+    expect(healthy.extendedSystems?.ownerLifecycle?.status).toBe('active');
     expect(
-      resolving.notices.some(
-        (notice) => notice.code === 'OWNER_ILLNESS_RECOVERED',
-      ),
+      healthy.notices.some((notice) => notice.code === 'OWNER_ILLNESS_ONSET'),
+    ).toBe(false);
+  });
+
+  test('a recorded illness episode resolves at Night', () => {
+    const base = buildStartingState(catalog);
+    const nightClock = { ...base.clock, day: 227, phase: 'night' as const };
+    let ill: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        ownerLifecycle: recordOwnerIllness({
+          severityPct: 60,
+          days: 14,
+          current: createOwnerLifecycle(),
+        }),
+      },
+    };
+    expect(ill.extendedSystems?.ownerLifecycle?.status).toBe('ill');
+    for (let day = 227; day <= 241; day += 1) {
+      ill = advanceOwnerIllnessNight(
+        ill,
+        { ...nightClock, day },
+        'illness-test',
+      );
+    }
+    expect(ill.extendedSystems?.ownerLifecycle?.status).toBe('active');
+    expect(
+      ill.notices.some((notice) => notice.code === 'OWNER_ILLNESS_RECOVERED'),
     ).toBe(true);
   });
 

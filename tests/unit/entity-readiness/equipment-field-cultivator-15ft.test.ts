@@ -316,8 +316,9 @@ describe('FC-04 lease return is persisted and enforced', () => {
       machineId: 'M-FC-LEASE',
     });
     expect(leased.code).toBe('OK');
+    const leaseId = String(dataOf(leased)['machineId']);
     const unit = leased.state.machinery.machines.find(
-      (m) => m.machineId === 'M-FC-LEASE',
+      (m) => m.machineId === leaseId,
     );
     expect(unit?.leased).toBe(true);
     expect(unit?.leaseExpiryYearIndex).toBeGreaterThanOrEqual(0);
@@ -326,7 +327,7 @@ describe('FC-04 lease return is persisted and enforced', () => {
       ...leased.state,
       machinery: {
         machines: (leased.state.machinery.machines ?? []).map((m) =>
-          m.machineId === 'M-FC-LEASE'
+          m.machineId === leaseId
             ? {
                 ...m,
                 leaseExpiryYearIndex: leased.state.clock.yearIndex,
@@ -340,7 +341,7 @@ describe('FC-04 lease return is persisted and enforced', () => {
       clock: expiredState.clock,
     } as never);
     expect(
-      returned.machinery.machines.some((m) => m.machineId === 'M-FC-LEASE'),
+      returned.machinery.machines.some((m) => m.machineId === leaseId),
     ).toBe(false);
     expect(returned.notices.some((n) => n.code === 'LEASE_RETURN')).toBe(true);
   });
@@ -351,14 +352,15 @@ describe('FC-04 lease return is persisted and enforced', () => {
       equipmentId: CULTIVATOR,
       machineId: 'M-FC-LEASE',
     });
+    const leaseId = String(dataOf(leased)['machineId']);
     expect(
       invoke('list_machine_auction', leased.state, {
-        machineId: 'M-FC-LEASE',
+        machineId: leaseId,
       }).code,
     ).toBe('LEASED_MACHINE');
     expect(
       invoke('sell_machine', leased.state, {
-        machineId: 'M-FC-LEASE',
+        machineId: leaseId,
       }).code,
     ).toBe('LEASED_MACHINE');
   });
@@ -631,6 +633,7 @@ describe('FC-12 attach/switch hours are charged once', () => {
     const preview = invoke('configure_machine', state, {
       machineId: TRACTOR_150,
       attachmentId: CULTIVATOR,
+      operation: 'till',
     });
     expect(preview.code).toBe('OK');
     expect(

@@ -35,6 +35,15 @@ export interface FieldState {
   readonly widthM: number;
   readonly lengthM: number;
   readonly soilClass: string;
+  /**
+   * Catalog parcel features carried onto the field at opening. Purpose: gives
+   * labels such as `flood_risk`, `program_eligible` and `home_yard` a live
+   * reader in observation and CRP eligibility checks instead of a dead catalog
+   * string. Owner: engine/scenario stamps from the parcel catalog; tool readers
+   * must treat an absent list as "no published features" and never invent one.
+   * Sync: values are the closed `ParcelFeatureSchema` union in catalog/parcels.ts.
+   */
+  readonly parcelFeatures?: readonly string[];
   readonly trafficable: boolean;
   readonly trafficOverride?: boolean;
   readonly gddAccrued: number;

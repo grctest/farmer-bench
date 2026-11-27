@@ -75,14 +75,31 @@ describe('NAV single authority', () => {
         }
       ).fullResaleValueCents ?? stormed.resaleValueCents,
     );
-    const onlyDamaged = { ...damaged, structures: [stormed] };
+    const onlyDamaged: FarmState = {
+      ...damaged,
+      structures: [stormed],
+      extendedSystems: {
+        ...damaged.extendedSystems,
+        infrastructure: {
+          ...damaged.extendedSystems?.infrastructure,
+          assets: [],
+        },
+      },
+    };
     const stormedNav = computeNav(onlyDamaged);
     const quality = environmentalQualityBreakdown(onlyDamaged);
     expect(stormedNav.structures).toBe(fullBasis);
     expect(stormedNav.structures + quality.structureConditionCents).toBe(
       stormed.resaleValueCents,
     );
-    expect(after.structures).toBeGreaterThan(before.structures);
+    // Write-down rides the asset-record condition bucket, not the basis: the
+    // structures basis stays on full resale value and quality absorbs damage.
+    expect(after.structures).toBe(before.structures);
+    expect(
+      environmentalQualityBreakdown(damaged).structureConditionCents,
+    ).toBeLessThan(
+      environmentalQualityBreakdown(opening).structureConditionCents,
+    );
     expect(() => assertNavBreakdownReconciles(after)).not.toThrow();
   });
 

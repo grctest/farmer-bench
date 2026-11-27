@@ -21,7 +21,6 @@ import {
   findNeighbour,
   foodBankIntakeOf,
   nearestSensitiveNeighbour,
-  neighbourReputationKey,
   neighbourSaleBlock,
   recordNeighbourComplaint,
   resolveDonationLot,
@@ -55,9 +54,9 @@ import {
 } from '../../engine/markets.ts';
 import { counterpartyKind } from '../../engine/negotiation.ts';
 import {
-  adjustReputation,
   getCounterpartyReputation,
   landlordReputationKey,
+  recordCommunityReputation,
   reputationBand,
   reputationReport,
 } from '../../engine/reputation.ts';
@@ -92,6 +91,27 @@ export const COMMUNITY_EQUIPMENT_SHARE_FEE_CEILING_CENTS = 5_000;
 
 /** Published days until a shared machine is due back. */
 export const COMMUNITY_EQUIPMENT_LOAN_DUE_DAYS = 30;
+
+/**
+ * Writes both standing stores for one neighbour interaction.
+ * Purpose: `get_community` standing and `get_reputation('neighbour:<id>')`
+ * must move together so neither reader can be gamed by a single write.
+ * Owner: community tool surface. Sync: the reputation key is built only by
+ * `recordCommunityReputation`; never pass a pre-prefixed id here.
+ */
+function mirrorNeighbourStanding(
+  state: FarmState,
+  neighbourId: string,
+  delta: number,
+  reason: string,
+): FarmState {
+  return recordCommunityReputation(
+    adjustNeighbourStanding(state, neighbourId, delta, state.clock),
+    neighbourId,
+    delta,
+    reason,
+  );
+}
 
 /** Returns a neighbour-adjusted product price in cents. */
 function neighbourPriceCents(
@@ -232,23 +252,17 @@ function commitDonation(
       },
     ],
   };
-  return adjustReputation(
-    adjustNeighbourStanding(
-      {
-        ...state,
-        extendedSystems: {
-          ...state.extendedSystems,
-          foodBank: nextIntake,
-        },
+  return mirrorNeighbourStanding(
+    {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        foodBank: nextIntake,
       },
-      neighbourId,
-      gain,
-      state.clock,
-    ),
-    neighbourReputationKey(neighbourId),
+    },
+    neighbourId,
     gain,
     reason,
-    state.clock,
   );
 }
 
@@ -303,6 +317,9 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
                   ...record,
                   score: neighbour.standing,
                   standing: neighbour.standing,
+                  // The multiplier actually applied by neighbourPriceCents,
+                  // not the farm-wide NAV hint published by buildObservation.
+                  termsMultiplier: communityTermsMultiplier(neighbour.standing),
                   band: communityStandingBand(neighbour.standing),
                   complaints: neighbour.complaints,
                   kind: neighbour.kind,
@@ -660,11 +677,11 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
         };
-        const mirrored = adjustNeighbourStanding(
+        const mirrored = mirrorNeighbourStanding(
           working,
           COOP_NEIGHBOUR_ID,
           standingDelta,
-          state.clock,
+          'co-op delivery settled',
         );
         return {
           state: mirrored,
@@ -773,7 +790,12 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             ],
           };
           return {
-            state: adjustNeighbourStanding(next, neighbourId, 1, state.clock),
+            state: mirrorNeighbourStanding(
+              next,
+              neighbourId,
+              1,
+              'neighbour trade settled',
+            ),
             code: 'OK',
             data: {
               action,
@@ -939,7 +961,12 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
               })()
             : settlement.state;
         return {
-          state: adjustNeighbourStanding(sold, neighbourId, 2, state.clock),
+          state: mirrorNeighbourStanding(
+            sold,
+            neighbourId,
+            2,
+            'neighbour sale settled',
+          ),
           code: 'OK',
           data: {
             action,
@@ -1059,7 +1086,12 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           },
         };
         return {
-          state: adjustNeighbourStanding(withLoan, neighbourId, 5, state.clock),
+          state: mirrorNeighbourStanding(
+            withLoan,
+            neighbourId,
+            5,
+            'shared equipment returned',
+          ),
           code: 'OK',
           data: {
             neighbourId,
@@ -1374,12 +1406,11 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           magnitude,
         });
         return {
-          state: adjustReputation(
+          state: recordCommunityReputation(
             next,
-            neighbourReputationKey(neighbourId),
+            neighbourId,
             standingDelta,
             `complaint filed: ${kind}`,
-            state.clock,
           ),
           code: 'OK',
           data: {
@@ -1562,11 +1593,11 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           'debit',
         );
         const standingRestored = Math.min(12, debit);
-        const restored = adjustNeighbourStanding(
+        const restored = mirrorNeighbourStanding(
           paid,
           neighbourId,
           standingRestored,
-          state.clock,
+          `complaint mitigated: ${kind}`,
         );
         const notices = restored.notices.filter(
           (candidate) => candidate.id !== notice.id,
@@ -1600,11 +1631,12 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_drift_risk',
       phase: '*',
       description:
-        'Return the continuous wind/direction/distance drift-complaint risk for neighbouring fields, with the current wind and neighbour geometry.',
+        'Return the continuous wind/direction/distance drift-complaint risk for neighbouring fields. Pass cropId for the crop about to be sprayed to include crop-specific adjacency exposure; caller wind values are advisory only.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const seed = context?.seed ?? 'farmbench';
         const weather = dailyWeather(seed, state.clock.day);
+        const sprayedCropId = stringArgAny(input, 'cropId', 'crop');
         const windDirectionDeg = numberArg(
           input,
           'windDirectionDeg',
@@ -1618,10 +1650,12 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             day: state.clock.day,
             windMs,
             windDirectionDeg,
-            driftComplaintRisk: driftComplaintRisk(state, {
-              windMs,
-              windDirectionDeg,
-            }),
+            driftComplaintRisk: driftComplaintRisk(
+              state,
+              { windMs, windDirectionDeg },
+              sprayedCropId.length > 0 ? sprayedCropId : undefined,
+            ),
+            sprayedCropId: sprayedCropId.length > 0 ? sprayedCropId : null,
             neighbours: communityReport(state).neighbours,
             enablingTool: 'spray_field',
           },

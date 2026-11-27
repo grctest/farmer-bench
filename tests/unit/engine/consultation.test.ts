@@ -214,7 +214,7 @@ describe('professional consultations', () => {
       topic: 'health',
       brief: 'A long enough brief for the specialist',
     });
-    expect(bad.code).toBe('UNKNOWN_PRODUCT');
+    expect(bad.code).toBe('UNKNOWN_SPECIALIST');
   });
 });
 

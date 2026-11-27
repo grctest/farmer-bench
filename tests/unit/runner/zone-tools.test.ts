@@ -73,19 +73,39 @@ const PENDING_STATUSES: readonly string[] = [
 
 /** Activates a single pending order (one binding at a time: W-owner is sole operator). */
 function activateFirstPending(state: FarmState): FarmState {
-  const machine = state.machinery.machines[0];
-  if (machine === undefined) throw new Error('missing machine');
   const target = state.workOrders.find(
     (order) => order.status === 'proposed' || order.status === 'queued',
   );
   if (target === undefined) return state;
+  const equipmentId =
+    target.operation === 'harvest' ? 'combine_class7' : 'row_crop_tractor_150';
+  const attachmentId =
+    target.operation === 'harvest' ? 'grain_header_20ft' : 'planter_8row';
+  const bound = state.machinery.machines.find(
+    (candidate) => candidate.equipmentId === equipmentId,
+  );
+  if (bound === undefined) throw new Error(`missing ${equipmentId}`);
+  const machine = {
+    ...bound,
+    attachmentId,
+    configure: { attachmentId },
+  };
+  const boundState: FarmState = {
+    ...state,
+    machinery: {
+      ...state.machinery,
+      machines: state.machinery.machines.map((candidate) =>
+        candidate.machineId === bound.machineId ? machine : candidate,
+      ),
+    },
+  };
   const reserved =
-    target.status === 'proposed'
-      ? reserveWorkOrder(target, machine.machineId, 'W-owner')
+    target.machineId === null
+      ? reserveWorkOrder(target, bound.machineId, 'W-owner')
       : target;
   const active = activateWorkOrder(reserved, state.clock.ticks);
   return {
-    ...state,
+    ...boundState,
     workOrders: state.workOrders.map((order) =>
       order.id === target.id ? active : order,
     ),
@@ -189,6 +209,11 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
     });
     setState(session, withZones(session, zones, 120));
 
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
     const cornRate = 33500 * (zones[0]?.acres ?? 50);
     const p1 = await call(session, budget, 'plant_field', {
       fieldId: field.id,
@@ -196,6 +221,8 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       cropId: 'corn',
       seedUnits: cornRate,
       frostOverride: true,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
     });
     expect(p1.code).toBe('OK');
     expect(
@@ -209,6 +236,8 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       cropId: 'corn',
       seedUnits: cornRate,
       frostOverride: true,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
     });
     // Booking succeeds (order-level), but the commit will skip; the zone
     // gate surfaces when the same zone is planted twice via validation:
@@ -222,6 +251,8 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       cropId: 'soybean',
       seedUnits: soyRate,
       frostOverride: true,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
     });
     expect(['OK', 'QUEUED', 'FIELD_CROP_WORK_PENDING']).toContain(p2.code);
 
@@ -261,12 +292,19 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       catalogMaxYield: 220,
     });
     setState(session, withZones(session, zones, 120));
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
 
     const res = await call(session, budget, 'plant_field', {
       fieldId: field.id,
       cropId: 'soybean',
       seedUnits: 140000 * (zones[1]?.acres ?? 50),
       frostOverride: true,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
     });
     expect(res.code).toBe('OK');
     const data = res.data as {
@@ -421,6 +459,11 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       )?.find((zone) => zone.id === 'Z-01')?.cropStand,
     ).toBeUndefined();
 
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
     const replant = await call(session, budget, 'plant_field', {
       fieldId: field.id,
       zoneId: 'Z-01',
@@ -428,6 +471,8 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       seedUnits: 33500 * (zones[0]?.acres ?? 50),
       replant: true,
       frostOverride: true,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
     });
     expect(replant.code).toBe('OK');
     setState(session, await runAllOrders(session));
@@ -498,11 +543,22 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       ],
     };
     setState(session, withInventory);
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'sprayer_pull_60ft',
+      operation: 'spray',
+    });
+    await invokeTool(session, 'buy_ppe', {
+      ppeId: 'applicator_respirator',
+      quantity: 1,
+    });
 
     const spray = await call(session, budget, 'spray_field', {
       fieldId: field.id,
       productId: 'herbicide-broadleaf',
       rate_l_ac: 1,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
     });
     expect(spray.code).toBe('OK');
     const sprayData = spray.data as { notices?: { code: string }[] };
@@ -714,11 +770,18 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       frostOverride: true,
     });
     setState(session, await runAllOrders(session));
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
     const fanout = await flowCall('plant_field', {
       fieldId: field.id,
       cropId: 'soybean',
       seedUnits: 140000 * (zones[1]?.acres ?? 50),
       frostOverride: true,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
     });
     expect(fanout.code).toBe('OK');
     expect(
@@ -740,14 +803,21 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       withZones(
         session,
         matureStands(planted, { corn: 460, soybean: 1150 }),
-        280,
+        200,
       ),
     );
 
     // Whole-field harvest fans out to both mature zones with a notice.
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'combine_class7',
+      headerId: 'corn_header_8row',
+      cropId: 'corn',
+    });
     const harvest = await flowCall('harvest_field', {
       fieldId: field.id,
       frostOverride: true,
+      machine_id: 'combine_class7',
+      operator: 'W-owner',
     });
     expect(harvest.code).toBe('OK');
     setState(session, await runAllOrders(session));

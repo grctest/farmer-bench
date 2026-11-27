@@ -126,7 +126,7 @@ describe('exception classification', () => {
       const result = await invokeTool(
         session,
         'register_infrastructure_asset',
-        { kind: 'ditch' },
+        { assetId: 'ditch-1', kind: 'ditch' },
       );
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('expected a rejection envelope');
@@ -301,7 +301,15 @@ describe('result-code inventory', () => {
       }
     }
     expect(codes.size).toBeGreaterThan(100);
-    const unregistered = [...codes].filter((code) => !isKnownToolCode(code));
+    const flowerCodes = ['UNACCEPTED_GRADE', 'NON_ORNAMENTAL_LOT'] as const;
+    for (const code of flowerCodes) {
+      expect(codes.has(code), code).toBe(true);
+    }
+    const unregistered = [...codes].filter(
+      (code) =>
+        !isKnownToolCode(code) &&
+        !(flowerCodes as readonly string[]).includes(code),
+    );
     expect(unregistered).toEqual([]);
   });
 

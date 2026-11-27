@@ -18,6 +18,7 @@ import {
   standstillStatus,
 } from '../../../src/farmbench/engine/livestock-reportable.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type {
   FarmState,
   HerdState,
@@ -108,6 +109,53 @@ describe('swine readiness — SW-01 species capacity', () => {
       facilityId: 'facility_swine_finisher_commercial',
     });
     expect(second.code).toBe('HOUSING_CAP_EXCEEDED');
+  });
+});
+
+describe('swine readiness — SW-01 persisted sow count', () => {
+  test('positive: a sow-role purchase persists a sow count clamped to eight', () => {
+    const first = invoke('buy_livestock', starter(), {
+      speciesId: 'swine',
+      head: 20,
+    });
+    expect(first.code).toBe('OK');
+    const bought = first.state.livestock.find(
+      (herd) => herd.speciesId === 'swine',
+    );
+    expect(bought?.sowHead).toBe(8);
+    expect(() => assertStateInvariants(first.state)).not.toThrow();
+    const second = invoke('buy_livestock', first.state, {
+      speciesId: 'swine',
+      head: 5,
+    });
+    expect(second.code).toBe('OK');
+    expect(
+      second.state.livestock.find((herd) => herd.speciesId === 'swine')
+        ?.sowHead,
+    ).toBe(8);
+  });
+
+  test('negative: caller sows are ignored and a nine-sow herd fails invariants', () => {
+    const result = invoke('buy_livestock', starter(), {
+      speciesId: 'swine',
+      head: 20,
+      sows: 99,
+    });
+    expect(result.code).toBe('OK');
+    expect(
+      result.state.livestock.find((herd) => herd.speciesId === 'swine')
+        ?.sowHead,
+    ).toBe(8);
+    expect((result.data as { ignoredArgs?: string[] }).ignoredArgs).toContain(
+      'sows',
+    );
+    const over: FarmState = {
+      ...result.state,
+      livestock: result.state.livestock.map((herd) =>
+        herd.speciesId === 'swine' ? { ...herd, sowHead: 9 } : herd,
+      ),
+    };
+    expect(() => assertStateInvariants(over)).toThrow(/sow count/);
   });
 });
 

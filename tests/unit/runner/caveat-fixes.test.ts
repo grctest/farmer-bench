@@ -39,12 +39,15 @@ describe('infrastructure consequences', () => {
         ...state.extendedSystems,
         infrastructure: {
           assets: (state.extendedSystems?.infrastructure?.assets ?? []).map(
-            (asset) => ({
-              ...asset,
-              failed: true,
-              failedYearIndex: state.clock.yearIndex,
-              failedDay: state.clock.day,
-            }),
+            (asset) =>
+              asset.id === 'DITCH-1'
+                ? {
+                    ...asset,
+                    failed: true,
+                    failedYearIndex: state.clock.yearIndex,
+                    failedDay: state.clock.day,
+                  }
+                : asset,
           ),
         },
       },
@@ -215,16 +218,22 @@ describe('infrastructure tool lifecycle', () => {
       session,
       'register_infrastructure_asset',
       {
+        assetId: 'A-CULVERT',
         kind: 'culvert',
         fieldId: 'F-001',
-        conditionPct: 60,
-        repairCostCents: 10_000,
       },
     );
     expect(registered.code).toBe('OK');
     const status = await invokeTool(session, 'get_infrastructure_status', {});
     expect(status.code).toBe('OK');
-    expect(status.data as readonly unknown[]).toHaveLength(1);
+    const assets = status.data as readonly {
+      readonly id: string;
+      readonly kind: string;
+    }[];
+    expect(assets).toHaveLength(3);
+    expect(assets.map((asset) => asset.kind)).toContain('culvert');
+    expect(assets.map((asset) => asset.kind)).toContain('grain_bin');
+    expect(assets.map((asset) => asset.kind)).toContain('silo');
 
     session.run = {
       ...session.run,

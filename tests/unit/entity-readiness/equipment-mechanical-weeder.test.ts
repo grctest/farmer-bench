@@ -11,6 +11,7 @@ import {
   MIN_WEED_SEEDBANK_FOR_PASS,
   weedStageFromSeedbank,
 } from '../../../src/farmbench/engine/application-constraints.ts';
+import { PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {
   auctionHammerWithReserve,
@@ -414,6 +415,7 @@ describe('MW-25-11 repair NAV readout uses the haircut basis', () => {
 
 describe('MW-25-13 mechanical control relieves spray resistance', () => {
   const mode = 'mode-a';
+  const nextYearTick = PHASES.length * 365;
   function spray(id: string, fieldId: string): WorkOrderState {
     return {
       id,
@@ -423,6 +425,7 @@ describe('MW-25-13 mechanical control relieves spray resistance', () => {
       machineId: 'M-SPRAY',
       operatorId: 'W-owner',
       status: 'complete',
+      lastProgressTick: 0,
       effectData: { kind: 'spray_field', modeOfAction: mode },
     } as unknown as WorkOrderState;
   }
@@ -435,6 +438,7 @@ describe('MW-25-13 mechanical control relieves spray resistance', () => {
       machineId: 'M-WEED',
       operatorId: 'W-owner',
       status: 'complete',
+      lastProgressTick: nextYearTick,
     } as unknown as WorkOrderState;
   }
 

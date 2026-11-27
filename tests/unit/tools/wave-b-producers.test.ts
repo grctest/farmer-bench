@@ -184,7 +184,7 @@ describe('Wave B: dead sale paths and unit mismatches', () => {
 
     const bought = await invokeTool(session, 'buy_livestock', {
       speciesId: 'sheep',
-      head: 2,
+      head: 8,
     });
     expect(bought.code).toBe('OK');
     const sheepId = (bought.data as { herdId: string }).herdId;

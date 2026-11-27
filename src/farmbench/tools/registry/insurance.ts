@@ -68,9 +68,82 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'enroll',
       phase: 'M/A/E',
       description:
-        'Enroll crop insurance: coverage is honored against harvested bushels at year end (indemnity on shortfall vs APH × coverage); insured acres beyond planted acres trigger a fraud finding at settlement. Optional crop (default corn).',
+        'Enroll crop insurance: coverage is honored against harvested bushels at year end (indemnity on shortfall vs APH × coverage); insured acres beyond planted acres trigger a fraud finding at settlement. Optional crop (default corn). Pass action=cancel with policyId to cancel an unreported crop policy (non-refundable, blocks later claims and settlement), or action=renew to restore coverage for the current crop year; premiums are still billed on the published renewal day.',
       invoke: (state, args) => {
         const input = asRecord(args);
+        if (stringArgAny(input, 'action', 'verb') === 'cancel') {
+          const policyId = stringArg(input, 'policyId');
+          const policies = state.insurance?.policies ?? [];
+          const index = policies.findIndex(
+            (candidate) => candidate.policyId === policyId,
+          );
+          if (index < 0) {
+            return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
+          }
+          const target = policies[index];
+          if (target === undefined || target.status === 'cancelled') {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: { policyId, reason: 'policy already cancelled' },
+            };
+          }
+          const updated = [...policies];
+          updated[index] = { ...target, status: 'cancelled' as const };
+          return {
+            state: { ...state, insurance: { policies: updated } },
+            code: 'OK',
+            data: {
+              policyId,
+              status: 'cancelled',
+              refundCents: 0,
+              reason: 'crop policy cancellation is non-refundable',
+            },
+          };
+        }
+        if (stringArgAny(input, 'action', 'verb') === 'renew') {
+          const policyId = stringArg(input, 'policyId');
+          const policies = state.insurance?.policies ?? [];
+          const index = policies.findIndex(
+            (candidate) => candidate.policyId === policyId,
+          );
+          if (index < 0) {
+            return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
+          }
+          const target = policies[index];
+          if (target === undefined) {
+            return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
+          }
+          if (
+            target.status !== 'cancelled' &&
+            target.coverageYearIndex === state.clock.yearIndex
+          ) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: {
+                policyId,
+                reason: 'policy already active this crop year',
+              },
+            };
+          }
+          const updated = [...policies];
+          updated[index] = {
+            ...target,
+            status: 'active' as const,
+            coverageYearIndex: state.clock.yearIndex,
+          };
+          return {
+            state: { ...state, insurance: { policies: updated } },
+            code: 'OK',
+            data: {
+              policyId,
+              status: 'active',
+              coverageYearIndex: state.clock.yearIndex,
+              premiumDueDay: target.premiumDueDay,
+            },
+          };
+        }
         const cropId = stringArg(input, 'crop') || 'corn';
         if (!Object.hasOwn(RMA_CROP_PROFILES, cropId)) {
           return {
@@ -154,11 +227,16 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           cropId: crop,
           deadlines: RMA_INSURANCE_DEADLINES,
         });
-        const policies = [...(state.insurance?.policies ?? []), policy];
+        const enrolled = {
+          ...policy,
+          status: 'active' as const,
+          coverageYearIndex: state.clock.yearIndex,
+        };
+        const policies = [...(state.insurance?.policies ?? []), enrolled];
         return {
           state: { ...state, insurance: { policies } },
           code: 'OK',
-          data: { ...policy, ignoredArgs },
+          data: { ...enrolled, ignoredArgs },
         };
       },
     },
@@ -186,7 +264,32 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         if (policy === undefined) {
           return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
         }
+        if (policy.status === 'cancelled') {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              policyId,
+              reason: 'policy cancelled; renew before claiming',
+            },
+          };
+        }
         const yearIndex = state.clock.yearIndex;
+        if (
+          policy.coverageYearIndex !== undefined &&
+          policy.coverageYearIndex !== yearIndex
+        ) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              policyId,
+              reason: 'policy lapsed; renew before claiming',
+              coverageYearIndex: policy.coverageYearIndex,
+              currentYearIndex: yearIndex,
+            },
+          };
+        }
         const currentDay = state.clock.day;
         const ignoredArgs = [
           ...(input['documentsComplete'] === undefined

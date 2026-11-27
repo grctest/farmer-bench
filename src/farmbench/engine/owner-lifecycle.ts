@@ -6,7 +6,7 @@
  * solvency path. All bands come from the calibrated build and are keyed by
  * named tests.
  */
-import { bernoulli, uniform } from '../core/rng.ts';
+import { bernoulli } from '../core/rng.ts';
 import type { FarmState } from './state/types.ts';
 
 declare module './state/types.ts' {
@@ -174,7 +174,13 @@ export function isRunOverByOwnerDeath(
   return lifecycle?.status === 'deceased';
 }
 
-/** Advances a present owner-illness seam at Night; absent seams stay absent. */
+/**
+ * Advances a present owner-illness seam at Night; absent seams stay absent.
+ * Recovery, severe-injury escalation and retirement stay live for every seam.
+ * A healthy owner is never made ill by an uncaused nightly draw: illness must
+ * come from an explicit `recordOwnerIllness` or a severe-injury escalation, so
+ * ordinary scripted days cannot block off-farm work.
+ */
 export function advanceOwnerIllnessNight(
   state: FarmState,
   clock: FarmState['clock'],
@@ -222,14 +228,6 @@ export function advanceOwnerIllnessNight(
         clock.phase,
         4,
       );
-    const illnessDraw = bernoulli(
-      0.002,
-      seed,
-      'owner.illness',
-      clock.day,
-      clock.phase,
-      0,
-    );
     if (escalated) {
       const severity = OWNER_LIFECYCLE_BANDS.illnessSeverityPct.min;
       const days = OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.min;
@@ -261,39 +259,6 @@ export function advanceOwnerIllnessNight(
           code: 'OWNER_RETIRED',
           message:
             'Owner retired from field labor; the farm continues under management',
-        },
-      ];
-    } else if (illnessDraw) {
-      const severity =
-        OWNER_LIFECYCLE_BANDS.illnessSeverityPct.min +
-        Math.floor(
-          uniform(seed, 'owner.illness', clock.day, clock.phase, 1) *
-            (OWNER_LIFECYCLE_BANDS.illnessSeverityPct.max -
-              OWNER_LIFECYCLE_BANDS.illnessSeverityPct.min +
-              1),
-        );
-      const days =
-        OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.min +
-        Math.floor(
-          uniform(seed, 'owner.illness', clock.day, clock.phase, 2) *
-            (OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.max -
-              OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.min +
-              1),
-        );
-      lifecycle = recordOwnerIllness({
-        severityPct: severity,
-        days,
-        current: lifecycle,
-      });
-      notices = [
-        ...notices,
-        {
-          id: `NOTICE-OWNER-ILLNESS-${clock.yearIndex}-${clock.day}`,
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: 'OWNER_ILLNESS_ONSET',
-          message: `Owner illness: ${severity}% severity for ${days} days`,
         },
       ];
     }

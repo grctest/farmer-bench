@@ -10,7 +10,11 @@ import { zoneHistoryKey } from './field-history.ts';
 import type { SoilState } from './soil.ts';
 import { buildManagementZones } from './soil-variable-rate.ts';
 import type { ZoneState } from './state/realism-contracts.ts';
-import type { FarmState, FieldHistoryEntry } from './state/types.ts';
+import type {
+  FarmState,
+  FieldHistoryEntry,
+  FieldState,
+} from './state/types.ts';
 
 export type { ZoneState };
 /** Structured zone soil exchanged between field zones callers. */
@@ -446,7 +450,70 @@ export function mergeZonedHistoryToField(
     }));
 }
 
-/** Reader view for the real `get_zones` tool (no hidden state). */
+/**
+ * Atomically commits sampled or planned zones to one field. Purpose: the
+ * single writer for `zones`, `zoneSoils` and `zoneHistories`, so a caller cannot
+ * leave a half-updated field when a builder or validation rejects the plan.
+ * Owner: engine/field-zones. Sync: both builders and the reader roll-up use the
+ * frozen `ZoneState` contract; acres must fit the field and every zone soil
+ * starts as a copy of the field mean (per-zone truth diverges in later passes).
+ */
+export function createFieldZones(
+  state: FarmState,
+  fieldId: string,
+  input: {
+    readonly samples?: readonly ZoneSample[];
+    readonly plan?: readonly ZonePlanSpec[];
+    readonly maxZones?: number;
+  },
+): FarmState {
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) {
+    throw new TypeError(`unknown field ${fieldId} for zone commit`);
+  }
+  const hasSamples = input.samples !== undefined;
+  const hasPlan = input.plan !== undefined;
+  if (hasSamples === hasPlan) {
+    throw new TypeError('zone commit needs exactly one of samples or plan');
+  }
+  const zones = hasSamples
+    ? buildFieldZonesFromSamples({
+        acres: field.acres,
+        samples: input.samples ?? [],
+        ...(input.maxZones === undefined ? {} : { maxZones: input.maxZones }),
+        soilClass: field.soilClass,
+      })
+    : buildFieldZonesFromPlan({
+        fieldAcres: field.acres,
+        zones: input.plan ?? [],
+      });
+  assertFieldZones(field.id, field.acres, zones);
+  const described = describeFieldZones({
+    ...state,
+    fields: state.fields.map((candidate) =>
+      candidate.id === field.id ? { ...candidate, zones } : candidate,
+    ),
+  }).fields.find((candidate) => candidate.fieldId === field.id);
+  if (described === undefined || described.zoneCount !== zones.length) {
+    throw new TypeError(`zone commit reader disagreed for ${field.id}`);
+  }
+  const zoneHistories: Record<string, readonly FieldHistoryEntry[]> = {};
+  const zoneSoils: Record<string, FieldState['soil']> = {};
+  for (const zone of zones) {
+    zoneHistories[zone.id] = [];
+    zoneSoils[zone.id] = { ...field.soil };
+  }
+  return {
+    ...state,
+    fields: state.fields.map((candidate) =>
+      candidate.id === field.id
+        ? { ...candidate, zones, zoneHistories, zoneSoils }
+        : candidate,
+    ),
+  };
+}
+
+/** Reader view of the real `get_zones` tool (no hidden state). */
 export function describeFieldZones(
   state: FarmState,
   fieldId?: string,

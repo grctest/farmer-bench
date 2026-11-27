@@ -72,7 +72,7 @@ describe('ticket booking: specified persists, blank books and runs', () => {
       catalog,
       seed: SEED,
     });
-    expect(booked.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(booked.code);
     const order = booked.data as WorkOrderState;
     expect(order.effectData).toMatchObject({
       kind: 'spray_field',
@@ -104,7 +104,7 @@ describe('ticket booking: specified persists, blank books and runs', () => {
       },
       { catalog, seed: SEED },
     );
-    expect(booked.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(booked.code);
     const order = booked.data as WorkOrderState;
     expect(order.effectData?.kind).toBe('spray_field');
     const effect = order.effectData as Record<string, unknown>;
@@ -132,7 +132,7 @@ describe('ticket booking: specified persists, blank books and runs', () => {
       { ...specifiedArgs(field.id), zoneId: 'Z-T10', zoneAcres },
       { catalog, seed: SEED },
     );
-    expect(booked.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(booked.code);
     const order = booked.data as WorkOrderState;
     expect(order.zoneId).toBe('Z-T10');
     const tickets = sprayTicketsForAudit([order]);
@@ -272,7 +272,7 @@ describe('stop rules bite via the existing complaint path', () => {
       { ...specifiedArgs(field.id), stopRule: { windKphMax: 5, rainRisk: 50 } },
       { catalog, seed: 'drift-0' },
     );
-    expect(booked.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(booked.code);
     const day = 121;
     const ticks = (day - 1) * 4 + 1;
     const order = {
@@ -332,7 +332,7 @@ describe('stop rules bite via the existing complaint path', () => {
       catalog,
       seed: SEED,
     });
-    expect(booked.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(booked.code);
     const order = booked.data as WorkOrderState;
     const effect =
       order.effectData?.kind === 'spray_field' ? order.effectData : undefined;

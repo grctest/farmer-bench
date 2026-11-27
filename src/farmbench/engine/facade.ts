@@ -8,6 +8,7 @@ import {
   createCompetitorSystem,
 } from './competitor-arena.ts';
 import { armDisasterCampaign } from './events.ts';
+import { createFieldZones } from './field-zones.ts';
 import { isRunOverByOwnerDeath, ownerLifecycleOf } from './owner-lifecycle.ts';
 import {
   applyRunConfigToState,
@@ -320,6 +321,44 @@ export function endPhase(
   );
   assertNoCatalogReferences(advanced, run.catalog);
   return { ...run, state: advanced };
+}
+
+/**
+ * Commits a sampled or planned zone layout to one field through the engine's
+ * single atomic writer. Purpose: exposes the zone commit path outside the
+ * engine without letting a caller write half-updated zone state. Owner:
+ * engine/facade (public run API); the commit itself lives in field-zones.
+ * Sync: use the run's field ids and zone-acre tolerance from field-zones; a
+ * rejected plan leaves the supplied state untouched.
+ */
+export function applyFieldZones(
+  run: FarmRun,
+  fieldId: string,
+  input: {
+    readonly samples?: readonly {
+      readonly phosphorusKgHa: number;
+      readonly potassiumKgHa: number;
+      readonly ph: number;
+      readonly organicMatterPct?: number;
+      readonly id?: string;
+      readonly xM?: number;
+      readonly yM?: number;
+    }[];
+    readonly plan?: readonly {
+      readonly id: string;
+      readonly acres: number;
+      readonly soilClass?: string;
+      readonly slopePct?: number;
+      readonly drainageClass?: 'poor' | 'moderate' | 'good' | 'excessive';
+      readonly yieldPotentialPct?: number;
+    }[];
+    readonly maxZones?: number;
+  },
+): FarmRun {
+  return {
+    ...run,
+    state: createFieldZones(run.state, fieldId, input),
+  };
 }
 
 // @lat: [[design-decisions#Design decisions#Immutable state]]

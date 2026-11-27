@@ -159,6 +159,39 @@ export const MANURE_WINTER_RULES = {
   validityBands: { windowToleranceDays: 1, minimumAu: 500 },
 } as const;
 
+/**
+ * Minimal state shape carrying regulator-issued spread variances. Purpose: the
+ * winter exemption must come from persisted state, never a caller boolean;
+ * Owner: manure application; Sync: records use the `emergency_dnr_variance`
+ * kind and are matched to the crop year by `issuedYearIndex`.
+ */
+export interface ManureVarianceStateShape {
+  readonly extendedSystems?: {
+    readonly manureVariances?: readonly {
+      readonly kind?: unknown;
+      readonly issuedYearIndex?: unknown;
+    }[];
+  };
+}
+
+/**
+ * True when a state-issued emergency DNR variance covers this crop year.
+ * Purpose: a bare `emergencyDnrVariance: true` tool argument cannot lift the
+ * winter efficacy cut or clear the recorded violation. Owner: manure
+ * application; Sync: matches only the persisted variance kind and year.
+ */
+export function manureVarianceActive(
+  state: ManureVarianceStateShape,
+  yearIndex: number,
+): boolean {
+  const variances = state.extendedSystems?.manureVariances ?? [];
+  return variances.some(
+    (variance) =>
+      variance.kind === 'emergency_dnr_variance' &&
+      variance.issuedYearIndex === yearIndex,
+  );
+}
+
 /** Structured winter spreading assessment for a single manure application. */
 export interface ManureWinterSpreadAssessment {
   readonly applicable: boolean;

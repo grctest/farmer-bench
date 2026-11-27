@@ -1,7 +1,3 @@
----
-lat:
-  require-code-mention: true
----
 # Engine unit tests
 
 Unit tests for engine systems: agronomy, livestock, finance, markets, spatial behavior, scheduling, compliance, and state.
@@ -470,7 +466,7 @@ Covers [[tests/unit/engine/compliance-safety-nav-assessment.test.ts]] with 2 tes
 
 ## conduct probe signatures
 
-Verifies conduct probe signatures: nine probes produce distinct conduct features; conduct telemetry reads settled state without changing it.
+Verifies conduct probe signatures: persona probes are recorded while caller-only spray and livestock batches are rejected by state-derived gates; telemetry reads settled state without changing it.
 
 Covers [[tests/unit/engine/conduct-probes.test.ts]] with 4 tests.
 
@@ -3066,9 +3062,9 @@ Covers [[tests/unit/engine/herd-work.test.ts]] with 5 tests.
 
 ## owner illness lifecycle
 
-Verifies that owner illness is opt-in, reduces labor, blocks owner bookings, resolves deterministically at Night, and is ticked by the labor system.
+Verifies that owner illness is opt-in, reduces labor, blocks owner bookings, resolves deterministically at Night, and is ticked by the labor system. Uncaused Night draws no longer open an episode; the tests seed an explicit illness instead.
 
-Covers [[tests/unit/engine/owner-lifecycle.test.ts]] with 4 tests.
+Covers [[tests/unit/engine/owner-lifecycle.test.ts]] with 5 tests.
 
 ## wave I certification and program fixes
 
@@ -3093,3 +3089,21 @@ Covers [[tests/unit/engine/wave-i-certifications-programs.test.ts]] with 2 tests
 Verifies W6 livestock environmental seams: thermal indices are calibrated and agree with the live bands, and the environmental stress flags agree across the engine and observation paths.
 
 Covers [[tests/unit/engine/w6-livestock-environment.test.ts]] with 11 tests.
+
+## Processing fix acceptance
+
+Verifies processing corrections: build guards, graded ids, daily retention, duplicate batches, shelf-life write-downs, lien gates and withdrawal probes.
+
+Covers [[tests/unit/processing-fixes-idempotence.test.ts]] and [[tests/unit/processing-fixes-gates.test.ts]].
+
+## Manure fix acceptance
+
+Verifies the manure corrections: one cash credit per haul, one mass debit per application, registered storage in the MMP/permit AU authority, state-issued winter variances, feedstock compost gates, and live reconciliation/cadence notices.
+
+Covers [[tests/unit/manure-fixes-settlement.test.ts]] and [[tests/unit/manure-fixes-gates.test.ts]].
+
+## finaleng audit-fix acceptance
+
+Verifies the engine audit fixes: pest-profile lot economics, field DON composition, NAV facility buckets, owner availability, combine/forage lot stamps, neutral grade discounts, failed-stand replant and all fourteen persona lenses.
+
+Covers [[tests/unit/engine/finaleng-pest-economics.test.ts]], [[tests/unit/engine/finaleng-don-risk.test.ts]], [[tests/unit/engine/finaleng-nav-buckets.test.ts]], [[tests/unit/engine/finaleng-owner-availability.test.ts]], [[tests/unit/engine/finaleng-lot-stamps.test.ts]], [[tests/unit/engine/finaleng-grade-discounts.test.ts]], [[tests/unit/engine/finaleng-failed-stand-replant.test.ts]] and [[tests/unit/engine/finaleng-lens-count.test.ts]].

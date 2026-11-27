@@ -57,6 +57,15 @@ function withDairy(state: FarmState): FarmState {
       ...state.livestock.filter((herd) => herd.speciesId !== 'dairy_cow'),
       dairyHerd(),
     ],
+    // Finished goods need an authoritative quote in market state before a
+    // sale can settle; the published provisional register supplies it.
+    market: {
+      ...state.market,
+      pricesCents: {
+        ...state.market?.pricesCents,
+        processed_cheese: finishedGoodPriceCentsPerKg('processed_cheese') ?? 0,
+      },
+    },
   };
 }
 

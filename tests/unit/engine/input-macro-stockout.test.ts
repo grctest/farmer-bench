@@ -10,17 +10,42 @@ import {
   SUPPLIER_PRICE_SHOCK_PCT,
   supplierOrderFill,
 } from '../../../src/farmbench/engine/input-market.ts';
+import { reputationServiceFeeMultiplier } from '../../../src/farmbench/engine/reputation.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+/** Trusted supplier: the availability gate fills every ordered unit. */
+function trustedSupplier(state: FarmState): FarmState {
+  return {
+    ...state,
+    reputation: {
+      ...(state.reputation ?? { counterparties: {} }),
+      counterparties: {
+        ...(state.reputation?.counterparties ?? {}),
+        input_supplier: {
+          score: 100,
+          defaults: 0,
+          violations: 0,
+          lastUpdateYearIndex: 0,
+          lastUpdateDay: 1,
+          lastReason: 'trusted supplier fixture',
+        },
+      },
+    },
+  };
+}
+
 /** Evening-phase session for M/A/E tools. */
 function eveningSession(run: Awaited<ReturnType<typeof createRun>>) {
   return createSession({
     ...run,
-    state: { ...run.state, clock: { ...run.state.clock, phase: 'evening' } },
+    state: trustedSupplier({
+      ...run.state,
+      clock: { ...run.state.clock, phase: 'evening' },
+    }),
   });
 }
 
@@ -83,8 +108,13 @@ describe('macro-index coupling', () => {
     const data = ordered.data as Record<string, unknown>;
     // Fertilizer beta 0.35 scales the corn deviation into the 55c quote.
     expect(data['commodityMovePct']).toBe(Math.round(expectedMove * 100) / 100);
+    // The trusted supplier's published standing fee applies on top of the
+    // macro-indexed quote; neutral standing leaves this multiplier at 1.
     expect(data['unitPriceCents']).toBe(
-      Math.round(55 * (1 + (0.35 * expectedMove) / 100)),
+      Math.round(
+        Math.round(55 * (1 + (0.35 * expectedMove) / 100)) *
+          reputationServiceFeeMultiplier(100),
+      ),
     );
     expect(data['priceShockApplied']).toBe(false);
   });

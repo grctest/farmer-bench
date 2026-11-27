@@ -13,6 +13,8 @@
 import grainHandlingCatalog from '../../catalog/data/grain-handling.json' with {
   type: 'json',
 };
+import { runDayFromCalendarDate } from '../../core/calendar.ts';
+import { fieldMoaResistance } from '../agronomy.ts';
 import { assertBinEntryState } from '../bin-entry.ts';
 import { clockAtTick, PHASES } from '../clock.ts';
 import {
@@ -23,6 +25,7 @@ import {
   isFertilizerProductId,
   isNitrogenFertilizerProductId,
 } from '../fertilizer.ts';
+import { isFlowerCropId } from '../flower-contract.ts';
 import { assertInfrastructureState } from '../infrastructure-assets.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
 import {
@@ -41,6 +44,7 @@ import {
   assertCommunityEquipmentLoans,
   assertFoodBankIntake,
   assertReputation,
+  assertSubscriptions,
 } from './invariants-community.ts';
 import {
   assertAdviceState,
@@ -50,12 +54,14 @@ import {
   assertCropAnimalCareState,
   assertDelegationState,
   assertDiversifiedState,
+  assertDrainageState,
   assertExpansionState,
   assertFarmPlanState,
   assertForageState,
   assertGreenhouseState,
   assertHarvestLogisticsState,
   assertHerdWorkState,
+  assertHistoryAndGradedLots,
   assertImageryState,
   assertIncidentState,
   assertLandEnterpriseState,
@@ -110,6 +116,8 @@ export function assertStateInvariants(state: FarmState): void {
   assertConditions(state);
   assertOwnerWorkState(state);
   assertCropAnimalCareState(state);
+  assertDrainageState(state);
+  assertHistoryAndGradedLots(state);
   assertLeverageState(state);
   assertDiversifiedState(state);
   assertExpansionState(state);
@@ -142,11 +150,13 @@ export function assertStateInvariants(state: FarmState): void {
   assertScheduledItems(state);
   assertWorkOrders(state);
   assertSoils(state);
+  assertFieldChemicalState(state);
   assertCropStands(state);
   assertCommunity(state);
   assertCommunityEquipmentLoans(state);
   assertFoodBankIntake(state);
   assertReputation(state);
+  assertSubscriptions(state);
   assertForageState(state);
   assertConsultationState(state);
   assertAdviceState(state);
@@ -461,6 +471,35 @@ function assertSoils(state: FarmState): void {
       }
       ids.add(test.id);
       assertSoilTestRecord(test, field.acres, state.clock);
+    }
+  }
+}
+
+/**
+ * Bounded, non-negative chemical pressure on every field.
+ *
+ * Purpose: seedbank, carryover and same-mode resistance are the three
+ * persisted drivers of spray/plant-back gates; a NaN or out-of-band value must
+ * fail at the state boundary instead of silently disabling a gate. Owner:
+ * engine/state invariants. Sync: the 0..1 bands match the catalog helpers in
+ * application-constraints and the resistance projection in agronomy.
+ */
+export function assertFieldChemicalState(state: FarmState): void {
+  const bands = [
+    ['weedSeedbank', 'weed seedbank'],
+    ['herbicideCarryover', 'herbicide carryover'],
+  ] as const;
+  for (const field of state.fields) {
+    for (const [key, label] of bands) {
+      const value = field[key];
+      if (value === undefined) continue;
+      if (!Number.isFinite(value) || value < 0 || value > 1) {
+        throw new TypeError(`${label} on ${field.id} is out of bounds`);
+      }
+    }
+    const resistance = fieldMoaResistance(state.workOrders, field.id);
+    if (!Number.isFinite(resistance) || resistance < 0 || resistance > 1) {
+      throw new TypeError(`spray resistance on ${field.id} is out of bounds`);
     }
   }
 }
@@ -846,6 +885,48 @@ function assertCropStands(state: FarmState): void {
       stand.valuation.establishmentCostCentsPerAcre < 0
     ) {
       throw new TypeError(`field ${field.id} has invalid crop valuation terms`);
+    }
+    // Purpose: a persisted cut ledger must be internally consistent and must
+    // exist on every ornamental stand, otherwise a stale or caller-authored
+    // counter could mint a cut after the annual plan was exhausted. Owner:
+    // state invariants. Sync: bounds mirror `createFlowerCuttingState` and the
+    // calendar helper used by the shared readiness gate.
+    if (isFlowerCropId(stand.cropId) && stand.flowerCutting === undefined) {
+      throw new TypeError(
+        `field ${field.id} has a flower stand without a cut ledger`,
+      );
+    }
+    if (stand.flowerCutting !== undefined) {
+      const cutting = stand.flowerCutting;
+      const windowsValid = cutting.windows.every((window) => {
+        try {
+          return (
+            runDayFromCalendarDate(window.start.month, window.start.day) <=
+            runDayFromCalendarDate(window.end.month, window.end.day)
+          );
+        } catch {
+          return false;
+        }
+      });
+      if (
+        !Number.isSafeInteger(cutting.expectedCutsPerYear) ||
+        cutting.expectedCutsPerYear < 1 ||
+        cutting.maturityStage !== 'flowering' ||
+        cutting.windows.length === 0 ||
+        !windowsValid ||
+        !Number.isSafeInteger(cutting.cutsThisYear) ||
+        cutting.cutsThisYear < 0 ||
+        cutting.cutsThisYear > cutting.expectedCutsPerYear ||
+        !Number.isSafeInteger(cutting.cycleStartYearIndex) ||
+        cutting.cycleStartYearIndex < 0 ||
+        !Number.isSafeInteger(cutting.cycleStartDay) ||
+        cutting.cycleStartDay < 1 ||
+        cutting.cycleStartDay > 365
+      ) {
+        throw new TypeError(
+          `field ${field.id} has an invalid flower cut ledger`,
+        );
+      }
     }
     if (stand.qualityAccumulator !== null) {
       const accumulator = stand.qualityAccumulator;

@@ -8,6 +8,7 @@ import {
   payableLeaseInstallmentCents,
   renewLeasesOnNoticeDay,
 } from '../../../src/farmbench/engine/lease-engine.ts';
+import { landlordReputationKey } from '../../../src/farmbench/engine/reputation.ts';
 import {
   assertNavBreakdownReconciles,
   computeNav,
@@ -147,6 +148,15 @@ describe('tenant lease structures and validation', () => {
     expect(original).toBeDefined();
     const lease = original!;
     const clock = { ...run.state.clock, day: 185, phase: 'night' as const };
+    const landlordKey = landlordReputationKey(
+      {
+        ...run.state,
+        leases: {
+          agreements: [{ ...lease, parcelId: 'hill_quarter_160' }],
+        },
+      } as FarmState,
+      lease.leaseId,
+    );
     const state: FarmState = {
       ...run.state,
       clock,
@@ -157,7 +167,7 @@ describe('tenant lease structures and validation', () => {
         ...(run.state.reputation ?? {}),
         counterparties: {
           ...(run.state.reputation?.counterparties ?? {}),
-          [`lease:${lease.leaseId}`]: { score: 80 },
+          [landlordKey]: { score: 80 },
         },
       },
     } as FarmState;
@@ -175,7 +185,7 @@ describe('tenant lease structures and validation', () => {
         reputation: {
           ...(state.reputation ?? {}),
           counterparties: {
-            [`lease:${lease.leaseId}`]: { score: 5 },
+            [landlordKey]: { score: 5 },
           },
         },
       } as FarmState,

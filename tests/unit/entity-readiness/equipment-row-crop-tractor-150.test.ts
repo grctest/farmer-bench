@@ -402,16 +402,13 @@ describe('RC150-009 used purchases mint the engine sale-quote basis', () => {
     if (tool === undefined) throw new Error('buy_machine missing');
     const result = tool.invoke(
       state,
-      {
-        equipmentId: tractorEquipmentId,
-        used: true,
-        machineId: 'M-RC150-USED',
-      },
+      { equipmentId: tractorEquipmentId, used: true },
       { catalog },
     );
     expect(result.code).toBe('OK');
+    const mintedId = String(dataOf(result)['machineId']);
     const minted = result.state.machinery.machines.find(
-      (machine) => machine.machineId === 'M-RC150-USED',
+      (machine) => machine.machineId === mintedId,
     );
     expect(minted).toBeDefined();
     if (minted === undefined) return;
@@ -425,15 +422,15 @@ describe('RC150-009 used purchases mint the engine sale-quote basis', () => {
     if (tool === undefined) throw new Error('buy_machine missing');
     const result = tool.invoke(
       state,
+      { equipmentId: tractorEquipmentId },
       {
-        equipmentId: tractorEquipmentId,
-        machineId: 'M-RC150-NEW',
+        catalog,
       },
-      { catalog },
     );
     expect(result.code).toBe('OK');
+    const mintedId = String(dataOf(result)['machineId']);
     const minted = result.state.machinery.machines.find(
-      (machine) => machine.machineId === 'M-RC150-NEW',
+      (machine) => machine.machineId === mintedId,
     );
     expect(minted?.resaleValueCents).toBe(7_000_000);
   });
@@ -450,8 +447,9 @@ describe('RC150-010 leased tractors are stamped, unlistable and fairly priced to
       { catalog },
     );
     expect(result.code).toBe('OK');
+    const leaseId = String(dataOf(result)['machineId']);
     const unit = result.state.machinery.machines.find(
-      (machine) => machine.machineId === 'M-RC150-LEASED',
+      (machine) => machine.machineId === leaseId,
     );
     if (unit === undefined) throw new Error('leased machine was not minted');
     return { state: result.state, unit };
@@ -525,7 +523,11 @@ describe('RC150-011 switch hours are debited only to a live order', () => {
     if (tool === undefined) throw new Error('configure_machine missing');
     const preview = tool.invoke(
       state,
-      { machineId: unit.machineId, attachmentId: 'planter_16row' },
+      {
+        machineId: unit.machineId,
+        attachmentId: 'planter_16row',
+        operation: 'plant',
+      },
       { catalog },
     );
     expect(preview.code).toBe('OK');

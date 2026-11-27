@@ -4,6 +4,7 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   auditCertificationsNight,
   type CertificationDefinition,
+  certificationPremiumPct,
   certificationRecordHasEvidence,
   certificationRecordsComplete,
   certificationStatusFromState,
@@ -15,6 +16,10 @@ import { recordViolation } from '../../../src/farmbench/engine/compliance.ts';
 import { settlementSweepsNight } from '../../../src/farmbench/engine/finance/lending-night.ts';
 import { applyCertificationInspection } from '../../../src/farmbench/engine/labour-management.ts';
 import { namedDeadlines } from '../../../src/farmbench/engine/observe-alerts.ts';
+import {
+  adjustReputation,
+  COUNTERPARTY,
+} from '../../../src/farmbench/engine/reputation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   computeDetailedNav,
@@ -619,6 +624,35 @@ describe('CA-07 — local_csa premium is outlet-gated', () => {
       recordViolation,
     });
     expect(outcome.premiumPct).toBe(0);
+  });
+});
+
+describe('CA-07 apiary standing is neutral to pollinator_friendly premium', () => {
+  test('the premium reads certification records only, never beekeeper standing', () => {
+    const def = definition('pollinator_friendly', { premium_pct: 6 });
+    const certified = withApplication(baseSync(), def, 10);
+    const baseline = certificationPremiumPct(
+      certified.extendedSystems?.certifications,
+      [def],
+      'corn',
+      CLOCK,
+    );
+    expect(baseline).toBe(6);
+    const withStanding = adjustReputation(
+      certified,
+      COUNTERPARTY.beekeeper,
+      40,
+      'test apiary standing',
+      CLOCK,
+    );
+    expect(
+      certificationPremiumPct(
+        withStanding.extendedSystems?.certifications,
+        [def],
+        'corn',
+        CLOCK,
+      ),
+    ).toBe(baseline);
   });
 });
 

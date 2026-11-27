@@ -62,7 +62,11 @@ describe('P7 seeded sales-mechanic drivers', () => {
       const result = await runSalesMechanicScenario(scenario, '1');
       expect(result.ledgerBalanced).toBe(true);
       expect(result.targetAccount).toBe('cash');
-      expect(result.targetValueFlowCents).toBeGreaterThan(0);
+      if (scenario === 'forage_byproduct_sale') {
+        expect(result.targetValueFlowCents).toBe(1800);
+      } else {
+        expect(result.targetValueFlowCents).toBeGreaterThan(0);
+      }
       expect(result.terminalNavCents).toBe(result.navCents);
     },
   );

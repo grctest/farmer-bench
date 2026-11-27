@@ -60,7 +60,10 @@ export function resolveBinEntrySafety(
   const persisted = state.extendedSystems?.binEntrySafety;
   const probe = persisted?.oxygenPct;
   const oxygenPct =
-    typeof probe === 'number' && Number.isFinite(probe) && probe >= 0 && probe <= 100
+    typeof probe === 'number' &&
+    Number.isFinite(probe) &&
+    probe >= 0 &&
+    probe <= 100
       ? probe
       : BIN_ENTRY_SAFE_OXYGEN_PCT;
   const harnessLot = state.inventory.find(
@@ -96,7 +99,12 @@ export function resolveBinEntrySafety(
         typeof probe === 'number' && Number.isFinite(probe)
           ? 'persisted_probe'
           : 'engine_safe_air_default',
-      harness: harnessLot !== undefined ? 'persisted_harness_lot' : harnessStocked ? 'persisted_ppe_stock' : 'none',
+      harness:
+        harnessLot !== undefined
+          ? 'persisted_harness_lot'
+          : harnessStocked
+            ? 'persisted_ppe_stock'
+            : 'none',
       observer: standbyObserver ? 'persisted_worker' : 'none',
     },
   };

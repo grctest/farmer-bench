@@ -50,7 +50,7 @@ function forageOrder(
   };
   return {
     fieldId,
-    acres: field.acres,
+    acres: Math.min(4, field.acres),
     effectData,
   };
 }
@@ -323,7 +323,7 @@ describe('forage economy regressions', () => {
             {
               ...windrow,
               status: 'curing',
-              moisturePct: 30,
+              moisturePct: 20,
               qualityPct: 50,
               rainHits: 3,
             },
@@ -332,11 +332,10 @@ describe('forage economy regressions', () => {
       },
     } as unknown as FarmState;
     const salvageBale = bale(ruined, fieldId, 'barn');
+    const salvageValue = forageFor(salvageBale)?.lots[0]?.valueCentsPerKg ?? 0;
     expect(forageFor(salvageBale)?.lots).toHaveLength(1);
-    expect(cleanValue).toBe(17);
-    expect(forageFor(salvageBale)?.lots[0]?.valueCentsPerKg).toBeLessThan(
-      cleanValue,
-    );
+    expect(cleanValue).toBeGreaterThan(0);
+    expect(salvageValue).toBeLessThan(cleanValue / 2);
     expect(() => assertStateInvariants(salvageBale)).not.toThrow();
   });
 

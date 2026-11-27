@@ -211,6 +211,47 @@ describe('tier-0 season-crash fixes', () => {
     ).not.toThrow();
   });
 
+  test('winter top-up reports an incomplete persisted ration', () => {
+    const inventory: readonly InventoryLotState[] = [
+      {
+        id: 'L-HAY',
+        productId: 'hay',
+        quantity: 100,
+        unit: 'kg',
+        valueCents: 10_000,
+      },
+      {
+        id: 'L-SIL',
+        productId: 'silage',
+        quantity: 100,
+        unit: 'kg',
+        valueCents: 10_000,
+      },
+    ];
+    const hayOnly = topUpWinterReserve(
+      inventory,
+      20,
+      1,
+      1,
+      ['hay'],
+      'beef_cow_calf',
+    );
+    expect(hayOnly.rationIncomplete?.code).toBe('RATION_INCOMPLETE');
+    expect(hayOnly.rationIncomplete?.missing).toContain('mineral-mix');
+    expect(hayOnly.rationIncomplete?.message).toContain('mineral-mix');
+    const complete = topUpWinterReserve(
+      inventory,
+      20,
+      1,
+      1,
+      ['hay', 'mineral-mix'],
+      'beef_cow_calf',
+    );
+    expect(complete.rationIncomplete).toBeUndefined();
+    const noLot = topUpWinterReserve(inventory, 20, 1, 1);
+    expect(noLot.rationIncomplete).toBeUndefined();
+  });
+
   expectTypeOf(advanceFieldCrop).not.toBeAny();
   expectTypeOf(advanceStoredCropQuality).not.toBeAny();
   expectTypeOf(consumeStoredForage).not.toBeAny();

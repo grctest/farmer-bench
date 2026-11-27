@@ -15,6 +15,7 @@ import {
   MALTING_DON_REJECT_RISK_PCT,
   MALTING_PROTEIN_BAND_PCT,
 } from './crop-quality.ts';
+import { FLOWER_SALE_UNIT, isFlowerCropId } from './flower-contract.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -514,10 +515,37 @@ export interface SpecialtyProgrammeTerms {
   readonly deliveryDay?: number;
   readonly obligations: readonly string[];
   readonly traps: readonly string[];
+  /**
+   * Settlement unit for the programme. Purpose: a recurring florist contract
+   * pays per bunch while every legacy programme stays per bushel. Owner:
+   * specialty-contracts. Sync: flower programmes carry the canonical flower
+   * sale unit; omitted means the published bushel basis.
+   */
+  readonly unit?: string;
+  /** Named receiving slots a recurring buyer will accept. */
+  readonly deliverySlots?: readonly string[];
+  /** True when the programme renews on a standing delivery cadence. */
+  readonly recurring?: boolean;
+  /** Cents charged per undelivered unit at settlement. */
+  readonly shortfallPenaltyCentsPerUnit?: number;
+  /** Crop ids the programme will take; absent means any contracted crop. */
+  readonly allowedCropIds?: readonly string[];
 }
 
 /** Default published delivery day for specialty programmes with a fixed window. */
 export const DEFAULT_SPECIALTY_DELIVERY_DAY = 240;
+
+/**
+ * Programme id for the recurring florist bunch contract. Purpose: one stable
+ * id shared by the sign, sample and settle tools and the shortfall helper.
+ * Owner: specialty-contracts. Sync: terms entry must carry `unit: bunch`.
+ */
+export const FLORIST_PROGRAMME_ID = 'florist_recurring';
+
+/** True when a programme id is the recurring florist programme. */
+export function isFloristProgramme(programmeId: string | undefined): boolean {
+  return programmeId === FLORIST_PROGRAMME_ID;
+}
 
 /** Whether a seed SKU is on a programme's approved list. */
 export function isApprovedSeedSku(
@@ -901,6 +929,41 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'A cancelled or unsigned contract never pays the premium, even if the lot carries a caller programme label.',
     ],
   },
+  {
+    // Recurring florist programme. Purpose: give a standing flower buyer a
+    // real contract whose premium, grade gate, variety evidence and shortfall
+    // all settle in bunches. Owner: specialty-contracts. Sync: unit mirrors
+    // FLOWER_SALE_UNIT and the grade gate mirrors the florist grade ladder in
+    // grade-discounts; legacy programmes above are left untouched.
+    programmeId: FLORIST_PROGRAMME_ID,
+    name: 'Recurring florist bunch contract',
+    documents: [
+      'grade_certificate',
+      'variety_record',
+      'delivery_slot',
+      'cool_holding_log',
+    ],
+    approvedSkuIds: [],
+    // Per-bunch premium over the graded flower quote, not a bushel premium.
+    premiumCentsPerBu: 18,
+    deliveryDay: 160,
+    premiumText:
+      'Per-bunch premium over the graded florist quote on a hand-graded, named-variety bunch delivered into a booked morning or afternoon slot; cull and off-grade bunches are refused and short deliveries pay a per-bunch shortfall charge.',
+    obligations: [
+      'Deliver graded florist_a/florist_b/florist_c bunches with a filed grade certificate and a persisted variety record.',
+      'Book a morning or afternoon receiving slot and hold the bunches inside the catalog flower cooler window before delivery.',
+      'Renew the standing order each cadence; a missed slot forfeits the premium and books the shortfall.',
+    ],
+    traps: [
+      'A cull bunch, a caller-supplied grade/variety label, or a missing grade certificate forfeits the premium and fails the identity gates.',
+      'An unsigned or cancelled contract never pays the florist premium; shortfalls reduce payable cash at settlement.',
+    ],
+    unit: FLOWER_SALE_UNIT,
+    deliverySlots: ['morning', 'afternoon'],
+    recurring: true,
+    shortfallPenaltyCentsPerUnit: 15,
+    allowedCropIds: ['cut_flowers', 'sunflower_flowers'],
+  },
 ];
 
 /** Looks up the full terms text for a premium programme. */
@@ -929,6 +992,97 @@ export function specialtyProgrammePremiumCentsPerBu(
     : 0;
 }
 
+/** Programme settlement unit: bunch for florist, bushel for legacy rows. */
+export function specialtyProgrammeUnit(
+  programmeId: string | undefined,
+): string {
+  if (programmeId === undefined) return 'bu';
+  return (
+    SPECIALTY_PROGRAMME_TERMS.find((entry) => entry.programmeId === programmeId)
+      ?.unit ?? 'bu'
+  );
+}
+
+/** Published receiving slots for a programme; empty for unscheduled rows. */
+export function specialtyProgrammeDeliverySlots(
+  programmeId: string | undefined,
+): readonly string[] {
+  if (programmeId === undefined) return [];
+  return (
+    SPECIALTY_PROGRAMME_TERMS.find((entry) => entry.programmeId === programmeId)
+      ?.deliverySlots ?? []
+  );
+}
+
+/** True when a programme renews on a standing cadence. */
+export function specialtyProgrammeRecurring(
+  programmeId: string | undefined,
+): boolean {
+  if (programmeId === undefined) return false;
+  return (
+    SPECIALTY_PROGRAMME_TERMS.find((entry) => entry.programmeId === programmeId)
+      ?.recurring === true
+  );
+}
+
+/**
+ * Priced shortfall for a specialty delivery. Purpose: a recurring florist
+ * contract charges undelivered bunches rather than only emitting a notice.
+ * Owner: specialty-contracts. Sync: rate comes from programme terms; unknown
+ * programmes charge nothing rather than inventing a caller rate.
+ */
+export function specialtyShortfallCents(
+  programmeId: string | undefined,
+  shortfallUnits: number,
+): number {
+  if (
+    programmeId === undefined ||
+    !Number.isFinite(shortfallUnits) ||
+    shortfallUnits <= 0
+  ) {
+    return 0;
+  }
+  const rate = SPECIALTY_PROGRAMME_TERMS.find(
+    (entry) => entry.programmeId === programmeId,
+  )?.shortfallPenaltyCentsPerUnit;
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0
+    ? Math.round(shortfallUnits * rate)
+    : 0;
+}
+
+/**
+ * Variety evidence gate for the florist programme. Purpose: a named flower
+ * variety must be persisted on the lot/field by a state writer, never supplied
+ * as a caller label at settlement. Owner: specialty-contracts. Sync: the
+ * `variety_record` document on the terms row activates this gate.
+ */
+export function floristVarietyRecordMet(
+  record: SpecialtyIdentityRecord,
+): boolean {
+  return (
+    typeof record.variety === 'string' &&
+    record.variety.length > 0 &&
+    record.varietyApproved !== false
+  );
+}
+
+/** True when a crop id is eligible for a programme's contracted lots. */
+export function specialtyProgrammeAcceptsCrop(
+  programmeId: string,
+  cropId: string,
+): boolean {
+  const terms = SPECIALTY_PROGRAMME_TERMS.find(
+    (entry) => entry.programmeId === programmeId,
+  );
+  if (terms?.allowedCropIds === undefined) return true;
+  return terms.allowedCropIds.includes(cropId);
+}
+
+/** True when a crop may enter any recurring flower programme. */
+export function isFlowerProgrammeCrop(cropId: string): boolean {
+  return isFlowerCropId(cropId);
+}
+
 /**
  * Identity evidence persisted on an IP field or lot. Tools fill these fields
  * from plant/settle actions; each gate is only as strong as the record kept.
@@ -936,6 +1090,9 @@ export function specialtyProgrammePremiumCentsPerBu(
 export interface SpecialtyIdentityRecord {
   readonly programmeId?: string;
   readonly approvedSkuId?: string;
+  /** Named flower variety stamped by the cut/seed chain, never by a caller. */
+  readonly variety?: string;
+  readonly varietyApproved?: boolean;
   readonly isolationDistanceM?: number;
   readonly isolationRequiredM?: number;
   readonly neighbouringCrop?: string;
@@ -980,10 +1137,12 @@ export function specialtyIdentityGates(
   }
   const has = (documentId: string): boolean =>
     terms.documents.includes(documentId);
+  const varietyMet = !has('variety_record') || floristVarietyRecordMet(record);
   const approvedSku =
-    terms.approvedSkuIds.length === 0 ||
-    (record.approvedSkuId !== undefined &&
-      seedSkuGateMet(programmeId, record.approvedSkuId));
+    (terms.approvedSkuIds.length === 0 ||
+      (record.approvedSkuId !== undefined &&
+        seedSkuGateMet(programmeId, record.approvedSkuId))) &&
+    varietyMet;
   const isolation =
     !has('isolation_record') ||
     (record.isolationDistanceM !== undefined &&

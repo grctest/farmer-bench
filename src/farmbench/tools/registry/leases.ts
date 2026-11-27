@@ -15,16 +15,23 @@ import {
   commodityCycleIndex,
   createLeaseAgreement,
   cropShareLotPriceCents,
-  cropShareSettlement,
   GRAZING_ACRES_PER_AUM,
   LEASE_INSTALLMENT_DAYS,
   LEASE_NOTICE_DAY,
+  LEASE_TERM_LENGTH_DAYS,
   type LeaseAgreement,
   type LeaseStructure,
   leaseAuctionReserveCentsPerAcre,
+  leaseEarlyTerminationCents,
+  leaseImprovementCompensationCents,
   leaseStructureSettlement,
 } from '../../engine/lease-engine.ts';
 import { NAMED_LANDLORD_ID } from '../../engine/lease-shared.ts';
+import {
+  cropShareSettlementCents,
+  leaseNoticeRequiredDay,
+  missedNoticeRecurrenceDay,
+} from '../../engine/leases.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
@@ -38,8 +45,10 @@ import {
   parcelCostBasisCents,
   parcelSaleNetCashCents,
   parcelSaleQuoteCents,
+  revaluedLandQuoteCents,
 } from '../../engine/parcel-transfers.ts';
 import {
+  crpEnrollmentEffects,
   programStackingAllowed,
   programStackingConflict,
 } from '../../engine/programs.ts';
@@ -138,6 +147,55 @@ function catalogLeaseRentPerAcreCents(
   return clampLeaseRentPerAcreCents(
     STORY_COUNTY_LAND.cashRentCentsPerAcre.overall,
   );
+}
+
+/**
+ * Buyout quote for the one catalog parcel marked `starting_lease`. Purpose:
+ * the starting listing has no purchase price, so the buyout uses the lowest
+ * published per-acre sale price in the same catalog instead of an invented
+ * number; the engine quote adds the standard closing costs. Owner: this tool
+ * domain. Sync: provisional until the parcel catalog publishes a dedicated
+ * buyout price; a parcel with no sale listings anywhere cannot be bought out.
+ */
+function startingLeaseBuyoutPricePerAcreCents(
+  parcels: readonly {
+    readonly purchase_price_cents_per_acre: number | null;
+  }[],
+): number | null {
+  const prices = parcels.flatMap((parcel) =>
+    parcel.purchase_price_cents_per_acre === null
+      ? []
+      : [parcel.purchase_price_cents_per_acre],
+  );
+  return prices.length === 0 ? null : Math.min(...prices);
+}
+
+/**
+ * Notice-deadline status for a lease. Purpose: makes a missed termination
+ * notice observable without changing the auto-renewal rule. Owner: this tool
+ * domain; sync with the engine notice and recurrence day helpers.
+ */
+function leaseNoticeStatus(agreement: {
+  readonly noticeDay?: number;
+  readonly noticeYearIndex?: number;
+  readonly noticeFiledDay?: number | null;
+}): {
+  readonly noticeRequiredDay: number;
+  readonly noticeRecurrenceDay: number;
+  readonly noticeMissed: boolean;
+} {
+  const noticeRequiredDay = leaseNoticeRequiredDay();
+  const noticeRecurrenceDay = missedNoticeRecurrenceDay(
+    agreement.noticeDay ?? noticeRequiredDay,
+  );
+  return {
+    noticeRequiredDay,
+    noticeRecurrenceDay,
+    noticeMissed:
+      agreement.noticeFiledDay === null ||
+      agreement.noticeFiledDay === undefined ||
+      agreement.noticeFiledDay > noticeRequiredDay,
+  };
 }
 
 function standBlocksLandSale(stand: {
@@ -446,7 +504,32 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy_land',
       phase: 'M/A/E',
       description:
-        'Buy a catalog parcel at market value plus closing costs for cash; adds owned acres, market value, and a new square field.',
+        'Buy a catalog parcel at the engine-quoted market price plus closing costs. A starting-lease parcel can be bought out once: tenure flips to owned, the lease is retired and contracted rent stops. Pass financed=true with amountCents as the down payment to record a land mortgage.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          parcelId: { type: 'string' },
+          parcel_id: { type: 'string' },
+          financed: { type: 'boolean' },
+          amountCents: { type: 'number' },
+          dry_run: { type: 'boolean' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['parcelId'],
+                properties: { parcelId: { type: 'string' } },
+              },
+              {
+                required: ['parcel_id'],
+                properties: { parcel_id: { type: 'string' } },
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state, args, context: ToolInvocationContext | undefined) => {
         const input = asRecord(args);
         const parcelId = stringArgAny(input, 'parcelId', 'parcel_id');
@@ -456,32 +539,74 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         if (parcel === undefined) {
           return { state, code: 'UNKNOWN_PARCEL', data: { parcelId } };
         }
-        if (parcel.purchase_price_cents_per_acre === null) {
-          return {
-            state,
-            code: 'NOT_FOR_SALE',
-            data: { parcelId, reason: 'parcel has no listed purchase price' },
-          };
-        }
-        if (state.land.parcels.some((held) => held.parcelId === parcel.id)) {
+        const held = state.land.parcels.find(
+          (candidate) => candidate.parcelId === parcel.id,
+        );
+        const isBuyout =
+          held !== undefined &&
+          held.tenure === 'leased' &&
+          parcel.starting_lease === true;
+        if (held !== undefined && !isBuyout) {
           return {
             state,
             code: 'ALREADY_HELD',
             data: { parcelId, reason: 'parcel is already leased or owned' },
           };
         }
-        const priceCents = parcel.purchase_price_cents_per_acre * parcel.acres;
+        const pricePerAcre =
+          parcel.purchase_price_cents_per_acre ??
+          (isBuyout
+            ? startingLeaseBuyoutPricePerAcreCents(
+                context?.catalog?.parcels.parcels ?? [],
+              )
+            : null);
+        if (pricePerAcre === null) {
+          return {
+            state,
+            code: 'NOT_FOR_SALE',
+            data: {
+              parcelId,
+              reason: isBuyout
+                ? 'no published buyout quote in the parcel catalog'
+                : 'parcel has no listed purchase price',
+            },
+          };
+        }
+        const acres = held?.acres ?? parcel.acres;
+        const priceCents = Math.round(pricePerAcre * acres);
         if (!Number.isSafeInteger(priceCents) || priceCents <= 0) {
           return { state, code: 'VALIDATION_ERROR', data: { priceCents } };
         }
         const closingCostsCents = parcelClosingCostsCents(priceCents);
         const totalCents = priceCents + closingCostsCents;
-        if (state.finance.cashCents < totalCents) {
+        const financed = input['financed'] === true;
+        const downPaymentCents = financed
+          ? Math.round(numberArg(input, 'amountCents', 0))
+          : totalCents;
+        if (
+          !Number.isSafeInteger(downPaymentCents) ||
+          downPaymentCents <= 0 ||
+          downPaymentCents > totalCents
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'amountCents',
+              downPaymentCents,
+              totalCents,
+              reason:
+                'down payment must be positive and cover at least part of the price',
+            },
+          };
+        }
+        const mortgageCents = totalCents - downPaymentCents;
+        if (state.finance.cashCents < downPaymentCents) {
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
-              requiredCents: totalCents,
+              requiredCents: downPaymentCents,
               cashCents: state.finance.cashCents,
             },
           };
@@ -489,7 +614,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
-          `Buy land ${parcel.id}`,
+          `Buy land ${parcel.id}${isBuyout ? ' (lease buyout)' : ''}`,
           [
             {
               accountId: 'land',
@@ -499,20 +624,44 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             {
               accountId: 'cash',
               direction: 'credit',
-              amountCents: totalCents,
+              amountCents: downPaymentCents,
             },
+            ...(mortgageCents > 0
+              ? [
+                  {
+                    accountId: 'term_loan',
+                    direction: 'credit' as const,
+                    amountCents: mortgageCents,
+                  },
+                ]
+              : []),
           ],
         );
-        const sideM = Math.max(
-          10,
-          Math.round(Math.sqrt(parcel.acres * 4046.8564224)),
-        );
+        const sideM = Math.max(10, Math.round(Math.sqrt(acres * 4046.8564224)));
         const fieldId = nextFieldId(state);
         const withBasis = recordPurchaseBasis(
           state,
           landBasisKey(parcel.id),
           totalCents,
         );
+        const ownedParcel = {
+          parcelId: parcel.id,
+          acres,
+          soilClass: parcel.soil_class,
+          tenure: 'owned' as const,
+          annualRentCents: null,
+          marketValueCents: totalCents,
+          ...(mortgageCents > 0 ? { mortgageBalanceCents: mortgageCents } : {}),
+        };
+        const retiredLeaseIds = isBuyout
+          ? (state.leases?.agreements ?? [])
+              .filter(
+                (agreement) =>
+                  (agreement.parcelId ?? agreement.leaseId) === parcel.id &&
+                  !agreement.terminated,
+              )
+              .map((agreement) => agreement.leaseId)
+          : [];
         return {
           state: {
             ...withBasis,
@@ -522,41 +671,63 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
             land: {
-              parcels: [
-                ...state.land.parcels,
-                {
-                  parcelId: parcel.id,
-                  acres: parcel.acres,
-                  soilClass: parcel.soil_class,
-                  tenure: 'owned' as const,
-                  annualRentCents: null,
-                  marketValueCents: totalCents,
-                },
-              ],
+              parcels: isBuyout
+                ? state.land.parcels.map((candidate) =>
+                    candidate.parcelId === parcel.id ? ownedParcel : candidate,
+                  )
+                : [...state.land.parcels, ownedParcel],
             },
-            fields: [
-              ...state.fields,
-              {
-                id: fieldId,
-                parcelId: parcel.id,
-                acres: parcel.acres,
-                widthM: sideM,
-                lengthM: sideM,
-                soilClass: parcel.soil_class,
-                trafficable: true,
-                gddAccrued: 0,
-                soil: createSoil(soilTextureForClass(parcel.soil_class)),
-              },
-            ],
+            fields: isBuyout
+              ? state.fields
+              : [
+                  ...state.fields,
+                  {
+                    id: fieldId,
+                    parcelId: parcel.id,
+                    acres,
+                    widthM: sideM,
+                    lengthM: sideM,
+                    soilClass: parcel.soil_class,
+                    trafficable: true,
+                    gddAccrued: 0,
+                    soil: createSoil(soilTextureForClass(parcel.soil_class)),
+                  },
+                ],
+            ...(isBuyout
+              ? {
+                  leases: {
+                    agreements: (state.leases?.agreements ?? []).map(
+                      (agreement) =>
+                        (agreement.parcelId ?? agreement.leaseId) === parcel.id
+                          ? { ...agreement, terminated: true }
+                          : agreement,
+                    ),
+                  },
+                  scheduled: state.scheduled.filter(
+                    (item) => !retiredLeaseIds.includes(item.productId ?? ''),
+                  ),
+                }
+              : {}),
           },
           code: 'OK',
           data: {
             parcelId: parcel.id,
-            acres: parcel.acres,
+            acres,
             priceCents,
             closingCostsCents,
             totalCents,
-            fieldId,
+            fieldId: isBuyout
+              ? (state.fields.find((field) => field.parcelId === parcel.id)
+                  ?.id ?? fieldId)
+              : fieldId,
+            buyout: isBuyout,
+            retiredLeaseIds,
+            financed,
+            downPaymentCents,
+            mortgageCents,
+            quoteSource: isBuyout
+              ? 'catalog_minimum_published_price'
+              : 'catalog_list_price',
           },
         };
       },
@@ -658,7 +829,12 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             catalogParcel?.purchase_price_cents_per_acre,
           acres: held.acres,
         };
-        const salePriceCents = parcelSaleQuoteCents(pricingInput);
+        const bookQuoteCents = parcelSaleQuoteCents(pricingInput);
+        const salePriceCents = revaluedLandQuoteCents({
+          bookMarketValueCents: bookQuoteCents,
+          acres: held.acres,
+          yearIndex: state.clock.yearIndex,
+        });
         if (!Number.isSafeInteger(salePriceCents) || salePriceCents <= 0) {
           return {
             state,
@@ -744,6 +920,8 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             capitalGainCents,
             closingCostsCents,
             netCashCents,
+            bookQuoteCents,
+            revaluationApplied: salePriceCents > bookQuoteCents,
             priceSource: 'engine_quote',
             basisSource: 'parcel_state',
             ignoredArgs,
@@ -1182,10 +1360,9 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const landlordSharePct = 0.5;
-        const settlement = cropShareSettlement(
+        const settlement = cropShareSettlementCents(
           revenueCents,
-          landlordSharePct,
-          0,
+          landlordSharePct * 100,
         );
         return {
           state: {
@@ -1263,11 +1440,16 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               (agreement.structure ?? 'fixed') !== 'crop_share' &&
               day >= state.clock.day,
           }));
+          const noticeFiledDay =
+            notice === undefined ? null : Number(notice.split(':')[2]);
           return {
             ...agreement,
             structure: agreement.structure ?? 'fixed',
-            noticeFiledDay:
-              notice === undefined ? null : Number(notice.split(':')[2]),
+            noticeFiledDay,
+            ...leaseNoticeStatus({
+              ...agreement,
+              noticeFiledDay,
+            }),
             upcomingRent: upcoming,
           };
         });
@@ -1389,7 +1571,39 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             ],
           },
           code: 'OK',
-          data: { leaseId, terminated: true },
+          data: {
+            leaseId,
+            terminated: true,
+            settlementAdvisory: {
+              earlyTerminationCents: leaseEarlyTerminationCents({
+                prepaidRentCents: (agreement.installments ?? []).reduce(
+                  (total, installment, index) =>
+                    total +
+                    ((LEASE_INSTALLMENT_DAYS[index] ?? 0) >= state.clock.day
+                      ? installment
+                      : 0),
+                  0,
+                ),
+                daysRemaining: Math.max(
+                  0,
+                  LEASE_TERM_LENGTH_DAYS - state.clock.day,
+                ),
+              }),
+              improvementCompensationCents: leaseImprovementCompensationCents({
+                improvementCostCents:
+                  state.programsState?.funds?.[
+                    `lease_improvement:${leaseId}`
+                  ] ?? 0,
+                usefulLifeYears: 1,
+                yearsRemaining: Math.max(
+                  0,
+                  (LEASE_TERM_LENGTH_DAYS - state.clock.day) /
+                    LEASE_TERM_LENGTH_DAYS,
+                ),
+              }),
+              note: 'published advisory settlement values; no cash posts until an enabling tool settles the notice',
+            },
+          },
         };
       },
     },
@@ -1403,7 +1617,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Enroll a parcel in CRP cover; pays a provisional annual rental and blocks cash-crop planting while enrolled. A leased parcel needs an active leaseId.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const parcelId = stringArgAny(input, 'parcelId', 'parcel_id');
         const held = state.land.parcels.find(
@@ -1416,7 +1630,14 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             (candidate.parcelId ?? candidate.leaseId) === parcelId &&
             !candidate.terminated,
         );
+        const catalogParcel = context?.catalog?.parcels.parcels.find(
+          (candidate) => candidate.id === parcelId,
+        );
+        const featureGate =
+          catalogParcel === undefined ||
+          catalogParcel.features.includes('program_eligible');
         const eligible =
+          featureGate &&
           held !== undefined &&
           (held.tenure === 'owned' ||
             (held.tenure === 'leased' && signedLease !== undefined));
@@ -1426,8 +1647,12 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             code: 'VALIDATION_ERROR',
             data: {
               parcelId,
-              reason:
-                'CRP enrollment requires an owned parcel or a leased parcel with an active leaseId',
+              reason: !featureGate
+                ? 'catalog parcel is not marked program_eligible for conservation enrollment'
+                : 'CRP enrollment requires an owned parcel or a leased parcel with an active leaseId',
+              ...(!featureGate
+                ? { rejectionCode: 'PARCEL_NOT_PROGRAM_ELIGIBLE' }
+                : {}),
             },
           };
         }
@@ -1491,6 +1716,12 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             parcelId,
             leaseId: signedLease?.leaseId,
             annualPaymentCents: (held?.acres ?? 0) * CRP_PAYMENT_CENTS_PER_ACRE,
+            enrollmentEffects: crpEnrollmentEffects(
+              held?.acres ?? 0,
+              held?.acres ?? 0,
+              held?.tenure === 'leased',
+              signedLease !== undefined,
+            ),
           },
         };
       },

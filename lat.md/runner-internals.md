@@ -14,7 +14,7 @@ Transcript records and bounded tool payloads keep evidence exact and small.
 
 Sleep parsing, end-day guards, and reflection tracking control clock advancement.
 
-[[src/farmbench/runner/phase-controller.ts#parseSleepRequest]] parses sleep intent and [[src/farmbench/runner/phase-controller.ts#MAX_END_DAY_TRANSITIONS]] bounds cascades. [[src/farmbench/runner/reflection.ts#createReflectionTracker]] and [[src/farmbench/runner/reflection.ts#recordReflectionActivity]] track reflection eligibility. [[src/farmbench/runner/phase-controller.ts#criticalAlertIds]] promotes critical alerts, and [[src/farmbench/runner/phase-advance.ts#phaseRoundKey]] plus [[src/farmbench/runner/phase-advance.ts#rememberReflectionResolution]] persist the resolution across phases.
+[[src/farmbench/runner/phase-controller.ts#parseSleepRequest]] parses sleep intent and [[src/farmbench/runner/phase-controller.ts#MAX_END_DAY_TRANSITIONS]] bounds cascades. [[src/farmbench/runner/reflection.ts#createReflectionTracker]] and [[src/farmbench/runner/reflection.ts#recordReflectionActivity]] track reflection eligibility. [[src/farmbench/runner/phase-controller.ts#criticalAlertIds]] promotes critical alerts, and [[src/farmbench/runner/phase-advance.ts#phaseRoundKey]] plus [[src/farmbench/runner/phase-advance.ts#rememberReflectionResolution]] persist the resolution across phases. Reflection tool availability is gated by [[src/farmbench/tools/registry-types.ts#isReadOnlyTool]]: a paid `get_*` mutation such as `get_advice` declares `readOnly: false` and stays out of the reflection window, while read-only projections remain available.
 
 ## Guards, limits, and validation
 

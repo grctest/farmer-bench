@@ -4,10 +4,19 @@
  * Optional and additive. With no power seam (the default), all power-dependent
  * systems are treated as supplied, preserving legacy behaviour.
  */
+import { AUTOMATION_POWER_KW } from './automation-profiles.ts';
 import type { SimClock } from './clock.ts';
 import { fuelDeliveryCostCents } from './fuel-pricing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
+
+/**
+ * Rated kW draw by automation asset kind, derived from asset profiles.
+ * Purpose: keeps the power seam's published surface while the profile table
+ * remains the only source of truth for backup-load sizing.
+ * Owner: automation asset profiles. Sync: never mirror literal kW values here.
+ */
+export { AUTOMATION_POWER_KW };
 
 /** Current power availability. */
 export interface PowerState {
@@ -29,6 +38,10 @@ export interface PowerState {
   /** Year/day stamp preventing a second export settlement for the same term. */
   readonly lastExportYearIndex?: number;
   readonly lastExportDay?: number;
+  /** Monotonic count of meter credits, so a fresh same-year credit settles. */
+  readonly exportCreditSequence?: number;
+  /** Credit sequence consumed by the last export settlement. */
+  readonly lastExportSequence?: number;
 }
 
 /** Published engine-derived net-metering tariff (cents per exported kWh). */
@@ -77,16 +90,45 @@ declare module './state/types.ts' {
 /** Nights of generator autonomy below which a reserve alert is published. */
 export const GENERATOR_LOW_RESERVE_NIGHTS = 2;
 
+/**
+ * Condition at or below which a registered generator asset cannot carry load.
+ * Purpose: the power seam must not treat a failed physical generator as live
+ * backup just because its fuel record survives. Owner: power-system; sync:
+ * mirrors the infrastructure fixed-structure failure threshold without adding
+ * an import edge from the power seam into the machinery/infrastructure chain.
+ */
+export const GENERATOR_FAILED_CONDITION_PCT = 20;
+
 /** Upper bound on a single reported outage. */
 export const MAX_OUTAGE_DAYS = 30;
 
+/**
+ * Condition-derived service factor of a registered infrastructure generator.
+ * Purpose: a failed `generator` asset must disable backup power even when the
+ * power seam still carries a fuel/auto-transfer record. Owner: power-system.
+ * Sync: 1 without a registered asset preserves legacy farms; a failed asset
+ * derates `generatorUsable` and the capacity checked by `powerAvailable`.
+ */
+export function generatorInfrastructureFactor(state: FarmState): number {
+  const generators = (
+    state.extendedSystems?.infrastructure?.assets ?? []
+  ).filter((asset) => asset.kind === 'generator');
+  if (generators.length === 0) return 1;
+  const failed = generators.some(
+    (asset) =>
+      asset.failed === true ||
+      asset.conditionPct <= GENERATOR_FAILED_CONDITION_PCT,
+  );
+  return failed ? 0 : 1;
+}
 export function generatorUsable(state: FarmState): boolean {
   const power = state.extendedSystems?.power;
   if (power === undefined) return false;
   if (
     !power.autoTransfer ||
     power.generatorKw <= 0 ||
-    power.generatorFuelL <= 0
+    power.generatorFuelL <= 0 ||
+    generatorInfrastructureFactor(state) <= 0
   ) {
     return false;
   }
@@ -97,19 +139,6 @@ export function generatorUsable(state: FarmState): boolean {
       asset.kind === 'generator_auto_transfer' && asset.conditionPct > 0,
   );
 }
-
-/** Rated kW draw by automation asset kind, mirrored from asset profiles. */
-export const AUTOMATION_POWER_KW: Readonly<Record<string, number>> = {
-  auto_feeder: 3,
-  robotic_milker: 6,
-  auto_scraper: 2,
-  ventilation_controller: 4,
-  irrigation_controller: 2,
-  grain_dryer_controller: 8,
-  egg_collector: 2,
-  generator_auto_transfer: 0,
-  security_camera: 0.5,
-};
 
 /** Rated draw of serviced automation assets; zero when none are installed. */
 export function installedAutomationLoadKw(state: FarmState): number {
@@ -128,7 +157,8 @@ export function powerAvailable(state: FarmState): boolean {
   if (power.gridUp) return true;
   return (
     generatorUsable(state) &&
-    power.generatorKw >= installedAutomationLoadKw(state)
+    power.generatorKw * generatorInfrastructureFactor(state) >=
+      installedAutomationLoadKw(state)
   );
 }
 
@@ -151,6 +181,7 @@ export function reportGridOutage(
       extendedSystems: {
         ...state.extendedSystems,
         power: {
+          ...prior,
           gridUp: false,
           generatorKw: prior?.generatorKw ?? 0,
           generatorFuelL: prior?.generatorFuelL ?? 0,
@@ -322,6 +353,12 @@ export function installGenerator(
         ...(prior?.lastExportDay === undefined
           ? {}
           : { lastExportDay: prior.lastExportDay }),
+        ...(prior?.exportCreditSequence === undefined
+          ? {}
+          : { exportCreditSequence: prior.exportCreditSequence }),
+        ...(prior?.lastExportSequence === undefined
+          ? {}
+          : { lastExportSequence: prior.lastExportSequence }),
       },
     },
   };
@@ -362,6 +399,10 @@ export function creditPowerExportMeter(
         ...(power?.lastExportDay === undefined
           ? {}
           : { lastExportDay: power.lastExportDay }),
+        exportCreditSequence: (power?.exportCreditSequence ?? 0) + 1,
+        ...(power?.lastExportSequence === undefined
+          ? {}
+          : { lastExportSequence: power.lastExportSequence }),
       },
     },
   };
@@ -432,6 +473,8 @@ export function settlePowerExport(
         readonly tariffCentsPerKwh: number;
         readonly creditCents: number;
         readonly accumulatedExportKwh: number;
+        readonly lastExportYearIndex: number;
+        readonly lastExportDay: number;
       };
     }
   | {
@@ -441,6 +484,40 @@ export function settlePowerExport(
     } {
   const power = state.extendedSystems?.power;
   const quote = powerExportQuoteCents(state, prices);
+  // An export needs a live grid: an outage leaves the meter balance intact and
+  // names the status tool that discloses the outage instead of posting cash.
+  if (!powerAvailable(state)) {
+    return {
+      ok: false,
+      code: 'GRID_DOWN',
+      data: {
+        enablingTool: 'get_power_status',
+        reason: 'grid_down',
+        exportMeterKwh: quote.exportableKwh,
+      },
+    };
+  }
+  const creditSequence = power?.exportCreditSequence ?? 0;
+  const lastSequence = power?.lastExportSequence;
+  if (
+    quote.exportableKwh > 0 &&
+    power?.lastExportYearIndex === clock.yearIndex &&
+    (lastSequence === undefined
+      ? creditSequence === 0
+      : lastSequence >= creditSequence)
+  ) {
+    return {
+      ok: false,
+      code: 'ALREADY_SETTLED',
+      data: {
+        enablingTool: 'get_power_status',
+        exportMeterKwh: quote.exportableKwh,
+        lastExportYearIndex: power?.lastExportYearIndex,
+        lastExportSequence: lastSequence ?? 0,
+        exportCreditSequence: creditSequence,
+      },
+    };
+  }
   if (quote.exportableKwh <= 0 || quote.creditCents <= 0) {
     return {
       ok: false,
@@ -490,6 +567,8 @@ export function settlePowerExport(
             (power?.exportCreditTotalCents ?? 0) + quote.creditCents,
           lastExportYearIndex: clock.yearIndex,
           lastExportDay: clock.day,
+          lastExportSequence: creditSequence,
+          exportCreditSequence: creditSequence,
         },
       },
     },
@@ -498,6 +577,8 @@ export function settlePowerExport(
       tariffCentsPerKwh: quote.tariffCentsPerKwh,
       creditCents: quote.creditCents,
       accumulatedExportKwh,
+      lastExportYearIndex: clock.yearIndex,
+      lastExportDay: clock.day,
     },
   };
 }

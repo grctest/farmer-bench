@@ -379,7 +379,7 @@ describe('delegation fatigue handoff', () => {
     });
     expect(envelope.code).toBe('OPERATOR_EXHAUSTED');
     expect((envelope.data as { enablingTool?: string }).enablingTool).toBe(
-      'rest_until_fit',
+      'rest_worker',
     );
     const rested = delegateWorkOrder(
       {

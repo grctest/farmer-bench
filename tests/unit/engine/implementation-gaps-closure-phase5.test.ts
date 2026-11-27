@@ -33,6 +33,13 @@ function withEggLot(state: FarmState, quantity = 24): FarmState {
         quantity,
         unit: 'egg',
         valueCents: quantity * 20,
+        origin: {
+          herdId:
+            state.livestock.find((herd) => herd.speciesId === 'layer')?.id ??
+            'HERD-LAYER',
+          day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
+        },
       },
     ],
   };
@@ -142,6 +149,10 @@ describe('implementation gaps: wiring, chains and stewardship', () => {
       priceCentsPerHead: 1_000,
     });
     expect(blocked.code).toBe('QUARANTINE_BLOCK');
+    await invokeTool(session, 'issue_vet_script', {
+      herdId: 'H-001',
+      kind: 'vet_visit',
+    });
     const vet = await invokeTool(session, 'manage_livestock', {
       action: 'call_vet',
       herdId: 'H-001',

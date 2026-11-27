@@ -12,6 +12,7 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[catalog]] — catalog bundles and run configuration.
 - [[finance]] — ledger, night settlement, credit, tax, bankruptcy.
 - [[crops]] — soil, crop development, yield, harvest, nutrients.
+- [[flowers]] — ornamental repeat-cut crops, bunch units, grading, cold chain, and florist settlement.
 - [[livestock]] — herds, detail levels, apiary, dairy, processing.
 - [[spatial-realism]] — zones, grid truth, sharding, grid snapshots.
 - [[events-markets]] — prices, contracts, events, shocks, competitors.
@@ -66,3 +67,6 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[remediation-state]] — current implemented state of the extra-readiness fixes.
 - [[v6-remediation]] — implemented v6 evidence lanes, catalog price authority, and comparability state.
 - [[code-quality-improvements]] — code-quality and dead-seam cleanup state.
+- [[entity-readiness-implementation]] — implemented individual-entity audit fixes and wiring.
+- [[environmental-sales-remediation]] — implemented environmental and sales readiness fixes.
+- [[plan-prompts]] — individual-entity audit prompt catalog and output contract.

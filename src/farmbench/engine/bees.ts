@@ -522,6 +522,12 @@ const CROP_POLLINATION: Readonly<Record<string, readonly [number, number]>> = {
   dry_bean: [0.5, 0.6],
   sugar_beet: [0.25, 0.35],
   cover_mix: [0.25, 0.3],
+  // Provisional ornamental mappings (estimate/low). Purpose: repeat-cut flowers
+  // are pollination-dependent ornamentals, so they must receive a sensitivity
+  // rather than the zero a grain crop gets. Owner: bees pollination; Sync: uses
+  // the catalog `pollination_effect` flags `light` and `fs25_boosted`.
+  cut_flowers: [0.5, POLLINATION_EFFECT_SENSITIVITY['light']],
+  sunflower_flowers: [0.5, POLLINATION_EFFECT_SENSITIVITY['fs25_boosted']],
 };
 
 /** Returns the configured hive density for a crop, or zero when it has no requirement. */

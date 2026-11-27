@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { createCompetitorArenaState } from '../../../src/farmbench/engine/competitor-arena.ts';
 import {
   createRun,
   endPhase,
@@ -51,13 +52,24 @@ describe('G2 run-config and competitor integration', () => {
     const canonical = await createRun({ seed: 'g2-config', catalog });
     const built = buildStartingState(catalog);
     expect(canonical.state.runConfig).toEqual({ weatherSeed: 'g2-config' });
-    expect(canonical.state.competitors).toBeUndefined();
+    expect(canonical.state.competitors?.competitors?.length).toBeGreaterThan(0);
     expect(snapshot(canonical).stateHash).toBe(
       snapshot({
         seed: 'g2-config',
         catalogHash: catalog.hash,
         catalog,
-        state: { ...built, runConfig: { weatherSeed: 'g2-config' } },
+        state: {
+          ...built,
+          runConfig: { weatherSeed: 'g2-config' },
+          ...(catalog.competitors === undefined
+            ? {}
+            : {
+                competitors: createCompetitorArenaState(
+                  catalog.competitors,
+                  'g2-config',
+                ),
+              }),
+        },
       }).stateHash,
     );
 

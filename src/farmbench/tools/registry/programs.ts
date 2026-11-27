@@ -1,6 +1,10 @@
 /** Defines agent tools for applying to and managing farm support programs. */
 import { errorMessage } from '../../core/errors.ts';
-import { FSA_CALIBRATED_REFERENCE_CENTS } from '../../engine/calibrated-finance.ts';
+import {
+  FSA_CALIBRATED_REFERENCE_CENTS,
+  FSA_CALIBRATED_RULES,
+  fsaSignupOpen,
+} from '../../engine/calibrated-finance.ts';
 import {
   DISASTER_AID_POOLS_CENTS,
   DISASTER_AID_RATES_CENTS,
@@ -19,6 +23,7 @@ import {
   evaluateExtendedProgram,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
   FSA_ENROLMENT_DEADLINE_DAY,
+  filedAcreageFor,
   filedProgramDocuments,
   fsaEligibility,
   normalizeProgramId,
@@ -29,9 +34,9 @@ import {
   programStackingAllowed,
 } from '../../engine/programs.ts';
 import {
-  adjustReputation,
   COUNTERPARTY,
   getReputationScore,
+  recordProcessorStanding,
 } from '../../engine/reputation.ts';
 import type {
   EcosystemMarketRecordState,
@@ -43,6 +48,7 @@ import {
   type OrderedToolDefinition,
   stringArg,
 } from '../registry-types.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 /** Provisional disaster programmes (Plan 19 T8); rates and pools are low-confidence. */
 const DISASTER_PROGRAMS: Readonly<Record<string, ExtendedProgramDefinition>> = {
@@ -212,6 +218,31 @@ function clampEcosystemPercentage(value: unknown, fallback = 0): number {
   return Math.min(100, Math.max(0, value));
 }
 
+function unbackedCropProofs(
+  state: FarmState,
+  applications: readonly string[],
+  documents: readonly string[],
+): readonly string[] {
+  const proofPattern = /proof_of_loss[:/]([a-z][a-z0-9_]*)/;
+  const recordedFieldEvent = state.events.some(
+    (event) =>
+      event.yearIndex === state.clock.yearIndex &&
+      event.affectedSystems.includes('fields'),
+  );
+  const unbacked = new Set<string>();
+  for (const document of documents) {
+    const crop = proofPattern.exec(document)?.[1];
+    if (crop === undefined) continue;
+    if (
+      !recordedFieldEvent ||
+      filedAcreageFor(applications, state.clock.yearIndex, crop) === null
+    ) {
+      unbacked.add(crop);
+    }
+  }
+  return [...unbacked];
+}
+
 // @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared programs tool entries constant used across programs calculations. */
 export const programsToolEntries: readonly OrderedToolDefinition[] = [
@@ -223,11 +254,40 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply',
       phase: 'M/A/E',
       description:
-        'Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop, optional answers.filedAcres). Disaster programs require a filed acreage report (file_acreage_report) and active crop insurance (enroll_insurance); missing prerequisites return DISASTER_PREREQUISITE_MISSING. Cost-share shows the reimbursement math: EQIP pays 50% of eligible cost capped at the per-acre rate, CSP 40%. Livestock/bee disaster rates are provisional and may pay $0 until calibrated.',
-      invoke: (state, args) => {
+        'Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop, optional answers.filedAcres); the acreage-report day is read from state and the published Sep 16-Dec 11 signup window is enforced for elections after the legacy day-30 deadline. program_id crp returns UNSUPPORTED with enrollingTool:enroll_crp because CRP is parcel-scoped; the response discloses which held parcels are program_eligible. Disaster programs require a filed acreage report (file_acreage_report) and active crop insurance (enroll_insurance); missing prerequisites return DISASTER_PREREQUISITE_MISSING. Cost-share shows the reimbursement math: EQIP pays 50% of eligible cost capped at the per-acre rate, CSP 40%. Livestock/bee disaster rates are provisional and may pay $0 until calibrated.',
+      inputSchema: schemaWithExtraArgs('apply_grant', 'programs', {
+        approved: { type: 'boolean' },
+        strict: { type: 'boolean' },
+      }),
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const programId = stringArg(input, 'programId');
         const applications = state.programsState?.applications ?? [];
+        if (programId === 'crp') {
+          const catalogParcels = context?.catalog?.parcels.parcels ?? [];
+          const eligibleParcels = state.land.parcels
+            .filter((held) => {
+              const catalogParcel = catalogParcels.find(
+                (candidate) => candidate.id === held.parcelId,
+              );
+              return (
+                catalogParcel?.features.includes('program_eligible') === true
+              );
+            })
+            .map((held) => held.parcelId);
+          return {
+            state,
+            code: 'UNSUPPORTED',
+            data: {
+              programId,
+              reason:
+                'CRP enrollment is parcel-scoped and must go through enroll_crp',
+              enrollingTool: 'enroll_crp',
+              eligibleParcels,
+              eligible: eligibleParcels.length > 0,
+            },
+          };
+        }
         if (programId !== 'arc_plc') {
           const baseProgram = programId.split(':')[0] ?? programId;
           const disasterDefinition = DISASTER_PROGRAMS[baseProgram];
@@ -542,11 +602,22 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, reason: 'crop has no base acres' },
           };
         }
-        if (state.clock.day > FSA_ENROLMENT_DEADLINE_DAY) {
+        const signupWindowOpen = fsaSignupOpen(state.clock.day);
+        const withinLegacyElectionWindow =
+          state.clock.day <= FSA_ENROLMENT_DEADLINE_DAY;
+        if (!signupWindowOpen && !withinLegacyElectionWindow) {
           return {
             state,
             code: 'DEADLINE_PASSED',
-            data: { deadlineDay: FSA_ENROLMENT_DEADLINE_DAY },
+            data: {
+              programId,
+              crop,
+              signupWindowOpen: false,
+              signupStartDay: FSA_CALIBRATED_RULES.signupStartDay,
+              signupEndDay: FSA_CALIBRATED_RULES.signupEndDay,
+              deadlineDay: FSA_ENROLMENT_DEADLINE_DAY,
+              day: state.clock.day,
+            },
           };
         }
         const filedAcresRaw =
@@ -581,13 +652,20 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             : (fsaElectionDay(applications, state.clock.yearIndex, crop) ??
               state.clock.day);
         const reportDay =
-          filedAcres !== null
-            ? state.clock.day
-            : (acreageReportDay(applications, state.clock.yearIndex, crop) ??
-              FSA_ACREAGE_REPORT_DEADLINE_DAY);
+          acreageReportDay(applications, state.clock.yearIndex, crop) ??
+          state.clock.day;
+        // A signup-window election is made for the next crop year: the legacy
+        // day-30 election and day-137 report deadlines are the eligibility
+        // basis for that coming year, not the September filing day itself.
+        const signupBasis = signupWindowOpen && !withinLegacyElectionWindow;
+        const noFiledReport =
+          acreageReportDay(applications, state.clock.yearIndex, crop) === null;
         const eligibility = fsaEligibility({
-          enrolledDay,
-          acreageReportDay: reportDay,
+          enrolledDay: signupBasis ? FSA_ENROLMENT_DEADLINE_DAY : enrolledDay,
+          acreageReportDay:
+            signupBasis && noFiledReport
+              ? FSA_ACREAGE_REPORT_DEADLINE_DAY
+              : reportDay,
           baseAcres: state.programs.baseAcres[crop] ?? 0,
           adjustedGrossIncomeCents: fsaAdjustedGrossIncomeCents(state),
           conservationCompliant: !(
@@ -635,6 +713,11 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         nextApplications.push(
           `fsa_election_day:${state.clock.yearIndex}:${crop}:${enrolledDay}`,
         );
+        if (noFiledReport && !signupBasis) {
+          nextApplications.push(
+            `fsa_acreage_day:${state.clock.yearIndex}:${crop}:${reportDay}`,
+          );
+        }
         if (filedAcres !== null) {
           nextApplications = nextApplications.filter((application) => {
             const parsed = parseAcreageReportKey(application);
@@ -677,6 +760,10 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             status: 'elected',
             deadlineDay: FSA_ENROLMENT_DEADLINE_DAY,
             acreageReportDeadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+            acreageReportDay: reportDay,
+            signupWindowOpen,
+            signupWindowEnforced: true,
+            signupBasis,
             ...(filedAcres === null ? {} : { filedAcres }),
           },
         };
@@ -692,6 +779,14 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Enroll an eligible practice on the one-season ecosystem-credit contract (1 year instead of the catalog 3–5 years) so verification and settlement can complete within 365 days.',
+      inputSchema: schemaWithExtraArgs(
+        'enroll_ecosystem_market_season',
+        'programs',
+        {
+          recordId: { type: 'string' },
+          measurementUncertaintyPct: { type: 'number' },
+        },
+      ),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const programId = stringArg(input, 'programId');
@@ -892,9 +987,8 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             1,
             Math.min(25, Math.round(clawbackCents / 10_000)),
           );
-          next = adjustReputation(
+          next = recordProcessorStanding(
             next,
-            COUNTERPARTY.processor,
             -standingHit,
             'ecosystem permanence clawback',
           );
@@ -971,6 +1065,21 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             )
           : [];
         const applications = state.programsState?.applications ?? [];
+        const unbacked = unbackedCropProofs(state, applications, [
+          ...documents,
+          ...requiredDocuments,
+        ]);
+        if (unbacked.length > 0) {
+          return {
+            state,
+            code: 'NO_LOSS_RECORD',
+            data: {
+              crops: unbacked,
+              reason:
+                'crop proof-of-loss documents require a recorded field event and filed acreage this year',
+            },
+          };
+        }
         const filedDocuments = [
           ...filedProgramDocuments(applications),
           ...documents,

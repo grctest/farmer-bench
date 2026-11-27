@@ -4,16 +4,92 @@ import { expectTypeOf } from 'expect-type';
 import { residueKgHaForHarvest } from '../../../src/farmbench/engine/crop-completion.ts';
 
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { TAX_FILING_WINDOW_START_DAY } from '../../../src/farmbench/engine/tax.ts';
 import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
-/** Morning state. */
+/** Adds the completed loader construct work order a structure repair needs. */
+function repairReady(state: FarmState, structureId: string): FarmState {
+  const template = state.machinery.machines[0];
+  if (template === undefined) throw new Error('missing machine template');
+  const loader = {
+    ...template,
+    machineId: 'M-LOADER',
+    equipmentId: 'skid_loader',
+    condition: 100,
+    outOfService: false,
+  };
+  const order = {
+    id: `WO-CONSTRUCT-${structureId}`,
+    operation: 'construct',
+    fieldId: state.fields[0]?.id ?? 'F-001',
+    acres: 1,
+    machineId: loader.machineId,
+    operatorId: 'W-owner',
+    priority: 0,
+    createdTick: state.clock.ticks,
+    dueDay: null,
+    status: 'complete',
+    progressPct: 100,
+    totalDistanceKm: 0,
+    remainingDistanceKm: 0,
+    areaRateAcH: 1,
+    startedTick: state.clock.ticks,
+    lastProgressTick: state.clock.ticks,
+    lastProgressHours: 1,
+    pausedReason: null,
+    pausedDay: null,
+    pausedYearIndex: null,
+    effectData: {
+      kind: 'construct_structure',
+      structureId,
+      conditionGain: 10,
+    },
+  } as unknown as WorkOrderState;
+  return {
+    ...state,
+    machinery: { machines: [...state.machinery.machines, loader] },
+    structures: (state.structures ?? []).map((structure) =>
+      structure.id === structureId
+        ? {
+            ...structure,
+            constructReady: true,
+            lastConstructWorkOrderId: order.id,
+            lastConstructMachineId: loader.machineId,
+          }
+        : structure,
+    ),
+    workOrders: [...state.workOrders, order],
+  };
+}
+
+/** Morning session with a trusted supplier fixture so input orders fill in full. */
 async function morningState(seed: string) {
   const run = await createRun({ seed });
-  return createSession(run);
+  return createSession({
+    ...run,
+    state: {
+      ...run.state,
+      reputation: {
+        ...(run.state.reputation ?? { counterparties: {} }),
+        counterparties: {
+          ...(run.state.reputation?.counterparties ?? {}),
+          input_supplier: {
+            score: 100,
+            defaults: 0,
+            violations: 0,
+            lastUpdateYearIndex: 0,
+            lastUpdateDay: 1,
+            lastReason: 'trusted supplier fixture',
+          },
+        },
+      },
+    },
+  });
 }
 
 // @lat: [[unit-engine#Engine unit tests#implementation-gaps closure]]
@@ -40,8 +116,13 @@ describe('implementation-gaps closure', () => {
       quantity: 1_340_000,
     });
     await invokeTool(session, 'advance_one_day');
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
+    const machineId = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
     const planted = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: 'corn',
@@ -72,8 +153,13 @@ describe('implementation-gaps closure', () => {
       quantity: 3000,
     });
     await invokeTool(session, 'advance_one_day');
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
+    const machineId = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
     const planted = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: 'cover_mix',
@@ -144,8 +230,13 @@ describe('implementation-gaps closure', () => {
 
   test('variety choice is validated and changes the stand', async () => {
     const session = await morningState('round2-variety-test');
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
+    const machineId = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
     const bad = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: 'corn',
@@ -286,7 +377,8 @@ describe('implementation-gaps closure', () => {
       financed: true,
     });
     expect(bought.code).toBe('OK');
-    const loanId = `equipment-loan-${(bought.data as { machineId: string }).machineId}`;
+    const loanId = (bought.data as { financing: { loanId: string } }).financing
+      .loanId;
     const refi = await invokeTool(session, 'refinance_loan', {
       loanId,
     });
@@ -320,8 +412,12 @@ describe('implementation-gaps closure', () => {
       structureId: 'barn',
       conditionGain: 0,
     });
-    expect(repair.code).toBe('VALIDATION_ERROR');
-    const repairOk = await invokeTool(filingSession, 'repair_structure', {
+    expect(repair.code).toBe('PRECONDITION_FAILED');
+    const repairSession = createSession({
+      ...filingSession.run,
+      state: repairReady(filingSession.run.state, 'perimeter_fence'),
+    });
+    const repairOk = await invokeTool(repairSession, 'repair_structure', {
       structureId: 'perimeter_fence',
       conditionGain: 10,
     });
@@ -334,6 +430,10 @@ describe('implementation-gaps closure', () => {
 
   test('vet, pregnancy, assist, mastitis treatment, mix_tmr', async () => {
     const session = await morningState('round2-husbandry-test');
+    await invokeTool(session, 'issue_vet_script', {
+      herdId: 'H-001',
+      kind: 'vet_visit',
+    });
     const vet = await invokeTool(session, 'manage_livestock', {
       action: 'call_vet',
       herdId: 'H-001',

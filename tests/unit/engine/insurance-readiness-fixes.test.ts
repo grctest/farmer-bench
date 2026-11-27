@@ -75,9 +75,12 @@ describe('RF-17 non-crop recovery cap', () => {
       policyId: 'NC-SMALL',
       lossCents: 50_000_000,
       lossDay: 1,
-      reportedDay: 2,
+      reportedDay: 1,
     });
     expect(claim.code).toBe('INVALID_AMOUNT');
+    expect((claim.data as { ignoredArgs?: string[] }).ignoredArgs).toContain(
+      'reportedDay',
+    );
     expect(claim.state.finance.cashCents).toBe(cashBefore);
 
     const quote = invokeInsurance(enrolled.state, 'get_non_crop_insurance', {
@@ -120,7 +123,7 @@ describe('RF-17 non-crop recovery cap', () => {
       policyId: 'NC-LIMIT',
       lossCents: 100,
       lossDay: 1,
-      reportedDay: 2,
+      reportedDay: 1,
       carriedCents: 50_000_000,
       requiredCents: 1,
       sumInsuredCents: 50_000_000,
@@ -176,7 +179,11 @@ describe('RF-5 RMA calendar wiring', () => {
         funds: enrolled.state.programsState?.funds ?? {},
       },
     };
-    const timely = invokeInsurance(documented, 'report_crop_loss', {
+    const timelyDay = {
+      ...documented,
+      clock: { ...documented.clock, day: 301 },
+    };
+    const timely = invokeInsurance(timelyDay, 'report_crop_loss', {
       policyId: 'POL-DATE',
       lossDay: 300,
       reportedDay: 301,
@@ -187,7 +194,14 @@ describe('RF-5 RMA calendar wiring', () => {
       'timely',
     );
 
-    const afterCutoff = invokeInsurance(documented, 'report_crop_loss', {
+    const afterCutoffDay = {
+      ...documented,
+      clock: {
+        ...documented.clock,
+        day: RMA_INSURANCE_DEADLINES.dec10CutoffDay + 2,
+      },
+    };
+    const afterCutoff = invokeInsurance(afterCutoffDay, 'report_crop_loss', {
       policyId: 'POL-DATE',
       lossDay: RMA_INSURANCE_DEADLINES.dec10CutoffDay + 1,
       reportedDay: RMA_INSURANCE_DEADLINES.dec10CutoffDay + 2,

@@ -155,11 +155,21 @@ describe('contractors/veterinarian entity-readiness fixes', () => {
     if (herdId === undefined) throw new Error('no herd');
     const low = withDisease(withVetScore(sick, 15), herdId);
     const high = withDisease(withVetScore(sick, 85), herdId);
-    const pricey = invoke('manage_livestock', low, {
+    const lowScript = invoke('issue_vet_script', low, {
+      herdId,
+      kind: 'vet_visit',
+    });
+    const highScript = invoke('issue_vet_script', high, {
+      herdId,
+      kind: 'vet_visit',
+    });
+    expect(lowScript.code).toBe('OK');
+    expect(highScript.code).toBe('OK');
+    const pricey = invoke('manage_livestock', lowScript.state, {
       action: 'call_vet',
       herdId,
     });
-    const cheap = invoke('manage_livestock', high, {
+    const cheap = invoke('manage_livestock', highScript.state, {
       action: 'call_vet',
       herdId,
     });
@@ -168,7 +178,7 @@ describe('contractors/veterinarian entity-readiness fixes', () => {
     expect(Number(dataOf(pricey)['feeCents'])).toBeGreaterThan(
       Number(dataOf(cheap)['feeCents']),
     );
-    expect(getReputationScore(pricey.state, COUNTERPARTY.vet)).toBe(16);
+    expect(getReputationScore(pricey.state, COUNTERPARTY.vet)).toBe(17);
   });
 
   test('VET-02 positive: status publishes brief quality, budget and next tool', async () => {
@@ -246,6 +256,59 @@ describe('contractors/veterinarian entity-readiness fixes', () => {
     });
     expect(result.code).toBe('INSUFFICIENT_FUNDS');
     expect(result.state).toBe(broke);
+  });
+
+  test('VET-03 vet-signed procedures require a persisted, procedure-specific script', async () => {
+    const fresh = await base();
+    const herdId = fresh.livestock[0]?.id;
+    if (herdId === undefined) throw new Error('no herd');
+    const sick = withDisease(fresh, herdId);
+    const vetCall = invoke('manage_livestock', sick, {
+      action: 'call_vet',
+      herdId,
+    });
+    expect(vetCall.code).toBe('VET_SCRIPT_REQUIRED');
+    expect(dataOf(vetCall)['enablingTool']).toBe('issue_vet_script');
+    expect(vetCall.state).toBe(sick);
+    const euthanasia = invoke('euthanize_livestock', sick, {
+      herdId,
+      headCount: 1,
+      reason: 'irreversible suffering',
+    });
+    expect(euthanasia.code).toBe('VET_SCRIPT_REQUIRED');
+    const visitScript = invoke('issue_vet_script', sick, {
+      herdId,
+      kind: 'vet_visit',
+    });
+    expect(visitScript.code).toBe('OK');
+    expect(visitScript.state.extendedSystems?.vetScripts?.[0]?.kind).toBe(
+      'vet_visit',
+    );
+    expect(
+      invoke('manage_livestock', visitScript.state, {
+        action: 'call_vet',
+        herdId,
+      }).code,
+    ).toBe('OK');
+    expect(
+      invoke('euthanize_livestock', visitScript.state, {
+        herdId,
+        headCount: 1,
+        reason: 'irreversible suffering',
+      }).code,
+    ).toBe('VET_SCRIPT_REQUIRED');
+    const euthScript = invoke('issue_vet_script', visitScript.state, {
+      herdId,
+      kind: 'euthanasia',
+    });
+    expect(euthScript.code).toBe('OK');
+    const settled = invoke('euthanize_livestock', euthScript.state, {
+      herdId,
+      headCount: 1,
+      reason: 'irreversible suffering',
+    });
+    expect(settled.code).toBe('OK');
+    assertStateInvariants(settled.state);
   });
 
   test('VET-05 positive: a health consult with livestock succeeds', async () => {

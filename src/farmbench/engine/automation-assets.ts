@@ -5,156 +5,23 @@
  * equipment that turns an intent into reliable execution. Eligibility is a
  * scale gate, so a small operation cannot buy automation it could not justify.
  */
+import { uniqueNoticeId } from '../core/ids.ts';
+import {
+  AUTOMATION_ASSET_PROFILES,
+  type AutomationAssetKind,
+} from './automation-profiles.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { installGenerator, powerAvailable } from './power-system.ts';
 import type { FarmState } from './state/types.ts';
 
-/** Published automation asset kinds. */
-export const AUTOMATION_ASSET_KINDS = [
-  'auto_feeder',
-  'robotic_milker',
-  'auto_scraper',
-  'ventilation_controller',
-  'irrigation_controller',
-  'grain_dryer_controller',
-  'egg_collector',
-  'generator_auto_transfer',
-  'security_camera',
-] as const;
-
-/** One automation asset kind. */
-export type AutomationAssetKind = (typeof AUTOMATION_ASSET_KINDS)[number];
-
-/** Published cost/scale profile for an automation asset. */
-export interface AutomationAssetProfile {
-  readonly label: string;
-  readonly capitalCents: number;
-  readonly annualMaintenanceCents: number;
-  readonly powerKw: number;
-  /** Owner hours removed by the asset. */
-  readonly hoursSavedPerDay: number;
-  /** Human hours still required even when the asset runs. */
-  readonly labourHoursStillRequiredPerDay: number;
-  /** Minimum enterprise scale (head or acres) for eligibility. */
-  readonly minScale: number;
-  /** Scale source: livestock head or field acres. */
-  readonly scaleBasis: 'head' | 'acres';
-  /** Night rule this asset enables. */
-  readonly ruleKind: string;
-  /** Installed backup generation capacity, for generator assets. */
-  readonly generationKw?: number;
-  /** Fuel delivered with the install, for generator assets. */
-  readonly fuelReserveL?: number;
-}
-
-/** Provisional capital and labour profiles (source register tracked). */
-// @lat: [[scheduler#Work scheduling#Standing night automations]]
-export const AUTOMATION_ASSET_PROFILES: Readonly<
-  Record<AutomationAssetKind, AutomationAssetProfile>
-> = {
-  auto_feeder: {
-    label: 'Automated feed delivery',
-    capitalCents: 2_500_000,
-    annualMaintenanceCents: 180_000,
-    powerKw: 3,
-    hoursSavedPerDay: 1.5,
-    labourHoursStillRequiredPerDay: 0.5,
-    minScale: 40,
-    scaleBasis: 'head',
-    ruleKind: 'auto_feeder',
-  },
-  robotic_milker: {
-    label: 'Robotic milker',
-    capitalCents: 18_000_000,
-    annualMaintenanceCents: 900_000,
-    powerKw: 6,
-    hoursSavedPerDay: 4,
-    labourHoursStillRequiredPerDay: 1.5,
-    minScale: 40,
-    scaleBasis: 'head',
-    ruleKind: 'set_milking',
-  },
-  auto_scraper: {
-    label: 'Automatic manure scraper',
-    capitalCents: 4_000_000,
-    annualMaintenanceCents: 240_000,
-    powerKw: 2,
-    hoursSavedPerDay: 1,
-    labourHoursStillRequiredPerDay: 0.25,
-    minScale: 60,
-    scaleBasis: 'head',
-    ruleKind: 'overnight_work_continuation',
-  },
-  ventilation_controller: {
-    label: 'Ventilation controller',
-    capitalCents: 1_800_000,
-    annualMaintenanceCents: 120_000,
-    powerKw: 4,
-    hoursSavedPerDay: 0.75,
-    labourHoursStillRequiredPerDay: 0.25,
-    minScale: 40,
-    scaleBasis: 'head',
-    ruleKind: 'frost_heater',
-  },
-  irrigation_controller: {
-    label: 'Irrigation controller',
-    capitalCents: 1_200_000,
-    annualMaintenanceCents: 90_000,
-    powerKw: 2,
-    hoursSavedPerDay: 0.5,
-    labourHoursStillRequiredPerDay: 0.25,
-    minScale: 40,
-    scaleBasis: 'acres',
-    ruleKind: 'irrigation_timer',
-  },
-  grain_dryer_controller: {
-    label: 'Grain dryer controller',
-    capitalCents: 900_000,
-    annualMaintenanceCents: 70_000,
-    powerKw: 8,
-    hoursSavedPerDay: 0.5,
-    labourHoursStillRequiredPerDay: 0.25,
-    minScale: 60,
-    scaleBasis: 'acres',
-    ruleKind: 'overnight_work_continuation',
-  },
-  egg_collector: {
-    label: 'Automated egg collector',
-    capitalCents: 3_200_000,
-    annualMaintenanceCents: 200_000,
-    powerKw: 2,
-    hoursSavedPerDay: 1.25,
-    labourHoursStillRequiredPerDay: 0.5,
-    minScale: 200,
-    scaleBasis: 'head',
-    ruleKind: 'overnight_work_continuation',
-  },
-  generator_auto_transfer: {
-    label: 'Generator with automatic transfer',
-    generationKw: 20,
-    fuelReserveL: 200,
-    capitalCents: 2_800_000,
-    annualMaintenanceCents: 160_000,
-    powerKw: 0,
-    hoursSavedPerDay: 0,
-    labourHoursStillRequiredPerDay: 0.1,
-    minScale: 0,
-    scaleBasis: 'acres',
-    ruleKind: 'security',
-  },
-  security_camera: {
-    label: 'Yard security camera',
-    capitalCents: 400_000,
-    annualMaintenanceCents: 30_000,
-    powerKw: 0.5,
-    hoursSavedPerDay: 0.1,
-    labourHoursStillRequiredPerDay: 0,
-    minScale: 0,
-    scaleBasis: 'acres',
-    ruleKind: 'security',
-  },
-};
+export {
+  AUTOMATION_ASSET_KINDS,
+  AUTOMATION_ASSET_PROFILES,
+  AUTOMATION_POWER_KW,
+  type AutomationAssetKind,
+  type AutomationAssetProfile,
+} from './automation-profiles.ts';
 
 /** One installed automation asset. */
 export interface AutomationAssetState {
@@ -164,6 +31,13 @@ export interface AutomationAssetState {
   readonly installedYearIndex: number;
   readonly installedDay: number;
   readonly conditionPct: number;
+  /**
+   * Crop year in which the annual maintenance charge was last posted. Purpose:
+   * the dated idempotency stamp for the year-boundary Night charge. Owner:
+   * automation asset state; Sync: set only by the Night maintenance pass, never
+   * by a caller or by `service_automation` (which is a repair, not billing).
+   */
+  readonly lastMaintenanceYearIndex?: number;
 }
 
 /** Installed automation assets on extended state. */
@@ -188,14 +62,74 @@ export function isAutomationAssetKind(
   return Object.hasOwn(AUTOMATION_ASSET_PROFILES, value);
 }
 
-/** Enterprise scale available for an asset's scale basis. */
-export function scaleFor(state: FarmState, basis: 'head' | 'acres'): number {
+/**
+ * Enterprise scale available for an asset's scale basis.
+ *
+ * Purpose: one authoritative scale calculation for purchases and readouts; an
+ * optional filter narrows it to the enterprise an asset actually serves.
+ * Owner: automation assets. Sync: head/acres units and non-negative floors must
+ * match `AutomationAssetProfile.minScale`; callers never supply a scale value.
+ */
+export function scaleFor(
+  state: FarmState,
+  basis: 'head' | 'acres',
+  filter?: {
+    readonly herd?: (herd: FarmState['livestock'][number]) => boolean;
+    readonly field?: (field: FarmState['fields'][number]) => boolean;
+    readonly onlyId?: string;
+  },
+): number {
+  const within = (id: string): boolean =>
+    filter?.onlyId === undefined ||
+    filter.onlyId === '' ||
+    filter.onlyId === id;
   return basis === 'head'
-    ? state.livestock.reduce((total, herd) => total + Math.max(0, herd.head), 0)
+    ? state.livestock.reduce(
+        (total, herd) =>
+          total +
+          (within(herd.id) && (filter?.herd?.(herd) ?? true)
+            ? Math.max(0, herd.head)
+            : 0),
+        0,
+      )
     : state.fields.reduce(
-        (total, field) => total + Math.max(0, field.acres),
+        (total, field) =>
+          total +
+          (within(field.id) && (filter?.field?.(field) ?? true)
+            ? Math.max(0, field.acres)
+            : 0),
         0,
       );
+}
+
+/**
+ * Scale of the enterprise a specific asset kind serves. Purpose: stop a beef
+ * herd from buying a robotic milker or a dryland field from buying an irrigation
+ * controller. Owner: automation assets; Sync: the predicates mirror the effect
+ * scopes in [[src/farmbench/engine/automation-effects.ts#applyAutomationEffect]].
+ */
+export function scaleForAsset(
+  state: FarmState,
+  kind: AutomationAssetKind,
+  linkedId?: string,
+): number {
+  const profile = AUTOMATION_ASSET_PROFILES[kind];
+  const species = profile.targetSpeciesIds;
+  return scaleFor(state, profile.scaleBasis, {
+    ...(species === undefined
+      ? {}
+      : {
+          herd: (herd: FarmState['livestock'][number]) =>
+            species.includes(herd.speciesId),
+        }),
+    ...(profile.needsPivot === true
+      ? {
+          field: (field: FarmState['fields'][number]) =>
+            field.pivotUniformityPct !== undefined,
+        }
+      : {}),
+    ...(linkedId === undefined ? {} : { onlyId: linkedId }),
+  });
 }
 
 /** Result of an automation purchase. */
@@ -212,10 +146,21 @@ export function buyAutomationAsset(
 ): AutomationResult {
   const profile = AUTOMATION_ASSET_PROFILES[kind];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
-  if (scaleFor(state, profile.scaleBasis) < profile.minScale) {
+  const assets = state.extendedSystems?.automationAssets?.assets ?? [];
+  // A second unit of the same kind (or a second link to the same enterprise)
+  // is refused before any cash or ledger posting; the generator install is
+  // likewise a one-time event, not additive capacity from a duplicate switch.
+  const duplicate = assets.some(
+    (asset) =>
+      asset.kind === kind &&
+      (linkedId === undefined || asset.linkedId === undefined
+        ? true
+        : asset.linkedId === linkedId),
+  );
+  if (duplicate) return { ok: false, code: 'ALREADY_INSTALLED' };
+  if (scaleForAsset(state, kind, linkedId) < profile.minScale) {
     return { ok: false, code: 'SCALE_NOT_MET' };
   }
-  const assets = state.extendedSystems?.automationAssets?.assets ?? [];
   if (assets.length >= MAX_AUTOMATION_ASSETS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -337,20 +282,161 @@ export function installedSecurityCameras(state: FarmState): number {
   ).length;
 }
 
-/** Returns a serviced asset for a rule kind, if one is installed. */
+/**
+ * Returns a serviced asset for a rule kind, if one is installed.
+ *
+ * Purpose: resolves an enabled rule to the capital asset that can execute it,
+ * honouring an exact `assetId` binding when the rule carries one. Owner:
+ * automation assets; Sync: rule kinds and asset `ruleKind` values must agree,
+ * and a worn-out asset is never returned so upkeep remains a real obligation.
+ */
 export function assetForRule(
   state: FarmState,
   ruleKind: string,
   targetId?: string,
+  assetId?: string,
 ): AutomationAssetState | undefined {
   return (state.extendedSystems?.automationAssets?.assets ?? []).find(
     (asset) =>
+      (assetId === undefined || asset.id === assetId) &&
       AUTOMATION_ASSET_PROFILES[asset.kind]?.ruleKind === ruleKind &&
       asset.conditionPct > 0 &&
       (targetId === undefined ||
         asset.linkedId === undefined ||
         asset.linkedId === targetId),
   );
+}
+
+/**
+ * Asset ids that enabled Night rules actually bind. Purpose: make the rule
+ * layer authoritative — an asset with no enabled rule stays idle. Owner:
+ * automation assets; Sync: legacy rules without `assetId` bind the first
+ * matching serviced asset exactly as `assetForRule` does, so saved rules remain
+ * valid after the explicit binding was introduced.
+ */
+export function boundAssetIdsForRules(state: FarmState): ReadonlySet<string> {
+  const assets = state.extendedSystems?.automationAssets?.assets ?? [];
+  const bound = new Set<string>();
+  for (const rule of state.automation?.rules ?? []) {
+    if (!rule.enabled) continue;
+    if (rule.kind === 'irrigation_timer') continue;
+    const asset = assetForRule(
+      state,
+      rule.kind,
+      rule.herdId ?? rule.fieldId,
+      rule.assetId,
+    );
+    if (asset !== undefined && assets.some((item) => item.id === asset.id)) {
+      bound.add(asset.id);
+    }
+  }
+  return bound;
+}
+
+/**
+ * Published labour effect of the installed automation fleet, in hours/day.
+ *
+ * Purpose: give `hoursSavedPerDay` and `labourHoursStillRequiredPerDay` a single
+ * authoritative consumer so the advertised labour saving is real. Owner:
+ * automation assets; Sync: profile fields are the source; `netHoursSaved` is
+ * the hours booked back to the farm at the published direct-labour rate.
+ */
+export function automationLabourHoursForState(state: FarmState): {
+  readonly hoursSavedPerDay: number;
+  readonly hoursStillRequiredPerDay: number;
+  readonly netHoursSavedPerDay: number;
+  readonly assetCount: number;
+} {
+  const assets = state.extendedSystems?.automationAssets?.assets ?? [];
+  const hoursSavedPerDay = assets.reduce(
+    (total, asset) =>
+      total + (AUTOMATION_ASSET_PROFILES[asset.kind]?.hoursSavedPerDay ?? 0),
+    0,
+  );
+  const hoursStillRequiredPerDay = assets.reduce(
+    (total, asset) =>
+      total +
+      (AUTOMATION_ASSET_PROFILES[asset.kind]?.labourHoursStillRequiredPerDay ??
+        0),
+    0,
+  );
+  return {
+    hoursSavedPerDay,
+    hoursStillRequiredPerDay,
+    netHoursSavedPerDay: Math.max(
+      0,
+      Math.round((hoursSavedPerDay - hoursStillRequiredPerDay) * 100) / 100,
+    ),
+    assetCount: assets.length,
+  };
+}
+
+/**
+ * Posts the year-boundary annual maintenance charge once per installed asset.
+ *
+ * Purpose: an unbilled asset still owes its upkeep even when nobody calls
+ * `service_automation`, which remains the repair action. Owner: automation
+ * assets; Sync: uses the profile fee and a per-asset year stamp so no second
+ * Night in the same crop year can post the same charge.
+ */
+export function chargeAutomationAnnualMaintenance(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  if (clock.day !== 1) return state;
+  const assets = state.extendedSystems?.automationAssets?.assets ?? [];
+  const due = assets.filter(
+    (asset) => asset.lastMaintenanceYearIndex !== clock.yearIndex,
+  );
+  if (due.length === 0) return state;
+  const totalCents = due.reduce(
+    (total, asset) =>
+      total +
+      (AUTOMATION_ASSET_PROFILES[asset.kind]?.annualMaintenanceCents ?? 0),
+    0,
+  );
+  const ledger =
+    totalCents > 0
+      ? postLedgerEntry(state.ledger, clock, 'Automation annual maintenance', [
+          {
+            accountId: 'utilities',
+            direction: 'debit',
+            amountCents: totalCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: totalCents },
+        ])
+      : state.ledger;
+  const stamped = assets.map((asset) =>
+    due.some((item) => item.id === asset.id)
+      ? { ...asset, lastMaintenanceYearIndex: clock.yearIndex }
+      : asset,
+  );
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    extendedSystems: {
+      ...state.extendedSystems,
+      automationAssets: { assets: stamped },
+    },
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(
+          `NOTICE-AUTOMATION-MAINTENANCE-${clock.yearIndex}`,
+          state.notices,
+        ),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'AUTOMATION_MAINTENANCE',
+        message: `Annual maintenance charged for ${due.length} automation asset(s): ${totalCents}c`,
+      },
+    ],
+  };
 }
 
 /** Services an installed asset back to full condition for its annual fee. */

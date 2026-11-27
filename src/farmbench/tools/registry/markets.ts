@@ -3,8 +3,14 @@
 import { errorMessage } from '../../core/errors.ts';
 import {
   buyerStandingBlock,
+  getBuyerStanding,
   recordBuyerSale,
 } from '../../engine/buyer-standing.ts';
+import {
+  certificationsWithTransitional,
+  resolveCertificationSale,
+} from '../../engine/certifications.ts';
+import { recordViolation } from '../../engine/compliance.ts';
 import {
   CONTRACTOR_SERVICE_IDS,
   type ContractorService,
@@ -42,6 +48,8 @@ import {
   welfarePremiumMultiplier,
 } from '../../engine/livestock-welfare.ts';
 import {
+  bushelOnlyCropBlock,
+  bushelOnlyLotBlock,
   gradeMultiplier,
   settledLotPriceCents,
 } from '../../engine/market-sale-paths.ts';
@@ -56,9 +64,11 @@ import {
   type FuturesPosition,
   futuresMarkPriceCents,
   futuresQuoteCents,
+  marketCrop as marketCropId,
   marketPrice,
   sellSpotLot,
 } from '../../engine/markets.ts';
+import { COUNTERPARTY } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { activeSupplyShocks } from '../../engine/supply-shocks.ts';
 import {
@@ -307,6 +317,19 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         );
         const parkedLotId =
           stringArgAny(input, 'inventoryLotId', 'lotId', 'lot_id') || undefined;
+        // Limit fills are bushel-only Night closes. A flower bunch order is
+        // refused at placement rather than filled at a fabricated bu quote.
+        const cropBlock = bushelOnlyCropBlock(parkedProductId ?? '');
+        const parkedLot =
+          parkedLotId === undefined
+            ? undefined
+            : state.inventory.find((lot) => lot.id === parkedLotId);
+        const lotBlock =
+          parkedLot === undefined ? null : bushelOnlyLotBlock(parkedLot);
+        const block = cropBlock ?? lotBlock;
+        if (block !== null) {
+          return { state, code: block.code, data: { ...block } };
+        }
         const item = {
           id: `SCHED-${state.scheduled.length + 1}`,
           dueDay: numberArg(input, 'expiresDay', state.clock.day),
@@ -580,9 +603,26 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             ),
           ),
         });
-        const pricePerKg = settled.priceCentsPerUnit;
-        const sold = sellSpotLot(
+        const cropId = marketCropId(
+          stringArgAny(input, 'cropId', 'crop') || 'alfalfa',
+        );
+        const certificationOutcome = resolveCertificationSale({
           state,
+          definitions: certificationsWithTransitional(
+            context?.catalog?.certifications.certifications ?? [],
+          ),
+          cropId,
+          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          clock: state.clock,
+          saleUnits: quantity,
+          recordViolation,
+        });
+        const certificationPremiumPct = certificationOutcome.premiumPct;
+        const pricePerKg = Math.round(
+          settled.priceCentsPerUnit * (1 + certificationPremiumPct / 100),
+        );
+        const sold = sellSpotLot(
+          certificationOutcome.state,
           lot.id,
           product,
           quantity,
@@ -601,6 +641,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             quantityKg: quantity,
             priceCentsPerKg: pricePerKg,
             revenueCents: sold.revenueCents,
+            certificationPremiumPct,
+            certificationProrationBasis: certificationOutcome.prorationBasis,
           },
         };
       },
@@ -797,10 +839,15 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy_futures',
       phase: 'M/A/E',
       description:
-        'Open a futures hedge (default long; side=short locks today\u2019s price for future delivery). Posts an 8% initial margin deposit; 4% maintenance with forced Night liquidation.',
+        'Open a futures hedge (default long; side=short locks today\u2019s price for future delivery). Posts an 8% initial margin deposit; 6% maintenance with forced Night liquidation.',
       invoke: (state, args, _context) => {
         const input = asRecord(args);
         const crop = stringArg(input, 'crop');
+        // Futures deliver bushels; a flower bunch has no deliverable contract.
+        const cropBlock = bushelOnlyCropBlock(crop);
+        if (cropBlock !== null) {
+          return { state, code: cropBlock.code, data: { ...cropBlock } };
+        }
         const marketCrop = crop === 'corn_early' ? 'corn' : crop;
         const market = state.market ?? createMarketState();
         const quoteDeliveryDay = numberArg(
@@ -1216,6 +1263,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             species === 'sheep' ? 20000 : Math.max(priceFor('cull-cow'), 0);
           payoutBasis = 'cull value per head';
         }
+        // Processor standing gates admission above and now prices the sale:
+        // the same state-derived multiplier used for other buyer outlets.
+        const processorStanding = getBuyerStanding(
+          state,
+          COUNTERPARTY.processor,
+        );
         const payoutCents = payoutPerHead * headCount;
         const ignoredArgs = [
           'transport',
@@ -1283,10 +1336,13 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const welfareAdjustedPayoutCents = Math.round(
+        const welfareAdjustedBaseCents = Math.round(
           payoutPerHead *
             transportOutcome.effectiveHead *
             transportOutcome.payoutMultiplier,
+        );
+        const welfareAdjustedPayoutCents = Math.round(
+          welfareAdjustedBaseCents * processorStanding.priceMultiplier,
         );
         if (
           !Number.isSafeInteger(welfareAdjustedPayoutCents) ||
@@ -1366,6 +1422,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             ),
             payoutCents: welfareAdjustedPayoutCents,
             basePayoutCents: payoutCents,
+            processorStandingScore: processorStanding.score,
+            processorStandingPriceMultiplier: processorStanding.priceMultiplier,
+            welfareBasePayoutCents: welfareAdjustedBaseCents,
             payoutBasis,
             carcassGrade: deliveryAcceptance.grade,
             gradeMultiplier: gradeMultiplier(carcassGrade),

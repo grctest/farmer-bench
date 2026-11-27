@@ -230,7 +230,6 @@ describe('measurement spine', () => {
       role: 'operator',
       skill: 1,
       hourlyWageCents: 2000,
-      certifications: ['sprayer_applicator'],
     });
     expect(hired.code).toBe('OK');
     const operator = (hired.data as { id?: string }).id;

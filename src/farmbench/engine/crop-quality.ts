@@ -9,7 +9,18 @@ import {
   regradedRootGrade,
 } from './application-constraints.ts';
 import type { SimClock } from './clock.ts';
+import {
+  FLOWER_GRADES,
+  FLOWER_HANDLING_CLASS,
+  FLOWER_SALE_UNIT,
+  isFlowerCropId,
+} from './flower-contract.ts';
+import {
+  advanceFlowerQuality,
+  evaluateFlowerQuality,
+} from './flower-quality.ts';
 import { FORAGE_STORAGE } from './forage.ts';
+import { GRADE_DISCOUNTS } from './grade-discounts.ts';
 import { marketCrop } from './markets.ts';
 import type { CropStage, CropStand } from './phenology.ts';
 import type {
@@ -611,6 +622,13 @@ export interface HarvestQualityOverlay {
   readonly valueFactor: number;
   readonly grade: string | null;
   readonly quality?: InventoryStorageQualityState;
+  /**
+   * Intended lot-level grain measurements. Purpose: ornamental lots must not
+   * carry elevator moisture or test weight. Owner: crop quality; Sync: a
+   * harvest-completion path that stamps these fields must apply the nulls.
+   */
+  readonly moisturePct?: number | null;
+  readonly testWeight?: number | null;
 }
 
 /** Produce fields of the catalog grain-handling profile used by cool holding. */
@@ -714,7 +732,18 @@ export function produceHoldingLoss(input: {
 export function harvestQualityOverlay(input: {
   readonly cropId: string;
   readonly stand: Pick<CropStand, 'cumulativeQuality' | 'plantingYear'> &
-    Partial<Pick<CropStand, 'stage' | 'gddAccrued' | 'gddTarget'>>;
+    Partial<
+      Pick<
+        CropStand,
+        | 'stage'
+        | 'gddAccrued'
+        | 'gddTarget'
+        | 'infectionPressure'
+        | 'hailDamagePct'
+        | 'frostDamagePct'
+        | 'etDeficitFactor'
+      >
+    >;
   readonly field: FieldState;
   readonly daysDelayed: number;
   readonly yearIndex: number;
@@ -728,6 +757,47 @@ export function harvestQualityOverlay(input: {
     storedYearIndex: input.yearIndex,
     storedDay: input.day,
   };
+  if (isFlowerCropId(input.cropId)) {
+    const flower = evaluateFlowerQuality({
+      cropId: input.cropId,
+      cumulativeQuality: input.stand.cumulativeQuality,
+      infectionPressurePct: (input.stand.infectionPressure ?? 0) * 100,
+      hailDamagePct: (input.stand.hailDamagePct ?? 0) * 100,
+      frostDamagePct: (input.stand.frostDamagePct ?? 0) * 100,
+      waterStressPct:
+        (input.stand.etDeficitFactor === undefined
+          ? 1 - soilWaterFraction(input.field)
+          : Math.max(0, 1 - input.stand.etDeficitFactor)) * 100,
+      delayedDays: input.daysDelayed,
+    });
+    const flowerProfile = grainHandlingCatalog.profiles.find(
+      (candidate) =>
+        candidate.crop_id === input.cropId &&
+        candidate.handling_class === FLOWER_HANDLING_CLASS,
+    );
+    const holdingTemp = flowerProfile?.safe_storage_temperature_c;
+    const holdingRh = flowerProfile?.safe_storage_relative_humidity_pct;
+    return {
+      quantityFactor: 1,
+      valueFactor: clamp(1 - (GRADE_DISCOUNTS[flower.grade] ?? 0), 0.35, 1),
+      grade: flower.grade,
+      moisturePct: null,
+      testWeight: null,
+      quality: {
+        ...stored,
+        handlingClass: FLOWER_HANDLING_CLASS,
+        storability: 1,
+        storageLossPct: 0,
+        flowerQuality: flower,
+        ...(holdingTemp === null || holdingTemp === undefined
+          ? {}
+          : { holdingTempC: rangeMidpoint(holdingTemp, 4) }),
+        ...(holdingRh === null || holdingRh === undefined
+          ? {}
+          : { holdingRhPct: rangeMidpoint(holdingRh, 92) }),
+      },
+    };
+  }
   if (input.cropId === 'potato') {
     const blightPressure =
       input.field.cropQuality?.blightPressure ??
@@ -941,6 +1011,73 @@ export function advanceStoredCropQuality(
   let changed = false;
   const next = lots.map((lot) => {
     const quality = lot.storageQuality;
+    // Ornamental bunches decay by vase life, not by grain number or produce
+    // rot. Purpose: a cold-held flower lot must downgrade monotonically from
+    // its persisted snapshot without ever acquiring a US-number or rotted
+    // label. Owner: crop quality; Sync: grade ladder from `FLOWER_GRADES`,
+    // holding conditions from the lot's storage-quality record.
+    if (quality?.handlingClass === FLOWER_HANDLING_CLASS) {
+      const flower = quality.flowerQuality;
+      if (
+        flower === undefined ||
+        quality.storedYearIndex === undefined ||
+        quality.storedDay === undefined
+      ) {
+        return lot;
+      }
+      const storedOrdinal = quality.storedYearIndex * 365 + quality.storedDay;
+      if (currentOrdinal <= storedOrdinal) return lot;
+      if (
+        quality.lastFlowerDecayOrdinal !== undefined &&
+        quality.lastFlowerDecayOrdinal >= currentOrdinal
+      ) {
+        return lot;
+      }
+      const days =
+        quality.lastFlowerDecayOrdinal === undefined
+          ? 1
+          : Math.max(1, currentOrdinal - quality.lastFlowerDecayOrdinal);
+      const decayed = advanceFlowerQuality({
+        quality: flower,
+        days,
+        ...(quality.holdingTempC === undefined
+          ? {}
+          : { holdingTemperatureC: quality.holdingTempC }),
+        ...(quality.holdingRhPct === undefined
+          ? {}
+          : { holdingRhPct: quality.holdingRhPct }),
+      });
+      const unchanged =
+        decayed.grade === flower.grade &&
+        decayed.turgorPct === flower.turgorPct &&
+        decayed.damagePct === flower.damagePct &&
+        decayed.remainingVaseLifeDays === flower.remainingVaseLifeDays;
+      const beforeIndex = FLOWER_GRADES.indexOf(flower.grade);
+      const afterIndex = FLOWER_GRADES.indexOf(decayed.grade);
+      const targetLoss = clamp(
+        Math.max(0, afterIndex - beforeIndex) * 0.01,
+        0,
+        0.05,
+      );
+      const previousLoss = clamp(quality.storageLossPct ?? 0, 0, 1);
+      const appliedLoss = Math.max(targetLoss, previousLoss);
+      const keep = (1 - appliedLoss) / (1 - previousLoss);
+      changed = true;
+      return {
+        ...lot,
+        ...(unchanged ? {} : { grade: decayed.grade }),
+        ...(lot.unit === FLOWER_SALE_UNIT
+          ? { quantity: Math.round(lot.quantity * keep) }
+          : {}),
+        valueCents: Math.round(lot.valueCents * keep),
+        storageQuality: {
+          ...quality,
+          ...(unchanged ? {} : { flowerQuality: decayed }),
+          storageLossPct: appliedLoss,
+          lastFlowerDecayOrdinal: currentOrdinal,
+        },
+      };
+    }
     if (
       quality === undefined ||
       quality.storability === undefined ||
@@ -1397,6 +1534,27 @@ export function specialtyCropEconomicsBand(input: {
 export const MALTING_PROTEIN_BAND_PCT = { min: 9, max: 12.5 } as const;
 /** DON risk index at or above which a barley lot cannot grade malting. */
 export const MALTING_DON_REJECT_RISK_PCT = 50;
+
+/**
+ * Folds field-derived Fusarium/DON risk into a storage mycotoxin index.
+ * Purpose: a head-blight risk stamped at harvest stays with the lot and raises
+ * the 0-100 mould index even when the bin itself is cool and dry. Owner: crop
+ * quality (composition only); Sync: the base index comes from `drying`'s
+ * `mycotoxinRiskIndex` and the field risk from `crop-completion`'s `donRiskPct`.
+ */
+export function donAdjustedMycotoxinRisk(
+  baseRiskIndex: number,
+  donRiskPct: number | undefined,
+): number {
+  if (!Number.isFinite(baseRiskIndex)) {
+    throw new RangeError('base mycotoxin risk must be finite');
+  }
+  const fieldRisk =
+    typeof donRiskPct === 'number' && Number.isFinite(donRiskPct)
+      ? Math.max(0, Math.min(100, donRiskPct))
+      : 0;
+  return Math.max(0, Math.min(100, Math.max(baseRiskIndex, fieldRisk)));
+}
 
 /** Malting-barley acceptance from protein, moisture and germination. */
 export function maltingBarleyQuality(input: {

@@ -371,6 +371,10 @@ describe('scheduler activation and status gates', () => {
       {
         ...state,
         labour: { workers: [worker], wagesPayableCents: 0 },
+        workerSeams: [
+          ...(state.workerSeams ?? []),
+          { workerId: worker.id, specialty: 'spray_hand' },
+        ],
         workOrders: [spray('WO-SPRAY-WPS')],
       },
       {
@@ -392,6 +396,20 @@ describe('scheduler activation and status gates', () => {
             },
           ],
           wagesPayableCents: 0,
+        },
+        workerSeams: [
+          ...(state.workerSeams ?? []),
+          { workerId: worker.id, specialty: 'spray_hand' },
+        ],
+        extendedSystems: {
+          ...state.extendedSystems,
+          labourCompliance: {
+            filings: state.extendedSystems?.labourCompliance?.filings ?? [],
+            ppe: [
+              ...(state.extendedSystems?.labourCompliance?.ppe ?? []),
+              { ppeId: 'applicator_respirator', quantity: 1 },
+            ],
+          },
         },
         workOrders: [spray('WO-SPRAY-OK')],
       },

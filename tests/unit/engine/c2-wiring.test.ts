@@ -114,9 +114,10 @@ describe('C2-01 storm tile blowouts and repair', () => {
 
     if (repair === undefined) throw new Error('missing repair order');
     const cashBefore = blown.finance.cashCents;
-    const repaired = applyFieldOperationCompletion(
+    const repaired = applyCropWorkOrderCompletion(
       blown,
       { ...repair, status: 'complete' },
+      catalog.crops,
       blown.clock,
     );
     expect(repaired.fields[0]?.drainage?.tileBlowout).toBe(false);
@@ -138,10 +139,10 @@ describe('C2-02 planter depth, target population and replant', () => {
     const run = await createRun({ seed: 'c2-plant' });
     const field = run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
-    const state = {
+    const state = trustedSupplierState({
       ...run.state,
       clock: { ...run.state.clock, day: 60, phase: 'morning' as const },
-    };
+    });
     const order = baseOrder(state, {
       id: 'WO-PLANT',
       operation: 'plant',
@@ -240,7 +241,7 @@ describe('C2-02 planter depth, target population and replant', () => {
       },
       { catalog, seed: run.seed },
     );
-    expect(accepted.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(accepted.code);
     const order = accepted.state.workOrders.at(-1);
     expect(order?.effectData?.kind).toBe('plant_crop');
     if (order?.effectData?.kind === 'plant_crop') {
@@ -361,7 +362,7 @@ describe('C2-05 zone prescriptions feed fertilise_field', () => {
       { field_id: field.id, product_id: 'fertilizer-p2o5' },
       { catalog, seed: run.seed },
     );
-    expect(created.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(created.code);
     const order = created.state.workOrders.at(-1);
     expect(order?.effectData?.kind).toBe('fertilize_soil');
     if (order?.effectData?.kind !== 'fertilize_soil') {
@@ -441,6 +442,29 @@ describe('C2-06 climate regimes persist and roll into history', () => {
 
 void fieldLocationFromId;
 
+/** State with a trusted supplier fixture so seed orders fill in full. */
+function trustedSupplierState(
+  state: Awaited<ReturnType<typeof createRun>>['state'],
+) {
+  return {
+    ...state,
+    reputation: {
+      ...(state.reputation ?? { counterparties: {} }),
+      counterparties: {
+        ...(state.reputation?.counterparties ?? {}),
+        input_supplier: {
+          score: 100,
+          defaults: 0,
+          violations: 0,
+          lastUpdateYearIndex: 0,
+          lastUpdateDay: 1,
+          lastReason: 'trusted supplier fixture',
+        },
+      },
+    },
+  };
+}
+
 // @lat: [[unit-engine#Engine unit tests#C2-04 variety ordering and strip-trial linkage]]
 describe('C2-04 variety ordering and strip-trial linkage', () => {
   /** Invoke. */
@@ -457,10 +481,10 @@ describe('C2-04 variety ordering and strip-trial linkage', () => {
 
   test('ordering a seed variety creates a variety-encoded lot and trial default', async () => {
     const run = await createRun({ seed: 'c2-variety-order' });
-    const state = {
+    const state = trustedSupplierState({
       ...run.state,
       clock: { ...run.state.clock, day: 60, phase: 'morning' as const },
-    };
+    });
     const ordered = invoke(
       'order_input',
       state,
@@ -499,10 +523,10 @@ describe('C2-04 variety ordering and strip-trial linkage', () => {
 
   test('catalog variety ids can also be ordered and linked to a trial', async () => {
     const run = await createRun({ seed: 'c2-catalog-variety' });
-    const state = {
+    const state = trustedSupplierState({
       ...run.state,
       clock: { ...run.state.clock, day: 60, phase: 'morning' as const },
-    };
+    });
     const ordered = invoke(
       'order_input',
       state,

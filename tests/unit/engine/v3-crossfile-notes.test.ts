@@ -38,6 +38,21 @@ describe('v3 cross-file spray notes', () => {
     const state: FarmState = {
       ...base(),
       inventory: [sprayLot(100)],
+      neighbours: [
+        {
+          id: 'N-WATER-NEAR',
+          name: 'Near water',
+          kind: 'water_body',
+          acres: 0,
+          distanceKm: 0.005,
+          bearing: 'north',
+          sensitiveCrop: true,
+          waterBody: true,
+          standing: 50,
+          complaints: 0,
+        },
+        ...(base().neighbours ?? []),
+      ],
       fields: base().fields.map((field) =>
         field.id === 'F-001' ? { ...field, distanceToWaterM: 5 } : field,
       ),

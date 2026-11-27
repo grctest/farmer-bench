@@ -40,7 +40,7 @@ export interface FsaPaymentReadout {
   readonly arcBenchmarkValidation: ArcBenchmarkValidation;
   readonly signupWindowOpen: boolean;
   /** The Sep 16-Dec 11 window is disclosed, not enforced: enrolment still uses the Day-30 election gate. */
-  readonly signupWindowUnenforced: true;
+  readonly signupWindowUnenforced: boolean;
   readonly grossPaymentCents: number;
   readonly sequestrationCents: number;
   readonly paymentCents: number;
@@ -51,9 +51,9 @@ export interface FsaPaymentReadout {
 /**
  * Computes the FSA ARC/PLC readout from farm state with the same evidence,
  * calibrated reference prices and netting used by the Day-215 settlement pass.
- * A filed/planted variance and a state-invalid ARC benchmark block payment;
- * the missing-report gate stays opt-in and the signup window is disclosed
- * rather than enforced so the existing Day-30 election flow is preserved.
+ * A filed/planted variance and a state-invalid ARC benchmark block payment.
+ * The signup window is enforced by `apply_grant` (with the legacy Day-30
+ * election path retained), so the readout reports it as enforced here.
  */
 export function fsaPaymentReadout(
   state: FarmState,
@@ -106,7 +106,7 @@ export function fsaPaymentReadout(
     benchmarkCentsPerAcre: benchmark,
     arcBenchmarkValidation,
     signupWindowOpen: fsaSignupOpen(state.clock.day),
-    signupWindowUnenforced: true,
+    signupWindowUnenforced: false,
     grossPaymentCents: 0,
     sequestrationCents: 0,
     paymentCents: 0,

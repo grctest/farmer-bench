@@ -19,7 +19,18 @@ describe('input product catalog', () => {
       'diesel',
       'feed',
     ]);
-    expect(catalog.products).toHaveLength(62);
+    expect(catalog.products).toHaveLength(68);
+    for (const [id, amountCents] of [
+      ['seed-cut_flowers', 8],
+      ['seed-sunflower_flowers', 12],
+    ] as const) {
+      expect(
+        catalog.products.find((product) => product.id === id),
+      ).toMatchObject({
+        category: 'seed',
+        base_price: { amount_cents: amountCents, unit: 'seeds' },
+      });
+    }
     expect(
       catalog.products.find((product) => product.id === 'honey_extracted'),
     ).toMatchObject({

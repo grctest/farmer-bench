@@ -452,7 +452,17 @@ describe('agent I observability + scoring', () => {
       productId: 'fertilizer-n',
       rate_lb_ac: 150,
     });
-    expect(fertilise.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(fertilise.code);
+    if (fertilise.code === 'QUEUED') {
+      expect(fertilise.data).toMatchObject({
+        queuedReason: 'phase_capacity',
+        zoneId: 'Z-01',
+      });
+      expect(session.run.state.workOrders.at(-1)?.effectData).toMatchObject({
+        kind: 'fertilize_soil',
+        productId: 'fertilizer-n',
+      });
+    }
   });
 
   test('quiet-day wake triggers on critical zone alert; floor preserved', async () => {

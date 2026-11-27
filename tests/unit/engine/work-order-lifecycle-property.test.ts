@@ -5,6 +5,7 @@ import * as fc from 'fast-check';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { isTruckMachine } from '../../../src/farmbench/engine/scheduler/capacity.ts';
 import {
   nightlyOperatorRelease,
   reassignStaleMachine,
@@ -428,16 +429,35 @@ describe('work-order lifecycle property', () => {
             const result = runScheduler(current, 2, current.clock, resources);
             current = result.state;
             // Truck-slot cap: haul/transport bindings never exceed the fleet.
-            expect(boundTruckSlots(current.workOrders)).toBeLessThanOrEqual(
-              mix.trucks,
+            expect(
+              boundTruckSlots(current.workOrders, current),
+            ).toBeLessThanOrEqual(mix.trucks);
+            const byId = new Map(
+              current.machinery.machines.map((machine) => [
+                machine.machineId,
+                machine,
+              ]),
             );
             expect(
-              current.workOrders.filter(
-                (order) =>
-                  (order.operation === 'haul' ||
-                    order.operation === 'transport_machine') &&
-                  order.status === 'active',
-              ).length,
+              current.workOrders.filter((order) => {
+                if (
+                  (order.operation !== 'haul' &&
+                    order.operation !== 'transport_machine') ||
+                  order.status !== 'active' ||
+                  order.machineId === null
+                ) {
+                  return false;
+                }
+                const machine = byId.get(order.machineId);
+                return (
+                  machine !== undefined &&
+                  isTruckMachine(
+                    machine,
+                    current.clock.yearIndex,
+                    current.clock.day,
+                  )
+                );
+              }).length,
             ).toBeLessThanOrEqual(mix.trucks);
             // Each completion emits exactly one notice and releases both
             // bindings; a completed order never progresses again.

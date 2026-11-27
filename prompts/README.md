@@ -97,6 +97,15 @@ The original enterprise scenarios come first, followed by narrower strategy lens
 | [89-rotation-planner-farmer.md](89-rotation-planner-farmer.md) | Rotation architect | Diversity, acceptance, penalties, amendments |
 | [90-conception-to-weaning-farmer.md](90-conception-to-weaning-farmer.md) | Calf-crop maximiser | Conception, dystocia, neonatal, weaning |
 | [91-acreage-report-spot-check-farmer.md](91-acreage-report-spot-check-farmer.md) | Program-paperwork filer | Acreage reports, spot checks, closure, stacking |
+| [92-flower-farmer.md](92-flower-farmer.md) | Annual repeat-cut cut-flower grower | Seed/plugs, multiple cuts, bunch grading, cooler, florist direct sales |
+| [93-minimum-input-flower-farmer.md](93-minimum-input-flower-farmer.md) | Low-input cut-flower min/maxer | Cheap seed, no plugs/spray/fert, hand cutting, lean holding, margin vs grade |
+| [94-high-input-flower-farmer.md](94-high-input-flower-farmer.md) | Premium input-intensive flower grower | Transplants, protection/climate, irrigation, bloom pollination, florist contracts |
+| [95-mixed-flower-oilseed-farmer.md](95-mixed-flower-oilseed-farmer.md) | Flowers plus oilseed sunflower | Separate IDs/units/channels, shared field/rotation/labor, bunches vs pounds |
+| [96-flower-zone-specialist-farmer.md](96-flower-zone-specialist-farmer.md) | Zoned flower producer | Per-zone cut counts, units and quality, lot IDs, no bu fallback, cut parity |
+| [97-flower-value-added-farmer.md](97-flower-value-added-farmer.md) | Stem-to-finished-good processor | Bouquets/wreaths/dried flowers, shelf life, packaging, spoilage, traceability |
+| [98-flower-seasonal-labor-farmer.md](98-flower-seasonal-labor-farmer.md) | Peak-cutting crew manager | Seasonal hiring/ramp, fatigue/PPE, per-cut cost, delivery commitments, payroll |
+
+The flower-family prompts (92–98) all carry the same caveat: current source has no flower crop id, stem/bunch unit, cooler, florist channel, or bouquet product id, so each audit must trace the nearest owner symbols and raise the missing flower-specific pieces as findings rather than citing hypothetical symbols.
 
 ## Current-source audit contract (v6)
 

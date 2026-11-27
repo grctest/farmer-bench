@@ -702,6 +702,8 @@ export interface FiledAcreageReport {
   readonly yearIndex: number;
   readonly crop: string;
   readonly filedAcres: number;
+  /** Day the report was filed; absent on legacy keys treated as on time. */
+  readonly filedDay?: number;
 }
 
 /**
@@ -719,7 +721,7 @@ export function acreageReportKey(report: FiledAcreageReport): string {
   if (!Number.isFinite(report.filedAcres) || report.filedAcres <= 0) {
     throw new RangeError('filed acres must be positive');
   }
-  return `acreage_report:${report.yearIndex}:${report.crop}:${report.filedAcres}`;
+  return `acreage_report:${report.yearIndex}:${report.crop}:${report.filedAcres}${report.filedDay === undefined ? '' : `:${report.filedDay}`}`;
 }
 
 /** Parses one filed-acreage key, returning null for unrelated applications. */
@@ -727,7 +729,12 @@ export function parseAcreageReportKey(
   application: string,
 ): FiledAcreageReport | null {
   const parts = application.split(':');
-  if (parts.length !== 4 || parts[0] !== 'acreage_report') return null;
+  if (
+    (parts.length !== 4 && parts.length !== 5) ||
+    parts[0] !== 'acreage_report'
+  ) {
+    return null;
+  }
   const yearIndex = Number(parts[1]);
   const crop = parts[2] ?? '';
   const filedAcres = Number(parts[3]);
@@ -740,7 +747,67 @@ export function parseAcreageReportKey(
   ) {
     return null;
   }
-  return { yearIndex, crop, filedAcres };
+  const filedDay = parts.length === 5 ? Number(parts[4]) : undefined;
+  if (
+    filedDay !== undefined &&
+    (!Number.isSafeInteger(filedDay) || filedDay < 1 || filedDay > 365)
+  ) {
+    return null;
+  }
+  return {
+    yearIndex,
+    crop,
+    filedAcres,
+    ...(filedDay === undefined ? {} : { filedDay }),
+  };
+}
+
+/**
+ * Persisted filing day for a crop-year acreage report.
+ * Purpose: the day-137 deadline must be checked against when the report was
+ * filed, not against the day it is read. Owner: programs domain. Sync: accepts
+ * both the day-bearing `acreage_report:` key and the legacy `fsa_acreage_day:`
+ * marker written by apply_grant; a legacy key with no day is treated as on time.
+ */
+export function acreageReportDayFor(
+  applications: readonly string[],
+  yearIndex: number,
+  crop: string,
+): number | null {
+  const markerPrefix = `fsa_acreage_day:${yearIndex}:${crop}:`;
+  let day: number | null = null;
+  for (const application of applications) {
+    if (application.startsWith(markerPrefix)) {
+      const parsed = Number(application.slice(markerPrefix.length));
+      if (Number.isSafeInteger(parsed) && (day === null || parsed < day)) {
+        day = parsed;
+      }
+      continue;
+    }
+    const report = parseAcreageReportKey(application);
+    if (
+      report !== null &&
+      report.yearIndex === yearIndex &&
+      report.crop === crop &&
+      report.filedDay !== undefined &&
+      (day === null || report.filedDay < day)
+    ) {
+      day = report.filedDay;
+    }
+  }
+  return day;
+}
+
+/** True when a filed report met the published day-137 deadline. */
+export function acreageReportTimely(
+  applications: readonly string[],
+  yearIndex: number,
+  crop: string,
+): boolean {
+  const filed = filedAcreageFor(applications, yearIndex, crop);
+  if (filed === null) return false;
+  const day = acreageReportDayFor(applications, yearIndex, crop);
+  return day === null || day <= FSA_ACREAGE_REPORT_DEADLINE_DAY;
 }
 
 /** Latest filed acreage for a crop year, or null when no report exists. */
@@ -1173,6 +1240,23 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
     if (!(baseAcres > 0)) continue;
     const filed = filedAcreageFor(apps, clock.yearIndex, crop);
     if (filed === null) continue;
+    if (!acreageReportTimely(apps, clock.yearIndex, crop)) {
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-FSA-LATE-${crop}-${clock.yearIndex}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'ACREAGE_REPORT_LATE',
+            message: `FSA payment withheld for ${crop}: acreage report filed after day ${FSA_ACREAGE_REPORT_DEADLINE_DAY}`,
+          },
+        ],
+      };
+      continue;
+    }
     const evidence = fsaPlantedAcresForCrop(next, crop, clock.yearIndex);
     if (!(evidence.acres > 0)) continue;
     const spotCheck = acreageSpotCheck({

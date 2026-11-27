@@ -325,5 +325,191 @@
         "code"
       ]
     }
+  },
+  {
+    "name": "verify_field",
+    "description": "Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits and bin probes read persisted ration and grain-moisture records; caller readings are ignored.",
+    "domain": "scheduler",
+    "action": "verify",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "verify_fieldInput",
+      "description": "Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits and bin probes read persisted ration and grain-moisture records; caller readings are ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workOrderId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "work_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "checkKind": {
+          "type": "string",
+          "enum": [
+            "dig_check",
+            "coverage_check",
+            "loss_check",
+            "stand_count",
+            "spray_card",
+            "feed_audit",
+            "bin_probe",
+            "calibration_check"
+          ]
+        },
+        "check_kind": {
+          "type": "string",
+          "enum": [
+            "dig_check",
+            "coverage_check",
+            "loss_check",
+            "stand_count",
+            "spray_card",
+            "feed_audit",
+            "bin_probe",
+            "calibration_check"
+          ]
+        },
+        "check": {
+          "type": "string",
+          "enum": [
+            "dig_check",
+            "coverage_check",
+            "loss_check",
+            "stand_count",
+            "spray_card",
+            "feed_audit",
+            "bin_probe",
+            "calibration_check"
+          ]
+        },
+        "zoneId": {
+          "type": "string"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "machineId": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operatorId": {
+          "type": "string"
+        },
+        "operator": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "instructionText": {
+          "type": "string"
+        },
+        "rationComponentsFed": {
+          "type": "number"
+        },
+        "ration_components_fed": {
+          "type": "number"
+        },
+        "rationComponentsExpected": {
+          "type": "number"
+        },
+        "ration_components_expected": {
+          "type": "number"
+        },
+        "grainMoisturePct": {
+          "type": "number"
+        },
+        "grain_moisture_pct": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "workOrderId"
+          ],
+          "properties": {
+            "workOrderId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "work_order_id"
+          ],
+          "properties": {
+            "work_order_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "orderId"
+          ],
+          "properties": {
+            "orderId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "verify_fieldOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
   }
 ]

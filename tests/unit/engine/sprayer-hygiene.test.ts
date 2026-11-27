@@ -148,7 +148,14 @@ describe('sprayer hygiene and changeover', () => {
       },
       { catalog, seed: SEED },
     );
-    expect(override.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(override.code);
+    if (override.code === 'QUEUED') {
+      expect(override.data).toMatchObject({ queuedReason: 'phase_capacity' });
+      expect(override.state.workOrders.at(-1)?.effectData).toMatchObject({
+        kind: 'spray_field',
+        productId: 'insecticide-generic',
+      });
+    }
   });
 
   test('cleanout clears residue at a real cost', async () => {

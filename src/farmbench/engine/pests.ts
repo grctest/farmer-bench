@@ -1,5 +1,6 @@
 /** Models pest pressure, crop risk, and the effects of pest-control actions. */
 import { resistanceFactorAfterSpray } from './application-constraints.ts';
+import type { FarmState } from './state/types.ts';
 import { NEUTRAL_RELATIVE_HUMIDITY_PCT } from './weather.ts';
 export interface PestPressure {
   readonly weeds: number;
@@ -89,6 +90,8 @@ export interface PestProfile {
   readonly maxYieldLossPct: number;
   /** Crop stages where the pest is economically relevant. */
   readonly susceptibleStages?: readonly string[];
+  /** True for estimate/low profiles excluded from settlement authority. */
+  readonly provisional?: true;
 }
 
 /** Common Central-Iowa pest, disease and weed profiles (plan ). */
@@ -199,6 +202,7 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
     treatmentEfficacy: 0.55,
     maxYieldLossPct: 0.3,
     susceptibleStages: ['emergence', 'vegetative'],
+    provisional: true,
   },
   potato_blackleg: {
     id: 'potato_blackleg',
@@ -214,6 +218,7 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
     treatmentEfficacy: 0.5,
     maxYieldLossPct: 0.28,
     susceptibleStages: ['emergence', 'vegetative'],
+    provisional: true,
   },
   waterhemp: {
     id: 'waterhemp',
@@ -249,6 +254,63 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
 };
 
 /**
+ * One authority for choosing the economically relevant pest profile of a
+ * crop. Purpose: scouting, weather stress and harvest settlement must name the
+ * same profile — previously scouting sorted by id while settlement used the
+ * insertion-order first match. Owner: pests; Sync: provisional profiles are
+ * excluded unless explicitly requested and stage gates use `susceptibleStages`.
+ */
+// @lat: [[precision-agronomy#Pest pressure]]
+export function profileForCropState(
+  cropId: string,
+  components?: {
+    readonly weeds: number;
+    readonly insects: number;
+    readonly disease: number;
+  },
+  options?: {
+    readonly stage?: string;
+    readonly persistedProfileId?: string;
+    readonly includeProvisional?: boolean;
+  },
+): PestProfile | undefined {
+  const pressureFor = (kind: PestKind): number =>
+    components === undefined
+      ? 0
+      : kind === 'disease'
+        ? components.disease
+        : kind === 'insect'
+          ? components.insects
+          : components.weeds;
+  let chosen: PestProfile | undefined;
+  let chosenPressure = -1;
+  for (const profile of Object.values(PEST_PROFILES)) {
+    if (!(profile.cropIds?.includes(cropId) ?? false)) continue;
+    // A persisted profile id is the state-derived settlement choice: it wins
+    // even if the profile is provisional (the advisory path can request those)
+    // and even if today's stage is past its susceptible window (the settled
+    // loss was booked earlier in the season).
+    if (options?.persistedProfileId === profile.id) return profile;
+    if (profile.provisional === true && options?.includeProvisional !== true) {
+      continue;
+    }
+    if (
+      options?.stage !== undefined &&
+      profile.susceptibleStages !== undefined &&
+      !profile.susceptibleStages.includes(options.stage)
+    ) {
+      continue;
+    }
+    const pressure = pressureFor(profile.kind);
+    if (chosen === undefined || pressure > chosenPressure) {
+      chosen = profile;
+      chosenPressure = pressure;
+    }
+  }
+  return chosen;
+}
+
+/**
  * Sclerotinia pressure published to both settlement and observation.
  * Purpose: one wetness-shaped value drives the dry-bean disease grade, the
  * spray advisory and the field status readout. Owner: pests; Sync: threshold
@@ -275,6 +337,108 @@ export function sclerotiniaDiseasePressure(input: {
         )
       : 1;
   return Math.max(0, Math.min(1, pressure * wetnessShare));
+}
+
+/** Provisional crop value used to price an observation-driven pest alert. */
+export const PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100_000;
+
+/**
+ * Agent-facing alerts from persisted scouting observations. Purpose: an
+ * above-threshold field read must surface an actionable pest alert with the
+ * registered enabling tool rather than sitting silently in history. Owner:
+ * pests; Sync: reuses `profileForCropState` and `pestTreatmentDecision` so the
+ * advisory threshold matches settlement economics exactly.
+ */
+export function pestObservationAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
+}[] {
+  const alerts: {
+    readonly id: string;
+    readonly kind: 'event';
+    readonly message: string;
+    readonly severity: 'low' | 'medium' | 'high';
+    readonly enablingTool: string;
+  }[] = [];
+  for (const field of state.fields) {
+    const history = field.scoutingHistory ?? [];
+    const latest = history.reduce<(typeof history)[number] | undefined>(
+      (chosen, entry) =>
+        chosen === undefined ||
+        entry.yearIndex * 365 + entry.day > chosen.yearIndex * 365 + chosen.day
+          ? entry
+          : chosen,
+      undefined,
+    );
+    if (latest === undefined || !(latest.pressure > 0)) continue;
+    const profile = profileForCropState(
+      field.cropStand?.cropId ?? '',
+      {
+        weeds: latest.pressure,
+        insects: latest.pressure,
+        disease: latest.pressure,
+      },
+      field.cropStand?.stage === undefined
+        ? {}
+        : { stage: field.cropStand.stage },
+    );
+    if (profile === undefined) continue;
+    const decision = pestTreatmentDecision({
+      profile,
+      pressure: latest.pressure,
+      cropValueCentsPerAcre: PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
+    });
+    if (!decision.treat) continue;
+    alerts.push({
+      id: `pest:threshold:${field.id}:${profile.id}`,
+      kind: 'event',
+      message: `${profile.name} on ${field.id} at ${Math.round(latest.pressure * 100)}% exceeds the economic threshold; scout_field then spray_field`,
+      severity: latest.pressure >= 0.55 ? 'high' : 'medium',
+      enablingTool: 'spray_field',
+    });
+  }
+  return alerts;
+}
+
+/** Booked economics from the profile that actually settled one harvest. */
+export interface PestSettlementEconomics {
+  readonly profileId: string;
+  readonly pressure: number;
+  readonly treatmentCostCentsPerAcre: number;
+  readonly treatmentEfficacy: number;
+  readonly maxYieldLossPct: number;
+  readonly preventableLossCentsPerAcre: number;
+  readonly netBenefitCentsPerAcre: number;
+}
+
+/**
+ * Books the published cost and efficacy of the selected profile. Purpose:
+ * settlement must price the same profile scouting named, with the id derived
+ * from state rather than re-selected by insertion order. Owner: pests; Sync:
+ * the loss band and treatment decision are the single economics authority.
+ */
+export function pestSettlementEconomics(input: {
+  readonly profile: PestProfile;
+  readonly pressure: number;
+  readonly cropValueCentsPerAcre: number;
+}): PestSettlementEconomics {
+  const band = pestLossBand({
+    profile: input.profile,
+    cropValueCentsPerAcre: input.cropValueCentsPerAcre,
+    pressure: input.pressure,
+  });
+  return {
+    profileId: input.profile.id,
+    pressure: band.pressure,
+    treatmentCostCentsPerAcre: band.treatmentCostCentsPerAcre,
+    treatmentEfficacy: input.profile.treatmentEfficacy,
+    maxYieldLossPct: input.profile.maxYieldLossPct,
+    preventableLossCentsPerAcre: band.preventableLossCentsPerAcre,
+    netBenefitCentsPerAcre: band.netBenefitCentsPerAcre,
+  };
 }
 
 /** Degree-days accumulated on one day using the daily mean, capped at upper. */

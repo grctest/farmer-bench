@@ -47,6 +47,12 @@ import {
   getReputationScore,
   landlordReputationKey,
 } from './reputation.ts';
+import {
+  bounded,
+  complianceLiabilityNavValueCents,
+  infrastructureAssetNavValueCents,
+  manureFacilityNavValueCents,
+} from './scoring-nav-helpers.ts';
 import type { FarmState } from './state/types.ts';
 import {
   cleanAuditCreditCents,
@@ -89,6 +95,12 @@ export interface NavBreakdown {
   readonly environmentalQuality?: number;
   /** Certified-application value minus pending reinstatement liability; neutral when absent. */
   readonly certificationNavCents?: number;
+  /** Condition-priced value of registered infrastructure assets; neutral when absent. */
+  readonly infrastructureAssetNavCents?: number;
+  /** Condition-priced residual of registered manure storage facilities; already inside `structures`. */
+  readonly manureFacilityNavCents?: number;
+  /** Filing-fee exposure retained while a compliance record is inside its retention window; already inside `obligations`. */
+  readonly complianceLiabilityNavCents?: number;
   /** Weaned-head premium published by the livestock growth authority; priced at the livestock haircut. */
   readonly weanedHeadPremium?: number;
   /** Contracted annual land-enterprise payment. Audited at its haircut basis but already realised in cash: excluded from assets to prevent a double count. */
@@ -190,6 +202,9 @@ interface RawNavSums {
   readonly ecosystemCredits: number;
   readonly environmentalQuality: number;
   readonly certificationNavCents: number;
+  readonly infrastructureAssetNavCents: number;
+  readonly manureFacilityNavCents: number;
+  readonly complianceLiabilityNavCents: number;
   readonly quality: EnvironmentalQualityBreakdown;
   readonly landEnterprise: number;
   readonly leaseRent: number;
@@ -252,18 +267,6 @@ const HONEY_GRADE_FACTORS: Readonly<Record<string, number>> = {
   C: 0.72,
   processing: 0.4,
 };
-
-/** Bounded helper: clamps a finite number into [min, max], else returns fallback. */
-function bounded(
-  value: unknown,
-  min: number,
-  max: number,
-  fallback: number,
-): number {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.max(min, Math.min(max, value))
-    : fallback;
-}
 
 type StructureWithBasis = FarmState['structures'][number] & {
   readonly fullResaleValueCents?: number;
@@ -547,10 +550,19 @@ function collectRawSums(
     (total, machine) => total + machine.resaleValueCents,
     0,
   );
-  const structures = (state.structures as readonly StructureWithBasis[]).reduce(
-    (total, structure) => total + structureNavBasisCents(structure),
-    0,
-  );
+  // Registered infrastructure is a named audit sub-bucket of `structures`:
+  // it is priced here once so every published NAV component table stays
+  // reconcilable, and `infrastructureAssetNavCents` below repeats the same
+  // value for readers that want the sub-bucket directly.
+  const infrastructureAssetNavCents = infrastructureAssetNavValueCents(state);
+  const manureFacilityNavCents = manureFacilityNavValueCents(state);
+  const structures =
+    (state.structures as readonly StructureWithBasis[]).reduce(
+      (total, structure) => total + structureNavBasisCents(structure),
+      0,
+    ) +
+    infrastructureAssetNavCents +
+    manureFacilityNavCents;
   const livestock = state.livestock.reduce(
     (runningTotal, herd) => runningTotal + herd.valueCents,
     0,
@@ -588,7 +600,9 @@ function collectRawSums(
     0,
   );
   const debt = state.finance.debtCents + termLoanDebt;
-  const obligations = outstandingObligationsCents(state);
+  const complianceLiabilityNavCents = complianceLiabilityNavValueCents(state);
+  const obligations =
+    outstandingObligationsCents(state) + complianceLiabilityNavCents;
   return {
     cash: state.finance.cashCents,
     inventory,
@@ -609,6 +623,9 @@ function collectRawSums(
     margin,
     ecosystemCredits,
     environmentalQuality: quality.totalCents,
+    infrastructureAssetNavCents,
+    manureFacilityNavCents,
+    complianceLiabilityNavCents,
     certificationNavCents:
       state.extendedSystems?.certifications?.applications.reduce(
         (total, application) => {
@@ -683,7 +700,7 @@ function assembleNav(
     sums.certificationNavCents -
     sums.debt -
     sums.obligations;
-  return {
+  const breakdown: NavBreakdown = {
     cash: sums.cash,
     inventory,
     machinery,
@@ -705,6 +722,9 @@ function assembleNav(
     ecosystemCreditsNavCents,
     environmentalQuality: sums.environmentalQuality,
     certificationNavCents: sums.certificationNavCents,
+    infrastructureAssetNavCents: sums.infrastructureAssetNavCents,
+    manureFacilityNavCents: sums.manureFacilityNavCents,
+    complianceLiabilityNavCents: sums.complianceLiabilityNavCents,
     landEnterpriseReceivable,
     leaseRentLiability,
     termLoanDebt: sums.termLoanDebt,
@@ -712,6 +732,11 @@ function assembleNav(
     obligations: sums.obligations,
     total,
   };
+  // The two named audit buckets above are already inside `structures` and
+  // `obligations`. They are enumerable so score cards and persisted NAV carry
+  // them, but `total`, navAssetTotalCents and navLiabilityTotalCents exclude
+  // them, so publication and reconciliation never count them twice.
+  return breakdown;
 }
 
 /** Single NAV fold: raw prices in, haircut table selects the basis.
@@ -890,13 +915,26 @@ function uptimeConditionAdjustment(state: FarmState): number {
 
 /** Derives the bounded signals from the verification seam and power/assets state. */
 export function stewardshipSignals(state: FarmState): StewardshipSignals {
-  const fields = verificationFieldsFor(state);
+  // Counterfactual lens buckets price a credit without persisting an outcome
+  // ledger; hand the audit reader an empty-ledger view so it stays neutral.
+  const verification = state.extendedSystems?.verification;
+  const audited =
+    verification !== undefined && !Array.isArray(verification.outcomes)
+      ? {
+          ...state,
+          extendedSystems: {
+            ...state.extendedSystems,
+            verification: { ...verification, outcomes: [] },
+          },
+        }
+      : state;
+  const fields = verificationFieldsFor(audited);
   const chainRatio =
     fields.chainDutiesTotal === 0
       ? 1
       : fields.chainDutiesComplete / fields.chainDutiesTotal;
   return {
-    cleanAuditCreditCents: cleanAuditCreditCents(state),
+    cleanAuditCreditCents: cleanAuditCreditCents(audited),
     auditReadiness: bounded(
       (fields.operationsLogCoveragePct / 100) * chainRatio,
       0,
@@ -1451,10 +1489,11 @@ export function computeDetailedNav(
   const zones = zoneGrowingLines(state);
   const lots = lotNavLines(state);
   const heads = livestockNavLines(state, openingState);
-  return {
+  const detailed: DetailedNavBreakdown = {
     ...base,
     zoneLines: zones.lines,
     lotLines: lots.lines,
     headLines: heads.lines,
   };
+  return detailed;
 }

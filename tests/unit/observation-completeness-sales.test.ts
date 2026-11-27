@@ -28,6 +28,7 @@ function isolated(patch: Record<string, unknown>): FarmState {
     scheduled: base.state.scheduled.filter(
       (item) => item.kind !== 'limit_order',
     ),
+    competitors: { competitors: [], elevatorSlots: [] },
     reputation: { counterparties: {} },
     extendedSystems: { ...base.state.extendedSystems },
     ...patch,
@@ -142,6 +143,31 @@ describe('sales observation completeness', () => {
   test('publishes marketing plan, advice signal and forecast submissions', () => {
     const observation = buildObservation(
       isolated({
+        extendedSystems: {
+          infoNetwork: {
+            lastPriceSignal: {
+              id: 'SIG-1',
+              sourceId: 'analyst-1',
+              topic: 'price',
+              signalRef: 'signal-ref-1',
+              observation: {
+                sourceId: 'analyst-1',
+                kind: 'analyst',
+                value: 500,
+                errorBand: 50,
+                accuracy: 0.8,
+                bias: 0,
+                conflictOfInterest: false,
+              },
+              observedAt: { yearIndex: 0, day: 1 },
+              dueAt: { yearIndex: 0, day: 1 },
+              expiresYearIndex: 0,
+              expiresDay: 30,
+              costCents: 100,
+              ownerHours: 1,
+            },
+          },
+        },
         marketingPlan: {
           id: 'PLAN-1',
           createdYearIndex: 0,

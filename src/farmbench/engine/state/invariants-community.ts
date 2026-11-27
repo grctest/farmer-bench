@@ -1,6 +1,7 @@
 /** Neighbour, reputation-graph and duty-of-care invariant checks. */
 import { CARE_TASKS, MAX_CARE_TASK_RECORDS } from '../care.ts';
 import { PHASES } from '../clock.ts';
+import { SUBSCRIPTION_CATALOG } from '../info-subscriptions.ts';
 import type { FarmState } from './types.ts';
 import {
   FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
@@ -271,5 +272,45 @@ export function assertCareLedgers(state: FarmState): void {
         throw new TypeError(`herd ${herd.id} care timestamp is invalid`);
       }
     }
+  }
+}
+
+/**
+ * Validates retained information subscriptions.
+ *
+ * Purpose: a paid subscription decides observation fidelity and advice fee
+ * waivers, so an unknown id, a forged cost or a bad expiry would silently
+ * change the price of information. Owner: community/information state
+ * invariants. Sync: ids and benefit bands come from `SUBSCRIPTION_CATALOG`.
+ */
+export function assertSubscriptions(state: FarmState): void {
+  const records = state.extendedSystems?.infoNetwork?.subscriptionRecords ?? [];
+  if (!Array.isArray(records) || records.length > SUBSCRIPTION_CATALOG.length) {
+    throw new TypeError('subscriptionRecords must be a bounded array');
+  }
+  const known = new Set(SUBSCRIPTION_CATALOG.map((offer) => offer.id));
+  const ids = new Set<string>();
+  for (const record of records) {
+    if (
+      !known.has(record.subscriptionId) ||
+      ids.has(record.subscriptionId) ||
+      !Number.isSafeInteger(record.costCents) ||
+      record.costCents < 0 ||
+      !Number.isFinite(record.noiseMultiplier) ||
+      record.noiseMultiplier < 0 ||
+      record.noiseMultiplier > 1 ||
+      !Number.isSafeInteger(record.expiresYearIndex) ||
+      record.expiresYearIndex < 0 ||
+      !Number.isSafeInteger(record.expiresDay) ||
+      record.expiresDay < 1 ||
+      record.expiresDay > 365 ||
+      !Number.isSafeInteger(record.lagReductionDays) ||
+      record.lagReductionDays < 0 ||
+      record.lagReductionDays > 365 ||
+      !Array.isArray(record.coveredSourceIds)
+    ) {
+      throw new TypeError(`subscription ${record.subscriptionId} is invalid`);
+    }
+    ids.add(record.subscriptionId);
   }
 }

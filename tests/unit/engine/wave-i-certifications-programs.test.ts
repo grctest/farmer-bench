@@ -36,6 +36,7 @@ import {
   programStackingConflict,
 } from '../../../src/farmbench/engine/programs.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   createSession,
@@ -405,7 +406,41 @@ describe('wave I ecosystem and finance tool fixes', () => {
 
   test('custom work validates offers, clients, owner hours and late liability', async () => {
     const run = await createRun({ seed: 'wave-i-custom' });
-    const session = createSession(run);
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field for work evidence');
+    const machineId =
+      run.state.machinery.machines[0]?.machineId ?? 'combine_class7';
+    const proposed = createWorkOrder({
+      id: 'WO-ANC-EVIDENCE',
+      operation: 'harvest',
+      fieldId: field.id,
+      acres: field.acres,
+      createdTick: run.state.clock.ticks,
+      machineId,
+      effectData: { kind: 'harvest_crop', cropId: 'corn' },
+      plan: {
+        passes: 1,
+        distanceKm: 1,
+        fieldEfficiency: 1,
+        areaRateHaH: 1,
+        areaRateAcH: 1,
+        timeHours: 1,
+      },
+    });
+    const evidence = {
+      ...proposed,
+      status: 'complete' as const,
+      progressPct: 100,
+      lastProgressHours: 1,
+      lastProgressTick: run.state.clock.ticks,
+    };
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        workOrders: [...run.state.workOrders, evidence],
+      },
+    });
     const posted = await invokeTool(session, 'post_custom_offer', {
       offerId: 'OFFER-W1',
       rateCents: 1_000,

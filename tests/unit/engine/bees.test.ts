@@ -10,6 +10,7 @@ import {
   deriveWinterRisk,
   effectiveHives,
   forageWeatherFactor,
+  POLLINATION_BOOKING_FEE_SHARE,
   pollinationFactor,
   pollinationSensitivity,
   requiredHivesPerAcre,
@@ -707,7 +708,16 @@ describe('pollination', () => {
       settlementNote:
         'booking fee only: no field pollination delivery recorded',
     });
-    expect(settled.finance.cashCents).toBe(initial.finance.cashCents + 2_500);
+    const bookingFee = Math.round(
+      contract.feeCentsPerHive *
+        contract.colonyIds.length *
+        POLLINATION_BOOKING_FEE_SHARE,
+    );
+    expect(bookingFee).toBe(2_500);
+    expect(settled.apiaryContracts?.[0]?.settlementCents).toBe(bookingFee);
+    expect(settled.finance.cashCents).toBe(
+      initial.finance.cashCents - bookingFee,
+    );
     expect(accountBalanceCents(settled.ledger, 'cash')).toBe(
       settled.finance.cashCents,
     );

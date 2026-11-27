@@ -346,7 +346,7 @@ describe('split-vs-upfront settling', () => {
       },
       { catalog, seed: run.seed },
     );
-    expect(created.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(created.code);
     const data = created.data as { warnings?: readonly string[] };
     expect(
       data.warnings?.some((warning) => warning.includes('same_stage_split')),
@@ -361,7 +361,7 @@ describe('split-vs-upfront settling', () => {
       },
       { catalog, seed: run.seed },
     );
-    expect(genuine.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(genuine.code);
     expect((genuine.data as { splitNote?: string }).splitNote).toContain(
       'genuine_split',
     );
@@ -415,7 +415,7 @@ describe('split-vs-upfront settling', () => {
       { field_id: field.id, product_id: 'fertilizer-n', rate_lb_ac: 100 },
       { catalog, seed: run.seed },
     );
-    expect(created.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(created.code);
     const data = created.data as { warnings?: readonly string[] };
     expect(
       data.warnings?.some((warning) =>

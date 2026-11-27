@@ -7,11 +7,35 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+/** Session with a trusted supplier fixture so routine input orders fill in full. */
+function trustedSession(run: Awaited<ReturnType<typeof createRun>>) {
+  return createSession({
+    ...run,
+    state: {
+      ...run.state,
+      reputation: {
+        ...(run.state.reputation ?? { counterparties: {} }),
+        counterparties: {
+          ...(run.state.reputation?.counterparties ?? {}),
+          input_supplier: {
+            score: 100,
+            defaults: 0,
+            violations: 0,
+            lastUpdateYearIndex: 0,
+            lastUpdateDay: 1,
+            lastReason: 'trusted supplier fixture',
+          },
+        },
+      },
+    },
+  });
+}
+
 // @lat: [[unit-engine#Engine unit tests#implementation implementation-gaps closure]]
 describe('implementation implementation-gaps closure', () => {
   test('seed SKUs are orderable and planting consumes inventory', async () => {
     const run = await createRun({ seed: 'holes-seed-test' });
-    const session = createSession(run);
+    const session = trustedSession(run);
     session.run = {
       ...session.run,
       state: {
@@ -26,8 +50,13 @@ describe('implementation implementation-gaps closure', () => {
     expect(ordered.code).toBe('OK');
     // Advance to next morning for delivery (4 phases: M->A->E->N->M).
     await invokeTool(session, 'advance_one_day');
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
+    const machineId = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
     const planted = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: 'corn',
@@ -43,14 +72,19 @@ describe('implementation implementation-gaps closure', () => {
 
   test('cover_mix and pumpkin are plantable', async () => {
     const run = await createRun({ seed: 'holes-cover-test' });
-    const session = createSession(run);
+    const session = trustedSession(run);
     await invokeTool(session, 'order_input', {
       product: 'seed-cover_mix',
       quantity: 3000,
     });
     await invokeTool(session, 'advance_one_day');
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
+    const machineId = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
     const cover = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: 'cover_mix',
@@ -63,7 +97,7 @@ describe('implementation implementation-gaps closure', () => {
 
   test('pumpkin is priced per lb and plantable', async () => {
     const run = await createRun({ seed: 'holes-pumpkin-test' });
-    const session = createSession(run);
+    const session = trustedSession(run);
     session.run = {
       ...session.run,
       state: {
@@ -76,8 +110,13 @@ describe('implementation implementation-gaps closure', () => {
       quantity: 60,
     });
     await invokeTool(session, 'advance_one_day');
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
+    const machineId = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
     const planted = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: 'pumpkin',
@@ -93,7 +132,7 @@ describe('implementation implementation-gaps closure', () => {
 
   test('spray, irrigate, and terminate tools work end to end', async () => {
     const run = await createRun({ seed: 'holes-spray-test' });
-    const session = createSession(run);
+    const session = trustedSession(run);
     const ordered = await invokeTool(session, 'order_input', {
       product: 'herbicide-broadleaf',
       quantity: 100,
@@ -106,15 +145,58 @@ describe('implementation implementation-gaps closure', () => {
         machine.machineId === 'sprayer_pull_60ft',
     );
     if (sprayer === undefined) throw new Error('missing sprayer');
-    // Hire a certified applicator for the spray gate.
+    // Certificates are earned through the paid exam, not declared at hire.
     const hire = await invokeTool(session, 'hire_worker', {
       role: 'operator',
       skill: 1,
       hourlyWageCents: 2000,
-      certifications: ['sprayer_applicator'],
     });
     expect(hire.code).toBe('OK');
     const operatorId = (hire.data as { id: string }).id;
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        labour: {
+          workers: (session.run.state.labour?.workers ?? []).map((worker) =>
+            worker.id === operatorId
+              ? {
+                  ...worker,
+                  certifications: ['sprayer_applicator', 'wps_handler'],
+                }
+              : worker,
+          ),
+          wagesPayableCents: session.run.state.labour?.wagesPayableCents ?? 0,
+          ...(session.run.state.labour?.payrollDueDay === undefined
+            ? {}
+            : { payrollDueDay: session.run.state.labour.payrollDueDay }),
+          ...(session.run.state.labour?.payrollDueYearIndex === undefined
+            ? {}
+            : {
+                payrollDueYearIndex:
+                  session.run.state.labour.payrollDueYearIndex,
+              }),
+          ...(session.run.state.labour?.payrollOverdueDays === undefined
+            ? {}
+            : {
+                payrollOverdueDays: session.run.state.labour.payrollOverdueDays,
+              }),
+          ...(session.run.state.labour?.payrollPenaltyAssessedCents ===
+          undefined
+            ? {}
+            : {
+                payrollPenaltyAssessedCents:
+                  session.run.state.labour.payrollPenaltyAssessedCents,
+              }),
+        },
+      },
+    };
+    const specialized = await invokeTool(session, 'manage_workforce', {
+      action: 'specialty',
+      workerId: operatorId,
+      specialty: 'spray_hand',
+    });
+    expect(specialized.code).toBe('OK');
     const spray = await invokeTool(session, 'spray_field', {
       field_id: 'F-001',
       product_id: 'herbicide-broadleaf',
@@ -134,7 +216,7 @@ describe('implementation implementation-gaps closure', () => {
 
   test('buy_livestock enforces caps and breed maps species correctly', async () => {
     const run = await createRun({ seed: 'holes-livestock-test' });
-    const session = createSession(run);
+    const session = trustedSession(run);
     const buy = await invokeTool(session, 'buy_livestock', {
       speciesId: 'sheep',
       head: 10,
@@ -162,10 +244,10 @@ describe('implementation implementation-gaps closure', () => {
 
   test('new livestock products are collectable', async () => {
     const run = await createRun({ seed: 'holes-products-test' });
-    const session = createSession(run);
+    const session = trustedSession(run);
     const dairy = await invokeTool(session, 'buy_livestock', {
       speciesId: 'dairy_cow',
-      head: 2,
+      head: 6,
     });
     expect(dairy.code).toBe('OK');
     // Milk collect requires a parlor (canonical gap now blocking).
@@ -180,7 +262,7 @@ describe('implementation implementation-gaps closure', () => {
 
   test('lease_machine schedules payments and hire_contractor books capacity', async () => {
     const run = await createRun({ seed: 'holes-equip-test' });
-    const session = createSession(run);
+    const session = trustedSession(run);
     const lease = await invokeTool(session, 'lease_machine', {
       equipmentId: 'planter_8row',
     });
@@ -200,7 +282,7 @@ describe('implementation implementation-gaps closure', () => {
 
   test('financed buy_machine is cash-neutral plus debt', async () => {
     const run = await createRun({ seed: 'holes-finance-test' });
-    const session = createSession(run);
+    const session = trustedSession(run);
     const before = session.run.state.finance.cashCents;
     const bought = await invokeTool(session, 'buy_machine', {
       equipmentId: 'mechanical_weeder',
@@ -216,13 +298,19 @@ describe('implementation implementation-gaps closure', () => {
 
   test('hire_worker validates, fire_worker releases, fatigue blocks activate', async () => {
     const run = await createRun({ seed: 'holes-labor-test' });
-    const session = createSession(run);
-    const bad = await invokeTool(session, 'hire_worker', {
+    const session = trustedSession(run);
+    const inflated = await invokeTool(session, 'hire_worker', {
       role: 'operator',
       skill: 99,
       hourlyWageCents: 2000,
     });
-    expect(bad.code).toBe('VALIDATION_ERROR');
+    expect(inflated.code).toBe('OK');
+    const inflatedData = inflated.data as {
+      skill: number;
+      ignoredArgs: Record<string, unknown>;
+    };
+    expect(inflatedData.skill).toBeLessThanOrEqual(2);
+    expect(inflatedData.ignoredArgs['skill']).toBe(99);
     const hire = await invokeTool(session, 'hire_worker', {
       role: 'operator',
       skill: 1,
@@ -239,8 +327,13 @@ describe('implementation implementation-gaps closure', () => {
     });
     expect(order.code).toBe('OK');
     const orderId = (order.data as { id: string }).id;
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
+    const machineId = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
+    });
+    expect(configured.code).toBe('OK');
     const activate = await invokeTool(session, 'activate_work_order', {
       id: orderId,
       machineId,
@@ -251,7 +344,7 @@ describe('implementation implementation-gaps closure', () => {
 
   test('failed stands value at zero and need termination', async () => {
     const run = await createRun({ seed: 'holes-kill-test' });
-    const session = createSession(run);
+    const session = trustedSession(run);
     session.run = {
       ...session.run,
       state: {
@@ -259,17 +352,24 @@ describe('implementation implementation-gaps closure', () => {
         clock: { ...session.run.state.clock, day: 121 },
       },
     };
+    // Termination now pays only for a bankable cover stand, so the fixture
+    // plants a cover rather than a cash crop before exercising termination.
     await invokeTool(session, 'order_input', {
-      product: 'seed-corn',
-      quantity: 1_340_000,
+      product: 'seed-cover_mix',
+      quantity: 3000,
     });
     await invokeTool(session, 'advance_one_day');
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
+    const machineId = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
     const planted = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
-      crop: 'corn',
-      seed_units: 1_340_000,
+      crop: 'cover_mix',
+      seed_units: 3000,
       machine_id: machineId,
       operator: 'W-owner',
     });

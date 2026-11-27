@@ -1,4 +1,5 @@
 /** Defines insurance policies and evaluates coverage, premiums, and insured losses. */
+import { ToolInputError } from '../core/errors.ts';
 import {
   RMA_CROP_PROFILES,
   RMA_DEADLINES,
@@ -13,10 +14,37 @@ import {
 import type { SimClock } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
+import { isFlowerCropId } from './flower-contract.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { NON_BUSHEL_LOT_CODE } from './market-sale-paths.ts';
 import { marketCrop } from './markets.ts';
 import { filedAcreageFor, PROGRAM_DOC_FILED_PREFIX } from './programs.ts';
 import type { FarmState, NoticeState } from './state/types.ts';
+
+/**
+ * Whether a crop policy is still in force for the named crop today.
+ * Purpose: the `insurance_maintained` covenant must not be satisfied by a
+ * lapsed, settled or wrong-crop policy. Owner: insurance domain; every input
+ * is state-derived. Sync: the crop fallback matches `createInsurancePolicy`,
+ * which stores `corn` for legacy policies without an explicit cropId.
+ */
+export function cropPolicyActiveFor(
+  state: FarmState,
+  cropId?: string,
+): boolean {
+  const policies = state.insurance?.policies ?? [];
+  if (cropId === undefined) return policies.length > 0;
+  // Ornamental bunches have no RMA bushel policy. Purpose: a policy label
+  // cannot make one insurable. Owner: insurance-engine. Sync: flower identity
+  // comes from flower-contract; the shared rejection code is canonical.
+  if (isFlowerCropId(cropId)) return false;
+  return policies.some(
+    (policy) =>
+      (policy.cropId ?? 'corn') === cropId &&
+      policy.settledYear !== state.clock.yearIndex &&
+      state.clock.day <= policy.premiumDueDay,
+  );
+}
 
 /** RMA calendar deadlines used by catalog-bound crop policies. */
 export const RMA_INSURANCE_DEADLINES = {
@@ -101,6 +129,10 @@ export interface InsurancePolicy {
   readonly adjusterHoldUntilDay?: number;
   /** Whether claim documents were complete when the loss was reported. */
   readonly claimDocumentsComplete?: boolean;
+  /** Cancelled policies cannot accept reports or settle an indemnity. */
+  readonly status?: 'active' | 'cancelled';
+  /** Crop year this policy was enrolled or renewed for. */
+  readonly coverageYearIndex?: number;
 }
 
 // @lat: [[information-programs#Information, programs, and insurance#Insurance]]
@@ -124,6 +156,11 @@ export function createInsurancePolicy(input: {
     readonly dec10CutoffDay?: number;
   };
 }): InsurancePolicy {
+  if (input.cropId !== undefined && isFlowerCropId(input.cropId)) {
+    throw new ToolInputError(
+      `${NON_BUSHEL_LOT_CODE}: ${input.cropId} is a bunch crop with no bushel insurance program`,
+    );
+  }
   const liability =
     input.aph *
     input.coverageLevel *
@@ -696,6 +733,9 @@ export function cropClaimReadiness(
   day: number,
 ): CropClaimReadiness {
   if (
+    policy.status === 'cancelled' ||
+    (policy.coverageYearIndex !== undefined &&
+      policy.coverageYearIndex !== yearIndex) ||
     policy.claimYearIndex !== yearIndex ||
     policy.claimLossDay === undefined ||
     policy.claimReportedDay === undefined

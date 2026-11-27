@@ -185,8 +185,11 @@ describe('physical delivery and hauling', () => {
     });
     expect(booked.code).toBe('OK');
     const cashBefore = session.run.state.finance.cashCents;
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
+    const truck = session.run.state.machinery.machines.find((machine) =>
+      machine.equipmentId?.startsWith('grain_truck'),
+    );
+    const machineId = truck?.machineId;
+    if (machineId === undefined) throw new Error('missing truck');
 
     const hauled = await invokeTool(session, 'haul_load', {
       fieldId: 'F-001',
@@ -203,7 +206,7 @@ describe('physical delivery and hauling', () => {
       truckLoads: 1,
       distanceKm: 18,
       freightCents: 3_330,
-      queuedBu: 500,
+      queuedBu: 2_250,
       queueWaitHours: 0,
       queueIdleCents: 0,
     });
@@ -290,6 +293,7 @@ describe('physical delivery and hauling', () => {
             quantity: 24,
             unit: 'egg',
             valueCents: 480,
+            origin: { herdId: 'H-001', day: 1, yearIndex: 0 },
           },
         ),
       };
@@ -339,6 +343,7 @@ describe('physical delivery and hauling', () => {
           quantity: 24,
           unit: 'egg',
           valueCents: 480,
+          origin: { herdId: 'H-001', day: 1, yearIndex: 0 },
         },
       ),
     };

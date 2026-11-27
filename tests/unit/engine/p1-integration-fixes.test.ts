@@ -77,9 +77,15 @@ describe('fuel integration', () => {
   test('seed-1 work charges the litres the tank actually loses', async () => {
     const run = await createRun({ seed: '1' });
     const session = createSession(run);
-    const tractor = session.run.state.machinery.machines[0];
-    expect(tractor?.fuelTankL).toBe(70);
+    const tractor = session.run.state.machinery.machines[1];
+    expect(tractor?.fuelTankL).toBe(250);
     if (tractor === undefined) return;
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId: tractor.machineId,
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
+    });
+    expect(configured.code).toBe('OK');
     const fieldId = session.run.state.fields[0]?.id ?? 'F-001';
     const started = await invokeTool(session, 'start_work_order', {
       operation: 'till',
@@ -98,8 +104,8 @@ describe('fuel integration', () => {
     const tankAfter = after.machinery.machines.find(
       (machine) => machine.machineId === tractor.machineId,
     )?.fuelTankL;
-    expect(tankAfter).toBeLessThan(70);
-    const burnedL = 70 - (tankAfter ?? 70);
+    expect(tankAfter).toBeLessThan(250);
+    const burnedL = 250 - (tankAfter ?? 250);
     const posted = accountBalanceCents(after.ledger, 'fuel');
     expect(posted).toBeGreaterThan(0);
     expect(
@@ -134,11 +140,20 @@ describe('fuel integration', () => {
 });
 
 describe('spot sale inventory consumption', () => {
-  test('selling a whole lot removes it instead of leaving a zero-quantity phantom', () => {
+  function pricedState() {
     const state = buildStartingState(catalog);
-    const lot = state.inventory[0];
-    expect(lot).toBeDefined();
-    if (lot === undefined) return;
+    const lot = {
+      id: 'L-SPOT-CORN',
+      productId: 'corn',
+      quantity: 100,
+      unit: 'bu',
+      valueCents: 50_000,
+    };
+    return { state: { ...state, inventory: [lot] }, lot };
+  }
+
+  test('selling a whole lot removes it instead of leaving a zero-quantity phantom', () => {
+    const { state, lot } = pricedState();
     const sold = sellSpotLot(
       state,
       lot.id,
@@ -151,10 +166,7 @@ describe('spot sale inventory consumption', () => {
   });
 
   test('a partial sale keeps a positive remaining lot', () => {
-    const state = buildStartingState(catalog);
-    const lot = state.inventory[0];
-    expect(lot).toBeDefined();
-    if (lot === undefined) return;
+    const { state, lot } = pricedState();
     const sold = sellSpotLot(
       state,
       lot.id,

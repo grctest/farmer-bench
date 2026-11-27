@@ -11,6 +11,7 @@ import {
   headerMismatchAtOrder,
 } from '../engine/harvest.ts';
 import { logisticsFor } from '../engine/harvest-logistics.ts';
+import { flowerStandHarvestReady } from '../engine/phenology.ts';
 import { handHarvestLabourRequirementForCrop } from '../engine/scheduler/capacity.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
@@ -122,11 +123,25 @@ export function createHarvestWorkOrder(
       },
     };
   }
-  if (stand.stage !== 'mature') {
+  // Purpose: repeat-cut flowers book only at `flowering` inside a catalog cut
+  // window with cuts still owed; every other crop keeps the canonical mature
+  // gate. Owner: work-order harvest gating. Sync: uses the same persisted-cycle
+  // helper as zoned fan-out and completion, so a booking cannot select a cut
+  // that settlement would later reject.
+  const isFlowerStand = stand.flowerCutting !== undefined;
+  const ready = isFlowerStand
+    ? flowerStandHarvestReady(stand, state.clock.day, state.clock.yearIndex)
+    : stand.stage === 'mature';
+  if (!ready) {
     return {
       state,
       code: 'CROP_NOT_MATURE',
-      data: { fieldId, cropId: stand.cropId, stage: stand.stage },
+      data: {
+        fieldId,
+        cropId: stand.cropId,
+        stage: stand.stage,
+        ...(isFlowerStand ? { day: state.clock.day } : {}),
+      },
     };
   }
   if (!field.trafficable && !trafficOverride) {
@@ -186,13 +201,16 @@ export function createHarvestWorkOrder(
     return { state, code: 'FIELD_CROP_WORK_PENDING', data: { fieldId } };
   }
   const acres = numberArg(input, 'acres', field.acres);
-  if (acres !== field.acres) {
+  if (!Number.isFinite(acres) || acres <= 0 || acres > field.acres) {
     return {
       state,
-      code: 'VALIDATION_ERROR',
-      data: { reason: 'crop harvest currently requires the full field area' },
+      code: acres > field.acres ? 'CAPACITY_EXCEEDED' : 'VALIDATION_ERROR',
+      data: { fieldId, acres, fieldAcres: field.acres },
     };
   }
+  // A sub-field lift books only its own acres; the unbooked remainder keeps
+  // standing so a later partial order can harvest it at the stored boundary.
+  const partial = acres < field.acres;
   const headerId =
     stringArgAny(input, 'headerId', 'header_id', 'header') || undefined;
   // Explicit acknowledgement that an incompatible header is being forced
@@ -461,7 +479,7 @@ export function createHarvestWorkOrder(
   const proposed = createOperationWorkOrder(
     state,
     'harvest',
-    { ...input, fieldId },
+    { ...input, fieldId, acres },
     effectData,
   );
   const handLabour = handHarvestLabourRequirementForCrop(
@@ -482,6 +500,7 @@ export function createHarvestWorkOrder(
       code: 'QUEUED',
       data: {
         ...asRecord(proposed.data),
+        ...(partial ? { partial: true, bookedAcres: acres } : {}),
         handHarvestLabour: handLabour,
         reason: 'HAND_HARVEST_CREW_REQUIRED',
         enablingTool: 'activate_work_order',
@@ -502,6 +521,7 @@ export function createHarvestWorkOrder(
       ...result,
       data: {
         ...asRecord(result.data),
+        ...(partial ? { partial: true, bookedAcres: acres } : {}),
         ...(frostForecastMinC === undefined
           ? {}
           : { forecastMinC: frostForecastMinC }),
@@ -522,6 +542,7 @@ export function createHarvestWorkOrder(
   const data = asRecord(result.data);
   const enriched: Record<string, unknown> = {
     ...data,
+    ...(partial ? { partial: true, bookedAcres: acres } : {}),
     ...(handLabour === null
       ? {}
       : {

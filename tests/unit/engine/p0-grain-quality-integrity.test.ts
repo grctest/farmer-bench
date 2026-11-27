@@ -272,7 +272,9 @@ describe('P0 grain-quality integrity', () => {
   test('default booking covers a ranked buyer id and competitor occupancy is visible', async () => {
     const run = await createRun({ seed: 'p0-booking' });
     const state: FarmState = evening(run.state, 500);
-    expect(canonicalDeliveryDest('spot_elevator')).toBe('elevator');
+    // Each ranked buyer now owns its own receiving band in the catalog;
+    // the spot elevator books against its own key.
+    expect(canonicalDeliveryDest('spot_elevator')).toBe('spot_elevator');
     const bookedState: FarmState = {
       ...state,
       scheduled: [
@@ -283,7 +285,7 @@ describe('P0 grain-quality integrity', () => {
           dueDay: state.clock.day,
           dueYearIndex: state.clock.yearIndex,
           amountCents: null,
-          productId: 'elevator',
+          productId: canonicalDeliveryDest('spot_elevator'),
           quantity: 500,
           unit: 'bu',
         },
@@ -297,7 +299,9 @@ describe('P0 grain-quality integrity', () => {
         state.clock.yearIndex,
       ),
     ).toBe(500);
-    expect(competitorQueueBuForDay(bookedState, state.clock.day)).toBe(0);
+    expect(
+      competitorQueueBuForDay(bookedState, state.clock.day),
+    ).toBeGreaterThan(0);
     expect(engineBuyerTermsOverrides(bookedState)).toEqual({});
     expect(
       rankHaulDestinations(bookedState, undefined, 'corn', 100).length,
@@ -315,7 +319,8 @@ describe('P0 grain-quality integrity', () => {
         productId: 'corn',
         quantity: 100,
         unit: 'bu',
-        valueCents: 50_000,
+        valueCents: 0,
+        settledValueFactor: 0.98,
         grade: 'US No. 1',
         moisturePct: 14,
         storageStructureId: 'elevator',
@@ -346,7 +351,7 @@ describe('P0 grain-quality integrity', () => {
       ] as number;
     }
     const good = await settleWithStanding('p0-standing-good', 90);
-    const missed = await settleWithStanding('p0-standing-missed', 20);
+    const missed = await settleWithStanding('p0-standing-missed', 50);
     expect(good).toBeGreaterThan(missed);
   });
 

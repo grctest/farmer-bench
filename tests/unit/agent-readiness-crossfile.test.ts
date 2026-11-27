@@ -28,6 +28,7 @@ import {
 } from '../../src/farmbench/runner/results.ts';
 import { listScenarios } from '../../src/farmbench/runner/scenario-library.ts';
 import { communityToolEntries } from '../../src/farmbench/tools/registry/community.ts';
+import { landAuctionsToolEntries } from '../../src/farmbench/tools/registry/land-auctions.ts';
 import { machineryToolEntries } from '../../src/farmbench/tools/registry/machinery.ts';
 import { forageToolEntries } from '../../src/farmbench/tools/registry-work-order-forage.ts';
 
@@ -164,7 +165,10 @@ describe('lease renegotiation and lender covenant', () => {
       },
       reputation: {
         counterparties: {
-          landlord: { ...defaultCounterpartyReputation(), score: 80 },
+          [lease.landlordId ?? 'landlord']: {
+            ...defaultCounterpartyReputation(),
+            score: 80,
+          },
         },
       },
     };
@@ -175,18 +179,38 @@ describe('lease renegotiation and lender covenant', () => {
       { leaseId },
     );
     expect(result.code).toBe('OK');
-    const data = result.data as {
-      installments: readonly [number, number];
-      annualRentCents: number;
+    const negotiation = result.data as {
+      request: {
+        readonly id: string;
+        readonly proposedRentCents: number;
+      };
     };
-    expect(data.annualRentCents).toBeLessThan(1_000_000);
-    expect(data.installments[0] + data.installments[1]).toBe(
-      data.annualRentCents,
+    expect(negotiation.request.proposedRentCents).toBeLessThan(1_000_000);
+    const decided = invokeTool(
+      landAuctionsToolEntries as never,
+      result.state,
+      'decide_rent_renegotiation',
+      { requestId: negotiation.request.id, decision: 'accept' },
     );
-    const parcel = result.state.land.parcels.find(
+    expect(decided.code).toBe('OK');
+    expect(decided.data).toMatchObject({ status: 'accepted' });
+    const agreement = (decided.state.leases?.agreements ?? []).find(
+      (candidate) => candidate.leaseId === leaseId,
+    );
+    const agreedRent = agreement?.annualRentCents;
+    expect(agreedRent).toBe(negotiation.request.proposedRentCents);
+    if (agreedRent === undefined) throw new Error('missing agreed rent');
+    const installments = agreement?.installments;
+    const firstInstallment = installments?.[0];
+    const secondInstallment = installments?.[1];
+    if (firstInstallment === undefined || secondInstallment === undefined) {
+      throw new Error('missing installments');
+    }
+    expect(firstInstallment + secondInstallment).toBe(agreedRent);
+    const parcel = decided.state.land.parcels.find(
       (candidate) => candidate.parcelId === parcelId,
     );
-    expect(parcel?.annualRentCents).toBe(data.annualRentCents);
+    expect(parcel?.annualRentCents).toBe(agreedRent);
   });
 
   test('an uncured covenant default never writes a sentinel loan id', async () => {

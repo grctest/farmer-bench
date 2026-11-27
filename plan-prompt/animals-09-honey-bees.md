@@ -84,7 +84,7 @@ Specifically verify:
 - `src/farmbench/engine/apiary-quality.ts#honeyGrade`, `src/farmbench/engine/apiary-quality.ts#honeyGradeFromHiveState` — that moisture, purity, residue and smoke taint set grade A/B/C and the 1.0/0.9/0.72/0.4 multipliers at settlement (both live in `apiary-quality.ts`, not the nonexistent `apiary-processing.ts`).
 - `src/farmbench/engine/care.ts#CARE_TASK_SPECS`, `src/farmbench/engine/predation.ts#predationRisk` — that `manage_bees` chores bind labour and that any predator interaction with hives is a real seam.
 - `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining` — that treatment withdrawal and colony health block honey and pollination sales where required.
-- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/state/invariants.ts#apiaryStateInvariants` — that `apiary.json` colonies, honey lots, receivables and NAV survive the next tick and the year boundary.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/state/invariants.ts#assertApiaryContracts` — that `apiary.json` colonies, honey lots, receivables and NAV survive the next tick and the year boundary.
 
 ## 5. Scope guardrails
 

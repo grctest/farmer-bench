@@ -27,11 +27,19 @@ import {
   freightCostCents,
   truckLoadsForBushels,
 } from '../../engine/elevator.ts';
+import {
+  FLOWER_HANDLING_CLASS,
+  FLOWER_SALE_UNIT,
+  isFlowerLot,
+} from '../../engine/flower-contract.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
 import { failedStorageSpoilageFactor } from '../../engine/infrastructure-assets.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import { marketCrop } from '../../engine/markets.ts';
-import type { StructureState } from '../../engine/state/storage-state.ts';
+import type {
+  InventoryStorageQualityState,
+  StructureState,
+} from '../../engine/state/storage-state.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   BIN_PREP_COST_CENTS,
@@ -1016,6 +1024,112 @@ function aerateStorage(
     : { state, code: result.code, data: {} };
 }
 
+/**
+ * Places an ornamental bunch lot into cold holding. Purpose: flower bunches
+ * need a published 2-5 C / high-humidity holding record without ever entering
+ * a grain or produce path. Owner: storage tools; Sync: reads the catalog
+ * `ornamental` handling profile and writes `holdingTempC`/`holdingRhPct` on
+ * `storageQuality`; caller grade and price keys are ignored.
+ */
+function holdFlowers(
+  state: FarmState,
+  input: Record<string, unknown>,
+  action: string,
+  context: ToolInvocationContext | undefined,
+): ToolInvocationResult {
+  const lotId = stringArg(input, 'lotId');
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { lotId, reason: 'inventory lot must exist' },
+    };
+  }
+  if (!isFlowerLot(lot) || lot.unit !== FLOWER_SALE_UNIT) {
+    return {
+      state,
+      code: 'NON_ORNAMENTAL_LOT',
+      data: {
+        lotId,
+        unit: lot.unit,
+        handlingClass: lot.storageQuality?.handlingClass ?? null,
+        reason: 'hold_flowers accepts only ornamental lots in bunch units',
+        enablingTool: 'hold_flowers',
+      },
+    };
+  }
+  if (!Number.isFinite(lot.quantity) || lot.quantity <= 0) {
+    return {
+      state,
+      code: 'INVALID_QUANTITY',
+      data: { lotId, reason: 'only positive-quantity flower lots can be held' },
+    };
+  }
+  const profile = context?.catalog?.grainHandling.profiles.find(
+    (candidate) =>
+      candidate.crop_id === lot.productId &&
+      candidate.handling_class === FLOWER_HANDLING_CLASS,
+  );
+  const tempRange = profile?.safe_storage_temperature_c;
+  const rhRange = profile?.safe_storage_relative_humidity_pct;
+  const holdingTempC =
+    tempRange === null || tempRange === undefined
+      ? 4
+      : (tempRange.min + tempRange.max) / 2;
+  const holdingRhPct =
+    rhRange === null || rhRange === undefined
+      ? 92
+      : (rhRange.min + rhRange.max) / 2;
+  const ignoredArgs = [
+    'holdingTempC',
+    'temperatureC',
+    'holdingRhPct',
+    'relativeHumidityPct',
+    'grade',
+    'priceCents',
+  ].filter((key) => input[key] !== undefined);
+  const quality: InventoryStorageQualityState = lot.storageQuality ?? {};
+  return {
+    state: {
+      ...state,
+      inventory: state.inventory.map((candidate) =>
+        candidate.id === lotId
+          ? {
+              ...candidate,
+              storageQuality: {
+                ...quality,
+                cropId: quality.cropId ?? lot.productId,
+                handlingClass: FLOWER_HANDLING_CLASS,
+                holdingTempC,
+                holdingRhPct,
+                ...(quality.storedYearIndex === undefined
+                  ? { storedYearIndex: state.clock.yearIndex }
+                  : {}),
+                ...(quality.storedDay === undefined
+                  ? { storedDay: state.clock.day }
+                  : {}),
+              },
+            }
+          : candidate,
+      ),
+    },
+    code: 'OK',
+    data: {
+      action,
+      lotId,
+      unit: lot.unit,
+      handlingClass: FLOWER_HANDLING_CLASS,
+      holdingTempC,
+      holdingRhPct,
+      holdingSource: profile === undefined ? 'provisional_default' : 'catalog',
+      flowerGrade: quality.flowerQuality?.grade ?? lot.grade ?? null,
+      enablingTool: 'get_storage_status',
+      ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+    },
+  };
+}
+
 function moveStorageLot(
   state: FarmState,
   input: Record<string, unknown>,
@@ -1408,6 +1522,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         if (action === 'aerate') {
           return aerateStorage(state, input, action, context?.seed);
         }
+        if (action === 'hold_flowers') {
+          return holdFlowers(state, input, action, context);
+        }
         if (action === 'move') {
           return moveStorageLot(state, input, action, context);
         }
@@ -1617,17 +1734,17 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
               structureId,
               quantityBu: lotBushels,
               occupiedBu,
-          availableBu,
-          capacityShortfallBu: lotBushels - availableBu,
-          ...storageCapacityWorkOrderBlock(
-            STORAGE_WORK_ORDER_OPERATIONS.store,
-          ),
-        },
-      };
-    }
+              availableBu,
+              capacityShortfallBu: lotBushels - availableBu,
+              ...storageCapacityWorkOrderBlock(
+                STORAGE_WORK_ORDER_OPERATIONS.store,
+              ),
+            },
+          };
+        }
 
-    if (
-      lot.moisturePct !== undefined &&
+        if (
+          lot.moisturePct !== undefined &&
           lot.moisturePct !== null &&
           (!Number.isFinite(lot.moisturePct) ||
             lot.moisturePct < 0 ||

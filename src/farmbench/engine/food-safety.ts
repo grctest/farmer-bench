@@ -73,14 +73,19 @@ export function matchingWithdrawalActive(
   currentTick: number,
   sourceHerdIds: readonly string[] = [],
 ): boolean {
-  if (processedProductResiduePossible(productId)) {
-    if (sourceHerdIds.length === 0) return false;
-    return livestock.some(
+  const sourceHerdMatch = (): boolean =>
+    livestock.some(
       (herd) =>
         sourceHerdIds.includes(herd.id) &&
         herdWithdrawalActive(herd, currentTick),
     );
+  if (processedProductResiduePossible(productId)) {
+    if (sourceHerdIds.length === 0) return false;
+    return sourceHerdMatch();
   }
+  // When a raw lot names its source herd, only that herd's withdrawal can
+  // contaminate it. Callers without lineage keep the species-wide fallback.
+  if (sourceHerdIds.length > 0) return sourceHerdMatch();
   const species = PRODUCT_RESIDUE_SPECIES[productId] ?? [];
   return livestock.some(
     (herd) =>

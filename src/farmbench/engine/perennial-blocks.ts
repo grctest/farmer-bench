@@ -9,15 +9,25 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { lienSaleGuard } from './lender.ts';
-import { sellSpotLot } from './markets.ts';
 import type { FieldState, PerennialBlockState } from './state/field-state.ts';
+import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
+import { consumeInventoryQuantity } from './storage-logistics.ts';
 
 // @lat: [[crops#Orchard and perennial husbandry]]
 declare module './state/field-state.ts' {
   interface PerennialYieldRecord {
     /** Advisory caller observations never enter the biennial yield factor. */
     readonly advisory?: boolean;
+  }
+}
+
+declare module './state/storage-state.ts' {
+  interface InventoryLotState {
+    /** Provisional first-year yield/price basis, never a calibrated quote. */
+    readonly provisional?: boolean;
+    /** Provisional-register constant behind the lot's estimate. */
+    readonly provisionalConstantId?: string;
   }
 }
 
@@ -220,6 +230,16 @@ export function establishBlock(
   if (field.perennialBlock !== undefined) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
+  if (
+    field.cropStand !== undefined ||
+    field.enterpriseUse !== undefined ||
+    field.energyUse !== undefined
+  ) {
+    return {
+      ok: false,
+      code: 'FIELD_OCCUPIED',
+    };
+  }
   const costCents = perennialBlockValueCents(field, cropId, trainingSystem);
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
@@ -408,10 +428,16 @@ export function recordBlockYield(
   const field = state.fields[index];
   const block = field?.perennialBlock;
   if (field === undefined || block === undefined) return state;
+  if (!Number.isFinite(yieldScore) || yieldScore < 0) return state;
+  // An advisory observation never consumes the year's real harvest record.
+  // Only a second record of the same kind collides; this keeps the biennial
+  // mean honest while an observation made before harvest stays harmless.
   if (
-    !Number.isFinite(yieldScore) ||
-    yieldScore < 0 ||
-    block.yieldHistory.at(-1)?.year === clock.yearIndex
+    block.yieldHistory.some(
+      (entry) =>
+        entry.year === clock.yearIndex &&
+        (entry.advisory === true) === advisory,
+    )
   ) {
     return state;
   }
@@ -444,12 +470,21 @@ export function harvestBlock(
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
   const block = field.perennialBlock;
   if (block === undefined) return { ok: false, code: 'NO_PERENNIAL_BLOCK' };
-  const profile = PERENNIAL_PROFILES[block.cropId as PerennialCropId];
+  const cropId = block.cropId as PerennialCropId;
+  const profile = PERENNIAL_PROFILES[cropId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   const age = clock.yearIndex - block.establishedYearIndex + 1;
   if (age < profile.bearingAgeYears) return { ok: false, code: 'NOT_BEARING' };
-  if (block.yieldHistory.at(-1)?.year === clock.yearIndex) {
+  if (
+    block.yieldHistory.some(
+      (entry) => entry.year === clock.yearIndex && entry.advisory !== true,
+    )
+  ) {
     return { ok: false, code: 'ALREADY_HARVESTED' };
+  }
+  const lotId = `FRUIT-${fieldId}-${clock.yearIndex}`;
+  if (state.inventory.some((lot) => lot.id === lotId)) {
+    return { ok: false, code: 'DUPLICATE_LOT' };
   }
   const qualityFactor = perennialBlockFactor(field, clock, seed);
   const yieldFactor =
@@ -476,13 +511,20 @@ export function harvestBlock(
     quantityLb * profile.priceCentsPerLb * gradeFactor,
   );
   const recorded = recordBlockYield(state, fieldId, qualityFactor, clock);
+  const provisional = cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId;
   const lot = {
-    id: `FRUIT-${fieldId}-${clock.yearIndex}`,
+    id: lotId,
     productId: block.cropId,
     quantity: quantityLb,
     unit: 'lb',
     valueCents,
     grade,
+    ...(provisional
+      ? {
+          provisional: true,
+          provisionalConstantId: FAST_BEARING_PERENNIAL_PROVISIONAL.constantId,
+        }
+      : {}),
   };
   return {
     ok: true,
@@ -498,6 +540,9 @@ export function harvestBlock(
       qualityFactor,
       trainingSystemYieldFactor: yieldFactor,
       saleRedirect: ['sell_perennial_fruit'],
+      ...(provisional
+        ? { provisional: FAST_BEARING_PERENNIAL_PROVISIONAL }
+        : {}),
     },
   };
 }
@@ -525,7 +570,12 @@ export function sellPerennialFruitLot(
       };
     }
   | { readonly ok: false; readonly code: string } {
-  const lot = state.inventory.find((item) => item.id === lotId);
+  const lot = state.inventory.find((item) => item.id === lotId) as
+    | (InventoryLotState & {
+        readonly provisional?: boolean;
+        readonly provisionalConstantId?: string;
+      })
+    | undefined;
   if (
     lot === undefined ||
     !isPerennialCropId(lot.productId) ||
@@ -541,32 +591,55 @@ export function sellPerennialFruitLot(
   if (!Number.isSafeInteger(priceCentsPerUnit) || priceCentsPerUnit <= 0) {
     return { ok: false, code: 'INVALID_SALE' };
   }
-  const sale = sellSpotLot(
-    state,
-    lot.id,
-    lot.productId,
-    lot.quantity,
-    priceCentsPerUnit,
+  // Fruit ids are deliberately outside the spot market catalog, so the lot's
+  // recorded quality-adjusted book value settles directly. Routing through
+  // `sellSpotLot` would demand a market quote that cannot exist and strand the
+  // lot with no cash posting.
+  const revenueCents = lot.valueCents;
+  if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
+    return { ok: false, code: 'INVALID_SALE' };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
     clock,
-    0,
-    lot.quantity,
     `Perennial fruit sale: ${lot.productId} (${lot.id})`,
+    [
+      { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
+      {
+        accountId: 'crop_sales',
+        direction: 'credit',
+        amountCents: revenueCents,
+      },
+    ],
   );
   return {
     ok: true,
     state: {
-      ...sale.state,
-      inventory: sale.state.inventory.filter(
-        (item) => item.id !== lot.id || item.quantity > 0,
+      ...state,
+      ledger,
+      inventory: consumeInventoryQuantity(
+        state.inventory,
+        lot.id,
+        lot.quantity,
       ),
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
     },
     data: {
       lotId: lot.id,
       cropId: lot.productId,
       quantity: lot.quantity,
       priceCentsPerUnit,
-      revenueCents: sale.revenueCents,
+      revenueCents,
       grade: lot.grade ?? 'US No. 1',
+      ...(lot.provisional === true
+        ? {
+            provisional: true,
+            provisionalConstantId: lot.provisionalConstantId ?? null,
+          }
+        : {}),
     },
   };
 }
@@ -585,18 +658,20 @@ export function removeBlock(
   if (PERENNIAL_PROFILES[cropId] === undefined) {
     return { ok: false, code: 'UNKNOWN_PRODUCT' };
   }
-  const salvageValueCents = perennialBlockValueCents(
-    field,
-    cropId,
-    block.trainingSystem as TrainingSystem,
+  const structureId = blockStructureId(fieldId);
+  const structure = state.structures.find(
+    (candidate) => candidate.id === structureId,
   );
+  // Salvage tracks the NAV actually carried: the structure's resale value has
+  // already been written down by nightly wear. Crediting the undepreciated
+  // establishment cost would mint cash above the removed asset basis.
+  const salvageValueCents = structure?.resaleValueCents ?? 0;
   const fields = state.fields.map((candidate) => {
     if (candidate.id !== fieldId) return candidate;
     const { perennialBlock: _removed, ...rest } = candidate;
     void _removed;
     return rest;
   });
-  const structureId = blockStructureId(fieldId);
   const ledger = postLedgerEntry(
     state.ledger,
     clock,
@@ -628,6 +703,7 @@ export function removeBlock(
       fieldId,
       cropId,
       salvageValueCents,
+      salvageBasis: 'structure-resale',
       removedStructureId: structureId,
     },
   };
@@ -666,6 +742,67 @@ export function perennialBlockFactor(
   const noise = uniform(seed, 'agronomy.yield_noise', clock.day, phase, 0);
   factor *= 0.97 + noise * 0.03;
   return Math.round(Math.max(0.6, Math.min(1.2, factor)) * 1000) / 1000;
+}
+
+/**
+ * Compact block view for field status and observations. Purpose: a pure block
+ * field has no annual crop stand, so age/crop load must be disclosed from the
+ * block seam itself. Owner: perennial-blocks. Sync: age and years-to-bearing
+ * use the same clock arithmetic as `get_perennial_status`; no block means no
+ * view.
+ */
+export function perennialBlockView(
+  state: FarmState,
+  field: FieldState,
+):
+  | {
+      readonly cropId: PerennialCropId;
+      readonly ageYears: number;
+      readonly yearsToBearing: number;
+      readonly cropLoadPct: number;
+      readonly lastPruneYearIndex: number | null;
+      readonly lastThinYearIndex: number | null;
+      readonly nextTool: string;
+    }
+  | undefined {
+  const block = field.perennialBlock;
+  if (block === undefined) return undefined;
+  const cropId = block.cropId as PerennialCropId;
+  const profile = PERENNIAL_PROFILES[cropId];
+  if (profile === undefined) return undefined;
+  const ageYears = state.clock.yearIndex - block.establishedYearIndex + 1;
+  const lastPrune = block.lastPruneYearIndex;
+  const lastThin = block.lastThinYearIndex;
+  return {
+    cropId,
+    ageYears,
+    yearsToBearing: Math.max(0, profile.bearingAgeYears - ageYears),
+    cropLoadPct: block.cropLoadPct ?? profile.targetCropLoadPct,
+    lastPruneYearIndex: lastPrune ?? null,
+    lastThinYearIndex: lastThin ?? null,
+    nextTool:
+      lastPrune !== state.clock.yearIndex
+        ? 'prune_perennial_block'
+        : lastThin !== state.clock.yearIndex
+          ? 'thin_perennial_fruit'
+          : 'harvest_perennial_block',
+  };
+}
+
+/**
+ * Live quality factor for a pure block field. Purpose: `agronomy.ts` can only
+ * reach `perennialBlockFactor` through an annual crop stand, which a dedicated
+ * block never has; this wrapper makes the care/load/biennial factor observable
+ * and is the single settlement consumer in `harvestBlock`. Owner:
+ * perennial-blocks. Sync: returns exactly 1 when the field has no block.
+ */
+export function perennialQualityFactorForField(
+  state: FarmState,
+  field: FieldState,
+  seed = 'farmbench',
+): number {
+  if (field.perennialBlock === undefined) return 1;
+  return perennialBlockFactor(field, state.clock, seed);
 }
 
 /** Days past the end of an inclusive wrap-around window, zero while inside it. */

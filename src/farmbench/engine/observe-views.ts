@@ -1,3 +1,6 @@
+import certificationCatalog from '../catalog/data/certifications/certifications.json' with {
+  type: 'json',
+};
 import coverMixCatalog from '../catalog/data/crops/cover_mix.json' with {
   type: 'json',
 };
@@ -33,6 +36,7 @@ import {
   varroaSeasonFactor,
 } from './apiary-quality.ts';
 import {
+  automationAssetConditionAlerts,
   automationLoadKw,
   automationLoadWithinBackup,
 } from './automation-assets.ts';
@@ -119,6 +123,7 @@ import {
   customWorkBuyerStanding,
   publishedCustomWorkOffers,
 } from './finance.ts';
+import { FLOWER_SALE_UNIT, isFlowerLot } from './flower-contract.ts';
 import {
   apiarySaleBlocked,
   traceabilityComplete,
@@ -197,11 +202,13 @@ import {
   noticeEnablingTool,
   obligationDeadline,
   perennialPaybackAlerts,
+  postharvestAlerts,
   previousDayResult,
   resolveDate,
   salesAlertEnablingTool,
   scheduledDeadline,
   valueAddedAlerts,
+  weedManagementAlerts,
 } from './observe-alerts.ts';
 import { operationsLogAlerts } from './operations-log.ts';
 import { optionNightMark } from './options.ts';
@@ -211,14 +218,21 @@ import {
   parcelSaleQuoteCents,
 } from './parcel-transfers.ts';
 import { perennialBlockAlerts } from './perennial-blocks.ts';
+import { pestObservationAlerts } from './pests.ts';
 import {
   alfalfaForageStageForGdd,
   coverMixBiomassKgHa,
   coverMixStageForStand,
 } from './phenology.ts';
+import {
+  type GradedLotState,
+  POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
+  POSTHARVEST_LINES,
+} from './postharvest.ts';
 import { poultryAlerts } from './poultry.ts';
 import {
   installedAutomationLoadKw,
+  lowGeneratorReserveAlert,
   powerExportQuoteCents,
 } from './power-system.ts';
 import { predationAlerts } from './predation.ts';
@@ -252,6 +266,7 @@ import {
   soilTrafficabilityReason,
   waterFilledPoreSpace,
 } from './soil.ts';
+import { amendmentAlerts as soilAmendmentAlerts } from './soil-amendments.ts';
 import { stoneBruiseRiskPct, stoneCeilingByCrop } from './soil-grading.ts';
 import { specialtyProgrammePremiumCentsPerBu } from './specialty-contracts.ts';
 import { speciesChoreAlerts } from './species-husbandry.ts';
@@ -288,6 +303,7 @@ import {
   forecastWeatherWithConfidence,
   NEUTRAL_RELATIVE_HUMIDITY_PCT,
   weatherForField,
+  weatherForRunDay,
 } from './weather.ts';
 import { wildlifeAlerts } from './wildlife.ts';
 import { assessWorkWindow, workWindowAlerts } from './work-windows.ts';
@@ -335,6 +351,11 @@ const SALES_SLICE_PRUNE_ORDER: readonly (keyof SalesObservation)[] = [
 /** Mutable build shape for the read-only published observation slices. */
 type SalesSliceDraft = {
   -readonly [K in keyof SalesObservation]?: SalesObservation[K];
+} & {
+  programHints?: readonly {
+    readonly id: string;
+    readonly enablingTool: string;
+  }[];
 };
 
 /** Applies the bounded, deterministic sales-slice character budget. */
@@ -424,12 +445,15 @@ function grainStorageView(state: FarmState): StorageObservation {
   const lotRows = storedLots.slice(0, MAX_STORAGE_SLICE_ROWS).map((lot) => {
     const quality = lot.storageQuality;
     const rootLot = quality !== undefined && isRootWeightUnit(lot.unit);
+    const flowerLot = isFlowerLot(lot);
     const holding = rootLot
       ? rootHoldingWindowStatus(lot, state.clock)
       : undefined;
-    const grainReadout = !rootLot
-      ? grainStorageRiskReadout(lot, lot.grainTemperatureC ?? 25)
-      : undefined;
+    const grainReadout =
+      !rootLot && !flowerLot
+        ? grainStorageRiskReadout(lot, lot.grainTemperatureC ?? 25)
+        : undefined;
+    const flower = flowerLot ? quality?.flowerQuality : undefined;
     return {
       lotId: lot.id,
       productId: lot.productId,
@@ -470,6 +494,19 @@ function grainStorageView(state: FarmState): StorageObservation {
                 ? 'sell_spot'
                 : 'store_grain',
           }),
+      ...(flowerLot
+        ? {
+            flowerGrade: flower?.grade ?? lot.grade ?? null,
+            vaseLifeDaysRemaining: flower?.remainingVaseLifeDays ?? null,
+            turgorPct: flower?.turgorPct ?? null,
+            damagePct: flower?.damagePct ?? null,
+            flowerUnit: FLOWER_SALE_UNIT,
+            enablingTool:
+              quality === undefined
+                ? 'hold_flowers'
+                : 'process_value_added_batch',
+          }
+        : {}),
     };
   });
   const rootAlerts = storedLots.flatMap((lot) => {
@@ -546,7 +583,9 @@ function elevatorDockagePreview(
     10_000;
   const risk =
     typeof lot.moisturePct === 'number'
-      ? mycotoxinRiskIndex(lot.moisturePct, 20, lot.wetHoldingHours ?? 0)
+      ? mycotoxinRiskIndex(lot.moisturePct, 20, lot.wetHoldingHours ?? 0, {
+          donRiskPct: lot.donRiskPct,
+        })
       : 0;
   return {
     crackedGrainPct,
@@ -596,6 +635,7 @@ export function buildSalesObservationSlices(
                 quality.moisturePct,
                 20,
                 lot.wetHoldingHours ?? 0,
+                { donRiskPct: lot.donRiskPct },
               ),
             );
       const moisturePreview =
@@ -868,13 +908,27 @@ export function buildSalesObservationSlices(
     state.extendedSystems?.certifications?.applications ?? []
   )
     .slice(0, SALES_SLICE_LIMIT)
-    .map((application) => ({
-      id: application.id,
-      certificationId: application.certificationId,
-      status: certificationStatusFromState(application, clock),
-      recordCount: application.recordCount,
-      enablingTool: 'get_certifications',
-    }));
+    .map((application) => {
+      const definition = certificationCatalog.certifications.find(
+        (item) => item.id === application.certificationId,
+      );
+      const expectedRecords = definition?.annual_record_requirement ?? 0;
+      const recordsComplete = application.recordCount >= expectedRecords;
+      return {
+        id: application.id,
+        certificationId: application.certificationId,
+        status: certificationStatusFromState(application, clock),
+        recordCount: application.recordCount,
+        expectedRecords,
+        recordsComplete,
+        cropIds: [...(definition?.crop_ids ?? [])],
+        feeCentsPerAcre: definition?.fee_cents_per_acre ?? 0,
+        premiumPct: definition?.premium_pct ?? 0,
+        enablingTool: recordsComplete
+          ? 'get_certifications'
+          : 'log_certification_record',
+      };
+    });
   const identityPreserved = state.inventory
     .filter(
       (lot) =>
@@ -910,6 +964,17 @@ export function buildSalesObservationSlices(
             .slice(0, SALES_SLICE_LIMIT),
           enablingTool: 'get_chain_audit',
         };
+  const enrolledPrograms = state.programsState?.applications ?? [];
+  if (enrolledPrograms.length > 0) {
+    slices.programHints = enrolledPrograms
+      .slice(0, SALES_SLICE_LIMIT)
+      .map((application) => ({
+        id: application,
+        enablingTool: application.startsWith('crp:')
+          ? 'enroll_crp'
+          : 'get_programs',
+      }));
+  }
   if (
     certifications.length > 0 ||
     identityPreserved.length > 0 ||
@@ -2293,11 +2358,26 @@ export function buildObservationContext(
   const externalities = projectExternalities(state);
   const seedForWeather = options.seed;
   let todayWeather: ReturnType<typeof dailyWeather> | undefined;
-  if (seedForWeather !== undefined) {
+  if (seedForWeather === undefined) {
+    todayWeather = undefined;
+  } else {
     try {
-      todayWeather = dailyWeather(seedForWeather, clock.day);
+      // Settlement prices solar with weatherForRunDay (regime-adjusted); the
+      // observation must publish that same signal so solarMjToday explains the
+      // energy payout. A seeded run without a resolvable regime falls back to
+      // the raw daily curve.
+      todayWeather = weatherForRunDay({
+        seed: seedForWeather,
+        climate: state.climate,
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+      });
     } catch {
-      todayWeather = undefined;
+      try {
+        todayWeather = dailyWeather(seedForWeather, clock.day);
+      } catch {
+        todayWeather = undefined;
+      }
     }
   }
   const weatherView = projectWeatherView(state, seedForWeather, todayWeather);
@@ -2782,6 +2862,7 @@ export function buildObservationTail(
         ]
       : [];
   const zoneAlerts = zoneBriefingAlerts(state);
+  const generatorReserveAlert = lowGeneratorReserveAlert(state);
   const allAlerts: AlertObservation[] = [
     ...alerts,
     ...reviewBacklogAlert,
@@ -2816,6 +2897,17 @@ export function buildObservationTail(
     ...harvestLogisticsAlerts(state),
     ...herdWorkAlerts(state),
     ...valueAddedAlerts(state),
+    ...postharvestAlerts(state),
+    ...weedManagementAlerts(state),
+    ...pestObservationAlerts(state),
+    ...soilAmendmentAlerts(state),
+    ...automationAssetConditionAlerts(state).map((alert) => ({
+      ...alert,
+      kind: 'event' as const,
+    })),
+    ...(generatorReserveAlert === undefined
+      ? []
+      : [{ ...generatorReserveAlert, kind: 'event' as const }]),
     ...enterpriseAlerts(state),
     ...communityAlerts(state),
     ...environmentalReadinessAlerts(state, todayWeather),
@@ -3290,6 +3382,45 @@ export function buildObservationTail(
             postharvestSeam.processedKg?.[`${clock.yearIndex}:${clock.day}`] ??
               {},
           ).reduce((total, value) => total + (value || 0), 0),
+          // Dated graded lots and per-line capacity are state-derived so an
+          // agent can see a near-capacity line or a lot past its shelf life
+          // before choosing the next processing or sale tool.
+          lines: postharvestSeam.lines.map((line) => ({
+            id: line.id,
+            kind: line.kind,
+            capacityKgPerDay:
+              POSTHARVEST_LINES[line.kind]?.capacityKgPerDay ?? 0,
+            remainingKg: Math.max(
+              0,
+              (POSTHARVEST_LINES[line.kind]?.capacityKgPerDay ?? 0) -
+                (postharvestSeam.processedKg?.[
+                  `${clock.yearIndex}:${clock.day}`
+                ]?.[line.id] ?? 0),
+            ),
+          })),
+          gradedLots: state.inventory
+            .filter((lot) => (lot as GradedLotState).gradedAtDay !== undefined)
+            .slice(0, SALES_SLICE_LIMIT)
+            .map((lot) => {
+              const graded = lot as GradedLotState;
+              return {
+                lotId: graded.id,
+                grade: graded.grade ?? null,
+                ageDays: Math.max(
+                  0,
+                  (clock.yearIndex -
+                    (graded.gradedAtYearIndex ?? clock.yearIndex)) *
+                    365 +
+                    clock.day -
+                    (graded.gradedAtDay ?? clock.day),
+                ),
+                shelfLifeDays:
+                  graded.gradedShelfLifeDays ??
+                  POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
+                spoiled: graded.gradedSpoiled === true,
+                enablingTool: 'sell_direct',
+              };
+            }),
         };
   const transplantSeam = state.extendedSystems?.transplants;
   const transplantView =

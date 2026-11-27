@@ -91,6 +91,10 @@ function invoke(name: string, state: FarmState, args: Record<string, unknown>) {
   return tool.invoke(state, args, { catalog, seed: SEED });
 }
 
+function dataOf(result: { readonly data: unknown }): Record<string, unknown> {
+  return result.data as Record<string, unknown>;
+}
+
 function collect(state: FarmState, args: Record<string, unknown> = {}) {
   return invoke('manage_livestock', state, {
     action: 'collect',
@@ -204,12 +208,13 @@ describe('MP-03 lease expiry and auction guard', () => {
       machineId: 'M-LEASED',
     });
     expect(bought.code).toBe('OK');
+    const leaseId = String(dataOf(bought)['machineId']);
     const leased = bought.state.machinery.machines.find(
-      (machine) => machine.machineId === 'M-LEASED',
+      (machine) => machine.machineId === leaseId,
     );
     expect(leased?.leased).toBe(true);
     const listed = invoke('list_machine_auction', bought.state, {
-      machineId: 'M-LEASED',
+      machineId: leaseId,
       reservePriceCents: 100,
     });
     expect(listed.code).toBe('LEASED_MACHINE');
@@ -217,7 +222,7 @@ describe('MP-03 lease expiry and auction guard', () => {
       ...bought.state,
       machinery: {
         machines: bought.state.machinery.machines.map((machine) =>
-          machine.machineId === 'M-LEASED'
+          machine.machineId === leaseId
             ? {
                 ...machine,
                 leaseExpiryYearIndex: 0,
@@ -234,7 +239,7 @@ describe('MP-03 lease expiry and auction guard', () => {
     });
     expect(
       returned.machinery.machines.some(
-        (machine) => machine.machineId === 'M-LEASED',
+        (machine) => machine.machineId === leaseId,
       ),
     ).toBe(false);
     expect(

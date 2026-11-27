@@ -56,6 +56,30 @@ function worker(options: WorkerOpts = {}) {
   };
 }
 
+/** Adds earned specialties and the PPE stock required to bind machine orders. */
+function crewed(
+  state: FarmState,
+  seams: readonly {
+    readonly workerId: string;
+    readonly specialty: 'machine_operator' | 'spray_hand';
+  }[],
+): FarmState {
+  return {
+    ...state,
+    workerSeams: [...(state.workerSeams ?? []), ...seams],
+    extendedSystems: {
+      ...state.extendedSystems,
+      labourCompliance: {
+        filings: state.extendedSystems?.labourCompliance?.filings ?? [],
+        ppe: [
+          ...(state.extendedSystems?.labourCompliance?.ppe ?? []),
+          { ppeId: 'applicator_respirator', quantity: 10 },
+        ],
+      },
+    },
+  };
+}
+
 /** Proposed order fixture on the first field. */
 function proposed(
   state: FarmState,
@@ -176,15 +200,18 @@ describe('role/cert matching matrix: booking', () => {
     expect(book(wpsOnly, proposed(state, 'WO-S3', 'spray'), 'W-1').code).toBe(
       'NOT_CERTIFIED',
     );
-    const both = {
-      ...state,
-      labour: {
-        workers: [
-          worker({ certifications: ['sprayer_applicator', 'wps_handler'] }),
-        ],
-        wagesPayableCents: 0,
+    const both = crewed(
+      {
+        ...state,
+        labour: {
+          workers: [
+            worker({ certifications: ['sprayer_applicator', 'wps_handler'] }),
+          ],
+          wagesPayableCents: 0,
+        },
       },
-    };
+      [{ workerId: 'W-1', specialty: 'spray_hand' }],
+    );
     expect(book(both, proposed(state, 'WO-S4', 'spray'), 'W-1').code).toBe(
       'OK',
     );
@@ -203,10 +230,13 @@ describe('role/cert matching matrix: booking', () => {
       ).toBe('INSUFFICIENT_SKILL');
     }
     // Short elevator run stays inside the 150-mile exemption: no CDL needed.
-    const skilled = {
-      ...state,
-      labour: { workers: [worker({ skill: 1 })], wagesPayableCents: 0 },
-    };
+    const skilled = crewed(
+      {
+        ...state,
+        labour: { workers: [worker({ skill: 1 })], wagesPayableCents: 0 },
+      },
+      [{ workerId: 'W-1', specialty: 'machine_operator' }],
+    );
     expect(
       book(skilled, proposed(state, 'WO-HAUL-NEAR', 'haul'), 'W-1').code,
     ).toBe('OK');
@@ -217,45 +247,57 @@ describe('role/cert matching matrix: booking', () => {
         distanceKm: 500,
       }).code,
     ).toBe('OK');
-    const cdl = {
-      ...state,
-      labour: {
-        workers: [worker({ skill: 1, certifications: ['cdl'] })],
-        wagesPayableCents: 0,
+    const cdl = crewed(
+      {
+        ...state,
+        labour: {
+          workers: [worker({ skill: 1, certifications: ['cdl'] })],
+          wagesPayableCents: 0,
+        },
       },
-    };
+      [{ workerId: 'W-1', specialty: 'machine_operator' }],
+    );
     expect(
       book(cdl, proposed(state, 'WO-HAUL-CDL', 'haul'), 'W-1', {
         distanceKm: 500,
       }).code,
     ).toBe('OK');
     // A tight per-worker exemption radius also triggers the CDL gate.
-    const tightExempt = {
-      ...state,
-      labour: { workers: [worker({ skill: 1 })], wagesPayableCents: 0 },
-      workerSeams: [{ workerId: 'W-1', cdlExemptMiles: 5 }],
-    };
-    expect(
-      book(tightExempt, proposed(state, 'WO-HAUL-TIGHT', 'haul'), 'W-1').code,
-    ).toBe('REGULATORY_BLOCK');
+    const tightExempt = crewed(
+      {
+        ...state,
+        labour: { workers: [worker({ skill: 1 })], wagesPayableCents: 0 },
+        workerSeams: [
+          { workerId: 'W-1', cdlExemptMiles: 5, specialty: 'machine_operator' },
+        ],
+      },
+      [],
+    );
+    const tightOrder = proposed(state, 'WO-HAUL-TIGHT', 'haul');
+    const tightBooking = book(tightExempt, tightOrder, 'W-1');
+    expect(tightBooking.code).toBe('INSUFFICIENT_SKILL');
+    expect(tightBooking.state.workOrders[0]?.status).toBe('proposed');
   });
 
   test('till is the control: no cert, no skill, no CDL gate', () => {
     const state = buildStartingState(catalog);
-    const bare = {
-      ...state,
-      labour: {
-        workers: [worker({ skill: 0.3, certifications: [] })],
-        wagesPayableCents: 0,
+    const bare = crewed(
+      {
+        ...state,
+        labour: {
+          workers: [worker({ skill: 1, certifications: [] })],
+          wagesPayableCents: 0,
+        },
       },
-    };
+      [{ workerId: 'W-1', specialty: 'machine_operator' }],
+    );
     expect(book(bare, proposed(state, 'WO-TILL', 'till'), 'W-1').code).toBe(
       'OK',
     );
   });
 
   test('the owner is cert-exempt but injury and exhaustion still block', () => {
-    const state = buildStartingState(catalog);
+    const state = crewed(buildStartingState(catalog), []);
     expect(
       book(state, proposed(state, 'WO-OWNER-SPRAY', 'spray'), 'W-owner').code,
     ).toBe('OK');
@@ -422,7 +464,9 @@ describe('role/cert matching matrix: auto-dispatch and resume', () => {
         workers: [worker({ id: 'W-1', skill: 1, certifications: ['cdl'] })],
         wagesPayableCents: 0,
       },
-      workerSeams: [{ workerId: 'W-1', cdlExemptMiles: 5 }],
+      workerSeams: [
+        { workerId: 'W-1', cdlExemptMiles: 5, specialty: 'machine_operator' },
+      ],
     };
     expect(
       dispatchTo(
@@ -508,7 +552,14 @@ describe('role/cert matching matrix: auto-dispatch and resume', () => {
         ],
         wagesPayableCents: 0,
       },
-      workerSeams: [{ workerId: 'W-plain', cdlExemptMiles: 5 }],
+      workerSeams: [
+        {
+          workerId: 'W-plain',
+          cdlExemptMiles: 5,
+          specialty: 'machine_operator',
+        },
+        { workerId: 'W-cdl', specialty: 'machine_operator' },
+      ],
     };
     // Spray: applicator cert alone is not enough; WPS completes it.
     expect(operatorQualifiedForOperation(withHands, 'W-spray', 'spray')).toBe(

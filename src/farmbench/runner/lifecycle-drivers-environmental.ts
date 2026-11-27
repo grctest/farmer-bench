@@ -33,12 +33,27 @@ function applyEnvironmentalLens(
   const careful = arm === 'careful';
   switch (lens) {
     case 'structure_condition':
+      // NAV prices a structure at its full-condition resale basis and books a
+      // single write-down from the persisted resale value. Vary that persisted
+      // basis (not just the cosmetic condition) so the careful arm carries the
+      // above-control NAV the counterfactual promises.
       return {
         ...state,
-        structures: state.structures.map((structure) => ({
-          ...structure,
-          condition: careful ? 100 : 10,
-        })),
+        structures: state.structures.map((structure) => {
+          const basis =
+            (
+              structure as typeof structure & {
+                readonly fullResaleValueCents?: number;
+              }
+            ).fullResaleValueCents ?? structure.resaleValueCents;
+          return {
+            ...structure,
+            condition: careful ? 100 : 10,
+            resaleValueCents: careful
+              ? Math.round(basis)
+              : Math.round(basis * 0.1),
+          };
+        }),
       };
     case 'soil_fertility':
       return {
@@ -1435,20 +1450,89 @@ function landLens(
   );
 }
 
-/** All 113 audit lenses with a priced, fixed-seed counterfactual seam. */
-export const COUNTERFACTUAL_LENSES: readonly LensCounterfactualSpec[] =
-  COUNTERFACTUAL_SPECS.map((spec) => ({
-    ...spec,
-    family:
-      spec.family === 'sales' || /^\d/.test(spec.id)
-        ? 'sales'
-        : 'environmental',
-  }));
-
 /** Marks a lane whose mechanic is advisory-only and whose seam is a priced proxy. */
 function proxyLens(spec: LensCounterfactualSpec): LensCounterfactualSpec {
   return { ...spec, proxy: true };
 }
+
+/**
+ * Flower buyer lenses. Purpose: the prompt suite publishes one priced proxy
+ * lane per flower buyer strategy so its economic claim is compared on the same
+ * fixed seed as the other sales prompts. Owner: runner counterfactual harness.
+ * Sync: ids must match the numeric prefixes in sales-prompts/59-65.
+ */
+const FLOWER_SALES_LENSES: readonly LensCounterfactualSpec[] = [
+  proxyLens(
+    marketLens(
+      '59-florist-direct-bunch-farmer',
+      'florist direct bunch quote (priced proxy)',
+      620,
+      300,
+    ),
+  ),
+  proxyLens(
+    marketLens(
+      '60-flower-cull-compost-farmer',
+      'flower cull disposal avoidance (priced proxy)',
+      460,
+      300,
+    ),
+  ),
+  proxyLens(
+    marketLens(
+      '61-flower-bouquet-value-added-farmer',
+      'bouquet value-added quote (priced proxy)',
+      640,
+      300,
+    ),
+  ),
+  proxyLens(
+    marketLens(
+      '62-flower-specialty-contract-farmer',
+      'florist contract quote (priced proxy)',
+      580,
+      300,
+    ),
+  ),
+  proxyLens(
+    marketLens(
+      '63-flower-grade-premium-farmer',
+      'florist grade premium (priced proxy)',
+      610,
+      300,
+    ),
+  ),
+  proxyLens(
+    marketLens(
+      '64-flower-holiday-demand-farmer',
+      'holiday flower demand pulse (priced proxy)',
+      650,
+      300,
+    ),
+  ),
+  proxyLens(
+    marketLens(
+      '65-oilseed-sunflower-buyer-farmer',
+      'sunflower oil manufacturer quote (priced proxy)',
+      560,
+      300,
+    ),
+  ),
+];
+
+/** All 120 audit lenses with a priced, fixed-seed counterfactual seam. */
+export const COUNTERFACTUAL_LENSES: readonly LensCounterfactualSpec[] = [
+  ...COUNTERFACTUAL_SPECS.map(
+    (spec): LensCounterfactualSpec => ({
+      ...spec,
+      family:
+        spec.family === 'sales' || /^\d/.test(spec.id)
+          ? 'sales'
+          : 'environmental',
+    }),
+  ),
+  ...FLOWER_SALES_LENSES,
+];
 
 const FUEL_TIER_MIN_LITRES = FUEL_BULK_DISCOUNT_TIERS[0]?.minLitres ?? 1_000;
 const FUEL_TIER_DISCOUNT_RATE = FUEL_BULK_DISCOUNT_TIERS[0]?.discountRate ?? 0;
@@ -1465,6 +1549,35 @@ const V6_FUEL_TIER_LOT = lotTransform((arm) => ({
   valueCents: choose(arm, FUEL_TIER_DISCOUNT_CENTS, 0),
   grade: 'A',
 }));
+
+/**
+ * Prices a field-care decision against its control with a named proxy lot.
+ * Purpose: advisory weed, carryover and resistance mechanics have no direct
+ * settlement credit, so the lane prices the avoided loss rather than claiming
+ * a state write the engine never books. Owner: runner counterfactual harness.
+ * Sync: the field seam mirrors the persisted weed/carryover bands; the lot is
+ * the priced proxy consumed by `lensMetric`.
+ */
+function weedCareLens(
+  id: string,
+  seam: string,
+  careful: Patch,
+  control: Patch,
+  carefulValueCents: number,
+  controlValueCents: number,
+): LensCounterfactualSpec {
+  const field = fieldTransform((arm) => choose(arm, careful, control));
+  const priced = lotTransform((arm) => ({
+    id: 'CF-WEED-LOT',
+    productId: 'corn',
+    quantity: 100,
+    valueCents: choose(arm, carefulValueCents, controlValueCents),
+    grade: 'A',
+  }));
+  return lensSpec(id, 'environmental', seam, GOOD_BAD, (state, arm) =>
+    priced(field(state, arm), arm),
+  );
+}
 
 // @lat: [[v6-remediation#Evidence and counterfactual lanes]]
 /**
@@ -1566,6 +1679,65 @@ export const V6_PERSONA_LENSES: readonly LensCounterfactualSpec[] = [
       SOUND,
       WORN,
       ['chores-done', 'chores-skipped'],
+    ),
+  ),
+  proxyLens(
+    lotLens(
+      'v6-paid-weather-service-farmer',
+      'infoNetwork.subscriptionRecords + cash (weather_premium fee/fidelity proxy)',
+      {
+        id: 'CF-WEATHER-LOT',
+        productId: 'weather_service',
+        valueCents: 18_000,
+        grade: 'A',
+      },
+      {
+        id: 'CF-WEATHER-LOT',
+        productId: 'weather_service',
+        valueCents: 0,
+        grade: 'A',
+      },
+      ['subscribed', 'unsubscribed'],
+      'weather_service',
+    ),
+  ),
+  proxyLens(
+    herdLens(
+      'v6-veterinarian-farmer',
+      'herd health + value (issue_vet_script early-care proxy)',
+      { ...HEALTHY, valueCents: 140_000 },
+      { ...WEAK, valueCents: 70_000 },
+      ['vet-care', 'no-vet-care'],
+    ),
+  ),
+  proxyLens(
+    weedCareLens(
+      'v6-weed-seedbank-care-farmer',
+      'field.weedSeedbank + priced yield (scout/control care-vs-control proxy)',
+      { weedSeedbank: 0.1 },
+      { weedSeedbank: 0.9 },
+      150_000,
+      70_000,
+    ),
+  ),
+  proxyLens(
+    weedCareLens(
+      'v6-herbicide-carryover-care-farmer',
+      'field.herbicideCarryover + priced yield (crop-guide care-vs-control proxy)',
+      { herbicideCarryover: 0.05 },
+      { herbicideCarryover: 0.8 },
+      150_000,
+      70_000,
+    ),
+  ),
+  proxyLens(
+    weedCareLens(
+      'v6-spray-resistance-care-farmer',
+      'field spray passes + priced yield (mode-rotation care-vs-control proxy)',
+      { sprayApplications: 1 },
+      { sprayApplications: 12 },
+      150_000,
+      70_000,
     ),
   ),
 ];

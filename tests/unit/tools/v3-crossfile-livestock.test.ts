@@ -46,8 +46,11 @@ describe('v3 cross-file livestock wiring', () => {
       (candidate) =>
         candidate.id === (bought.data as { herdId: string }).herdId,
     );
-    expect((bought.data as { ageDays: number | null }).ageDays).toBeNull();
-    expect(herd?.daysSinceBirth).toBeUndefined();
+    expect((bought.data as { ageDays: number }).ageDays).toBe(180);
+    expect(herd?.daysSinceBirth).toBe(180);
+    expect((bought.data as { ignoredArgs: string[] }).ignoredArgs).toContain(
+      'adult',
+    );
     for (const record of Object.values(
       bought.state.genetics?.records ?? {},
     ) as { bornYearIndex?: number; bornDay?: number }[]) {

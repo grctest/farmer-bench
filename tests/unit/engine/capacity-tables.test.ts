@@ -71,7 +71,7 @@ describe('phase capacity tables against Plan 01 and 09', () => {
         crew: 0,
         machines: 0,
         trucks: 0,
-        crewHours: 0,
+        crewHours: 6,
         machineHours: 0,
         truckHours: 0,
       },

@@ -51,6 +51,7 @@ describe('domain rejection status mapping', () => {
     if (enrolled === undefined) throw new Error('missing enrollment tool');
     const withAsset: FarmState = {
       ...state,
+      clock: { ...state.clock, day: 100 },
       structures: [
         ...(state.structures ?? []),
         {

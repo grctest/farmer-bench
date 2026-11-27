@@ -222,11 +222,11 @@ describe('state-derived IP identity evidence', () => {
       refugeAcres: 20,
       refugeTotalAcres: 100,
     });
+    // Identity evidence is state-derived; caller-supplied off-type/cleanout
+    // numbers are no longer accepted tool arguments.
     const sampled = await invokeTool(session, 'sample_lot', {
       lotId: 'L-HARVEST-IP',
       contractId: 'SPEC-TEST-IP',
-      offTypePct: 99,
-      cleanoutHoursLogged: 0,
     });
     expect(sampled.code).toBe('OK');
     const data = sampled.data as Record<string, unknown>;
@@ -389,6 +389,20 @@ describe('state-derived IP identity evidence', () => {
       ...run.state,
       clock: { ...run.state.clock, phase: 'morning' },
       finance: { ...run.state.finance, cashCents: 10_000_000 },
+      reputation: {
+        ...(run.state.reputation ?? { counterparties: {} }),
+        counterparties: {
+          ...(run.state.reputation?.counterparties ?? {}),
+          input_supplier: {
+            score: 100,
+            defaults: 0,
+            violations: 0,
+            lastUpdateYearIndex: 0,
+            lastUpdateDay: 1,
+            lastReason: 'trusted supplier fixture',
+          },
+        },
+      },
     };
     const product = {
       id: 'seed-corn',

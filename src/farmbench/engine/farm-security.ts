@@ -9,6 +9,10 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import { installedSecurityCameras } from './automation-assets.ts';
 import type { SimClock } from './clock.ts';
+import {
+  type InfrastructureAssetKind,
+  infrastructureKindFactor,
+} from './infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { powerAvailable } from './power-system.ts';
 import type { FarmState } from './state/types.ts';
@@ -61,6 +65,45 @@ export const CAMERA_LOSS_SHARE = 0.25;
 /** Cost of one patrol or alarm investigation. */
 export const PATROL_COST_CENTS = 1_200;
 export const INVESTIGATION_COST_CENTS = 800;
+
+/**
+ * Published realized-loss uplift when a perimeter asset is degraded or
+ * failed. Purpose: a broken fence or gate must cost the agent something in the
+ * theft path, not only emit a notice. Owner: farm-security. Sync: multipliers
+ * apply to the condition-derived `infrastructureKindFactor`, so a healthy
+ * asset adds nothing and repair restores the legacy deterrence.
+ */
+export const THEFT_UPLIFT_BY_ASSET: Readonly<
+  Partial<Record<InfrastructureAssetKind, number>>
+> = { fence: 0.35, gate: 0.2 };
+
+/**
+ * Realized-loss multiplier from failed fence/gate infrastructure. Purpose:
+ * one shared read for `theftDeterrenceFactor` and status/alerts so the theft
+ * consequence and its disclosure cannot disagree. Owner: farm-security. Sync:
+ * capped at 2x so many broken assets cannot mint unbounded loss.
+ */
+export function theftExposureFactor(state: FarmState): number {
+  const factor = (
+    Object.keys(THEFT_UPLIFT_BY_ASSET) as InfrastructureAssetKind[]
+  ).reduce((total, kind) => {
+    const uplift = THEFT_UPLIFT_BY_ASSET[kind] ?? 0;
+    const service = infrastructureKindFactor(state, kind);
+    return total * (1 + uplift * (1 - service));
+  }, 1);
+  return Math.round(Math.min(2, factor) * 1000) / 1000;
+}
+
+/** Failed perimeter assets that raise realized theft loss. */
+export function failedPerimeterAssetIds(state: FarmState): readonly string[] {
+  return (state.extendedSystems?.infrastructure?.assets ?? [])
+    .filter(
+      (asset) =>
+        asset.failed === true &&
+        (asset.kind === 'fence' || asset.kind === 'gate'),
+    )
+    .map((asset) => asset.id);
+}
 
 /** True when a string names a published security control. */
 export function isSecurityControlId(value: string): value is SecurityControlId {
@@ -408,6 +451,7 @@ export function theftDeterrenceFactor(state: FarmState): number {
       now - (security.lastPatrolYearIndex * 365 + security.lastPatrolDay);
     if (sincePatrol >= 0 && sincePatrol <= 7) factor *= 0.9;
   }
+  factor *= theftExposureFactor(state);
   return Math.max(0.05, Math.min(1, Math.round(factor * 1000) / 1000));
 }
 
@@ -417,6 +461,8 @@ export function securityStatusView(state: FarmState): {
   readonly alarms: readonly SecurityAlarmRecord[];
   readonly openAlarms: number;
   readonly theftDeterrenceFactor: number;
+  readonly theftExposureFactor: number;
+  readonly failedPerimeterAssetIds: readonly string[];
   readonly powered: boolean;
   readonly patrolDaysRemaining: number;
   readonly securityCameras: readonly {
@@ -439,6 +485,8 @@ export function securityStatusView(state: FarmState): {
     alarms: security?.alarms ?? [],
     openAlarms: securityAlerts(state).length,
     theftDeterrenceFactor: theftDeterrenceFactor(state),
+    theftExposureFactor: theftExposureFactor(state),
+    failedPerimeterAssetIds: failedPerimeterAssetIds(state),
     powered: powerAvailable(state),
     patrolDaysRemaining:
       patrolStamp === undefined ? 0 : Math.max(0, 7 - (now - patrolStamp)),
@@ -459,7 +507,12 @@ export function securityAlerts(state: FarmState): readonly {
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
 }[] {
-  return (state.extendedSystems?.security?.alarms ?? [])
+  const alerts: {
+    id: string;
+    kind: 'event';
+    message: string;
+    severity: 'low' | 'medium' | 'high';
+  }[] = (state.extendedSystems?.security?.alarms ?? [])
     .filter((alarm) => !alarm.investigated)
     .map((alarm) => ({
       id: `security:${alarm.id}`,
@@ -467,4 +520,14 @@ export function securityAlerts(state: FarmState): readonly {
       message: `Uninvestigated alarm at ${alarm.siteId}`,
       severity: 'high' as const,
     }));
+  const failedAssetIds = failedPerimeterAssetIds(state);
+  if (failedAssetIds.length > 0) {
+    alerts.push({
+      id: 'security:perimeter-asset-failed',
+      kind: 'event',
+      message: `Failed perimeter assets ${failedAssetIds.join(', ')} raise theft exposure; use repair_infrastructure_asset`,
+      severity: 'medium',
+    });
+  }
+  return alerts;
 }

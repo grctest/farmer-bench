@@ -673,7 +673,10 @@ export function applyLime(soil: SoilState, tonsPerAcre: number): SoilState {
   if (!Number.isFinite(tonsPerAcre) || tonsPerAcre <= 0) {
     throw new RangeError('lime rate must be finite and positive');
   }
-  const shift = Math.min(1, tonsPerAcre / 2) * 0.3;
+  // Full incorporation credit: at a sufficient rate the pH correction reaches
+  // the neutral target (shift 1). A surface pass books only 30% of the rate,
+  // which resolves to a 30% correction through this same curve.
+  const shift = Math.min(1, tonsPerAcre / 2);
   return {
     ...soil,
     ph: Math.min(8.5, soil.ph + (6.8 - soil.ph) * shift),

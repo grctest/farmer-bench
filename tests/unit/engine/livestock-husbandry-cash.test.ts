@@ -64,6 +64,11 @@ describe('Husbandry fee postings keep cash consistent with the ledger', () => {
       ...session.run,
       state: withDisease(session.run.state, 'H-001'),
     };
+    const scripted = await invokeTool(session, 'issue_vet_script', {
+      herdId: 'H-001',
+      kind: 'vet_visit',
+    });
+    expect(scripted.code).toBe('OK');
     const before = session.run.state.finance.cashCents;
     const result = await invokeTool(session, 'manage_livestock', {
       action: 'call_vet',

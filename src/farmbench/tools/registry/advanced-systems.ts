@@ -86,6 +86,7 @@ import type {
 } from '../registry-types.ts';
 import { asRecord, numberArg, stringArg } from '../registry-types.ts';
 import { publicNegotiationSessions } from './advanced-systems-negotiation.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 /** Deterministic catalog/lot mark used when no market quote exists for a subject. */
 function catalogSubjectMarkCents(
@@ -307,6 +308,9 @@ const openNegotiationTool: OrderedToolDefinition = {
     phase: '*',
     description:
       'Open a seeded multi-round negotiation with a supplier, buyer, landlord or worker. The fair-price base is derived only from engine state and the catalog (market mark, persisted lot value or catalog base price); a caller fairPriceCents is ignored and reported in ignoredArgs. The reservation price stays hidden.',
+    inputSchema: schemaWithExtraArgs('open_negotiation', 'negotiation', {
+      reserve: { type: 'number' },
+    }),
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const profiles = context?.catalog?.negotiation?.profiles ?? [];
@@ -531,6 +535,9 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
     phase: '*',
     description:
       'Settle an accepted output negotiation into a real sale: consumes the agreed lot, posts a balanced cash/crop-sales ledger entry, refreshes cash from the ledger and records buyer reputation. The price is always the agreed price from the accepted session; caller priceCents is ignored, and an agreed price outside the published engine-mark band is rejected before any sale posts.',
+    inputSchema: schemaWithExtraArgs('settle_negotiated_sale', 'negotiation', {
+      priceCents: { type: 'number' },
+    }),
     invoke: (state, args) => {
       const input = asRecord(args);
       const sessionId = stringArg(input, 'sessionId');
@@ -672,6 +679,9 @@ const openOptionTool: OrderedToolDefinition = {
     phase: '*',
     description:
       'Open a long or short call/put position with catalog premium and short-option margin; premium and margin post to the ledger.',
+    inputSchema: schemaWithExtraArgs('open_option', 'options', {
+      floorPriceCentsPerUnit: { type: 'number' },
+    }),
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const contractId = stringArg(input, 'contractId');
@@ -746,6 +756,8 @@ const openOptionTool: OrderedToolDefinition = {
         quantity,
         underlyingPriceCents,
         daysRemaining,
+        undefined,
+        getReputationScore(state, COUNTERPARTY.processor),
       );
       const marginCents = position.marginCents ?? 0;
       const cashDeltaCents =
@@ -854,6 +866,9 @@ const settleOptionTool: OrderedToolDefinition = {
     phase: '*',
     description:
       'Exercise or expire an option position at the current engine market price and post the realized cash. Exercise is derived from moneyness at the engine mark; caller underlyingPriceCents and exercise are ignored and reported in ignoredArgs.',
+    inputSchema: schemaWithExtraArgs('settle_option', 'options', {
+      underlyingPriceCents: { type: 'number' },
+    }),
     invoke: (state, args) => {
       const input = asRecord(args);
       const positionId = stringArg(input, 'positionId');

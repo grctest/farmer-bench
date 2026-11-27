@@ -320,7 +320,7 @@ describe('prompt tool-name curation', () => {
     expect(prompt).toContain('crop === lot.productId');
   });
 
-  test('get_competitors describes the seeded contractor market with no arena', async () => {
+  test('get_competitors describes the arena-backed contractor market', async () => {
     const run = await createRun({ seed: 'p2-contractor' });
     const result = requireTool('get_competitors').invoke(
       run.state,
@@ -338,7 +338,7 @@ describe('prompt tool-name curation', () => {
         quotedRateCents: number;
       }[];
     };
-    expect(data.contractorSource).toBe('seeded_regional_market');
+    expect(data.contractorSource).toBe('npc_arena');
     expect(data.contractorCapacity.length).toBeGreaterThan(0);
     expect(data.contractorCapacity[0]?.quotedRateCents).toBeGreaterThan(0);
   });

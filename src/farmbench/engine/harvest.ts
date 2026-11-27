@@ -2,6 +2,7 @@
 import { ToolInputError } from '../core/errors.ts';
 import { readyTickAfterDays } from './machinery.ts';
 import type { DailyQualityRecord } from './phenology.ts';
+import type { InventoryStorageQualityState } from './state/storage-state.ts';
 
 /**
  * One idempotency marker shared by completion-time and Night combine loss:
@@ -67,6 +68,13 @@ export interface HarvestLotInput {
   readonly handlingClass?: string;
   /** Catalog base price; null means the crop has no sale by design. */
   readonly basePriceCentsPerUnit?: number | null;
+  /**
+   * Immutable crop-quality snapshot stamped at harvest. Purpose: ornamental
+   * bunches must carry their vase-life/grade truth through the single lot-mint
+   * choke point so a later sale cannot regrade them. Owner: harvest; Sync:
+   * written by the harvest quality overlay, never by a caller label.
+   */
+  readonly storageQuality?: InventoryStorageQualityState;
 }
 
 /** Structured crop harvest report exchanged between harvest callers. */
@@ -132,6 +140,7 @@ export interface InventoryLot {
   readonly sproutDamagePct?: number;
   readonly donRiskPct?: number;
   readonly fusariumRejected?: boolean;
+  readonly storageQuality?: InventoryStorageQualityState;
 }
 
 // @lat: [[crops#Crops and soil#Yield and harvest]]
@@ -608,6 +617,9 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
     testWeight,
     grade,
     valueCents,
+    ...(input.storageQuality === undefined
+      ? {}
+      : { storageQuality: input.storageQuality }),
     ...(input.combineLossApplied === true
       ? { combineLossApplied: true as const }
       : {}),

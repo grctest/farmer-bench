@@ -120,11 +120,14 @@ describe('wave C regenerative wiring', () => {
     const record = field.amendments?.[0];
     if (record === undefined) throw new TypeError('no biochar record');
     expect(record.untilDay).toBe(730);
-    expect((record as { untilYearIndex?: number }).untilYearIndex).toBe(1);
+    expect((record as { durationDays?: number }).durationDays).toBe(730);
+    expect((record as { untilYearIndex?: number }).untilYearIndex).toBe(2);
     const nextYear = { ...applied.state.clock, yearIndex: 1, day: 200 };
     expect(amendmentUptakeFactor(field, nextYear)).toBeGreaterThan(1);
     expect(amendmentWaterFactor(field, nextYear)).toBeGreaterThan(1);
-    const later = { ...applied.state.clock, yearIndex: 2, day: 1 };
+    const lastActive = { ...applied.state.clock, yearIndex: 2, day: 100 };
+    expect(amendmentUptakeFactor(field, lastActive)).toBeGreaterThan(1);
+    const later = { ...applied.state.clock, yearIndex: 2, day: 101 };
     expect(amendmentUptakeFactor(field, later)).toBe(1);
     expect(() => assertStateInvariants(applied.state)).not.toThrow();
   });

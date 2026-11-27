@@ -2,6 +2,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { applyAutomationEffect } from '../../../src/farmbench/engine/automation-effects.ts';
+import { grainMoistureBandsForCrop } from '../../../src/farmbench/engine/crop-quality.ts';
 import {
   commercialDryingFeeCents,
   commercialScheduleFromFeeBand,
@@ -11,9 +13,18 @@ import {
   MAX_DRYING_AIR_TEMP_C,
   planDryerBatch,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+  withWetHoldingClockAtHarvest,
 } from '../../../src/farmbench/engine/drying.ts';
 import { elevatorDryingFeeCents } from '../../../src/farmbench/engine/elevator.ts';
 import { fuelDeliveryCostCents } from '../../../src/farmbench/engine/fuel-pricing.ts';
+import {
+  AUCTION_COMMISSION_RATE,
+  AUCTION_TRANSPORT_CENTS,
+  dryerAuctionSettlement,
+  dryerResaleValueCents,
+  withDryerDisposed,
+} from '../../../src/farmbench/engine/machinery.ts';
+import { ageStoredGrainGradesNight } from '../../../src/farmbench/engine/market-system.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { storageToolEntries } from '../../../src/farmbench/tools/registry/storage.ts';
@@ -388,6 +399,155 @@ describe('DRYER-009 one commercial drying fee authority', () => {
   test('the sale threshold constant is the single sample-grade authority', () => {
     expect(SAMPLE_GRADE_MYCOTOXIN_THRESHOLD).toBe(50);
     expect(commercialScheduleFromFeeBand(4).perPointCentsPerBu).toBe(4);
+  });
+});
+
+describe('DRYER-004 the night controller consumes drying authority', () => {
+  test('a small wet lot reaches the catalog safe ceiling on metered fuel', () => {
+    const state = lotState({
+      dryer: { id: 'D004', capacityBuPerHour: 500, fuelLitresPerBu: 0.02 },
+    });
+    const result = applyAutomationEffect(
+      state,
+      'grain_dryer_controller',
+      state.clock,
+    );
+    const lot = result.state.inventory.find((item) => item.id === 'L-DRYER');
+    const target = grainMoistureBandsForCrop('corn').safeMaxPct ?? 15;
+    expect(lot?.moisturePct).toBeCloseTo(target, 3);
+    const note = result.notes.find(
+      (candidate) => candidate.code === 'AUTOMATION_GRAIN_DRIED',
+    );
+    expect(note?.message).toContain('metered fuel');
+    expect(result.state.ledger.postings.length).toBe(
+      state.ledger.postings.length + 1,
+    );
+  });
+
+  test('an oversized lot is bounded by the engine batch cap', () => {
+    const state = lotState(
+      { dryer: { id: 'D004B', capacityBuPerHour: 500, fuelLitresPerBu: 0.02 } },
+      { quantity: 20_000, valueCents: 20_000 * 500 },
+    );
+    const result = applyAutomationEffect(
+      state,
+      'grain_dryer_controller',
+      state.clock,
+    );
+    const lot = result.state.inventory.find((item) => item.id === 'L-DRYER');
+    expect(lot?.moisturePct).toBeGreaterThan(15);
+    const note = result.notes.find(
+      (candidate) => candidate.code === 'AUTOMATION_GRAIN_DRIED',
+    );
+    expect(note?.message).toContain(`cap ${MAX_DRYER_BUSHELS_PER_CALL}`);
+  });
+});
+
+describe('DRYER-007 a single nightly grade-ageing writer for bushel lots', () => {
+  test('a stored grain lot ages its grade from the persisted storage date', () => {
+    const state = lotState(
+      {},
+      {
+        id: 'L-AGE',
+        grade: 'US No. 1',
+        storageQuality: {
+          storedYearIndex: 0,
+          storedDay: 1,
+          handlingClass: 'grain',
+          storageLossPct: 0,
+        },
+      },
+    );
+    const lot = state.inventory.find((item) => item.id === 'L-AGE');
+    expect(lot).toBeDefined();
+    const aged = ageStoredGrainGradesNight([lot as NonNullable<typeof lot>], {
+      ...state.clock,
+      yearIndex: 0,
+      day: 65,
+    });
+    expect(aged[0]?.grade).toBe('US No. 2');
+  });
+
+  test('a lot owned by the storability sweep is not regraded a second time', () => {
+    const lot = lotState(
+      {},
+      {
+        id: 'L-OWNED',
+        grade: 'US No. 1',
+        storageQuality: {
+          storedYearIndex: 0,
+          storedDay: 1,
+          handlingClass: 'grain',
+          storability: 0.8,
+          storageLossPct: 0,
+        },
+      },
+    ).inventory.find((item) => item.id === 'L-OWNED') as NonNullable<
+      FarmState['inventory'][number]
+    >;
+    const aged = ageStoredGrainGradesNight([lot], {
+      ...lotState().clock,
+      yearIndex: 0,
+      day: 200,
+    });
+    expect(aged[0]?.grade).toBe('US No. 1');
+  });
+});
+
+describe('DRYER-011 every wet grain lot leaves harvest with a holding clock', () => {
+  test('a wet corn lot is stamped even though it is neither oilseed nor dry bean', () => {
+    const lot = lotState().inventory.find((item) => item.id === 'L-DRYER');
+    expect(lot).toBeDefined();
+    const clocked = withWetHoldingClockAtHarvest(
+      lot as NonNullable<typeof lot>,
+      {
+        moisturePct: 20,
+        safeStorageMoisturePct: 15,
+        shortTermHoldingHoursMin: 24,
+      },
+    );
+    expect(clocked.wetHoldingHours).toBe(0);
+    expect(clocked.wetHoldingLimitHours).toBe(24);
+  });
+
+  test('the harvest completion path passes moisture for every crop', () => {
+    const source = readFileSync(
+      new URL(
+        '../../../src/farmbench/engine/crop-completion.ts',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    expect(source).toContain('moisturePct: settledHarvestMoisturePct');
+  });
+});
+
+describe('DRYER-012 dryer disposal uses the canonical resale seam', () => {
+  const dryer: NonNullable<FarmState['dryer']> = {
+    id: 'D012',
+    capacityBuPerHour: 500,
+    fuelLitresPerBu: 0.02,
+    fullResaleValueCents: 1_000_000,
+    conditionPct: 80,
+  };
+
+  test('gross and net follow the shared auction basis', () => {
+    expect(dryerResaleValueCents(dryer)).toBe(800_000);
+    const settlement = dryerAuctionSettlement(dryer);
+    expect(settlement.grossCents).toBe(800_000);
+    expect(settlement.commissionCents).toBe(
+      Math.round(800_000 * AUCTION_COMMISSION_RATE),
+    );
+    expect(settlement.netCents).toBe(
+      800_000 - settlement.commissionCents - AUCTION_TRANSPORT_CENTS,
+    );
+  });
+
+  test('disposal drops the asset once', () => {
+    const state = lotState({ dryer });
+    const disposed = withDryerDisposed(state);
+    expect(disposed.dryer).toBeUndefined();
+    expect(withDryerDisposed(disposed)).toBe(disposed);
   });
 });
 

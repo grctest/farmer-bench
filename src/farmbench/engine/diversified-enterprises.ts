@@ -8,6 +8,7 @@
  * oracle. Sales and revenue post through the ledger like other enterprises.
  */
 import { canonicalHash } from '../core/canonical.ts';
+import { AMES_ANCHOR } from './calibrated-weather.ts';
 import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
 import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
@@ -100,7 +101,8 @@ export const ENERGY_METER_PROFILES: Readonly<
 
 /** Buy price comes from the shared published/catalog power tariff. */
 const ENERGY_REVENUE_CENTS_PER_KWH = POWER_BUY_CENTS_PER_KWH;
-const ENERGY_CONTRACTED_FLOOR_SHARE = 0.4;
+/** Published share of annual contracted revenue paid even in a weak resource year. */
+export const ENERGY_CONTRACTED_FLOOR_SHARE = 0.4;
 
 /** Converts a solar day (MJ/m2) into metered AC kWh for an installation. */
 export function energyKwhForDay(
@@ -265,6 +267,14 @@ export const DIVERSIFIED_DECOMMISSION_SHARE = 0.1;
 
 /** Smallest purchasable acreage of a staged field-to-energy conversion. */
 export const ENERGY_MIN_STAGE_ACRES = 1;
+
+/**
+ * Full annual weather horizon used for metered energy settlement. Purpose:
+ * settlement timing cannot select a shorter, more favourable summation window.
+ * Owner: diversified enterprises; Sync: both solar and wind use this horizon,
+ * and the tool layer sums the same number of days before passing weather in.
+ */
+export const ENERGY_SETTLEMENT_DAYS = 365;
 
 /** Share of metered generation that is credited to the grid-export meter. */
 export const ENERGY_GRID_EXPORT_SHARE = 0.5;
@@ -697,10 +707,27 @@ export function convertFieldToEnergy(
   };
 }
 
+/** Mean of the unnormalized clear-sky curve, shared with weather.ts. */
+const CLEAR_SKY_SOLAR_MEAN_MJ = 8 + 24 / Math.PI;
+
+/**
+ * Anchor-normalized clear-sky fallback. Purpose: a session without a weather
+ * source must not price a different irradiation basis from the published Ames
+ * anchor used by `weather.ts`. Owner: diversified-enterprises. Sync: mirrors
+ * the weather clear-sky envelope and AMES_ANCHOR.solarMjPerM2PerDay.
+ */
+export function fallbackClearSkySolarMj(day: number): number {
+  const raw = Math.max(2, 8 + 12 * Math.sin((day / 365) * Math.PI));
+  return Math.max(
+    2,
+    raw * (AMES_ANCHOR.solarMjPerM2PerDay / CLEAR_SKY_SOLAR_MEAN_MJ),
+  );
+}
+
 /**
  * Season-to-date solar irradiation summed from a caller-supplied daily source.
  * The tool layer passes the same weather source agronomy uses; the default is
- * the published clear-sky shape for sessions without a climate seam.
+ * the anchor-normalized clear-sky curve for sessions without a climate seam.
  */
 export function energySeasonSolarMjTotal(
   dayCount: number,
@@ -712,7 +739,7 @@ export function energySeasonSolarMjTotal(
     total +=
       reading !== undefined && Number.isFinite(reading)
         ? reading
-        : Math.max(2, 8 + 12 * Math.sin((day / 365) * Math.PI));
+        : fallbackClearSkySolarMj(day);
   }
   return total;
 }
@@ -749,7 +776,8 @@ export function settleEnergyContracts(
       ? { solarMjSeasonTotal: solarMjSeasonTotalOrWeather }
       : (solarMjSeasonTotalOrWeather ?? {});
   const seasonSolarMj =
-    weather.solarMjSeasonTotal ?? energySeasonSolarMjTotal(clock.day);
+    weather.solarMjSeasonTotal ??
+    energySeasonSolarMjTotal(ENERGY_SETTLEMENT_DAYS);
   const seasonWindMultiplier = Math.max(
     0,
     weather.windMultiplier ?? windMultiplier ?? 1,

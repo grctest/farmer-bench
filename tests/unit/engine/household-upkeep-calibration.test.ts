@@ -3,10 +3,13 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  balerCalibrationLossPct,
+  CALIBRATION_INTERVAL_DAYS,
   CALIBRATION_KINDS,
   CALIBRATION_WORKER_HOURS,
   calibrationDue,
   gpsOverlapReductionPct,
+  mulcherCalibrationLossPct,
   partsLeadDays,
   seedRateErrorPct,
   sprayerAppliedRateErrorPct,
@@ -275,6 +278,8 @@ describe('machine calibration and parts', () => {
       'thermostat',
       'milking_parlor',
       'mower',
+      'baler',
+      'mulcher',
     ]);
     expect(CALIBRATION_WORKER_HOURS).toEqual({
       planter: 1,
@@ -287,6 +292,8 @@ describe('machine calibration and parts', () => {
       thermostat: 1,
       milking_parlor: 1.5,
       mower: 1,
+      baler: 1,
+      mulcher: 1,
     });
     expect(calibrationDue('sprayer', 0, 180)).toBe(true);
     expect(calibrationDue('sprayer', 0, 181)).toBe(true);
@@ -323,6 +330,19 @@ describe('machine calibration and parts', () => {
     expect(partsLeadDays(false, true)).toBe(14);
     expect(winterisationDue(false, true)).toBe(true);
     expect(winterisationDue(true, true)).toBe(false);
+  });
+
+  test('baler and mulcher debits are interval gated and bounded', () => {
+    expect(CALIBRATION_INTERVAL_DAYS.baler).toBe(365);
+    expect(CALIBRATION_INTERVAL_DAYS.mulcher).toBe(365);
+    expect(calibrationDue('baler', 0, 365)).toBe(true);
+    expect(calibrationDue('mulcher', 0, 364)).toBe(false);
+    expect(balerCalibrationLossPct(false)).toBe(0);
+    expect(mulcherCalibrationLossPct(false)).toBe(0);
+    expect(balerCalibrationLossPct(true)).toBeLessThanOrEqual(10);
+    expect(mulcherCalibrationLossPct(true)).toBeLessThanOrEqual(10);
+    expect(balerCalibrationLossPct(true)).toBeGreaterThan(0);
+    expect(mulcherCalibrationLossPct(true)).toBeGreaterThan(0);
   });
 });
 

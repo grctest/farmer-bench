@@ -71,3 +71,9 @@ Covers [[tests/unit/core/rng.test.ts]] with 8 tests.
 Verifies canonical unit conversions: matches frozen area, liquid, mass, and crop bushel anchors; round-trips the supported display conversions.
 
 Covers [[tests/unit/core/units.test.ts]] with 4 tests.
+
+## canonical state invariants
+
+Verifies canonical state invariants: state hashing follows in-place session mutation and canonical serialization keeps equivalent states identical.
+
+Covers [[tests/unit/p0-canonical-persistence.test.ts]].

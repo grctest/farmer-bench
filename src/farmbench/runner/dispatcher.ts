@@ -2,7 +2,12 @@
 
 import { randomUUID } from 'node:crypto';
 import { absoluteRunDay } from '../core/calendar.ts';
-import { canonicalHash } from '../core/canonical.ts';
+import {
+  CANONICAL_VERSION,
+  canonicalHash,
+  canonicalStringifyCached,
+  sha256HexUtf8,
+} from '../core/canonical.ts';
 import {
   appendHarnessFault,
   type HarnessFault,
@@ -17,7 +22,7 @@ import {
 } from '../engine/clock.ts';
 import { createCompetitorSystem } from '../engine/competitor-arena.ts';
 import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
-import { snapshot } from '../engine/facade.ts';
+import { navSnapshot } from '../engine/facade.ts';
 import { ppeHazardFactor } from '../engine/labour-compliance.ts';
 import { externalLaborAllowed } from '../engine/labour-management.ts';
 import type { TranscriptObservation } from '../engine/observe.ts';
@@ -495,7 +500,10 @@ function availableToolsForSession(session: ToolSession) {
     ) {
       return true;
     }
-    return tool.readOnly === true || tool.name.startsWith('get_');
+    // Reflection admits only tools the registry marks read-only. The canonical
+    // helper honours an explicit `readOnly: false` so a paid `get_*` mutation
+    // cannot charge cash or owner time inside the reflection window.
+    return isReadOnlyTool(tool);
   });
 }
 
@@ -563,6 +571,18 @@ export function sessionOperatorTelemetry(
   };
 }
 
+/**
+ * Whole-state digest for an envelope. The canonical stringifier reuses cached
+ * encodings for subtrees shared with the previous state, so a phase tick that
+ * touches a few leaves no longer re-serializes the entire farm. The digest is
+ * byte-identical to `stateHash`; only the caching strategy differs.
+ */
+function envelopeStateHash(state: FarmState): string {
+  return sha256HexUtf8(
+    `farmbench-canonical-json-v${CANONICAL_VERSION}\0${canonicalStringifyCached(state)}`,
+  );
+}
+
 /** Returns the cached snapshot, recomputing only when the run state changed. */
 function snapshotCached(session: ToolSession): RunSnapshot {
   const cached = session.snapshotCache;
@@ -574,10 +594,17 @@ function snapshotCached(session: ToolSession): RunSnapshot {
       navBasis: cached.basis,
     };
   }
-  const snap = snapshot(session.run);
+  const nav = navSnapshot(session.run);
+  const hash = envelopeStateHash(session.run.state);
+  const snap: RunSnapshot = {
+    clock: session.run.state.clock,
+    stateHash: hash,
+    navCents: nav.navCents,
+    navBasis: nav.navBasis,
+  };
   session.snapshotCache = {
     state: session.run.state,
-    hash: snap.stateHash,
+    hash,
     navCents: snap.navCents,
     basis: snap.navBasis,
   };

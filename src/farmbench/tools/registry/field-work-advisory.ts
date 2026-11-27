@@ -1,10 +1,10 @@
-import { compareCodeUnits } from '../../core/canonical.ts';
 import { clockAtTick } from '../../engine/clock.ts';
 import {
   leafWetnessHours,
-  PEST_PROFILES,
+  type PEST_PROFILES,
   pestDegreeDaysForDay,
   pestTreatmentDecision,
+  profileForCropState,
 } from '../../engine/pests.ts';
 import { type SoilState, soilTestPpmToKgHa } from '../../engine/soil.ts';
 import type { createSoilTestRecord } from '../../engine/soil-test.ts';
@@ -80,7 +80,10 @@ export function precisionGridPrescription(
   };
 }
 
-/** Chooses the most economically relevant pest profile for a crop. */
+/** Chooses the most economically relevant pest profile for a crop.
+ * Purpose: the scout card must name the profile settlement uses. Owner: this
+ * advisory module delegates to `profileForCropState`; Sync: pass a persisted
+ * profile id or stage so a settled disease is not shadowed by a weed. */
 export function pestProfileForCrop(
   cropId: string,
   components: {
@@ -88,22 +91,15 @@ export function pestProfileForCrop(
     readonly insects: number;
     readonly disease: number;
   },
+  options?: {
+    readonly stage?: string;
+    readonly persistedProfileId?: string;
+  },
 ) {
-  const candidates = Object.values(PEST_PROFILES).filter(
-    (profile) => profile.cropIds?.includes(cropId) ?? false,
-  );
-  if (candidates.length === 0) return undefined;
-  const pressureFor = (kind: string): number =>
-    kind === 'disease'
-      ? components.disease
-      : kind === 'insect'
-        ? components.insects
-        : components.weeds;
-  return [...candidates].sort(
-    (left, right) =>
-      pressureFor(right.kind) - pressureFor(left.kind) ||
-      compareCodeUnits(left.id, right.id),
-  )[0];
+  return profileForCropState(cropId, components, {
+    includeProvisional: true,
+    ...options,
+  });
 }
 
 /** Degree-day, leaf-wetness and treatment-economics block for scouting. */

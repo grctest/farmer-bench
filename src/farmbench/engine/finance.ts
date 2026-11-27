@@ -13,9 +13,11 @@ import {
   creditYearAndDay,
   DEFAULT_PRIME_PCT,
   EMERGENCY_MICRO_LOAN_PREFIX,
+  emergencyMicroLoanDrawCents,
   emergencyMicroLoanInterestCents,
   isCreditProduct,
   pledgedCollateralHeadroomCents,
+  recordLoanDefaultConsequences,
 } from './credit.ts';
 import { applyEffects } from './effects.ts';
 import { accountBalanceCents } from './ledger.ts';
@@ -573,9 +575,10 @@ export function serviceDueTermLoans(
       );
     }
     if (next.finance.cashCents < loan.balanceCents) {
+      const remembered = recordLoanDefaultConsequences(next, loan.balanceCents);
       return {
-        ...next,
-        finance: { ...next.finance, defaultedLoanId: loan.id },
+        ...remembered,
+        finance: { ...remembered.finance, defaultedLoanId: loan.id },
       };
     }
     const remainingLoans = (next.finance.termLoans ?? []).filter(
@@ -608,6 +611,47 @@ export function serviceDueTermLoans(
     );
   }
   return next;
+}
+
+/**
+ * Opens the capped emergency micro-loan.
+ * Purpose: one named engine authority for the 500,000c draw so the registry
+ * handler cannot diverge from the cap or the ten-day due date. Owner: finance
+ * engine. Sync: the request posts exactly one term loan under the prefix the
+ * Night accrual reads.
+ */
+export function requestEmergencyMicro(
+  state: FarmState,
+  amountCents: number,
+  clock: FarmState['clock'] = state.clock,
+): {
+  readonly state: FarmState;
+  readonly loanId: string;
+  readonly drawnCents: number;
+  readonly dueYearIndex: number;
+  readonly dueDay: number;
+} {
+  const drawnCents = emergencyMicroLoanDrawCents(amountCents);
+  if (!Number.isSafeInteger(drawnCents) || drawnCents <= 0) {
+    throw new RangeError('emergency micro draw must be positive');
+  }
+  const dueDay = clock.day + 10;
+  const loanId = `${EMERGENCY_MICRO_LOAN_PREFIX}${clock.yearIndex}-${clock.day}-${(state.finance.termLoans ?? []).length + 1}`;
+  const next = issueTermLoan(state, {
+    id: loanId,
+    balanceCents: drawnCents,
+    annualInterestBps: 0,
+    microInterestChargedThroughDay: clock.yearIndex * 365 + clock.day,
+    dueYearIndex: dueDay > 365 ? clock.yearIndex + 1 : clock.yearIndex,
+    dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
+  });
+  return {
+    state: next,
+    loanId,
+    drawnCents,
+    dueYearIndex: dueDay > 365 ? clock.yearIndex + 1 : clock.yearIndex,
+    dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
+  };
 }
 
 /**

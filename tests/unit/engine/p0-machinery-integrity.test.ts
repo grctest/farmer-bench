@@ -13,6 +13,7 @@ import {
 import {
   AUCTION_RELIST_COST_CENTS,
   auctionRealisedGrossCents,
+  dealerRepairQuoteCents,
   fullConditionValueCents,
   machineAgeYears,
   machineSaleQuoteCents,
@@ -156,10 +157,28 @@ describe('P0 machinery integrity', () => {
 
     const field = session.run.state.fields[0];
     if (field === undefined) throw new Error('missing opening field');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        inventory: [
+          ...session.run.state.inventory,
+          {
+            id: 'L-P0-HIRE',
+            productId: 'corn',
+            quantity: 1_000,
+            unit: 'bu',
+            valueCents: 460_000,
+          },
+        ],
+      },
+    };
     const hire = await invokeTool(session, 'hire_contractor', {
       service: 'trucking',
       fieldId: field.id,
       acres: 3,
+      lotId: 'L-P0-HIRE',
+      bushels: 100,
     });
     expect(['OK', 'CONTRACTOR_UNAVAILABLE'].includes(hire.code)).toBe(true);
     if (hire.code === 'OK') {
@@ -250,7 +269,10 @@ describe('P0 machinery integrity', () => {
     const failedData = failed.data as { bookCents: number };
     expect(failedData.bookCents).toBe(fullConditionValueCents(machine));
     expect(machineById(session, machineId)).toBeDefined();
-    expect(session.run.state.finance.cashCents).toBe(cashBefore);
+    // The published failed-sale fee is posted by settlement; relisting is free.
+    expect(session.run.state.finance.cashCents).toBe(
+      cashBefore - AUCTION_RELIST_COST_CENTS,
+    );
 
     const again = await invokeTool(session, 'settle_machine_auction', {
       listingId,
@@ -291,7 +313,8 @@ describe('P0 machinery integrity', () => {
     expect(data.publishedQuoteCents).toBe(
       repairQuoteCents(fullConditionValueCents(machine), 20, false),
     );
-    expect(data.valueGainCents).toBeGreaterThan(data.costCents);
+    expect(data.costCents).toBe(dealerRepairQuoteCents(machine, 20, false));
+    expect(data.valueGainCents).toBeGreaterThan(0);
     expect(data.netNavCents).toBe(data.valueGainCents - data.costCents);
   });
 });

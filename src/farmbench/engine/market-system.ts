@@ -21,6 +21,7 @@ import {
   clampStanding,
   deliveryWindowStandingDelta,
 } from './direct-channels.ts';
+import { byproductSaleGate } from './diversified-enterprises.ts';
 import {
   commercialDryingFeeCents,
   commercialScheduleFromFeeBand,
@@ -35,6 +36,7 @@ import {
 } from './elevator.ts';
 import { eventSeverityMagnitude, isEventActive } from './events.ts';
 import { EVENT_MAGNITUDE_CEILING, eventMagnitude } from './events-breadth.ts';
+import { isFlowerLot } from './flower-contract.ts';
 import { failedStorageSpoilageFactor } from './infrastructure-assets.ts';
 import { deliverDueInputOrders } from './input-market.ts';
 import {
@@ -43,14 +45,19 @@ import {
   postLedgerEntry,
 } from './ledger.ts';
 import { lienSaleGuard } from './lender.ts';
+import {
+  bushelOnlyCropBlock,
+  bushelOnlyLotBlock,
+} from './market-sale-paths.ts';
 import { settleDueForwardContracts } from './marketing-contracts.ts';
 import {
+  _MAINTENANCE_MARGIN_RATE,
   createMarketState,
-  FUTURES_MAINTENANCE_MARGIN_RATE,
   futuresMarkPriceCents,
   grainGradeAfterAging,
   marketCrop,
   marketPrice,
+  marketPriceUnit,
   sellSpotLot,
   stepMarketPrices,
 } from './markets.ts';
@@ -60,6 +67,7 @@ import {
   optionMarginCallCents,
   optionNightMark,
 } from './options.ts';
+import { COUNTERPARTY, getReputationScore } from './reputation.ts';
 import {
   SPECIALTY_PROGRAMME_TERMS,
   specialtyIdentityGates,
@@ -110,12 +118,12 @@ export function ageStoredGrainGradesNight(
     if (
       quality.handlingClass === 'root' ||
       quality.handlingClass === 'forage' ||
-      quality.handlingClass === 'produce'
+      quality.handlingClass === 'produce' ||
+      isFlowerLot(lot)
     ) {
       return lot;
     }
-    const storedOrdinal =
-      quality.storedYearIndex * 365 + quality.storedDay;
+    const storedOrdinal = quality.storedYearIndex * 365 + quality.storedDay;
     const daysInStorage = currentOrdinal - storedOrdinal;
     if (!Number.isFinite(daysInStorage) || daysInStorage <= 0) return lot;
     const aged = grainGradeAfterStorageDays(
@@ -952,10 +960,23 @@ export function futuresSettlementEntries(
 }
 
 /**
- * Enforces futures maintenance margin at Night. Positions whose equity falls
- * below 4% of notional are force-liquidated at the mark with a notice; the
- * 8% initial deposit was taken at `buy_futures`.
+ * Maintenance floor for one futures position at the live mark. The published
+ * percentage is the baseline; a poor broker standing widens the floor, so
+ * lower reputation cannot be used to defer a margin call. Owner: market-system.
+ * Sync: mirrors `FUTURES_MAINTENANCE_MARGIN_RATE` and the neutral standing of 50.
  */
+export function futuresMaintenanceFloorCents(
+  state: FarmState,
+  position: { readonly crop: string; readonly quantityBu: number },
+  markCentsPerUnit: number,
+): number {
+  const notional = Math.round(markCentsPerUnit * position.quantityBu);
+  const score = getReputationScore(state, COUNTERPARTY.processor);
+  const standingFactor = Math.round((1 + (50 - score) / 500) * 1000) / 1000;
+  return Math.round(notional * _MAINTENANCE_MARGIN_RATE * standingFactor);
+}
+
+/** Enforces futures maintenance margin at Night with the standing-aware floor. */
 function enforceFuturesMaintenance(
   state: FarmState,
   clock: SimClock,
@@ -971,9 +992,8 @@ function enforceFuturesMaintenance(
     const unrealized = Math.round(
       (mark - position.entryPriceCents) * position.quantityBu * direction,
     );
-    const notional = Math.round(mark * position.quantityBu);
     const equity = position.marginCents + unrealized;
-    const floor = Math.round(notional * FUTURES_MAINTENANCE_MARGIN_RATE);
+    const floor = futuresMaintenanceFloorCents(next, position, mark);
     if (equity >= floor) continue;
     // Forced liquidation: release margin, realize the loss, notify.
     const entries = futuresSettlementEntries(position.marginCents, unrealized);
@@ -1021,8 +1041,18 @@ export function counterpartySalePriceCents(
   state: FarmState,
   counterpartyId: string,
   crop: string,
+  expectedUnit?: string,
 ): number {
-  const basePriceCents = marketPrice(state.market ?? createMarketState(), crop);
+  const market = state.market ?? createMarketState();
+  // Fail closed when the caller's booked unit differs from the quote unit;
+  // never let a caller turn a bunch quote into a bushel settlement.
+  if (
+    expectedUnit !== undefined &&
+    marketPriceUnit(crop, market.priceProfiles) !== expectedUnit
+  ) {
+    return 0;
+  }
+  const basePriceCents = marketPrice(market, crop);
   if (!Number.isSafeInteger(basePriceCents) || basePriceCents <= 0) {
     return 0;
   }
@@ -1071,6 +1101,31 @@ function limitOrderFillHandling(
     dryingFeeCents: 0,
     paidQuantityBu: quantity,
   };
+  // A flower bunch has no night-close bushel quote; refuse it with the same
+  // code the daytime limit-order tool uses. Owner: market Night pass.
+  // Sync: uses the shared bushel-only gate, not a lot-unit reinterpretation.
+  const ornamental = bushelOnlyLotBlock(lot);
+  if (ornamental !== null) {
+    return {
+      ...empty,
+      block: {
+        code: ornamental.code,
+        reason: ornamental.reason,
+        enablingTool: 'sell_direct',
+      },
+    };
+  }
+  const byproduct = byproductSaleGate(lot.productId);
+  if (!byproduct.sellable) {
+    return {
+      ...empty,
+      block: {
+        code: byproduct.code,
+        reason: byproduct.reason,
+        enablingTool: byproduct.enablingTool ?? 'get_inventory',
+      },
+    };
+  }
   const lien = lienSaleGuard(state.programsState?.applications ?? [], lot.id);
   if (!lien.allowed) {
     return {
@@ -1203,6 +1258,31 @@ export function settleLimitOrdersNight(
   if (resting.length === 0) return state;
   let next = state;
   for (const item of resting) {
+    // Reject ornamental orders at the queue head: no lot matching is needed
+    // to know a bunch cannot fill at a bushel close.
+    const orderCrop = item.productId ?? '';
+    const cropBlock = bushelOnlyCropBlock(orderCrop);
+    if (cropBlock !== null) {
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-LIMIT-REJECTED-${clock.yearIndex}-${clock.day}`,
+              next.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: cropBlock.code,
+            message: `Limit order ${item.id} rejected at Night close: ${cropBlock.reason}`,
+          },
+        ],
+        scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
+      };
+      continue;
+    }
     const market = next.market ?? createMarketState();
     const saleable = next.inventory.filter(
       (candidate) => candidate.quantity > 0 && candidate.unit === 'bu',
@@ -1381,6 +1461,29 @@ export function settleExpiredFutures(
   if (expired.length === 0) return state;
   let next = state;
   for (const position of expired) {
+    // A legacy flower position cannot deliver bushels; close it with a named
+    // rejection and no fabricated mark-to-market cash. Owner: market Night.
+    const ornamental = bushelOnlyCropBlock(position.crop);
+    if (ornamental !== null) {
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-FUTURES-EXPIRY-${clock.yearIndex}-${clock.day}`,
+              next.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: ornamental.code,
+            message: `Futures ${position.id} rejected: ${ornamental.reason}`,
+          },
+        ],
+      };
+      continue;
+    }
     const currentMarket = next.market ?? createMarketState();
     const markCents = futuresMarkPriceCents(
       currentMarket,

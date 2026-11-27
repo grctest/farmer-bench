@@ -86,6 +86,57 @@
       }
     },
     {
+      "id": "florist_direct",
+      "name": "Direct florist buyer",
+      "channel_type": "direct",
+      "crop_ids": ["cut_flowers", "sunflower_flowers"],
+      "delivery_slots": ["morning"],
+      "price_premium_pct": 18,
+      "daily_capacity_units": 2400,
+      "capacity_unit": "bunch",
+      "accepted_grades": ["florist_a", "florist_b", "florist_c"],
+      "labour_minutes_per_unit": 2,
+      "buyer_contact_id": "elevator-staff",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "flower_cull",
+      "name": "Flower cull / compost outlet",
+      "channel_type": "direct",
+      "crop_ids": ["cut_flowers", "sunflower_flowers"],
+      "delivery_slots": ["afternoon"],
+      "price_premium_pct": -60,
+      "daily_capacity_units": 900,
+      "capacity_unit": "bunch",
+      "accepted_grades": ["cull"],
+      "labour_minutes_per_unit": 0.5,
+      "buyer_contact_id": "elevator-staff",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "oil_crush",
+      "name": "Sunflower oil manufacturer",
+      "channel_type": "direct",
+      "crop_ids": ["sunflower"],
+      "delivery_slots": ["morning", "afternoon"],
+      "price_premium_pct": 4,
+      "daily_capacity_units": 500000,
+      "capacity_unit": "lb",
+      "unit_by_crop": { "sunflower": "lb" },
+      "labour_minutes_per_unit": 0.02,
+      "buyer_contact_id": "elevator-staff",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
       "id": "food_hub",
       "name": "Regional food hub",
       "channel_type": "direct",

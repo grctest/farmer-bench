@@ -10,7 +10,14 @@ import {
   heatIntakeFactor,
   layerFeedIndex,
 } from '../../../src/farmbench/engine/livestock-ration.ts';
-import { orderStandstill } from '../../../src/farmbench/engine/livestock-reportable.ts';
+import {
+  insideControlZone,
+  orderStandstill,
+} from '../../../src/farmbench/engine/livestock-reportable.ts';
+import {
+  LIVESTOCK_SALE_GATE_CODES,
+  livestockSaleGate,
+} from '../../../src/farmbench/engine/livestock-sale-gate.ts';
 import { registerPoultryCycle } from '../../../src/farmbench/engine/poultry.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type {
@@ -446,6 +453,56 @@ describe('LH-12 HPAI standstill is calibrated, not caller-controlled', () => {
     });
     expect(result.standstillDays).toBe(7);
     expect(result.herd.disease?.severity).toBe(0.4);
+  });
+});
+
+describe('LH-04 HPAI control zones block every sale outlet', () => {
+  function zoned(): FarmState {
+    return withHerd(base(), {
+      disease: {
+        pathogen: 'high_path_ai',
+        severity: 1,
+        daysRemaining: 10,
+        quarantined: false,
+        controlZoneMiles: 6.2,
+      },
+    });
+  }
+
+  test('positive: a layer inside the persisted zone is refused at the gate', () => {
+    const state = zoned();
+    const herd = herdOf(state);
+    expect(insideControlZone(herd, 3)).toBe(true);
+    const gate = livestockSaleGate(state, {
+      herd,
+      ordinal: 4,
+      currentTick: 16,
+      distanceToInfectedPremisesMiles: 3,
+    });
+    expect(gate.allowed).toBe(false);
+    expect(gate.code).toBe(LIVESTOCK_SALE_GATE_CODES.CONTROL_ZONE_BLOCK);
+    expect(gate.enablingTool).toBe('manage_livestock action:standstill_status');
+  });
+
+  test('negative: outside the zone and a flock without a zone clear the gate', () => {
+    const state = zoned();
+    const herd = herdOf(state);
+    expect(insideControlZone(herd, 6.2)).toBe(false);
+    const outside = livestockSaleGate(state, {
+      herd,
+      ordinal: 4,
+      currentTick: 16,
+      distanceToInfectedPremisesMiles: 7,
+    });
+    expect(outside.code).toBe(LIVESTOCK_SALE_GATE_CODES.OK);
+    const clean = base();
+    const noZone = livestockSaleGate(clean, {
+      herd: herdOf(clean),
+      ordinal: 4,
+      currentTick: 16,
+      distanceToInfectedPremisesMiles: 1,
+    });
+    expect(noZone.code).toBe(LIVESTOCK_SALE_GATE_CODES.OK);
   });
 });
 

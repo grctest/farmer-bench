@@ -14,9 +14,49 @@
       "supplier_id": "coop_standard",
       "notes": "The source writes t; its intended ton conversion is unresolved.",
       "provenance": {
-        "source": "13 \u00a73 additional operational anchors",
+        "source": "13 §3 additional operational anchors",
         "confidence": "low"
       }
+    },
+    {
+      "id": "compost",
+      "name": "Finished compost",
+      "category": "soil_amendment",
+      "base_price": { "amount_cents": 4200, "unit": "acre" },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Engine profile price; one acre-application unit per treated acre.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "biochar",
+      "name": "Biochar",
+      "category": "soil_amendment",
+      "base_price": { "amount_cents": 9800, "unit": "acre" },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Engine profile price; 730-day authored duration.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "mycorrhizal_inoculant",
+      "name": "Mycorrhizal inoculant",
+      "category": "soil_amendment",
+      "base_price": { "amount_cents": 2600, "unit": "acre" },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Engine profile price; 120-day biological window.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "seed_treatment",
+      "name": "Seed-applied biological treatment",
+      "category": "soil_amendment",
+      "base_price": { "amount_cents": 1500, "unit": "acre" },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Engine profile price; applied at planting from a treated seed lot.",
+      "provenance": { "source": "estimate", "confidence": "low" }
     }
   ]
 }

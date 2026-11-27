@@ -1009,6 +1009,13 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
           definition,
         );
+        const restored = certifications.applications.find(
+          (candidate) => candidate.id === applicationId,
+        );
+        const restoredStatus =
+          restored === undefined
+            ? 'applying'
+            : certificationStatus(restored, definition, state.clock);
         return {
           state: {
             ...state,
@@ -1023,10 +1030,16 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             applicationId,
             certificationId: definition.id,
-            status: 'certified',
+            status: restoredStatus,
             feeCents,
             suspendedUntilDay: suspendedUntilDay ?? null,
-            daysUntilReinstatement: 0,
+            daysUntilReinstatement:
+              restoredStatus === 'certified'
+                ? 0
+                : certificationDaysUntilReinstatement(
+                    restored ?? application,
+                    state.clock,
+                  ),
             premiumPct: definition.premium_pct,
             recordCount: application.recordCount,
           },

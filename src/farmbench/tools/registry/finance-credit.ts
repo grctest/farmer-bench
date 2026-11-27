@@ -70,7 +70,27 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  type ToolDefinition,
 } from '../registry-types.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
+
+/**
+ * Builds an alias handler that forwards to one canonical credit handler.
+ * Purpose: the prompt-cited `record_collateral_pledge`/`record_lien_release`
+ * names must resolve to real tools without a second implementation.
+ * Owner: finance-credit registry. Sync: forwards to the same handler object.
+ */
+function creditAliasInvoke(canonicalName: string): ToolDefinition['invoke'] {
+  return (state, args, context) => {
+    const entry = financeCreditToolEntries.find(
+      (candidate) => candidate.tool.name === canonicalName,
+    );
+    if (entry === undefined) {
+      throw new Error(`missing canonical credit tool ${canonicalName}`);
+    }
+    return entry.tool.invoke(state, args, context);
+  };
+}
 
 /** Products request_credit can underwrite (line and micro have their own tools). */
 const REQUESTABLE_CREDIT_PRODUCTS = [
@@ -469,6 +489,9 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'File the annual lender-review document package; these markers activate covenant checking at the covenant review day. cash_flow_projection requires a verified accountant artifact id (lender_doc:cash_flow_projection:<consultId>) instead of a bare name.',
+      inputSchema: schemaWithExtraArgs('file_lender_package', 'finance', {
+        projectionArtifactId: { type: 'string' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const applications = state.programsState?.applications ?? [];
@@ -1008,6 +1031,10 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Clear a supplier hold placed after a returned payment. Requires a paid reinstatement (reinstate:true posts the published fee) or an existing reinstatement marker; omitting supplierId requires all:true.',
+      inputSchema: schemaWithExtraArgs('clear_supplier_hold', 'finance', {
+        all: { type: 'boolean' },
+        reinstate: { type: 'boolean' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const supplierId =
@@ -1133,6 +1160,30 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           data: { supplierHold: holdKey, cleared, reinstatementFeeCents },
         };
       },
+    },
+  },
+  {
+    order: 21.95,
+    tool: {
+      name: 'record_collateral_pledge',
+      domain: 'finance',
+      action: 'pledge',
+      phase: 'M/A/E',
+      description:
+        'Alias of pledge_collateral: records a collateral pledge and its borrowing-base headroom using the same state-derived handler.',
+      invoke: creditAliasInvoke('pledge_collateral'),
+    },
+  },
+  {
+    order: 21.97,
+    tool: {
+      name: 'record_lien_release',
+      domain: 'finance',
+      action: 'release_lien',
+      phase: 'M/A/E',
+      description:
+        'Alias of release_lien: records lender consent to sell pledged collateral using the same payoff-gated handler.',
+      invoke: creditAliasInvoke('release_lien'),
     },
   },
 ];

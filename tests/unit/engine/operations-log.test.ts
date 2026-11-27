@@ -32,6 +32,8 @@ function completedSpray(): FarmState {
     fieldId: 'F-001',
     acres: 40,
     status: 'complete',
+    // Resistance projection reads the completion tick of finished field work.
+    lastProgressTick: 0,
   } as unknown as WorkOrderState;
   return { ...base, workOrders: [order] };
 }

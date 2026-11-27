@@ -2,7 +2,11 @@
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
-import { type CropCatalog, CropCatalogSchema } from './schemas.ts';
+import {
+  type CropCatalog,
+  CropCatalogSchema,
+  FLOWER_CROP_IDS,
+} from './schemas.ts';
 import { assertSeedPopulations } from './seed-populations.ts';
 import { validateCatalogValue } from './validate.ts';
 
@@ -122,8 +126,54 @@ export function parseCropCatalog(value: unknown): CropCatalog {
         crop.harvest.year_offset,
       );
     }
+    assertFlowerCropContract(crop);
   }
   return catalog;
+}
+
+/**
+ * Enforces the annual repeat-cut flower contract at catalog load time. Purpose:
+ * a flower crop cannot silently fall back to grain units, perennial stands, or
+ * a missing cut plan. Owner: catalog/crops.ts. Sync: must match the contracts
+ * in engine/flower-contract.ts and the crop JSON profiles.
+ */
+function assertFlowerCropContract(crop: CropCatalog['crops'][number]): void {
+  const isFlower = (FLOWER_CROP_IDS as readonly string[]).includes(crop.id);
+  const markedFlower = crop.category === 'flowers';
+  if (isFlower !== markedFlower) {
+    throw new TypeError(
+      `crop ${crop.id} category flowers must match the canonical flower registry`,
+    );
+  }
+  if (!isFlower) return;
+  if (crop.stand_life_years !== 1) {
+    throw new TypeError(`flower crop ${crop.id} must have stand_life_years 1`);
+  }
+  if (crop.gdd.basis !== 'per_cut' || crop.cutting === undefined) {
+    throw new TypeError(
+      `flower crop ${crop.id} needs per_cut GDD and a cutting plan`,
+    );
+  }
+  if (crop.cutting.maturity_stage !== 'flowering') {
+    throw new TypeError(`flower crop ${crop.id} cuts at flowering stage`);
+  }
+  if (crop.cutting.windows.length !== crop.cutting.expected_cuts_per_year) {
+    throw new TypeError(
+      `flower crop ${crop.id} needs one cut window per expected cut`,
+    );
+  }
+  if (
+    crop.yield_ceiling?.unit !== 'bunch/ac' ||
+    crop.base_price?.unit !== 'bunch'
+  ) {
+    throw new TypeError(`flower crop ${crop.id} must use bunch units`);
+  }
+  if (!crop.flags.includes('ornamental')) {
+    throw new TypeError(`flower crop ${crop.id} needs the ornamental flag`);
+  }
+  for (const window of crop.cutting.windows) {
+    validateDateWindow(crop.id, 'cutting', window);
+  }
 }
 
 /** Converts a crop's calendar range to run days to reject impossible dates. */
@@ -163,6 +213,7 @@ export const SPECIALTY_CROP_IDS: readonly string[] = [
   'pumpkin',
   'canola',
   'barley',
+  ...FLOWER_CROP_IDS,
 ];
 
 /** Finds a crop definition by id. */

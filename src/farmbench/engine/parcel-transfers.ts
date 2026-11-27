@@ -24,6 +24,43 @@ export const DRAINAGE_ASSESSMENT_CENTS_PER_ACRE = { min: 500, max: 2500 };
 /** Scenario-only seed-production premium band over base price, percent. */
 export const SEED_PRODUCTION_PREMIUM_PCT = { min: 15, max: 25 };
 
+import { farmlandValueCentsPerAcre } from './calibrated-finance.ts';
+
+/**
+ * Annual land-value mark used for sale quotes from the first completed year.
+ * Purpose: breaks the book-value-equals-basis identity so a held parcel can
+ * realize a capital gain without a caller-supplied price. Owner: this module;
+ * the per-acre anchor is the calibrated Story County farmland band midpoint
+ * anchor is the calibrated Story County farmland band midpoint — no new
+ * calibrated number is introduced. Sync: year 0 keeps the legacy engine quote
+ * so opening-state quotes and existing settlements are unchanged; the mark
+ * never lowers a book value and is not persisted as state or NAV.
+ */
+export function revaluedLandQuoteCents(input: {
+  readonly bookMarketValueCents: number;
+  readonly acres: number;
+  readonly yearIndex: number;
+}): number {
+  if (
+    !Number.isSafeInteger(input.bookMarketValueCents) ||
+    input.bookMarketValueCents <= 0
+  ) {
+    throw new RangeError('book market value must be a positive safe integer');
+  }
+  if (
+    !Number.isFinite(input.acres) ||
+    input.acres <= 0 ||
+    input.yearIndex < 0
+  ) {
+    throw new RangeError('revaluation needs positive acres and a valid year');
+  }
+  if (input.yearIndex === 0) return input.bookMarketValueCents;
+  return Math.max(
+    input.bookMarketValueCents,
+    Math.round(farmlandValueCentsPerAcre() * input.acres),
+  );
+}
+
 /** Closing costs in cents on a market-price purchase. */
 export function parcelClosingCostsCents(priceCents: number): number {
   if (!Number.isSafeInteger(priceCents) || priceCents < 0) {

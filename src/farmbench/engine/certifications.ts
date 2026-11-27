@@ -11,7 +11,10 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { INSPECTION_FINE_CENTS } from './compliance.ts';
+import { isForageCropId } from './forage.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { farmMeetsWelfareStandard } from './livestock-welfare.ts';
+import { marketCrop } from './markets.ts';
 import type {
   CertificationApplicationState,
   CertificationRecord,
@@ -226,6 +229,8 @@ export function certificationPremiumPct(
     readonly requireRecords?: boolean;
     readonly saleUnits?: number;
     readonly outletRequiresCertification?: boolean;
+    /** Catalog channel value when the outlet declares requires_certification. */
+    readonly outletCertification?: string;
   },
 ): number {
   let best = 0;
@@ -237,7 +242,10 @@ export function certificationPremiumPct(
     if (!certificationCoversCrop(definition, cropId)) continue;
     if (
       definition.id === 'local_csa' &&
-      options?.outletRequiresCertification !== true
+      !certificationOutletMatches(
+        definition,
+        options?.outletCertification ?? options?.outletRequiresCertification,
+      )
     ) {
       continue;
     }
@@ -290,6 +298,145 @@ export function certificationRecordHasEvidence(
     Number.isSafeInteger(record.yearIndex) &&
     record.yearIndex >= 0
   );
+}
+
+/**
+ * State-derived practice gate for enrolment.
+ * Purpose: `apply_certification` must be able to refuse a claim whose category
+ * has no backing husbandry, grazing, habitat or commodity record, regardless
+ * of any caller-supplied answers. Owner: certification domain; every input is
+ * read from persisted farm state. Sync: keep the category checks aligned with
+ * the `category` values in catalog/data/certifications/certifications.json and
+ * with the `crop_ids` on each definition.
+ */
+export function certificationPracticeReady(
+  definition: CertificationDefinition,
+  state: import('./state/types.ts').FarmState,
+): { readonly ready: boolean; readonly reason: string | null } {
+  const coveredCrops = definition.crop_ids.includes('*')
+    ? Object.keys(state.programs.baseAcres)
+    : definition.crop_ids;
+  const hasCommodity =
+    coveredCrops.some((crop) => (state.programs.baseAcres[crop] ?? 0) > 0) ||
+    state.fields.some(
+      (field) =>
+        (field.cropStand !== undefined &&
+          coveredCrops.includes(marketCrop(field.cropStand.cropId))) ||
+        (field.fieldHistory ?? []).some((entry) =>
+          coveredCrops.includes(marketCrop(entry.cropId)),
+        ),
+    );
+  if (definition.category === 'welfare') {
+    const herds = state.livestock;
+    if (herds.length === 0 || !farmMeetsWelfareStandard(state)) {
+      return {
+        ready: false,
+        reason:
+          'welfare_certified requires herds that meet the welfare standard',
+      };
+    }
+  }
+  if (definition.category === 'grass_fed') {
+    const grazing =
+      state.livestock.some((herd) => herd.housing === 'range') ||
+      (state.extendedSystems?.forage?.fields.length ?? 0) > 0 ||
+      state.fields.some(
+        (field) =>
+          field.cropStand !== undefined &&
+          isForageCropId(marketCrop(field.cropStand.cropId)),
+      );
+    if (!grazing) {
+      return {
+        ready: false,
+        reason: 'grass_fed requires recorded grazing or forage acreage',
+      };
+    }
+  }
+  if (definition.category === 'pollinator') {
+    const habitat = state.fields.some(
+      (field) =>
+        (field.cropStand !== undefined &&
+          coveredCrops.includes(marketCrop(field.cropStand.cropId))) ||
+        (field.fieldHistory ?? []).some((entry) =>
+          coveredCrops.includes(marketCrop(entry.cropId)),
+        ),
+    );
+    if (!habitat) {
+      return {
+        ready: false,
+        reason:
+          'pollinator_friendly requires recorded habitat or pollinator crop work',
+      };
+    }
+  }
+  if (!hasCommodity) {
+    return {
+      ready: false,
+      reason: 'certification requires acreage of an eligible crop',
+    };
+  }
+  return { ready: true, reason: null };
+}
+
+/**
+ * Corroborates a filed record against work already present in state.
+ * Purpose: a dated field/herd reference must point at completed farm work and
+ * may not claim a future day. Owner: certification domain. Sync: field work
+ * is evidenced by field history or a completed work order; herd work is
+ * evidenced by a dated husbandry procedure.
+ */
+export function certificationEvidenceCorroborated(
+  state: import('./state/types.ts').FarmState,
+  evidence: CertificationRecord,
+): boolean {
+  if (!certificationRecordHasEvidence(evidence)) return false;
+  if (
+    evidence.yearIndex > state.clock.yearIndex ||
+    (evidence.yearIndex === state.clock.yearIndex &&
+      evidence.day > state.clock.day)
+  ) {
+    return false;
+  }
+  if (evidence.herdId !== undefined && evidence.herdId.length > 0) {
+    const herd = state.livestock.find(
+      (candidate) => candidate.id === evidence.herdId,
+    );
+    return (
+      herd !== undefined &&
+      (herd.procedures ?? []).some(
+        (procedure) =>
+          procedure.yearIndex === evidence.yearIndex &&
+          procedure.day === evidence.day,
+      )
+    );
+  }
+  const fieldId = evidence.fieldId;
+  if (fieldId === undefined || fieldId.length === 0) return false;
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) return false;
+  return (
+    (field.fieldHistory ?? []).some(
+      (entry) => entry.yearIndex === evidence.yearIndex,
+    ) ||
+    state.workOrders.some(
+      (order) => order.fieldId === fieldId && order.status === 'complete',
+    )
+  );
+}
+
+/**
+ * Whether an outlet's declared certification requirement matches this claim.
+ * Purpose: catalog channels carry a certification id, not a bare presence flag;
+ * a channel requiring a different program must never unlock this premium.
+ * Owner: certification domain. Sync: compare against `definition.id`.
+ */
+export function certificationOutletMatches(
+  definition: CertificationDefinition,
+  outlet: string | boolean | undefined,
+): boolean {
+  if (outlet === undefined || outlet === false) return false;
+  if (typeof outlet === 'string') return outlet === definition.id;
+  return true;
 }
 
 /** Whether the application has dated work evidence covering each certified year. */
@@ -431,6 +578,8 @@ export interface CertificationNightAuditOutcome {
   readonly state: import('./state/types.ts').FarmState;
   readonly auditedApplicationIds: readonly string[];
   readonly suspendedApplicationIds: readonly string[];
+  /** Claims whose seeded draw missed; recorded so a skip is not a pass. */
+  readonly skippedAuditApplicationIds: readonly string[];
   readonly fraudCaught: boolean;
 }
 
@@ -460,6 +609,7 @@ export function auditCertificationsNight(input: {
       state: input.state,
       auditedApplicationIds: [],
       suspendedApplicationIds: [],
+      skippedAuditApplicationIds: [],
       fraudCaught: false,
     };
   }
@@ -471,11 +621,18 @@ export function auditCertificationsNight(input: {
   let next = input.state;
   const auditedApplicationIds: string[] = [];
   const suspendedApplicationIds: string[] = [];
+  const skippedAuditApplicationIds: string[] = [];
   for (const { application, definition } of active) {
     if (certificationRecordsComplete(application, definition, input.clock)) {
       continue;
     }
     auditedApplicationIds.push(application.id);
+    const drawFires = certificationAuditFires(
+      input.seed,
+      application.id,
+      definition,
+      input.clock,
+    );
     const auditedApplications = (
       next.extendedSystems?.certifications?.applications ?? []
     ).map((candidate) =>
@@ -483,7 +640,8 @@ export function auditCertificationsNight(input: {
         ? {
             ...candidate,
             lastAuditYearIndex: input.clock.yearIndex,
-            lastAuditPassed: true,
+            // A clean draw with complete records is the only genuine pass.
+            lastAuditPassed: false,
           }
         : candidate,
     );
@@ -494,14 +652,8 @@ export function auditCertificationsNight(input: {
         certifications: { applications: auditedApplications },
       },
     };
-    if (
-      !certificationAuditFires(
-        input.seed,
-        application.id,
-        definition,
-        input.clock,
-      )
-    ) {
+    if (!drawFires) {
+      skippedAuditApplicationIds.push(application.id);
       continue;
     }
     suspendedApplicationIds.push(application.id);
@@ -522,16 +674,21 @@ export function auditCertificationsNight(input: {
       suspendedApplicationIds.length,
     );
   }
+  const skippedMarkers = skippedAuditApplicationIds.map(
+    (id) =>
+      `cert_audit_skipped:${id}:${input.clock.yearIndex}:${input.clock.day}`,
+  );
   return {
     state: {
       ...next,
       programsState: {
-        applications: [...applications, marker],
+        applications: [...applications, marker, ...skippedMarkers],
         funds: next.programsState?.funds ?? {},
       },
     },
     auditedApplicationIds,
     suspendedApplicationIds,
+    skippedAuditApplicationIds,
     fraudCaught: suspendedApplicationIds.length > 0,
   };
 }
@@ -715,6 +872,8 @@ export interface CertificationSaleOutcome {
   readonly saleUnits: number | null;
   /** Largest enrolled acreage among the active applications for the crop. */
   readonly enrolledAcres: number;
+  /** Published basis for the acreage proration, for sale-result auditability. */
+  readonly prorationBasis: string;
 }
 
 /**
@@ -732,6 +891,8 @@ export function resolveCertificationSale(input: {
   readonly saleUnits?: number;
   /** True when the selling outlet declares a requires_certification program. */
   readonly outletRequiresCertification?: boolean;
+  /** Catalog value of the outlet's requires_certification flag, when known. */
+  readonly outletCertification?: string;
   readonly recordViolation: (
     state: import('./state/types.ts').FarmState,
     violation: {
@@ -749,7 +910,10 @@ export function resolveCertificationSale(input: {
     if (!certificationCoversCrop(definition, input.cropId)) return false;
     if (
       definition.id === 'local_csa' &&
-      input.outletRequiresCertification !== true
+      !certificationOutletMatches(
+        definition,
+        input.outletCertification ?? input.outletRequiresCertification,
+      )
     ) {
       return false;
     }
@@ -760,6 +924,10 @@ export function resolveCertificationSale(input: {
     0,
   );
   const saleUnits = input.saleUnits ?? null;
+  const prorationBasis =
+    saleUnits === null || saleUnits <= 0
+      ? 'full published premium (no sale volume supplied)'
+      : `premium_pct * min(1, ${enrolledAcres} enrolled acres / ${saleUnits} sale units)`;
   if (active.length === 0) {
     return {
       state: input.state,
@@ -770,6 +938,7 @@ export function resolveCertificationSale(input: {
       premiumWithheldReason: null,
       saleUnits,
       enrolledAcres,
+      prorationBasis,
     };
   }
   let next = input.state;
@@ -780,6 +949,9 @@ export function resolveCertificationSale(input: {
     input.clock,
     {
       ...(input.saleUnits === undefined ? {} : { saleUnits: input.saleUnits }),
+      ...(input.outletCertification === undefined
+        ? {}
+        : { outletCertification: input.outletCertification }),
       ...(input.outletRequiresCertification === true
         ? { outletRequiresCertification: true }
         : {}),
@@ -793,6 +965,9 @@ export function resolveCertificationSale(input: {
     {
       requireRecords: true,
       ...(input.saleUnits === undefined ? {} : { saleUnits: input.saleUnits }),
+      ...(input.outletCertification === undefined
+        ? {}
+        : { outletCertification: input.outletCertification }),
       ...(input.outletRequiresCertification === true
         ? { outletRequiresCertification: true }
         : {}),
@@ -868,5 +1043,6 @@ export function resolveCertificationSale(input: {
     premiumWithheldReason: withheld,
     saleUnits,
     enrolledAcres,
+    prorationBasis,
   };
 }

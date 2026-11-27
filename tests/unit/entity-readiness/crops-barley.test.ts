@@ -306,7 +306,7 @@ describe('B-04 no-contract barley takes the published 0.8 fallback', () => {
   });
 });
 
-// @lat: [[tool-catalog#Observation tools]]
+// @lat: [[tool-catalog#Tool catalog#Observation and memory]]
 describe('B-05 get_field_status projects grain protein for barley', () => {
   function fieldRow(proteinPct: number) {
     const fixture = requireCatalog();
@@ -435,7 +435,7 @@ describe('B-07 barley gains a population replant trigger', () => {
   });
 });
 
-// @lat: [[crop-quality#Malting protein band]]
+// @lat: [[crops#Crops and soil#Crop quality and rotation memory]]
 describe('B-08 one shared malting protein band across surfaces', () => {
   test('12.0% grades malting while 13.0% grades feed everywhere', () => {
     expect(MALTING_PROTEIN_BAND_PCT).toEqual({ min: 9, max: 12.5 });

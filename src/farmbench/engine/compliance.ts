@@ -363,18 +363,13 @@ export function sweepComplianceFilings(
         },
       ],
     };
+    // Single authority: one filing miss posts one regulator hit. The schedule
+    // row's `reputationDelta` is reported to readers but is not applied a
+    // second time on top of the violation hit, which would double-count.
     next = recordViolationReputation(
       next,
       requirement.id,
       evaluation.penaltyCents >= requirement.penaltyCapCents,
-    );
-    // Counterparty-score integration: the schedule's published reputation
-    // hit lands on the regulator counterparty alongside the violation hit.
-    next = adjustReputation(
-      next,
-      COUNTERPARTY.regulator,
-      evaluation.reputationDelta,
-      `${requirement.id} ${evaluation.state}`,
     );
     apps.push(marker);
     appsChanged = true;

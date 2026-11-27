@@ -24,8 +24,8 @@ describe('tool reference drift', () => {
     };
     const toolCount = parsed.toolCount;
     if (toolCount === undefined) throw new Error('missing toolCount');
-    expect(toolCount).toBe(447);
-    expect(listTools().length).toBe(478);
+    expect(toolCount).toBe(listTools().length);
+
     expect(parsed.toolSchemaVersion).toBe(TOOL_SCHEMA_VERSION);
     expect(Array.isArray(parsed.files)).toBe(true);
     expect(Array.isArray(parsed.order)).toBe(true);
@@ -57,7 +57,7 @@ describe('tool reference drift', () => {
       total += (entries as readonly unknown[]).length;
     }
     expect(total).toBe(toolCount);
-    expect(listTools().length).toBe(478);
+    expect(listTools().length).toBe(toolCount);
   });
 
   test('provider schemas expose handler arguments beyond action', async () => {

@@ -368,6 +368,7 @@ describe('— livestock and dairy depth', () => {
               quantity: 500,
               unit: 'lb',
               valueCents: 21_000,
+              origin: { herdId: 'H-D01', yearIndex: 0, day: 1 },
             },
           ],
         },

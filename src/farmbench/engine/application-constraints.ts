@@ -9,6 +9,9 @@
  * the dry calm window that suits spraying often also suits harvest.
  */
 
+import { clockAtTick } from './clock.ts';
+import { isFlowerCropId } from './flower-contract.ts';
+
 // @lat: [[compliance-trade#Compliance and trade integrity#Documents and label constraints]]
 /** Error code every refusal in this module reports. */
 export const LABEL_VIOLATION_CODE = 'LABEL_VIOLATION';
@@ -688,6 +691,15 @@ export const ROW_CROP_IDS: ReadonlySet<string> = new Set([
 /** Mechanical tools understood by the weed-stage ladder. */
 export type WeedTool = 'weeder' | 'hoe' | 'herbicide';
 
+/** Canonical opening seedbank for a field with no persisted value.
+ * Purpose: one default for every settlement and observation call site.
+ * Owner: engine/application-constraints; Sync: keep in 0..1 and aligned with
+ * `weedStageFromSeedbank` bands. */
+export const DEFAULT_WEED_SEEDBANK = 0.15;
+
+/** Canonical opening herbicide residue for an unsprayed field. */
+export const DEFAULT_HERBICIDE_CARRYOVER = 0;
+
 /** Maps a seedbank/pressure index to its weed stage. */
 export function weedStageFromSeedbank(seedbank: number): WeedStage {
   if (!Number.isFinite(seedbank)) {
@@ -941,6 +953,74 @@ export function subLabelRateOutcome(
     resistanceIncrement: 0.15,
     needsRetreatment: true,
   };
+}
+
+/**
+ * Hard-block code for a spray above the catalog label maximum. Purpose: the
+ * strict label path can now refuse an over-rate booking with a specific code
+ * instead of degrading it into a generic violation. Owner: application
+ * constraints; Sync: the code is emitted by `spray_field` only.
+ */
+export const LABEL_RATE_EXCEEDED = 'LABEL_RATE_EXCEEDED';
+/** Code for re-booking an identical spray that is already on the field. */
+export const DUPLICATE_SPRAY = 'DUPLICATE_SPRAY';
+/** Days within which the same product on the same field is a duplicate pass. */
+export const DUPLICATE_SPRAY_WINDOW_DAYS = 7;
+
+/** True when a rate is strictly above the published label maximum. */
+export function labelRateExceeded(
+  rateLPerAcre: number,
+  maxRateLPerAcre: number,
+): boolean {
+  if (!Number.isFinite(rateLPerAcre) || !Number.isFinite(maxRateLPerAcre)) {
+    throw new RangeError('spray rates must be finite');
+  }
+  if (rateLPerAcre < 0 || maxRateLPerAcre <= 0) {
+    throw new RangeError('spray rates must be non-negative with positive max');
+  }
+  return rateLPerAcre > maxRateLPerAcre + 1e-9;
+}
+
+/**
+ * True when a completed pass already applied the same product to the field
+ * inside the published duplicate window. Purpose: prevents silent double-dosing
+ * from an accidental repeated booking. Owner: application constraints; Sync:
+ * uses completion ticks so a queued order cannot shadow a fresh booking.
+ */
+export function duplicateSprayForField(
+  workOrders: readonly {
+    readonly fieldId?: string;
+    readonly status?: string;
+    readonly lastProgressTick?: number | null;
+    readonly effectData?: unknown;
+  }[],
+  fieldId: string,
+  productId: string,
+  nowOrdinal: number,
+  windowDays: number = DUPLICATE_SPRAY_WINDOW_DAYS,
+): boolean {
+  return workOrders.some((order) => {
+    if (order.fieldId !== fieldId || order.status !== 'complete') return false;
+    const effect = order.effectData;
+    if (
+      effect === null ||
+      typeof effect !== 'object' ||
+      !('kind' in effect) ||
+      effect.kind !== 'spray_field' ||
+      !('productId' in effect) ||
+      effect.productId !== productId
+    ) {
+      return false;
+    }
+    const tick = order.lastProgressTick;
+    if (typeof tick !== 'number' || !Number.isSafeInteger(tick)) return false;
+    const completed = clockAtTick(tick);
+    const completedOrdinal = completed.yearIndex * 365 + completed.day;
+    return (
+      nowOrdinal >= completedOrdinal &&
+      nowOrdinal - completedOrdinal <= windowDays
+    );
+  });
 }
 
 /** Sprayer setup bounds live in foundation seams; this validates one setup. */
@@ -1208,6 +1288,21 @@ export function headerCompatibilityForCrop(
     code: 'IMPLEMENT_INCOMPATIBLE',
     detail: `${headerId} crop scope [${headerCropScope.join(', ')}] excludes ${cropId}`,
   };
+}
+
+/**
+ * A header may cover an ornamental cut only when its catalog crop scope names
+ * that flower explicitly. Purpose: the legacy "no published scope means
+ * unrestricted" fallback must never let a grain combine header inherit flower
+ * harvest. Owner: application constraints; Sync: flower ids and the cutter
+ * scope come from flower-contract and the catalog `flower_cutter.crop_scope`.
+ */
+export function flowerHarvestHeaderAllowed(
+  headerCropScope: readonly string[] | undefined,
+  cropId: string,
+): boolean {
+  if (!isFlowerCropId(cropId)) return true;
+  return (headerCropScope ?? []).includes(cropId);
 }
 
 /** Every label constraint the supplied conditions cut, in evaluation order. */

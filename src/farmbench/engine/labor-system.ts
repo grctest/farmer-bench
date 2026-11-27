@@ -25,9 +25,11 @@ import {
 import type { WorkerInjuryState, WorkerState } from './labor.ts';
 import {
   failedReviewWithholdingCents,
+  fatigueGainForHours,
   HOURS_PER_ORDER_PHASE_TICK,
   NIGHT_FATIGUE_RECOVERY_POINTS,
   OWNER_OPERATOR_BANDS,
+  operatorHoursWorkedOnDay,
   ownerLaborCostCents,
   ownerWorkOutcome,
   resetOperatorDailyHoursNight,
@@ -57,7 +59,12 @@ import {
   type OwnerExposureKind,
   ownerExposureHazard,
 } from './owner-exposure.ts';
+import {
+  isOwnerAvailableForWork,
+  ownerAvailableFromState,
+} from './owner-health.ts';
 import { advanceOwnerIllnessNight } from './owner-lifecycle.ts';
+import { advancePostharvestNight } from './postharvest.ts';
 import { advanceHatcheryNight, advanceLayerProgramNight } from './poultry.ts';
 import { advancePredationNight } from './predation.ts';
 import { isSafetyCertified } from './safety.ts';
@@ -80,7 +87,6 @@ import { dailyWeather } from './weather.ts';
 import {
   advanceOwnerWellbeing,
   createOwnerInjurySeam,
-  isOwnerUnavailable,
   OWNER_IMMOBILE_DAYS,
   OWNER_RECOVERY_DAYS,
   type OwnerCapability,
@@ -102,6 +108,60 @@ const QUIT_PROBABILITY = 0.05;
 const PROVISIONAL_WAGE_FLOOR_CENTS = 1_500;
 /** Extra fatigue charged per outstanding night chore at the next Night pass. */
 const NIGHT_WORK_FATIGUE_PER_CHORE = 5;
+
+/** Published cap on one operator day, as a multiple of the worker's shift. */
+export const DAILY_SHIFT_CAP_MULTIPLIER = 1.5;
+
+/** One operator's bounded daily work/fatigue cycle at the Night close. */
+export interface DailyLaborCycle {
+  readonly worker: WorkerState;
+  readonly fatigue: number;
+  readonly overtimeHours: number;
+  readonly overtimePremiumCents: number;
+  readonly cappedHours: number;
+  readonly excessHoursIgnored: number;
+}
+
+/**
+ * Settles one whole operator day instead of pricing isolated phase ticks.
+ * Purpose: the documented 8-hour fatigue threshold and 1.5x overtime band are
+ * unreachable when a 12-hour day is split into 2-hour tick charges. Night uses
+ * this single daily pass against the whole booked day; straight-time pay for
+ * those hours was already accrued, so only the overtime premium is added here.
+ * Owner: labor-system Night pass. Sync: `fatigueGainForHours` and
+ * `OWNER_OPERATOR_BANDS` stay the published fatigue/overtime authorities.
+ */
+export function dailyLaborCycle(
+  worker: WorkerState,
+  bookedHours: number,
+): DailyLaborCycle {
+  const cap = Math.max(0, worker.shiftHours * DAILY_SHIFT_CAP_MULTIPLIER);
+  const requested = Number.isFinite(bookedHours) ? Math.max(0, bookedHours) : 0;
+  const cappedHours = Math.min(requested, cap);
+  const excessHoursIgnored = Math.max(0, requested - cappedHours);
+  const fatigue = Math.min(
+    100,
+    worker.fatigue + fatigueGainForHours(cappedHours),
+  );
+  const overtimeHours = Math.max(0, cappedHours - worker.shiftHours);
+  const overtimePremiumCents = Math.round(
+    overtimeHours *
+      worker.hourlyWageCents *
+      (OWNER_OPERATOR_BANDS.overtimeMultiplier - 1),
+  );
+  return {
+    worker: {
+      ...worker,
+      fatigue,
+      payAccruedCents: worker.payAccruedCents + overtimePremiumCents,
+    },
+    fatigue,
+    overtimeHours,
+    overtimePremiumCents,
+    cappedHours,
+    excessHoursIgnored,
+  };
+}
 
 /** Returns the worker's provisional stress input for job satisfaction. */
 function workerStress(worker: WorkerState): number {
@@ -207,13 +267,7 @@ function ownerDistress(state: FarmState, clock: FarmState['clock']): number {
   // The compounding late penalty actually posted (finance stamps the total).
   if ((state.labour?.payrollPenaltyAssessedCents ?? 0) > 0) distress += 10;
   // The owner's own injury is distress, not just hired-hand injuries.
-  if (
-    isOwnerUnavailable(
-      state.extendedSystems?.ownerInjury,
-      state.extendedSystems?.ownerLifecycle,
-    )
-  )
-    distress += 20;
+  if (!ownerAvailableFromState(state)) distress += 20;
   for (const notice of state.notices) {
     if (notice.day !== clock.day) continue;
     if (notice.code === 'WORKER_INJURY') distress += 20;
@@ -357,7 +411,7 @@ function advanceOwnerWellbeingTick(
     };
   }
   const injurySeam = state.extendedSystems?.ownerInjury;
-  let unavailable = isOwnerUnavailable(injurySeam, lifecycle);
+  let unavailable = !isOwnerAvailableForWork(injurySeam, lifecycle);
   const wasUnavailable = unavailable;
   const ownerOutcome = ownerWorkOutcome(
     unavailable ? 0 : (wellbeing.workedHoursToday ?? 0),
@@ -552,10 +606,7 @@ function applyHouseholdNight(
     familyObligationOwnerHours(obligations, clock.day, clock.day),
     employed,
   );
-  const ownerAvailable = !isOwnerUnavailable(
-    state.extendedSystems?.ownerInjury,
-    state.extendedSystems?.ownerLifecycle,
-  );
+  const ownerAvailable = ownerAvailableFromState(state);
   const offFarmIncomeCents = ownerOffFarmIncomeCents(
     prevSeam?.offFarmIncomeCents ?? 0,
     ownerAvailable,
@@ -638,6 +689,7 @@ function runNightDomainPasses(
   next = advanceIncidentsNight(next, clock);
   next = advanceReproductionNight(next, clock, seed);
   next = advanceProcessingNight(next, clock);
+  next = advancePostharvestNight(next, clock);
   next = advanceForageNight(next, clock, seed);
   next = advanceHatcheryNight(next, clock, seed);
   next = advanceLayerProgramNight(next, clock);
@@ -827,7 +879,19 @@ export function createLaborSystem(
         const dutyHours = dutyHoursByOperator.get(worker.id) ?? 0;
         const rawHours = orderHours + dutyHours;
         const hoursWorked = injury === undefined ? rawHours : 0;
-        const updated = updateWorkerDay(worker, {
+        const bookedHours = Math.max(
+          operatorHoursWorkedOnDay(
+            state,
+            worker.id,
+            absoluteRunDay(clock.yearIndex, clock.day),
+          ),
+          rawHours,
+        );
+        const cycle =
+          isNight && injury === undefined
+            ? dailyLaborCycle(worker, bookedHours)
+            : undefined;
+        const updated = updateWorkerDay(cycle?.worker ?? worker, {
           hoursWorked,
           overtimeAllowed: hoursWorked > worker.shiftHours,
           overtimeMultiplier: OWNER_OPERATOR_BANDS.overtimeMultiplier,
@@ -859,10 +923,14 @@ export function createLaborSystem(
         // heavily scheduled hands face the hazard here. The roll, the
         // claim posting and the snapshot below all stay Night-only per
         // 24 §2.2; the QUIT lottery underneath is untouched.
-        const approxDayHours =
+        const accruedHours =
           updated.hourlyWageCents > 0
             ? Math.min(24, updated.payAccruedCents / updated.hourlyWageCents)
             : 0;
+        const approxDayHours =
+          cycle !== undefined && cycle.cappedHours > 0
+            ? cycle.cappedHours
+            : accruedHours;
         const nightWeather = isNight
           ? dailyWeather(seed, clock.day)
           : undefined;
@@ -949,7 +1017,10 @@ export function createLaborSystem(
         const nightFatigueDelta =
           recoveryDue && nightExposure > 0
             ? nightExposure * NIGHT_WORK_FATIGUE_PER_CHORE
-            : isNight && orderHours === 0 && injury === undefined
+            : isNight &&
+                orderHours === 0 &&
+                injury === undefined &&
+                (cycle === undefined || cycle.overtimeHours === 0)
               ? -NIGHT_FATIGUE_RECOVERY_POINTS
               : 0;
         const next: WorkerState = {

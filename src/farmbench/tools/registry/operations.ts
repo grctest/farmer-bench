@@ -4,9 +4,14 @@ import { uniqueNoticeId } from '../../core/ids.ts';
 
 import {
   AUTOMATION_ASSET_PROFILES,
+  AUTOMATION_SERVICE_DUE_CONDITION_PCT,
+  automationAssetConditionAlerts,
+  automationLabourHoursForState,
   automationLoadKw,
   automationLoadWithinBackup,
+  automationServiceObservation,
   buyAutomationAsset,
+  installedSecurityCameras,
   isAutomationAssetKind,
   serviceAutomationAsset,
 } from '../../engine/automation-assets.ts';
@@ -16,6 +21,7 @@ import {
   resolveBinEntrySafety,
 } from '../../engine/bin-entry.ts';
 import { binEntryAllowed } from '../../engine/drying.ts';
+import { theftDeterrenceFactor } from '../../engine/farm-security.ts';
 import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import {
   isRunOverByOwnerDeath,
@@ -23,7 +29,13 @@ import {
   recordOwnerDeath,
   retireOwner,
 } from '../../engine/owner-lifecycle.ts';
-import { powerAvailable, reportGridOutage } from '../../engine/power-system.ts';
+import {
+  GENERATOR_LOW_RESERVE_NIGHTS,
+  lowGeneratorReserveAlert,
+  powerAvailable,
+  reportGridOutage,
+  standalonePowerSurplusKwh,
+} from '../../engine/power-system.ts';
 import { recordSafetyIncident } from '../../engine/safety.ts';
 import {
   AUTOMATION_RULE_KINDS,
@@ -36,7 +48,13 @@ import {
   rootStoreBuildQuoteCents,
 } from '../../engine/storage-logistics.ts';
 import { planSuccession } from '../../engine/succession.ts';
-import { wasteCollectionDue } from '../../engine/waste-system.ts';
+import {
+  chargeWasteDuty,
+  WASTE_COLLECTION_INTERVAL_DAYS,
+  type WasteDutyKind,
+  wasteCollectionDue,
+  wasteDutyCostCents,
+} from '../../engine/waste-system.ts';
 import {
   asRecord,
   numberArg,
@@ -94,6 +112,15 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         const due =
           !collectedThisYearAfterScheduledDay &&
           wasteCollectionDue(day, collectionDay);
+        // The Night sweep derives its due day from the persisted pickup, never
+        // from a tool argument. Disclose that authority alongside the legacy
+        // caller schedule so an overdue pickup cannot look current by accident.
+        const scheduledByState =
+          waste?.lastCollectionYearIndex === state.clock.yearIndex &&
+          waste.lastCollectionDay !== undefined;
+        const stateCollectionDay = scheduledByState
+          ? (waste?.lastCollectionDay ?? 0) + WASTE_COLLECTION_INTERVAL_DAYS
+          : WASTE_COLLECTION_INTERVAL_DAYS;
         return {
           state,
           code: 'OK',
@@ -104,6 +131,19 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             collectedThisYearAfterScheduledDay,
             lastCollectionDay: waste?.lastCollectionDay ?? null,
             lastCollectionYearIndex: waste?.lastCollectionYearIndex ?? null,
+            nightSweep: {
+              dueDay: stateCollectionDay,
+              due:
+                waste?.lastCollectionDay !== undefined &&
+                waste.lastCollectionYearIndex === state.clock.yearIndex
+                  ? day >
+                    waste.lastCollectionDay + WASTE_COLLECTION_INTERVAL_DAYS
+                  : false,
+              scheduleAuthority: scheduledByState
+                ? 'state_last_collection'
+                : 'published_interval',
+              enablingTool: 'collect_waste',
+            },
           },
         };
       },
@@ -149,7 +189,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             data: { collected: false, day: state.clock.day },
           };
         }
-        const next = {
+        const collected = {
           ...state,
           extendedSystems: {
             ...state.extendedSystems,
@@ -160,6 +200,12 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
         };
+        const dutyCostCents = wasteDutyCostCents('container_return');
+        const next = chargeWasteDuty(
+          collected,
+          state.clock,
+          'container_return',
+        );
         return {
           state: next,
           code: 'OK',
@@ -167,6 +213,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             collected: true,
             day: state.clock.day,
             yearIndex: state.clock.yearIndex,
+            dutyCostCents,
           },
         };
       },
@@ -279,21 +326,35 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           ...spill,
           containedAt: { ...state.clock },
         };
-        return {
-          state: {
-            ...state,
-            extendedSystems: {
-              ...state.extendedSystems,
-              waste: {
-                ...state.extendedSystems?.waste,
-                spills: spills.map((candidate) =>
-                  candidate.id === spillId ? containedSpill : candidate,
-                ),
-              },
+        // The default duty is cleanup; callers disposing of a chemical
+        // container or used oil name that duty so the right published cost is
+        // charged. Unknown names fall back to cleanup rather than inventing a
+        // price.
+        const requested = stringArgAny(input, 'dutyKind', 'duty_kind');
+        const dutyKind: WasteDutyKind =
+          requested === 'chemical_disposal' ||
+          requested === 'used_oil' ||
+          requested === 'tyres_batteries' ||
+          requested === 'plastic_twine'
+            ? requested
+            : 'spill_cleanup';
+        const dutyCostCents = wasteDutyCostCents(dutyKind);
+        const contained = {
+          ...state,
+          extendedSystems: {
+            ...state.extendedSystems,
+            waste: {
+              ...state.extendedSystems?.waste,
+              spills: spills.map((candidate) =>
+                candidate.id === spillId ? containedSpill : candidate,
+              ),
             },
           },
+        };
+        return {
+          state: chargeWasteDuty(contained, state.clock, dutyKind),
           code: 'OK',
-          data: containedSpill,
+          data: { ...containedSpill, dutyKind, dutyCostCents },
         };
       },
     },
@@ -367,11 +428,42 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'UNKNOWN_ID', data: { herdId } };
         }
+        const assetId = stringArgAny(input, 'assetId', 'asset_id');
+        if (assetId.length > 0) {
+          const asset = (
+            state.extendedSystems?.automationAssets?.assets ?? []
+          ).find((candidate) => candidate.id === assetId);
+          if (asset === undefined) {
+            return { state, code: 'UNKNOWN_ID', data: { assetId } };
+          }
+          const requiredKind = AUTOMATION_ASSET_PROFILES[asset.kind]?.ruleKind;
+          if (requiredKind !== kind) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { assetId, kind, ruleKind: requiredKind },
+            };
+          }
+          const conflict = (state.automation?.rules ?? []).find(
+            (candidate) =>
+              candidate.id !== id &&
+              candidate.enabled &&
+              candidate.assetId === assetId,
+          );
+          if (conflict !== undefined) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { assetId, conflictingRuleId: conflict.id },
+            };
+          }
+        }
         const rule = {
           id,
           kind: kind as AutomationRuleKind,
           ...(fieldId.length > 0 ? { fieldId } : {}),
           ...(herdId.length > 0 ? { herdId } : {}),
+          ...(assetId.length > 0 ? { assetId } : {}),
           enabled: true,
           ...(triggerPct === undefined ? {} : { triggerPct }),
           ...(amount === undefined ? {} : { amount }),
@@ -777,7 +869,24 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
               code: 'OK',
               data: { costCents: result.costCents },
             }
-          : { state, code: result.code, data: { kind } };
+          : {
+              state,
+              // `ALREADY_INSTALLED` is engine-specific; the tool boundary uses
+              // the registered precondition code and exposes the reason.
+              code:
+                result.code === 'ALREADY_INSTALLED'
+                  ? 'PRECONDITION_FAILED'
+                  : result.code,
+              data: {
+                kind,
+                ...(result.code === 'ALREADY_INSTALLED'
+                  ? {
+                      reason: 'ALREADY_INSTALLED',
+                      enablingTool: 'get_automation_status',
+                    }
+                  : {}),
+              },
+            };
       },
     },
   },
@@ -819,6 +928,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => {
         const assets = state.extendedSystems?.automationAssets?.assets ?? [];
         const power = state.extendedSystems?.power;
+        const serviceDue = AUTOMATION_SERVICE_DUE_CONDITION_PCT;
         return {
           state,
           code: 'OK',
@@ -826,14 +936,28 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             assets: assets.map((asset) => ({
               ...asset,
               wornOut: asset.conditionPct <= 0,
-              serviceDue: asset.conditionPct <= 10,
+              serviceDue: asset.conditionPct <= serviceDue,
               enablingTool:
-                asset.conditionPct <= 10 ? 'service_automation' : null,
+                asset.conditionPct <= serviceDue ? 'service_automation' : null,
+              ...(asset.kind === 'robotic_milker'
+                ? {
+                    milkingEffect:
+                      'stamp-only: missedMilkings/lastMilkDay; call collect for a graded milk lot with withdrawal, SCC and tank gates',
+                  }
+                : {}),
             })),
             profiles: AUTOMATION_ASSET_PROFILES,
             totalLoadKw: automationLoadKw(state),
             backupCapacityKw: power?.generatorKw ?? 0,
             loadWithinBackup: automationLoadWithinBackup(state),
+            labour: automationLabourHoursForState(state),
+            service: automationServiceObservation(state),
+            conditionAlerts: automationAssetConditionAlerts(state),
+            security: {
+              camerasPowered: installedSecurityCameras(state) > 0,
+              theftDeterrenceFactor: theftDeterrenceFactor(state),
+              note: 'cameras deter theft indirectly through the gated theft-night path while serviced and powered',
+            },
           },
         };
       },
@@ -874,15 +998,52 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_power_status',
       phase: '*',
       description:
-        'Report grid availability, generator capacity and fuel, and whether automation currently has power.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          power: state.extendedSystems?.power ?? null,
-          available: powerAvailable(state),
-        },
-      }),
+        'Report grid availability, generator capacity and fuel, automatic-transfer switch condition, the low-reserve alert, whether automation currently has power, and the metered standalone surplus for a hypothetical generated-kWh figure.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const generatedKwh = input['generatedKwh'];
+        if (
+          generatedKwh !== undefined &&
+          (typeof generatedKwh !== 'number' ||
+            !Number.isFinite(generatedKwh) ||
+            generatedKwh < 0)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'generatedKwh' },
+          };
+        }
+        const power = state.extendedSystems?.power;
+        const switchCondition = (
+          state.extendedSystems?.automationAssets?.assets ?? []
+        )
+          .filter((asset) => asset.kind === 'generator_auto_transfer')
+          .map((asset) => asset.conditionPct);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            power: power ?? null,
+            available: powerAvailable(state),
+            generatorKw: power?.generatorKw ?? 0,
+            generatorFuelL: power?.generatorFuelL ?? 0,
+            autoTransfer: power?.autoTransfer ?? false,
+            installedSwitchConditionPct: switchCondition,
+            lowReserveNights: GENERATOR_LOW_RESERVE_NIGHTS,
+            lowReserveAlert: lowGeneratorReserveAlert(state),
+            standaloneSurplus:
+              typeof generatedKwh === 'number'
+                ? {
+                    generatedKwh,
+                    meteredKwh: standalonePowerSurplusKwh(state, generatedKwh),
+                    enablingTool: 'settle_power_export',
+                  }
+                : null,
+            note: 'the transfer switch is installed at purchase; the Night effect only reports standby, and fuel burns on a carried outage night',
+          },
+        };
+      },
     },
   },
 ];

@@ -33,6 +33,20 @@ function funded(run: Awaited<ReturnType<typeof createRun>>) {
     state: {
       ...session.run.state,
       finance: { ...session.run.state.finance, cashCents: 10_000_000 },
+      reputation: {
+        ...(session.run.state.reputation ?? { counterparties: {} }),
+        counterparties: {
+          ...(session.run.state.reputation?.counterparties ?? {}),
+          input_supplier: {
+            score: 100,
+            defaults: 0,
+            violations: 0,
+            lastUpdateYearIndex: 0,
+            lastUpdateDay: 1,
+            lastReason: 'trusted supplier fixture',
+          },
+        },
+      },
     },
   });
 }

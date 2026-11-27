@@ -1,5 +1,107 @@
 /** Classifies sale routes and their settlement behavior for farm products. */
+import { ToolInputError } from '../core/errors.ts';
+import {
+  FLOWER_SALE_UNIT,
+  isFlowerCropId,
+  isFlowerLot,
+} from './flower-contract.ts';
+import {
+  DEFAULT_GRADE_DISCOUNT as NEUTRAL_DEFAULT_GRADE_DISCOUNT,
+  GRADE_DISCOUNTS as NEUTRAL_GRADE_DISCOUNTS,
+} from './grade-discounts.ts';
 import { reputationPriceMultiplier } from './reputation.ts';
+import { CONTRACT_FALLBACK_FACTOR } from './timing-curves.ts';
+
+/**
+ * Bushel-only unit and the stable rejection code for ornamental inventory.
+ * Purpose: spot, elevator, limit, futures, crop-plan, insurance and drying
+ * outlets all price per bushel; a bunch must be refused instead of being read
+ * as a bushel or a ton. Owner: market-sale-paths. Sync: tools return these
+ * exact codes verbatim; do not restate the unit in a second constant.
+ */
+export const BUSHEL_ONLY_UNIT = 'bu';
+export const NON_BUSHEL_LOT_CODE = 'NON_BUSHEL_LOT';
+export const UNIT_MISMATCH_CODE = 'UNIT_MISMATCH';
+
+/** Descriptor returned when a bushel-only outlet is offered ornamental lots. */
+export interface NonBushelLotBlock {
+  readonly code: typeof NON_BUSHEL_LOT_CODE;
+  readonly reason: string;
+  readonly expectedUnit: typeof BUSHEL_ONLY_UNIT;
+  readonly actualUnit: string;
+  readonly crop?: string;
+  readonly lotId?: string;
+}
+
+/**
+ * Fail-closed gate for bushel-only outlets. Purpose: one descriptor shared by
+ * every bushel-denominated path, so a flower bunch can never be reinterpreted
+ * as a bushel or a ton by a path that omits its own unit check. Owner:
+ * market-sale-paths. Sync: uses the canonical flower identity from
+ * flower-contract; oilseed pound lots stay on their published lb->bu path.
+ */
+export function bushelOnlyLotBlock(lot: {
+  readonly productId?: string;
+  readonly unit?: string;
+  readonly id?: string;
+  readonly storageQuality?: { readonly handlingClass?: string | null };
+}): NonBushelLotBlock | null {
+  if (
+    !isFlowerLot(lot) &&
+    !(lot.productId !== undefined && isFlowerCropId(lot.productId))
+  ) {
+    return null;
+  }
+  const crop = lot.productId ?? '';
+  return {
+    code: NON_BUSHEL_LOT_CODE,
+    reason: `${crop || 'ornamental lot'} is a ${FLOWER_SALE_UNIT} lot; bushel-only outlets cannot settle bunches`,
+    expectedUnit: BUSHEL_ONLY_UNIT,
+    actualUnit: lot.unit ?? FLOWER_SALE_UNIT,
+    ...(crop.length > 0 ? { crop } : {}),
+    ...(lot.id === undefined ? {} : { lotId: lot.id }),
+  };
+}
+
+/** Crop-only form of the bushel-only gate, for paths with no inventory lot. */
+export function bushelOnlyCropBlock(cropId: string): NonBushelLotBlock | null {
+  if (!isFlowerCropId(cropId)) return null;
+  return {
+    code: NON_BUSHEL_LOT_CODE,
+    reason: `${cropId} is a ${FLOWER_SALE_UNIT} crop; bushel-only paths cannot settle bunches`,
+    expectedUnit: BUSHEL_ONLY_UNIT,
+    actualUnit: FLOWER_SALE_UNIT,
+    crop: cropId,
+  };
+}
+
+/** Throwing form of the gate for engine helpers that cannot return a block. */
+export function assertBushelOnlyLot(lot: {
+  readonly productId?: string;
+  readonly unit?: string;
+  readonly id?: string;
+  readonly storageQuality?: { readonly handlingClass?: string | null };
+}): void {
+  const block = bushelOnlyLotBlock(lot);
+  if (block !== null) {
+    throw new ToolInputError(`${block.code}: ${block.reason}`);
+  }
+}
+
+/**
+ * Cited math symbols resolve at this path. Purpose: observation and tool
+ * prompts cite `market-sale-paths` as the settlement authority, so the
+ * canonical contract math is re-exported here without a second definition.
+ * Owner: market-sale-paths. Sync: no divergent factor; both aliases forward
+ * to the single definitions in specialty-contracts/timing-curves.
+ */
+export { contractSettlementCents } from './specialty-contracts.ts';
+export { CONTRACT_FALLBACK_FACTOR } from './timing-curves.ts';
+
+/** Published spot fallback price for a discounted crop with no contract. */
+export function contractFallbackPriceCents(priceCentsPerUnit: number): number {
+  return Math.max(0, Math.round(priceCentsPerUnit * CONTRACT_FALLBACK_FACTOR));
+}
 // NOTE: salePathSettlementCents and deferredPaymentDay were deleted
 // (audit proved zero callers; wiring them would double-apply grade math).
 // Settlement sites use qualityAdjustedPriceCents and sellSpotLot directly.
@@ -18,48 +120,21 @@ export type SalePath =
  * Published grade haircuts, as a share of the reference price. Covers every
  * grade emitted by harvest/crop-quality, forage, malting, apiary and grain
  * handling so a graded lot always prices differently from a feed lot.
+ * Purpose: keep market-sale-paths the cited settlement authority without owning
+ * the table, so elevator reads one canonical object free of cycles.
+ * Owner: engine/grade-discounts.ts. Sync: this alias must be the exact object
+ * defined there; do not restate or diverge the published haircuts.
  */
-export const GRADE_DISCOUNTS: Readonly<Record<string, number>> = {
-  // Beef carcass ladder. Provisional rates mirror already-published haircuts
-  // (A / US No. 2 / B / C) so the graded-carcass outlet prices by grade
-  // without inventing a new calibrated economics table.
-  prime: 0,
-  choice: 0.02,
-  select: 0.1,
-  standard: 0.28,
-  'US No. 1': 0,
-  'US No. 2': 0.02,
-  'US No. 3': 0.05,
-  grade_1: 0,
-  malting: 0,
-  A: 0,
-  // Published housing grade label: a verified free-range egg pays the
-  // housing premium, not a generic unknown-grade haircut.
-  'free-range A': 0,
-  'high moisture': 0.12,
-  'light test weight': 0.08,
-  feed: 0.12,
-  B: 0.1,
-  C: 0.28,
-  smoke_damaged: 0.35,
-  processing: 0.6,
-  sample: 0.15,
-  // Wet-harvest wheat germination loss: below sample but above US No. 3 so
-  // a sprouted lot prices differently from an ordinary low-grade lot.
-  sprout_damaged: 0.25,
-  // Overheated dryer lots: heat-split grain prices below US No. 3 and sample,
-  // matching the `heat_damaged` label stamped by the storage dry_batch path.
-  heat_damaged: 0.3,
-  // Fresh-market fruit grades emitted by the produce harvest and cool-holding
-  // seams. Provisional haircuts keep immature, chilled and rotted lots below a
-  // sound fresh-market lot without inventing a calibrated price series.
-  immature: 0.2,
-  chilled: 0.25,
-  rotted: 0.4,
-};
+export const GRADE_DISCOUNTS: Readonly<Record<string, number>> =
+  NEUTRAL_GRADE_DISCOUNTS;
 
-/** Safe haircut for an unrecognised grade: treat it as slightly suspect. */
-export const DEFAULT_GRADE_DISCOUNT = 0.05;
+/**
+ * Safe haircut for an unrecognised grade: treat it as slightly suspect.
+ * Purpose: defensive floor for grades the published table does not list.
+ * Owner: engine/grade-discounts.ts. Sync: forwarded unchanged to every
+ * grade-rate helper; keep in step with the canonical table.
+ */
+export const DEFAULT_GRADE_DISCOUNT = NEUTRAL_DEFAULT_GRADE_DISCOUNT;
 
 /** Returns the grade haircut rate, defaulting safely for unknown grades. */
 function gradeDiscountRate(grade: string): number {

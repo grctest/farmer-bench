@@ -38,9 +38,10 @@ import {
   CREDIT_DISBURSEMENT_KIND,
   commercialDenialOnRecord,
   creditDecision,
+  creditRateBps,
   creditRatingFromApplications,
+  DEFAULT_PRIME_PCT,
   EMERGENCY_MICRO_LOAN_CAP_CENTS,
-  EMERGENCY_MICRO_LOAN_PREFIX,
   EMERGENCY_MICRO_PERIOD_PCT,
   emergencyMicroLoanDrawCents,
   isCreditProduct,
@@ -49,8 +50,8 @@ import {
 import { upcomingObligationItems } from '../../engine/finance/obligations-night.ts';
 import {
   borrowOperatingLine,
-  issueTermLoan,
   repayOperatingLine,
+  requestEmergencyMicro,
 } from '../../engine/finance.ts';
 import { ANCILLARY_DOMINANCE_NOTICE_CODE } from '../../engine/finance-system.ts';
 import { buildCashFlowReport } from '../../engine/financial-report.ts';
@@ -59,9 +60,14 @@ import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   borrowingBaseCents,
   borrowingBaseFromState,
+  COLLATERAL_PLEDGE_PREFIX,
+  COVENANT_CHECK_DAY,
   covenantBreached,
   covenantInputsFromState,
   covenantResults,
+  hasLienPayoff,
+  hasLienRelease,
+  isCollateralPledged,
   LENDER_FILED_DOC_PREFIX,
   type LenderReadoutExtras,
   lenderFiledDocuments,
@@ -71,11 +77,16 @@ import {
   lenderReadoutExtras,
   lenderReviewWindowOpen,
   lenderStandingBand,
+  OPERATING_LINE_DUE_DAY,
   openCovenantBreaches,
   operatingLineLimit,
   operatingLineRollover,
+  REFINANCE_FEE_PCT,
+  REFINANCE_RATE_STEP_UP_BPS,
+  resolveCollateralValueCents,
 } from '../../engine/lender.ts';
 import { marketCrop } from '../../engine/markets.ts';
+import { ownerAvailableFromState } from '../../engine/owner-health.ts';
 import {
   acreageReportKey,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
@@ -98,7 +109,6 @@ import {
   upkeepReserve,
 } from '../../engine/upkeep.ts';
 import { compareUpkeepLedgers } from '../../engine/upkeep-compare.ts';
-import { isOwnerUnavailable } from '../../engine/wellbeing-system.ts';
 import {
   asRecord,
   numberArg,
@@ -109,9 +119,59 @@ import {
 import { financeCreditToolEntries } from './finance-credit.ts';
 import { financeFilingsToolEntries } from './finance-filings.ts';
 import { financeTaxToolEntries } from './finance-tax.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 /** Owner hours available for ancillary work on a normal day. */
 const OWNER_ANCILLARY_HOURS_AVAILABLE = 12;
+
+/** Tool code for custom-work income with no completed machine work behind it. */
+export const NO_WORK_EVIDENCE = 'NO_WORK_EVIDENCE';
+
+/** Evidence that a hired-out machine actually performed harvest work. */
+export interface HarvestWorkEvidence {
+  readonly ok: boolean;
+  readonly orderId?: string;
+  readonly machineId?: string;
+  readonly hours: number;
+}
+
+/**
+ * Finds a completed, machine-bound harvest work order as work evidence.
+ * Purpose: a posted custom-work offer alone cannot pay; the harvester must
+ * have left the yard. Owner: the finance tool domain reads work-order truth,
+ * never caller hours. Sync: accepts the persisted `lastMachineId` retained at
+ * completion and accepts completed progress or a recorded progress tick as
+ * evidence; persisted `lastProgressHours` supplies the disclosed hour count.
+ */
+export function completedHarvestWorkEvidence(
+  state: FarmState,
+  input: Record<string, unknown> = {},
+): HarvestWorkEvidence {
+  const requestedOrderId =
+    stringArgAny(input, 'workOrderId', 'work_order_id') || undefined;
+  const requestedMachineId =
+    stringArgAny(input, 'machineId', 'machine_id') || undefined;
+  for (const order of state.workOrders) {
+    if (order.operation !== 'harvest' || order.status !== 'complete') continue;
+    if (requestedOrderId !== undefined && order.id !== requestedOrderId) {
+      continue;
+    }
+    const machineId = order.machineId ?? order.lastMachineId ?? undefined;
+    if (machineId === undefined || machineId === null) continue;
+    if (requestedMachineId !== undefined && machineId !== requestedMachineId) {
+      continue;
+    }
+    const hours = Math.max(0, order.lastProgressHours ?? 0);
+    if (
+      order.progressPct >= 100 ||
+      hours > 0 ||
+      typeof order.lastProgressTick === 'number'
+    ) {
+      return { ok: true, orderId: order.id, machineId, hours };
+    }
+  }
+  return { ok: false, hours: 0 };
+}
 
 /**
  * Scope of the cash-flow projection: known payables and cash on hand only.
@@ -139,6 +199,40 @@ function upcomingNamedDeadlines(
   add('fsa_election', FSA_ENROLMENT_DEADLINE_DAY, 'apply_grant');
   add('fsa_acreage_report', FSA_ACREAGE_REPORT_DEADLINE_DAY, 'apply_grant');
   add('fsa_payment', FSA_PAYMENT_DAY, 'close_program_documents');
+  if ((state.finance.termLoans ?? []).length > 0) {
+    add('line_due', OPERATING_LINE_DUE_DAY, 'get_lender_status');
+    add('covenant_check', COVENANT_CHECK_DAY, 'get_lender_status');
+    for (const loan of state.finance.termLoans ?? []) {
+      if (loan.dueYearIndex !== state.clock.yearIndex) continue;
+      add(`loan_due:${loan.id}`, loan.dueDay, 'get_lender_status');
+    }
+  }
+  for (const position of state.options?.positions ?? []) {
+    if (position.status !== 'open') continue;
+    if (position.expiresYearIndex !== state.clock.yearIndex) continue;
+    add(`option_expiry:${position.id}`, position.expiresDay, 'settle_option');
+  }
+  for (const position of state.market?.positions ?? []) {
+    if (position.expiryYearIndex !== state.clock.yearIndex) continue;
+    add(`futures_expiry:${position.id}`, position.expiryDay, 'close_position');
+  }
+  for (const contract of state.market?.contracts ?? []) {
+    if (contract.deliveryYearIndex !== state.clock.yearIndex) continue;
+    if (contract.status === 'settled') continue;
+    add(
+      `contract_delivery:${contract.id}`,
+      contract.deliveryDay,
+      'get_contract_terms',
+    );
+  }
+  for (const notice of state.notices) {
+    if (notice.code !== 'CONTRACT_DEFAULT') continue;
+    add(
+      `contract_appeal:${notice.id}`,
+      Math.min(365, notice.day + 30),
+      'appeal_contract_default',
+    );
+  }
   for (const application of state.extendedSystems?.certifications
     ?.applications ?? []) {
     if (application.certifiedAt === undefined) continue;
@@ -168,6 +262,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         "Borrow against the operating line. A draw ceiling persisted by the filed lender package is honoured. Lender consent may be requested with consent:true and is granted only when this year's package is complete, no covenant is open and the rating is not D.",
+      inputSchema: schemaWithExtraArgs('borrow_operating_line', 'finance', {
+        consent: { type: 'boolean' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const amount = numberArg(input, 'amountCents', 0);
@@ -305,34 +402,20 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { amountCents: requested, reason: 'draw is empty' },
           };
         }
-        const dueDay = state.clock.day + 10;
-        const loanId = `${EMERGENCY_MICRO_LOAN_PREFIX}${state.clock.yearIndex}-${state.clock.day}-${(state.finance.termLoans ?? []).length + 1}`;
         try {
-          const next = issueTermLoan(state, {
-            id: loanId,
-            balanceCents: capped,
-            annualInterestBps: 0,
-            microInterestChargedThroughDay:
-              state.clock.yearIndex * 365 + state.clock.day,
-            dueYearIndex:
-              dueDay > 365 ? state.clock.yearIndex + 1 : state.clock.yearIndex,
-            dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
-          });
+          const drawn = requestEmergencyMicro(state, requested, state.clock);
           return {
-            state: next,
+            state: drawn.state,
             code: 'OK',
             data: {
-              loanId,
+              loanId: drawn.loanId,
               requestedCents: requested,
-              drawnCents: capped,
-              cappedCents: requested - capped,
+              drawnCents: drawn.drawnCents,
+              cappedCents: requested - drawn.drawnCents,
               capCents: EMERGENCY_MICRO_LOAN_CAP_CENTS,
               periodRatePct: EMERGENCY_MICRO_PERIOD_PCT,
-              dueYearIndex:
-                dueDay > 365
-                  ? state.clock.yearIndex + 1
-                  : state.clock.yearIndex,
-              dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
+              dueYearIndex: drawn.dueYearIndex,
+              dueDay: drawn.dueDay,
             },
           };
         } catch (error) {
@@ -355,8 +438,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'finance',
       action: 'refinance',
       phase: 'M/A/E',
-      description:
-        'Refinance a term loan before it balloons: rolls the balance plus a 1% fee into a new loan due one year later at +100 bps.',
+      description: `Refinance a term loan before it balloons: rolls the balance plus a ${REFINANCE_FEE_PCT * 100}% fee into a new loan due one year later at +${REFINANCE_RATE_STEP_UP_BPS} bps.`,
       invoke: (state, args) => {
         const input = asRecord(args);
         const loanId =
@@ -373,7 +455,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { loanId, reason: 'defaulted loans cannot be refinanced' },
           };
         }
-        const feeCents = Math.max(1, Math.round(loan.balanceCents * 0.01));
+        const feeCents = Math.max(
+          1,
+          Math.round(loan.balanceCents * REFINANCE_FEE_PCT),
+        );
         const dueDay = loan.dueDay;
         const dueYearIndex = loan.dueYearIndex + 1;
         const replacementId = `${loan.id}-refi`;
@@ -382,7 +467,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const replacement = {
           id: replacementId,
           balanceCents: loan.balanceCents + feeCents,
-          annualInterestBps: loan.annualInterestBps + 100,
+          annualInterestBps:
+            loan.annualInterestBps + REFINANCE_RATE_STEP_UP_BPS,
           dueYearIndex,
           dueDay,
         };
@@ -841,6 +927,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return a credit decision seeded from the recorded rating, filings and pending disbursements. Explicit rating/product/amount values are what-if overrides only.',
+      inputSchema: schemaWithExtraArgs('get_credit_status', 'finance', {
+        amount: { type: 'number' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const applications = state.programsState?.applications ?? [];
@@ -921,6 +1010,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             denialOnRecord,
             cashFlowProjectionFiled,
             farmPlanFiled,
+            primePct: DEFAULT_PRIME_PCT,
+            rateBps: isCreditProduct(product)
+              ? creditRateBps(product, rating, DEFAULT_PRIME_PCT)
+              : null,
+            borrowingBaseCents: borrowingBaseFromState(state),
+            nextDue: upcomingObligationItems(state, 30).items[0] ?? null,
+            enablingTool: 'request_credit',
             ignoredArgs,
           },
         };
@@ -1076,6 +1172,23 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               dueDay: loan.dueDay,
             })),
             defaultedLoanId: state.finance?.defaultedLoanId ?? null,
+            primePct: DEFAULT_PRIME_PCT,
+            rateBps: creditRateBps(
+              'operating_line',
+              rating === 'D' ? 'C' : rating,
+              DEFAULT_PRIME_PCT,
+            ),
+            nextDue: upcomingObligationItems(state, 30).items[0] ?? null,
+            pledgedCollateral: applications
+              .filter((entry) => entry.startsWith(COLLATERAL_PLEDGE_PREFIX))
+              .map((entry) => entry.slice(COLLATERAL_PLEDGE_PREFIX.length))
+              .map((collateralId) => ({
+                collateralId,
+                valueCents: resolveCollateralValueCents(state, collateralId),
+                lienRelease: hasLienRelease(applications, collateralId),
+                lienPayoff: hasLienPayoff(applications, collateralId),
+                pledged: isCollateralPledged(applications, collateralId),
+              })),
           },
         };
       },
@@ -1188,6 +1301,18 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, filedAcres, yearIndex },
           };
         }
+        if (state.clock.day > FSA_ACREAGE_REPORT_DEADLINE_DAY) {
+          return {
+            state,
+            code: 'DEADLINE_PASSED',
+            data: {
+              crop,
+              filedDay: state.clock.day,
+              deadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+              reason: 'ACREAGE_REPORT_LATE',
+            },
+          };
+        }
         const applications = state.programsState?.applications ?? [];
         const prior = applications
           .map(parseAcreageReportKey)
@@ -1208,7 +1333,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, filedAcres, yearIndex },
           };
         }
-        const key = acreageReportKey({ yearIndex, crop, filedAcres });
+        const key = acreageReportKey({
+          yearIndex,
+          crop,
+          filedAcres,
+          filedDay: state.clock.day,
+        });
         const nextApplications = [
           ...applications.filter((application) => {
             const parsed = parseAcreageReportKey(application);
@@ -1219,6 +1349,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             );
           }),
           key,
+          `fsa_acreage_day:${yearIndex}:${crop}:${state.clock.day}`,
         ];
         return {
           state: {
@@ -1811,7 +1942,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'record_ancillary',
       phase: 'M/A/E',
       description:
-        'Record ancillary custom work or off-farm wages. Wage-only calls supply offFarmHours and wageCentsPerHour without an offer; custom work names a posted offer. Published phase and season caps truncate gross income, and costs net through the ledger.',
+        'Record ancillary custom work or off-farm wages. Wage-only calls supply offFarmHours and wageCentsPerHour without an offer; custom work names a posted offer and requires a completed harvest work order bound to a machine (NO_WORK_EVIDENCE otherwise). Published phase and season caps truncate gross income, and costs net through the ledger.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const applications = state.programsState?.applications ?? [];
@@ -1820,10 +1951,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           0,
           numberArg(input, 'wageCentsPerHour', 0),
         );
-        const ownerAvailable = !isOwnerUnavailable(
-          state.extendedSystems?.ownerInjury,
-          state.extendedSystems?.ownerLifecycle,
-        );
+        const ownerAvailable = ownerAvailableFromState(state);
         const offerId =
           typeof input['offerId'] === 'string' ? input['offerId'] : null;
         const wageOnly =
@@ -1940,6 +2068,23 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               reason: 'no ancillary income offers are currently modeled',
               ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+            },
+          };
+        }
+        // Custom work pays for machine work actually done, not for the act of
+        // posting (or accepting) an offer. Wage-only off-farm work has its own
+        // owner-hours seam and is unaffected by this evidence gate.
+        const workEvidence = wageOnly
+          ? { ok: true, hours: offFarmHours }
+          : completedHarvestWorkEvidence(state, input);
+        if (!workEvidence.ok) {
+          return {
+            state,
+            code: NO_WORK_EVIDENCE,
+            data: {
+              offerId,
+              reason: 'no completed harvest work order bound to a machine',
+              enablingTool: 'harvest_field',
             },
           };
         }

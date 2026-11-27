@@ -29,12 +29,39 @@ describe('wave-C agent-readiness fixes', () => {
   test('irrigate_field survives completion and books pumped water', async () => {
     const run = await createRun({ seed: 'irrigate-regression' });
     const session = createSession(run);
-    const machineId = run.state.machinery.machines[0]?.machineId;
-    expect(machineId).toBeDefined();
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          ...session.run.state.machinery,
+          machines: [
+            ...session.run.state.machinery.machines,
+            {
+              machineId: 'M-PIVOT',
+              equipmentId: 'irrigation_pivot',
+              condition: 100,
+              engineHours: 0,
+              lastServiceEngineHours: 0,
+              fullConditionValueCents: 1_000_000,
+              resaleValueCents: 1_000_000,
+            } as never,
+          ],
+        },
+      },
+    };
+    const sourceId = run.catalog.water.sources[0]?.id;
+    expect(sourceId).toBeDefined();
+    const right = await invokeTool(session, 'buy_water_right', {
+      fieldId: 'F-001',
+      sourceId,
+      acres: 10,
+    });
+    expect(right.code).toBe('OK');
     const irrigated = await invokeTool(session, 'irrigate_field', {
       fieldId: 'F-001',
-      mm: 5,
-      machine_id: machineId,
+      mm: 1,
+      machine_id: 'M-PIVOT',
       operator: 'W-owner',
     });
     expect(irrigated.code).toBe('OK');
@@ -189,6 +216,7 @@ describe('wave-C agent-readiness fixes', () => {
       ...session.run,
       state: {
         ...session.run.state,
+        finance: { ...session.run.state.finance, cashCents: 50_000_000 },
         inventory: [
           ...session.run.state.inventory,
           {

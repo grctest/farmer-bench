@@ -47,6 +47,17 @@ const STARTING_CASH_CENTS = 10_000_000;
 const OPERATING_LINE_CENTS = 5_000_000;
 const HOUSEHOLD_DRAW_CENTS_PER_MONTH = 0;
 /**
+ * Contracted-share of the catalog list rent charged on the opening lease.
+ * Purpose: makes the previously implicit 0.12 multiplier a published,
+ * inspectable factor rather than a magic number in `buildStartingState`.
+ * Owner: engine/scenario; provisional (estimate/low) until a calibrated
+ * contracted-vs-list rent ratio replaces it (M2-14/M2-20).
+ * Sync: the catalog per-acre list rent stays authoritative; this factor only
+ * scales the annual contracted total and must keep the two-installment split
+ * integral.
+ */
+export const STARTING_LEASE_ANNUAL_RENT_FACTOR = 0.12;
+/**
  * Opening-fleet `resale_value_cents` rows are already condition-adjusted
  * anchors: they carry the current value, not a full-condition list price. The
  * full-condition basis is derived back from the stamped condition so resale
@@ -347,7 +358,9 @@ export function buildStartingState(
     throw new TypeError('starting lease must publish an annual rent');
   }
   const annualRentCents = Math.round(
-    lease.annual_rent_cents_per_acre * lease.acres * 0.12,
+    lease.annual_rent_cents_per_acre *
+      lease.acres *
+      STARTING_LEASE_ANNUAL_RENT_FACTOR,
   );
   if (annualRentCents % 2 !== 0) {
     throw new TypeError(
@@ -359,6 +372,7 @@ export function buildStartingState(
     acres: lease.acres,
     annualRentCentsPerAcre: lease.annual_rent_cents_per_acre ?? 0,
     annualRentCents,
+    landlordId: NAMED_LANDLORD_ID,
   });
 
   const parcels: LandParcelState[] = [
@@ -483,6 +497,7 @@ export function buildStartingState(
     widthM: 200,
     lengthM: 809,
     soilClass: lease.soil_class,
+    parcelFeatures: [...lease.features],
     trafficable: true,
     gddAccrued: 0,
     soil,

@@ -5,12 +5,21 @@ import {
   pestPressureComponents,
 } from '../../engine/agronomy.ts';
 import {
+  CROP_PROTECTION_LABELS,
+  DUPLICATE_SPRAY,
+  duplicateSprayForField,
+  LABEL_RATE_EXCEEDED,
+  labelRateExceeded,
+  scoutingVisibleResistance,
+  weedLadderCostOrdering,
+  weedToolEconomics,
+} from '../../engine/application-constraints.ts';
+import {
   beneficialFieldFactor,
   cropRelevantBeneficialSuppression,
   isBeneficialId,
   releaseBeneficials,
 } from '../../engine/beneficials.ts';
-import { recordViolation } from '../../engine/compliance.ts';
 import {
   cropPlanBudget,
   cropPlanLedgerVariance,
@@ -23,14 +32,12 @@ import { validatePastureAssignment } from '../../engine/housing.ts';
 import { scoutingSensorMultiplier } from '../../engine/info-sensors.ts';
 import { infoDate } from '../../engine/info-state.ts';
 import { scoutingSubscriptionMultiplier } from '../../engine/info-subscriptions.ts';
-import { failedInfrastructureKinds } from '../../engine/infrastructure-assets.ts';
 import {
   updateWorkerDay,
   type WorkerState,
   workerAvailable,
 } from '../../engine/labor.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
-import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
 import { applyNutrientFlux } from '../../engine/soil.ts';
 import {
   createSoilTestRecord,
@@ -46,8 +53,6 @@ import {
 } from '../../engine/tile-drainage.ts';
 import { isTillageSystem } from '../../engine/tillage-policy.ts';
 import {
-  checkIrrigationFeasibility,
-  fieldWaterSetbackCheck,
   irrigationWindowAdvice,
   walkPivotInspection,
 } from '../../engine/water-rights.ts';
@@ -68,11 +73,14 @@ import {
   createTerminateWorkOrder,
   createWinteriseIrrigationWorkOrder,
 } from '../registry-work-orders.ts';
+import { assertIrrigationOrderGates } from './field-work-irrigation-gates.ts';
 import {
   sprayResistanceDecision,
   sprayThresholdBlock,
   withRecordedSprayMode,
 } from './field-work-resistance.ts';
+
+export { assertIrrigationOrderGates };
 
 declare module '../../engine/state/field-state.ts' {
   interface ScoutingObservationState {
@@ -138,10 +146,51 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac. A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and must be activated with activate_work_order once resources free up. The operator needs both sprayer_applicator and wps_handler certifications plus the spray_hand production specialty (assign it with manage_workforce action=specialty); hiring crew alone does not remove those requirements. PHI/REI/plant-back/buffer are hard gates derived from field state; optional caller timing values override the derived ones but cannot waive an active state stamp. Fresh scouting below the economic threshold or extreme same-mode resistance refuses the booking (re-scout with scout_field). Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Label mode: standard prices pollinator/bee-hazard exposure as a violation and efficacy cut while still booking the pass; pass strict (alias strictLabelMode) to hard-block pollinator, max-rate, uncertified-RUP, high-wind, rainfast and inversion reasons as LABEL_VIOLATION before any chemical is consumed.',
       invoke: (state, args, context) => {
-        const fieldId = stringArgAny(asRecord(args), 'fieldId', 'field_id');
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const blocked = sprayThresholdBlock(state, fieldId);
         if (blocked !== null) {
           return { state, code: blocked.code, data: blocked.data };
+        }
+        const productId = stringArgAny(input, 'productId', 'product_id');
+        const rateLPerAcre = numberArg(input, 'rateLPerAcre', 0);
+        const label = CROP_PROTECTION_LABELS[productId];
+        if (
+          label !== undefined &&
+          labelRateExceeded(rateLPerAcre, label.maxRateLPerAcre)
+        ) {
+          return {
+            state,
+            code: LABEL_RATE_EXCEEDED,
+            data: {
+              fieldId,
+              productId,
+              rateLPerAcre,
+              maxRateLPerAcre: label.maxRateLPerAcre,
+              enablingTool: 'spray_field',
+            },
+          };
+        }
+        if (
+          productId.length > 0 &&
+          duplicateSprayForField(
+            state.workOrders,
+            fieldId,
+            productId,
+            state.clock.yearIndex * 365 + state.clock.day,
+          )
+        ) {
+          return {
+            state,
+            code: DUPLICATE_SPRAY,
+            data: {
+              fieldId,
+              productId,
+              enablingTool: 'spray_field',
+              reason:
+                'a completed pass on this field already used this product',
+            },
+          };
         }
         const created = createSprayWorkOrder(state, args, context);
         if (created.code !== 'OK' && created.code !== 'QUEUED') return created;
@@ -158,108 +207,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Create an irrigation work order applying mm (or depthMm/depth_mm) of water (max 100 mm per order). Requires a water right covering the acres and available well capacity; pumping posts an electricity expense. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
-      invoke: (state, args, context) => {
-        const created = createIrrigateWorkOrder(state, args);
-        if (created.code !== 'OK') return created;
-        const order = created.data as WorkOrderState;
-        const field = created.state.fields.find(
-          (candidate) => candidate.id === order.fieldId,
-        );
-        const effectData = order.effectData;
-        if (field === undefined || effectData?.kind !== 'irrigate_field') {
-          return created;
-        }
-        const failedAssets = failedInfrastructureKinds(state, field.id);
-        if (failedAssets.includes('well') || failedAssets.includes('pump')) {
-          return {
-            state,
-            code: 'IRRIGATION_ASSET_FAILED',
-            data: { fieldId: field.id, failedAssets },
-          };
-        }
-        const features = context?.catalog?.parcels.parcels.find(
-          (parcel) => parcel.id === field.parcelId,
-        )?.features;
-        const feasibility = checkIrrigationFeasibility({
-          ...(created.state.water === undefined
-            ? {}
-            : { water: created.state.water }),
-          field,
-          mm: effectData.mm,
-          acres: order.acres,
-          yearIndex: state.clock.yearIndex,
-          day: state.clock.day,
-          ...(features === undefined ? {} : { parcelFeatures: features }),
-        });
-        if (!feasibility.ok) {
-          return {
-            state,
-            code: feasibility.code,
-            data: feasibility.data,
-          };
-        }
-        // Setback/runoff routing at order time: wellhead/ditch breaches ride
-        // as warnings; the completion discounts the pass and repeats escalate
-        // through the neighbour-complaint path like manure runoff does.
-        const setback = fieldWaterSetbackCheck({
-          ...(field.distanceToWaterM === undefined
-            ? {}
-            : { distanceToWaterM: field.distanceToWaterM }),
-          ...(field.distanceToWellM === undefined
-            ? {}
-            : { distanceToWellM: field.distanceToWellM }),
-          ...(field.distanceToHouseM === undefined
-            ? {}
-            : { distanceToHouseM: field.distanceToHouseM }),
-          mm: effectData.mm,
-        });
-        // Repeat offenders are counted from their own order history: each
-        // prior completed pass is re-checked against today's setbacks, so a
-        // field habitually watered into the ditch escalates to a formal
-        // neighbour complaint instead of collecting warnings forever.
-        const priorSetbackBreaches = setback.breach
-          ? created.state.workOrders.filter(
-              (order) =>
-                order.fieldId === field.id &&
-                order.status === 'complete' &&
-                order.effectData?.kind === 'irrigate_field' &&
-                fieldWaterSetbackCheck({
-                  ...(field.distanceToWaterM === undefined
-                    ? {}
-                    : { distanceToWaterM: field.distanceToWaterM }),
-                  ...(field.distanceToWellM === undefined
-                    ? {}
-                    : { distanceToWellM: field.distanceToWellM }),
-                  ...(field.distanceToHouseM === undefined
-                    ? {}
-                    : { distanceToHouseM: field.distanceToHouseM }),
-                  mm: order.effectData.mm,
-                }).breach,
-            ).length
-          : 0;
-        const escalated = setback.breach && priorSetbackBreaches >= 3;
-        const escalatedState = escalated
-          ? recordViolation(created.state, {
-              kind: 'community_complaint',
-              fieldId: field.id,
-            })
-          : created.state;
-        const orderWarnings = [
-          ...setback.warnings,
-          ...(escalated
-            ? ['repeat_runoff:escalated_to_neighbour_complaint']
-            : []),
-        ];
-        return {
-          ...created,
-          state: { ...escalatedState, water: feasibility.water },
-          data: {
-            ...asRecord(created.data),
-            ...(orderWarnings.length === 0 ? {} : { warnings: orderWarnings }),
-            ...(setback.breach ? { setbackBreach: true } : {}),
-          },
-        };
-      },
+      invoke: (state, args, context) =>
+        assertIrrigationOrderGates(
+          state,
+          createIrrigateWorkOrder(state, args),
+          context,
+        ),
     },
   },
   {
@@ -623,6 +576,18 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             outbreakActive: outbreak,
             resistance: resistance.resistance,
             resistanceLimit: resistance.blocked,
+            resistanceVisiblePressure: scoutingVisibleResistance(
+              Math.round(observed.weeds * 100) / 100,
+              resistance.resistance,
+            ),
+            weedLadder: weedLadderCostOrdering().map((tool) => ({
+              tool,
+              costCentsPerAcre: weedToolEconomics(tool).costCentsPerAcre,
+              labourHoursPerAcre: weedToolEconomics(tool).labourHoursPerAcre,
+              chemical: weedToolEconomics(tool).chemical,
+            })),
+            weedLadderNote:
+              'Cost-ordered advisory ladder; scouting itself charges no weed tool cost and books no work.',
             // the applied water-value weight at this stage,
             // so the same mm can be aimed at the peak window.
             irrigation: irrigationWindowAdvice(stand.cropId, stand.stage),

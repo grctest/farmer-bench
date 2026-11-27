@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "provenance": "Provisional per-buyer receiving bands derived from the grain-handling catalog handling classes; no calibrated daily throughput source was supplied. Source: estimate, confidence: low.",
+  "receiving": [
+    {
+      "buyer_id": "elevator",
+      "receiving_key": "elevator",
+      "capacity_bu_per_day": 5000
+    },
+    {
+      "buyer_id": "spot_elevator",
+      "receiving_key": "spot_elevator",
+      "capacity_bu_per_day": 5000
+    },
+    {
+      "buyer_id": "coop_contract",
+      "receiving_key": "coop_contract",
+      "capacity_bu_per_day": 6000
+    },
+    {
+      "buyer_id": "processor",
+      "receiving_key": "processor",
+      "capacity_bu_per_day": 8000
+    },
+    {
+      "buyer_id": "feed_mill",
+      "receiving_key": "feed_mill",
+      "capacity_bu_per_day": 6000
+    },
+    {
+      "buyer_id": "food_hub",
+      "receiving_key": "food_hub",
+      "capacity_bu_per_day": 4000
+    },
+    {
+      "buyer_id": "direct_csa",
+      "receiving_key": "direct_csa",
+      "capacity_bu_per_day": 2000
+    }
+  ]
+}

@@ -314,12 +314,12 @@ describe('LCS-003 acquisition checks factory-option capability', () => {
   test('positive: buying the spreader with its kit charges both price parts', () => {
     const bought = invoke('buy_machine', baseState(), {
       equipmentId: SPREADER_EQUIPMENT_ID,
-      machineId: 'M-LCS-BOUGHT',
       options: ['lime_spreader_kit'],
     });
     expect(bought.code).toBe('OK');
+    const mintedId = String(dataOf(bought)['machineId']);
     const machine = bought.state.machinery.machines.find(
-      (candidate) => candidate.machineId === 'M-LCS-BOUGHT',
+      (candidate) => candidate.machineId === mintedId,
     );
     expect(machine?.purchaseCostCents).toBe(2_460_000);
     expect(machine?.configure?.installedOptions).toContain('lime_spreader_kit');

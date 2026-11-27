@@ -1,4 +1,8 @@
-/** Agent tool for greenhouse climate control and under-cover IPM. */
+/** Agent tool for greenhouse climate control and under-cover IPM.
+ * Purpose: the under-cover IPM action shares the engine release seam so a
+ * protected-crop release cannot bypass the crop/pest gate or skip an input lot.
+ * Owner: tools/registry; Sync: `beneficialId`, `lotId` and the incompatibility
+ * code must stay registered in `tool-codes.ts`. */
 // @lat: [[crops#Greenhouse climate and IPM]]
 import {
   BENEFICIAL_PROFILES,
@@ -40,7 +44,7 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_greenhouse',
       phase: 'M/A/E',
       description:
-        'Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals, service a faulted controller, or read climate status. Unmanaged structures keep the flat frost buffer.',
+        'Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals (optional lotId consumes a persisted beneficial input lot), service a faulted controller, or read climate status. Incompatible beneficials are rejected before charging. Unmanaged structures keep the flat frost buffer.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -156,11 +160,16 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                 data: { fieldId, beneficialId },
               };
             }
+            const lotId = stringArgAny(input, 'lotId', 'lot_id');
             const paid = releaseBeneficials(
               state,
               fieldId,
               beneficialId,
               state.clock,
+              {
+                cropId: field.cropStand.cropId,
+                ...(lotId.length === 0 ? {} : { lotId }),
+              },
             );
             if (!paid.ok) {
               return { state, code: paid.code, data: { fieldId } };

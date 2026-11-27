@@ -12,7 +12,7 @@ const catalog = await loadGrainHandlingCatalog();
 describe('grain-handling catalog', () => {
   test('loads provisional crop profiles with explicit provenance', () => {
     expect(catalog.provenance).toContain('User-supplied');
-    expect(catalog.profiles).toHaveLength(14);
+    expect(catalog.profiles).toHaveLength(16);
     expect(
       catalog.profiles.find((profile) => profile.crop_id === 'corn'),
     ).toMatchObject({
@@ -34,6 +34,16 @@ describe('grain-handling catalog', () => {
       elevator_drying_gate_pct: 13,
       elevator_shrink_pct_per_moisture_point: { min: 3, max: 3 },
     });
+    for (const cropId of ['cut_flowers', 'sunflower_flowers']) {
+      expect(
+        catalog.profiles.find((profile) => profile.crop_id === cropId),
+      ).toMatchObject({
+        handling_class: 'ornamental',
+        elevator_drying_gate_pct: null,
+        elevator_shrink_pct_per_moisture_point: null,
+        test_weight_lb_per_bu: null,
+      });
+    }
   });
 
   test('rejects duplicate crop profiles and reversed ranges', () => {

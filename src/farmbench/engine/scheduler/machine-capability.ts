@@ -1,5 +1,9 @@
 /** Shared machine capability and harvest-header gates for work-order binding. */
-import { headerCompatibilityForCrop } from '../application-constraints.ts';
+import {
+  flowerHarvestHeaderAllowed,
+  headerCompatibilityForCrop,
+} from '../application-constraints.ts';
+import { isFlowerCropId } from '../flower-contract.ts';
 import { headerMismatchOutcome } from '../harvest.ts';
 import {
   coldStartFailureRisk,
@@ -45,6 +49,8 @@ export interface MachineCapabilityVerdict {
     readonly machineId?: string;
     readonly headerId?: string;
     readonly attachmentId?: string;
+    readonly requiredAttachmentId?: string;
+    readonly attachmentKind?: string;
     readonly cropId?: string;
     readonly cropScope?: readonly string[];
     readonly fieldId?: string;
@@ -334,6 +340,49 @@ export function machineCapabilityVerdict(
   const attachment = attachmentId
     ? machines.find((entry) => entry.id === attachmentId)
     : undefined;
+  // A construct job can name the exact catalog attachment (or its kind) it was
+  // priced for. Fleet-wide `construct` capability is not enough: a grading
+  // blade cannot silently stand in for a bucket on a bucket-scoped job.
+  if (order.effectData?.kind === 'construct_structure') {
+    const { requiredAttachmentId, attachmentKind } = order.effectData;
+    const effectiveId = attachment?.id ?? boundEquip?.id;
+    const effectiveKind = attachment?.kind ?? boundEquip?.kind;
+    if (
+      requiredAttachmentId !== undefined &&
+      effectiveId !== requiredAttachmentId
+    ) {
+      return {
+        ok: false,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          ...(effectiveId === undefined ? {} : { attachmentId: effectiveId }),
+          requiredAttachmentId,
+          reason: `construct job requires attachment ${requiredAttachmentId}`,
+          enablingTool: 'configure_machine',
+        },
+      };
+    }
+    if (
+      requiredAttachmentId === undefined &&
+      attachmentKind !== undefined &&
+      effectiveKind !== attachmentKind
+    ) {
+      return {
+        ok: false,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          ...(effectiveId === undefined ? {} : { attachmentId: effectiveId }),
+          attachmentKind,
+          reason: `construct job requires a ${attachmentKind} attachment`,
+          enablingTool: 'buy_machine',
+        },
+      };
+    }
+  }
   // Crop scope belongs to the bound implement, never to a caller label. Mow,
   // rake, cover termination and a headerless harvest all refuse a crop the
   // implement's catalog scope does not cover, instead of silently no-oping or
@@ -598,6 +647,50 @@ export function machineCapabilityVerdict(
           reason: 'unknown header',
         },
       };
+    }
+    // Ornamental cuts are a flower-cutter job: a grain combine header cannot
+    // cover them, including under an acknowledged mismatch override. Purpose:
+    // keep the `flower_cutter` crop scope authoritative at activation and
+    // dispatch. Owner: scheduler/machine-capability; Sync: mirrors
+    // `flowerHarvestHeaderAllowed` in application-constraints and the catalog
+    // `flower_cutter.crop_scope`.
+    if (isFlowerCropId(cropId)) {
+      if (
+        headerRecord !== undefined &&
+        !flowerHarvestHeaderAllowed(headerRecord.crop_scope, cropId)
+      ) {
+        return {
+          ok: false,
+          code: 'IMPLEMENT_INCOMPATIBLE',
+          data: {
+            operation: order.operation,
+            machineId: machine.machineId,
+            headerId: headerRecord.id,
+            cropId,
+            cropScope: [...(headerRecord.crop_scope ?? [])],
+            reason: 'grain combine header cannot harvest ornamental flowers',
+            enablingTool: 'configure_machine',
+          },
+        };
+      }
+      const flowerCutterBound = [boundEquip, attachment, headerRecord].some(
+        (entry) =>
+          entry?.capabilities.includes('harvest') === true &&
+          (entry.crop_scope ?? []).includes(cropId),
+      );
+      if (!flowerCutterBound) {
+        return {
+          ok: false,
+          code: 'IMPLEMENT_INCOMPATIBLE',
+          data: {
+            operation: order.operation,
+            machineId: machine.machineId,
+            cropId,
+            reason: 'flower harvest requires a bound flower-scoped cutter',
+            enablingTool: 'configure_machine',
+          },
+        };
+      }
     }
     if (headerRecord !== undefined) {
       const decision = headerCompatibilityForCrop(

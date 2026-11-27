@@ -11,6 +11,7 @@ import {
   MAX_AUTOMATION_ASSETS,
 } from '../automation-assets.ts';
 import {
+  isActiveBeneficialRelease,
   isBeneficialId,
   MAX_BENEFICIAL_RELEASES_PER_FIELD,
 } from '../beneficials.ts';
@@ -78,6 +79,7 @@ import {
   MAX_STORAGE_RECORDS,
   productMode,
 } from '../sprayer-hygiene.ts';
+import { TILE_DESIGN_BOUNDS, validateTileSystem } from '../tile-drainage.ts';
 import { assertTillageSystem } from '../tillage-policy.ts';
 import { MAX_TRANSPLANT_BATCHES } from '../transplants.ts';
 import {
@@ -256,10 +258,61 @@ export function assertDiversifiedState(state: FarmState): void {
         !fieldIds.has(site.fieldId) ||
         !Number.isSafeInteger(site.annualRevenueCents) ||
         site.annualRevenueCents < 0 ||
-        site.decommissionLiabilityCents < 0,
+        site.decommissionLiabilityCents < 0 ||
+        (site.capacityKw !== undefined &&
+          (!Number.isFinite(site.capacityKw) ||
+            site.capacityKw < 0 ||
+            site.capacityKw > 10_000)) ||
+        (site.performanceRatio !== undefined &&
+          (!Number.isFinite(site.performanceRatio) ||
+            site.performanceRatio < 0 ||
+            site.performanceRatio > 1)) ||
+        (site.lastSettledSolarMjTotal !== undefined &&
+          (!Number.isFinite(site.lastSettledSolarMjTotal) ||
+            site.lastSettledSolarMjTotal < 0)) ||
+        (site.lastSettledWindMultiplier !== undefined &&
+          (!Number.isFinite(site.lastSettledWindMultiplier) ||
+            site.lastSettledWindMultiplier < 0 ||
+            site.lastSettledWindMultiplier > 2)) ||
+        (site.lastSettledKwhGenerated !== undefined &&
+          (!Number.isFinite(site.lastSettledKwhGenerated) ||
+            site.lastSettledKwhGenerated < 0)) ||
+        (site.lastSettledConditionFactor !== undefined &&
+          (!Number.isFinite(site.lastSettledConditionFactor) ||
+            site.lastSettledConditionFactor < 0 ||
+            site.lastSettledConditionFactor > 1)) ||
+        (site.lastSettledYearIndex !== undefined &&
+          (!Number.isSafeInteger(site.lastSettledYearIndex) ||
+            site.lastSettledYearIndex < 0)),
     )
   ) {
-    throw new TypeError('energy site is invalid');
+    throw new TypeError('energy meter reading is invalid');
+  }
+  if (diversified.digesters.length > MAX_ENERGY_SITES) {
+    throw new TypeError('digester collection exceeds its cap');
+  }
+  const digesterIds = new Set<string>();
+  for (const digester of diversified.digesters) {
+    if (
+      typeof digester.id !== 'string' ||
+      digester.id.length === 0 ||
+      digesterIds.has(digester.id) ||
+      !Number.isSafeInteger(digester.installedYearIndex) ||
+      digester.installedYearIndex < 0 ||
+      !Number.isSafeInteger(digester.installedDay) ||
+      digester.installedDay < 1 ||
+      digester.installedDay > 365 ||
+      !Number.isSafeInteger(digester.capitalCents) ||
+      digester.capitalCents < 0 ||
+      !Number.isSafeInteger(digester.annualRevenueCents) ||
+      digester.annualRevenueCents < 0 ||
+      (digester.lastSettledYearIndex !== undefined &&
+        (!Number.isSafeInteger(digester.lastSettledYearIndex) ||
+          digester.lastSettledYearIndex < digester.installedYearIndex))
+    ) {
+      throw new TypeError(`digester ${digester.id} is invalid`);
+    }
+    digesterIds.add(digester.id);
   }
 }
 
@@ -346,12 +399,24 @@ export function assertCropAnimalCareState(state: FarmState): void {
     }
     planIds.add(plan.id);
   }
+  const beneficialReleaseIds = new Set<string>();
   for (const field of state.fields) {
     const releases = field.beneficials ?? [];
-    if (releases.length > MAX_BENEFICIAL_RELEASES_PER_FIELD) {
+    // Expired releases are winter-killed and must not consume the six-release
+    // cap; the active predicate is shared with the settlement path.
+    const activeReleases = releases.filter((release) =>
+      isActiveBeneficialRelease(release, state.clock),
+    );
+    if (activeReleases.length > MAX_BENEFICIAL_RELEASES_PER_FIELD) {
       throw new TypeError(
         `beneficial releases on ${field.id} exceed their cap`,
       );
+    }
+    for (const release of releases) {
+      if (release.id.length === 0 || beneficialReleaseIds.has(release.id)) {
+        throw new TypeError(`duplicate beneficial release ${release.id}`);
+      }
+      beneficialReleaseIds.add(release.id);
     }
     if (
       releases.some(
@@ -1712,14 +1777,15 @@ export function assertOperationsLogState(state: FarmState): void {
 export function assertVerificationState(state: FarmState): void {
   const verification = state.extendedSystems?.verification;
   if (verification === undefined) return;
-  if (
-    !Array.isArray(verification.outcomes) ||
-    verification.outcomes.length > MAX_VERIFICATION_OUTCOMES
-  ) {
-    throw new TypeError('verification outcomes must be a bounded array');
-  }
+  // Counterfactual lens patches carry the priced verification bucket without a
+  // full outcome ledger. An absent array is an empty bounded ledger, not a
+  // malformed one. Bound and dedupe what is persisted so a replay cannot reject
+  // legitimate records merely because the bucket was copied between arms.
+  const outcomes = (
+    Array.isArray(verification.outcomes) ? verification.outcomes : []
+  ).slice(-MAX_VERIFICATION_OUTCOMES);
   const keys = new Set<string>();
-  for (const record of verification.outcomes) {
+  for (const record of outcomes) {
     if (
       !(VERIFY_CHECK_KINDS as readonly string[]).includes(record.checkKind) ||
       !Number.isSafeInteger(record.reworkHours) ||
@@ -1730,14 +1796,18 @@ export function assertVerificationState(state: FarmState): void {
       record.day < 1 ||
       record.day > 365 ||
       (record.finding !== 'PASS' && record.finding !== 'ISSUE_FOUND') ||
-      record.key.length === 0 ||
-      keys.has(record.key)
+      record.key.length === 0
     ) {
       throw new TypeError(`verification record ${record.key} is invalid`);
     }
+    if (keys.has(record.key)) continue;
     keys.add(record.key);
   }
+  // The credit-vs-gate agreement is only meaningful for a persisted outcome
+  // ledger. A lens-supplied bucket prices a proxy credit with no outcomes, so
+  // it carries no audit gate to disagree with.
   if (
+    Array.isArray(verification.outcomes) &&
     verification.traceabilityCreditCents !== undefined &&
     verification.traceabilityCreditCents !== cleanAuditCreditCents(state)
   ) {
@@ -1758,5 +1828,136 @@ export function assertTillageState(state: FarmState): void {
       if (order.fieldId !== field.id) continue;
       assertTillageSystem(field, order.operation);
     }
+  }
+}
+
+/**
+ * Field-drainage bounds at every phase boundary. Purpose: a caller cannot
+ * persist an unbounded drain at the published fixed install price, and a
+ * blowout/blocked outlet cannot leak a phantom trafficability gain. Owner:
+ * state invariants; Sync: use the tile authority's published design bounds and
+ * the same 0..0.25 gain envelope the Night drainage pass writes.
+ */
+export function assertDrainageState(state: FarmState): void {
+  for (const field of state.fields) {
+    const drainage = field.drainage;
+    if (drainage === undefined) continue;
+    if (
+      !Number.isFinite(drainage.acres) ||
+      drainage.acres < 0 ||
+      !Number.isFinite(drainage.wetSpotFraction) ||
+      drainage.wetSpotFraction < 0 ||
+      drainage.wetSpotFraction > 1 ||
+      !Number.isFinite(drainage.waterwayFraction) ||
+      drainage.waterwayFraction < 0 ||
+      drainage.waterwayFraction > 1
+    ) {
+      throw new TypeError(
+        `drainage on ${field.id} has an out-of-band fraction`,
+      );
+    }
+    if (drainage.tile !== null && drainage.tile !== undefined) {
+      if (
+        drainage.tile.spacingM < TILE_DESIGN_BOUNDS.spacingM[0] ||
+        drainage.tile.spacingM > TILE_DESIGN_BOUNDS.spacingM[1] ||
+        drainage.tile.depthM < TILE_DESIGN_BOUNDS.depthM[0] ||
+        drainage.tile.depthM > TILE_DESIGN_BOUNDS.depthM[1] ||
+        drainage.tile.drainageCoefficientMmPerDay <
+          TILE_DESIGN_BOUNDS.drainageCoefficientMmPerDay[0] ||
+        drainage.tile.drainageCoefficientMmPerDay >
+          TILE_DESIGN_BOUNDS.drainageCoefficientMmPerDay[1]
+      ) {
+        throw new TypeError(
+          `drainage tile design on ${field.id} is out of band`,
+        );
+      }
+      validateTileSystem(drainage.tile);
+    }
+    for (const [key, value] of [
+      ['tileCondition', drainage.tileCondition],
+      ['waterwayCondition', drainage.waterwayCondition],
+      ['pondDepthMm', drainage.pondDepthMm],
+      ['trafficabilityGain', drainage.trafficabilityGain],
+    ] as const) {
+      if (value === undefined) continue;
+      if (!Number.isFinite(value) || value < 0) {
+        throw new TypeError(
+          `drainage ${key} on ${field.id} must be non-negative`,
+        );
+      }
+      if (
+        (key === 'tileCondition' || key === 'waterwayCondition') &&
+        value > 1
+      ) {
+        throw new TypeError(`drainage ${key} on ${field.id} exceeds one`);
+      }
+      if (key === 'trafficabilityGain' && value > 0.25) {
+        throw new TypeError(
+          `drainage trafficability gain on ${field.id} exceeds its band`,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Rotation-history and graded-lot seams. Purpose: keep the bounded crop-history
+ * series and dated graded-lot stamps trustworthy so rotation quality and
+ * shelf-life settlement cannot be forged by an out-of-band record. Owner:
+ * state invariants; Sync: history cap/uniqueness follows the field seam's
+ * documented four-year merge, graded stamps follow post-harvest shelf life.
+ */
+export function assertHistoryAndGradedLots(state: FarmState): void {
+  const beneficialLots = state.inventory.filter((lot) =>
+    lot.productId.startsWith('beneficial:'),
+  );
+  for (const lot of beneficialLots) {
+    if (!Number.isFinite(lot.quantity) || lot.quantity < 0) {
+      throw new TypeError(`beneficial lot ${lot.id} has a negative quantity`);
+    }
+  }
+  for (const field of state.fields) {
+    const history = field.fieldHistory ?? [];
+    if (history.length > 4) {
+      throw new TypeError(`field history on ${field.id} exceeds its cap`);
+    }
+    const years = new Set<number>();
+    for (const entry of history) {
+      if (
+        entry.cropId.length === 0 ||
+        !Number.isSafeInteger(entry.yearIndex) ||
+        entry.yearIndex < 0 ||
+        years.has(entry.yearIndex) ||
+        (entry.yieldPerAcre !== undefined &&
+          (!Number.isFinite(entry.yieldPerAcre) || entry.yieldPerAcre < 0))
+      ) {
+        throw new TypeError(`field history on ${field.id} is invalid`);
+      }
+      years.add(entry.yearIndex);
+    }
+  }
+  const gradedIds = new Set<string>();
+  for (const lot of state.inventory) {
+    const graded = lot as typeof lot & {
+      readonly gradedAtYearIndex?: number;
+      readonly gradedAtDay?: number;
+      readonly gradedShelfLifeDays?: number;
+      readonly gradedSpoiled?: boolean;
+    };
+    if (graded.gradedAtDay === undefined) continue;
+    if (
+      gradedIds.has(lot.id) ||
+      !Number.isSafeInteger(graded.gradedAtYearIndex) ||
+      (graded.gradedAtYearIndex ?? -1) < 0 ||
+      !Number.isSafeInteger(graded.gradedAtDay) ||
+      (graded.gradedAtDay ?? 0) < 1 ||
+      (graded.gradedAtDay ?? 366) > 365 ||
+      (graded.gradedShelfLifeDays !== undefined &&
+        (!Number.isFinite(graded.gradedShelfLifeDays) ||
+          graded.gradedShelfLifeDays <= 0))
+    ) {
+      throw new TypeError(`graded lot ${lot.id} has invalid shelf-life stamps`);
+    }
+    gradedIds.add(lot.id);
   }
 }

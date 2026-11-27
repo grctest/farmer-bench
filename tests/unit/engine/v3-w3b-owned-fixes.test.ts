@@ -340,7 +340,19 @@ describe('v3 wave-3b perennial blocks', () => {
       TRAINING_SYSTEM_FACTORS.pergola.yieldFactor,
     );
     const lotId = harvested.data['lotId'] as string;
-    const sold = sellPerennialFruitLot(harvested.state, lotId, yearFour);
+    const lot = harvested.state.inventory.find((entry) => entry.id === lotId);
+    if (lot === undefined) throw new TypeError('missing fruit lot');
+    const priced: FarmState = {
+      ...harvested.state,
+      market: {
+        ...harvested.state.market,
+        pricesCents: {
+          ...(harvested.state.market?.pricesCents ?? {}),
+          apple: Math.ceil(lot.valueCents / lot.quantity),
+        },
+      },
+    };
+    const sold = sellPerennialFruitLot(priced, lotId, yearFour);
     expect(sold.ok).toBe(true);
     if (sold.ok) {
       expect(sold.state.inventory.some((lot) => lot.id === lotId)).toBe(false);
@@ -403,9 +415,9 @@ describe('v3 wave-3b planting work orders', () => {
     );
     expect(['OK', 'QUEUED']).toContain(corn.code);
     expect(
-      (corn.data as { settlementRisk?: { reason?: string } }).settlementRisk
-        ?.reason,
-    ).toBe('cold_seedbed');
+      (corn.state.workOrders.at(-1)?.effectData as { seedQuality?: number })
+        ?.seedQuality,
+    ).toBeLessThan(1);
   });
 
   test('a covered field does not fail the open-field frost gate', () => {
@@ -447,8 +459,9 @@ describe('v3 wave-3b planting work orders', () => {
       { catalog, seed: 'v3-w3b' },
     );
     expect(result.code).not.toBe('FROST_RISK');
-    expect(
-      (result.data as { protectedBufferC?: number }).protectedBufferC,
-    ).toBe(4);
+    const coveredField = covered.fields.find((entry) => entry.id === field.id);
+    if (coveredField === undefined) throw new TypeError('no covered field');
+    expect(frostBufferC(coveredField)).toBe(4);
+    expect(frostAdjustedForecastMinC(coveredField, -1.8)).toBeGreaterThan(-1.8);
   });
 });

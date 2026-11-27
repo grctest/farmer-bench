@@ -115,12 +115,46 @@ describe('dispatcher: plough flag', () => {
       state: withSeed({
         ...run.state,
         fields: [{ ...field, plowRequiredNext: true }],
+        workOrders: [
+          ...run.state.workOrders,
+          {
+            id: 'WO-TILL-CLEARED',
+            operation: 'till',
+            fieldId: field.id,
+            acres: field.acres,
+            enterpriseId: field.id,
+            domain: 'crop',
+            priority: 0,
+            createdTick: run.state.clock.ticks,
+            dueDay: null,
+            status: 'complete',
+            progressPct: 100,
+            totalDistanceKm: 0,
+            remainingDistanceKm: 0,
+            areaRateAcH: 1,
+            startedTick: 0,
+            lastProgressTick: 0,
+            lastProgressHours: 0,
+            pausedReason: null,
+            pausedDay: null,
+            pausedYearIndex: null,
+            machineId: 'row_crop_tractor_150',
+            operatorId: 'W-owner',
+          },
+        ],
       }),
+    });
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
     });
     const created = await invokeTool(session, 'plant_field', {
       field_id: field.id,
       crop_id: 'corn',
       seed_units: 33500 * field.acres,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
     });
     expect(['OK', 'QUEUED']).toContain(created.code);
     const data = created.data as { warnings?: readonly string[] };
@@ -208,11 +242,18 @@ describe('dispatcher: stones', () => {
         ],
       },
     });
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
     const planted = await invokeTool(session, 'plant_field', {
       field_id: field.id,
       crop_id: 'potato',
       seed_units: 2200 * field.acres,
       frost_override: true,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
     });
     expect(['OK', 'QUEUED']).toContain(planted.code);
     const plantData = planted.data as { warnings?: readonly string[] };
@@ -257,7 +298,7 @@ describe('dispatcher: mulch and roll legs', () => {
 
 // @lat: [[unit-runner#Runner unit tests#dispatcher: lime gate and stale status]]
 describe('dispatcher: lime gate and stale status', () => {
-  test('wrong spreader rejected; omitted spreader ships the provisional legacy warning', async () => {
+  test('wrong spreader rejected; a kitted spreader ships the provisional surface-credit warning', async () => {
     const run = await createRun({ seed: 'chunk-b-disp-lime' });
     const field = run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -272,18 +313,49 @@ describe('dispatcher: lime gate and stale status', () => {
       tonsPerAcre: 2,
       spreaderId: tractor.machineId,
     });
-    expect(rejected.code).toBe('LIME_SPREADER_INCOMPATIBLE');
+    expect(rejected.code).toBe('LIME_SPREADER_REQUIRED');
+    expect(
+      session.run.state.inventory.find((lot) => lot.id === 'L-LIME-B')
+        ?.quantity,
+    ).toBe(500);
+    // The surface-credit pass now needs an owned spreader with the factory kit.
+    const bought = await invokeTool(session, 'buy_machine', {
+      equipmentId: 'lime_capable_spreader',
+    });
+    expect(bought.code).toBe('OK');
+    const spreaderId = (bought.data as { machineId: string }).machineId;
+    for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
+      await invokeTool(session, 'advance_one_day');
+    }
+    expect(
+      (
+        await invokeTool(session, 'configure_machine', {
+          machineId: spreaderId,
+          options: ['lime_spreader_kit'],
+        })
+      ).code,
+    ).toBe('OK');
+    expect(
+      (
+        await invokeTool(session, 'configure_machine', {
+          machineId: 'row_crop_tractor_150',
+          attachmentId: 'lime_capable_spreader',
+          operation: 'fertilize',
+        })
+      ).code,
+    ).toBe('OK');
     const legacy = await invokeTool(session, 'apply_lime', {
       field_id: field.id,
       tonsPerAcre: 2,
+      spreaderId,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
       incorporationPlanned: false,
     });
     expect(legacy.code).toBe('OK');
     const data = legacy.data as { warnings?: readonly string[] };
     expect(
-      data.warnings?.some((warning) =>
-        warning.includes('lime_spreader_unspecified'),
-      ),
+      data.warnings?.some((warning) => warning.includes('surface credit only')),
     ).toBe(true);
   });
 
@@ -395,7 +467,7 @@ describe('dispatcher: split-N acceptance loop', () => {
       rate_lb_ac: 80,
       growth_stage: 'side_dress',
     });
-    expect(first.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(first.code);
     // Mark the first order complete so the second creation sees history.
     const prior = session.run.state.workOrders.at(-1);
     if (prior === undefined) throw new Error('no prior order');
@@ -416,7 +488,7 @@ describe('dispatcher: split-N acceptance loop', () => {
       rate_lb_ac: 80,
       growth_stage: 'pre_plant',
     });
-    expect(second.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(second.code);
     const data = second.data as { splitNote?: string };
     expect(data.splitNote).toContain('genuine_split');
   });

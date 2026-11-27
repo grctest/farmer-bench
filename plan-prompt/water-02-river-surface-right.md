@@ -76,6 +76,10 @@ Specifically verify:
 - `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation`, `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice`, `src/farmbench/engine/water-operations.ts#advanceWaterOpsNight`, `src/farmbench/tools/registry/water.ts#waterToolEntries` — that tools are exposed once with complete schemas and handlers mutate state.
 - `src/farmbench/engine/tile-drainage.ts#tileDrainageForSoilWater`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that water state, cost and consequences survive the tick and year boundary.
 
+## 4b. Live tool-name notes
+
+The helper citations above are historical and stay for traceability. The live registrations are: `sensorIrrigationAdvice` → `schedule_irrigation` (tools/registry/crop-animal-expansion.ts), `walkPivotInspection` → `inspect_pivot` (tools/registry/field-work.ts), `setOutletBlocked` → `manage_water_ops` action=block/unblock (tools/registry/water-operations.ts), and tile repair → `repair_tile` (tools/registry/infrastructure.ts), not `repair_tile_blowout`. `frostGuardActiveOn` is the canonical guard-expiry predicate used by water operations and field status.
+
 ## 5. Scope guardrails
 
 Keep scope on the single water source/right `river_surface_right` and the water state it controls. Audit crops, pivots, tiles and power only where a water action directly depends on them. Note that `water-rights.ts#fieldWaterBudgetView` and `#frostGuardActiveOn` have no production callers, while `yield.ts#waterStressFactor` and `timing-curves.ts#lodgingLossFactor` are documented advisory helpers; confirm or refute this from source rather than assuming the prose. Beware doc drift: `applyWinteriseCompletion` is described as integration-owned but does have live callers.

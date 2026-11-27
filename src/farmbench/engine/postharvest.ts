@@ -19,8 +19,17 @@ import {
   tonnesToKilograms,
 } from '../core/units.ts';
 import type { SimClock } from './clock.ts';
+import {
+  FLOWER_NET_WEIGHT_LB_PER_BUNCH,
+  FLOWER_SALE_UNIT,
+  flowerBunchesToPounds,
+  isFlowerCropId,
+  isFlowerLot,
+} from './flower-contract.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import type { FarmState, InventoryLotState } from './state/types.ts';
+import type { InventoryLotState } from './state/storage-state.ts';
+import type { FarmState } from './state/types.ts';
+import { SHELF_LIFE_SPOILAGE_SHARE } from './value-added-processing.ts';
 
 /** Published post-harvest line profiles (provisional bands). */
 // @lat: [[crop-operations#Crop operations#Hauling and storage]]
@@ -69,6 +78,17 @@ export const POSTHARVEST_LINES = {
     trimLossPct: 0.04,
     grade: 'A',
   },
+  flower_grading: {
+    id: 'flower_grading',
+    label: 'Florist grading bench',
+    capitalCents: 350_000,
+    capacityKgPerDay: 300,
+    labourMinutesPerKg: 12,
+    energyCentsPerKg: 2,
+    valuePremiumPct: 15,
+    trimLossPct: 0,
+    grade: 'florist_a',
+  },
 } as const;
 
 /** One post-harvest line id. */
@@ -91,11 +111,55 @@ export interface PostharvestState {
   >;
 }
 
+/**
+ * A graded crop lot with its dated shelf life. Purpose: lets the night spoilage
+ * pass and the sale gate age a lot from persisted truth instead of a batch seam
+ * that post-harvest output never had. Owner: post-harvest; Sync:
+ * `gradedAtYearIndex`/`gradedAtDay` plus `gradedShelfLifeDays` are written
+ * together by `processHarvestLot`; a lot without them has no dated life.
+ */
+export interface GradedLotState extends InventoryLotState {
+  readonly gradedAtYearIndex?: number;
+  readonly gradedAtDay?: number;
+  readonly gradedShelfLifeDays?: number;
+  readonly gradedSpoiled?: boolean;
+}
+
 /** Upper bound on installed lines and processed kg per day. */
 export const MAX_POSTHARVEST_LINES = 8;
 
-/** Number of recent days retained in the processed-mass ledger. */
+/**
+ * Age window (days) for the processed-mass ledger. Purpose: capacity counters
+ * older than a week are stale; Owner: post-harvest; Sync: the day-key cap below
+ * is the invariant-aligned limit and must stay <= the shared state invariant.
+ */
 export const POSTHARVEST_PROCESSING_WINDOW_DAYS = 7;
+
+/**
+ * Maximum number of day keys retained in `processedKg`. Purpose:
+ * the state invariant rejects more than three daily-total keys, so the
+ * published seven-day age window must still be capped to three simultaneous
+ * keys.
+ * Owner: post-harvest; Sync: keep this value equal to the daily-totals bound in
+ * the state invariant, and keep `pruneProcessedDays` as the single writer.
+ */
+export const POSTHARVEST_MAX_RETAINED_DAY_KEYS = 3;
+
+/**
+ * Dated shelf life of a graded lot in days. Purpose: a graded crop lot is an
+ * ordinary crop lot for pricing but still has a published freshness window;
+ * Owner: post-harvest; Sync: stamped on each graded lot by `processHarvestLot`
+ * and read by the night spoilage pass and the sale gate.
+ */
+export const POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7;
+
+/**
+ * Manual post-harvest handling band in cents per minute. Purpose: packhouse
+ * work is manual and priced separately from the machine-assisted value-added
+ * band; Owner: post-harvest; Sync: `processHarvestLot` derives every labour
+ * charge from this constant; do not reuse it for value-added processing.
+ */
+export const POSTHARVEST_LABOUR_CENTS_PER_MINUTE = 30;
 
 /** Crop ids that have a published standard bushel weight. */
 const BUSHEL_CROP_ALIASES: Readonly<Record<string, BushelCrop>> = {
@@ -142,6 +206,10 @@ export function lotQuantityKg(
         ? undefined
         : bushelsToKilograms(crop, quantity);
     }
+    case FLOWER_SALE_UNIT:
+      return isFlowerCropId(productId)
+        ? poundsToKilograms(flowerBunchesToPounds(productId, quantity))
+        : undefined;
     default:
       return undefined;
   }
@@ -173,12 +241,24 @@ export function kgToLotUnit(
         ? undefined
         : Math.max(1, Math.round(kilogramsToBushels(crop, kilograms)));
     }
+    case FLOWER_SALE_UNIT: {
+      if (!isFlowerCropId(productId)) return undefined;
+      const perBunch = FLOWER_NET_WEIGHT_LB_PER_BUNCH[productId] ?? 1;
+      return Math.max(1, Math.round(kilogramsToPounds(kilograms) / perBunch));
+    }
     default:
       return undefined;
   }
 }
 
-/** Keeps only a bounded rolling window of processed-mass day keys. */
+/**
+ * Keeps only a bounded rolling window of processed-mass day keys. The age
+ * filter uses the seven-day window; the most-recent-three cap keeps the map
+ * inside the state invariant even when four processing days fall in that
+ * window. Purpose: one authority owns both bounds so a busy week cannot crash
+ * the next tick. Owner: post-harvest; Sync: any caller writing `processedKg`
+ * must route the final map back through this function.
+ */
 export function pruneProcessedDays(
   processedKg:
     | Readonly<Record<string, Readonly<Record<string, number>>>>
@@ -187,16 +267,24 @@ export function pruneProcessedDays(
 ): Readonly<Record<string, Readonly<Record<string, number>>>> | undefined {
   if (processedKg === undefined) return undefined;
   const now = clock.yearIndex * 365 + clock.day;
-  const kept = Object.fromEntries(
-    Object.entries(processedKg).filter(([dayKey]) => {
+  const eligible = Object.entries(processedKg)
+    .filter(([dayKey]) => {
       const match = /^(\d+):(\d+)$/.exec(dayKey);
       if (match === null) return false;
       const ordinal = Number(match[1]) * 365 + Number(match[2]);
       return (
         ordinal >= now - POSTHARVEST_PROCESSING_WINDOW_DAYS && ordinal <= now
       );
-    }),
-  );
+    })
+    .sort(([left], [right]) => {
+      const a = /^(\d+):(\d+)$/.exec(left);
+      const b = /^(\d+):(\d+)$/.exec(right);
+      const ordinalA = a === null ? 0 : Number(a[1]) * 365 + Number(a[2]);
+      const ordinalB = b === null ? 0 : Number(b[1]) * 365 + Number(b[2]);
+      return ordinalB - ordinalA;
+    })
+    .slice(0, POSTHARVEST_MAX_RETAINED_DAY_KEYS);
+  const kept = Object.fromEntries(eligible);
   return Object.keys(kept).length === 0 ? undefined : kept;
 }
 
@@ -223,7 +311,12 @@ export type PostharvestResult =
     }
   | { readonly ok: false; readonly code: string };
 
-/** Buys a line and adds it to structures so NAV already includes it. */
+/**
+ * Buys a line and adds it to structures so NAV already includes it. Purpose:
+ * one owned line per kind is the capacity authority; Owner: post-harvest;
+ * Sync: the per-kind `ALREADY_INSTALLED` guard must precede the ledger posting
+ * and stay distinct from the eight-line record cap.
+ */
 export function buildPostharvestLine(
   state: FarmState,
   kind: PostharvestLineId,
@@ -232,6 +325,9 @@ export function buildPostharvestLine(
   const profile = POSTHARVEST_LINES[kind];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   const lines = state.extendedSystems?.postharvest?.lines ?? [];
+  if (lines.some((line) => line.kind === kind)) {
+    return { ok: false, code: 'ALREADY_INSTALLED' };
+  }
   if (lines.length >= MAX_POSTHARVEST_LINES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -318,6 +414,10 @@ export function processHarvestLot(
     return { ok: false, code: 'INVALID_QUANTITY' };
   }
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  const flowerLot = isFlowerLot(lot) && lot.unit === FLOWER_SALE_UNIT;
+  if (line.kind === 'flower_grading' && !flowerLot) {
+    return { ok: false, code: 'NON_ORNAMENTAL_LOT' };
+  }
   const lotKg = lotQuantityKg(lot.unit, lot.productId, lot.quantity);
   if (lotKg === undefined || lotKg <= 0) {
     return { ok: false, code: 'INVALID_UNIT' };
@@ -342,7 +442,10 @@ export function processHarvestLot(
     return { ok: false, code: 'INVALID_UNIT' };
   }
   const labourCents = Math.round(
-    (profile.labourMinutesPerKg * consumedKg * 1800) / 60,
+    (profile.labourMinutesPerKg *
+      consumedKg *
+      POSTHARVEST_LABOUR_CENTS_PER_MINUTE) /
+      60,
   );
   const energyCents = Math.round(profile.energyCentsPerKg * consumedKg);
   const costCents = labourCents + energyCents;
@@ -366,14 +469,39 @@ export function processHarvestLot(
     0,
     processedValue - Math.round(valuePerKg * keptKg),
   );
-  const gradedLot: InventoryLotState = {
-    id: `${lot.id}-GRADED`,
+  // Partial intake leaves the raw lot alive, so a second pass on the same raw
+  // lot needs its own graded id; reusing `<lot>-GRADED` would duplicate an
+  // inventory id and crash the next tick's invariant check.
+  const baseGradedId = `${lot.id}-GRADED`;
+  let gradedId = baseGradedId;
+  for (
+    let suffix = 2;
+    state.inventory.some((entry) => entry.id === gradedId);
+    suffix += 1
+  ) {
+    gradedId = `${baseGradedId}-${lineId}-${clock.yearIndex}-${clock.day}-${suffix}`;
+  }
+  // A graded lot keeps the persisted truth of its source. Purpose: a caller
+  // grade/price label must never upgrade a flower bunch at the grading bench.
+  // Owner: post-harvest; Sync: flower lots carry `storageQuality.flowerQuality`
+  // and the state-derived florist grade instead of the line's generic grade.
+  const gradedLot: GradedLotState = {
+    id: gradedId,
     productId: lot.productId,
     unit: lot.unit,
     quantity: keptUnits,
     valueCents: processedValue,
-    grade: profile.grade,
+    grade: flowerLot
+      ? (lot.grade ?? lot.storageQuality?.flowerQuality?.grade ?? 'florist_c')
+      : profile.grade,
+    ...(flowerLot && lot.storageQuality !== undefined
+      ? { storageQuality: lot.storageQuality }
+      : {}),
     ...(lot.seedLotId === undefined ? {} : { seedLotId: lot.seedLotId }),
+    gradedAtYearIndex: clock.yearIndex,
+    gradedAtDay: clock.day,
+    gradedShelfLifeDays: POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
+    gradedSpoiled: false,
   };
   const fullyConsumed = consumedUnits >= lot.quantity;
   const rawLot: InventoryLotState | null = fullyConsumed
@@ -416,15 +544,95 @@ export function processHarvestLot(
         ...state.extendedSystems,
         postharvest: {
           lines: state.extendedSystems?.postharvest?.lines ?? [],
-          processedKg: {
-            ...(retainedDays ?? {}),
-            [dayKey]: {
-              ...processed,
-              [lineId]: (processed[lineId] ?? 0) + consumedKg,
-            },
-          },
+          processedKg:
+            pruneProcessedDays(
+              {
+                ...(retainedDays ?? {}),
+                [dayKey]: {
+                  ...processed,
+                  [lineId]: (processed[lineId] ?? 0) + consumedKg,
+                },
+              },
+              clock,
+            ) ?? {},
         },
       },
     },
+  };
+}
+
+/**
+ * Ages dated graded lots once past their published shelf life and posts the
+ * matching cash-neutral inventory/loss write-down. Purpose: a graded crop lot
+ * is an ordinary crop lot for pricing, but its freshness window must still be
+ * simulated and recognised by the ledger and the sale gate. Owner:
+ * post-harvest; Sync: only lots stamped by `processHarvestLot` and not already
+ * spoiled are haircut, so a second night never writes the loss down twice.
+ */
+export function advancePostharvestNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const now = clock.yearIndex * 365 + clock.day;
+  const expired = state.inventory.filter((lot) => {
+    const graded = lot as GradedLotState;
+    if (graded.gradedSpoiled === true) return false;
+    if (
+      graded.gradedAtYearIndex === undefined ||
+      graded.gradedAtDay === undefined ||
+      graded.gradedShelfLifeDays === undefined
+    ) {
+      return false;
+    }
+    return (
+      now >=
+      graded.gradedAtYearIndex * 365 +
+        graded.gradedAtDay +
+        graded.gradedShelfLifeDays
+    );
+  });
+  if (expired.length === 0) return state;
+  const expiredIds = new Set(expired.map((lot) => lot.id));
+  const writeDownCents = expired.reduce(
+    (total, lot) =>
+      total +
+      (lot.valueCents -
+        Math.round(lot.valueCents * (1 - SHELF_LIFE_SPOILAGE_SHARE))),
+    0,
+  );
+  const ledger =
+    writeDownCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          clock,
+          `Post-harvest shelf-life write-down (${expired.length} lot(s))`,
+          [
+            {
+              accountId: 'losses',
+              direction: 'debit',
+              amountCents: writeDownCents,
+            },
+            {
+              accountId: 'inventory',
+              direction: 'credit',
+              amountCents: writeDownCents,
+            },
+          ],
+        )
+      : state.ledger;
+  return {
+    ...state,
+    ledger,
+    inventory: state.inventory.map((lot) =>
+      expiredIds.has(lot.id)
+        ? {
+            ...lot,
+            valueCents: Math.round(
+              lot.valueCents * (1 - SHELF_LIFE_SPOILAGE_SHARE),
+            ),
+            gradedSpoiled: true,
+          }
+        : lot,
+    ),
   };
 }

@@ -26,6 +26,7 @@ export const EQUIPMENT_OPERATIONS = [
   'haul',
   'transport_machine',
   'construct',
+  'cut_flowers',
 ] as const;
 
 /** Named equipment operation variant used across equipment. */

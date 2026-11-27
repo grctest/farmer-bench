@@ -67,6 +67,8 @@ export function quoteOptionPremiumCents(input: {
   readonly underlyingPriceCents: number;
   readonly daysRemaining: number;
   readonly volatilityPct?: number;
+  /** Counterparty reputation score; lower standing widens the premium. */
+  readonly standingScore?: number;
 }): number {
   const catalogFloor = optionCatalogPremiumCentsPerUnit(
     input.contract,
@@ -102,7 +104,27 @@ export function quoteOptionPremiumCents(input: {
     Math.max(1, 365 - Math.min(365, input.daysRemaining)),
     volatility,
   );
-  return Math.max(catalogFloor, Math.round(intrinsic + timeValue));
+  const premiumCents = Math.max(
+    catalogFloor,
+    Math.round(intrinsic + timeValue),
+  );
+  return Math.max(
+    1,
+    Math.round(premiumCents * standingPriceFactor(input.standingScore)),
+  );
+}
+
+/**
+ * Standing-driven premium spread. Neutral (50) is exactly 1.0; a blacklisted
+ * broker pays up to 10% more and a top-rated one up to 10% less. The caller
+ * cannot choose the score: the registry derives it from persisted reputation.
+ */
+export function standingPriceFactor(standingScore?: number): number {
+  if (standingScore === undefined || !Number.isFinite(standingScore)) {
+    return 1;
+  }
+  const score = Math.max(0, Math.min(100, standingScore));
+  return Math.round((1 + (50 - score) / 500) * 1000) / 1000;
 }
 
 // @lat: [[enterprise-economics#Enterprise economics#Options and negotiation]]
@@ -117,9 +139,16 @@ export function optionPremiumCentsPerUnit(
   underlyingPriceCents?: number,
   daysRemaining?: number,
   volatilityPct?: number,
+  standingScore?: number,
 ): number {
   if (underlyingPriceCents === undefined || daysRemaining === undefined) {
-    return optionCatalogPremiumCentsPerUnit(contract, strikeCentsPerUnit);
+    return Math.max(
+      1,
+      Math.round(
+        optionCatalogPremiumCentsPerUnit(contract, strikeCentsPerUnit) *
+          standingPriceFactor(standingScore),
+      ),
+    );
   }
   return quoteOptionPremiumCents({
     contract,
@@ -127,6 +156,7 @@ export function optionPremiumCentsPerUnit(
     underlyingPriceCents,
     daysRemaining,
     ...(volatilityPct === undefined ? {} : { volatilityPct }),
+    ...(standingScore === undefined ? {} : { standingScore }),
   });
 }
 
@@ -138,6 +168,7 @@ export function optionPremiumTotalCents(
   underlyingPriceCents?: number,
   daysRemaining?: number,
   volatilityPct?: number,
+  standingScore?: number,
 ): number {
   return (
     optionPremiumCentsPerUnit(
@@ -146,7 +177,8 @@ export function optionPremiumTotalCents(
       underlyingPriceCents,
       daysRemaining,
       volatilityPct,
-    ) * requirePositiveQuantity(quantity)
+      standingScore,
+    ) * quantity
   );
 }
 

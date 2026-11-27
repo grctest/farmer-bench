@@ -203,11 +203,19 @@ describe('— people and animals', () => {
     expect(cull.code).toBe('OK');
     expect(cull.state.livestock[0]?.head).toBe(herd.head - 1);
 
-    const euthanize = requireTool('euthanize_livestock').invoke(run.state, {
+    const scripted = requireTool('issue_vet_script').invoke(run.state, {
       herdId: herd.id,
-      headCount: 1,
-      reason: 'untreatable injury',
+      kind: 'euthanasia',
     });
+    expect(scripted.code).toBe('OK');
+    const euthanize = requireTool('euthanize_livestock').invoke(
+      scripted.state,
+      {
+        herdId: herd.id,
+        headCount: 1,
+        reason: 'untreatable injury',
+      },
+    );
     expect(euthanize.code).toBe('OK');
     expect(euthanize.state.finance.cashCents).toBeLessThan(
       run.state.finance.cashCents,

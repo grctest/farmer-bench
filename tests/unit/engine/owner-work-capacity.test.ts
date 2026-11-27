@@ -140,7 +140,7 @@ describe('owner work capacity and injury exposure', () => {
     expect(next.extendedSystems?.ownerInjury?.kind).toBeUndefined();
   });
 
-  test('a vague night instruction records unguarded owner exposure', async () => {
+  test('a vague night instruction records unguarded worker night exposure', async () => {
     const run = await createRun({ seed: 'owner-exposure-tool' });
     const session = createSession(run);
     const hire = await invokeTool(session, 'hire_worker', {
@@ -152,17 +152,27 @@ describe('owner work capacity and injury exposure', () => {
     });
     expect(hire.code).toBe('OK');
     const workerId = (hire.data as { id: string }).id;
+    const qualified = await invokeTool(session, 'manage_workforce', {
+      action: 'specialty',
+      workerId,
+      specialty: 'stockperson',
+    });
+    expect(qualified.code).toBe('OK');
     const vague = await invokeTool(session, 'assign_task', {
       kind: 'night_check',
       workerId,
       instructionText: 'check stock',
     });
     expect(vague.code).toBe('OK');
-    const events =
-      session.run.state.extendedSystems?.ownerExposure?.events ?? [];
+    // A hired hand bears the night exposure; the owner seam is only charged
+    // when the owner personally works the night shift.
     expect(
-      events.some((event) => event.kind === 'night_work' && !event.guarded),
-    ).toBe(true);
+      (vague.data as { instructionQuality: string }).instructionQuality,
+    ).toBe('vague');
+    expect(
+      session.run.state.workerSeams?.find((seam) => seam.workerId === workerId)
+        ?.nightExposureCount,
+    ).toBe(1);
   });
 });
 

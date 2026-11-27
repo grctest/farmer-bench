@@ -4,7 +4,13 @@ import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { expectedSeasonErrors } from '../../../src/farmbench/engine/labour-management.ts';
+import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import {
+  activateWorkOrder,
+  createWorkOrder,
+  reserveWorkOrder,
+} from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   cdlGateForHaul,
@@ -45,6 +51,35 @@ function hireSteady(
   });
   expect(hired.code).toBe('OK');
   return hired.state;
+}
+
+/** Bind an active order so the day tick accrues real worked hours and pay. */
+function withActiveOrder(state: FarmState, workerId: string): FarmState {
+  const field = state.fields[0];
+  const machine = state.machinery.machines[0];
+  if (field === undefined || machine === undefined) {
+    throw new Error('missing field or machine');
+  }
+  const plan = planOperation(
+    { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+    { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+  );
+  const order = activateWorkOrder(
+    reserveWorkOrder(
+      createWorkOrder({
+        id: 'WO-PAY',
+        operation: 'till',
+        fieldId: field.id,
+        acres: field.acres,
+        plan,
+        createdTick: state.clock.ticks,
+      }),
+      machine.machineId,
+      workerId,
+    ),
+    state.clock.ticks,
+  );
+  return { ...state, workOrders: [order] };
 }
 
 /** Hire unreliable. */
@@ -146,7 +181,10 @@ describe('pay, reliability and season discipline', () => {
   });
 
   test('the night tick ages the wage bill without posting; pay_payroll settles it', () => {
-    const hired = hireSteady(baseState(), 'W-PAY', 1.0);
+    const hired = withActiveOrder(
+      hireSteady(baseState(), 'W-PAY', 1.0),
+      'W-PAY',
+    );
     const labor = createLaborSystem();
     const day = {
       ...hired,

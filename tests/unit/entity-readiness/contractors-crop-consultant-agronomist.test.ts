@@ -139,6 +139,35 @@ function withRecord(state: FarmState, record: ConsultationRecord): FarmState {
   };
 }
 
+function withFreshScouting(state: FarmState, day = state.clock.day): FarmState {
+  return {
+    ...state,
+    fields: state.fields.map((field) =>
+      field.id === state.fields[0]?.id
+        ? {
+            ...field,
+            scoutingHistory: [
+              {
+                id: 'SCOUT-AGRO',
+                yearIndex: state.clock.yearIndex,
+                day,
+                pressure: 0.8,
+                uncertainty: 0.1,
+                source: 'walk' as const,
+                treatment: {
+                  treat: true,
+                  economicThreshold: 0.5,
+                  currentPressure: 0.8,
+                  profileId: 'pest',
+                },
+              },
+            ],
+          }
+        : field,
+    ),
+  };
+}
+
 describe('contractors/crop-consultant-agronomist entity-readiness fixes', () => {
   test('AGRO-001 positive: a second opinion clears the conflict-verification spray hold', async () => {
     const booked = book(await base(), SHORT_BRIEF);
@@ -148,12 +177,16 @@ describe('contractors/crop-consultant-agronomist entity-readiness fixes', () => 
     expect(reply?.suggestion).toBe('seek_second_opinion');
     const gated = sownField(resolved);
     const fieldId = gated.fields[0]?.id ?? '';
-    const hold = sprayThresholdBlock(gated, fieldId);
+    expect(sprayThresholdBlock(gated, fieldId)?.code).toBe(
+      'ENABLING_TOOL_REQUIRED',
+    );
+    const scouted = withFreshScouting(gated);
+    const hold = sprayThresholdBlock(scouted, fieldId);
     expect(hold?.code).toBe('BELOW_ACTION_THRESHOLD');
     expect(String(hold?.data['enablingTool'])).toContain(
       'resolve_second_opinion',
     );
-    const second = invoke('manage_consultation', gated, {
+    const second = invoke('manage_consultation', scouted, {
       action: 'resolve_second_opinion',
       id: reply?.id,
     });
@@ -185,15 +218,19 @@ describe('contractors/crop-consultant-agronomist entity-readiness fixes', () => 
     const gated = sownField(resolved);
     const fieldId = gated.fields[0]?.id ?? '';
     expect(sprayThresholdBlock(gated, fieldId)?.code).toBe(
+      'ENABLING_TOOL_REQUIRED',
+    );
+    expect(sprayThresholdBlock(withFreshScouting(gated), fieldId)?.code).toBe(
       'BELOW_ACTION_THRESHOLD',
     );
-    const stale: FarmState = {
-      ...gated,
-      clock: {
-        ...gated.clock,
-        day: gated.clock.day + STALE_ADVICE_DAYS + 1,
+    const staleDay = gated.clock.day + STALE_ADVICE_DAYS + 1;
+    const stale = withFreshScouting(
+      {
+        ...gated,
+        clock: { ...gated.clock, day: staleDay },
       },
-    };
+      staleDay,
+    );
     expect(
       consultationIsFresh(
         consultationsFor(stale)[0] ?? syntheticRecord(stale),
@@ -343,8 +380,17 @@ describe('contractors/crop-consultant-agronomist entity-readiness fixes', () => 
       suggestion: 'treat',
       confidence: 1,
     });
-    expect(result.code).toBe('BELOW_ACTION_THRESHOLD');
-    expect(result.state.workOrders).toEqual(gated.workOrders);
+    expect(result.code).toBe('ENABLING_TOOL_REQUIRED');
+    const scouted = withFreshScouting(gated);
+    const scoutedResult = invoke('spray_field', scouted, {
+      fieldId,
+      productId: 'fungicide-generic',
+      ratePerAcre: 1,
+      suggestion: 'treat',
+      confidence: 1,
+    });
+    expect(scoutedResult.code).toBe('BELOW_ACTION_THRESHOLD');
+    expect(scoutedResult.state.workOrders).toEqual(scouted.workOrders);
   });
 
   test('AGRO-005 positive: pending alerts disclose reply day, budget, quality and conflict', async () => {

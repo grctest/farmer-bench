@@ -46,7 +46,7 @@ function runTwoDays(state: FarmState): FarmState {
 
 describe('w1 buy_livestock purchase defaults and starter reserves', () => {
   test('an age-less adult cow carries no inferred age', () => {
-    const result = buy(starter(), { species: 'dairy_cow', head: 2 });
+    const result = buy(starter(), { species: 'dairy_cow', head: 6 });
     const herd = herdOf(result.state, herdIdOf(result));
     expect((result.data as { ageDays: number | null }).ageDays).toBeNull();
     expect(herd.daysSinceBirth).toBeUndefined();
@@ -74,7 +74,7 @@ describe('w1 buy_livestock purchase defaults and starter reserves', () => {
 
     const result = buy(starter(), {
       species: 'beef_cow_calf',
-      head: 1,
+      head: 6,
       adult: true,
       bred: true,
     });

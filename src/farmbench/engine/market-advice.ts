@@ -54,8 +54,18 @@ export function isAdviceTopic(value: string): value is AdviceTopic {
 
 /** Maximum retained pending requests and dedupe keys (bounded JSON state). */
 export const MAX_PENDING_ADVICE = 24;
+/** Maximum retained delivered signals, keyed by signalRef, oldest evicted first. */
+export const MAX_DELIVERED_ADVICE_SIGNALS = 24;
 /** Days a delivered signal remains a usable decision basis. */
 export const ADVICE_SIGNAL_FRESHNESS_DAYS = 3;
+/**
+ * Published cap on an advice-led spot price adjustment, in basis points.
+ * Purpose: the delivered price signal can move a settled sale, but only inside
+ * a bounded, engine-owned band; a caller never sets the adjustment or bypasses
+ * the engine quote. Owner: market-advice domain. Sync: sell_spot is the sole
+ * consumer and must echo the applied multiplier in its result.
+ */
+export const ADVICE_SALE_PRICE_CAP_BPS = 100;
 
 /** A delivered, decision-usable analyst signal. */
 export interface PriceSignal {
@@ -98,6 +108,7 @@ export interface PendingAdviceRequest {
 /** Optional analyst-signal fields merged onto `extendedSystems.infoNetwork`. */
 export interface MarketAdviceExtension {
   readonly lastPriceSignal?: PriceSignal;
+  readonly deliveredSignals?: Readonly<Record<string, PriceSignal>>;
   readonly pendingAdviceRequests?: readonly PendingAdviceRequest[];
   readonly adviceRequestKeys?: readonly string[];
   readonly adviceOwnerHoursToday?: number;
@@ -317,12 +328,14 @@ export function advanceAdviceNight(
   );
   if (due.length === 0) return state;
   let latest: PriceSignal | undefined;
+  const dueSignals: PriceSignal[] = [];
   for (const request of due) {
     const grounded = adviceTopicTruth(state, request.topic);
     const observation = adviceObservation(
       request.sourceId,
       grounded.truth,
       request.noise,
+      request.fidelity,
     );
     const signal: PriceSignal = {
       id: `delivered:${request.id}`,
@@ -343,6 +356,7 @@ export function advanceAdviceNight(
         ? {}
         : { standingBand: grounded.standingBand }),
     };
+    dueSignals.push(signal);
     if (
       latest === undefined ||
       compareInfoDates(signal.dueAt, latest.dueAt) > 0
@@ -351,6 +365,20 @@ export function advanceAdviceNight(
     }
   }
   const deliveredIds = new Set(due.map((request) => request.id));
+  const deliveredSignals: Record<string, PriceSignal> = {
+    ...(info?.deliveredSignals ?? {}),
+  };
+  for (const signal of dueSignals) {
+    deliveredSignals[signal.signalRef] = signal;
+  }
+  const retainedRefs = Object.keys(deliveredSignals).slice(
+    -MAX_DELIVERED_ADVICE_SIGNALS,
+  );
+  const boundedSignals: Record<string, PriceSignal> = {};
+  for (const ref of retainedRefs) {
+    const entry = deliveredSignals[ref];
+    if (entry !== undefined) boundedSignals[ref] = entry;
+  }
   return {
     ...state,
     extendedSystems: {
@@ -361,6 +389,7 @@ export function advanceAdviceNight(
         pendingAdviceRequests: pending.filter(
           (request) => !deliveredIds.has(request.id),
         ),
+        deliveredSignals: boundedSignals,
         ...(latest === undefined ? {} : { lastPriceSignal: latest }),
       },
     },
@@ -373,8 +402,14 @@ export function adviceSaleDecision(
   signalRef: string,
   current: InfoDate,
 ): AdviceSignalResolution {
-  const signal = state.extendedSystems?.infoNetwork?.lastPriceSignal;
-  if (signal === undefined || signal.signalRef !== signalRef) {
+  const info = state.extendedSystems?.infoNetwork;
+  const stored = info?.deliveredSignals?.[signalRef];
+  const legacy =
+    info?.lastPriceSignal?.signalRef === signalRef
+      ? info.lastPriceSignal
+      : undefined;
+  const signal = stored ?? legacy;
+  if (signal === undefined) {
     return {
       ok: false,
       code: 'UNKNOWN_ID',
@@ -390,6 +425,33 @@ export function adviceSaleDecision(
 /** Ledger memo suffix naming the reference basis of an advice-led sale. */
 export function adviceSaleMemo(signal: PriceSignal): string {
   return ` signal=${signal.signalRef} topic=${signal.topic} value=${signal.observation.value}±${signal.observation.errorBand}`;
+}
+
+/**
+ * Engine-owned, bounded price factor for a fresh advice-led spot sale.
+ * Purpose: a delivered price signal is a real decision input, but only inside
+ * the published cap; non-price topics stay advisory and a caller-supplied
+ * value can never reach settlement because only persisted signals resolve.
+ * Owner: market-advice domain. Sync: sell_spot applies this to its engine quote
+ * and echoes the factor; a stale or unknown reference never reaches here.
+ */
+export function adviceSalePriceMultiplier(
+  signal: PriceSignal,
+  enginePriceCentsPerUnit: number,
+): number {
+  if (
+    signal.topic !== 'price' ||
+    !Number.isFinite(enginePriceCentsPerUnit) ||
+    enginePriceCentsPerUnit <= 0
+  ) {
+    return 1;
+  }
+  const value = signal.observation.value;
+  if (!Number.isFinite(value) || value <= 0) return 1;
+  const cap = ADVICE_SALE_PRICE_CAP_BPS / 10_000;
+  const drift = (value - enginePriceCentsPerUnit) / enginePriceCentsPerUnit;
+  const bounded = Math.max(-cap, Math.min(cap, drift));
+  return Math.round((1 + bounded) * 10_000) / 10_000;
 }
 
 /** Observation view of the delivered signal: null until it is actually stored. */

@@ -281,11 +281,14 @@ export function resetFoodBankIntake(
   clock: SimClock,
 ): FoodBankIntakeState {
   const previous = foodBankIntakeOf(state);
+  const sweepOrdinal = clock.yearIndex * DAYS_PER_CROP_YEAR + clock.day;
+  const resetYearIndex = Math.floor((sweepOrdinal - 1) / DAYS_PER_CROP_YEAR);
+  const resetDay = ((sweepOrdinal - 1) % DAYS_PER_CROP_YEAR) + 1;
   return {
     dailyCapUnits: FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
     remainingUnits: FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
-    resetYearIndex: clock.yearIndex,
-    resetDay: clock.day,
+    resetYearIndex,
+    resetDay,
     donationStandingPoints: previous?.donationStandingPoints ?? {},
     donations: previous?.donations ?? [],
   };

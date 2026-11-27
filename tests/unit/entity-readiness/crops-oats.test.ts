@@ -6,6 +6,11 @@ import { seedRateSeedsPerAcre } from '../../../src/farmbench/catalog/seed-popula
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import { applyCropNutrientUptake } from '../../../src/farmbench/engine/crop-nutrients.ts';
 import { specialtyCropEconomicsBand } from '../../../src/farmbench/engine/crop-quality.ts';
+import {
+  aerateGrainLot,
+  effectiveGradeForLot,
+  mycotoxinRiskIndex,
+} from '../../../src/farmbench/engine/drying.ts';
 import { harvestGrade } from '../../../src/farmbench/engine/harvest.ts';
 import {
   INTERCROP_PROFILES,
@@ -405,6 +410,77 @@ describe('OAT-04 predicted flowering uses the flowering GDD fraction', () => {
         dailyGdd: 12,
       }),
     );
+  });
+});
+
+describe('OAT-05 catalog mould coefficient reaches oats grade', () => {
+  test('oats safe-moisture and test weight raise risk, aeration lowers it', () => {
+    const fixture = requireCatalog();
+    const profile = fixture.grainHandling.profiles.find(
+      (entry) => entry.crop_id === 'oats',
+    );
+    expect(profile?.safe_storage_moisture_pct?.max).toBe(13);
+    expect(profile?.test_weight_lb_per_bu?.max).toBe(32);
+    const context = { profile: profile ?? null };
+    const generic = mycotoxinRiskIndex(18, 20, 120);
+    const catalog = mycotoxinRiskIndex(18, 20, 120, context);
+    const aerated = mycotoxinRiskIndex(18, 20, 120, {
+      ...context,
+      equilibriumMoisturePct: 12.5,
+    });
+    expect(catalog).toBeGreaterThan(generic);
+    expect(aerated).toBe(0);
+    expect(mycotoxinRiskIndex(12.5, 20, 120, context)).toBe(0);
+  });
+
+  test('a wet oats lot grades sample until aeration reaches equilibrium', () => {
+    const fixture = requireCatalog();
+    const base = buildStartingState(fixture);
+    const lotId = 'L-OAT-WET';
+    const wetLot = {
+      id: lotId,
+      productId: 'oats',
+      unit: 'bu',
+      quantity: 1_000,
+      valueCents: 400_000,
+      moisturePct: 18,
+      wetHoldingHours: 120,
+      grainTemperatureC: 20,
+      grade: 'US No. 1',
+    };
+    expect(effectiveGradeForLot(wetLot)).toBe('sample');
+    const state: FarmState = {
+      ...base,
+      inventory: [...base.inventory, wetLot],
+    };
+    const aerated = aerateGrainLot(
+      state,
+      {
+        lotId,
+        airTemperatureC: 20,
+        airflowHours: 240,
+        exchangeRatePerHour: 0.1,
+        fanCostCentsPerHour: 10,
+        relativeHumidityPct: 47,
+      },
+      { ...state.clock, yearIndex: 0, day: 100, phase: 'night' },
+    );
+    expect(aerated.ok).toBe(true);
+    if (!aerated.ok) return;
+    const aeratedLot = aerated.state.inventory.find(
+      (item) => item.id === lotId,
+    );
+    expect(aeratedLot?.moisturePct).toBeLessThanOrEqual(13);
+    const aeratedGrade = effectiveGradeForLot({
+      productId: 'oats',
+      grade: aeratedLot?.grade ?? null,
+      moisturePct: aeratedLot?.moisturePct ?? null,
+      wetHoldingHours: 0,
+      grainTemperatureC: 20,
+    });
+    expect(aeratedGrade).not.toBe('sample');
+    expect(aeratedLot?.quantity).toBe(Number(aerated.data['quantity']));
+    expect(aeratedLot?.quantity ?? 0).toBeGreaterThan(0);
   });
 });
 

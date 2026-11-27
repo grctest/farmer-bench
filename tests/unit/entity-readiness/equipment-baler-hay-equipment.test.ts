@@ -10,18 +10,29 @@ import {
   FORAGE_CROPS,
   FORAGE_STORAGE_CAPACITY_KG,
   forageAlerts,
+  forageBaleBlockedNotice,
+  forageBaleQualityFactor,
   forageCutWindow,
+  isForageBaleBlockedResult,
 } from '../../../src/farmbench/engine/forage.ts';
 import {
   GROUNDED_CONDITION,
   machineWorkRateFactor,
   withRecomputedResale,
 } from '../../../src/farmbench/engine/machinery.ts';
+import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { createSchedulerSystem } from '../../../src/farmbench/engine/scheduler/index.ts';
 import { machineCapabilityVerdict } from '../../../src/farmbench/engine/scheduler/machine-capability.ts';
-import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import {
+  activateWorkOrder,
+  createWorkOrder,
+  reserveWorkOrder,
+  type WorkOrderState,
+} from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { MachineState } from '../../../src/farmbench/engine/state/land-state.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { runTick } from '../../../src/farmbench/engine/tick.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
@@ -467,17 +478,18 @@ describe('BALER-016/017/018 published schemas and intents', () => {
     }
   });
 
-  test('work-rate floor is documented as non-availability; grounded gate binds', () => {
+  test('work rate is zero below the grounded threshold; grounded gate binds', () => {
     expect(machineWorkRateFactor(70)).toBe(1);
     expect(machineWorkRateFactor(GROUNDED_CONDITION)).toBe(0.8);
+    expect(machineWorkRateFactor(GROUNDED_CONDITION - 1)).toBe(0);
     expect(source('engine/machinery.ts')).toContain(
-      'NOT an availability signal',
+      'has rate 0 — it cannot progress at all',
     );
   });
 
   test('the auction relist fee timing is published in the tool description', () => {
     expect(source('tools/registry/machinery-auction.ts')).toContain(
-      'charged here at relist time, not at the failed-sale settlement',
+      'was already posted by settle_machine_auction',
     );
   });
 });
@@ -616,5 +628,229 @@ describe('BALER-004/005/006/007/008 already-applied fixes stay covered', () => {
     expect(text).toContain("else if (vendor === 'yard')");
     expect(text).toContain('skill < 0.5');
     expect(text).toContain('REPAIR_YARD_LABOUR_HOURS');
+  });
+});
+
+describe('BALER-002 hired baling mints one lot through the forage writer', () => {
+  test('positive: a hired bale on a ready windrow mints a lot and consumes the windrow', () => {
+    const seeded = withWindrow(baseState(), 18);
+    const field = seeded.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const base: FarmState = {
+      ...seeded,
+      fields: seeded.fields.map((item) =>
+        item.id === field.id ? { ...item, acres: 2 } : item,
+      ),
+    };
+    const tool = findTool('hire_contractor');
+    if (tool === undefined) throw new Error('hire_contractor missing');
+    const hired = tool.invoke(
+      base,
+      { service: 'baling', fieldId: field.id, acres: 2 },
+      { seed: SEED, catalog },
+    );
+    expect(hired.code).toBe('OK');
+    const lots = hired.state.extendedSystems?.forage?.lots ?? [];
+    expect(lots).toHaveLength(1);
+    expect(hired.state.extendedSystems?.forage?.fields[0]?.status).toBe(
+      'baled',
+    );
+    expect(dataOf(hired)['baleLotId']).toBe(lots[0]?.id);
+    expect(
+      hired.state.inventory.some((item) => item.id === lots[0]?.inventoryLotId),
+    ).toBe(true);
+    expect(hired.state.machinery.machines).toEqual(base.machinery.machines);
+    const fresh = hired.state.ledger.postings.slice(
+      base.ledger.postings.length,
+    );
+    expect(
+      fresh.every(
+        (posting) =>
+          !posting.entries.some((entry) => entry.accountId === 'other_income'),
+      ),
+    ).toBe(true);
+    expect(hired.state.finance.cashCents).toBeLessThan(base.finance.cashCents);
+  });
+
+  test('negative: a hire with no windrow stays recorded-only', () => {
+    const base = baseState();
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const tool = findTool('hire_contractor');
+    if (tool === undefined) throw new Error('hire_contractor missing');
+    const hired = tool.invoke(
+      base,
+      { service: 'baling', fieldId: field.id, acres: 2 },
+      { seed: SEED, catalog },
+    );
+    expect(hired.code).toBe('OK');
+    expect(hired.state.extendedSystems?.forage?.lots ?? []).toHaveLength(0);
+    expect(dataOf(hired)['effect']).toBe('recorded');
+    expect(dataOf(hired)['baleLotId']).toBeUndefined();
+  });
+});
+
+describe('BALER-013 settled bale quality is bounded and state-derived', () => {
+  test('positive: worn, partial work discounts the lot without inflating it', () => {
+    const base = withWindrow(baseState(), 18);
+    const fresh = bale(base);
+    const settled = applyForageWorkOrderCompletion(
+      base,
+      forageOrder(base),
+      {
+        kind: 'forage_field',
+        operation: 'bale_forage',
+        cropId: 'alfalfa',
+        storageId: 'barn',
+      },
+      base.clock,
+      SEED,
+      { machineConditionPct: 55, completedFraction: 0.8 },
+    );
+    const freshLot = fresh.extendedSystems?.forage?.lots[0];
+    const settledLot = settled.extendedSystems?.forage?.lots[0];
+    expect(settledLot?.qualityPct).toBeLessThan(freshLot?.qualityPct ?? 0);
+    expect(settledLot?.valueCentsPerKg).toBeLessThan(
+      freshLot?.valueCentsPerKg ?? 0,
+    );
+    expect(settledLot?.quantityKg).toBeLessThan(freshLot?.quantityKg ?? 0);
+    expect(forageBaleQualityFactor()).toBe(1);
+    expect(
+      forageBaleQualityFactor({ machineConditionPct: 0, completedFraction: 0 }),
+    ).toBeGreaterThanOrEqual(0.6);
+    expect(
+      forageBaleQualityFactor({
+        machineConditionPct: 100,
+        completedFraction: 1,
+      }),
+    ).toBe(1);
+    expect(
+      forageBaleQualityFactor({
+        machineConditionPct: 500,
+        completedFraction: 9,
+      }),
+    ).toBe(1);
+  });
+});
+
+describe('BALER-019 a blocked bale returns to resumable with one cost reversal', () => {
+  test('positive: the notice is structured and the scheduler requeues the order', () => {
+    const base = withWindrow(baseState(), 18);
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const notice = forageBaleBlockedNotice(
+      forageOrder(base),
+      'STORAGE_FULL',
+      base.clock,
+      base.notices,
+      'sell_forage',
+      'sell_forage',
+    );
+    expect(notice).toMatchObject({
+      code: 'FORAGE_BALE_BLOCKED',
+      blockedOrderId: 'WO-BALER-TEST',
+      blockedCode: 'STORAGE_FULL',
+      resumable: true,
+      enablingTool: 'sell_forage',
+    });
+    expect(isForageBaleBlockedResult(notice)).toBe(true);
+
+    const full: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        forage: {
+          fields: (base.extendedSystems?.forage?.fields ?? []).map(
+            (windrow) => ({
+              ...windrow,
+              cutDay: 1,
+            }),
+          ),
+          lots: [
+            {
+              id: 'FORAGE-FULL',
+              inventoryLotId: 'L-FORAGE-FULL',
+              fieldId: field.id,
+              cropId: 'alfalfa',
+              storageId: 'barn',
+              harvestedYearIndex: base.clock.yearIndex,
+              harvestedDay: base.clock.day,
+              moisturePct: 18,
+              qualityPct: 90,
+              quantityKg: FORAGE_STORAGE_CAPACITY_KG.barn,
+              valueCentsPerKg: 18,
+              depleted: false,
+            },
+          ],
+          tests: [],
+        },
+      },
+    };
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const order = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-BALER-BLOCK',
+          operation: 'bale_forage',
+          fieldId: field.id,
+          acres: field.acres,
+          plan,
+          createdTick: base.clock.ticks,
+          effectData: {
+            kind: 'forage_field',
+            operation: 'bale_forage',
+            cropId: 'alfalfa',
+            storageId: 'barn',
+          },
+        }),
+        base.machinery.machines[0]?.machineId ?? 'M-1',
+        'W-owner',
+      ),
+      base.clock.ticks,
+    );
+    const scheduler = createSchedulerSystem({
+      resources: { crew: 1, machines: 1, trucks: 0 },
+      crops: catalog.crops,
+      grainHandling: catalog.grainHandling,
+    });
+    let current: FarmState = { ...full, workOrders: [order] };
+    for (let tickIndex = 0; tickIndex < 4; tickIndex += 1) {
+      current = runTick(current, [scheduler], { seed: SEED });
+      const settled = current.workOrders.find(
+        (candidate) => candidate.id === order.id,
+      );
+      if (settled?.status === 'queued') break;
+    }
+    expect(
+      current.workOrders.find((candidate) => candidate.id === order.id)?.status,
+    ).toBe('queued');
+    expect(
+      current.notices.some(
+        (entry) =>
+          isForageBaleBlockedResult(entry) && entry.blockedOrderId === order.id,
+      ),
+    ).toBe(true);
+    expect(
+      current.extendedSystems?.forage?.fields[0]?.status === 'ready' ||
+        current.extendedSystems?.forage?.fields[0]?.status === 'curing',
+    ).toBe(true);
+    const reversals = current.ledger.postings.filter(
+      (posting) => posting.memo === `${order.id} costs reversed`,
+    );
+    expect(reversals).toHaveLength(1);
+    const originals = current.ledger.postings.filter(
+      (posting) => posting.memo === `${order.id} costs`,
+    );
+    expect(originals.length).toBeGreaterThan(0);
+    expect(reversals[0]?.entries).toEqual(
+      originals[0]?.entries.map((entry) => ({
+        accountId: entry.accountId,
+        direction: entry.direction === 'debit' ? 'credit' : 'debit',
+        amountCents: entry.amountCents,
+      })),
+    );
   });
 });

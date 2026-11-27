@@ -368,6 +368,32 @@ export function crpRentalCentsPerAcre(): number {
   );
 }
 
+/** Day-of-year the Night CRP rental sweep posts (October). */
+export const CRP_PAYMENT_DAY = 200;
+
+/** Published mid-band CRP contract length in crop years. */
+export function crpContractYears(): number {
+  return Math.round(
+    (CALIBRATED_PROGRAMS.crp.minContractYears +
+      CALIBRATED_PROGRAMS.crp.maxContractYears) /
+      2,
+  );
+}
+
+/**
+ * Published CRP annual rental for an acreage, before the program cap.
+ * Purpose: both enrollment quotes and the Night posting must price from the
+ * same calibrated band instead of an inline provisional rate. Owner:
+ * calibrated-finance. Sync: the cap and band come from CALIBRATED_PROGRAMS.crp.
+ */
+export function crpAnnualPaymentCents(acres: number): number {
+  assertNonNegative(acres, 'CRP acres');
+  return Math.min(
+    CALIBRATED_PROGRAMS.crp.annualCapCents,
+    Math.round(acres * crpRentalCentsPerAcre()),
+  );
+}
+
 // --- Simplified tax -------------------------------------------------------
 
 /** Calibrated simplified tax rules (Plan 29 §C). */

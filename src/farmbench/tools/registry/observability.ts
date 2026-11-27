@@ -16,6 +16,10 @@ import { cropEconomicIndicators } from '../../catalog/economics.ts';
 import { runDayFromJanDayOfYear } from '../../core/calendar.ts';
 import { WINTER_WHEAT_CHILLING_HOURS } from '../../engine/agronomy.ts';
 import {
+  DEFAULT_WEED_SEEDBANK,
+  weedStageFromSeedbank,
+} from '../../engine/application-constraints.ts';
+import {
   activePollinationContractColonyIds,
   bloomSprayHiveRisk,
   effectiveHives,
@@ -49,6 +53,7 @@ import {
   preSaleStorageRiskView,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from '../../engine/drying.ts';
+import { FLOWER_SALE_UNIT, isFlowerLot } from '../../engine/flower-contract.ts';
 import { herdWithdrawalActive } from '../../engine/food-safety.ts';
 import { sproutDamagePctForHarvest } from '../../engine/harvest.ts';
 import { dairyPerCow } from '../../engine/livestock-cohorts.ts';
@@ -58,8 +63,15 @@ import {
   smallGrainNitrogenRecommendation,
 } from '../../engine/nutrient-recommendations.ts';
 import {
+  drainageAssessmentCents,
+  practicePremiumCentsPerAcre,
+  seedProductionContractCents,
+} from '../../engine/parcel-transfers.ts';
+import {
   isPerennialCropId,
   PERENNIAL_PROFILES,
+  perennialBlockView,
+  perennialQualityFactorForField,
 } from '../../engine/perennial-blocks.ts';
 import { sclerotiniaDiseasePressure } from '../../engine/pests.ts';
 import {
@@ -83,6 +95,7 @@ import {
   dailyDenitrificationLossKgHa,
   nitrogenStress,
   phosphorusPotassiumRunoffKgHa,
+  projectWeedSeedbank,
   soilTrafficabilityReason,
   waterFilledPoreSpace,
   waterStress,
@@ -115,6 +128,7 @@ import {
   replantTriggered,
 } from '../../engine/timing-curves.ts';
 import { varietiesForCrop } from '../../engine/varieties.ts';
+import { fieldWaterBudgetView } from '../../engine/water-rights.ts';
 import {
   dailyWeather,
   fieldWeatherProfileForField,
@@ -138,6 +152,7 @@ import {
   stringArgAny,
   type ToolInvocationContext,
 } from '../registry-types.ts';
+import { sprayResistanceDecision } from './field-work-resistance.ts';
 import { observeToolEntries } from './observe.ts';
 import {
   aquacultureForField,
@@ -258,6 +273,34 @@ const getStorageStatus: OrderedToolDefinition = {
           },
         ];
       });
+      const flowerLots = lots.flatMap((lot) => {
+        if (!isFlowerLot(lot)) return [];
+        const flower = lot.storageQuality?.flowerQuality;
+        return [
+          {
+            lotId: lot.id,
+            cropId: lot.productId,
+            unit: lot.unit === FLOWER_SALE_UNIT ? lot.unit : FLOWER_SALE_UNIT,
+            quantity: lot.quantity,
+            grade: flower?.grade ?? lot.grade ?? null,
+            vaseLifeDaysRemaining: flower?.remainingVaseLifeDays ?? null,
+            initialVaseLifeDays: flower?.initialVaseLifeDays ?? null,
+            turgorPct: flower?.turgorPct ?? null,
+            damagePct: flower?.damagePct ?? null,
+            holdingTempC: lot.storageQuality?.holdingTempC ?? null,
+            holdingRhPct: lot.storageQuality?.holdingRhPct ?? null,
+            enablingTool:
+              lot.storageQuality === undefined
+                ? 'hold_flowers'
+                : 'get_storage_status',
+            enablingTools: [
+              'hold_flowers',
+              'process_value_added_batch',
+              'sell_direct',
+            ],
+          },
+        ];
+      });
       return {
         state,
         code: 'OK',
@@ -282,6 +325,10 @@ const getStorageStatus: OrderedToolDefinition = {
               lot.moisturePct === null ? null : equilibriumMoisturePct,
           })),
           rootLots,
+          flowerLots,
+          ...(flowerLots.length > 0
+            ? { flowerEnablingTools: ['hold_flowers', 'manage_storage'] }
+            : {}),
         },
       };
     },
@@ -311,6 +358,77 @@ function standingHarvestDelayDays(
   return 0;
 }
 
+/**
+ * Advisory weed pressure read for one field: persisted seedbank and carryover,
+ * same-mode resistance, and a three-season projection. No settlement occurs.
+ */
+function weedRiskView(
+  state: FarmState,
+  field: FarmState['fields'][number],
+): {
+  readonly seedbank: number;
+  readonly stage: string;
+  readonly carryover: number;
+  readonly resistance: number;
+  readonly projection: readonly number[];
+  readonly alerts: readonly {
+    readonly code: string;
+    readonly detail: string;
+    readonly enablingTool: string;
+  }[];
+  readonly advisory: true;
+} {
+  const seedbank = field.weedSeedbank ?? DEFAULT_WEED_SEEDBANK;
+  const carryover = field.herbicideCarryover ?? 0;
+  const resistance = sprayResistanceDecision(state, field.id);
+  const alerts: {
+    code: string;
+    detail: string;
+    enablingTool: string;
+  }[] = [];
+  if (seedbank >= 0.5) {
+    alerts.push({
+      code: 'WEED_SEEDBANK_HIGH',
+      detail: `seedbank ${seedbank.toFixed(2)} reached the ${weedStageFromSeedbank(seedbank)} stage`,
+      enablingTool: 'scout_field',
+    });
+  }
+  if (resistance.blocked) {
+    alerts.push({
+      code: 'WEED_RESISTANCE_LIMIT',
+      detail: `same-mode resistance ${resistance.resistance.toFixed(2)} blocks another spray`,
+      enablingTool: 'scout_field',
+    });
+  } else if (resistance.resistance >= 0.5) {
+    alerts.push({
+      code: 'WEED_RESISTANCE_BUILDING',
+      detail: `same-mode resistance ${resistance.resistance.toFixed(2)} is approaching the spray gate`,
+      enablingTool: 'scout_field',
+    });
+  }
+  if (carryover >= 0.4) {
+    alerts.push({
+      code: 'HERBICIDE_CARRYOVER_HIGH',
+      detail: `herbicide carryover ${carryover.toFixed(2)} may injure the following crop`,
+      enablingTool: 'get_crop_guide',
+    });
+  }
+  return {
+    seedbank,
+    stage: weedStageFromSeedbank(seedbank),
+    carryover,
+    resistance: resistance.resistance,
+    projection: projectWeedSeedbank({
+      initial: seedbank,
+      seasons: 3,
+      escapesPerSeason: 1,
+      controlsPerSeason: 0,
+    }),
+    alerts,
+    advisory: true,
+  };
+}
+
 const getFieldStatus: OrderedToolDefinition = {
   order: 1.5,
   tool: {
@@ -319,7 +437,7 @@ const getFieldStatus: OrderedToolDefinition = {
     action: 'get_field_status',
     phase: '*',
     description:
-      'Paginated field status with per-zone soil/stand/prescription summary plus establishment factors, water budget/irrigation window, seven-day predicted harvest moisture and pond view when present. Accepts field_ids[]; include_zones adds zone rows. Cursor pages at 25 items; sensor-covered zones note tighter reads.',
+      'Paginated field status with per-zone soil/stand/prescription summary plus establishment factors, water budget/irrigation window, seven-day predicted harvest moisture and pond view when present. weedRisk is advisory only: persisted seedbank/carryover, same-mode resistance and a three-season projection with actionable alerts, never a settlement. Accepts field_ids[]; include_zones adds zone rows. Cursor pages at 25 items; sensor-covered zones note tighter reads.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const err = pagingError(
@@ -352,6 +470,10 @@ const getFieldStatus: OrderedToolDefinition = {
       }
       const described = describeManagementZoneSeam(state);
       const rows = fields.map((field) => {
+        const catalogParcel = context?.catalog?.parcels.parcels.find(
+          (parcel) => parcel.id === field.parcelId,
+        );
+        const parcelFeatures = catalogParcel?.features ?? field.parcelFeatures;
         const detail = described.fields.find(
           (candidateField) => candidateField.fieldId === field.id,
         );
@@ -382,6 +504,16 @@ const getFieldStatus: OrderedToolDefinition = {
         return {
           fieldId: field.id,
           acres: field.acres,
+          ...(perennialBlockView(state, field) === undefined
+            ? {}
+            : {
+                perennialBlock: perennialBlockView(state, field),
+                perennialQualityFactor: perennialQualityFactorForField(
+                  state,
+                  field,
+                  context?.seed,
+                ),
+              }),
           trafficable: field.trafficable,
           soilWaterMm: Math.round(field.soil.waterMm * 10) / 10,
           soilTempC: Math.round(field.soil.temperatureC * 10) / 10,
@@ -395,7 +527,38 @@ const getFieldStatus: OrderedToolDefinition = {
             ph: Math.round(field.soil.ph * 10) / 10,
           },
           soilClass: field.soilClass,
+          ...(parcelFeatures === undefined || parcelFeatures.length === 0
+            ? {}
+            : {
+                parcelFeatures: [...parcelFeatures],
+                ...(parcelFeatures.includes('flood_risk')
+                  ? {
+                      floodRisk: true,
+                      floodRiskNote:
+                        'catalog flood_risk parcel: surface water and trafficability deserve a conservative read',
+                    }
+                  : {}),
+                ...(parcelFeatures.includes('program_eligible')
+                  ? { programEligible: true }
+                  : {}),
+              }),
+          landRightsAdvisory: {
+            drainageAssessmentCents: drainageAssessmentCents(
+              field.drainage?.tileInstalled === true ? field.acres : 0,
+            ),
+            practicePremiumCents:
+              field.tillageSystem === 'no_till' ||
+              field.tillageSystem === 'reduced'
+                ? practicePremiumCentsPerAcre() * field.acres
+                : 0,
+            seedProductionContractQuoteCents: seedProductionContractCents(
+              Math.round(field.acres * 1000),
+            ),
+            note: 'published provisional land-rights quotes; advisory only, no ledger posting',
+          },
           drainage: field.drainage === undefined ? null : { ...field.drainage },
+          fieldWaterBudget: fieldWaterBudgetView(state, field),
+          weedRisk: weedRiskView(state, field),
           waterFilledPoreSpace:
             Math.round(waterFilledPoreSpace(field.soil) * 1000) / 1000,
           trafficabilityReason: soilTrafficabilityReason(field.soil),
@@ -1667,6 +1830,17 @@ const getCropGuide: OrderedToolDefinition = {
                       : catalogCrop?.id === 'sugar_beet'
                         ? 'root bulking = grain_fill (sugar-beet observation alias); canonical machine stage ids unchanged'
                         : 'pod fill = grain_fill (soybean reproductive stage)',
+            ...(['canola', 'dry_bean', 'soybean', 'sunflower'].includes(
+              catalogCrop?.id ?? '',
+            )
+              ? {
+                  stageAliasMap: {
+                    'pod fill': 'grain_fill',
+                    'pod-fill': 'grain_fill',
+                    pod_fill: 'grain_fill',
+                  },
+                }
+              : {}),
             ...(handlingProfile?.handling_class === 'oilseed' &&
             catalogCrop?.pollination_effect !== null &&
             catalogCrop?.pollination_effect !== undefined

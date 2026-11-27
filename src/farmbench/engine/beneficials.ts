@@ -3,15 +3,23 @@
  *
  * Releases are paid, bounded field records that suppress named pest guilds for
  * a limited window. With no releases the suppression factor is exactly 1, so
- * standard-run pest pressure is unchanged.
+ * standard-run pest pressure is unchanged. Owner: the crop-animal-care domain;
+ * sync release windows with `SimClock` day/year coordinates and keep the
+ * inventory product id aligned with the provisional beneficial-input register.
  */
+import { uniqueBeneficialReleaseId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { PEST_PROFILES } from './pests.ts';
 import type { BeneficialRelease, FieldState } from './state/field-state.ts';
+import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 
-/** Published beneficial-organism profiles (provisional efficacy bands). */
+/** Published beneficial-organism profiles (provisional efficacy bands).
+ * Purpose: the single authority for targets, efficacy, cost and persistence
+ * consumed by release handlers, suppression math and provisional provenance.
+ * Owner: this module. Sync: every id must have a row in the provisional and
+ * source registers; changes to efficacy bands are calibration changes. */
 // @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
 export const BENEFICIAL_PROFILES = {
   lady_beetle: {
@@ -51,11 +59,32 @@ export const BENEFICIAL_PROFILES = {
 /** One beneficial organism id. */
 export type BeneficialId = keyof typeof BENEFICIAL_PROFILES;
 
-/** Upper bound on retained releases per field. */
+/** Upper bound on *active* retained releases per field. */
 export const MAX_BENEFICIAL_RELEASES_PER_FIELD = 6;
 
 /** Lower bound on pest pressure from beneficials alone. */
 const MIN_SUPPRESSION = 0.4;
+
+/** Canonical inventory product id for a purchasable beneficial input lot.
+ * Purpose: ties an insect release to a persisted, decremented input lot.
+ * Owner: this module; Sync: `buy_input` callers and the provisional register
+ * must use the same `beneficial:<id>` spelling. */
+export function beneficialInputProductId(beneficialId: BeneficialId): string {
+  return `beneficial:${beneficialId}`;
+}
+
+/** True when a release is active on the supplied clock. Expired or
+ * earlier-year records are winter-killed and must not consume the cap. */
+export function isActiveBeneficialRelease(
+  release: BeneficialRelease,
+  clock: SimClock,
+): boolean {
+  return (
+    release.releasedYearIndex === clock.yearIndex &&
+    clock.day >= release.releasedDay &&
+    clock.day <= release.untilDay
+  );
+}
 
 /** True when a string names a published beneficial organism. */
 export function isBeneficialId(value: string): value is BeneficialId {
@@ -64,16 +93,35 @@ export function isBeneficialId(value: string): value is BeneficialId {
 
 /** Result of a beneficial release. */
 export type BeneficialResult =
-  | { readonly ok: true; readonly state: FarmState; readonly costCents: number }
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly costCents: number;
+      readonly releaseId: string;
+      readonly lotId?: string;
+    }
   | { readonly ok: false; readonly code: string };
 
+/** Optional, state-derived inputs for one release. */
+export interface BeneficialReleaseOptions {
+  /** Explicit inventory lot to consume; must match the beneficial product. */
+  readonly lotId?: string;
+  /** Crop gate override; defaults to the field's planted crop. */
+  readonly cropId?: string;
+}
+
 /** Buys and records one beneficial release on a field.
- * Releases do not carry across crop years (winter kill) and expire on spray. */
+ * Releases do not carry across crop years (winter kill) and expire on spray.
+ * Cap counting uses active records only, so a retired six-release season never
+ * locks the following season. A matching inventory lot, when present, is
+ * consumed exactly once; absent lots leave the legacy cash-only path intact. */
+// @lat: [[precision-agronomy#Beneficial insects]]
 export function releaseBeneficials(
   state: FarmState,
   fieldId: string,
   beneficialId: BeneficialId,
   clock: SimClock,
+  options: BeneficialReleaseOptions = {},
 ): BeneficialResult {
   const fieldIndex = state.fields.findIndex(
     (candidate) => candidate.id === fieldId,
@@ -82,9 +130,29 @@ export function releaseBeneficials(
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
   const profile = BENEFICIAL_PROFILES[beneficialId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  const cropId = options.cropId ?? field.cropStand?.cropId;
+  if (cropId !== undefined && !beneficialTargetsCrop(beneficialId, cropId)) {
+    return { ok: false, code: 'INCOMPATIBLE_BENEFICIAL' };
+  }
   const releases = field.beneficials ?? [];
-  if (releases.length >= MAX_BENEFICIAL_RELEASES_PER_FIELD) {
+  const active = releases.filter((release) =>
+    isActiveBeneficialRelease(release, clock),
+  );
+  if (active.length >= MAX_BENEFICIAL_RELEASES_PER_FIELD) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const productId = beneficialInputProductId(beneficialId);
+  const lotIndex = state.inventory.findIndex(
+    (lot) =>
+      lot.productId === productId &&
+      (options.lotId === undefined || lot.id === options.lotId),
+  );
+  const lot = lotIndex >= 0 ? state.inventory[lotIndex] : undefined;
+  if (options.lotId !== undefined && lot === undefined) {
+    return { ok: false, code: 'INSUFFICIENT_INVENTORY' };
+  }
+  if (lot !== undefined && !(lot.quantity >= 1)) {
+    return { ok: false, code: 'INSUFFICIENT_INVENTORY' };
   }
   const costCents = Math.max(
     1,
@@ -93,8 +161,11 @@ export function releaseBeneficials(
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
+  const taken = state.fields.flatMap(
+    (candidate) => candidate.beneficials ?? [],
+  );
   const release: BeneficialRelease = {
-    id: `BEN-${clock.yearIndex}-${clock.day}-${releases.length + 1}`,
+    id: uniqueBeneficialReleaseId(taken),
     beneficialId,
     releasedYearIndex: clock.yearIndex,
     releasedDay: clock.day,
@@ -113,21 +184,83 @@ export function releaseBeneficials(
       { accountId: 'cash', direction: 'credit', amountCents: costCents },
     ],
   );
+  const inventory = consumeBeneficialLot(state.inventory, lotIndex, lot);
   const fields = [...state.fields];
-  fields[fieldIndex] = { ...field, beneficials: [...releases, release] };
+  fields[fieldIndex] = { ...field, beneficials: [...active, release] };
   return {
     ok: true,
     costCents,
+    releaseId: release.id,
+    ...(lot === undefined ? {} : { lotId: lot.id }),
     state: {
       ...state,
       fields,
       ledger,
+      inventory,
       finance: {
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
     },
   };
+}
+
+/** Decrements one persisted beneficial lot by exactly one unit. */
+function consumeBeneficialLot(
+  inventory: readonly InventoryLotState[],
+  lotIndex: number,
+  lot: InventoryLotState | undefined,
+): readonly InventoryLotState[] {
+  if (lot === undefined || lotIndex < 0) return inventory;
+  const next = [...inventory];
+  next[lotIndex] = { ...lot, quantity: Math.max(0, lot.quantity - 1) };
+  return next;
+}
+
+/** Provisional-register row backing one organism's efficacy/cost band. */
+export function beneficialProvenanceId(beneficialId: BeneficialId): string {
+  const registerId: Readonly<Record<BeneficialId, string>> = {
+    lady_beetle: 'lady-beetle',
+    lacewing: 'lacewing',
+    parasitic_wasp: 'parasitic-wasp',
+    predatory_mite: 'predatory-mite',
+  };
+  return `beneficial-${registerId[beneficialId]}-release-band`;
+}
+
+/** Agent-facing projection of one field's active releases. Purpose: field
+ * status and scouting can disclose release id, targets, days remaining and the
+ * same suppression factor settlement uses. Owner: this module; Sync: use the
+ * active-window predicate so an expired release never appears. */
+export function activeBeneficialReleaseView(
+  field: FieldState,
+  clock: SimClock,
+): readonly {
+  readonly id: string;
+  readonly beneficialId: string;
+  readonly targetPestIds: readonly string[];
+  readonly daysRemaining: number;
+  readonly suppression: number;
+  readonly enablingTool: string;
+}[] {
+  return (field.beneficials ?? [])
+    .filter((release) => isActiveBeneficialRelease(release, clock))
+    .map((release) => {
+      const profile = isBeneficialId(release.beneficialId)
+        ? BENEFICIAL_PROFILES[release.beneficialId]
+        : undefined;
+      return {
+        id: release.id,
+        beneficialId: release.beneficialId,
+        targetPestIds: profile?.targetPestIds ?? [],
+        daysRemaining: Math.max(0, release.untilDay - clock.day),
+        suppression:
+          profile === undefined
+            ? 1
+            : beneficialFieldFactor(field, clock, profile.targetPestIds[0]),
+        enablingTool: 'release_beneficials',
+      };
+    });
 }
 
 /** Damage multiplier from active beneficial releases (1 when none).
@@ -138,20 +271,16 @@ export function beneficialFieldFactor(
   pestId?: string,
 ): number {
   if (pestId !== undefined) return beneficialSuppression(field, pestId, clock);
-  const active = field.beneficials ?? [];
+  const active = (field.beneficials ?? []).filter((release) =>
+    isActiveBeneficialRelease(release, clock),
+  );
   let strongest = 0;
   for (const release of active) {
-    if (
-      release.releasedYearIndex === clock.yearIndex &&
-      clock.day >= release.releasedDay &&
-      clock.day <= release.untilDay
-    ) {
-      const profile = isBeneficialId(release.beneficialId)
-        ? BENEFICIAL_PROFILES[release.beneficialId]
-        : undefined;
-      if (profile !== undefined)
-        strongest = Math.max(strongest, profile.efficacy);
-    }
+    const profile = isBeneficialId(release.beneficialId)
+      ? BENEFICIAL_PROFILES[release.beneficialId]
+      : undefined;
+    if (profile !== undefined)
+      strongest = Math.max(strongest, profile.efficacy);
   }
   return strongest === 0
     ? 1
@@ -169,20 +298,44 @@ export function cropRelevantPestIds(cropId: string): readonly string[] {
     .map((profile) => profile.id);
 }
 
+/** True when a beneficial targets at least one published guild of the crop.
+ * Purpose: the shared crop/pest gate for the field and greenhouse release
+ * handlers, so an incompatible paid release is refused before any charge. */
+export function beneficialTargetsCrop(
+  beneficialId: BeneficialId,
+  cropId: string,
+): boolean {
+  const profile = BENEFICIAL_PROFILES[beneficialId];
+  const relevant = new Set(cropRelevantPestIds(cropId));
+  return profile.targetPestIds.some((pestId) => relevant.has(pestId));
+}
+
 /**
  * One crop-aware suppression path shared by settlement and tool reads: takes
  * the strongest release efficacy among guilds relevant to the crop and
  * returns exactly 1 when the crop has no relevant guild or no active release.
+ * `activePestIds`, when supplied, narrows the guilds to the pressure actually
+ * present on the field so an unpressured crop never claims a suppression win.
  */
 export function cropRelevantBeneficialSuppression(
   field: FieldState,
   cropId: string,
   clock: SimClock,
+  activePestIds?: readonly string[],
 ): number {
-  const pestIds = cropRelevantPestIds(cropId);
-  if (pestIds.length === 0) return 1;
+  const relevant = new Set(cropRelevantPestIds(cropId));
+  if (activePestIds !== undefined) {
+    const narrowed = activePestIds.filter((id) => relevant.has(id));
+    if (narrowed.length === 0) return 1;
+    return narrowed.reduce(
+      (factor, pestId) =>
+        Math.min(factor, beneficialSuppression(field, pestId, clock)),
+      1,
+    );
+  }
+  if (relevant.size === 0) return 1;
   let factor = 1;
-  for (const pestId of pestIds) {
+  for (const pestId of relevant) {
     factor = Math.min(factor, beneficialSuppression(field, pestId, clock));
   }
   return factor;
@@ -194,11 +347,8 @@ export function beneficialSuppression(
   pestId: string,
   clock: SimClock,
 ): number {
-  const active = (field.beneficials ?? []).filter(
-    (release) =>
-      release.releasedYearIndex === clock.yearIndex &&
-      clock.day >= release.releasedDay &&
-      clock.day <= release.untilDay,
+  const active = (field.beneficials ?? []).filter((release) =>
+    isActiveBeneficialRelease(release, clock),
   );
   let strongest = 0;
   for (const release of active) {

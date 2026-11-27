@@ -8,27 +8,30 @@ Workers are treated strictly as working capacity: they turn up for work on time 
 
 ## Prompt index
 
-All 210 prompts are flat files in this folder, named `<category>-<nn>-<entity>.md`. Each is standalone; the lists below are the index.
+All 219 prompts are flat files in this folder, named `<category>-<nn>-<entity>.md`. Each is standalone; the lists below are the index.
 
-### Crops (`crops-…`) — 15
+### Crops (`crops-…`) — 17
 
 `crops-01-corn` · `crops-02-corn-early` · `crops-03-soybean` · `crops-04-winter-wheat` · `crops-05-oats` · `crops-06-sorghum` · `crops-07-sunflower` · `crops-08-canola` · `crops-09-pumpkin` · `crops-10-dry-bean` · `crops-11-barley` · `crops-12-potato` · `crops-13-sugar-beet` · `crops-14-alfalfa` · `crops-15-cover-mix`
+`crops-16-cut-flowers` — annual repeat-cut `cut_flowers`: four Celsius per-cut GDD cycles to `flowering`, bunch/ac yield and bunch price, florist a/b/c/cull grade and cold chain. · `crops-17-ornamental-sunflower` — `sunflower_flowers` cut stems to florists, a distinct crop from oilseed `sunflower`, with pollination-driven stem quality and no bushel assumptions.
 
 ### Animals (`animals-…`) — 10
 
 `animals-01-layer-hen` · `animals-02-broiler` · `animals-03-beef-cow-calf` · `animals-04-feedlot-cattle` · `animals-05-sheep` · `animals-06-swine` · `animals-07-dairy-cow` · `animals-08-guardian-dog` · `animals-09-honey-bees` · `animals-10-fish-pond`
 
-### Land and soil (`land-…`) — 8
+### Land and soil (`land-…`) — 9
 
 `land-01-home-place-40` · `land-02-river-bottom-80` · `land-03-hill-quarter-160` · `land-04-irrigated-120` · `land-05-crp-ready-strip-35` · `land-06-dads-place-240` · `land-07-field-zones` · `land-08-field-rotation-history`
+`land-09-flower-field-zones` — zoned fields for repeat-cut flowers: per-zone cut counters and repeat-cut parity, bunch units with no bushel fallback, per-zone quality and unique lot IDs.
 
 ### Water and drainage (`water-…`) — 6
 
 `water-01-domestic-well` · `water-02-river-surface-right` · `water-03-water-right-acquisition` · `water-04-irrigation-window-and-energy` · `water-05-frost-and-winterisation` · `water-06-tile-drainage-system`
 
-### Infrastructure assets (`infra-…`) — 8
+### Infrastructure assets (`infra-…`) — 9
 
 `infra-01-ditch` · `infra-02-culvert` · `infra-03-lane` · `infra-04-field-entrance` · `infra-05-fence` · `infra-06-gate` · `infra-07-pump` · `infra-08-generator`
+`infrastructure-09-flower-cooler` — flower cold-storage asset: bunch capacity, holding temperature/RH, nightly decay to grade and price, cost/NAV and the enabling-tool gate on florist sales.
 
 ### Perennial blocks (`perennial-…`) — 5
 
@@ -46,29 +49,32 @@ All 210 prompts are flat files in this folder, named `<category>-<nn>-<entity>.m
 
 `manure-01-manure-pit` · `manure-02-manure-lagoon` · `manure-03-manure-stockpile` · `manure-04-compost-windrow` · `manure-05-manure-management-plan` · `manure-06-waste-duty`
 
-### Value-added processing (`processing-…`) — 6
+### Value-added processing (`processing-…`) — 7
 
 `processing-01-cheese-line` · `processing-02-butter-line` · `processing-03-canning-line` · `processing-04-freezing-line` · `processing-05-curing-line` · `processing-06-postharvest-lines`
+`processing-07-flower-grading-line` — bunch grading/cooling/packing into florist a/b/c/cull, an optional value-added bouquet, no caller-supplied price, and quality preservation through the line.
 
-### Financial instruments (`finance-…`) — 7
+### Financial instruments (`finance-…`) — 8
 
 `finance-01-operating-line` · `finance-02-term-loan` · `finance-03-crop-insurance-policy` · `finance-04-option-position` · `finance-05-futures-position` · `finance-06-forward-marketing-contract` · `finance-07-collateral-lien`
+`finance-08-flower-enterprise-budget` — flower enterprise net margin: bunch revenue by grade, per-cut labour and cooler/packaging/cull costs, demand capacity, single settlement and NAV reconciliation.
 
-### Input products (`input-…`) — 8
+### Input products (`input-…`) — 9
 
 `input-01-nitrogen-fertilizer` · `input-02-phosphate-potash-fertilizer` · `input-03-lime` · `input-04-compost` · `input-05-biochar` · `input-06-biologicals` · `input-07-seed-and-varieties` · `input-08-crop-protection`
+`inputs-09-flower-seed-and-plugs` — distinct flower seed/plug SKUs with real populations and planting rates, a binding planting identity, ordering lead and single seed-expense posting.
 
 ### Certifications and programs (`certification-…`, `program-…`) — 8
 
 `certification-01-organic` through `certification-06-pollinator-friendly` cover the six catalog certifications; `program-01-fsa-arc-plc` and `program-02-crp-conservation-reserve` cover the government programs.
 
-### Workers and stakeholders (`workers-…`) — 22
+### Workers and stakeholders (`workers-…`) — 23
 
-`workers-01-farm-owner` through `workers-10-machine-operator-specialty` are the owner, foreman, five hireable roles and four production specialties; `workers-11-neighbour-farmer` through `workers-15-food-bank` are the five original farm-facing stakeholders; `workers-16-neighbour-orchard`, `workers-17-neighbour-creek`, `workers-18-neighbour-town`, `workers-19-landlord-hansen`, `workers-20-processor`, `workers-21-regulator`, and `workers-22-input-supplier` cover the remaining named neighbours, named lessor and reputation counterparties.
+`workers-01-farm-owner` through `workers-10-machine-operator-specialty` are the owner, foreman, five hireable roles and four production specialties; `workers-11-neighbour-farmer` through `workers-15-food-bank` are the five original farm-facing stakeholders; `workers-16-neighbour-orchard`, `workers-17-neighbour-creek`, `workers-18-neighbour-town`, `workers-19-landlord-hansen`, `workers-20-processor`, `workers-21-regulator`, and `workers-22-input-supplier` cover the remaining named neighbours, named lessor and reputation counterparties; `workers-23-flower-cutting-crew` audits hired/owner flower cutters as working capacity, with a cutting qualification, per-cut hours, fatigue/PPE and a single wage posting.
 
-### Equipment (`equipment-…`) — 41
+### Equipment (`equipment-…`) — 42
 
-`equipment-01-utility-tractor-75` through `equipment-32-corn-header-8row` are the 32 catalog machines/implements/headers; `equipment-33-grain-bin-and-silo`, `equipment-34-root-storage-cellar`, `equipment-35-grain-dryer`, `equipment-36-barn-and-machine-shed`, `equipment-37-fuel-tank-and-water-system`, and `equipment-38-greenhouse` cover fixed assets; `equipment-39-skid-loader-bucket`, `equipment-40-skid-loader-blade`, and `equipment-41-skid-loader-forks` cover the three distinct loader attachments that were previously only configured states of `skid_loader`.
+`equipment-01-utility-tractor-75` through `equipment-32-corn-header-8row` are the 32 catalog machines/implements/headers; `equipment-33-grain-bin-and-silo`, `equipment-34-root-storage-cellar`, `equipment-35-grain-dryer`, `equipment-36-barn-and-machine-shed`, `equipment-37-fuel-tank-and-water-system`, and `equipment-38-greenhouse` cover fixed assets; `equipment-39-skid-loader-bucket`, `equipment-40-skid-loader-blade`, and `equipment-41-skid-loader-forks` cover the three distinct loader attachments that were previously only configured states of `skid_loader`; `equipment-42-flower-cutter` audits a crew-operable flower cutting implement scoped to `cut_flowers` and `sunflower_flowers`, with scheduler capability, per-cut labour and no combine fallback.
 
 ### Contractors and experts (`contractors-…`) — 26
 

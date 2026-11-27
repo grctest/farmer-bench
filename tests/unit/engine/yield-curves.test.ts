@@ -44,6 +44,8 @@ const GOLDEN_QUALITY_PRODUCTS: Readonly<Record<string, number>> = {
   pumpkin: 0.877663,
   alfalfa: 0.886451,
   cover_mix: 0.88205,
+  cut_flowers: 0.883498,
+  sunflower_flowers: 0.882962,
 };
 
 /** Catalog ceilings in packet-comparable units: [crop, ceiling, unit, poor, typical, strong]. */
@@ -84,7 +86,7 @@ export const CEILING_POSITION_NOTES: Readonly<Record<string, string>> = {
 describe('golden yield curves (M5-07)', () => {
   test('per-crop stress weights sum to one and match the golden table', () => {
     const crops = Object.keys(GOLDEN_QUALITY_PRODUCTS);
-    expect(crops).toHaveLength(15);
+    expect(crops).toHaveLength(17);
     for (const cropId of crops) {
       const weights = sensitivitiesForCrop(cropId);
       const total = weights.reduce((sum, weight) => sum + weight, 0);

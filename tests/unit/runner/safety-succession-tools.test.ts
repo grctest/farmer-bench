@@ -27,6 +27,38 @@ describe('bin entry and succession', () => {
   test('safe bin entry clears the gate', async () => {
     const run = await createRun({ seed: 'bin-entry-ok' });
     const session = createSession(run);
+    // GB-07: harness and standby observer must exist in persisted state.
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        inventory: [
+          ...session.run.state.inventory,
+          {
+            id: 'L-HARNESS',
+            productId: 'safety_harness',
+            quantity: 1,
+            unit: 'each',
+            valueCents: 1,
+          },
+        ],
+        labour: {
+          wagesPayableCents: 0,
+          workers: [
+            {
+              id: 'W-OBSERVER',
+              role: 'observer',
+              skill: 0.6,
+              hourlyWageCents: 1_000,
+              shiftHours: 8,
+              fatigue: 0,
+              payAccruedCents: 0,
+              employed: true,
+            },
+          ],
+        },
+      },
+    };
     const ok = await invokeTool(session, 'bin_entry', {
       oxygenPct: 20.5,
       crustedGrain: false,

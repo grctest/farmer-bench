@@ -342,6 +342,13 @@ describe('FTW-06 / FTW-08 / FTW-14 resale and NAV use one full basis', () => {
     const onlyTank: FarmState = {
       ...state,
       structures: state.structures.filter((item) => item.id === 'fuel_tank'),
+      extendedSystems: {
+        ...state.extendedSystems,
+        infrastructure: {
+          ...state.extendedSystems?.infrastructure,
+          assets: [],
+        },
+      },
     };
     const nav = computeDetailedNav(onlyTank);
     expect(nav.structures).toBe(375_000);

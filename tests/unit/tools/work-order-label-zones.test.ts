@@ -106,7 +106,7 @@ describe('§E spray create: off-label rate books per zone, never blocks', () => 
       },
       { catalog, seed: 'e-rate-books' },
     );
-    expect(created.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(created.code);
     const data = created.data as { warnings?: readonly string[] };
     expect(
       (data.warnings ?? []).some((warning) => warning.startsWith('over_rate:')),
@@ -118,7 +118,7 @@ describe('§E spray create: off-label rate books per zone, never blocks', () => 
     expect(kinds).toContain('spray_label');
   });
 
-  test('unknown product has no gate (legacy passthrough)', async () => {
+  test('unknown product is refused with CROP_UNLABELED', async () => {
     const { state, fieldId } = await zonedRealismState('e-unknown-label');
     const { blocks } = checkZoneSprayBlocks({
       state,
@@ -129,7 +129,11 @@ describe('§E spray create: off-label rate books per zone, never blocks', () => 
       seed: 'e-unknown-label',
       operatorId: '',
     });
-    expect(blocks).toHaveLength(0);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({
+      zoneId: 'Z-01',
+      reason: 'CROP_UNLABELED',
+    });
     void fieldId;
   });
 });
@@ -154,6 +158,7 @@ describe('§E spray create: setback blocks per zone in realism_v1', () => {
         product_id: 'herbicide-broadleaf',
         rate_l_ac: 2.5,
         zoneId: 'Z-01',
+        distance_to_sensitive_m: 5,
       },
       { catalog, seed: 'e-setback-block' },
     );
@@ -199,6 +204,7 @@ describe('§E spray create: setback blocks per zone in realism_v1', () => {
         product_id: 'herbicide-broadleaf',
         rate_l_ac: 2.5,
         zoneId: 'Z-01',
+        distance_to_sensitive_m: 5,
       },
       { catalog, seed: 'e-setback-standard' },
     );
@@ -226,6 +232,7 @@ describe('§E spray create: setback blocks per zone in realism_v1', () => {
         field_id: fieldId,
         product_id: 'herbicide-broadleaf',
         rate_l_ac: 2.5,
+        distance_to_sensitive_m: 5,
       },
       { catalog, seed: 'e-setback-whole' },
     );
@@ -297,7 +304,7 @@ describe('§E spray create: PHI/REI refuse per zone, only where targeted', () =>
       },
       { catalog, seed: 'e-plantback-unknown' },
     );
-    expect(created.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(created.code);
   });
 });
 

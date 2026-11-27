@@ -165,6 +165,16 @@ const SEED_POPULATION_BANDS: Readonly<Record<CropId, SeedPopulationBand>> = {
     maxSeedsPerAcre: 40_000,
     basis: 'planted',
   },
+  cut_flowers: {
+    minSeedsPerAcre: 30_000,
+    maxSeedsPerAcre: 80_000,
+    basis: 'planted',
+  },
+  sunflower_flowers: {
+    minSeedsPerAcre: 12_000,
+    maxSeedsPerAcre: 35_000,
+    basis: 'planted',
+  },
   winter_wheat: {
     minSeedsPerAcre: 800_000,
     maxSeedsPerAcre: 2_200_000,

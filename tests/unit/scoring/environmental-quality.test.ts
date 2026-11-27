@@ -22,11 +22,21 @@ describe('environmental quality pricing', () => {
     const state = await openingState();
     const sound = environmentalQualityBreakdown({
       ...state,
-      structures: state.structures.map((s) => ({ ...s, condition: 100 })),
+      structures: state.structures.map((s) => ({
+        ...s,
+        condition: 100,
+        resaleValueCents: s.fullResaleValueCents ?? s.resaleValueCents,
+      })),
     });
     const worn = environmentalQualityBreakdown({
       ...state,
-      structures: state.structures.map((s) => ({ ...s, condition: 10 })),
+      structures: state.structures.map((s) => ({
+        ...s,
+        condition: 10,
+        resaleValueCents: Math.round(
+          (s.fullResaleValueCents ?? s.resaleValueCents) * 0.1,
+        ),
+      })),
     });
     expect(worn.structureConditionCents).toBeLessThan(
       sound.structureConditionCents,

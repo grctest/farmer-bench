@@ -145,11 +145,39 @@ describe('briefing rumours', () => {
   });
 });
 
+/** Adds a completed machine-bound harvest order for ancillary-work evidence. */
+function withHarvestEvidence(state: FarmState): FarmState {
+  const field = state.fields[0];
+  if (field === undefined) throw new Error('missing field for work evidence');
+  const machineId = state.machinery.machines[0]?.machineId ?? 'combine_class7';
+  return {
+    ...state,
+    workOrders: [
+      ...state.workOrders,
+      {
+        id: 'WO-ANC-EVIDENCE',
+        operation: 'harvest',
+        fieldId: field.id,
+        acres: field.acres,
+        status: 'complete',
+        progressPct: 100,
+        machineId,
+        lastMachineId: machineId,
+        lastProgressHours: 1,
+        lastProgressTick: state.clock.ticks,
+      } as unknown as (typeof state.workOrders)[number],
+    ],
+  };
+}
+
 // @lat: [[unit-engine#Engine unit tests#ancillary income wiring]]
 describe('ancillary income wiring', () => {
   test('dominance check rides in data without changing the cap', async () => {
     const run = await createRun({ seed: 'ancillary-dominance' });
-    const session = createSession(run);
+    const session = createSession({
+      ...run,
+      state: withHarvestEvidence(run.state),
+    });
     const postedLarge = await invokeTool(session, 'post_custom_offer', {
       offerId: 'OFFER-DOMINANCE',
       rateCents: 10_000,
@@ -183,7 +211,10 @@ describe('ancillary income wiring', () => {
 
   test('late custom work posts a standing hit', async () => {
     const run = await createRun({ seed: 'ancillary-standing' });
-    const session = createSession(run);
+    const session = createSession({
+      ...run,
+      state: withHarvestEvidence(run.state),
+    });
     const posted = await invokeTool(session, 'post_custom_offer', {
       offerId: 'OFFER-LATE',
       rateCents: 100,
@@ -207,13 +238,13 @@ describe('ancillary income wiring', () => {
     const run = await createRun({ seed: 'ancillary-offers' });
     const session = createSession({
       ...run,
-      state: {
+      state: withHarvestEvidence({
         ...run.state,
         programsState: {
           applications: ['custom_offer:OFFER-1:100:2:1'],
           funds: {},
         },
-      },
+      }),
     });
     const noOffer = await invokeTool(session, 'record_ancillary_income', {
       rateCents: 100,

@@ -51,6 +51,7 @@ describe('canonical starting farm', () => {
         healthPct: 100,
         productUnits: 0,
         manureKg: 0,
+        daysSinceBirth: 126,
       },
     ]);
     expect(accountBalanceCents(run.state.ledger, 'cash')).toBe(10_000_000);
@@ -58,7 +59,9 @@ describe('canonical starting farm', () => {
     expect(accountBalanceCents(run.state.ledger, 'owner_equity')).toBe(
       10_308_000,
     );
-    expect(snapshot(run).navCents).toBe(21_134_000);
+    // The frozen opening now carries the infrastructure-asset NAV leg.
+    expect(computeNav(run.state).infrastructureAssetNavCents).toBe(665_000);
+    expect(snapshot(run).navCents).toBe(35_181_000);
     expect(snapshot(run).navCents).toBe(
       scoreFarmRun(run.state, run.state).opening.total,
     );
@@ -352,7 +355,7 @@ describe('canonical starting farm', () => {
     };
     const continuing = scoreFarmRun(run.state, continuingState);
     expect(continuing.opening.total).toBe(computeNav(run.state).total);
-    expect(continuing.terminal.total).toBe(21_234_000);
+    expect(continuing.terminal.total).toBe(35_281_000);
     expect(continuing.profitCents).toBe(100_000);
     expect(continuing.profitable).toBe(true);
     expect(continuing.outcome).toBe('completed');

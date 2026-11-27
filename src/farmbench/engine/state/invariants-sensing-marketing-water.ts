@@ -1,4 +1,5 @@
 /** Validates the optional sensing, marketing and water state without implementing mechanics. */
+import { type FlowerQualityState, isFlowerGrade } from '../flower-quality.ts';
 import type {
   FarmState,
   FieldCropQualityState,
@@ -188,9 +189,13 @@ function assertStorageQuality(
         quality.clampCondition,
       )) ||
     (quality.handlingClass !== undefined &&
-      !['grain', 'oilseed', 'root', 'produce'].includes(
+      !['grain', 'oilseed', 'root', 'produce', 'forage', 'ornamental'].includes(
         quality.handlingClass,
       )) ||
+    (quality.flowerQuality !== undefined &&
+      !validFlowerQuality(quality.flowerQuality)) ||
+    (quality.lastFlowerDecayOrdinal !== undefined &&
+      !nonNegativeInteger(quality.lastFlowerDecayOrdinal)) ||
     (quality.holdingTempC !== undefined &&
       (!Number.isFinite(quality.holdingTempC) ||
         quality.holdingTempC < -30 ||
@@ -616,6 +621,28 @@ function validInfoDate(yearIndex: number, day: number): boolean {
     day >= 1 &&
     day <= 365
   );
+}
+
+/** Validates a persisted ornamental quality snapshot against the flower bounds. */
+function validFlowerQuality(quality: FlowerQualityState): boolean {
+  return (
+    isFlowerGrade(quality.grade) &&
+    percent(quality.turgorPct) &&
+    percent(quality.damagePct) &&
+    Number.isFinite(quality.stemLengthCm) &&
+    quality.stemLengthCm > 0 &&
+    Number.isFinite(quality.bloomCount) &&
+    quality.bloomCount > 0 &&
+    Number.isFinite(quality.initialVaseLifeDays) &&
+    quality.initialVaseLifeDays > 0 &&
+    Number.isFinite(quality.remainingVaseLifeDays) &&
+    quality.remainingVaseLifeDays >= 0
+  );
+}
+
+/** True for a finite percentage in 0..100. */
+function percent(value: number): boolean {
+  return Number.isFinite(value) && value >= 0 && value <= 100;
 }
 
 /** Optional date. */

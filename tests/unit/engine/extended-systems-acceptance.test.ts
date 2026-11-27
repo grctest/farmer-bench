@@ -151,6 +151,31 @@ import {
 } from '../../../src/farmbench/engine/upkeep.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+/** Adds a completed machine-bound harvest order for ancillary-work evidence. */
+function withHarvestEvidence(state: FarmState): FarmState {
+  const field = state.fields[0];
+  if (field === undefined) throw new Error('missing field for work evidence');
+  const machineId = state.machinery.machines[0]?.machineId ?? 'combine_class7';
+  return {
+    ...state,
+    workOrders: [
+      ...state.workOrders,
+      {
+        id: 'WO-ANC-EVIDENCE',
+        operation: 'harvest',
+        fieldId: field.id,
+        acres: field.acres,
+        status: 'complete',
+        progressPct: 100,
+        machineId,
+        lastMachineId: machineId,
+        lastProgressHours: 1,
+        lastProgressTick: state.clock.ticks,
+      } as unknown as (typeof state.workOrders)[number],
+    ],
+  };
+}
+
 const tool = (
   name: string,
   state: FarmState,
@@ -664,6 +689,7 @@ describe('finance, tax, programmes and bankruptcy triggers', () => {
 
   test('ancillary income is capped, costed and ledger-enforced', async () => {
     const run = await createRun({ seed: 'extended-ancillary' });
+    const evidenced = { ...run, state: withHarvestEvidence(run.state) };
     const cap = phaseAncillaryCapCents('morning');
     expect(cappedAncillaryIncomeCents(cap * 5, 'morning')).toEqual({
       incomeCents: cap,
@@ -689,9 +715,9 @@ describe('finance, tax, programmes and bankruptcy triggers', () => {
     ).toBe(9_000);
     const posted = tool(
       'post_custom_offer',
-      run.state,
+      evidenced.state,
       { offerId: 'EXT-ANC-1', rateCents: 50, units: 100 },
-      run,
+      evidenced,
     );
     expect(posted.code).toBe('OK');
     const result = tool(
@@ -872,7 +898,7 @@ describe('grading, storage, safety, calibration and upkeep', () => {
     const result = tool(
       'calibrate_equipment',
       idleState,
-      { machineId: idle.machineId },
+      { machineId: idle.machineId, kind: 'tyres' },
       run,
     );
     expect(result.code).toBe('OK');

@@ -399,6 +399,10 @@ describe('lender and co-op tool wiring', () => {
       clock: { day: 15, yearIndex: 0, phase: 'morning', ticks: 56 },
       programsState: { applications: [], funds: {} },
       land: { parcels: [] },
+      // Obligation projection walks scheduled items and work orders.
+      scheduled: [],
+      workOrders: [],
+      obligations: [],
     } as unknown as FarmState;
     const result = tool.invoke(emptyState, {
       whatIf: true,

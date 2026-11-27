@@ -14,6 +14,13 @@ describe('forage sale path', () => {
       ...session.run,
       state: {
         ...session.run.state,
+        market: {
+          ...(session.run.state.market ?? { pricesCents: {} }),
+          pricesCents: {
+            ...(session.run.state.market?.pricesCents ?? {}),
+            hay: 18,
+          },
+        },
         inventory: [
           ...session.run.state.inventory,
           {

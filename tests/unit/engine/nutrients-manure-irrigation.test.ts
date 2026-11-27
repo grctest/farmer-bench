@@ -387,7 +387,7 @@ describe('mixing-pad spill path', () => {
       },
       { catalog, seed: run.seed },
     );
-    expect(created.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(created.code);
     const data = created.data as {
       spillCleanupCents?: number;
       spill?: {
@@ -449,7 +449,7 @@ describe('mixing-pad spill path', () => {
       },
       { catalog, seed: run.seed },
     );
-    expect(created.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(created.code);
     const data = created.data as {
       spillCleanupCents?: number;
       spill?: { containedAt?: unknown };
@@ -791,7 +791,7 @@ describe('winterisation with teeth', () => {
     const created = createWinteriseIrrigationWorkOrder(pivotState, {
       field_id: field.id,
     });
-    expect(created.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(created.code);
     const order = created.data as WorkOrderState;
     expect(order.operation).toBe('winterise_irrigation');
     expect(

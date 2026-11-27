@@ -651,7 +651,7 @@ declare module './state/types.ts' {
 }
 
 /** Upper bound on retained verification outcomes. */
-export const MAX_VERIFICATION_OUTCOMES = 24;
+export const MAX_VERIFICATION_OUTCOMES = 200;
 /** Published, deterministic credit for a clean evidence year. */
 export const CLEAN_AUDIT_CREDIT_CENTS = 5000;
 

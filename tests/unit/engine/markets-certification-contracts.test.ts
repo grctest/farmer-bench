@@ -41,6 +41,7 @@ import {
   erosionLossKgHaPerYear,
   updatePhosphorusStratification,
 } from '../../../src/farmbench/engine/soil.ts';
+import type { CertificationState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   createSession,
   invokeTool,
@@ -166,10 +167,15 @@ describe('certification transition, premium and anti-greenwash', () => {
       false,
     );
     expect(certificationExpectedRecords(start, ORGANIC, clockAt(3))).toBe(1);
-    const withRecord = recordCertificationPractice(
-      { applications: [start] },
-      start.id,
-    );
+    let withRecord: CertificationState = { applications: [start] };
+    for (let yearIndex = 0; yearIndex <= 3; yearIndex += 1) {
+      withRecord = recordCertificationPractice(withRecord, start.id, {
+        kind: 'field_work',
+        fieldId: 'F-001',
+        day: 60,
+        yearIndex,
+      });
+    }
     expect(
       certificationRecordsComplete(
         withRecord.applications[0] as typeof start,

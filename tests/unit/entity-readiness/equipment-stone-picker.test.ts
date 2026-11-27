@@ -47,11 +47,22 @@ function dataOf(result: { readonly data: unknown }): Record<string, unknown> {
   return result.data as Record<string, unknown>;
 }
 
+/** Issued id of a freshly bought picker, read from the tool result. */
+const PICKER_ID = (() => {
+  const bought = findTool('buy_machine')!.invoke(
+    baseState(),
+    { equipmentId: 'stone_picker' },
+    toolContext,
+  );
+  if (bought.code !== 'OK') throw new Error('could not buy picker');
+  return String(dataOf(bought)['machineId']);
+})();
+
 /** Buys the picker into state so binding tests use a real owned implement. */
 function withPicker(state: FarmState): FarmState {
   const result = findTool('buy_machine')!.invoke(
     state,
-    { equipmentId: 'stone_picker', machineId: 'M-SP' },
+    { equipmentId: 'stone_picker' },
     toolContext,
   );
   if (result.code !== 'OK') throw new Error('could not buy picker');
@@ -67,7 +78,7 @@ function stonePickOrder(
   const result = createOperationWorkOrder(
     state,
     'stone_pick',
-    { fieldId, attachmentId: 'M-SP', ...args },
+    { fieldId, attachmentId: PICKER_ID, ...args },
     undefined,
     { equipment: catalog.equipment },
   );
@@ -86,7 +97,7 @@ function activate(
       id,
       machineId: 'utility_tractor_75',
       operatorId: 'W-owner',
-      attachmentId: 'M-SP',
+      attachmentId: PICKER_ID,
       ...overrides,
     },
     toolContext,
@@ -224,8 +235,9 @@ describe('SP-03 leased capacity is temporary and cannot be auctioned', () => {
       toolContext,
     );
     expect(result.code).toBe('OK');
+    const leaseId = String(dataOf(result)['machineId']);
     const leased = result.state.machinery.machines.find(
-      (m) => m.machineId === 'M-LEASE',
+      (m) => m.machineId === leaseId,
     );
     expect(leased?.leased).toBe(true);
     expect(leased?.leaseExpiryYearIndex).toBeTypeOf('number');
@@ -243,21 +255,23 @@ describe('SP-03 leased capacity is temporary and cannot be auctioned', () => {
       completedClock: { ...night.clock },
       seed: 'sp03-expiry',
     });
-    expect(next.machinery.machines.some((m) => m.machineId === 'M-LEASE')).toBe(
+    expect(next.machinery.machines.some((m) => m.machineId === leaseId)).toBe(
       false,
     );
     expect(next.notices.some((n) => n.code === 'LEASE_EXPIRED')).toBe(true);
   });
 
   test('negative: a leased picker cannot be listed at auction', () => {
-    const leased = findTool('lease_machine')!.invoke(
+    const result = findTool('lease_machine')!.invoke(
       baseState(),
       { equipmentId: 'stone_picker', machineId: 'M-LEASE' },
       toolContext,
-    ).state;
+    );
+    const leased = result.state;
+    const leaseId = String(dataOf(result)['machineId']);
     const listed = findTool('list_machine_auction')!.invoke(
       leased,
-      { machineId: 'M-LEASE', reservePriceCents: 1000 },
+      { machineId: leaseId, reservePriceCents: 1000 },
       toolContext,
     );
     expect(listed.code).toBe('LEASED_MACHINE');
@@ -319,7 +333,7 @@ describe('SP-05 scheduled service charges the published 2% + 12,000c', () => {
   test('positive: a scheduled picker service debits exactly machineMaintenanceCostCents', () => {
     let state = withPicker(baseState());
     const picker = state.machinery.machines.find(
-      (m) => m.machineId === 'M-SP',
+      (m) => m.machineId === PICKER_ID,
     )!;
     const worn = {
       ...picker,
@@ -333,7 +347,7 @@ describe('SP-05 scheduled service charges the published 2% + 12,000c', () => {
       clock: { ...state.clock, phase: 'night' as const },
       machinery: {
         machines: state.machinery.machines.map((m) =>
-          m.machineId === 'M-SP' ? worn : m,
+          m.machineId === PICKER_ID ? worn : m,
         ),
       },
     };
@@ -346,7 +360,7 @@ describe('SP-05 scheduled service charges the published 2% + 12,000c', () => {
     expect(quote).toBe(42_000);
     expect(before - next.finance.cashCents).toBe(quote);
     expect(
-      next.machinery.machines.find((m) => m.machineId === 'M-SP')?.condition,
+      next.machinery.machines.find((m) => m.machineId === PICKER_ID)?.condition,
     ).toBe(100);
   });
 

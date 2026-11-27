@@ -28,6 +28,39 @@ export function withFieldHistory<
   return { ...field, fieldHistory: history };
 }
 
+/**
+ * True when a crop-year already has a history row. Purpose: repeat-cut crops
+ * append one record per cut, so rotation must not count each cut as a season.
+ * Owner: engine/field-history; Sync: shared by field and zone-series guards
+ * below, keyed on the same `(cropId, yearIndex)` pair as rotation helpers.
+ */
+export function hasHistoryRecordForCropYear(
+  history:
+    | readonly { readonly cropId: string; readonly yearIndex: number }[]
+    | undefined,
+  cropId: string,
+  yearIndex: number,
+): boolean {
+  return (history ?? []).some(
+    (record) => record.cropId === cropId && record.yearIndex === yearIndex,
+  );
+}
+
+/**
+ * Appends a field history row at most once per crop-year. Purpose: a lifecycle
+ * agent may call this after every repeat cut without flooding the bounded four-
+ * season store. Owner: engine/field-history; Sync: delegates to
+ * `withFieldHistory` when the year is new and is a no-op otherwise.
+ */
+export function withFieldHistoryOncePerCropYear<
+  T extends { readonly fieldHistory?: readonly FieldHistoryRecord[] },
+>(field: T, cropId: string, yearIndex: number, yieldPerAcre?: number): T {
+  if (hasHistoryRecordForCropYear(field.fieldHistory, cropId, yearIndex)) {
+    return field;
+  }
+  return withFieldHistory(field, cropId, yearIndex, yieldPerAcre);
+}
+
 /** The recent crop sequence, oldest first (e.g. corn-soy-corn). */
 export function cropHistorySequence(
   history: readonly FieldHistoryRecord[] | undefined,
@@ -336,6 +369,38 @@ export function withFieldAndZoneHistory<
     zoneHistories,
     fieldHistory: mergeFieldZoneHistoriesToField(zoneHistories),
   };
+}
+
+/**
+ * Zone-aware once-per-crop-year guard. Purpose: a repeat cut on one zone must
+ * not add a second history row for that crop-year to the zone series or the
+ * merged field store. Owner: engine/field-history; Sync: reads the same zone
+ * key as `withFieldAndZoneHistory` and delegates to it on a new crop-year.
+ */
+export function withFieldAndZoneHistoryOncePerCropYear<
+  T extends Pick<FieldState, 'fieldHistory' | 'zoneHistories' | 'zones'>,
+>(
+  field: T,
+  cropId: string,
+  yearIndex: number,
+  yieldPerAcre: number,
+  zoneId?: string,
+): T {
+  const zoneKnown =
+    zoneId !== undefined &&
+    (field.zones ?? []).some((zone) => zone.id === zoneId);
+  const history =
+    zoneKnown && zoneId !== undefined
+      ? historyForFieldZone(field.zoneHistories, zoneId)
+      : field.fieldHistory;
+  if (hasHistoryRecordForCropYear(history, cropId, yearIndex)) return field;
+  return withFieldAndZoneHistory(
+    field,
+    cropId,
+    yearIndex,
+    yieldPerAcre,
+    zoneId,
+  );
 }
 
 /**

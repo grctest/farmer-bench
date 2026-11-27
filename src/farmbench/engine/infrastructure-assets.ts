@@ -2,8 +2,42 @@
 
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
-import { CALIBRATED_MACHINERY } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
+import {
+  applyInfrastructureServiceDerates,
+  condition,
+  DRAINAGE_ASSET_KINDS,
+  drainageAssetServiceFactor,
+  INFRASTRUCTURE_SERVICE_DERATES,
+  type InfrastructureFieldGate,
+  infrastructureAssetNavCents,
+  infrastructureDueDay,
+  infrastructureFailureCode,
+  infrastructureFieldGate,
+  infrastructureKindFactor,
+  infrastructureOverdueDays,
+  infrastructureRegistrationCostCents,
+  infrastructureServiceFactor,
+  STRUCTURE_FAILED_CONDITION_PCT,
+} from './infrastructure-service.ts';
+
+export type { InfrastructureFieldGate };
+export {
+  applyInfrastructureServiceDerates,
+  DRAINAGE_ASSET_KINDS,
+  drainageAssetServiceFactor,
+  INFRASTRUCTURE_SERVICE_DERATES,
+  infrastructureAssetNavCents,
+  infrastructureDueDay,
+  infrastructureFailureCode,
+  infrastructureFieldGate,
+  infrastructureKindFactor,
+  infrastructureOverdueDays,
+  infrastructureRegistrationCostCents,
+  infrastructureServiceFactor,
+  STRUCTURE_FAILED_CONDITION_PCT,
+};
+
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   applyStructureConditionWrite,
@@ -42,6 +76,15 @@ declare module './state/storage-state.ts' {
   }
 }
 
+declare module './state/record-state.ts' {
+  interface NoticeState {
+    /** Failed asset ids behind a kind-specific infrastructure notice. */
+    readonly failedAssetIds?: readonly string[];
+    /** Repair tool that resolves a failed-asset notice. */
+    readonly enablingTool?: string;
+  }
+}
+
 /** Default condition restored by a completed loader construct work order. */
 export const CONSTRUCT_CONDITION_GAIN_PCT = 10;
 
@@ -59,15 +102,6 @@ const MAX_STORM_STRUCTURE_DAMAGE_PCT = 40;
 
 /** Maximum condition lost by an unprotected asset on an overdue flood night. */
 const MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15;
-
-/**
- * Structure condition at or below which its advertised service is unavailable.
- * Purpose: the opening barn/shed are `state.structures`, not infrastructure
- * assets, so a storm must be able to remove their service directly. Owner:
- * infrastructure/fixed-asset domain. Sync: housing and lay-up gates read the
- * same threshold; a value of 20 leaves a badly damaged but non-zero asset.
- */
-export const STRUCTURE_FAILED_CONDITION_PCT = 20;
 
 /**
  * Provisional stocking density (sq_ft per head) used to bound caller-created
@@ -122,11 +156,24 @@ export interface InfrastructureAssetState {
   readonly conditionPct: number;
   readonly dueDay: number;
   readonly repairCostCents: number;
+  /** Registration year is the overdue baseline until the first inspection. */
+  readonly registeredYearIndex?: number;
   readonly lastInspectedYearIndex?: number;
   readonly lastInspectedDay?: number;
   readonly failed?: boolean;
   readonly failedYearIndex?: number;
   readonly failedDay?: number;
+  /** Idempotency stamp for a construct work order that restored this asset. */
+  readonly lastConstructWorkOrderId?: string;
+  readonly lastConstructMachineId?: string;
+  /** Per-event weather stamps; one event cannot charge the same asset twice. */
+  readonly lastStormDamageEventId?: string;
+  readonly stormDamagePct?: number;
+  readonly lastFloodDamageEventId?: string;
+  readonly lastFloodDamageYearIndex?: number;
+  readonly floodProtected?: boolean;
+  readonly floodProtectedThroughDay?: number;
+  readonly floodProtectedYearIndex?: number;
 }
 
 /** Bounded infrastructure inventory. */
@@ -190,61 +237,6 @@ export const STRUCTURE_BUILD_SPECS: Readonly<
   },
 };
 
-/** Validates a condition percentage. */
-function condition(value: number): number {
-  if (!Number.isFinite(value) || value < 0 || value > 100) {
-    throw new RangeError('condition must be between 0 and 100');
-  }
-  return value;
-}
-
-/** Returns the annual inspection due day for a new asset. */
-export function infrastructureDueDay(kind: InfrastructureAssetKind): number {
-  switch (kind) {
-    case 'ditch':
-      return 90;
-    case 'culvert':
-      return 120;
-    case 'lane':
-      return 150;
-    case 'field_entrance':
-      return 180;
-    case 'fence':
-      return 140;
-    case 'gate':
-      return 140;
-    case 'barn':
-      return 200;
-    case 'silo':
-      return 210;
-    case 'grain_bin':
-      return 160;
-    case 'well':
-      return 120;
-    case 'pump':
-      return 110;
-    case 'generator':
-      return 100;
-  }
-}
-
-/**
- * Engine-quoted purchase price for an infrastructure asset. Purpose: asset
- * registration is a paid capital acquisition, so the price never comes from the
- * caller; owner: infrastructure; sync: bins/silos use the calibrated bin-capital
- * band midpoint for a 1,000 bu unit, other kinds use a published provisional
- * estimate (estimate/low) until a catalog row is calibrated.
- */
-export function infrastructureRegistrationCostCents(
-  kind: InfrastructureAssetKind,
-): number {
-  if (kind === 'grain_bin' || kind === 'silo') {
-    const band = CALIBRATED_MACHINERY.binCapitalCostCentsPerBu;
-    return Math.round(((band.min + band.max) / 2) * 1_000);
-  }
-  return 100_000;
-}
-
 /** Adds one infrastructure asset to state. */
 export function addInfrastructureAsset(
   state: FarmState,
@@ -276,15 +268,16 @@ export function addInfrastructureAsset(
     conditionPct: condition(input.conditionPct),
     dueDay: input.dueDay ?? infrastructureDueDay(input.kind),
     repairCostCents: input.repairCostCents,
+    registeredYearIndex: state.clock.yearIndex,
     ...(input.fieldId === undefined ? {} : { fieldId: input.fieldId }),
   };
-  return {
+  return applyInfrastructureServiceDerates({
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
       infrastructure: { assets: [...assets, asset] },
     },
-  };
+  });
 }
 
 /** Appends one built fixed structure and posts its single capital entry. */
@@ -426,14 +419,7 @@ export function inspectInfrastructureAsset(
   const index = assets.findIndex((asset) => asset.id === assetId);
   const existing = assets[index];
   if (existing === undefined) throw new RangeError(`unknown asset ${assetId}`);
-  const overdue = Math.max(
-    0,
-    (state.clock.yearIndex -
-      (existing.lastInspectedYearIndex ?? state.clock.yearIndex - 1)) *
-      365 +
-      state.clock.day -
-      existing.dueDay,
-  );
+  const overdue = infrastructureOverdueDays(state, existing);
   const risk = Math.min(
     0.95,
     ((100 - existing.conditionPct) / 100) * 0.3 + overdue * 0.002,
@@ -461,13 +447,13 @@ export function inspectInfrastructureAsset(
   const updated = [...assets];
   updated[index] = asset;
   return {
-    state: {
+    state: applyInfrastructureServiceDerates({
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
         infrastructure: { assets: updated },
       },
-    },
+    }),
     asset,
     failed,
   };
@@ -498,13 +484,13 @@ export function clearLinkedStorageFailure(
     lastInspectedYearIndex: clock.yearIndex,
     lastInspectedDay: clock.day,
   };
-  return {
+  return applyInfrastructureServiceDerates({
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
       infrastructure: { assets: updated },
     },
-  };
+  });
 }
 
 /** Repairs one asset, restoring condition and clearing its failed flag. */
@@ -512,17 +498,24 @@ export function repairInfrastructureAsset(
   state: FarmState,
   assetId: string,
   clock: SimClock,
+  workOrderId?: string,
+  machineId?: string,
 ): FarmState {
   const assets = state.extendedSystems?.infrastructure?.assets ?? [];
   const index = assets.findIndex((asset) => asset.id === assetId);
   const existing = assets[index];
   if (existing === undefined) throw new RangeError(`unknown asset ${assetId}`);
+  if (existing.failed !== true && existing.conditionPct >= 100) return state;
   const asset: InfrastructureAssetState = {
     ...existing,
     conditionPct: 100,
     failed: false,
     lastInspectedYearIndex: clock.yearIndex,
     lastInspectedDay: clock.day,
+    ...(workOrderId === undefined
+      ? {}
+      : { lastConstructWorkOrderId: workOrderId }),
+    ...(machineId === undefined ? {} : { lastConstructMachineId: machineId }),
   };
   const updated = [...assets];
   updated[index] = asset;
@@ -546,7 +539,7 @@ export function repairInfrastructureAsset(
           ],
         )
       : state.ledger;
-  return {
+  return applyInfrastructureServiceDerates({
     ...state,
     ledger,
     finance: {
@@ -557,6 +550,102 @@ export function repairInfrastructureAsset(
       ...state.extendedSystems,
       infrastructure: { assets: updated },
     },
+  });
+}
+
+/**
+ * Applies one completed construct work order to an infrastructure asset.
+ * Purpose: a non-structure asset has no `state.structures` row, so it needs a
+ * construction write of its own; owner: infrastructure. Sync: the condition
+ * gain is the published `CONSTRUCT_CONDITION_GAIN_PCT`, no cash is posted here
+ * (the work order already settled its costs), and a work-order id can only ever
+ * restore one asset once.
+ */
+export function applyInfrastructureConstruction(
+  state: FarmState,
+  input: {
+    readonly assetId: string;
+    readonly workOrderId: string;
+    readonly machineId?: string;
+    readonly clock: SimClock;
+  },
+): {
+  readonly state: FarmState;
+  readonly applied: boolean;
+  readonly conditionGainApplied: number;
+  readonly conditionPct: number;
+} {
+  const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+  const index = assets.findIndex((asset) => asset.id === input.assetId);
+  const existing = assets[index];
+  if (
+    existing === undefined ||
+    existing.lastConstructWorkOrderId === input.workOrderId ||
+    existing.conditionPct >= 100
+  ) {
+    return {
+      state,
+      applied: false,
+      conditionGainApplied: 0,
+      conditionPct: existing?.conditionPct ?? 0,
+    };
+  }
+  const conditionPct = Math.min(
+    100,
+    existing.conditionPct + CONSTRUCT_CONDITION_GAIN_PCT,
+  );
+  const restored =
+    conditionPct > STRUCTURE_FAILED_CONDITION_PCT ? false : existing.failed;
+  const {
+    failed: _failed,
+    failedYearIndex: _year,
+    failedDay: _day,
+    ...rest
+  } = existing;
+  void _failed;
+  void _year;
+  void _day;
+  const updated = [...assets];
+  updated[index] = {
+    ...rest,
+    conditionPct,
+    ...(restored === true
+      ? {
+          failed: true,
+          failedYearIndex: input.clock.yearIndex,
+          failedDay: input.clock.day,
+        }
+      : {}),
+    lastConstructWorkOrderId: input.workOrderId,
+    ...(input.machineId === undefined
+      ? {}
+      : { lastConstructMachineId: input.machineId }),
+  };
+  return {
+    state: applyInfrastructureServiceDerates({
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        infrastructure: { assets: updated },
+      },
+      notices: [
+        ...state.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-INFRASTRUCTURE-CONSTRUCTED-${input.clock.yearIndex}-${input.clock.day}-${input.workOrderId}`,
+            state.notices,
+          ),
+          day: input.clock.day,
+          yearIndex: input.clock.yearIndex,
+          phase: input.clock.phase,
+          code: 'INFRASTRUCTURE_CONSTRUCTED',
+          message: `${input.workOrderId} restored ${input.assetId} to ${conditionPct}%`,
+        },
+      ],
+    }),
+    applied: true,
+    conditionGainApplied: conditionPct - existing.conditionPct,
+    conditionPct,
   };
 }
 
@@ -665,6 +754,8 @@ export function applyStructureWeatherDamage(
     readonly severity: number;
     readonly fieldId?: string;
     readonly structureIds?: readonly string[];
+    /** Infrastructure asset ids exposed by the event; no id means no asset damage. */
+    readonly assetIds?: readonly string[];
     readonly clock: SimClock;
     readonly seed?: string;
   },
@@ -672,10 +763,11 @@ export function applyStructureWeatherDamage(
   readonly state: FarmState;
   readonly damagedIds: readonly string[];
   readonly writeDownCents: number;
+  readonly damagedAssetIds: readonly string[];
 } {
   const severity = Math.max(0, Math.min(1, input.severity));
   if (severity <= 0) {
-    return { state, damagedIds: [], writeDownCents: 0 };
+    return { state, damagedIds: [], writeDownCents: 0, damagedAssetIds: [] };
   }
   const damagePct = Math.round(
     Math.min(
@@ -711,13 +803,46 @@ export function applyStructureWeatherDamage(
       floodProtected: false,
     };
   });
-  if (damagedIds.length === 0) {
-    return { state, damagedIds, writeDownCents };
+  const assetTargets = new Set(input.assetIds ?? []);
+  const assets = state.extendedSystems?.infrastructure?.assets;
+  const damagedAssetIds: string[] = [];
+  const stormedAssets = assets?.map((asset) => {
+    if (input.assetIds === undefined) {
+      if (
+        input.fieldId === undefined ||
+        (asset.fieldId !== undefined && asset.fieldId !== input.fieldId)
+      ) {
+        return asset;
+      }
+    } else if (!assetTargets.has(asset.id)) {
+      return asset;
+    }
+    if (asset.lastStormDamageEventId === input.eventId) return asset;
+    const conditionPct = Math.max(0, asset.conditionPct - damagePct);
+    if (conditionPct === asset.conditionPct) return asset;
+    damagedAssetIds.push(asset.id);
+    return {
+      ...asset,
+      conditionPct,
+      stormDamagePct: damagePct,
+      lastStormDamageEventId: input.eventId,
+    };
+  });
+  if (damagedIds.length === 0 && damagedAssetIds.length === 0) {
+    return { state, damagedIds, writeDownCents, damagedAssetIds };
   }
   return {
-    state: {
+    state: applyInfrastructureServiceDerates({
       ...state,
       structures,
+      ...(stormedAssets === undefined
+        ? {}
+        : {
+            extendedSystems: {
+              ...state.extendedSystems,
+              infrastructure: { assets: stormedAssets },
+            },
+          }),
       notices: [
         ...state.notices,
         {
@@ -729,12 +854,13 @@ export function applyStructureWeatherDamage(
           yearIndex: input.clock.yearIndex,
           phase: input.clock.phase,
           code: 'STRUCTURE_STORM_DAMAGE',
-          message: `${input.eventId} damaged ${damagedIds.length} structure(s): ${writeDownCents}c write-down; use repair_structure`,
+          message: `${input.eventId} damaged ${damagedIds.length} structure(s) and ${damagedAssetIds.length} infrastructure asset(s): ${writeDownCents}c write-down; use repair_structure or repair_infrastructure_asset`,
         },
       ],
-    },
+    }),
     damagedIds,
     writeDownCents,
+    damagedAssetIds,
   };
 }
 
@@ -948,10 +1074,12 @@ export function protectAssetsFromFlood(
   readonly state: FarmState;
   readonly protectedMachineIds: readonly string[];
   readonly protectedStructureIds: readonly string[];
+  readonly protectedInfrastructureAssetIds: readonly string[];
 } {
   const targets = new Set(assetIds);
   const protectedMachineIds: string[] = [];
   const protectedStructureIds: string[] = [];
+  const protectedInfrastructureAssetIds: string[] = [];
   const machines = state.machinery.machines.map((machine) => {
     if (!targets.has(machine.machineId) || machine.floodSafe === true)
       return machine;
@@ -974,10 +1102,34 @@ export function protectAssetsFromFlood(
       floodProtectedYearIndex: state.clock.yearIndex,
     };
   });
+  const assets = state.extendedSystems?.infrastructure?.assets;
+  const protectedAssets = assets?.map((asset) => {
+    if (!targets.has(asset.id) || asset.floodProtected === true) return asset;
+    protectedInfrastructureAssetIds.push(asset.id);
+    return {
+      ...asset,
+      floodProtected: true,
+      floodProtectedThroughDay: throughDay,
+      floodProtectedYearIndex: state.clock.yearIndex,
+    };
+  });
   return {
-    state: { ...state, machinery: { machines }, structures },
+    state: {
+      ...state,
+      machinery: { machines },
+      structures,
+      ...(protectedAssets === undefined
+        ? {}
+        : {
+            extendedSystems: {
+              ...state.extendedSystems,
+              infrastructure: { assets: protectedAssets },
+            },
+          }),
+    },
     protectedMachineIds,
     protectedStructureIds,
+    protectedInfrastructureAssetIds,
   };
 }
 
@@ -1059,6 +1211,37 @@ export function applyFloodAssetExposure(
       lastFloodDamageEventId: eventId,
     };
   });
+  const originalAssets = state.extendedSystems?.infrastructure?.assets;
+  const assets = originalAssets?.map((asset) => {
+    const wasProtected = asset.floodProtected === true;
+    let cleared = asset;
+    if (wasProtected) {
+      const {
+        floodProtected: _protected,
+        floodProtectedThroughDay: _through,
+        floodProtectedYearIndex: _year,
+        ...rest
+      } = asset;
+      void _protected;
+      void _through;
+      void _year;
+      cleared = rest;
+    }
+    if (wasProtected || asset.lastFloodDamageEventId === eventId) {
+      return cleared;
+    }
+    damagedIds.push(asset.id);
+    const conditionPct = Math.max(0, asset.conditionPct - damagePct);
+    return {
+      ...cleared,
+      conditionPct,
+      stormDamagePct: damagePct,
+      lastStormDamageDay: clock.day,
+      cause: 'flood',
+      lastFloodDamageYearIndex: clock.yearIndex,
+      lastFloodDamageEventId: eventId,
+    };
+  });
   const changed =
     damagedIds.length > 0 ||
     machines.some(
@@ -1066,13 +1249,22 @@ export function applyFloodAssetExposure(
     ) ||
     structures.some(
       (structure, index) => structure !== state.structures[index],
-    );
+    ) ||
+    assets?.some((asset, index) => asset !== originalAssets?.[index]) === true;
   if (!changed) return { state, damagedIds };
   return {
-    state: {
+    state: applyInfrastructureServiceDerates({
       ...state,
       machinery: { machines },
       structures,
+      ...(assets === undefined
+        ? {}
+        : {
+            extendedSystems: {
+              ...state.extendedSystems,
+              infrastructure: { assets },
+            },
+          }),
       ...(damagedIds.length === 0
         ? {}
         : {
@@ -1091,7 +1283,7 @@ export function applyFloodAssetExposure(
               },
             ],
           }),
-    },
+    }),
     damagedIds,
   };
 }
@@ -1211,10 +1403,7 @@ export function advanceInfrastructureNight(
       if (asset.failed === true) continue;
       if (asset.lastInspectedYearIndex === clock.yearIndex) continue;
       if (clock.day < asset.dueDay) continue;
-      const overdueYears =
-        clock.yearIndex - (asset.lastInspectedYearIndex ?? clock.yearIndex);
-      const overdueDays =
-        Math.max(0, overdueYears) * 365 + (clock.day - asset.dueDay);
+      const overdueDays = infrastructureOverdueDays(state, asset);
       const risk = Math.min(
         0.9,
         ((100 - asset.conditionPct) / 100) * 0.2 + overdueDays * 0.002,
@@ -1246,15 +1435,15 @@ export function advanceInfrastructureNight(
   );
   if (flagged.length === 0) {
     if (!changed) return state;
-    return {
+    return applyInfrastructureServiceDerates({
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
         infrastructure: { assets: inspected },
       },
-    };
+    });
   }
-  return {
+  return applyInfrastructureServiceDerates({
     ...state,
     ...(changed
       ? {
@@ -1279,7 +1468,28 @@ export function advanceInfrastructureNight(
             ? 'INFRASTRUCTURE_FAILED'
             : 'INFRASTRUCTURE_INSPECTION_DUE',
         message: `${asset.kind} ${asset.id} ${asset.failed === true ? 'failed' : 'inspection due'}`,
+        ...(asset.failed === true
+          ? {
+              failedAssetIds: [asset.id],
+              enablingTool: 'repair_infrastructure_asset',
+            }
+          : {}),
       })),
+      ...flagged
+        .filter((asset) => asset.failed === true)
+        .map((asset, index) => ({
+          id: uniqueNoticeId(
+            `NOTICE-INFRA-KIND-${clock.yearIndex}-${clock.day}-${index}`,
+            state.notices,
+          ),
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: infrastructureFailureCode(asset.kind),
+          message: `${asset.kind} ${asset.id} failed; use repair_infrastructure_asset`,
+          failedAssetIds: [asset.id],
+          enablingTool: 'repair_infrastructure_asset',
+        })),
     ],
-  };
+  });
 }

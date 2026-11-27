@@ -278,18 +278,18 @@ export function breakdownHazard(machine: MachineState, hours: number): number {
 /**
  * Returns the work-rate modifier for a machine's condition band.
  * Purpose: converts persisted condition into slower progress for 40-69 and a
- * flat 1.0 at 70+. Owner: engine/machinery. Sync: the 0.8 floor below 40 is a
- * legacy progress clamp, NOT an availability signal — `machineGrounded`
- * (GROUNDED_CONDITION = 40) is the binding gate that refuses a grounded baler
- * at activation, so callers must never read this 0.8 as "the baler can work".
+ * flat 1.0 at 70+. Owner: engine/machinery. Sync: a machine below
+ * `GROUNDED_CONDITION` has rate 0 — it cannot progress at all. `machineGrounded`
+ * remains the binding gate that refuses the grounded baler at activation, but
+ * any caller reading the rate directly now sees the same refusal.
  */
 export function machineWorkRateFactor(condition: number): number {
   if (!Number.isFinite(condition) || condition < 0 || condition > 100) {
     throw new RangeError('machine condition must be between 0 and 100');
   }
+  if (condition < GROUNDED_CONDITION) return 0;
   if (condition >= 70) return 1;
-  const bandCondition = Math.max(40, condition);
-  return 0.8 + ((bandCondition - 40) / 30) * 0.1;
+  return 0.8 + ((condition - GROUNDED_CONDITION) / 30) * 0.1;
 }
 
 /**

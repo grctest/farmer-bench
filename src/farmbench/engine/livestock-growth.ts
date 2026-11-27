@@ -124,7 +124,7 @@ export const SPECIES_GROWTH_CURVES: Readonly<
     speciesId: 'layer',
     birthWeightKg: 0.04,
     weanWeightKg: 0.5,
-    marketWeightKg: 1.8,
+    marketWeightKg: 2,
     matureWeightKg: 2,
     daysToMarket: 126,
     peakDailyGainKg: 0.02,

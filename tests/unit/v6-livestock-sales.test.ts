@@ -351,7 +351,7 @@ describe('livestock purchase trust boundary', () => {
       baseState(),
       {
         speciesId: 'dairy_cow',
-        head: 1,
+        head: 6,
         daysBred: 200,
         lactating: true,
         lactationDay: 900,

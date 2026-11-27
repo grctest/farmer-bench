@@ -66,6 +66,26 @@ describe('lb/bu seed-count metadata and population acceptance (A2-02)', () => {
     expect(seedPopulationForCrop(potato).finalStandSeedsPerAcre).toBeNull();
   });
 
+  test('sugar-beet count and weight rate forms resolve to the same population', () => {
+    const beet = bundle.crops.crops.find((crop) => crop.id === 'sugar_beet');
+    if (beet === undefined) throw new Error('missing sugar-beet fixture');
+    const metadata = seedCountMetadataFor('sugar_beet');
+    expect(metadata?.seedsPerPound).toBe(55_000);
+    expect(metadata?.source).toBe('estimate');
+    expect(metadata?.confidence).toBe('low');
+    const countPopulation = seedRateSeedsPerAcre(beet.id, {
+      quantity: 55_000,
+      unit: 'seeds/ac',
+    });
+    const weightPopulation = seedRateSeedsPerAcre(beet.id, {
+      quantity: 1,
+      unit: 'lb/ac',
+    });
+    expect(countPopulation).toBe(55_000);
+    expect(weightPopulation).toBe(countPopulation);
+    expect(seedPopulationForCrop(beet).accepted).toBe(true);
+  });
+
   test('cover-mix components each carry count metadata', () => {
     const cover = bundle.crops.crops.find((crop) => crop.id === 'cover_mix');
     expect(cover).toBeDefined();

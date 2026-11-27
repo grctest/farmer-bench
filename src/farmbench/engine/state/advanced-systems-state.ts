@@ -358,13 +358,22 @@ export interface SupplyShockState {
   readonly lastUpdateDay?: number;
 }
 
-/** Night-rule kinds that can be scheduled in the Evening for the non-interactive tick. */
+/**
+ * Night-rule kinds that can be scheduled in the Evening for the non-interactive
+ * tick. Purpose: the validation authority shared by `set_automation`, persisted
+ * state invariants and the Night rule loop. Owner: advanced systems state;
+ * Sync: every schedulable kind must have a Night execution seam in
+ * [[src/farmbench/engine/automation.ts#runNightAutomations]], and `set_milking`
+ * binds the robotic-milker asset rather than the husbandry tool of the same
+ * name.
+ */
 export const AUTOMATION_RULE_KINDS = [
   'irrigation_timer',
   'frost_heater',
   'auto_feeder',
   'security',
   'overnight_work_continuation',
+  'set_milking',
 ] as const;
 /** Named night-rule kind variant used across automation state. */
 export type AutomationRuleKind = (typeof AUTOMATION_RULE_KINDS)[number];
@@ -375,6 +384,14 @@ export interface AutomationRuleState {
   readonly kind: AutomationRuleKind;
   readonly fieldId?: string;
   readonly herdId?: string;
+  /**
+   * Optional exact binding to one installed asset. Purpose: make a rule
+   * authoritative for that asset instead of whichever same-kind asset happens
+   * to be first. Owner: advanced systems state; Sync: unique among enabled
+   * rules, must match the asset's published `ruleKind`, and is validated by
+   * `set_automation` before the rule is stored.
+   */
+  readonly assetId?: string;
   readonly enabled: boolean;
   /** Rule-specific bounded numeric trigger, e.g. soil moisture percent for irrigation. */
   readonly triggerPct?: number;

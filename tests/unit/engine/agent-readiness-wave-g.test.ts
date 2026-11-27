@@ -124,7 +124,7 @@ describe('cattle and species plumbing (F3, SP-2, SP-14, F6)', () => {
       base,
       {
         species: 'cow',
-        head: 4,
+        head: 6,
         ageDays: 600,
         bred: true,
         daysBred: 40,

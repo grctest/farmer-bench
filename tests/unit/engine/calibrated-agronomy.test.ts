@@ -36,7 +36,8 @@ describe('calibrated agronomy bands (Plan 29 batch 1)', () => {
   test('planting-delay tiers match the canonical per-crop table', () => {
     expect(calibratedPlantingCropForCrop('corn_early')).toBe('corn');
     expect(calibratedPlantingCropForCrop('barley')).toBe('spring_grain');
-    expect(calibratedPlantingCropForCrop('winter_wheat')).toBeNull();
+    expect(calibratedPlantingCropForCrop('winter_wheat')).toBe('winter_wheat');
+    expect(calibratedPlantingCropForCrop('unmapped_crop')).toBeNull();
     expect(CALIBRATED_PLANTING_WINDOWS.corn.optimalStartDay).toBe(110);
     // Corn: no loss inside optimum, -0.5%/day May 11-20, -1.5%/day after.
     expect(calibratedPlantingYieldFactor('corn', 110)).toBe(1);

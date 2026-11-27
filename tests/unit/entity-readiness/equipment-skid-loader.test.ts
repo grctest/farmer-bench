@@ -150,8 +150,9 @@ describe('SL-001 construct work orders restore a structure exactly once', () => 
       conditionGain: 15,
     });
     expect(started.code).toBe('OK');
+    expect(dataOf(started)['ignoredArgs']).toContain('conditionGain');
     const order = dataOf(started) as unknown as WorkOrderState;
-    expect(order.effectData).toMatchObject(constructEffect());
+    expect(order.effectData).toMatchObject(constructEffect(STRUCTURE_ID, 10));
     expect(started.state.workOrders).toHaveLength(state.workOrders.length + 1);
 
     const before = structureOf(started.state);
@@ -166,7 +167,7 @@ describe('SL-001 construct work orders restore a structure exactly once', () => 
       started.state.clock,
     );
     const after = structureOf(applied);
-    expect(after.condition).toBe(before.condition + 15);
+    expect(after.condition).toBe(before.condition + 10);
     expect(after.resaleValueCents).toBeGreaterThan(before.resaleValueCents);
     expect(after.lastConstructMachineId).toBe(LOADER_ID);
     expect(
@@ -618,22 +619,23 @@ describe('already-applied guards stay live', () => {
       { catalog },
     );
     expect(leased.code).toBe('OK');
+    const leaseId = String(dataOf(leased)['machineId']);
     const machine = leased.state.machinery.machines.find(
-      (candidate) => candidate.machineId === 'M-SL-LEASE',
+      (candidate) => candidate.machineId === leaseId,
     );
     expect(machine?.leased).toBe(true);
     expect(machine?.resaleValueCents).toBe(0);
     const listed = invoke(
       'list_machine_auction',
       leased.state,
-      { machineId: 'M-SL-LEASE' },
+      { machineId: leaseId },
       { catalog },
     );
     expect(listed.code).toBe('LEASED_MACHINE');
     const sold = invoke(
       'sell_machine',
       leased.state,
-      { machineId: 'M-SL-LEASE' },
+      { machineId: leaseId },
       { catalog },
     );
     expect(sold.code).toBe('LEASED_MACHINE');
@@ -645,16 +647,13 @@ describe('already-applied guards stay live', () => {
     const bought = invoke(
       'buy_machine',
       state,
-      {
-        equipmentId: 'skid_loader',
-        used: true,
-        machineId: 'M-SL-USED',
-      },
+      { equipmentId: 'skid_loader', used: true },
       { catalog },
     );
     expect(bought.code).toBe('OK');
+    const mintedId = String(dataOf(bought)['machineId']);
     const machine = bought.state.machinery.machines.find(
-      (candidate) => candidate.machineId === 'M-SL-USED',
+      (candidate) => candidate.machineId === mintedId,
     );
     if (machine === undefined) throw new Error('missing used loader');
     expect(machine.resaleValueCents).toBeLessThan(913_500);

@@ -30,6 +30,46 @@ import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-w
 
 const catalog = await loadCatalogBundle();
 
+const BOUND_PLANTER = {
+  machineId: 'row_crop_tractor_150',
+  operatorId: 'W-owner',
+};
+
+function withPlanter(state: FarmState): FarmState {
+  return {
+    ...state,
+    machinery: {
+      ...state.machinery,
+      machines: state.machinery.machines.map((machine) =>
+        machine.machineId === BOUND_PLANTER.machineId
+          ? { ...machine, attachmentId: 'planter_8row' }
+          : machine,
+      ),
+    },
+  };
+}
+
+/** Trusted supplier: the availability gate fills every ordered seed unit. */
+function trustedSupplier(state: FarmState): FarmState {
+  return {
+    ...state,
+    reputation: {
+      ...(state.reputation ?? { counterparties: {} }),
+      counterparties: {
+        ...(state.reputation?.counterparties ?? {}),
+        input_supplier: {
+          score: 100,
+          defaults: 0,
+          violations: 0,
+          lastUpdateYearIndex: 0,
+          lastUpdateDay: 1,
+          lastReason: 'trusted supplier fixture',
+        },
+      },
+    },
+  };
+}
+
 /** Invoke. */
 function invoke(name: string, state: FarmState, args: unknown, seed: string) {
   const tool = findTool(name);
@@ -121,7 +161,7 @@ async function orderedSeedLot(
   seed: string,
   args: Record<string, unknown>,
 ) {
-  const ordered = invoke('order_input', state, args, seed);
+  const ordered = invoke('order_input', trustedSupplier(state), args, seed);
   expect(ordered.code).toBe('OK');
   const scheduled = ordered.state.scheduled.at(-1);
   if (scheduled?.dueDay === undefined || scheduled.dueYearIndex === undefined) {
@@ -210,16 +250,17 @@ describe('seed-lot identity at order time', () => {
     });
     const planted = invoke(
       'plant_field',
-      {
+      withPlanter({
         ...state,
         clock: { ...state.clock, day: 121 },
-      },
+      }),
       {
         fieldId: base.id,
         cropId: 'corn',
         seedUnits: need,
         seedLotId: lot.id,
         tenderCleanoutVerified: true,
+        ...BOUND_PLANTER,
       },
       run.seed,
     );
@@ -269,7 +310,7 @@ describe('farm-saved seed and trait licence', () => {
     expect(binFactor).toBeLessThan(testedFactor);
 
     const need = Math.ceil(33500 * base.acres);
-    const bin: FarmState = {
+    const bin: FarmState = withPlanter({
       ...run.state,
       clock,
       inventory: [
@@ -283,7 +324,7 @@ describe('farm-saved seed and trait licence', () => {
           seedLot: { lotKey: 'bin-run', certified: false },
         },
       ],
-    };
+    });
     const warned = createPlantingWorkOrder(
       bin,
       {
@@ -291,6 +332,7 @@ describe('farm-saved seed and trait licence', () => {
         cropId: 'corn',
         seedUnits: need,
         seedLotId: 'L-BIN-RUN',
+        ...BOUND_PLANTER,
       },
       { catalog, seed: 'chunk-a-germ' },
     );
@@ -357,8 +399,13 @@ describe('plate/meter and tender validation', () => {
     const base = run.state.fields[0];
     if (base === undefined) throw new Error('missing field');
     const need = Math.ceil(33500 * base.acres);
-    const args = { fieldId: base.id, cropId: 'corn', seedUnits: need };
-    const seeded: FarmState = {
+    const args = {
+      fieldId: base.id,
+      cropId: 'corn',
+      seedUnits: need,
+      ...BOUND_PLANTER,
+    };
+    const seeded: FarmState = withPlanter({
       ...run.state,
       inventory: [
         ...run.state.inventory,
@@ -370,7 +417,7 @@ describe('plate/meter and tender validation', () => {
           valueCents: 100_000,
         },
       ],
-    };
+    });
     const bad = createPlantingWorkOrder(
       seeded,
       {
@@ -768,11 +815,11 @@ describe('dispatcher: late bin-run vs early tested planting', () => {
     };
     const late = invoke(
       'plant_field',
-      {
+      withPlanter({
         ...stocked,
         inventory: relicensedInventory,
         clock: { ...stocked.clock, day: 160 },
-      },
+      }),
       {
         fieldId: base.id,
         cropId: 'corn',
@@ -780,6 +827,7 @@ describe('dispatcher: late bin-run vs early tested planting', () => {
         seedLotId: binLot.id,
         seedPlateId: 'soybean-plate',
         tenderCleanoutVerified: false,
+        ...BOUND_PLANTER,
       },
       run.seed,
     );

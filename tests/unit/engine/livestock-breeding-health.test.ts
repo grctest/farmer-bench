@@ -33,7 +33,10 @@ import type {
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
 import { manageLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
-import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
+import {
+  buyLivestock,
+  HERD_MIN_CAPACITY_CAPS,
+} from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 import { animalCareToolEntries } from '../../../src/farmbench/tools/registry/animal-care.ts';
 
 const catalog = await loadCatalogBundle();
@@ -50,7 +53,12 @@ function buySpecies(
   speciesId: string,
   head: number,
 ): FarmState {
-  const bought = buyLivestock(state, { speciesId, head }, { catalog });
+  const minHead = HERD_MIN_CAPACITY_CAPS[speciesId] ?? 1;
+  const bought = buyLivestock(
+    state,
+    { speciesId, head: Math.max(head, minHead) },
+    { catalog },
+  );
   expect(bought.code).toBe('OK');
   return bought.state;
 }
@@ -538,7 +546,9 @@ describe('movement, culls and disposal', () => {
     const settled: FarmState = {
       ...state,
       livestock: state.livestock.map((candidateHerd) =>
-        candidateHerd.id === herd.id ? localHerd(candidateHerd) : candidateHerd,
+        candidateHerd.id === herd.id
+          ? localHerd(candidateHerd, { avgWeightKg: 3 })
+          : candidateHerd,
       ),
     };
     const prime = manageLivestock(

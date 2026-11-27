@@ -1,7 +1,11 @@
 /** Wire canonical helpers into live paths: targeted regression checks. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
-import { sellFish } from '../../src/farmbench/engine/animal-enterprises.ts';
+import {
+  FISH_GRADE_MULTIPLIER,
+  fishProvisionalPrice,
+  sellFish,
+} from '../../src/farmbench/engine/animal-enterprises.ts';
 import {
   chainAuditReport,
   chainAuditTraceable,
@@ -224,14 +228,17 @@ describe('canonical helper wiring', () => {
     };
     const result = sellFish(state, 10, state.clock);
     if (!result.ok) throw new Error(`sellFish failed: ${result.code}`);
+    const gradedQuoteCents = Math.round(
+      fishProvisionalPrice().centsPerLb * (FISH_GRADE_MULTIPLIER['A'] ?? 1),
+    );
     const quote = settledLotPriceCents({
       quantity: 10,
       valueCents: 2_000,
       valueCentsPerUnit: 200,
       grade: 'US No. 1',
-      marketPriceCentsPerUnit: 180,
+      marketPriceCentsPerUnit: gradedQuoteCents,
     });
     expect(result.revenueCents).toBe(Math.round(quote.priceCentsPerUnit * 10));
-    expect(result.revenueCents).toBe(1_800);
+    expect(result.revenueCents).toBe(2_000);
   });
 });

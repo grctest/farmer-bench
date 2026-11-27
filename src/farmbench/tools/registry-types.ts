@@ -139,14 +139,25 @@ export const PHASE_CODES: Readonly<Record<string, string>> = {
 };
 
 // @lat: [[tool-domains#Tool domains#Schema fallbacks]]
-/** Checks whether a tool's phase declaration includes the current phase. */
+/**
+ * Checks whether a tool's phase declaration includes the current phase.
+ * Purpose: one gate for dispatcher calls and the registry's phase index, so a
+ * tool declared with either the published code (`E`) or the full phase name
+ * (`evening`) is available in the same windows. Owner: tools/registry-types.ts.
+ * Sync: normalize both the requested phase (which may come from clock state)
+ * and each declared segment through PHASE_CODES; a name/code mismatch here is
+ * what surfaces as a spurious PHASE_NOT_ALLOWED on otherwise valid calls.
+ */
 export function isToolAvailableInPhase(
   tool: ToolDefinition,
   phase: string,
 ): boolean {
+  const wantedCode = PHASE_CODES[phase] ?? phase;
   return (
     tool.phase === '*' ||
-    tool.phase.split('/').includes(PHASE_CODES[phase] ?? phase)
+    tool.phase
+      .split('/')
+      .some((declared) => (PHASE_CODES[declared] ?? declared) === wantedCode)
   );
 }
 
@@ -301,6 +312,9 @@ export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
   booking_id: 'bookingId',
   subscription: 'subscriptionId',
   subscription_id: 'subscriptionId',
+  well_id: 'wellId',
+  certification_id: 'certificationId',
+  noise_multiplier: 'noiseMultiplier',
 };
 
 /** Mirrors snake_case id aliases to camelCase once per tool call.

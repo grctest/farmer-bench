@@ -1,0 +1,82 @@
+/**
+ * Neutral, dependency-free home for the canonical grade-haircut table.
+ * Purpose: give every grain and market consumer one cycle-free source of grade
+ * discounts, so a settlement cannot read a half-initialised table while
+ * market-sale-paths is still evaluating its own dependency graph.
+ * Owner: engine/grade-discounts.ts owns the table, its default and the alias.
+ * Sync: GRADE_DISCOUNTS and CANONICAL_GRADE_DISCOUNTS must be the same object;
+ * market-sale-paths and elevator only forward these bindings for consumers.
+ */
+
+/**
+ * Published grade haircuts, as a share of the reference price. Covers every
+ * grade emitted by harvest/crop-quality, forage, malting, apiary, ornamental
+ * flowers and grain handling so a graded lot always prices differently from a
+ * feed lot.
+ * Purpose: the one table every grade-discount helper reads by rate or identity.
+ * Owner: engine/grade-discounts.ts. Sync: keep every emitted grade present and
+ * ordered as published; do not restate this data in another module.
+ */
+export const GRADE_DISCOUNTS: Readonly<Record<string, number>> = {
+  // Beef carcass ladder. Provisional rates mirror already-published haircuts
+  // (A / US No. 2 / B / C) so the graded-carcass outlet prices by grade
+  // without inventing a new calibrated economics table.
+  prime: 0,
+  choice: 0.02,
+  select: 0.1,
+  standard: 0.28,
+  'US No. 1': 0,
+  'US No. 2': 0.02,
+  'US No. 3': 0.05,
+  grade_1: 0,
+  malting: 0,
+  A: 0,
+  // Published housing grade label: a verified free-range egg pays the
+  // housing premium, not a generic unknown-grade haircut.
+  'free-range A': 0,
+  'high moisture': 0.12,
+  'light test weight': 0.08,
+  feed: 0.12,
+  B: 0.1,
+  C: 0.28,
+  smoke_damaged: 0.35,
+  processing: 0.6,
+  sample: 0.15,
+  // Wet-harvest wheat germination loss: below sample but above US No. 3 so
+  // a sprouted lot prices differently from an ordinary low-grade lot.
+  sprout_damaged: 0.25,
+  // Overheated dryer lots: heat-split grain prices below US No. 3 and sample,
+  // matching the `heat_damaged` label stamped by the storage dry_batch path.
+  heat_damaged: 0.3,
+  // Fresh-market fruit grades emitted by the produce harvest and cool-holding
+  // seams. Provisional haircuts keep immature, chilled and rotted lots below a
+  // sound fresh-market lot without inventing a calibrated price series.
+  immature: 0.2,
+  chilled: 0.25,
+  rotted: 0.4,
+  // Florist ladder for ornamental bunches. Provisional haircuts keep a graded
+  // premium bunch at par and step monotonically down to a cull, so a vase-life
+  // downgrade prices differently without inventing a calibrated flower series.
+  florist_a: 0,
+  florist_b: 0.08,
+  florist_c: 0.22,
+  cull: 0.65,
+};
+
+/**
+ * Safe haircut for an unrecognised grade: treat it as slightly suspect.
+ * Purpose: defensive floor for grades the published table does not list.
+ * Owner: engine/grade-discounts.ts. Sync: shared by every grade-rate helper;
+ * keep in step with GRADE_DISCOUNTS when the table gains new grades.
+ */
+export const DEFAULT_GRADE_DISCOUNT = 0.05;
+
+/**
+ * The single canonical grade-to-haircut table shared by every grain path.
+ * Purpose: the identity-checked object the settlement helpers and quotes
+ * readout compare, so no path can drift to a second discounted table.
+ * Owner: engine/grade-discounts.ts. Sync: identical object to GRADE_DISCOUNTS;
+ * elevator and market-sale-paths only forward this binding to consumers.
+ */
+export const CANONICAL_GRADE_DISCOUNTS: Readonly<Record<string, number>> =
+  GRADE_DISCOUNTS;

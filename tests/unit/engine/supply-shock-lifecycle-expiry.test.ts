@@ -243,7 +243,9 @@ describe('supply-shock tick and revalidation', () => {
     expect(result.code).toBe('PARTIAL_FILL');
     expect(result.data).toMatchObject({
       requestedQuantity: 100,
-      fulfilledQuantity: 60,
+      // The 60% shock rationing is further cut by the neutral supplier's
+      // published 0.9 availability factor (60 * 0.9 = 54).
+      fulfilledQuantity: 54,
       priceMultiplier: 1.5,
       rationingPct: 60,
       unitPriceCents: Math.round(diesel.base_price.amount_cents * 1.5),

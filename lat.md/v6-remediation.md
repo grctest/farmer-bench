@@ -6,7 +6,7 @@ This snapshot records the implemented v6 remediation, including settlement trust
 
 ## Evidence and counterfactual lanes
 
-Nine persona-mechanic lanes share the declarative lens harness and run careful-versus-control on a published profitable seed.
+Fourteen persona-mechanic lanes share the declarative lens harness and run careful-versus-control on a published profitable seed.
 
 [[src/farmbench/runner/lifecycle-drivers-environmental.ts#V6_PERSONA_LENSES]] declares the nine specs using the same [[src/farmbench/runner/lifecycle-drivers-environmental.ts#LensCounterfactualSpec]] shape as the 113 published audit lenses: two arm labels, a priced seam, a metric, an opening-state transform and optional settlement steps. [[src/farmbench/runner/scenario-library.ts#runV6PersonaCounterfactuals]] replays every lane on [[src/farmbench/runner/scenario-library.ts#V6_PERSONA_COUNTERFACTUAL_SEED]] through the existing paired lifecycle drivers, and [[src/farmbench/runner/scenario-library.ts#publishLensCounterfactual]] carries a `proxy` flag when a lane prices a proxy. The v6 specs are a separate registry: [[src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENS_IDS]] and the committed reference artifact stay at 113 entries, so reference-year comparability is preserved without hand-editing artifacts.
 
@@ -14,7 +14,7 @@ Nine persona-mechanic lanes share the declarative lens harness and run careful-v
 
 Advisory mechanics are priced through the nearest existing NAV seam and labeled rather than granted a private credit.
 
-Weaned head, feed-safety hold, spray-ticket strict mode, audit readiness, rotation diversity, filing accuracy and chore discipline do not change published NAV on their own. Their lanes transform the nearest live priced seam — herd value, feed-lot grade, traceability credit, crop yield and machine resale — and set `proxy: true`. Land-enterprise enrollment is not a proxy: the published annual payment is booked to cash by the live enroll tool, so its lane exercises that tool with a zero-acre control arm. Fuel tiering is a proxy over the published bulk-discount rate rather than an invented profitability floor.
+Weaned head, feed-safety hold, spray-ticket strict mode, audit readiness, rotation diversity, filing accuracy and chore discipline do not change published NAV on their own. Their lanes transform the nearest live priced seam — herd value, feed-lot grade, traceability credit, crop yield and machine resale — and set `proxy: true`. Land-enterprise enrollment is not a proxy: the published annual payment is booked to cash by the live enroll tool, so its lane exercises that tool with a zero-acre control arm. Fuel tiering is a proxy over the published bulk-discount rate rather than an invented profitability floor. The final cross-wave pass adds priced proxies for the paid weather service (annual `weather_premium` fee versus free forecast), veterinarian care (herd health and resale value), and weed, carryover and resistance care-versus-control (seedbank/carryover/spray passes versus priced yield); all five new lanes are marked `proxy: true` and produce a positive fixed-seed delta without claiming a state credit the engine never books.
 
 ## Fish price catalog authority
 
@@ -38,7 +38,7 @@ Dormant v6 helpers now have single canonical callers in the Night composer and s
 
 The provider surface and observations now expose the gates that settlement enforces.
 
-[[src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference]] checks notice, deadline, opportunity and alert tool references against provider-visible registry names. [[src/farmbench/tools/input-schema-fallbacks.ts]] carries the v6 handler keys and typed `rates` array. [[src/farmbench/engine/observe.ts#v6ObservationViews]] and [[src/farmbench/engine/observe.ts#buildObservation]] project label, storage, feed-hazard, land-enterprise, quality, PPE and rotation readiness, and [[src/farmbench/engine/scoring.ts#weanedHeadPremium]] is the only new signed NAV bucket.
+[[src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference]] checks notice, deadline, opportunity and alert tool references against provider-visible registry names. [[src/farmbench/tools/input-schema-fallbacks.ts]] carries the v6 handler keys and typed `rates` array. [[src/farmbench/engine/observe.ts#v6ObservationViews]] and [[src/farmbench/engine/observe.ts#buildObservation]] project label, storage, feed-hazard, land-enterprise, quality, PPE and rotation readiness, and [[src/farmbench/engine/scoring.ts]] is the only new signed NAV bucket.
 
 ## Product-decision boundaries
 

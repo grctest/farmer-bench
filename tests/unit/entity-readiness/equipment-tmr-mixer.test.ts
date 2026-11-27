@@ -38,7 +38,6 @@ import {
 
 const catalog = await loadCatalogBundle();
 const catalogView = { machines: catalog.equipment.machines };
-const WAGON_ID = 'M-TMR-ACCEPTANCE';
 const DAIRY_ID = 'H-TMR-DAIRY';
 
 /** Opening farm state. */
@@ -51,15 +50,26 @@ function dataOf(result: { readonly data: unknown }): Record<string, unknown> {
   return result.data as Record<string, unknown>;
 }
 
+/** Issued id of a freshly bought wagon, read from the tool result. */
+const WAGON_ID = (() => {
+  const tool = findTool('buy_machine');
+  if (tool === undefined) throw new Error('buy_machine missing');
+  const bought = tool.invoke(
+    baseState(),
+    { equipmentId: 'tmr_mixer' },
+    {
+      catalog,
+    },
+  );
+  if (bought.code !== 'OK') throw new Error('wagon purchase failed');
+  return String(dataOf(bought)['machineId']);
+})();
+
 /** Buy a wagon and treat its seven-day lead time as elapsed. */
 function withWagon(state: ReturnType<typeof baseState>) {
   const tool = findTool('buy_machine');
   if (tool === undefined) throw new Error('buy_machine missing');
-  const bought = tool.invoke(
-    state,
-    { equipmentId: 'tmr_mixer', machineId: WAGON_ID },
-    { catalog },
-  );
+  const bought = tool.invoke(state, { equipmentId: 'tmr_mixer' }, { catalog });
   if (bought.code !== 'OK') throw new Error('wagon purchase failed');
   const machines = bought.state.machinery.machines.map((machine) =>
     machine.machineId === WAGON_ID
@@ -531,11 +541,11 @@ describe('TM-07 per-machine construct capability', () => {
 
   test('a non-mixer cannot mix even when no wagon is owned', () => {
     const state = withFeedLots(withDairy(baseState()));
-    const tractor = withWagon(state).machinery.machines.find(
-      (machine) => machine.machineId === WAGON_ID,
+    const powerUnit = state.machinery.machines.find(
+      (machine) => machine.machineId === 'utility_tractor_75',
     );
-    if (tractor === undefined) throw new Error('machine missing');
-    const result = mix(state, { machineId: tractor.machineId });
+    if (powerUnit === undefined) throw new Error('power unit missing');
+    const result = mix(state, { machineId: powerUnit.machineId });
     expect(result.code).toBe('NO_CAPABLE_EQUIPMENT');
   });
 });

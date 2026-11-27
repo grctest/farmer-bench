@@ -14,18 +14,24 @@ import {
 } from '../../engine/certifications.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import { contractReviewBlock } from '../../engine/consultation.ts';
+import { oilseedLbPerBushel } from '../../engine/crop-quality.ts';
 import {
   acceptCustomJob,
   quoteCustomJob,
 } from '../../engine/custom-job-market.ts';
 import {
+  CULL_GRADE,
+  channelAcceptsGrade,
   channelPremiumPct,
+  channelSaleUnit,
   clampStanding,
   directCapacityRemaining,
   directDeliveryOutcome,
   directLabourCostCents,
   directSalePriceCents,
+  directSalesCounterKey,
   directStandingDelta,
+  isCullChannel,
 } from '../../engine/direct-channels.ts';
 import { byproductSaleGate } from '../../engine/diversified-enterprises.ts';
 import {
@@ -34,13 +40,18 @@ import {
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from '../../engine/drying.ts';
 import { assertLotSaleable } from '../../engine/elevator.ts';
+import { isFlowerCropId, isFlowerLot } from '../../engine/flower-contract.ts';
 import {
   apiarySaleBlocked,
   honeyResidueViolationActive,
 } from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
-import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
+import {
+  bushelOnlyLotBlock,
+  settledLotPriceCents,
+  UNIT_MISMATCH_CODE,
+} from '../../engine/market-sale-paths.ts';
 import {
   appealEvidenceSatisfied,
   clearBuyerDefaultMarkers,
@@ -48,14 +59,19 @@ import {
 } from '../../engine/marketing-contracts.ts';
 import {
   createMarketState,
+  IGNORED_SALE_PRICE_ARGS,
   marketCrop,
   marketPrice,
+  marketPriceUnit,
   sellSpotLot,
 } from '../../engine/markets.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   finishedGoodPriceCentsPerKg,
   finishedGoodSaleGate,
+  gradedLotPriceCentsPerKg,
+  gradedLotSaleGate,
+  isGradedLotId,
 } from '../../engine/value-added-processing.ts';
 import {
   sellLivestockProduct,
@@ -82,6 +98,38 @@ function clearReputationViolations(state: FarmState, buyer: string): FarmState {
       },
     },
   };
+}
+
+/**
+ * State-derived grade used by direct settlement. Purpose: a caller `grade`
+ * alias can never upgrade a cull bunch or launder a mycotoxin downgrade into
+ * a premium florist grade. Owner: tools/registry/market-channels.ts.
+ * Sync: reads persisted lot grade plus the same mycotoxin gates as sell_spot.
+ */
+function directSaleEffectiveGrade(
+  lot: Parameters<typeof effectiveGradeForLot>[0] & {
+    readonly fusariumRejected?: boolean;
+    readonly moisturePct?: number | null;
+    readonly wetHoldingHours?: number;
+    readonly donRiskPct?: number | null;
+  },
+  finishedPrice?: number,
+): string {
+  const risk =
+    finishedPrice === undefined
+      ? mycotoxinRiskIndex(
+          typeof lot.moisturePct === 'number' ? lot.moisturePct : 14,
+          20,
+          lot.wetHoldingHours ?? 0,
+          { donRiskPct: lot.donRiskPct },
+        )
+      : 0;
+  return finishedPrice === undefined &&
+    (lot.fusariumRejected === true ||
+      effectiveGradeForLot(lot) === 'sample' ||
+      risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD)
+    ? 'sample'
+    : (lot.grade ?? '');
 }
 
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
@@ -334,18 +382,6 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const finishedPrice = finishedGoodPriceCentsPerKg(crop);
-        // Lien lock: pledged collateral without a recorded release cannot settle.
-        const lien = lienSaleGuard(
-          state.programsState?.applications ?? [],
-          crop,
-        );
-        if (!lien.allowed) {
-          return {
-            state,
-            code: 'SALE_REQUIRES_LIEN_RELEASE',
-            data: { channel: channelId, crop, reason: lien.reason },
-          };
-        }
         const channel = context?.catalog?.markets.channels.find(
           (candidate) => candidate.id === channelId,
         );
@@ -424,61 +460,203 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const requestedLotId =
           stringArgAny(input, 'lotId', 'lot_id') || undefined;
-        const lot = state.inventory.find((candidate) =>
-          requestedLotId === undefined
-            ? candidate.productId === crop &&
-              candidate.quantity > 0 &&
-              (livestockProduct || candidate.quantity >= quantity - 1e-9)
-            : candidate.id === requestedLotId &&
-              candidate.productId === crop &&
-              candidate.quantity > 0,
+        // Capacity and settlement share the channel's declared unit. A flower
+        // crop always resolves to bunches from the flower contract even if a
+        // channel forgot to declare one; legacy channels keep the bu default.
+        const saleUnit = channelSaleUnit(channel, crop);
+        const unitDeclared =
+          channel.capacity_unit !== undefined ||
+          channel.unit_by_crop?.[crop] !== undefined;
+        const expectedUnit =
+          unitDeclared || isFlowerCropId(crop) ? saleUnit : undefined;
+        const matchingLots = state.inventory.filter(
+          (candidate) =>
+            candidate.productId === crop &&
+            candidate.quantity > 0 &&
+            (expectedUnit === undefined || candidate.unit === expectedUnit) &&
+            (livestockProduct ||
+              finishedPrice !== undefined ||
+              candidate.quantity >= quantity - 1e-9),
         );
-        if (lot === undefined && requestedLotId !== undefined) {
+        const requestedLot =
+          requestedLotId === undefined
+            ? undefined
+            : (matchingLots.find(
+                (candidate) => candidate.id === requestedLotId,
+              ) ??
+              state.inventory.find(
+                (candidate) => candidate.id === requestedLotId,
+              ));
+        if (requestedLotId !== undefined && requestedLot === undefined) {
           return {
             state,
             code: 'NO_SUCH_LOT',
             data: { channel: channelId, crop, lotId: requestedLotId, quantity },
           };
         }
+        // A named lot in the wrong unit is rejected before any price, grade or
+        // capacity counter can be applied to it.
+        if (
+          requestedLot !== undefined &&
+          expectedUnit !== undefined &&
+          requestedLot.unit !== expectedUnit
+        ) {
+          return {
+            state,
+            code: UNIT_MISMATCH_CODE,
+            data: {
+              channel: channelId,
+              crop,
+              lotId: requestedLot.id,
+              expectedUnit,
+              actualUnit: requestedLot.unit,
+            },
+          };
+        }
+        // An ornamental bunch cannot enter an oilseed/food channel by naming
+        // its lot id under a compatible-looking crop label.
+        if (
+          requestedLot !== undefined &&
+          isFlowerLot(requestedLot) &&
+          !isFlowerCropId(crop)
+        ) {
+          return {
+            state,
+            code: UNIT_MISMATCH_CODE,
+            data: {
+              channel: channelId,
+              crop,
+              lotId: requestedLot.id,
+              expectedUnit: expectedUnit ?? saleUnit,
+              actualUnit: requestedLot.unit,
+              reason: 'ornamental bunches cannot enter a non-flower channel',
+            },
+          };
+        }
+        const gradeOf = (candidate: (typeof matchingLots)[number]): string =>
+          directSaleEffectiveGrade(candidate, finishedPrice);
+        const gradeAccepted = (
+          candidate: (typeof matchingLots)[number],
+        ): boolean => {
+          const grade = gradeOf(candidate);
+          if (grade === CULL_GRADE && !isCullChannel(channel)) return false;
+          if (
+            bushelOnlyLotBlock(candidate) !== null &&
+            (expectedUnit === undefined || expectedUnit === 'bu')
+          ) {
+            return false;
+          }
+          return channelAcceptsGrade(channel, grade);
+        };
+        const eligibleLots = matchingLots.filter(gradeAccepted);
+        const lot = requestedLot ?? eligibleLots[0];
         if (lot === undefined) {
           const available = state.inventory
             .filter((candidate) => candidate.productId === crop)
             .reduce((total, candidate) => total + candidate.quantity, 0);
+          return matchingLots.length > 0
+            ? {
+                state,
+                code: 'UNACCEPTED_GRADE',
+                data: {
+                  channel: channelId,
+                  crop,
+                  quantity,
+                  available,
+                  accepted: channel.accepted_grades ?? [],
+                  cullOutlet: isCullChannel(channel),
+                },
+              }
+            : {
+                state,
+                code: 'INSUFFICIENT_INVENTORY',
+                data: { crop, quantity, available },
+              };
+        }
+        if (!gradeAccepted(lot)) {
           return {
             state,
-            code: 'INSUFFICIENT_INVENTORY',
-            data: { crop, quantity, available },
+            code: 'UNACCEPTED_GRADE',
+            data: {
+              channel: channelId,
+              crop,
+              lotId: lot.id,
+              grade: gradeOf(lot),
+              accepted: channel.accepted_grades ?? [],
+              cullOutlet: isCullChannel(channel),
+            },
+          };
+        }
+        // Lien lock: collateral is pledged by lot id, so the resolved sale lot
+        // (not the descriptive product id) is the only correct guard key. A
+        // pledged finished/graded lot can no longer slip through this outlet.
+        const lien = lienSaleGuard(
+          state.programsState?.applications ?? [],
+          lot.id,
+        );
+        if (!lien.allowed) {
+          return {
+            state,
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: {
+              channel: channelId,
+              crop,
+              lotId: lot.id,
+              reason: lien.reason,
+              enablingTool: 'release_lien',
+            },
           };
         }
         const moistureSaleGate = assertLotSaleable(
           lot,
           context?.catalog?.grainHandling,
         );
-        if (moistureSaleGate !== null) {
+        // The shared elevator gate also flags ornamental lots. A bunch buyer
+        // is the intended outlet for those, so only a bushel-denominated
+        // channel treats that flag as a rejection; moisture gates still bind.
+        const ornamentalGate =
+          moistureSaleGate !== null &&
+          'code' in moistureSaleGate &&
+          typeof moistureSaleGate.code === 'string';
+        if (
+          moistureSaleGate !== null &&
+          !(ornamentalGate && expectedUnit === 'bunch')
+        ) {
+          const blockCode = ornamentalGate ? moistureSaleGate.code : undefined;
           return {
             state,
-            code: 'ELEVATOR_REJECTED',
+            code: blockCode ?? 'ELEVATOR_REJECTED',
             data: { lotId: lot.id, crop, ...moistureSaleGate },
           };
+        }
+        // Graded lots are priced from their engine-controlled booked value
+        // (the packhouse premium stamp) and gated here rather than skipped as
+        // a non-`processed_*` lot. Caller price marks never reach this path.
+        const graded = isGradedLotId(lot.id);
+        const gradedRegisterPrice = gradedLotPriceCentsPerKg(lot);
+        if (graded) {
+          const gradedBlock = gradedLotSaleGate(state, lot, state.clock);
+          if (gradedBlock !== null) {
+            return {
+              state,
+              code: gradedBlock,
+              data: {
+                channel: channelId,
+                crop,
+                lotId: lot.id,
+                reason: `graded-lot sale blocked: ${gradedBlock.toLowerCase().replaceAll('_', ' ')}`,
+                ...(gradedBlock === 'WITHDRAWAL_ACTIVE'
+                  ? { enablingTool: 'get_food_safety_status' }
+                  : { enablingTool: 'process_harvest_lot' }),
+              },
+            };
+          }
         }
         // Outlet parity with sell_spot/settle_elevator: a hot or long-held
         // grain lot is downgraded to sample here too, and a persisted DON
         // rejection cannot keep a premium grade through a direct channel.
-        const directMycotoxinRisk =
-          finishedPrice === undefined
-            ? mycotoxinRiskIndex(
-                typeof lot.moisturePct === 'number' ? lot.moisturePct : 14,
-                20,
-                lot.wetHoldingHours ?? 0,
-              )
-            : 0;
-        const directEffectiveGrade =
-          finishedPrice === undefined &&
-          (lot.fusariumRejected === true ||
-            effectiveGradeForLot(lot) === 'sample' ||
-            directMycotoxinRisk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD)
-            ? 'sample'
-            : lot.grade;
+        // The same state-derived grade already gated lot eligibility above.
+        const directEffectiveGrade = gradeOf(lot);
         if (finishedPrice !== undefined) {
           const spoiled = state.extendedSystems?.valueAdded?.batches.some(
             (batch) => batch.outputLotId === lot.id && batch.spoiled,
@@ -508,15 +686,23 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
+        // Caller price and grade labels are echoed as ignored; the settlement
+        // price and the accepted-grade gate above come only from state/catalog.
+        const ignoredInputArgs = new Set([
+          ...FINISHED_GOOD_PRICE_ARGS,
+          ...IGNORED_SALE_PRICE_ARGS,
+          'grade',
+          'gradeId',
+        ]);
         const ignoredArgs = Object.keys(input).filter((key) =>
-          FINISHED_GOOD_PRICE_ARGS.has(key),
+          ignoredInputArgs.has(key),
         );
         const priorSales = state.extendedSystems?.marketSalePaths;
         const sameDay =
           priorSales?.directSalesDay === state.clock.day &&
           priorSales?.directSalesYearIndex === state.clock.yearIndex;
         const directSales = sameDay ? (priorSales?.directSales ?? {}) : {};
-        const key = `${channelId}:${crop}`;
+        const key = directSalesCounterKey(channelId, crop, saleUnit);
         const soldToday = directSales[key] ?? 0;
         const deliveryOutcome = directDeliveryOutcome(
           state,
@@ -688,6 +874,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               channelPremiumPct: premiumPct,
               grossChannelRevenueCents: channelRevenue,
               revenueCents: channelRevenue - labourCents,
+              saleUnit,
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
               remainingCapacity:
                 capacity === undefined
                   ? null
@@ -695,13 +883,28 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const basePrice =
+        const market = state.market ?? createMarketState();
+        const quoteUnit = marketPriceUnit(crop, market.priceProfiles);
+        const rawBasePrice =
           finishedPrice ??
-          (marketPrice(state.market ?? createMarketState(), marketCrop(crop)) ||
+          (marketPrice(market, marketCrop(crop)) ||
             context?.catalog?.crops.crops.find(
               (candidate) => candidate.id === crop,
             )?.base_price?.amount_cents ||
             0);
+        // An oil manufacturer buys pounds while the engine quotes oilseed per
+        // bushel. Convert on the catalog test-weight basis; the lot itself
+        // stays lb, and bunches were already rejected by the unit gate.
+        const oilseedLbPerBu =
+          finishedPrice === undefined &&
+          expectedUnit === 'lb' &&
+          quoteUnit === 'bu'
+            ? oilseedLbPerBushel(crop)
+            : undefined;
+        const basePrice =
+          oilseedLbPerBu !== undefined && oilseedLbPerBu > 0
+            ? Math.max(1, Math.round(rawBasePrice / oilseedLbPerBu))
+            : rawBasePrice;
         if (!(basePrice > 0)) {
           return {
             state,
@@ -762,6 +965,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             0,
             quantity,
             `Direct sale ${channel.name}: ${crop}`,
+            'cash',
+            true,
           );
           working = sale.state;
           if (labourCents > 0) {
@@ -831,6 +1036,9 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               quantity,
               priceCentsPerUnit: price,
               basePriceCentsPerUnit: basePrice,
+              ...(gradedRegisterPrice === undefined
+                ? {}
+                : { gradedRegisterPriceCentsPerKg: gradedRegisterPrice }),
               standing,
               nextStanding,
               labourCents,
@@ -848,7 +1056,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                     enablingTool: 'log_certification_record',
                   }),
               revenueCents: sale.revenueCents,
-              ...(finishedPrice === undefined ? {} : { ignoredArgs }),
+              saleUnit,
+              counterKey: key,
+              grade: directEffectiveGrade,
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
               remainingCapacity:
                 capacity === undefined
                   ? null

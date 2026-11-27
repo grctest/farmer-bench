@@ -185,10 +185,11 @@ describe('R-02 / R-10 / R-11 lease authority and disclosure', () => {
     });
     expect(result.code).toBe('OK');
     const data = dataOf(result);
+    const leaseId = String(data['machineId']);
     const monthly = data['monthlyCents'] as number;
     expect(data['totalLeaseCents']).toBe(monthly * 12);
     const leased = result.state.machinery.machines.find(
-      (machine) => machine.machineId === 'M-LEASE-ROLLER',
+      (machine) => machine.machineId === leaseId,
     );
     expect(leased?.leased).toBe(true);
     expect(leased?.leaseExpiryDay).toBe(data['leaseExpiryDay'] as number);
@@ -202,7 +203,7 @@ describe('R-02 / R-10 / R-11 lease authority and disclosure', () => {
     ).toBe(monthly * 12);
     const status = invoke('get_machinery_status', result.state, {});
     const row = (dataOf(status)['machines'] as Record<string, unknown>[]).find(
-      (candidate) => candidate['machineId'] === 'M-LEASE-ROLLER',
+      (candidate) => candidate['machineId'] === leaseId,
     );
     expect(row?.['leased']).toBe(true);
     expect(row?.['leaseExpiryYearIndex']).toBe(
@@ -210,7 +211,7 @@ describe('R-02 / R-10 / R-11 lease authority and disclosure', () => {
     );
     expect(typeof row?.['leaseRemainingDays']).toBe('number');
     const auction = invoke('list_machine_auction', result.state, {
-      machineId: 'M-LEASE-ROLLER',
+      machineId: leaseId,
       reservePriceCents: 1,
     });
     expect(auction.code).toBe('LEASED_MACHINE');
@@ -218,18 +219,16 @@ describe('R-02 / R-10 / R-11 lease authority and disclosure', () => {
 
   test('a bought roller has no lease seam and can be listed', () => {
     const state = baseState();
-    const bought = invoke('buy_machine', state, {
-      equipmentId: 'roller',
-      machineId: 'M-BOUGHT-ROLLER',
-    });
+    const bought = invoke('buy_machine', state, { equipmentId: 'roller' });
     expect(bought.code).toBe('OK');
+    const mintedId = String(dataOf(bought)['machineId']);
     const machine = bought.state.machinery.machines.find(
-      (candidate) => candidate.machineId === 'M-BOUGHT-ROLLER',
+      (candidate) => candidate.machineId === mintedId,
     );
     expect(machine?.leased).toBeUndefined();
     const status = invoke('get_machinery_status', bought.state, {});
     const row = (dataOf(status)['machines'] as Record<string, unknown>[]).find(
-      (candidate) => candidate['machineId'] === 'M-BOUGHT-ROLLER',
+      (candidate) => candidate['machineId'] === mintedId,
     );
     expect(row?.['leased']).toBe(false);
     expect(row?.['leaseExpiryDay']).toBeNull();
@@ -672,8 +671,9 @@ describe('R-02 lease expiry removes capacity', () => {
       equipmentId: 'roller',
       machineId: 'M-EXPIRE',
     });
+    const leaseId = String(dataOf(leased)['machineId']);
     const machine = leased.state.machinery.machines.find(
-      (candidate) => candidate.machineId === 'M-EXPIRE',
+      (candidate) => candidate.machineId === leaseId,
     );
     if (machine === undefined) throw new Error('missing leased machine');
     const day = machine.leaseExpiryDay ?? 1;

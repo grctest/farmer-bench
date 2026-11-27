@@ -13,6 +13,7 @@ import {
   manageBees,
   sellLivestockProduct,
 } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
+import { foodSafetyResidueLabToolEntries } from '../../../src/farmbench/tools/registry/food-safety-residue-lab.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -45,8 +46,16 @@ describe('apiary tools', () => {
     });
     expect(harvested.state.apiary[0]?.colony.honeyKg).toBeLessThan(1.5);
 
+    const saleState = {
+      ...harvested.state,
+      inventory: harvested.state.inventory.map((lot) =>
+        lot.productId === 'honey_extracted'
+          ? { ...lot, origin: { herdId: 'H-001', day: 1, yearIndex: 0 } }
+          : lot,
+      ),
+    };
     const sold = sellLivestockProduct(
-      harvested.state,
+      saleState,
       { product: 'honey_extracted', qty: 3 },
       { catalog },
     );
@@ -95,6 +104,7 @@ describe('apiary tools', () => {
         quantity: 3,
         unit: 'lb',
         valueCents: 1_500,
+        origin: { herdId: 'H-001', day: 1, yearIndex: 0 },
       },
     ];
     const inSeason = {
@@ -350,6 +360,7 @@ describe('apiary tools', () => {
           quantity: 3,
           unit: 'lb',
           valueCents: 1_500,
+          origin: { herdId: 'H-001', day: 1, yearIndex: 0 },
         },
       ],
     };
@@ -358,13 +369,24 @@ describe('apiary tools', () => {
       { product: 'honey_extracted', qty: 3 },
       { catalog },
     );
-    expect(blocked.code).toBe('HONEY_WITHDRAWAL_ACTIVE');
+    expect(blocked.code).toBe('HONEY_RESIDUE_VIOLATION');
     expect(
       blocked.state.inventory.find((lot) => lot.id === 'honey-lot')?.quantity,
     ).toBe(3);
+    const clearingTool = foodSafetyResidueLabToolEntries.find(
+      (entry) => entry.tool.name === 'clear_honey_residue',
+    );
+    if (clearingTool === undefined)
+      throw new Error('missing clear_honey_residue');
+    const cleared = clearingTool.tool.invoke(
+      held,
+      { colonyId: 'B-001', verified: true },
+      { catalog },
+    );
+    expect(cleared.code).toBe('OK');
     const released = sellLivestockProduct(
       {
-        ...held,
+        ...cleared.state,
         clock: { ...held.clock, ticks: (holdUntil ?? 0) + 1 },
       },
       { product: 'honey_extracted', qty: 3 },

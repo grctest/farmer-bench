@@ -326,7 +326,13 @@ export function applyCropNutrientUptake(
   };
 }
 
-/** Returns crop residues and removes only the net nutrients exported at harvest. */
+/**
+ * Returns crop residues and removes only the net nutrients exported at harvest.
+ * Purpose: repeat-cut flowers settle net bunch removals once per harvested
+ * yield; an unknown profile refuses settlement rather than silently exporting
+ * zero. Owner: crop nutrients; Sync: flower N/P/K per-bunch rows live in
+ * nutrient-demand's `NUTRIENT_REMOVALS` and bunch units are converted there.
+ */
 export function settleCropNutrientsAtHarvest(input: {
   readonly soil: SoilState;
   readonly cropId: string;

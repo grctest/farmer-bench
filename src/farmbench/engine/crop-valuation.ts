@@ -53,7 +53,17 @@ export function growingCropValueCents(stand: CropStand, acres: number): number {
   const biologicalYieldPerAcre =
     stand.biologicalYieldPerAcre ??
     stand.yieldPotentialPerAcre * stand.cumulativeQuality * progress;
-  return Math.round(biologicalYieldPerAcre * acres * netPrice);
+  const currentCutValue = Math.round(biologicalYieldPerAcre * acres * netPrice);
+  // Purpose: a repeat-cut flower stand still owns every uncut cycle of its
+  // annual plan, so its liquidation mark is the current cut scaled by cuts
+  // remaining, not a single per-cut crop. Owner: crop valuation. Sync: the
+  // counter and plan come from the persisted flowerCutting ledger only.
+  if (stand.flowerCutting === undefined) return currentCutValue;
+  const remainingCuts = Math.max(
+    0,
+    stand.flowerCutting.expectedCutsPerYear - stand.flowerCutting.cutsThisYear,
+  );
+  return Math.round(currentCutValue * remainingCuts);
 }
 
 /** Values established perennial crops for farm asset calculations. */

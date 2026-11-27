@@ -78,7 +78,7 @@ describe('wave 2 compliance fixes', () => {
     const readout = fsaPaymentReadout(state, { crop: 'corn' });
     expect(readout.arcBenchmarkValidation.status).toBe('verified');
     expect(readout.signupWindowOpen).toBe(false);
-    expect(readout.signupWindowUnenforced).toBe(true);
+    expect(readout.signupWindowUnenforced).toBe(false);
     expect(readout.grossPaymentCents).toBeGreaterThan(0);
 
     const tampered = fsaPaymentReadout(

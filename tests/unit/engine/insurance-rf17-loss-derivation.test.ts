@@ -53,9 +53,17 @@ function withAsset(
   };
 }
 
+/** A claim may only be reported on or before the current day. */
+function asOf(state: FarmState, day: number): FarmState {
+  return { ...state, clock: { ...state.clock, day } };
+}
+
 describe('RF-17 residual: lossCents is derived from recorded state', () => {
   test('a large loss with no supporting record is denied', async () => {
-    const state = await enroll('NC-NO-RECORD', 1_000_000, 1_000_000, 0);
+    const state = asOf(
+      await enroll('NC-NO-RECORD', 1_000_000, 1_000_000, 0),
+      2,
+    );
     const cashBefore = state.finance.cashCents;
     const claim = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-NO-RECORD',
@@ -74,7 +82,10 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
   });
 
   test('a supported loss settles at the documented amount and clamps a hint', async () => {
-    const state = await enroll('NC-BARN', 1_000_000, 1_000_000, 400_000);
+    const state = asOf(
+      await enroll('NC-BARN', 1_000_000, 1_000_000, 400_000),
+      2,
+    );
     const cashBefore = state.finance.cashCents;
     const claim = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-BARN',
@@ -108,7 +119,7 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
   });
 
   test('the sum-insured cap still holds', async () => {
-    const state = await enroll('NC-CAPPED', 100, 100, 5_000_000);
+    const state = asOf(await enroll('NC-CAPPED', 100, 100, 5_000_000), 2);
     const claim = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-CAPPED',
       lossDay: 1,

@@ -3,6 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
+  cdlGateForHaul,
+  FARM_CDL_EXEMPT_MILES,
+} from '../../../src/farmbench/engine/task-assignments.ts';
+import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
@@ -48,6 +52,7 @@ describe('one-off task dispatch ()', () => {
       kind: 'water_round',
       workerId,
       hours: 2,
+      targetId: 'F-001',
       instructionText: 'water stuff soon',
     });
     expect(vague.code).toBe('OK');
@@ -56,7 +61,7 @@ describe('one-off task dispatch ()', () => {
     expect(precisePayload['instructionQuality']).toBe('specific');
     expect(vaguePayload['instructionQuality']).toBe('vague');
     expect(vaguePayload['vagueReasons'] as readonly string[]).toContain(
-      'no_target',
+      'too_short',
     );
     // Same seed, consecutive taskSeq draws: both present, so the vague
     // multiplier shows up exactly in hours and pay.
@@ -151,6 +156,12 @@ describe('one-off task dispatch ()', () => {
     });
     expect(unsupervised.code).toBe('NEEDS_SUPERVISION');
 
+    const qualified = await invokeTool(session, 'manage_workforce', {
+      action: 'specialty',
+      workerId: lowId,
+      specialty: 'stockperson',
+    });
+    expect(qualified.code).toBe('OK');
     const supervised = await invokeTool(session, 'assign_task', {
       kind: 'lambing_watch',
       workerId: lowId,
@@ -240,7 +251,7 @@ describe('pay, retention and reliability levers ()', () => {
     const cheap = await invokeTool(session, 'hire_worker', {
       role: 'operator',
       skill: 0.5,
-      hourlyWageCents: 1500,
+      hourlyWageCents: 1800,
       reliabilityScore: 0.62,
       escalationContact: '555-0100',
     });
@@ -251,7 +262,7 @@ describe('pay, retention and reliability levers ()', () => {
     const outOfBand = await invokeTool(session, 'hire_worker', {
       role: 'operator',
       skill: 0.5,
-      hourlyWageCents: 1500,
+      hourlyWageCents: 1800,
       reliabilityScore: 0.4,
     });
     expect(outOfBand.code).toBe('VALIDATION_ERROR');
@@ -278,23 +289,38 @@ describe('overhead reserve scheduling discipline ()', () => {
       hourlyWageCents: 2000,
     });
     const wid = (hire.data as { id: string }).id;
+    const machineOperator = await invokeTool(session, 'manage_workforce', {
+      action: 'specialty',
+      workerId: wid,
+      specialty: 'machine_operator',
+    });
+    expect(machineOperator.code).toBe('OK');
+    expect(
+      (await invokeTool(session, 'buy_ppe', { ppeId: 'gloves', quantity: 2 }))
+        .code,
+    ).toBe('OK');
+    const fitted = await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
+    });
+    expect(fitted.code).toBe('OK');
     await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
       operation: 'till',
     });
     await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
-      operation: 'till',
+      operation: 'transport_machine',
     });
-    const machines = session.run.state.machinery.machines;
     const first = await invokeTool(session, 'activate_work_order', {
       id: 'WO-001',
-      machineId: machines[0]?.machineId,
+      machineId: 'row_crop_tractor_150',
       operatorId: 'W-owner',
     });
     const second = await invokeTool(session, 'activate_work_order', {
       id: 'WO-002',
-      machineId: machines[1]?.machineId,
+      machineId: 'utility_tractor_75',
       operatorId: wid,
     });
     expect(first.code).toBe('OK');
@@ -320,23 +346,38 @@ describe('overhead reserve scheduling discipline ()', () => {
       hourlyWageCents: 2000,
     });
     const wid = (hire.data as { id: string }).id;
+    const machineOperator = await invokeTool(session, 'manage_workforce', {
+      action: 'specialty',
+      workerId: wid,
+      specialty: 'machine_operator',
+    });
+    expect(machineOperator.code).toBe('OK');
+    expect(
+      (await invokeTool(session, 'buy_ppe', { ppeId: 'gloves', quantity: 2 }))
+        .code,
+    ).toBe('OK');
+    const fitted = await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
+    });
+    expect(fitted.code).toBe('OK');
     await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
       operation: 'till',
     });
     await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
-      operation: 'till',
+      operation: 'transport_machine',
     });
-    const machines = session.run.state.machinery.machines;
     await invokeTool(session, 'activate_work_order', {
       id: 'WO-001',
-      machineId: machines[0]?.machineId,
+      machineId: 'row_crop_tractor_150',
       operatorId: 'W-owner',
     });
     await invokeTool(session, 'activate_work_order', {
       id: 'WO-002',
-      machineId: machines[1]?.machineId,
+      machineId: 'utility_tractor_75',
       operatorId: wid,
     });
     expect(session.run.state.workOrders[0]?.status).toBe('active');
@@ -348,25 +389,46 @@ describe('overhead reserve scheduling discipline ()', () => {
 describe('CDL and roadside discipline ()', () => {
   test('non-CDL hauling past the exemption distance is blocked at dispatch', async () => {
     const { session, workerId } = await sessionWithWorker('delegation-f-3');
+    const qualified = await invokeTool(session, 'manage_workforce', {
+      action: 'specialty',
+      workerId,
+      specialty: 'machine_operator',
+    });
+    expect(qualified.code).toBe('OK');
+    expect(
+      (await invokeTool(session, 'buy_ppe', { ppeId: 'gloves', quantity: 2 }))
+        .code,
+    ).toBe('OK');
     await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
       operation: 'haul',
     });
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    const blocked = await invokeTool(session, 'activate_work_order', {
+    const machineId = session.run.state.machinery.machines.find((machine) =>
+      machine.equipmentId?.startsWith('grain_truck'),
+    )?.machineId;
+    // A caller-supplied distance is discarded: the exemption reads the
+    // order's persisted destination, so a short run dispatches untouched.
+    const dispatched = await invokeTool(session, 'activate_work_order', {
       id: 'WO-001',
       machineId,
       operatorId: workerId,
       distanceKm: 300,
     });
-    expect(blocked.code).toBe('REGULATORY_BLOCK');
-    // Short elevator runs stay inside the exemption and dispatch fine.
-    const short = await invokeTool(session, 'activate_work_order', {
-      id: 'WO-001',
-      machineId,
-      operatorId: workerId,
+    expect(dispatched.code).toBe('OK');
+    // The shared gate still refuses a genuinely long non-CDL haul.
+    const gate = cdlGateForHaul({
+      distanceKm: 300,
+      exemptMiles: FARM_CDL_EXEMPT_MILES,
+      certifications: [],
     });
-    expect(short.code).toBe('OK');
+    expect(gate.code).toBe('REGULATORY_BLOCK');
+    expect(
+      cdlGateForHaul({
+        distanceKm: 300,
+        exemptMiles: FARM_CDL_EXEMPT_MILES,
+        certifications: ['cdl'],
+      }).code,
+    ).toBe('OK');
     expect(session.run.state.workOrders[0]?.status).toBe('active');
   });
 
@@ -377,14 +439,45 @@ describe('CDL and roadside discipline ()', () => {
       role: 'operator',
       skill: 1,
       hourlyWageCents: 2500,
-      certifications: ['cdl'],
     });
     const cdlId = (hire.data as { id: string }).id;
+    // Credentials are earned through the paid exam, with its retry cooldown.
+    const firstExam = await invokeTool(session, 'manage_workforce', {
+      action: 'certify',
+      workerId: cdlId,
+      certification: 'cdl',
+    });
+    expect(['OK', 'CERT_EXAM_FAILED']).toContain(firstExam.code);
+    if (firstExam.code !== 'OK') {
+      const nextDay = (firstExam.data as { nextAttemptDay: number })
+        .nextAttemptDay;
+      while (session.run.state.clock.day < nextDay) {
+        await invokeTool(session, 'advance_one_day');
+      }
+      const retry = await invokeTool(session, 'manage_workforce', {
+        action: 'certify',
+        workerId: cdlId,
+        certification: 'cdl',
+      });
+      expect(retry.code).toBe('OK');
+    }
+    const qualified = await invokeTool(session, 'manage_workforce', {
+      action: 'specialty',
+      workerId: cdlId,
+      specialty: 'machine_operator',
+    });
+    expect(qualified.code).toBe('OK');
+    expect(
+      (await invokeTool(session, 'buy_ppe', { ppeId: 'gloves', quantity: 2 }))
+        .code,
+    ).toBe('OK');
     await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
       operation: 'haul',
     });
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
+    const machineId = session.run.state.machinery.machines.find((machine) =>
+      machine.equipmentId?.startsWith('grain_truck'),
+    )?.machineId;
     const cleared = await invokeTool(session, 'activate_work_order', {
       id: 'WO-001',
       machineId,
@@ -408,8 +501,8 @@ describe('contractor spec and cancellation discipline ()', () => {
       acres: 10,
       boundaryId: 'B-NORTH',
       grade: 'A',
-      startDay: 200,
-      endDay: 207,
+      startDay: 50,
+      endDay: 57,
     });
     expect(booked.code).toBe('OK');
     const data = booked.data as Record<string, unknown>;
@@ -488,17 +581,18 @@ describe('behind-the-machine verification ()', () => {
         },
       },
     };
-    const sprayer = session.run.state.machinery.machines.find(
-      (candidate) => candidate.equipmentId === 'sprayer_pull_60ft',
-    )?.machineId;
-    expect(sprayer).toBeDefined();
-    const hire = await invokeTool(session, 'hire_worker', {
-      role: 'operator',
-      skill: 1,
-      hourlyWageCents: 2000,
-      certifications: ['sprayer_applicator'],
+    const sprayer = 'row_crop_tractor_150';
+    const fitted = await invokeTool(session, 'configure_machine', {
+      machineId: sprayer,
+      attachmentId: 'sprayer_pull_60ft',
+      operation: 'spray',
     });
-    const wid = (hire.data as { id: string }).id;
+    expect(fitted.code).toBe('OK');
+    const ppe = await invokeTool(session, 'buy_ppe', {
+      ppeId: 'applicator_respirator',
+      quantity: 1,
+    });
+    expect(ppe.code).toBe('OK');
 
     const preciseSpray = await invokeTool(session, 'spray_field', {
       field_id: 'F-001',
@@ -506,7 +600,7 @@ describe('behind-the-machine verification ()', () => {
       rate_l_ac: 1.5,
       acres: 40,
       machine_id: sprayer,
-      operator: wid,
+      operator: 'W-owner',
       nozzleId: 'XR-11004',
       pressurePsi: 40,
       boomHeightM: 0.5,
@@ -516,6 +610,7 @@ describe('behind-the-machine verification ()', () => {
     });
     expect(['OK', 'QUEUED']).toContain(preciseSpray.code);
     const priorId = (preciseSpray.data as { id: string }).id;
+    await invokeTool(session, 'advance_one_day');
     session.run = {
       ...session.run,
       state: {
@@ -542,26 +637,64 @@ describe('behind-the-machine verification ()', () => {
     const passed = await invokeTool(session, 'verify_field', {
       workOrderId: priorId,
       machineId: sprayer,
-      operatorId: wid,
+      operatorId: 'W-owner',
       instructionText: 'Run the coverage check behind the sprayer on F-001',
     });
     expect(passed.code).toBe('OK');
     expect((passed.data as { finding: string }).finding).toBe('PASS');
     expect((passed.data as { auditId: string }).auditId).toBeDefined();
 
+    // Reset the post-spray stamps and reopen the smoke window so the second
+    // pass isolates wording/coverage rather than PHI/REI/plant-back gates.
+    const reopenedWindow = session.run.state.extendedSystems?.workWindow;
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        workOrders: session.run.state.workOrders.filter(
+          (order) => order.id !== priorId,
+        ),
+        extendedSystems: {
+          ...session.run.state.extendedSystems,
+          workWindow: {
+            ...reopenedWindow,
+            today: {
+              yearIndex: session.run.state.clock.yearIndex,
+              day: session.run.state.clock.day,
+              smokeIndex: 0,
+              lightningWindow: false,
+              restartDelayHours: reopenedWindow?.today.restartDelayHours ?? 0,
+            },
+          },
+        },
+        fields: session.run.state.fields.map(
+          ({
+            rei: _rei,
+            plantBackAppliedDay: _pbDay,
+            plantBackRequiredDays: _pbDays,
+            sprayRateByProduct: _rates,
+            ...field
+          }) => field,
+        ),
+      },
+    };
+
     const vagueSpray = await invokeTool(session, 'spray_field', {
       field_id: 'F-001',
       product_id: 'herbicide-broadleaf',
       rate_l_ac: 1.5,
       acres: 1,
+      machine_id: sprayer,
+      operator: 'W-owner',
       instructionText: 'spray it',
     });
     expect(vagueSpray.code).toBe('OK');
+    await invokeTool(session, 'advance_one_day');
     const caught = await invokeTool(session, 'verify_field', {
       workOrderId: (vagueSpray.data as { id: string }).id,
       checkKind: 'coverage_check',
       machineId: sprayer,
-      operatorId: wid,
+      operatorId: 'W-owner',
     });
     expect(caught.code).toBe('OK');
     expect((caught.data as { finding: string }).finding).toBe('ISSUE_FOUND');

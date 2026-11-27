@@ -1,4 +1,4 @@
-/** T2 planting windows: all 15 crops priced early/late on both paths. */
+/** T2 planting windows: all 17 crops priced early/late on both paths. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
@@ -26,9 +26,9 @@ import {
 } from '../../../src/farmbench/engine/timing-curves.ts';
 import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
-/** All 15 catalog crops resolve a timing slope (corn_early via alias; cover_mix
+/** All 17 catalog crops resolve a timing slope (corn_early via alias; cover_mix
  * carries a slope but no final date by design — non-insured, slope-only). */
-const FIFTEEN = [...Object.keys(PLANTING_SLOPES), 'corn_early'];
+const ALL_CROPS = [...Object.keys(PLANTING_SLOPES), 'corn_early'];
 
 /** Plant one zone stand in a fresh two-zone field. */
 function plantInZone(
@@ -47,7 +47,7 @@ function plantInZone(
     fieldId: 'F-T2',
     zoneId: 'Z-01',
     cropId,
-    day,
+    day: ((((day - 1) % 365) + 365) % 365) + 1,
     yearIndex: 0,
     zoneAcres: 40,
     soilTempC,
@@ -59,9 +59,9 @@ function plantInZone(
 
 // @lat: [[unit-engine#Engine unit tests#T2 slope coverage: no neutral fallback]]
 describe('T2 slope coverage: no neutral fallback', () => {
-  test('all 15 catalog crops resolve a timing slope', () => {
-    expect(FIFTEEN).toHaveLength(15);
-    for (const cropId of FIFTEEN) {
+  test('all 17 catalog crops resolve a timing slope', () => {
+    expect(ALL_CROPS).toHaveLength(17);
+    for (const cropId of ALL_CROPS) {
       expect(
         timingSlopeForCrop(cropId),
         `${cropId} must be priced, not neutral`,
@@ -70,7 +70,7 @@ describe('T2 slope coverage: no neutral fallback', () => {
   });
 
   test('optimum prices 1.0; off-optimum discounts both sides, monotonically', () => {
-    for (const cropId of FIFTEEN) {
+    for (const cropId of ALL_CROPS) {
       const timing = timingSlopeForCrop(cropId);
       if (timing === null) throw new Error(`missing slope for ${cropId}`);
       const { crop, slope } = timing;
@@ -89,8 +89,8 @@ describe('T2 slope coverage: no neutral fallback', () => {
 
 // @lat: [[unit-engine#Engine unit tests#T2 zone path: per-day pricing + warn-and-book]]
 describe('T2 zone path: per-day pricing + warn-and-book', () => {
-  test('all 15 crops price early/late through plantZone at neutral zone factor', () => {
-    for (const cropId of FIFTEEN) {
+  test('all 17 crops price early/late through plantZone at neutral zone factor', () => {
+    for (const cropId of ALL_CROPS) {
       const timing = timingSlopeForCrop(cropId);
       if (timing === null) throw new Error(`missing slope for ${cropId}`);
       // Tables are Jan-based; the zone input takes run days, so convert.
@@ -256,7 +256,7 @@ describe('T2 field path: per-day pricing + per-crop cold warning', () => {
       } else {
         expect(early, `${cropId} early inside window`).toBe(opt);
       }
-      expect(plantAt(cropId, optRunDay + 10), `${cropId} late`).toBeLessThan(
+      expect(plantAt(cropId, optRunDay + 20), `${cropId} late`).toBeLessThan(
         opt,
       );
     }

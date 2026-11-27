@@ -1,14 +1,14 @@
 [
   {
     "name": "file_force_majeure",
-    "description": "File a force-majeure record from validated weather evidence. Requires a stated evidence argument plus positive zero-trafficability ticks and a qualifying window; the record is the state source read by claim_force_majeure and get_force_majeure. Caller booleans are ignored.",
+    "description": "File a force-majeure record from validated weather evidence. Tick counts are derived from non-trafficable field state; caller tick arguments are ignored and reported in ignoredArgs. The record is the state source read by claim_force_majeure and get_force_majeure.",
     "domain": "compliance",
     "action": "file_force_majeure",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "file_force_majeureInput",
-      "description": "File a force-majeure record from validated weather evidence. Requires a stated evidence argument plus positive zero-trafficability ticks and a qualifying window; the record is the state source read by claim_force_majeure and get_force_majeure. Caller booleans are ignored.",
+      "description": "File a force-majeure record from validated weather evidence. Tick counts are derived from non-trafficable field state; caller tick arguments are ignored and reported in ignoredArgs. The record is the state source read by claim_force_majeure and get_force_majeure.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

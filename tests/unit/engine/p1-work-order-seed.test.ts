@@ -57,7 +57,7 @@ describe('P1 planting seed timing', () => {
     const seedLotAfter = session.run.state.inventory.find(
       (lot) => lot.productId === 'seed-corn_early',
     );
-    expect(seedLotAfter?.quantity).toBe((seedLotBefore?.quantity ?? 0) - 10);
+    expect(seedLotAfter?.quantity).toBe(seedLotBefore?.quantity ?? 0);
     expect(session.run.state.finance.cashCents).toBe(cashBefore);
     expect(session.run.state.ledger.postings.length).toBe(ledgerBefore);
   });

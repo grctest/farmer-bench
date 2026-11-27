@@ -57,6 +57,7 @@ function milkLot(
   id: string,
   quantity: number,
   result?: ResidueTestResult,
+  originHerdId = 'H-001',
 ): InventoryLotState {
   return {
     id,
@@ -64,7 +65,7 @@ function milkLot(
     quantity,
     unit: 'lb',
     valueCents: 4200,
-    origin: { herdId: 'H-001', day: 1, yearIndex: 0 },
+    origin: { herdId: originHerdId, day: 1, yearIndex: 0 },
     ...(result === undefined ? {} : { residueTestResult: result }),
   };
 }
@@ -179,7 +180,7 @@ describe('FSL-01 residue-lab service', () => {
 
   test('negative: active withdrawal rejects the screen without a fee', async () => {
     const state = withHerd(
-      withLots(await base(), [milkLot('M-02', 10)]),
+      withLots(await base(), [milkLot('M-02', 10, undefined, 'H-DAIRY')]),
       dairyHerd(100),
     );
     const run = invoke('run_residue_test', state, {
@@ -347,7 +348,7 @@ describe('FSL-04 product-matched withdrawal preview', () => {
 
   test('negative: a treated dairy cow matches the milk preview', async () => {
     const state = withHerd(
-      withLots(await base(), [milkLot('M-31', 10)]),
+      withLots(await base(), [milkLot('M-31', 10, undefined, 'H-DAIRY')]),
       dairyHerd(100),
     );
     const preview = invoke('get_residue_status', state, { productId: 'milk' });

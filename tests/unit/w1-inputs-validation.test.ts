@@ -71,19 +71,19 @@ describe('w1 input validation', () => {
     expect(session.run.state.scheduled).toHaveLength(scheduledBefore);
   });
 
-  test('no shock and neutral rationing emit no ETA-revision notice', async () => {
+  test('neutral rationing short fill emits an ETA-revision notice naming no shock', async () => {
     for (const records of [undefined, [rationShock('neutral_crunch', 100)]]) {
       const session = await sessionWith('w1-eta-neutral', records);
       const ordered = await invokeTool(session, 'order_input', {
         product: 'fertilizer-n',
         quantity: 100,
       });
-      expect(ordered.code).toBe('OK');
-      expect(
-        session.run.state.notices.filter(
-          (notice) => notice.code === 'INPUT_ETA_REVISED',
-        ),
-      ).toHaveLength(0);
+      expect(ordered.code).toBe('PARTIAL_FILL');
+      const notices = session.run.state.notices.filter(
+        (notice) => notice.code === 'INPUT_ETA_REVISED',
+      );
+      expect(notices).toHaveLength(1);
+      expect(notices[0]?.message).not.toContain('neutral_crunch');
     }
   });
 

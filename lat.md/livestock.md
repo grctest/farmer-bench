@@ -8,13 +8,13 @@ Livestock is optional per run and scales from herd aggregates to cohorts and ind
 
 Herd-level state covers head count, feed, health, and production per species.
 
-[[src/farmbench/engine/state/herd-state.ts#HerdState]] is the core shape, and [[src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS]] bounds capacity. [[src/farmbench/engine/livestock.ts#updateLivestock]] and [[src/farmbench/engine/livestock.ts#mortalityCheck]] run the daily update through [[src/farmbench/engine/livestock.ts#createLivestockSystem]], while [[src/farmbench/engine/livestock-tick.ts#advanceHerdForTick]] advances a herd within a tick. `get_herd_status` publishes each herd's ledger-derived care ages, neglect flag and reasons from [[src/farmbench/engine/care.ts#careStatus]], so an agent can see due feed, water, bedding, vet and inspection work without hidden truth.
+[[src/farmbench/engine/state/herd-state.ts#HerdState]] is the core shape, and [[src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS]] bounds capacity. [[src/farmbench/engine/livestock.ts#updateLivestock]] and [[src/farmbench/engine/livestock.ts#mortalityCheck]] are compatibility shims; the live daily path is [[src/farmbench/engine/livestock-tick.ts#advanceHerdForTick]] through [[src/farmbench/engine/livestock-tick-helpers.ts#settleMortality]], which settles integer head loss and the mortality debt. [[src/farmbench/engine/calibrated-livestock.ts#survivorsAfterDays]] projects surviving head from the calibrated baseline and is advisory only — it is not the settlement authority inside `settleMortality`, so never credit it with an actual death or sale. `get_herd_status` publishes each herd's ledger-derived care ages, neglect flag and reasons from [[src/farmbench/engine/care.ts#careStatus]], so an agent can see due feed, water, bedding, vet and inspection work without hidden truth.
 
 ## Detail levels
 
 Cohort and individual detail add genetics, growth, disease, and welfare resolution.
 
-[[src/farmbench/engine/livestock-detail-tick.ts#advanceHerdDetail]] drives finer simulation when the run selects cohort or individual detail via [[src/farmbench/engine/run-config.ts#resolveLivestockDetail]]. Feed, ration, breeding, health, and welfare modules operate on the same herd state, so detail upgrades never fork the scoring path.
+[[src/farmbench/engine/livestock-detail-tick.ts#advanceHerdDetail]] drives finer simulation when the run selects cohort or individual detail via [[src/farmbench/engine/run-config.ts#resolveLivestockDetail]]. Feed, ration, breeding, health, and welfare modules operate on the same herd state, so detail upgrades never fork the scoring path. [[src/farmbench/engine/livestock-growth.ts#advanceReproduction]] is an advisory one-step reproduction projection (sow 114-day gestation, 10-piglet litter); the live breeding authority is [[src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation]] on the Night tick and [[src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight]] for timed AI. Do not attribute a farrowing or conception to the growth-curve helper alone.
 
 ## Apiary
 

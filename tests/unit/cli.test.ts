@@ -15,6 +15,34 @@ import {
   writeRunResultRecord,
 } from '../../src/farmbench/runner/results.ts';
 
+function validScore(total: number) {
+  const nav = {
+    cash: total,
+    inventory: 0,
+    machinery: 0,
+    structures: 0,
+    livestock: 0,
+    apiary: 0,
+    growingCrops: 0,
+    perennialStands: 0,
+    land: 0,
+    receivables: 0,
+    prepaidExpenses: 0,
+    coopEquity: 0,
+    termLoanDebt: 0,
+    debt: 0,
+    obligations: 0,
+    total,
+  };
+  return {
+    opening: nav,
+    terminal: nav,
+    profitCents: 0,
+    profitable: false,
+    outcome: 'completed' as const,
+  };
+}
+
 // @lat: [[unit#Unit test suite#CLI]]
 describe('CLI', () => {
   test('prints help and version', async () => {
@@ -160,8 +188,8 @@ describe('CLI', () => {
       kind: 'catalog_check',
       counts: {
         calendarCheckpoints: 20,
-        crops: 15,
-        grainHandlingProfiles: 14,
+        crops: 17,
+        grainHandlingProfiles: 16,
       },
     });
     expect(result.catalogHash).toMatch(/^[0-9a-f]{64}$/);
@@ -180,7 +208,7 @@ describe('CLI', () => {
             provider: 'test',
             modelKey: 'model',
           },
-          scoreFarmRun(run.state, run.state, 'completed'),
+          validScore(run.state.finance.cashCents),
         ),
       );
 

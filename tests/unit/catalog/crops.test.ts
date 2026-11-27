@@ -11,9 +11,9 @@ const cropCatalogInput = await loadCropCatalog();
 
 // @lat: [[unit-catalog#Catalog unit tests#crop catalog]]
 describe('crop catalog', () => {
-  test('validates all 15 explicit crop definitions and preserves special cases', () => {
+  test('validates all 17 explicit crop definitions and preserves special cases', () => {
     const catalog = parseCropCatalog(cropCatalogInput);
-    expect(catalog.crops).toHaveLength(15);
+    expect(catalog.crops).toHaveLength(17);
     expect(catalog.crops.map((crop) => crop.id)).toEqual([
       'alfalfa',
       'barley',
@@ -21,6 +21,7 @@ describe('crop catalog', () => {
       'corn',
       'corn_early',
       'cover_mix',
+      'cut_flowers',
       'dry_bean',
       'oats',
       'potato',
@@ -29,6 +30,7 @@ describe('crop catalog', () => {
       'soybean',
       'sugar_beet',
       'sunflower',
+      'sunflower_flowers',
       'winter_wheat',
     ]);
     expect(

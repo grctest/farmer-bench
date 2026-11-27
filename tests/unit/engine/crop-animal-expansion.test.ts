@@ -72,6 +72,29 @@ function ownedParcels<T extends FarmState>(state: T): T {
   };
 }
 
+/** Advances a stocked pond through real Night ticks, caring every third day. */
+function growPond(
+  state: FarmState,
+  pondId: string,
+  startClock: FarmState['clock'],
+  nights: number,
+): FarmState {
+  let current = state;
+  for (let index = 0; index < nights; index += 1) {
+    const clock = {
+      ...startClock,
+      day: startClock.day + index,
+      phase: 'night' as const,
+    };
+    if (index % 3 === 0) {
+      const cared = careForFishPond(current, pondId, clock);
+      if (cared.ok) current = cared.state;
+    }
+    current = advanceAquacultureNight(current, clock, 'pond-grow');
+  }
+  return current;
+}
+
 /** Harvest work orders must be active before a pond can be harvested. */
 function activeOrder<T extends FarmState>(state: T, workOrderId: string): T {
   return {
@@ -401,15 +424,20 @@ describe('crop and animal expansion', () => {
     expect(built.ok).toBe(true);
     if (!built.ok) throw new TypeError('pond failed');
     const pondId = built.pondId ?? '';
-    const stocked = stockFishPond(built.state, pondId, 100, rich.clock);
+    const stocked = stockFishPond(built.state, pondId, 100, {
+      ...rich.clock,
+      day: 100,
+    });
     expect(stocked.ok).toBe(true);
     if (!stocked.ok) throw new TypeError('stock failed');
-    const matureClock = { ...rich.clock, yearIndex: 1, day: 30 };
-    const booked = createFishHarvestWorkOrder(
+    const grown = growPond(
       stocked.state,
       pondId,
-      matureClock,
+      { ...rich.clock, day: 100 },
+      120,
     );
+    const matureClock = { ...rich.clock, yearIndex: 1, day: 30 };
+    const booked = createFishHarvestWorkOrder(grown, pondId, matureClock);
     expect(booked.ok).toBe(true);
     if (!booked.ok) throw new TypeError('work order failed');
     const ready = activeOrder(booked.state, booked.workOrderId ?? '');
@@ -468,7 +496,7 @@ describe('crop and animal expansion', () => {
       built.state,
       pondId,
       MAX_FINGERLINGS_PER_ACRE + 1,
-      rich.clock,
+      { ...rich.clock, day: 100 },
     );
     expect(failureCode(overCap)).toBe('FINGERLING_CAP_EXCEEDED');
     expect((overCap as { enablingTool?: string }).enablingTool).toBe(
@@ -478,7 +506,10 @@ describe('crop and animal expansion', () => {
       ...built.state,
       finance: { ...built.state.finance, cashCents: 0 },
     };
-    const short = stockFishPond(broke, pondId, 10, rich.clock);
+    const short = stockFishPond(broke, pondId, 10, {
+      ...rich.clock,
+      day: 100,
+    });
     expect(failureCode(short)).toBe('INSUFFICIENT_FUNDS');
     expect((short as { enablingTool?: string }).enablingTool).toBe(
       'borrow_operating_line',
@@ -499,7 +530,10 @@ describe('crop and animal expansion', () => {
     );
     if (!built.ok) throw new TypeError('pond failed');
     const pondId = built.pondId ?? '';
-    const stocked = stockFishPond(built.state, pondId, 100, rich.clock);
+    const stocked = stockFishPond(built.state, pondId, 100, {
+      ...rich.clock,
+      day: 60,
+    });
     if (!stocked.ok) throw new TypeError('stock failed');
     expect(advanceAquacultureNight(stocked.state, rich.clock, 'seed')).toBe(
       stocked.state,
@@ -536,20 +570,25 @@ describe('crop and animal expansion', () => {
     );
     if (!built.ok) throw new TypeError('pond failed');
     const pondId = built.pondId ?? '';
-    const stocked = stockFishPond(built.state, pondId, 10, rich.clock);
+    const stocked = stockFishPond(built.state, pondId, 10, {
+      ...rich.clock,
+      day: 100,
+    });
     if (!stocked.ok) throw new TypeError('stock failed');
+    const grown = growPond(
+      stocked.state,
+      pondId,
+      { ...rich.clock, day: 100 },
+      120,
+    );
     const matureClock = { ...rich.clock, yearIndex: 1, day: 30 };
-    const unbooked = harvestFishPond(stocked.state, pondId, matureClock);
+    const unbooked = harvestFishPond(grown, pondId, matureClock);
     expect(failureCode(unbooked)).toBe('WORK_ORDER_REQUIRED');
     expect((unbooked as { enablingTool?: string }).enablingTool).toBe(
       'harvest_fish_pond',
     );
 
-    const firstOrder = createFishHarvestWorkOrder(
-      stocked.state,
-      pondId,
-      matureClock,
-    );
+    const firstOrder = createFishHarvestWorkOrder(grown, pondId, matureClock);
     if (!firstOrder.ok) throw new TypeError('first order failed');
     const first = harvestFishPond(
       activeOrder(firstOrder.state, firstOrder.workOrderId ?? ''),
@@ -565,11 +604,8 @@ describe('crop and animal expansion', () => {
     expect(restocked.ok).toBe(true);
     if (!restocked.ok) throw new TypeError('restock failed');
     const laterClock = { ...matureClock, day: 200 };
-    const secondOrder = createFishHarvestWorkOrder(
-      restocked.state,
-      pondId,
-      laterClock,
-    );
+    const regrown = growPond(restocked.state, pondId, matureClock, 120);
+    const secondOrder = createFishHarvestWorkOrder(regrown, pondId, laterClock);
     if (!secondOrder.ok) throw new TypeError('second order failed');
     const second = harvestFishPond(
       activeOrder(secondOrder.state, secondOrder.workOrderId ?? ''),
@@ -619,6 +655,13 @@ describe('crop and animal expansion', () => {
     expect(
       (await invokeTool(session, 'get_fish_pond_status', {})).data,
     ).toMatchObject({ ponds: [{ id: pondId }] });
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, day: 100 },
+      },
+    };
     expect(
       (
         await invokeTool(session, 'stock_fish_pond', {
@@ -627,11 +670,17 @@ describe('crop and animal expansion', () => {
         })
       ).code,
     ).toBe('OK');
+    const grown = growPond(
+      session.run.state,
+      pondId,
+      { ...session.run.state.clock, day: 100 },
+      120,
+    );
     session.run = {
       ...session.run,
       state: {
-        ...session.run.state,
-        clock: { ...session.run.state.clock, yearIndex: 1, day: 30 },
+        ...grown,
+        clock: { ...grown.clock, yearIndex: 1, day: 30 },
       },
     };
     const queued = await invokeTool(session, 'harvest_fish_pond', { pondId });

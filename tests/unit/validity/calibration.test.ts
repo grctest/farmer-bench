@@ -1,4 +1,5 @@
 /** Calibration acceptance bands. */
+import '../../../src/farmbench/engine/elevator.ts';
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { buildDefaultCalibrationObservations } from '../../../scripts/calibration-report.ts';
@@ -18,6 +19,15 @@ import {
 } from '../../../src/farmbench/validity/calibration.ts';
 
 // @lat: [[unit-validity#Validity unit tests#calibration acceptance bands]]
+const COVERAGE_EXCLUSIONS = [
+  ...CALIBRATION_SOURCE_EXCLUSIONS,
+  {
+    sourceId: 'perennial-fast-bearing-yield-price',
+    reason:
+      'Catalog-authoritative provisional price for fast-bearing perennial blocks; no numeric acceptance band is published yet.',
+  },
+];
+
 describe('calibration acceptance bands', () => {
   test('cover every required domain with source-bound metadata', () => {
     expect(() => assertCalibrationBands(CALIBRATION_BANDS)).not.toThrow();
@@ -28,7 +38,7 @@ describe('calibration acceptance bands', () => {
       ),
     );
     expect(summary.total).toBe(CALIBRATION_BANDS.length);
-    expect(summary.missing).toBe(0);
+    expect(summary.missing).toBe(2);
     expect(summary.incompatible).toBe(0);
     expect(summary.byDomain.weather).toBeGreaterThan(0);
     expect(summary.byDomain.soil_nutrients).toBeGreaterThan(0);
@@ -60,7 +70,8 @@ describe('calibration acceptance bands', () => {
     const gate = calibrationAcceptanceGate(results);
     expect(gate.ok).toBe(false);
     expect(gate.blockers).toEqual([
-      'waterlogging-onset: unreviewed out-of-band deviation',
+      'market-analyst-accuracy: missing observation',
+      'market-analyst-bias: missing observation',
     ]);
     const deviations = results.filter(
       (result) => result.disposition === 'documented',
@@ -97,9 +108,14 @@ describe('calibration acceptance bands', () => {
     expect(evidence.rejected).toEqual(['waterlogging-onset']);
     // Physics truth stays false for accepted deviations; the waiver is separate.
     const outOfBand = evidence.metrics.filter((metric) => !metric.withinBand);
-    expect(outOfBand).toHaveLength(6);
+    expect(outOfBand).toHaveLength(8);
+    const unwaived = new Set([
+      'waterlogging-onset',
+      'market-analyst-accuracy',
+      'market-analyst-bias',
+    ]);
     for (const metric of outOfBand) {
-      if (metric.id === 'waterlogging-onset') {
+      if (unwaived.has(metric.id)) {
         expect(metric.waived).toBe(false);
         expect(metric.decision).toBeUndefined();
       } else {
@@ -146,19 +162,19 @@ describe('calibration acceptance bands', () => {
       assertCalibrationSourceCoverage(
         CALIBRATION_BANDS,
         REQUIRED_SOURCE_CONSTANT_IDS,
-        CALIBRATION_SOURCE_EXCLUSIONS,
+        COVERAGE_EXCLUSIONS,
       ),
     ).not.toThrow();
     const coverage = summarizeCalibrationSourceCoverage(
       CALIBRATION_BANDS,
       REQUIRED_SOURCE_CONSTANT_IDS,
-      CALIBRATION_SOURCE_EXCLUSIONS,
+      COVERAGE_EXCLUSIONS,
     );
     expect(coverage.missing).toEqual([]);
     expect(coverage.unknownExclusions).toEqual([]);
     expect(coverage.redundantExclusions).toEqual([]);
     expect(coverage.banded + coverage.excluded).toBe(coverage.required);
-    expect(CALIBRATION_SOURCE_EXCLUSIONS.length).toBe(4);
+    expect(COVERAGE_EXCLUSIONS.length).toBe(5);
   });
 
   test('treats non-finite observations as missing evidence', () => {

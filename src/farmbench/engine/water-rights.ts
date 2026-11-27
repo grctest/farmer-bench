@@ -2,7 +2,7 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
-import { isEventActive } from './events.ts';
+import { eventSeverityMagnitude, isEventActive } from './events.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { FieldState as FieldStateDecl } from './state/field-state.ts';
@@ -199,7 +199,13 @@ export function ensureFieldWater(
   return { water: next, right, well };
 }
 
-/** Adds a purchased catalog right and matching well for a field. */
+/**
+ * Adds a purchased catalog right and matching well for a field.
+ * Purpose: one non-destructive write of a priced right and its capacity seam.
+ * Owner: engine/water-rights.ts. Sync: capacity must be finite and >0 because
+ * `assertWater` rejects a zero-capacity well at every state boundary; callers
+ * must reject a drought-unavailable source before reaching this write.
+ */
 export function acquireWaterRight(
   water: WaterState | undefined,
   field: FieldState,
@@ -209,6 +215,12 @@ export function acquireWaterRight(
   day = 1,
   capacityLpm?: number,
 ): ResolvedFieldWater {
+  if (
+    capacityLpm !== undefined &&
+    (!Number.isFinite(capacityLpm) || capacityLpm <= 0)
+  ) {
+    throw new RangeError('purchased well capacity must be finite and positive');
+  }
   const base = normalizeWater(
     water ?? { rights: [], wells: [], irrigationEvents: [] },
     yearIndex,
@@ -226,10 +238,7 @@ export function acquireWaterRight(
   const well: WellCapacityState = {
     id: wellId(field.id),
     waterRightId: right.id,
-    capacityLpm:
-      capacityLpm === undefined || !Number.isFinite(capacityLpm)
-        ? source.maxFlowLpm
-        : Math.max(0, capacityLpm),
+    capacityLpm: capacityLpm ?? source.maxFlowLpm,
     pumpEfficiency: 0.65,
     energyKwhPerMl: source.energyKwhPerMl,
     condition: 100,
@@ -252,12 +261,20 @@ export function acquireWaterRight(
 }
 
 // @lat: [[land-water#Land, leases, and water#Irrigation timing]]
-/** Well capacity expressed as millimetres of applied depth over the requested acres. */
+/**
+ * Well capacity expressed as millimetres of applied depth over the requested acres.
+ * Purpose: the single transient drought discount shared by feasibility and
+ * settlement. Owner: engine/water-rights.ts. Sync: design capacity is permanent
+ * positive state; a zero/NaN capacity is a rejected invariant, not a dry well.
+ */
 export function wellCapacityMm(
   well: WellCapacityState,
   acres: number,
   droughtSeverity = 0,
 ): number {
+  if (!Number.isFinite(well.capacityLpm) || well.capacityLpm <= 0) {
+    throw new RangeError('well capacity must be finite and positive');
+  }
   if (!Number.isFinite(acres) || acres <= 0) return 0;
   const condition = clamp(well.condition ?? 100, 0, 100) / 100;
   const severity = clamp(droughtSeverity, 0, 1);
@@ -267,9 +284,22 @@ export function wellCapacityMm(
   return litresPerDay / (acres * LITRES_PER_ACRE_MM);
 }
 
-/** Drought severity in 0..1 from the active farm events and clock. */
+/**
+ * Drought severity in 0..1 from the active farm events and clock.
+ * Purpose: drives the published graded cuts once, for advice and settlement.
+ * Owner: engine/water-rights.ts. Sync: the event-present flag is the gate, the
+ * event's severity band (with compound amplification) is the magnitude; an
+ * absent event stays 0 and the shipped high-severity drought stays 1.
+ */
 export function droughtSeverityForState(state: FarmState): number {
-  return isEventActive(state.events, 'drought', state.clock.ticks) ? 1 : 0;
+  if (!isEventActive(state.events, 'drought', state.clock.ticks)) return 0;
+  const active = state.events.find(
+    (event) =>
+      event.eventId === 'drought' &&
+      event.startTick <= state.clock.ticks &&
+      state.clock.ticks < event.expiresAtTick,
+  );
+  return active === undefined ? 1 : clamp(eventSeverityMagnitude(active), 0, 1);
 }
 
 /** Litres already pumped on a field for the current day. */
@@ -298,6 +328,8 @@ export interface IrrigationFeasibilityInput {
   readonly yearIndex: number;
   readonly day: number;
   readonly parcelFeatures?: readonly string[];
+  /** Transient drought cut used at order time; defaults to no drought. */
+  readonly droughtSeverity?: number;
 }
 
 /** Named irrigation feasibility variant used across water rights. */
@@ -430,7 +462,7 @@ export function checkIrrigationFeasibility(
     };
   }
   const capacityMm =
-    wellCapacityMm(well, input.acres) -
+    wellCapacityMm(well, input.acres, clamp(input.droughtSeverity ?? 0, 0, 1)) -
     pumpedTodayLitres(water, input.field.id, input.yearIndex, input.day) /
       (input.acres * LITRES_PER_ACRE_MM);
   if (input.mm > capacityMm + 1e-9) {
@@ -612,6 +644,17 @@ export function walkPivotInspection(uniformityPct: number | undefined): {
 /** Hard-freeze deadline: irrigation must be winterised before this crop-year day. */
 export const WINTERISATION_DEADLINE_DAY = 280;
 
+/**
+ * Provisional winterisation service fee (cents).
+ * Purpose: priced close-out that stands the Night burst check down.
+ * Owner: engine/water-rights.ts; estimate/low, pending calibration via
+ * M2-14/M2-20 — deliberately not a claimed calibrated catalog value.
+ * Sync: the winterise work-order tool is the sole billing caller and posts once
+ * per crop year; keep below `BURST_PIPE_REPAIR_COST_CENTS` so the priced
+ * close-out remains cheaper than the avoided burst.
+ */
+export const WINTERISATION_COST_CENTS = 6_000;
+
 /** Provisional burst-pipe/pump repair bill when winterisation is skipped (cents). */
 export const BURST_PIPE_REPAIR_COST_CENTS = 65_000;
 
@@ -788,9 +831,12 @@ export function hasIrrigationSystem(input: {
 
 /**
  * Applies a winterise_irrigation completion: stamps the field winterised for
- * the crop year so the Night burst-pipe check stands down. The dispatch
- * branch that calls this lives with the integration owner (crop-completion
- * handles only crop kinds today); the helper is unit- and tick-tested here.
+ * the crop year so the Night burst-pipe check stands down. Live callers are
+ * engine/crop-completion.ts#applyCropWorkOrderCompletion for scheduled
+ * completions and tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder
+ * for a direct no-machine close-out. Owner: engine/water-rights.ts. Sync: the
+ * work-order tool owns the `WINTERISATION_COST_CENTS` posting; this helper only
+ * stamps state and never charges.
  */
 export function applyWinteriseCompletion(
   state: FarmState,
@@ -907,6 +953,56 @@ export function frostPlantingGate(input: {
   };
 }
 
+/**
+ * Single billing authority for one frost-protection night (fan/fuel/labour).
+ * Purpose: the arming tool and this advisory outcome must read one price.
+ * Owner: engine/water-rights.ts; engine/water-operations.ts re-exports it.
+ * Sync: keep the published cents identical at arm time and in readouts.
+ */
+export const FROST_PROTECTION_COST_CENTS = 18_000;
+
+/**
+ * Eligibility for a paid frost-protection night.
+ * Purpose: only a tender standing crop facing forecast frost may buy a guard;
+ * a bare or hardy field has nothing worth protecting. Owner:
+ * engine/water-rights.ts. Sync: reads the published tender-crop list and
+ * hardiness table; callers cannot supply their own crop or threshold.
+ */
+export type FrostProtectionEligibility =
+  | { readonly eligible: true; readonly thresholdC: number }
+  | {
+      readonly eligible: false;
+      readonly code: 'CROP_NOT_FROST_TENDER' | 'NO_FORECAST_FROST';
+      readonly thresholdC?: number;
+    };
+
+/**
+ * Published frost buffer above a tender crop's hardiness at which protection
+ * is worth paying for. Purpose: keep the arming gate and advice on one number.
+ * Owner: engine/water-rights.ts. Sync: the night settlement uses the same
+ * tender-crop list; this buffer only decides whether an arm may be bought.
+ */
+export const FROST_PROTECTION_FORECAST_BUFFER_C = 3;
+
+/** Resolves one frost-arm request against the crop and forecast. */
+export function frostProtectionEligibility(input: {
+  readonly cropId?: string;
+  readonly forecastMinC?: number;
+}): FrostProtectionEligibility {
+  const cropId = input.cropId;
+  if (cropId === undefined || !FROST_TENDER_CROPS.includes(cropId)) {
+    return { eligible: false, code: 'CROP_NOT_FROST_TENDER' };
+  }
+  const thresholdC = PLANTING_FROST_HARDINESS_C[cropId] ?? 2;
+  const forecast = input.forecastMinC;
+  if (forecast === undefined || !Number.isFinite(forecast)) {
+    return { eligible: false, code: 'NO_FORECAST_FROST', thresholdC };
+  }
+  return forecast <= thresholdC + FROST_PROTECTION_FORECAST_BUFFER_C
+    ? { eligible: true, thresholdC }
+    : { eligible: false, code: 'NO_FORECAST_FROST', thresholdC };
+}
+
 /** Bounded frost-protection action: bounded cost, bounded benefit. */
 export function frostProtectionOutcome(input: {
   readonly forecastMinC: number;
@@ -917,7 +1013,10 @@ export function frostProtectionOutcome(input: {
   }
   if (!input.protectedCrop) return { survivalFactor: 1, costCents: 0 };
   const lift = input.forecastMinC <= 0 ? 0.35 : 0.2;
-  return { survivalFactor: Math.min(1, 0.5 + lift), costCents: 18_000 };
+  return {
+    survivalFactor: Math.min(1, 0.5 + lift),
+    costCents: FROST_PROTECTION_COST_CENTS,
+  };
 }
 
 /** Structured field water setback check exchanged between water rights callers. */
@@ -1033,6 +1132,30 @@ export function applyIrrigateCompletion(
     0,
     Math.min(effectData.mm, remainingRightMm, remainingCapacityMm),
   );
+  // A capacity clamp (for example a transient drought cut) must be disclosed,
+  // not silently applied: the requested depth and the deliverable depth differ.
+  const capacityClampNotice: NoticeState | null =
+    effectData.mm > remainingCapacityMm + 1e-9
+      ? {
+          id: uniqueNoticeId(
+            `NOTICE-IRRIGATION-CAPACITY-CLAMPED-${order.id}`,
+            state.notices,
+          ),
+          day: completedClock.day,
+          yearIndex: completedClock.yearIndex,
+          phase: completedClock.phase,
+          code: 'IRRIGATION_CAPACITY_CLAMPED',
+          message:
+            `Irrigation ${order.id} on ${field.id} requested ${effectData.mm.toFixed(2)} mm ` +
+            `but only ${Math.max(0, remainingCapacityMm).toFixed(2)} mm was deliverable; ` +
+            `applied ${appliedMm.toFixed(2)} mm`,
+        }
+      : null;
+  const withCapacityNotice = (next: FarmState): FarmState =>
+    capacityClampNotice === null ||
+    next.notices.some((entry) => entry.id === capacityClampNotice.id)
+      ? next
+      : { ...next, notices: [...next.notices, capacityClampNotice] };
   // Over-allocation is free will but inspectable: requesting more than the
   // remaining annual allocation records an irrigation_allocation violation
   // for the inspection lottery (manure-window precedent), even when the
@@ -1045,7 +1168,7 @@ export function applyIrrigateCompletion(
           fieldId: order.fieldId,
         })
       : next;
-  if (appliedMm <= 1e-9) return flagAllocation(state);
+  if (appliedMm <= 1e-9) return withCapacityNotice(flagAllocation(state));
   // Growth-stage weighting + pivot uniformity: the same pumped mm is worth
   // more inside the crop's peak window and less through clogged nozzles. The
   // permit and energy account the pumped mm; the soil gains the effective mm.
@@ -1102,16 +1225,20 @@ export function applyIrrigateCompletion(
     acres: order.acres,
     well,
   });
+  // The purchased right carries the catalog tariff; the source-type literals
+  // stay only as the legacy fallback for rights written before that seam.
+  const tariffCentsPerKwh =
+    right.energyCostCentsPerKwh ??
+    (right.sourceType === 'surface'
+      ? 11
+      : right.sourceType === 'reclaimed'
+        ? 10
+        : DEFAULT_ELECTRICITY_CENTS_PER_KWH);
   const costCents = irrigationEnergyCostCents({
     mm: appliedMm,
     acres: order.acres,
     well,
-    electricityCentsPerKwh:
-      right.sourceType === 'surface'
-        ? 11
-        : right.sourceType === 'reclaimed'
-          ? 10
-          : DEFAULT_ELECTRICITY_CENTS_PER_KWH,
+    electricityCentsPerKwh: tariffCentsPerKwh,
   });
   const rights = (resolved.water.rights ?? []).map((candidate) =>
     candidate.id === right.id
@@ -1228,7 +1355,7 @@ export function applyIrrigateCompletion(
             ),
           ],
         };
-  if (costCents <= 0) return flagAllocation(withNotice);
+  if (costCents <= 0) return flagAllocation(withCapacityNotice(withNotice));
   const ledger = postLedgerEntry(
     state.ledger,
     completedClock,
@@ -1239,7 +1366,7 @@ export function applyIrrigateCompletion(
     ],
   );
   return flagAllocation({
-    ...withNotice,
+    ...withCapacityNotice(withNotice),
     ledger,
     finance: {
       ...withNotice.finance,

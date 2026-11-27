@@ -3,13 +3,20 @@
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { standingRating } from '../../engine/advisories.ts';
+import {
+  CALIBRATED_PROGRAMS,
+  FSA_CALIBRATED_RULES,
+  fsaSignupOpen,
+} from '../../engine/calibrated-finance.ts';
 import { communityReport } from '../../engine/community.ts';
 import { completedFertilizerApplications } from '../../engine/compliance.ts';
 import {
   COOP_EQUITY_HAIRCUT_PCT,
   coopEquityValueCents,
 } from '../../engine/coop.ts';
+import { crpPaymentDay } from '../../engine/finance/transfers-night.ts';
 import { buildFinancialReport } from '../../engine/financial-report.ts';
+import { fsaPaymentReadout } from '../../engine/fsa.ts';
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
 import { seededBriefingRumours } from '../../engine/info-network.ts';
 import { weatherSensorMultiplier } from '../../engine/info-sensors.ts';
@@ -42,6 +49,14 @@ import {
   soybeanNitrogenGuidance,
 } from '../../engine/nutrient-recommendations.ts';
 import { buildObservation } from '../../engine/observe.ts';
+import {
+  acreageReportDayFor,
+  FSA_ACREAGE_REPORT_DEADLINE_DAY,
+  FSA_ENROLMENT_DEADLINE_DAY,
+  FSA_PAYMENT_DAY,
+  filedAcreageFor,
+  fsaEligibility,
+} from '../../engine/programs.ts';
 import { reputationReport } from '../../engine/reputation.ts';
 import { SAFETY_CERTIFICATIONS } from '../../engine/safety.ts';
 import {
@@ -1202,12 +1217,111 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_programs',
       phase: '*',
-      description: 'Return program applications and funds.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: state.programsState ?? { applications: [], funds: {} },
-      }),
+      description:
+        'Return program applications and funds plus a derived readout: FSA eligibility, filed acreage, payment, dated deadlines and enabling tools, and the calibrated CRP contract term and payment month.',
+      invoke: (state) => {
+        const applications = state.programsState?.applications ?? [];
+        const yearIndex = state.clock.yearIndex;
+        const electionCrops = Array.from(
+          new Set(
+            applications
+              .filter((entry) => entry.startsWith('arc_plc:'))
+              .map((entry) => entry.split(':')[2])
+              .filter(
+                (crop): crop is string =>
+                  typeof crop === 'string' && crop.length > 0,
+              ),
+          ),
+        ).sort();
+        const fsaPrograms = electionCrops.map((crop) => {
+          const reportDay = acreageReportDayFor(applications, yearIndex, crop);
+          const eligibility = fsaEligibility({
+            enrolledDay: state.clock.day,
+            acreageReportDay: reportDay,
+            baseAcres: state.programs.baseAcres[crop] ?? 0,
+            adjustedGrossIncomeCents: Math.max(
+              0,
+              state.finance.taxLastFiled?.incomeCents ??
+                state.finance.cashCents,
+            ),
+            conservationCompliant: !(
+              state.extendedSystems?.compliance?.violations ?? []
+            ).some((violation) => violation.kind === 'crp_planting'),
+          });
+          return {
+            programId: 'arc_plc',
+            crop,
+            eligible: eligibility.eligible,
+            eligibilityReasons: eligibility.reasons,
+            baseAcres: state.programs.baseAcres[crop] ?? 0,
+            filedAcreage: filedAcreageFor(applications, yearIndex, crop),
+            payment: fsaPaymentReadout(state, { crop }),
+            deadlines: [
+              {
+                id: 'fsa_election',
+                dueDay: FSA_ENROLMENT_DEADLINE_DAY,
+                enablingTool: 'apply_grant',
+              },
+              {
+                id: 'fsa_acreage_report',
+                dueDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+                enablingTool: 'file_acreage_report',
+              },
+              {
+                id: 'fsa_payment',
+                dueDay: FSA_PAYMENT_DAY,
+                enablingTool: 'close_program_documents',
+              },
+            ],
+            signupWindow: {
+              startDay: FSA_CALIBRATED_RULES.signupStartDay,
+              endDay: FSA_CALIBRATED_RULES.signupEndDay,
+              open: fsaSignupOpen(state.clock.day),
+            },
+            enablingTools: [
+              'apply_grant',
+              'file_acreage_report',
+              'close_program_documents',
+            ],
+          };
+        });
+        const crpParcels = applications
+          .filter((entry) => entry.startsWith('crp:'))
+          .map((entry) => entry.slice('crp:'.length));
+        return {
+          state,
+          code: 'OK',
+          data: {
+            ...(state.programsState ?? { applications: [], funds: {} }),
+            programs: [
+              ...fsaPrograms,
+              ...(crpParcels.length > 0
+                ? [
+                    {
+                      programId: 'crp',
+                      parcels: crpParcels,
+                      contractLengthYears: {
+                        min: CALIBRATED_PROGRAMS.crp.minContractYears,
+                        max: CALIBRATED_PROGRAMS.crp.maxContractYears,
+                      },
+                      paymentMonth: CALIBRATED_PROGRAMS.crp.paymentMonth,
+                      paymentDay: crpPaymentDay(),
+                      annualCapCents: CALIBRATED_PROGRAMS.crp.annualCapCents,
+                      deadlines: [
+                        {
+                          id: 'crp_rental',
+                          dueDay: crpPaymentDay(),
+                          enablingTool: 'get_programs',
+                        },
+                      ],
+                      enablingTool: 'enroll_crp',
+                    },
+                  ]
+                : []),
+            ],
+          },
+        };
+      },
     },
   },
   {

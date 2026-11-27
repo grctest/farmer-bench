@@ -12,8 +12,15 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
-import { accountBalanceCents } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
+
+declare module './state/record-state.ts' {
+  interface NoticeState {
+    /** Registered tool that resolves this notice; agent-facing only. */
+    readonly enablingTool?: string;
+  }
+}
 
 // @lat: [[environmental-systems#Environmental systems#Waste handling]]
 /** Provisional weekly collection cadence assumed when no hauler schedule is on file. */
@@ -24,6 +31,15 @@ export const WASTE_SPILL_BASE_PENALTY_CENTS = 500;
 
 /** Days a regulator notice-to-comply gives before a fine starts. */
 export const NOTICE_TO_COMPLY_DAYS = 14;
+
+/**
+ * Provisional daily fine while a notice-to-comply stays overdue (estimate/low).
+ * Purpose: gives the published fine helper a rule-owned rate so the Night tick
+ * can charge an ignored regulator notice once per crop year. Owner: waste
+ * system; Sync: used only by `advanceWasteNightTick`; replace under M2-14/20
+ * if a calibrated schedule lands.
+ */
+export const NOTICE_TO_COMPLY_DAILY_FINE_CENTS = 500;
 
 /** Hours within which a reportable spill must be contained and reported. */
 export const SPILL_RESPONSE_HOURS = 24;
@@ -129,6 +145,33 @@ export function wasteDutyCostCents(kind: WasteDutyKind): number {
     throw new RangeError(`unknown waste duty: ${kind}`);
   }
   return cost;
+}
+
+/**
+ * Posts the published handling cost of one waste duty. Purpose: collection,
+ * containment and disposal must actually debit cash; until now the published
+ * `wasteDutyCostCents` table was advisory only. Owner: waste system; Sync: the
+ * memo and the `utilities` account are shared by every duty so the Night ledger
+ * and the tool-time postings reconcile to one cost authority.
+ */
+export function chargeWasteDuty(
+  state: FarmState,
+  clock: SimClock,
+  kind: WasteDutyKind,
+): FarmState {
+  const cents = wasteDutyCostCents(kind);
+  const ledger = postLedgerEntry(state.ledger, clock, `Waste duty: ${kind}`, [
+    { accountId: 'utilities', direction: 'debit', amountCents: cents },
+    { accountId: 'cash', direction: 'credit', amountCents: cents },
+  ]);
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
 }
 
 /** Calculates the penalty charged for a reportable spill. */
@@ -338,6 +381,7 @@ export function advanceWasteNightTick(
             phase: clock.phase,
             code: 'COLLECTION_MISSED',
             message: `Waste collection missed (last pickup day ${waste.lastCollectionDay})`,
+            enablingTool: 'collect_waste',
           },
         ],
       };
@@ -394,6 +438,7 @@ export function advanceWasteNightTick(
           phase: clock.phase,
           code: 'SPILL_PENALTY',
           message: `Uncontained spill ${spill.id} penalized (${penalty}c)`,
+          enablingTool: 'contain_spill',
         },
         {
           id: uniqueNoticeId(
@@ -405,9 +450,77 @@ export function advanceWasteNightTick(
           phase: clock.phase,
           code: 'COMMUNITY_COMPLAINT',
           message: `Neighbour complaint likely over uncontained spill ${spill.id}`,
+          enablingTool: 'contain_spill',
         },
       ],
     };
+  }
+
+  // Overdue regulator notice: the published cadence helper computes the fine
+  // from the notice's issued day, and a per-year marker keeps it to one charge
+  // even when the notice is visible on several consecutive nights.
+  const notice = next.notices.find(
+    (candidate) =>
+      candidate.code === 'NOTICE_TO_COMPLY' &&
+      candidate.yearIndex === clock.yearIndex,
+  );
+  if (notice !== undefined && noticeToComplyPassed(notice.day, clock.day)) {
+    const marker = `waste_notice_fine:${clock.yearIndex}`;
+    if (!applications.includes(marker)) {
+      const fineCents = noticeFineCents(
+        notice.day,
+        clock.day,
+        NOTICE_TO_COMPLY_DAILY_FINE_CENTS,
+      );
+      if (fineCents > 0) {
+        next = applyEffects(
+          next,
+          [
+            {
+              type: 'post',
+              memo: `Overdue notice-to-comply: day ${notice.day}`,
+              entries: [
+                {
+                  accountId: 'fines',
+                  direction: 'debit',
+                  amountCents: fineCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: fineCents,
+                },
+              ],
+            },
+          ],
+          clock,
+        );
+        next = {
+          ...next,
+          finance: {
+            ...next.finance,
+            cashCents: accountBalanceCents(next.ledger, 'cash'),
+          },
+          notices: [
+            ...next.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-COMPLY-FINE-${clock.yearIndex}`,
+                next.notices,
+              ),
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'NOTICE_FINE',
+              message: `Overdue notice-to-comply charged ${fineCents}c`,
+              enablingTool: 'file_report',
+            },
+          ],
+        };
+      }
+      applications.push(marker);
+      applicationsChanged = true;
+    }
   }
 
   if (applicationsChanged) {

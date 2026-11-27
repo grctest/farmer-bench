@@ -101,7 +101,7 @@ describe('v3 cross-file: finance tools are state-derived', () => {
       programsState: {
         applications: [
           'lender_doc:balance_sheet',
-          'lender_doc:cash_flow_projection',
+          'lender_doc:cash_flow_projection:C-1',
           'lender_doc:prior_year_tax_return',
           'lender_doc:insurance_proof',
           'lender_doc:lease_copies',

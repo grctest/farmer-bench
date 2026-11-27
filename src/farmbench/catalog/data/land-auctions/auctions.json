@@ -24,6 +24,54 @@
       "closes_day": 135,
       "neighbour_bid_increment_pct": 5,
       "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "auction_home_place_rent",
+      "parcel_id": "home_place_40",
+      "kind": "rent",
+      "opening_bid_cents": 26000,
+      "reserve_price_cents": 28000,
+      "rent_cents_per_acre": 28000,
+      "opens_day": 250,
+      "closes_day": 265,
+      "neighbour_bid_increment_pct": 3,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "auction_river_bottom_rent",
+      "parcel_id": "river_bottom_80",
+      "kind": "rent",
+      "opening_bid_cents": 26000,
+      "reserve_price_cents": 28000,
+      "rent_cents_per_acre": 28000,
+      "opens_day": 250,
+      "closes_day": 265,
+      "neighbour_bid_increment_pct": 3,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "auction_irrigated_rent",
+      "parcel_id": "irrigated_120",
+      "kind": "rent",
+      "opening_bid_cents": 26000,
+      "reserve_price_cents": 28000,
+      "rent_cents_per_acre": 28000,
+      "opens_day": 250,
+      "closes_day": 265,
+      "neighbour_bid_increment_pct": 3,
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "auction_dads_place_sale",
+      "parcel_id": "dads_place_240",
+      "kind": "sale",
+      "opening_bid_cents": 6200000,
+      "reserve_price_cents": 6300000,
+      "rent_cents_per_acre": null,
+      "opens_day": 120,
+      "closes_day": 135,
+      "neighbour_bid_increment_pct": 5,
+      "provenance": { "source": "estimate", "confidence": "low" }
     }
   ]
 }

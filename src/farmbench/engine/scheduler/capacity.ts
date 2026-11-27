@@ -1,6 +1,9 @@
 /** Calculates daily and phase-specific work capacity from crews, machines, and daylight. */
 import { daylightHoursForRunDay } from '../../core/calendar.ts';
-import { assetForRule } from '../automation-assets.ts';
+import {
+  assetForRule,
+  automationLabourHoursForState,
+} from '../automation-assets.ts';
 import { type Phase, phaseWindow, type SimClock } from '../clock.ts';
 import { ORG_OWNER_ID } from '../delegation.ts';
 import { HOURS_PER_ORDER_PHASE_TICK, OWNER_OPERATOR_BANDS } from '../labor.ts';
@@ -90,6 +93,24 @@ export const HAND_HARVEST_LABOUR: Readonly<
     hoursPerAcre: 8,
     costCentsPerAcre: 12_000,
     basis: 'provisional hand-picking estimate (estimate/low)',
+  },
+  // Provisional hand-cut bunch labour (estimate/low). Purpose: a repeat-cut
+  // flower harvest must bind crew, hours and cash instead of settling as a free
+  // machine pass. Owner: scheduler capacity; Sync: staged per-cut hours and
+  // crew match the flower cutting windows in the crop catalog.
+  cut_flowers: {
+    cropId: 'cut_flowers',
+    crewSize: 4,
+    hoursPerAcre: 12,
+    costCentsPerAcre: 48_000,
+    basis: 'provisional hand-cut bunch estimate (estimate/low)',
+  },
+  sunflower_flowers: {
+    cropId: 'sunflower_flowers',
+    crewSize: 3,
+    hoursPerAcre: 8,
+    costCentsPerAcre: 32_000,
+    basis: 'provisional hand-cut bunch estimate (estimate/low)',
   },
 };
 
@@ -331,9 +352,17 @@ export function overheadReserveHoursForState(
     assetCount,
     livestockHead,
   });
+  // Installed automation returns its published net labour saving to the
+  // schedulable budget: hours saved minus the still-required hands-on hours.
+  // The profile table is the single authority, and the floor keeps a reserve
+  // positive even on a fully automated farm.
+  const netAutomationHours =
+    automationLabourHoursForState(state).netHoursSavedPerDay;
   return Math.max(
     MIN_OVERHEAD_RESERVE_HOURS_PER_DAY,
-    Math.round((computed + dutyHoursReservedForState(state)) * 1000) / 1000,
+    Math.round(
+      (computed + dutyHoursReservedForState(state) - netAutomationHours) * 1000,
+    ) / 1000,
   );
 }
 

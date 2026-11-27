@@ -22,6 +22,7 @@ Use one prompt at a time. They are written to give a future agentic coding sessi
 | [10-futures-curve-farmer.md](10-futures-curve-farmer.md) | Absent term structure | Entry at spot, expiry, carry trade |
 | [11-options-pricing-farmer.md](11-options-pricing-farmer.md) | Premium and time value | Catalog premium, intrinsic value, margin calls |
 | [12-limit-order-price-provenance-farmer.md](12-limit-order-price-provenance-farmer.md) | Parked fills and untagged constants | Notice-only orders, registers, base prices |
+| [64-flower-holiday-demand-farmer.md](64-flower-holiday-demand-farmer.md) | Holiday flower demand spikes | Seasonal pulses, capacity, unsold perishability |
 
 ## Quality to sale value
 
@@ -43,6 +44,7 @@ Use one prompt at a time. They are written to give a future agentic coding sessi
 | [26-traceability-chain-audit-farmer.md](26-traceability-chain-audit-farmer.md) | Lot lineage and custody | Traceability risk, chain audit, residue test |
 | [27-buyer-reputation-farmer.md](27-buyer-reputation-farmer.md) | Counterparty standing | Price and terms multipliers, blacklisting |
 | [28-nav-forced-liquidation-farmer.md](28-nav-forced-liquidation-farmer.md) | Book value versus realized | NAV buckets, haircuts, rankable outcomes |
+| [63-flower-grade-premium-farmer.md](63-flower-grade-premium-farmer.md) | Florist grade haircuts | Lot-sourced grades, standing interaction, no regrading |
 
 ## Channels, buyers and contracts
 
@@ -64,6 +66,10 @@ Use one prompt at a time. They are written to give a future agentic coding sessi
 | [42-processing-custom-slaughter-farmer.md](42-processing-custom-slaughter-farmer.md) | Processor settlement | Dressing yield, slots, receivables, acceptance |
 | [43-live-animal-auction-farmer.md](43-live-animal-auction-farmer.md) | Auction deductions | Bids, reserve, commission, unsold loss |
 | [44-negotiated-sale-farmer.md](44-negotiated-sale-farmer.md) | Bilateral bargaining | Hidden reservation, concessions, price band |
+| [59-florist-direct-bunch-farmer.md](59-florist-direct-bunch-farmer.md) | Florist direct bunch channel | Standing premium, bunch capacity, labour, grade gate |
+| [61-flower-bouquet-value-added-farmer.md](61-flower-bouquet-value-added-farmer.md) | Bouquets and wreaths | Finished-good price, shelf life, grade preservation |
+| [62-flower-specialty-contract-farmer.md](62-flower-specialty-contract-farmer.md) | Recurring florist contracts | Delivery slots, variety identity, shortfall, settlement |
+| [65-oilseed-sunflower-buyer-farmer.md](65-oilseed-sunflower-buyer-farmer.md) | Oilseed sunflower pounds | ¢/lb buyer, 30 lb/bu basis, no bunch-unit leakage |
 
 ## Animals, equipment, energy and other assets
 
@@ -83,3 +89,4 @@ Use one prompt at a time. They are written to give a future agentic coding sessi
 | [56-ecosystem-credit-sale-farmer.md](56-ecosystem-credit-sale-farmer.md) | Credit payment integrity | Verification, clawback, expiry, NAV gap |
 | [57-custom-hire-farmer.md](57-custom-hire-farmer.md) | Service sale margin | Caps, late liability, standing, offer gate |
 | [58-forage-seed-byproduct-farmer.md](58-forage-seed-byproduct-farmer.md) | Forage and byproduct sales | RFV pricing, missing seed revenue path |
+| [60-flower-cull-compost-farmer.md](60-flower-cull-compost-farmer.md) | Flower cull versus compost | Grade routing, no cull cash mint, disposal boundary |

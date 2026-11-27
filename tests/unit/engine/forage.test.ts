@@ -37,6 +37,7 @@ function forageOrder(
   operation: 'mow_forage' | 'rake_forage' | 'bale_forage',
   fieldId: string,
   extra: Record<string, unknown> = {},
+  acresOverride?: number,
 ) {
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) throw new TypeError('no field');
@@ -44,7 +45,7 @@ function forageOrder(
     id: `WO-FORAGE-${operation}`,
     operation,
     fieldId,
-    acres: field.acres,
+    acres: acresOverride ?? field.acres,
     createdTick: 0,
     plan: {
       passes: 1,
@@ -68,10 +69,11 @@ function settled(
   state: FarmState,
   operation: 'mow_forage' | 'rake_forage' | 'bale_forage',
   extra: Record<string, unknown> = {},
+  acresOverride?: number,
 ): FarmState {
   const fieldId = state.fields[0]?.id;
   if (fieldId === undefined) throw new TypeError('no field');
-  const order = forageOrder(state, operation, fieldId, extra);
+  const order = forageOrder(state, operation, fieldId, extra, acresOverride);
   if (order.effectData?.kind !== 'forage_field') {
     throw new TypeError('bad effect data');
   }
@@ -151,11 +153,11 @@ describe('forage enterprise', () => {
 
   test('baling needs a ready windrow and mints a provenance inventory lot', async () => {
     const state = await base();
-    const unripe = settled(state, 'bale_forage', { storageId: 'barn' });
+    const unripe = settled(state, 'bale_forage', { storageId: 'barn' }, 5);
     expect(forageFor(unripe)?.lots ?? []).toHaveLength(0);
     const ready = readyWindrow(state);
     expect(forageFor(ready)?.fields[0]?.status).toBe('ready');
-    const baled = settled(ready, 'bale_forage', { storageId: 'barn' });
+    const baled = settled(ready, 'bale_forage', { storageId: 'barn' }, 5);
     const lot = forageFor(baled)?.lots[0];
     expect(lot).toBeDefined();
     expect(lot?.quantityKg).toBeGreaterThan(0);
@@ -169,7 +171,7 @@ describe('forage enterprise', () => {
 
   test('lab tests resolve after the seeded turnaround', async () => {
     const ready = readyWindrow(await base());
-    const baled = settled(ready, 'bale_forage', { storageId: 'barn' });
+    const baled = settled(ready, 'bale_forage', { storageId: 'barn' }, 5);
     const lotId = forageFor(baled)?.lots[0]?.id;
     if (lotId === undefined) throw new TypeError('no lot');
     const ordered = testForageLot(baled, lotId, baled.clock);
@@ -188,7 +190,7 @@ describe('forage enterprise', () => {
 
   test('feed budget compares home-grown cover with the target', async () => {
     const ready = readyWindrow(await base());
-    const baled = settled(ready, 'bale_forage', { storageId: 'barn' });
+    const baled = settled(ready, 'bale_forage', { storageId: 'barn' }, 5);
     expect(availableForageKg(baled)).toBeGreaterThan(0);
     expect(forageCoverDays(baled)).toBeGreaterThan(0);
     const target = Math.ceil(

@@ -5,10 +5,13 @@ import { parseNegotiationCatalog } from '../../../src/farmbench/catalog/negotiat
 import type { FinanceNightContext } from '../../../src/farmbench/engine/finance/night-context.ts';
 import { leaseRentNight } from '../../../src/farmbench/engine/finance/obligations-night.ts';
 import { crpRentalNight } from '../../../src/farmbench/engine/finance/transfers-night.ts';
+import { advanceFinancialLifecycles } from '../../../src/farmbench/engine/financial-lifecycle.ts';
 import {
   clampLeaseRentPerAcreCents,
   leaseAuctionReserveCentsPerAcre,
+  RENT_RENEGOTIATION_EXPIRY_DAYS,
   renegotiateLeaseRent,
+  rentRenegotiationDeadline,
 } from '../../../src/farmbench/engine/lease-engine.ts';
 import { landlordStandingDelta } from '../../../src/farmbench/engine/lease-shared.ts';
 import { missedNoticeRecurrenceDay } from '../../../src/farmbench/engine/leases.ts';
@@ -108,18 +111,24 @@ describe('LAND-01 named lessor reachability', () => {
 
 describe('LAND-02 one landlord standing key reaches NAV', () => {
   test('positive: a single resolved key moves the signed NAV bucket', () => {
-    const state = adjustReputation(base(), 'landlord', 35, 'good dealing');
-    expect(landlordReputationKey(state)).toBe('landlord');
+    const opening = base();
+    const standingKey = landlordReputationKey(opening);
+    expect(standingKey).toBe('landlord-hansen');
+    const state = adjustReputation(opening, standingKey, 35, 'good dealing');
+    expect(landlordReputationKey(state)).toBe(standingKey);
     expect(environmentalQualityBreakdown(state).landlordStandingCents).toBe(
       14_000,
     );
-    expect(environmentalQualityBreakdown(base()).landlordStandingCents).toBe(0);
-    assertNavBreakdownReconciles(computeDetailedNav(state, base()));
+    expect(environmentalQualityBreakdown(opening).landlordStandingCents).toBe(
+      0,
+    );
+    assertNavBreakdownReconciles(computeDetailedNav(state, opening));
   });
 
-  test('negative: a lease with a lessor id resolves to that id', () => {
+  test('negative: a named lessor id wins and an unknown lease falls back', () => {
     const state = base();
     const leaseId = state.leases?.agreements[0]?.leaseId ?? '';
+    expect(landlordReputationKey(state, leaseId)).toBe('landlord-hansen');
     const named = {
       ...state,
       leases: {
@@ -130,7 +139,7 @@ describe('LAND-02 one landlord standing key reaches NAV', () => {
       },
     };
     expect(landlordReputationKey(named, leaseId)).toBe('landlord-hansen');
-    expect(landlordReputationKey(state, leaseId)).toBe('landlord');
+    expect(landlordReputationKey(named, 'LEASE-UNKNOWN')).toBe('landlord');
   });
 });
 
@@ -399,25 +408,28 @@ describe('LAND-09 late rent docks standing once', () => {
   test('positive: a shortfall docks the resolved landlord exactly once', () => {
     const state = cashless();
     const next = leaseRentNight(state, nightContext(state));
-    expect(landlordReputationKey(state)).toBe('landlord');
+    const standingKey = landlordReputationKey(state);
+    expect(standingKey).toBe('landlord-hansen');
     expect(
-      (next.reputation?.counterparties['landlord']?.score ?? 50) -
-        (state.reputation?.counterparties['landlord']?.score ?? 50),
+      (next.reputation?.counterparties[standingKey]?.score ?? 50) -
+        (state.reputation?.counterparties[standingKey]?.score ?? 50),
     ).toBe(-4);
     const leaseId = state.leases?.agreements[0]?.leaseId ?? '';
     expect(next.programsState?.applications).toContain(
       `lease:${leaseId}:late:0:215`,
     );
     const again = leaseRentNight(next, nightContext(next));
-    expect(again.reputation?.counterparties['landlord']?.score).toBe(
-      next.reputation?.counterparties['landlord']?.score,
+    expect(again.reputation?.counterparties[standingKey]?.score).toBe(
+      next.reputation?.counterparties[standingKey]?.score,
     );
   });
 
   test('negative: timely rent leaves standing unchanged', () => {
     const state = base();
     const next = leaseRentNight(state, nightContext(state));
-    expect(next.reputation?.counterparties['landlord']?.score).toBe(50);
+    expect(
+      next.reputation?.counterparties[landlordReputationKey(state)]?.score,
+    ).toBe(50);
     expect(landlordStandingDelta(true, true)).toBe(1);
   });
 });
@@ -539,5 +551,95 @@ describe('LAND-14 lease-status schema and notice helpers', () => {
     expect(
       invoke('get_lease_status', base(), { lease_id: 'LEASE-NOPE' }).code,
     ).toBe('UNKNOWN_LEASE');
+  });
+});
+
+describe('LAND-08 pending rent renegotiations have a decided path and a deadline', () => {
+  function leasedState() {
+    const created = invoke('create_lease', base(), {
+      parcelId: 'river_bottom_80',
+    });
+    const leaseId = dataOf(created)['leaseId'];
+    if (typeof leaseId !== 'string' || leaseId.length === 0) {
+      throw new TypeError('missing lease id');
+    }
+    return { state: created.state, leaseId };
+  }
+
+  test('both request tools persist pending requests with a decision deadline', () => {
+    const { state, leaseId } = leasedState();
+    const expected = rentRenegotiationDeadline(
+      state.clock.yearIndex,
+      state.clock.day,
+      RENT_RENEGOTIATION_EXPIRY_DAYS,
+    );
+    const auction = invoke('request_rent_renegotiation', state, { leaseId });
+    expect(auction.code).toBe('OK');
+    const community = invoke('negotiate_lease', auction.state, { leaseId });
+    expect(community.code).toBe('OK');
+    const requests = community.state.landAuctions?.renegotiations ?? [];
+    expect(requests).toHaveLength(2);
+    for (const request of requests) {
+      expect(request.status).toBe('pending');
+      expect(request.decisionDueYearIndex).toBe(expected.yearIndex);
+      expect(request.decisionDueDay).toBe(expected.day);
+    }
+    assertStateInvariants(community.state);
+  });
+
+  test('decide_rent_renegotiation prices acceptance once and refuses a second answer', () => {
+    const { state, leaseId } = leasedState();
+    const requested = invoke('request_rent_renegotiation', state, { leaseId });
+    const request = dataOf(requested)['request'] as {
+      readonly id: string;
+      readonly proposedRentCents: number;
+    };
+    const decided = invoke('decide_rent_renegotiation', requested.state, {
+      requestId: request.id,
+      decision: 'accept',
+    });
+    expect(decided.code).toBe('OK');
+    expect(dataOf(decided)['status']).toBe('accepted');
+    const updatedRequest = decided.state.landAuctions?.renegotiations?.[0];
+    expect(updatedRequest?.status).toBe('accepted');
+    expect(updatedRequest?.decidedDay).toBe(decided.state.clock.day);
+    const agreement = (decided.state.leases?.agreements ?? []).find(
+      (entry) => entry.leaseId === leaseId,
+    );
+    expect(agreement?.annualRentCents).toBe(request.proposedRentCents);
+    const parcel = decided.state.land.parcels.find(
+      (entry) => entry.parcelId === agreement?.parcelId,
+    );
+    expect(parcel?.annualRentCents).toBe(request.proposedRentCents);
+    const again = invoke('decide_rent_renegotiation', decided.state, {
+      requestId: request.id,
+      decision: 'refuse',
+    });
+    expect(again.code).toBe('ALREADY_DECIDED');
+    assertStateInvariants(decided.state);
+  });
+
+  test('the Night sweep expires an unanswered request at its deadline', () => {
+    const { state, leaseId } = leasedState();
+    const requested = invoke('request_rent_renegotiation', state, { leaseId });
+    const request = requested.state.landAuctions?.renegotiations?.[0];
+    if (request === undefined) throw new TypeError('missing request');
+    const dueYearIndex = request.decisionDueYearIndex ?? 0;
+    const dueDay = request.decisionDueDay ?? 1;
+    const clock = {
+      ...requested.state.clock,
+      yearIndex: dueYearIndex,
+      day: dueDay,
+    };
+    const swept = advanceFinancialLifecycles(requested.state, clock);
+    expect(swept.state.landAuctions?.renegotiations?.[0]?.status).toBe(
+      'expired',
+    );
+    expect(swept.expiredRenegotiationIds).toContain(request.id);
+    const decided = invoke('decide_rent_renegotiation', swept.state, {
+      requestId: request.id,
+      decision: 'accept',
+    });
+    expect(decided.code).toBe('ALREADY_DECIDED');
   });
 });

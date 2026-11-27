@@ -227,6 +227,7 @@ export function createMachinerySystem(
       next = deliverDueFuel(next);
       next = completeReadyRepairs(next, clock);
       const broken = new Set<string>();
+      const grounded = new Set<string>();
       const dry = new Set<string>();
       const lowReserve = new Set<string>();
       // A field that freezes after a valid order was created is paused, not
@@ -276,11 +277,21 @@ export function createMachinerySystem(
           );
         });
         const hours = operatingOrder?.lastProgressHours ?? 0;
-        if (
-          hours <= 0 ||
-          machine.outOfService === true ||
-          machineGrounded(machine)
-        ) {
+        // A machine that crossed the grounding threshold mid-order must stop
+        // the order as well as stop wearing itself. Activation alone cannot
+        // catch this: the unit was serviceable when the order was bound and
+        // lost condition during earlier passes.
+        if (machineGrounded(machine)) {
+          if (
+            operatingOrder !== undefined &&
+            hours > 0 &&
+            machine.outOfService !== true
+          ) {
+            grounded.add(operatingOrder.id);
+          }
+          return machine;
+        }
+        if (hours <= 0 || machine.outOfService === true) {
           return machine;
         }
         const boundId =
@@ -339,6 +350,17 @@ export function createMachinerySystem(
               fuelUplift,
             );
         }
+        // Resolve the tank draw before wear. A unit with no fuel left cannot
+        // perform the pass, so it must not accrue wear or engine hours on the
+        // tick that pauses the order; the order pause is still posted below.
+        const fuelDraw =
+          machine.fuelTankL === undefined
+            ? undefined
+            : fuelBurnAgainstReserve(machine.fuelTankL, burnL);
+        if (fuelDraw !== undefined) {
+          if (fuelDraw.dry) dry.add(machine.machineId);
+          if (fuelDraw.lowReserve) lowReserve.add(machine.machineId);
+        }
         // Issued PPE lowers the bound operator's exposure to the same hazard
         // that drives the global injury roll, so it discounts the machine's
         // breakdown probability without inventing a new calibrated constant.
@@ -369,7 +391,6 @@ export function createMachinerySystem(
           )
         ) {
           broken.add(machine.machineId);
-          const tankBefore = machine.fuelTankL ?? 0;
           return {
             ...applyMachineWear(machine, { hours, wearFactor, weather }),
             ...(coldRisk > 0 ? { coldStartRiskPct: coldRisk * 100 } : {}),
@@ -380,23 +401,24 @@ export function createMachinerySystem(
             ),
             partsStatus: hasSpareParts(next) ? 'in_stock' : 'ordered',
             workshopJobId: `WS-${machine.machineId}-${clock.ticks}`,
-            ...(burnL > 0
-              ? {
-                  fuelTankL: fuelBurnAgainstReserve(tankBefore, burnL)
-                    .tankAfterL,
-                }
+            ...(fuelDraw !== undefined && burnL > 0
+              ? { fuelTankL: fuelDraw.tankAfterL }
               : {}),
+          };
+        }
+        if (fuelDraw?.dry === true) {
+          return {
+            ...machine,
+            ...(coldRisk > 0 ? { coldStartRiskPct: coldRisk * 100 } : {}),
+            fuelTankL: fuelDraw.tankAfterL,
           };
         }
         let worn = applyMachineWear(machine, { hours, wearFactor, weather });
         if (coldRisk > 0) {
           worn = { ...worn, coldStartRiskPct: coldRisk * 100 };
         }
-        if (machine.fuelTankL !== undefined) {
-          const draw = fuelBurnAgainstReserve(machine.fuelTankL, burnL);
-          if (draw.dry) dry.add(machine.machineId);
-          if (draw.lowReserve) lowReserve.add(machine.machineId);
-          worn = { ...worn, fuelTankL: draw.tankAfterL };
+        if (fuelDraw !== undefined) {
+          worn = { ...worn, fuelTankL: fuelDraw.tankAfterL };
         }
         return worn;
       });
@@ -407,6 +429,18 @@ export function createMachinerySystem(
             order,
             'operator',
             'frozen_ground',
+            clock.day,
+            clock.yearIndex,
+          );
+        }
+        if (
+          grounded.has(order.id) &&
+          (order.status === 'active' || order.status === 'reserved')
+        ) {
+          return pauseWorkOrder(
+            order,
+            'operator',
+            'machine grounded — service required',
             clock.day,
             clock.yearIndex,
           );
@@ -460,6 +494,18 @@ export function createMachinerySystem(
           message:
             `Work order ${orderId} paused: frozen, non-trafficable ground. ` +
             'Run get_field_status before resuming.',
+        });
+      }
+      for (const orderId of grounded) {
+        next = addNoticeOnce(next, {
+          id: `NOTICE-GROUNDED-${clock.yearIndex}-${clock.day}-${orderId}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'MACHINE_GROUNDED',
+          message:
+            `Work order ${orderId} paused: its machine is grounded below ` +
+            '40 condition. Use repair_machine or schedule_maintenance before resuming.',
         });
       }
       next = applyCalibrationConsequences(next, clock, seed);

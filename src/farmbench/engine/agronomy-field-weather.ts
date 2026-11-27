@@ -269,6 +269,29 @@ export function settleFieldWeatherAndSoil(input: {
     drainageRetentionFactor,
     tileDrainageMm,
   });
+  // This quarter-day flux is the sole writer of tile drainage to soil water;
+  // the Night drainage seam publishes drainedMm only as advice. Report the
+  // applied depth once per field-night so the single posting is observable.
+  if (
+    context.completedClock.phase === 'night' &&
+    tileDrainageMm > 0 &&
+    drainage !== undefined
+  ) {
+    const noticeId = `NOTICE-DRAINAGE-NIGHT-${field.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`;
+    if (
+      !state.notices.some((notice) => notice.id === noticeId) &&
+      !notices.some((notice) => notice.id === noticeId)
+    ) {
+      notices.push({
+        id: noticeId,
+        day: context.completedClock.day,
+        yearIndex: context.completedClock.yearIndex,
+        phase: context.completedClock.phase,
+        code: 'DRAINAGE_NIGHT',
+        message: `Tile drainage removed ${tileDrainageMm.toFixed(2)} mm of surplus from ${field.id}; charged once through the soil-water flux`,
+      });
+    }
+  }
   const soilAfterWeather = soilWeatherFlux.soil;
   const runoffDepthMm = Math.max(
     drought ? 0 : localWeather.precipMm / 4,

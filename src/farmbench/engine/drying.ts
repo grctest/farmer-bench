@@ -2,9 +2,11 @@
 import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
   type: 'json',
 };
+import { ToolInputError } from '../core/errors.ts';
 import { dryingFuelGalPerBuPerPoint } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import {
+  donAdjustedMycotoxinRisk,
   grainGradeAfterDrying,
   grainMoistureBandsForCrop,
   isOilseedWeightLot,
@@ -13,6 +15,7 @@ import {
 import { gradeDiscountTableCents } from './elevator.ts';
 import { lotBinTemperatureC } from './food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { bushelOnlyLotBlock } from './market-sale-paths.ts';
 import type { FarmState, InventoryLotState } from './state/types.ts';
 import {
   BIN_PREP_MULTIPLIER_BAITED,
@@ -439,6 +442,13 @@ export function dryGrainLot(
   readonly estimate: DryingEstimate;
   readonly costCents: number;
 } {
+  // Ornamental bunches are not wet grain. Purpose: refuse them with the
+  // shared bushel-only code instead of drying a count as if it were a bushel.
+  // Owner: drying. Sync: uses market-sale-paths' canonical block and code.
+  const ornamental = bushelOnlyLotBlock(lot);
+  if (ornamental !== null) {
+    throw new ToolInputError(`${ornamental.code}: ${ornamental.reason}`);
+  }
   if (lot.unit !== 'bu') {
     throw new RangeError('only bushel grain lots can be dried');
   }
@@ -699,6 +709,8 @@ export interface MycotoxinProfile {
 export interface MycotoxinRiskContext {
   readonly profile?: MycotoxinProfile | null;
   readonly equilibriumMoisturePct?: number | null;
+  /** Field-derived Fusarium/DON risk stamped at harvest, composed as a floor. */
+  readonly donRiskPct?: number | null | undefined;
 }
 
 /**
@@ -727,9 +739,7 @@ function mycotoxinCoefficientForProfile(
     typeof testWeight === 'number' && testWeight > 0
       ? Math.min(1.6, Math.max(1, 50 / testWeight))
       : 1;
-  return (
-    MYCOTOXIN_RISK_COEFFICIENT * moistureFactor * testWeightFactor
-  );
+  return MYCOTOXIN_RISK_COEFFICIENT * moistureFactor * testWeightFactor;
 }
 
 /**
@@ -765,12 +775,23 @@ export function mycotoxinRiskIndex(
       : moisturePct;
   const wetness = Math.max(0, effectiveMoisturePct - 14);
   const warmth = Math.max(0, grainTemperatureC - 10);
-  const index =
-    wetness *
-    warmth *
-    storageHours *
-    mycotoxinCoefficientForProfile(context?.profile);
-  return Math.min(100, Math.max(0, index));
+  const index = Math.min(
+    100,
+    Math.max(
+      0,
+      wetness *
+        warmth *
+        storageHours *
+        mycotoxinCoefficientForProfile(context?.profile),
+    ),
+  );
+  // One composition authority: a cool dry bin cannot hide a field DON risk,
+  // and a clean field never inflates the storage index. Owner: crop-quality's
+  // donAdjustedMycotoxinRisk; this seam only supplies the base storage index.
+  return donAdjustedMycotoxinRisk(
+    index,
+    typeof context?.donRiskPct === 'number' ? context.donRiskPct : undefined,
+  );
 }
 
 /**
@@ -787,6 +808,7 @@ export function effectiveGradeForLot(
     | 'moisturePct'
     | 'wetHoldingHours'
     | 'grainTemperatureC'
+    | 'donRiskPct'
   > &
     Partial<Parameters<typeof lotBinTemperatureC>[0]>,
 ): string {
@@ -803,7 +825,7 @@ export function effectiveGradeForLot(
     lot.moisturePct,
     lotBinTemperatureC(lot),
     lot.wetHoldingHours ?? 0,
-    { profile: profile ?? null },
+    { profile: profile ?? null, donRiskPct: lot.donRiskPct },
   );
   return risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD ? 'sample' : grade;
 }
@@ -1217,6 +1239,10 @@ export function aerateGrainLot(
   const lot = state.inventory.find((candidate) => candidate.id === input.lotId);
   if (lot === undefined || typeof lot.moisturePct !== 'number') {
     return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  const ornamental = bushelOnlyLotBlock(lot);
+  if (ornamental !== null) {
+    return { ok: false, code: ornamental.code };
   }
   if (
     !Number.isFinite(input.airTemperatureC) ||

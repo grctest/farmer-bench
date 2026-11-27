@@ -13,6 +13,7 @@ import { assertFiniteNumber, roundHalfEven } from './numerics.ts';
 export const CANONICAL_UNITS = {
   area: ['m2', 'acre', 'ha'],
   mass: ['g', 'kg', 'lb', 'cwt', 'short_ton', 'tonne'],
+  count: ['bunch', 'stem'],
   volume: ['mL', 'L', 'US_gal'],
   temperature: ['C', 'F'],
   growthDegreeDays: ['C_day', 'F_day'],

@@ -13,6 +13,7 @@ import {
 } from '../../../src/farmbench/engine/compliance-system.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
+import { LABOUR_FILING_REQUIREMENTS } from '../../../src/farmbench/engine/labour-compliance.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
@@ -35,6 +36,33 @@ function nightTick(state: FarmState, day: number, yearIndex = 0): FarmState {
     { ...state, clock },
     { completedClock: clock, seed: 'tax-compliance-harness' },
   );
+}
+
+/** Files the newer applicator obligation so these tests keep their original fine totals. */
+function withFiledLabourObligations(
+  state: FarmState,
+  yearIndex = 0,
+): FarmState {
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      labourCompliance: {
+        ppe: state.extendedSystems?.labourCompliance?.ppe ?? [],
+        filings: LABOUR_FILING_REQUIREMENTS.filter(
+          (requirement) => requirement.id === 'pesticide_applicator_filing',
+        ).map((requirement) => ({
+          id: `LABOUR-FILED-${requirement.id}`,
+          filingId: requirement.id,
+          yearIndex,
+          filedDay: 1,
+          lateDays: 0,
+          penaltyCents: 0,
+          penalizedYears: [],
+        })),
+      },
+    },
+  };
 }
 
 /** Invokes a compliance tool by name. */
@@ -111,7 +139,7 @@ describe('compliance Night sweeper', () => {
       report_type: 'acreage_report',
     });
     const finesBefore = accountBalanceCents(filed.state.ledger, 'fines');
-    const next = nightTick(filed.state, 200);
+    const next = nightTick(withFiledLabourObligations(filed.state), 200);
     expect(accountBalanceCents(next.ledger, 'fines')).toBe(
       finesBefore + 14_500,
     );
@@ -133,7 +161,7 @@ describe('compliance Night sweeper', () => {
   test('penalizes unfiled fixed-deadline requirements once at Night', async () => {
     const run = await createRun({ seed: 'compliance-unfiled' });
     const finesBefore = accountBalanceCents(run.state.ledger, 'fines');
-    const next = nightTick(run.state, 300);
+    const next = nightTick(withFiledLabourObligations(run.state), 300);
     expect(accountBalanceCents(next.ledger, 'fines')).toBe(
       finesBefore + 82_000,
     );
@@ -172,7 +200,7 @@ describe('compliance Night sweeper', () => {
       forceMajeure: { zeroTicks: 40, windowTicks: 40, filed: true },
     };
     const finesBefore = accountBalanceCents(forced.ledger, 'fines');
-    const next = nightTick(forced, 200);
+    const next = nightTick(withFiledLabourObligations(forced), 200);
     expect(accountBalanceCents(next.ledger, 'fines')).toBe(finesBefore + 7_000);
     expect(
       next.notices.some((notice) => notice.code === 'COMPLIANCE_WAIVED'),

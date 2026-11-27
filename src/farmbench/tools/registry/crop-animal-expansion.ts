@@ -56,6 +56,7 @@ import {
   createFertilizerWorkOrder,
   createIrrigateWorkOrder,
 } from '../registry-work-orders.ts';
+import { assertIrrigationOrderGates } from './field-work.ts';
 
 // @lat: [[tool-catalog#Tool catalog#Crop and animal expansion]]
 /** Expansion tool entries. */
@@ -131,15 +132,58 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         phase: '*',
         description:
           'Report installed post-harvest lines, published profiles and today’s processed kilograms.',
-        invoke: (state) => ({
-          state,
-          code: 'OK',
-          data: {
-            lines: state.extendedSystems?.postharvest?.lines ?? [],
-            processedKg: state.extendedSystems?.postharvest?.processedKg ?? {},
-            profiles: POSTHARVEST_LINES,
-          },
-        }),
+        invoke: (state) => {
+          const lines = state.extendedSystems?.postharvest?.lines ?? [];
+          const processedKg =
+            state.extendedSystems?.postharvest?.processedKg ?? {};
+          const dayKey = `${state.clock.yearIndex}:${state.clock.day}`;
+          const today = processedKg[dayKey] ?? {};
+          const now = state.clock.yearIndex * 365 + state.clock.day;
+          return {
+            state,
+            code: 'OK',
+            data: {
+              lines,
+              processedKg,
+              profiles: POSTHARVEST_LINES,
+              // Remaining daily capacity and graded-lot age are the two facts
+              // an agent needs to decide whether to process or sell now.
+              capacityRemainingKgByLine: Object.fromEntries(
+                lines.map((line) => [
+                  line.id,
+                  Math.max(
+                    0,
+                    POSTHARVEST_LINES[line.kind].capacityKgPerDay -
+                      (today[line.id] ?? 0),
+                  ),
+                ]),
+              ),
+              gradedLots: state.inventory
+                .filter((lot) => lot.id.includes('-GRADED'))
+                .map((lot) => {
+                  const graded = lot as {
+                    readonly gradedAtYearIndex?: number;
+                    readonly gradedAtDay?: number;
+                    readonly gradedShelfLifeDays?: number;
+                    readonly gradedSpoiled?: boolean;
+                  };
+                  return {
+                    id: lot.id,
+                    productId: lot.productId,
+                    gradeAgeDays:
+                      graded.gradedAtYearIndex === undefined ||
+                      graded.gradedAtDay === undefined
+                        ? undefined
+                        : now -
+                          (graded.gradedAtYearIndex * 365 + graded.gradedAtDay),
+                    shelfLifeDays: graded.gradedShelfLifeDays,
+                    spoiled: graded.gradedSpoiled === true,
+                    enablingTool: 'sell_direct',
+                  };
+                }),
+            },
+          };
+        },
       },
     },
     {
@@ -264,10 +308,14 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               data: { fieldId, advice },
             };
           }
-          const created = createIrrigateWorkOrder(state, {
-            fieldId,
-            mm: advice.advisedMm,
-          });
+          const created = assertIrrigationOrderGates(
+            state,
+            createIrrigateWorkOrder(state, {
+              fieldId,
+              mm: advice.advisedMm,
+            }),
+            context,
+          );
           if (created.code !== 'OK') return created;
           return {
             state: created.state,
@@ -293,10 +341,14 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         invoke: (state, args, context?: ToolInvocationContext) => {
           const input = asRecord(args);
           const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-          const irrigated = createIrrigateWorkOrder(state, {
-            fieldId,
-            mm: numberArg(input, 'mm', 5),
-          });
+          const irrigated = assertIrrigationOrderGates(
+            state,
+            createIrrigateWorkOrder(state, {
+              fieldId,
+              mm: numberArg(input, 'mm', 5),
+            }),
+            context,
+          );
           if (irrigated.code !== 'OK' && irrigated.code !== 'QUEUED')
             return irrigated;
           const fertilized = createFertilizerWorkOrder(

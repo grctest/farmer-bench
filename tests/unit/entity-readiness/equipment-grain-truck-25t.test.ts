@@ -168,7 +168,7 @@ describe('GT-001 catalog distance fuel reaches the haul burn', () => {
   });
 });
 
-// @lat: [[scheduler#Scheduler#Work-order binding]]
+// @lat: [[scheduler#Work scheduling#Work orders]]
 describe('GT-002 GVW, spring axle and payload are live haul gates', () => {
   test('a 25-ton July load is compliant; March, GVW and payload breaches are specific', () => {
     const state = baseState();

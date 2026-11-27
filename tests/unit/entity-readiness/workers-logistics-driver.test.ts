@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { EquipmentCatalog } from '../../../src/farmbench/catalog/equipment.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { absoluteRunDay } from '../../../src/farmbench/core/calendar.ts';
 import {
   CALIBRATED_MACHINERY,
   springFrostRestrictionsActive,
@@ -13,7 +14,12 @@ import {
   POUNDS_PER_SHORT_TON,
   TRUCK_PAYLOAD_SHORT_TONS,
 } from '../../../src/farmbench/engine/elevator.ts';
-import type { WorkerState } from '../../../src/farmbench/engine/labor.ts';
+import {
+  operatorHoursWorkedOnDay,
+  recordOperatorHoursWorked,
+  type WorkerState,
+} from '../../../src/farmbench/engine/labor.ts';
+import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { operatorQualifiedForOperation } from '../../../src/farmbench/engine/scheduler/index.ts';
@@ -447,16 +453,40 @@ describe('LOG-007 haul attendance and review reach work orders', () => {
 
 describe('LOG-008 multi-stop shift overflow is not silently bounded', () => {
   test('the published shift cap remains 1.5x the shift', () => {
-    const worker = driver({ shiftHours: 8 });
-    expect(worker.shiftHours * 1.5).toBe(12);
-    expect(haulingShiftCap(worker)).toBe(12);
+    const hand = driver({ shiftHours: 8 });
+    expect(hand.shiftHours * 1.5).toBe(12);
+  });
+
+  test('five two-hour stops fill the band but a sixth booking is refused', () => {
+    const base = withDriver();
+    const day = absoluteRunDay(base.clock.yearIndex, base.clock.day);
+    const order = (id: string) => ({
+      ...haulOrder(base, id, 100, 'active'),
+      lastProgressHours: 2,
+    });
+    let working = base;
+    for (let stop = 0; stop < 5; stop += 1) {
+      working = recordOperatorHoursWorked(working, 'W-1', 2, day);
+    }
+    expect(operatorHoursWorkedOnDay(working, 'W-1', day)).toBe(10);
+    expect(
+      operatorQualifiedForOperation(working, 'W-1', 'haul', order('WO-6')),
+    ).toBe(true);
+    working = recordOperatorHoursWorked(working, 'W-1', 2, day);
+    expect(operatorHoursWorkedOnDay(working, 'W-1', day)).toBe(12);
+    expect(
+      operatorQualifiedForOperation(working, 'W-1', 'haul', order('WO-7')),
+    ).toBe(false);
+    const rested = createLaborSystem().run(working, {
+      completedClock: { ...base.clock, phase: 'night' },
+      seed: 'log-008-night',
+    });
+    expect(operatorHoursWorkedOnDay(rested, 'W-1', day)).toBe(0);
+    expect(
+      operatorQualifiedForOperation(rested, 'W-1', 'haul', order('WO-8')),
+    ).toBe(true);
   });
 });
-
-/** Shift cap helper used by the LOG-008 regression. */
-function haulingShiftCap(worker: WorkerState): number {
-  return worker.shiftHours * 1.5;
-}
 
 describe('LOG-009 consolidated observation discloses driver and haul state', () => {
   test('reports wage, authority radius, load weight, queue and block reason', () => {

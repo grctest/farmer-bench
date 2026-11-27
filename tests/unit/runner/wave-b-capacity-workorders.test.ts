@@ -98,7 +98,15 @@ describe('Wave B: capacity derives from state', () => {
       { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },
     );
     const base = (await createRun({ seed: 'wave-b-two-machines' })).state;
-    const firstMachine = base.machinery.machines[0] as MachineState;
+    const tractor = base.machinery.machines.find(
+      (machine) => machine.machineId === 'row_crop_tractor_150',
+    );
+    if (tractor === undefined) throw new Error('missing tractor');
+    const firstMachine: MachineState = {
+      ...tractor,
+      attachmentId: 'chisel_plow_12ft',
+      configure: { ...tractor.configure, attachmentId: 'chisel_plow_12ft' },
+    };
     const secondMachine: MachineState = {
       ...firstMachine,
       machineId: 'M-WAVE-B-2',
@@ -140,6 +148,10 @@ describe('Wave B: capacity derives from state', () => {
         ],
         wagesPayableCents: 0,
       },
+      workerSeams: [
+        ...(base.workerSeams ?? []),
+        { workerId: 'W-WAVE-B-2', specialty: 'machine_operator' },
+      ],
       workOrders: [
         makeOrder(
           'WO-W1',
@@ -307,6 +319,10 @@ describe('Wave B: specialist harvest', () => {
       cropStand: stand,
       trafficable: true,
     };
+    const tractor = base.machinery.machines.find(
+      (machine) => machine.machineId === 'row_crop_tractor_150',
+    );
+    if (tractor === undefined) throw new Error('missing tractor');
     const harvester: MachineState = {
       machineId: 'M-WAVE-B-POTATO',
       equipmentId: 'potato_harvester_2row',
@@ -314,20 +330,33 @@ describe('Wave B: specialist harvest', () => {
       engineHours: 0,
       resaleValueCents: 500_000,
     };
+    const attachmentId = harvester.equipmentId;
+    if (attachmentId === undefined)
+      throw new Error('missing harvester equipment');
+    const powerUnit: MachineState = {
+      ...tractor,
+      attachmentId,
+      configure: { ...tractor.configure, attachmentId },
+    };
     session.run = {
       ...session.run,
       state: {
         ...base,
         fields: [field, ...base.fields.slice(1)],
         machinery: {
-          machines: [...base.machinery.machines, harvester],
+          machines: [
+            ...base.machinery.machines.map((machine) =>
+              machine.machineId === tractor.machineId ? powerUnit : machine,
+            ),
+            harvester,
+          ],
         },
       },
     };
 
     const result = await invokeTool(session, 'harvest_field', {
       field_id: field.id,
-      machine_id: harvester.machineId,
+      machine_id: powerUnit.machineId,
       operator: 'W-owner',
       frost_override: true,
     });

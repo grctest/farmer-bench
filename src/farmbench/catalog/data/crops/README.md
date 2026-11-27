@@ -2,23 +2,25 @@
 
 Each JSON file is a separately validated crop definition. Profiles carry identity, lifecycle and calendar windows, growth targets, input and yield parameters, economics, and provenance used by the crop and agronomy systems.
 
-| File                                     | Crop                          |
-| ---------------------------------------- | ----------------------------- |
-| [alfalfa.json](./alfalfa.json)           | Alfalfa perennial forage.     |
-| [barley.json](./barley.json)             | Barley.                       |
-| [canola.json](./canola.json)             | Canola.                       |
-| [corn.json](./corn.json)                 | Full-season corn.             |
-| [corn_early.json](./corn_early.json)     | Early-maturity corn variant.  |
-| [cover_mix.json](./cover_mix.json)       | Non-harvested cover-crop mix. |
-| [dry_bean.json](./dry_bean.json)         | Dry beans.                    |
-| [oats.json](./oats.json)                 | Oats.                         |
-| [potato.json](./potato.json)             | Potatoes.                     |
-| [pumpkin.json](./pumpkin.json)           | Pumpkins.                     |
-| [sorghum.json](./sorghum.json)           | Sorghum.                      |
-| [soybean.json](./soybean.json)           | Soybeans.                     |
-| [sugar_beet.json](./sugar_beet.json)     | Sugar beets.                  |
-| [sunflower.json](./sunflower.json)       | Sunflowers.                   |
-| [winter_wheat.json](./winter_wheat.json) | Winter wheat.                 |
+| File                                               | Crop                                 |
+| -------------------------------------------------- | ------------------------------------ |
+| [alfalfa.json](./alfalfa.json)                     | Alfalfa perennial forage.            |
+| [barley.json](./barley.json)                       | Barley.                              |
+| [canola.json](./canola.json)                       | Canola.                              |
+| [corn.json](./corn.json)                           | Full-season corn.                    |
+| [corn_early.json](./corn_early.json)               | Early-maturity corn variant.         |
+| [cover_mix.json](./cover_mix.json)                 | Non-harvested cover-crop mix.        |
+| [cut_flowers.json](./cut_flowers.json)             | Annual repeat-cut mixed cut flowers. |
+| [sunflower_flowers.json](./sunflower_flowers.json) | Ornamental cut-stem sunflowers.      |
+| [dry_bean.json](./dry_bean.json)                   | Dry beans.                           |
+| [oats.json](./oats.json)                           | Oats.                                |
+| [potato.json](./potato.json)                       | Potatoes.                            |
+| [pumpkin.json](./pumpkin.json)                     | Pumpkins.                            |
+| [sorghum.json](./sorghum.json)                     | Sorghum.                             |
+| [soybean.json](./soybean.json)                     | Soybeans.                            |
+| [sugar_beet.json](./sugar_beet.json)               | Sugar beets.                         |
+| [sunflower.json](./sunflower.json)                 | Sunflowers.                          |
+| [winter_wheat.json](./winter_wheat.json)           | Winter wheat.                        |
 
 The filenames are required to match the profile IDs. `catalog/crops.ts` validates each profile and its planting/harvest dates. Values with estimate or low-confidence provenance are explicitly provisional.
 

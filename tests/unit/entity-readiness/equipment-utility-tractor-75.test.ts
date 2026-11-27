@@ -185,7 +185,11 @@ describe('UT75-004 switch hours are debited to a live order only', () => {
     if (tool === undefined) throw new Error('configure_machine missing');
     const result = tool.invoke(
       state,
-      { machineId: unit.machineId, attachmentId: 'planter_8row' },
+      {
+        machineId: unit.machineId,
+        attachmentId: 'planter_8row',
+        operation: 'plant',
+      },
       { catalog },
     );
     expect(result.code).toBe('OK');
@@ -352,16 +356,13 @@ describe('UT75-010 used purchases mint the engine resale basis', () => {
     if (tool === undefined) throw new Error('buy_machine missing');
     const result = tool.invoke(
       state,
-      {
-        equipmentId: tractorEquipmentId,
-        used: true,
-        machineId: 'M-UT75-USED',
-      },
+      { equipmentId: tractorEquipmentId, used: true },
       { catalog },
     );
     expect(result.code).toBe('OK');
+    const mintedId = String(dataOf(result)['machineId']);
     const minted = result.state.machinery.machines.find(
-      (machine) => machine.machineId === 'M-UT75-USED',
+      (machine) => machine.machineId === mintedId,
     );
     expect(minted).toBeDefined();
     if (minted === undefined) return;
@@ -375,15 +376,15 @@ describe('UT75-010 used purchases mint the engine resale basis', () => {
     if (tool === undefined) throw new Error('buy_machine missing');
     const result = tool.invoke(
       state,
+      { equipmentId: tractorEquipmentId },
       {
-        equipmentId: tractorEquipmentId,
-        machineId: 'M-UT75-NEW',
+        catalog,
       },
-      { catalog },
     );
     expect(result.code).toBe('OK');
+    const mintedId = String(dataOf(result)['machineId']);
     const minted = result.state.machinery.machines.find(
-      (machine) => machine.machineId === 'M-UT75-NEW',
+      (machine) => machine.machineId === mintedId,
     );
     expect(minted?.resaleValueCents).toBe(2_800_000);
   });

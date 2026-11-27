@@ -26,6 +26,7 @@ import {
   stoneDamageProbability,
 } from '../../../src/farmbench/engine/soil.ts';
 import { LIME_STALE_DAYS_WITHIN_HORIZON } from '../../../src/farmbench/engine/soil-grading.ts';
+import type { MachineState } from '../../../src/farmbench/engine/state/land-state.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   establishmentBonusPct,
@@ -520,10 +521,10 @@ describe('establishment bonus legs', () => {
 
 // @lat: [[unit-engine#Engine unit tests#lime legacy path and stale status]]
 describe('lime legacy path and stale status', () => {
-  test('omitted spreader keeps the provisional legacy path with a logged warning', async () => {
+  test('omitted spreader is refused; a kitted spreader books the surface pass', async () => {
     const catalog = await loadCatalogBundle();
     const run = await createRun({ seed: 'chunk-b-lime-legacy' });
-    let state: FarmState = {
+    const state: FarmState = {
       ...run.state,
       inventory: [
         ...run.state.inventory,
@@ -536,23 +537,46 @@ describe('lime legacy path and stale status', () => {
         },
       ],
     };
-    const applied = createLimeWorkOrder(
-      state,
-      {
-        fieldId: state.fields[0]?.id,
-        tonsPerAcre: 2,
-        incorporationPlanned: false,
+    const args = {
+      fieldId: state.fields[0]?.id,
+      tonsPerAcre: 2,
+      incorporationPlanned: false,
+    };
+    const refused = createLimeWorkOrder(state, args, {
+      catalog,
+      seed: 'chunk-b-lime-legacy',
+    });
+    expect(refused.code).toBe('LIME_SPREADER_REQUIRED');
+    expect(refused.state).toBe(state);
+    const firstMachine = run.state.machinery.machines[0];
+    if (firstMachine === undefined) throw new Error('missing machine');
+    const spreader: MachineState = {
+      ...firstMachine,
+      machineId: 'M-LIME',
+      equipmentId: 'lime_capable_spreader',
+      configure: { installedOptions: ['lime_spreader_kit'] },
+    };
+    const kitted: FarmState = {
+      ...state,
+      machinery: {
+        ...state.machinery,
+        machines: [...state.machinery.machines, spreader],
       },
+    };
+    const applied = createLimeWorkOrder(
+      kitted,
+      { ...args, spreaderId: spreader.machineId },
       { catalog, seed: 'chunk-b-lime-legacy' },
     );
-    expect(applied.code).toBe('OK');
-    const data = applied.data as { warnings?: readonly string[] };
+    expect(['OK', 'QUEUED']).toContain(applied.code);
+    const data = applied.data as {
+      warnings?: readonly string[];
+      incorporationPlanned?: boolean;
+    };
+    expect(data.incorporationPlanned).toBe(false);
     expect(
-      data.warnings?.some((warning) =>
-        warning.includes('lime_spreader_unspecified'),
-      ),
+      data.warnings?.some((warning) => warning.includes('surface credit only')),
     ).toBe(true);
-    state = applied.state;
   });
 
   test('property: lime goes stale exactly at three seasons without a re-test', () => {

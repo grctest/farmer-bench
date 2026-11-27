@@ -27,7 +27,12 @@ describe('fertilizer work orders', () => {
       product: 'fertilizer-n',
       quantity: 500,
     });
-    expect(ordered.code).toBe('OK');
+    expect(ordered.code).toBe('PARTIAL_FILL');
+    expect(ordered.data).toMatchObject({
+      requestedQuantity: 500,
+      fulfilledQuantity: 450,
+      quantity: 450,
+    });
     expect((await invokeTool(session, 'advance_one_day')).code).toBe('OK');
 
     const proposed = await invokeTool(session, 'fertilise_field', {
@@ -35,7 +40,7 @@ describe('fertilizer work orders', () => {
       product_id: 'fertilizer-n',
       rate_lb_ac: 10,
     });
-    expect(proposed.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(proposed.code);
     expect(session.run.state.workOrders[0]?.effectData).toEqual({
       kind: 'fertilize_soil',
       productId: 'fertilizer-n',

@@ -1,0 +1,2 @@
+v6:da4cd41995d514ebf0e75c8ddb2f881368aa6b35
+{"path":"src/farmbench/tools/registry/field-work-irrigation-gates.ts","symbols":[{"name":"assertIrrigationOrderGates","kind":"function","startLine":31,"endLine":142,"signature":"function assertIrrigationOrderGates("}],"timings":{"readMs":2.264455000000453,"hashMs":0.025439000000915257,"cacheReadMs":1.3165859999990062,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.3040060000002995}}

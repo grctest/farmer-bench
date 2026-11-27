@@ -12,6 +12,10 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { CALIBRATED_LENDERS } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  LENDER_REPUTATION_KEY,
+  recordDefaultReputation,
+} from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published credit tiers, best to worst. */
@@ -445,6 +449,54 @@ export function applyRatingEvent(
     ? Math.min(order.length - 1, index + 1)
     : Math.max(0, index - 1);
   return order[next] ?? 'D';
+}
+
+/**
+ * Persists a rating event on the applications seam.
+ * Purpose: both the term-loan service and the covenant default must use the
+ * single rating authority so a default is remembered by later underwriting.
+ * Owner: credit domain. Sync: the marker prefix is the one read by
+ * `creditRatingFromApplications`; callers never supply a rating.
+ */
+export function applyCreditRatingEvent(
+  state: FarmState,
+  event: Parameters<typeof applyRatingEvent>[1],
+): FarmState {
+  const applications = state.programsState?.applications ?? [];
+  const rating = applyRatingEvent(
+    creditRatingFromApplications(applications),
+    event,
+  );
+  return {
+    ...state,
+    programsState: {
+      applications: [
+        ...applications.filter(
+          (entry) => !entry.startsWith(CREDIT_RATING_PREFIX),
+        ),
+        `${CREDIT_RATING_PREFIX}${rating}`,
+      ],
+      funds: state.programsState?.funds ?? {},
+    },
+  };
+}
+
+/**
+ * Records the cross-domain memory of a loan default: one rating band down and
+ * one reputation hit against the lender counterparty. Purpose: the next
+ * `request_credit` must see both consequences. Owner: credit domain, with the
+ * reputation write delegated to the reputation graph.
+ */
+export function recordLoanDefaultConsequences(
+  state: FarmState,
+  lostCents: number,
+  counterpartyId: string = LENDER_REPUTATION_KEY,
+): FarmState {
+  return recordDefaultReputation(
+    applyCreditRatingEvent(state, 'defaulted_loan'),
+    counterpartyId,
+    lostCents,
+  );
 }
 
 /** Result of checking whether a product can be drawn right now. */

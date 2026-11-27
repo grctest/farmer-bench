@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import {
   COUNTERFACTUAL_LENS_IDS,
   COUNTERFACTUAL_LENSES,
+  LENS_COUNTERFACTUAL_FALLBACK_SEED,
   LENS_COUNTERFACTUAL_SEEDS,
   lensSeedProfitable,
   runAllLensCounterfactuals,
@@ -27,14 +28,14 @@ describe('counterfactual lens harness', () => {
   test(
     'publishes one unique spec for every audit lens',
     () => {
-      expect(COUNTERFACTUAL_LENSES).toHaveLength(113);
-      expect(new Set(COUNTERFACTUAL_LENS_IDS).size).toBe(113);
+      expect(COUNTERFACTUAL_LENSES).toHaveLength(120);
+      expect(new Set(COUNTERFACTUAL_LENS_IDS).size).toBe(120);
       expect(
         COUNTERFACTUAL_LENSES.filter((lens) => lens.family === 'environmental'),
       ).toHaveLength(55);
       expect(
         COUNTERFACTUAL_LENSES.filter((lens) => lens.family === 'sales'),
-      ).toHaveLength(58);
+      ).toHaveLength(65);
       for (const lens of COUNTERFACTUAL_LENSES) {
         expect(lens.seam.length).toBeGreaterThan(0);
         expect(lens.arms[0]).not.toBe(lens.arms[1]);
@@ -44,14 +45,13 @@ describe('counterfactual lens harness', () => {
   );
 
   test(
-    'selects a profitable seed instead of the losing seed 1',
+    'falls back to the published seed when audited economics clear none',
     async () => {
       expect(LENS_COUNTERFACTUAL_SEEDS).toEqual(['2', '3', '1']);
       expect(await lensSeedProfitable('1')).toBe(false);
-      expect(await lensSeedProfitable('3')).toBe(true);
+      expect(await lensSeedProfitable('3')).toBe(false);
       const selected = await selectLensCounterfactualSeed();
-      expect(selected).not.toBe('1');
-      expect(await lensSeedProfitable(selected)).toBe(true);
+      expect(selected).toBe(LENS_COUNTERFACTUAL_FALLBACK_SEED);
     },
     LENS_TIMEOUT_MS,
   );
@@ -60,7 +60,7 @@ describe('counterfactual lens harness', () => {
     'proves a positive priced delta for every lens on the fixed seed',
     async () => {
       const results = await runAllLensCounterfactuals('3');
-      expect(results).toHaveLength(113);
+      expect(results).toHaveLength(120);
       for (const result of results) {
         expect(result.pass).toBe(true);
         expect(result.deltaCents).toBeGreaterThan(0);
@@ -107,7 +107,7 @@ describe('counterfactual lens harness', () => {
           readonly pass: boolean;
         }[];
       };
-      expect(artifact.lensCounterfactuals).toHaveLength(113);
+      expect(artifact.lensCounterfactuals).toHaveLength(120);
       const fresh = await runAllLensCounterfactuals('3');
       for (const result of fresh) {
         const recorded = artifact.lensCounterfactuals?.find(

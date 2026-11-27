@@ -181,6 +181,22 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
               : undefined;
           return {
             ...lot,
+            ...(parcel === undefined
+              ? {}
+              : {
+                  soilClass: parcel.soil_class,
+                  ...(parcel.features.length === 0
+                    ? {}
+                    : {
+                        parcelFeatures: [...parcel.features],
+                        ...(parcel.features.includes('flood_risk')
+                          ? { floodRisk: true }
+                          : {}),
+                        ...(parcel.features.includes('program_eligible')
+                          ? { programEligible: true }
+                          : {}),
+                      }),
+                }),
             ...(engineQuote === undefined
               ? {}
               : { engineReserveCentsPerAcre: engineQuote }),

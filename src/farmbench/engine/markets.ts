@@ -3,8 +3,13 @@ import { ToolInputError } from '../core/errors.ts';
 import { assertNonNegativeInteger } from '../core/money.ts';
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import { effectiveGradeForLot } from './drying.ts';
+import { FLOWER_SALE_UNIT, isFlowerCropId } from './flower-contract.ts';
 import { postLedgerEntry } from './ledger.ts';
-import { settledLotPriceCents } from './market-sale-paths.ts';
+import {
+  bushelOnlyCropBlock,
+  bushelOnlyLotBlock,
+  settledLotPriceCents,
+} from './market-sale-paths.ts';
 import { COUNTERPARTY, getReputationScore } from './reputation.ts';
 import type { InventoryStorageQualityState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -21,6 +26,14 @@ export interface MarketPriceProfile {
   readonly basePriceCents: number;
   readonly preHarvestPeakDay: number;
   readonly harvestPeakDay: number;
+  /**
+   * Unit the base price is quoted in (cents per unit). Grain and livestock
+   * references stay per bushel; ornamentals are quoted per bunch.
+   * Purpose: keeps a 650c/bunch quote from being read as 650c/bu at sale.
+   * Owner: engine/markets.ts. Sync: `marketPriceUnit` reads this field first,
+   * then the published per-crop unit map, then the flower contract.
+   */
+  readonly unit?: string;
 }
 
 /** Provenance attached to an engine base-price quote. */
@@ -86,6 +99,16 @@ export const FUTURES_CARRY_BPS_PER_DAY = 0.6;
 
 /** Horizon over which a futures mark converges to the spot close at expiry. */
 export const FUTURES_CONVERGENCE_DAYS = 120;
+
+/**
+ * Prompt-compatible aliases for the published futures constants. Purpose:
+ * audit prompts cite the underscore-led names; these forward to the single
+ * authorities above so no second, divergent value exists. Owner: markets.
+ * Sync: update these only when the canonical constant changes.
+ */
+export const _MAINTENANCE_MARGIN_RATE = FUTURES_MAINTENANCE_MARGIN_RATE;
+export const _CARRY_BPS_PER_DAY = FUTURES_CARRY_BPS_PER_DAY;
+export const _CONVERGENCE_DAYS = FUTURES_CONVERGENCE_DAYS;
 
 /**
  * Caller price aliases that are never accepted as an authoritative sale or
@@ -177,6 +200,46 @@ export const BASE_PRICES_CENTS: Readonly<Record<string, number>> = {
 };
 
 /**
+ * Default quote unit for references that do not publish one. Purpose: the
+ * existing grain and livestock term structure is per bushel, so an omitted
+ * unit must keep that meaning instead of becoming ambiguous. Owner:
+ * engine/markets.ts. Sync: every non-flower profile inherits this unit.
+ */
+export const DEFAULT_MARKET_PRICE_UNIT = 'bu';
+
+/**
+ * Published quote-unit overrides by crop. Purpose: ornaments are count-based
+ * and must never inherit the bushel unit of the grain profiles. Owner:
+ * engine/markets.ts. Sync: flower ids mirror flower-contract's sale unit;
+ * a profile's explicit `unit` takes precedence over this map.
+ */
+export const MARKET_PRICE_UNITS: Readonly<Record<string, string>> = {
+  cut_flowers: FLOWER_SALE_UNIT,
+  sunflower_flowers: FLOWER_SALE_UNIT,
+};
+
+/**
+ * Resolves the authoritative quote unit for a crop. Purpose: one derivation
+ * feeds price validation, direct-channel capacity keys and observation rows,
+ * so no path can silently reinterpret a bunch as a bushel or a ton. Owner:
+ * engine/markets.ts. Sync: reads profile.unit, then MARKET_PRICE_UNITS, then
+ * the flower contract identity.
+ */
+export function marketPriceUnit(
+  crop: string,
+  profiles: Readonly<
+    Record<string, MarketPriceProfile>
+  > = DEFAULT_PRICE_PROFILES,
+): string {
+  const key = marketCrop(crop);
+  return (
+    profiles[key]?.unit ??
+    MARKET_PRICE_UNITS[key] ??
+    (isFlowerCropId(key) ? FLOWER_SALE_UNIT : DEFAULT_MARKET_PRICE_UNIT)
+  );
+}
+
+/**
  * Documented fallback seasonal profiles. Peak days are provisional code
  * literals; catalog provenance is reported through `priceProvenance` when the
  * caller supplies it.
@@ -249,6 +312,18 @@ export const DEFAULT_PRICE_PROFILES: Readonly<
     preHarvestPeakDay: 140,
     harvestPeakDay: 152,
   },
+  hay: {
+    basePriceCents: 18,
+    preHarvestPeakDay: 160,
+    harvestPeakDay: 210,
+    unit: 'kg',
+  },
+  silage: {
+    basePriceCents: 6,
+    preHarvestPeakDay: 155,
+    harvestPeakDay: 205,
+    unit: 'kg',
+  },
   // Report-day targets for the livestock-on-feed announcement. Without real
   // quote keys the day-210 step was drawn but no price moved.
   cattle: {
@@ -260,6 +335,23 @@ export const DEFAULT_PRICE_PROFILES: Readonly<
     basePriceCents: 45_000,
     preHarvestPeakDay: 210,
     harvestPeakDay: 210,
+  },
+  // Ornamental profiles are cents per bunch, not cents per bushel. The
+  // pre-harvest peak carries the gift-holiday demand pulse (Valentine's day
+  // 45 for cut flowers, Mother's day ~130 for sunflowers); the harvest peak
+  // sits in the summer wedding/late-season cut window. Existing profiles are
+  // untouched. Provisional magnitudes pending a flower buyer quote.
+  cut_flowers: {
+    basePriceCents: 650,
+    preHarvestPeakDay: 45,
+    harvestPeakDay: 250,
+    unit: FLOWER_SALE_UNIT,
+  },
+  sunflower_flowers: {
+    basePriceCents: 900,
+    preHarvestPeakDay: 130,
+    harvestPeakDay: 215,
+    unit: FLOWER_SALE_UNIT,
   },
 };
 
@@ -447,6 +539,38 @@ export function marketPrice(state: MarketState, crop: string): number {
 }
 
 /**
+ * Authoritative quote for a lot only when its booked unit equals the quote
+ * unit. Purpose: a per-bunch flower quote can never be consumed as a per-
+ * bushel or per-ton price by a lot whose unit drifted. Owner: markets.
+ * Sync: uses `marketPriceUnit`, the same unit derivation the direct-channel
+ * capacity key uses; a mismatch fails closed to zero.
+ */
+export function marketPriceForLot(
+  state: MarketState,
+  lot: { readonly productId: string; readonly unit?: string },
+): number {
+  const expectedUnit = marketPriceUnit(lot.productId, state.priceProfiles);
+  if (lot.unit !== expectedUnit) return 0;
+  return marketPrice(state, lot.productId);
+}
+
+/** True when a lot's booked unit equals its crop's authoritative quote unit. */
+export function marketLotUnitMatches(
+  state: MarketState,
+  lot: { readonly productId: string; readonly unit?: string },
+): boolean {
+  return lot.unit === marketPriceUnit(lot.productId, state.priceProfiles);
+}
+
+/**
+ * Re-exported bushel-only gates so market callers share one fail-closed check.
+ * Purpose: spot and quote tools reject ornamentals with the same stable code
+ * that elevator, limit and futures paths use. Owner: market-sale-paths.
+ * Sync: never fork the unit constant or the rejection code here.
+ */
+export { bushelOnlyCropBlock, bushelOnlyLotBlock };
+
+/**
  * Term-structure quote for a deferred futures delivery day. The current spot
  * close is adjusted by the crop's seasonal path at expiry and a bounded daily
  * carry, so near and deferred contracts no longer share one price.
@@ -468,6 +592,10 @@ export function futuresQuoteCents(
       'futures delivery day must be an integer from 1 to 365',
     );
   }
+  // Futures are bushel-denominated. Purpose: a flower bunch quote has no
+  // deliverable term structure, so fail closed instead of pricing a bunch per
+  // bushel. Owner: markets. Sync: shares the bushel-only crop gate with tools.
+  if (bushelOnlyCropBlock(crop) !== null) return 0;
   const spot = marketPrice(market, crop);
   if (!(spot > 0)) return 0;
   const profiles = market.priceProfiles ?? DEFAULT_PRICE_PROFILES;
@@ -504,6 +632,11 @@ export function futuresMarkPriceCents(
   yearIndex: number,
   day: number,
 ): number {
+  // Flowers have no bushel deliverable; a legacy flower mark is held at entry
+  // instead of drifting toward a fabricated spot close.
+  if (bushelOnlyCropBlock(position.crop) !== null) {
+    return position.entryPriceCents;
+  }
   const spot = marketPrice(market, position.crop);
   if (!(spot > 0)) return position.entryPriceCents;
   const remaining =
@@ -589,12 +722,20 @@ export function spotQuoteForLot(
   state: FarmState,
   lotId: string,
   buyerId: string = COUNTERPARTY.elevator,
+  allowOrnamental = false,
 ): SpotLotQuote {
   const lot = state.inventory.find(
     (item) => item.id === lotId && item.quantity > 0,
   );
   if (lot === undefined) {
     throw new RangeError(`no inventory lot for spot quote: ${lotId}`);
+  }
+  // Ornamental bunches have no bushel spot quote. Purpose: refuse them before
+  // any grade or counterparty multiplier can turn a bunch count into cash.
+  // Owner: markets. Sync: `allowOrnamental` is only set by the direct buyer.
+  const bushelBlock = bushelOnlyLotBlock(lot);
+  if (bushelBlock !== null && !allowOrnamental) {
+    throw new ToolInputError(`${bushelBlock.code}: ${bushelBlock.reason}`);
   }
   const crop = marketCrop(lot.productId);
   const basePriceCents = marketPrice(state.market ?? createMarketState(), crop);
@@ -661,6 +802,7 @@ export function sellSpotLot(
   paidQuantity = quantity,
   postingMemo = `Spot sale: ${crop}`,
   settlementAccount: 'cash' | 'receivables' = 'cash',
+  allowOrnamental = false,
 ): {
   state: FarmState;
   revenueCents: number;
@@ -693,7 +835,12 @@ export function sellSpotLot(
   ) {
     throw new RangeError(`insufficient ${crop} inventory`);
   }
-  const authoritativeQuote = spotQuoteForLot(farm, lotId);
+  const authoritativeQuote = spotQuoteForLot(
+    farm,
+    lotId,
+    COUNTERPARTY.elevator,
+    allowOrnamental,
+  );
   if (!(authoritativeQuote.priceCentsPerUnit > 0)) {
     throw new ToolInputError(
       `UNPRICED_CROP: ${crop} has no authoritative quote; caller price cannot settle a sale`,

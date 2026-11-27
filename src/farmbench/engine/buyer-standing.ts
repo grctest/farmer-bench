@@ -8,7 +8,9 @@
  */
 import { clampStanding } from './direct-channels.ts';
 import {
+  COUNTERPARTY,
   counterpartyReputationMultipliers,
+  getReputationScore,
   type ReputationBand,
   recordSaleReputation,
   reputationBand,
@@ -16,6 +18,21 @@ import {
   reputationTermsMultiplier,
 } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
+
+/**
+ * Canonical standing authority for a buyer id.
+ * Purpose: the catalog's named elevator-staff contact is the same buyer the
+ * elevator sale path records under `COUNTERPARTY.elevator`. Negotiation
+ * sessions address the contact, so reads and writes must share one authority
+ * or a negotiation stays neutral after real elevator sales move standing.
+ * Owner: buyer-standing. Sync: keep in step with `COUNTERPARTY.elevatorStaff`
+ * and `buyer_contact_id` on the `spot_elevator` market channel.
+ */
+export function buyerStandingKey(buyerId: string): string {
+  return buyerId === COUNTERPARTY.elevatorStaff
+    ? COUNTERPARTY.elevator
+    : buyerId;
+}
 
 /** One resolved buyer standing snapshot, derived only from persisted state. */
 export interface BuyerStanding {
@@ -33,6 +50,27 @@ export interface BuyerStanding {
 /** Published cash penalty per bushel of a missed delivery window. */
 const DELIVERY_MISS_PENALTY_CENTS_PER_BU = 8;
 
+/**
+ * Share of regulator standing carried into priced buyer terms.
+ * Purpose: compliance reputation is no longer a write-only score; a poor
+ * regulator record lowers what every priced outlet pays, inside a bounded
+ * band. Owner: buyer-standing. Sync: neutral standing (50) yields exactly 1,
+ * so untouched saves and golden state cannot drift.
+ */
+export const REGULATOR_COMPLIANCE_WEIGHT = 0.25;
+
+/** Bounded buyer-terms factor derived from the persisted regulator score. */
+export function regulatorComplianceFactor(state: FarmState): number {
+  const regulatorPrice = reputationPriceMultiplier(
+    getReputationScore(state, COUNTERPARTY.regulator),
+  );
+  return (
+    Math.round(
+      (1 + (regulatorPrice - 1) * REGULATOR_COMPLIANCE_WEIGHT) * 10_000,
+    ) / 10_000
+  );
+}
+
 /** Delivery-miss funds key; kept local to avoid an engine import cycle. */
 function deliveryMissFundsKey(buyerId: string): string {
   return `delivery_miss:${buyerId}`;
@@ -43,12 +81,13 @@ export function getBuyerStanding(
   state: FarmState,
   buyerId: string,
 ): BuyerStanding {
+  const standingKey = buyerStandingKey(buyerId);
   const reputationScore = counterpartyReputationMultipliers(
     state,
-    buyerId,
+    standingKey,
   ).score;
   const rawDelivery =
-    state.extendedSystems?.marketSalePaths?.counterpartyStanding?.[buyerId];
+    state.extendedSystems?.marketSalePaths?.counterpartyStanding?.[standingKey];
   const deliveryStanding =
     typeof rawDelivery === 'number' && Number.isFinite(rawDelivery)
       ? clampStanding(rawDelivery)
@@ -57,8 +96,9 @@ export function getBuyerStanding(
     deliveryStanding === null
       ? reputationScore
       : Math.round((reputationScore + deliveryStanding) / 2);
+  const complianceFactor = regulatorComplianceFactor(state);
   const missBu =
-    state.programsState?.funds?.[deliveryMissFundsKey(buyerId)] ?? 0;
+    state.programsState?.funds?.[deliveryMissFundsKey(standingKey)] ?? 0;
   const penalty =
     Number.isFinite(missBu) && missBu > 0
       ? Math.round(missBu * DELIVERY_MISS_PENALTY_CENTS_PER_BU)
@@ -67,14 +107,18 @@ export function getBuyerStanding(
     buyerId,
     score,
     band: reputationBand(score),
-    priceMultiplier: reputationPriceMultiplier(score),
-    termsMultiplier: reputationTermsMultiplier(score),
+    priceMultiplier:
+      Math.round(reputationPriceMultiplier(score) * complianceFactor * 10_000) /
+      10_000,
+    termsMultiplier:
+      Math.round(reputationTermsMultiplier(score) * complianceFactor * 10_000) /
+      10_000,
     deliveryMissPenaltyCents: penalty,
     blacklisted:
       reputationBand(score) === 'blacklisted' ||
       (
         state.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? []
-      ).includes(buyerId),
+      ).includes(standingKey),
     reputationScore,
     deliveryStanding,
   };
@@ -96,5 +140,5 @@ export function recordBuyerSale(
   buyerId: string,
   revenueCents: number,
 ): FarmState {
-  return recordSaleReputation(state, buyerId, revenueCents);
+  return recordSaleReputation(state, buyerStandingKey(buyerId), revenueCents);
 }

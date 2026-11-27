@@ -57,6 +57,16 @@ function dataOf(result: { readonly data: unknown }): Record<string, unknown> {
   return result.data as Record<string, unknown>;
 }
 
+/** Issued id of a freshly bought sprayer, read from the tool result. */
+const SPRAY_ID = (() => {
+  const bought = invoke('buy_machine', baseState(), {
+    equipmentId: 'sprayer_self_propelled',
+    used: true,
+  });
+  if (bought.code !== 'OK') throw new Error('sprayer purchase failed');
+  return String(dataOf(bought)['machineId']);
+})();
+
 function debitsOf(state: FarmState, accountId: string): number {
   return (
     state.ledger.accounts.find((a) => a.accountId === accountId)?.debitsCents ??
@@ -123,7 +133,7 @@ function selfPropelledState(): FarmState {
   const bought = invoke('buy_machine', baseState(), {
     equipmentId: 'sprayer_self_propelled',
     used: true,
-    machineId: 'M-SPRAY-BIND',
+    machineId: SPRAY_ID,
   });
   if (bought.code !== 'OK') {
     throw new Error('self-propelled sprayer purchase failed');
@@ -133,11 +143,16 @@ function selfPropelledState(): FarmState {
 
 describe('FB-SP-01 completion tick keeps the final progress consequences', () => {
   test('a completing spray order retains its binding and settles wear, tank, waste and notice', () => {
-    const state = baseState();
-    const machineId = 'utility_tractor_75';
+    const purchased = invoke('buy_machine', baseState(), {
+      equipmentId: 'sprayer_self_propelled',
+      used: true,
+    });
+    if (purchased.code !== 'OK') throw new Error('sprayer purchase failed');
+    const state = purchased.state;
+    const machineId = String(dataOf(purchased)['machineId']);
     const order = sprayOrder(state, machineId, 'WO-SPRAY-COMPLETE');
     const hours =
-      Math.ceil(state.fields[0]?.acres ?? 40 / order.areaRateAcH) + 1;
+      Math.ceil((state.fields[0]?.acres ?? 40) / order.areaRateAcH) + 1;
     const completed = advanceWorkOrder(order, hours, state.clock.ticks + 1);
     expect(completed.status).toBe('complete');
     expect(completed.machineId).toBeNull();
@@ -181,7 +196,7 @@ describe('FB-SP-01 completion tick keeps the final progress consequences', () =>
     const machineId = 'utility_tractor_75';
     const order = sprayOrder(state, machineId, 'WO-SPRAY-CALIBRATED');
     const hours =
-      Math.ceil(state.fields[0]?.acres ?? 40 / order.areaRateAcH) + 1;
+      Math.ceil((state.fields[0]?.acres ?? 40) / order.areaRateAcH) + 1;
     const completed = advanceWorkOrder(order, hours, state.clock.ticks + 1);
     const completedClock = { ...state.clock, ticks: state.clock.ticks + 1 };
     const calibrated: FarmState = {
@@ -229,7 +244,7 @@ describe('FB-SP-02 the bound machine must carry the operation', () => {
     expect(verdict.ok).toBe(false);
     expect(verdict.code).toBe('NO_CAPABLE_EQUIPMENT');
     const sprayerState = selfPropelledState();
-    const sprayer = machineOf(sprayerState, 'M-SPRAY-BIND');
+    const sprayer = machineOf(sprayerState, SPRAY_ID);
     const bound = machineCapabilityVerdict(
       sprayerState,
       {
@@ -254,7 +269,7 @@ describe('FB-SP-02 the bound machine must carry the operation', () => {
     );
     expect(withImplement.ok).toBe(true);
     const sprayerState = selfPropelledState();
-    const sprayer = machineOf(sprayerState, 'M-SPRAY-BIND');
+    const sprayer = machineOf(sprayerState, SPRAY_ID);
     const transport = machineCapabilityVerdict(
       sprayerState,
       {
@@ -336,12 +351,13 @@ describe('FB-SP-04 leased kit cannot be sold or kept past expiry', () => {
       machineId: 'M-LEASE-SPRAY',
     });
     expect(leased.code).toBe('OK');
-    const machine = machineOf(leased.state, 'M-LEASE-SPRAY');
+    const leaseId = String(dataOf(leased)['machineId']);
+    const machine = machineOf(leased.state, leaseId);
     expect(machine.leased).toBe(true);
     expect(machine.leaseExpiryYearIndex).toBeNumber();
     expect(machine.leaseExpiryDay).toBeNumber();
     const sold = invoke('sell_machine', leased.state, {
-      machineId: 'M-LEASE-SPRAY',
+      machineId: leaseId,
     });
     expect(sold.code).toBe('LEASED_MACHINE');
     const expiryClock = {
@@ -355,9 +371,7 @@ describe('FB-SP-04 leased kit cannot be sold or kept past expiry', () => {
       seed: '7',
     });
     expect(
-      afterExpiry.machinery.machines.some(
-        (m) => m.machineId === 'M-LEASE-SPRAY',
-      ),
+      afterExpiry.machinery.machines.some((m) => m.machineId === leaseId),
     ).toBe(false);
   });
 
@@ -366,21 +380,21 @@ describe('FB-SP-04 leased kit cannot be sold or kept past expiry', () => {
     const bought = invoke('buy_machine', state, {
       equipmentId: 'sprayer_self_propelled',
       used: true,
-      machineId: 'M-OWNED-SPRAY',
+      machineId: SPRAY_ID,
     });
     expect(bought.code).toBe('OK');
-    expect(machineOf(bought.state, 'M-OWNED-SPRAY').leased).toBeUndefined();
+    expect(machineOf(bought.state, SPRAY_ID).leased).toBeUndefined();
     const sold = invoke('sell_machine', bought.state, {
-      machineId: 'M-OWNED-SPRAY',
+      machineId: SPRAY_ID,
     });
     expect(sold.code).toBe('OK');
     const night = createMachinerySystem().run(bought.state, {
       completedClock: { ...state.clock, phase: 'night' },
       seed: '7',
     });
-    expect(
-      night.machinery.machines.some((m) => m.machineId === 'M-OWNED-SPRAY'),
-    ).toBe(true);
+    expect(night.machinery.machines.some((m) => m.machineId === SPRAY_ID)).toBe(
+      true,
+    );
   });
 });
 
@@ -550,11 +564,11 @@ describe('FB-SP-09 cold exposure uses the canonical resale basis', () => {
     const bought = invoke('buy_machine', state, {
       equipmentId: 'sprayer_self_propelled',
       used: true,
-      machineId: 'M-COLD',
+      machineId: SPRAY_ID,
     });
-    const machine = machineOf(bought.state, 'M-COLD');
+    const machine = machineOf(bought.state, SPRAY_ID);
     const laid = invoke('lay_up_machine', bought.state, {
-      machineId: 'M-COLD',
+      machineId: SPRAY_ID,
     });
     const frozen = {
       ...laid.state,
@@ -564,8 +578,8 @@ describe('FB-SP-09 cold exposure uses the canonical resale basis', () => {
       completedClock: frozen.clock,
       seed: '7',
     });
-    expect(machineOf(after, 'M-COLD').condition).toBe(machine.condition);
-    expect(machineOf(after, 'M-COLD').resaleValueCents).toBe(
+    expect(machineOf(after, SPRAY_ID).condition).toBe(machine.condition);
+    expect(machineOf(after, SPRAY_ID).resaleValueCents).toBe(
       machine.resaleValueCents,
     );
   });
@@ -577,19 +591,19 @@ describe('FB-SP-10 lay-up records a drained spray system', () => {
     const bought = invoke('buy_machine', state, {
       equipmentId: 'sprayer_self_propelled',
       used: true,
-      machineId: 'M-SPRAY-LAY',
+      machineId: SPRAY_ID,
     });
     const laid = invoke('lay_up_machine', bought.state, {
-      machineId: 'M-SPRAY-LAY',
+      machineId: SPRAY_ID,
     });
-    expect(machineOf(laid.state, 'M-SPRAY-LAY').sprayerLayUp).toMatchObject({
+    expect(machineOf(laid.state, SPRAY_ID).sprayerLayUp).toMatchObject({
       tankDrained: true,
       chemicalSegregated: true,
     });
     const status = invoke('get_machinery_status', laid.state, {});
     const reported = (
       dataOf(status)['machines'] as Record<string, unknown>[]
-    ).find((m) => m['machineId'] === 'M-SPRAY-LAY');
+    ).find((m) => m['machineId'] === SPRAY_ID);
     expect(reported?.['sprayerLayUp']).toMatchObject({ tankDrained: true });
     const tractorLaid = invoke('lay_up_machine', laid.state, {
       machineId: 'utility_tractor_75',

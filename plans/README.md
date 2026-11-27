@@ -54,7 +54,6 @@ Design and implementation documentation for a farming benchmark for AI agents: a
 | 24 | [canonical-spec.md](24-canonical-spec.md) | **Gate 0/1 authority:** units and numerics, tick order/events/finance cadence, RNG streams, IDs, starting farm and opening NAV, NAV/bankruptcy, work-order physics, yield integral/pollination, nutrient mass balance, insurance, markets/logistics, full dairy subsystem, driver taxonomy/calibration bands, `standard` scenario, P0/P1/P2 closure matrix, acceptance tests |
 | 25 | [implementation-coverage-audit.md](25-implementation-coverage-audit.md) | Internal scope-to-evidence baseline for crops, livestock, bees, equipment, workflows, calibration, and downstream evaluation, plus the `new_info.md` Priority 1–7 claim-family crosswalk; manual audit with generated initial evidence mapping, not domain sign-off |
 | 27 | [realism-impacts.md](27-realism-impacts.md) | Implemented `realism_v1` systems and their impact on 02/04/05/24: ruleset model, zones, grid kernels, coverage/commit, multi-crop lots, spatial nutrients/spray, cohorts/individuals, perf/determinism, tools/scoring; `standard` unchanged (opt-in via `ruleset_id`; ADR 0002) |
-| 29 | [29-calibrated-build-plan.md](29-calibrated-build-plan.md) | Execution plan for the adopted Story County 2024/2025 and 2025/2026 canonical decisions: agronomy units, legal manure rules, contract depth, season-coherent weather, livestock/dairy/apiary calibration, simplified succession, and realism-v1 promotion |
 
 ## Reading Order
 
@@ -67,4 +66,4 @@ Start with **00** (vision) → **01** (loop/ticks/work orders) → **03** (agent
 - **Authoritative behavior:** [24-canonical-spec.md](24-canonical-spec.md) wins for `standard`; [27-realism-impacts.md](27-realism-impacts.md) governs the opt-in `realism_v1` ruleset. ADR 0002 records the ruleset split.
 - **Design-only material:** [16-hard-mode-and-advanced-concepts.md](16-hard-mode-and-advanced-concepts.md) is a candidate backlog, not implemented scope. `new_info.md` is unverified source data, and [15-fs25-reference-data.md](15-fs25-reference-data.md) is reference material, not an implementation checklist.
 
-Next steps: continue the ordered, evidence-based milestones in [18-programming-todo-plan.md](18-programming-todo-plan.md), using [29-calibrated-build-plan.md](29-calibrated-build-plan.md) for canonical-value and scope decisions. Hold real-model pilot usage until explicitly resumed; the M10 pilot is not currently authorized.
+Next steps: continue the ordered, evidence-based milestones in [18-programming-todo-plan.md](18-programming-todo-plan.md). Hold real-model pilot usage until explicitly resumed; the M10 pilot is not currently authorized.

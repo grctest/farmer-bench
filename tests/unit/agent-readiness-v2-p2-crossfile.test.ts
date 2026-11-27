@@ -114,7 +114,8 @@ describe('cow F15/L1/F18/F20', () => {
     expect(data.feedPhase).toBe('starter');
     expect(data.expectedFeedPhase).toBe('grower');
     expect(data.phaseGainFactor).toBeLessThan(1);
-    expect(data.gainCreditedKg).toBeLessThan(50);
+    // Full credit at booking; the state-derived phase haircut lands at night.
+    expect(data.gainCreditedKg).toBe(50);
     expect(typeof data.bunkAdequate).toBe('boolean');
   });
 
@@ -195,6 +196,14 @@ describe('cow F15/L1/F18/F20', () => {
           quantity: 1,
           unit: 'head',
           valueCents: 100000,
+          origin: { herdId: 'H-CULL', day: 1, yearIndex: 0 },
+          residueTestResult: {
+            tested: true,
+            passed: false,
+            reason: 'RESIDUE',
+            riskPct: 65,
+            fineCents: 30_000,
+          },
         },
       ],
     };
@@ -388,7 +397,14 @@ describe('IE-9 manure return flow', () => {
       quantityKg: 50,
     });
     expect(sold.code).toBe('OK');
-    expect(sold.state.finance.cashCents).toBeGreaterThan(cashBefore);
+    // Haul already credited the sale; the bulk tool retires the settled lot
+    // without paying twice.
+    expect((sold.data as { revenueCents: number }).revenueCents).toBe(0);
+    expect(sold.state.finance.cashCents).toBe(cashBefore);
+    expect(
+      sold.state.inventory.find((candidate) => candidate.id === lot?.id)
+        ?.quantity,
+    ).toBe(0);
   });
 });
 

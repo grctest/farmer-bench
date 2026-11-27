@@ -38,6 +38,7 @@ import {
   ownerExposureForTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import { laborToolEntries } from '../../../src/farmbench/tools/registry/labor.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -267,6 +268,43 @@ describe('FO-04 reachable owner lifecycle seam', () => {
     expect(advanceOwnerIllnessNight(noSeam, noSeam.clock, 'fo04-none')).toBe(
       noSeam,
     );
+  });
+
+  test('an explicit lifecycle action retires inside year one and records death through the tool', async () => {
+    const tool = findTool('settle_owner_lifecycle');
+    expect(tool).toBeDefined();
+    const run = await createRun({ seed: 'fo04-lifecycle-tool' });
+    const session = createSession(run);
+    const unconfirmed = await invokeTool(session, 'settle_owner_lifecycle', {
+      successor: 'W-manager',
+    });
+    expect(unconfirmed.code).toBe('VALIDATION_ERROR');
+    const retired = await invokeTool(session, 'settle_owner_lifecycle', {
+      action: 'retire',
+      successor: 'W-manager',
+      confirm: true,
+    });
+    expect(retired.code).toBe('OK');
+    expect(session.run.state.extendedSystems?.ownerLifecycle?.status).toBe(
+      'retired',
+    );
+    expect(retired.data).toMatchObject({ runOver: false });
+    expect(
+      operatorQualifiedForOperation(session.run.state, ORG_OWNER_ID, 'till'),
+    ).toBe(false);
+    const deceased = await invokeTool(session, 'settle_owner_lifecycle', {
+      action: 'report_death',
+      successor: 'W-manager',
+      confirm: true,
+    });
+    expect(deceased.code).toBe('OK');
+    expect(session.run.state.extendedSystems?.ownerLifecycle?.status).toBe(
+      'deceased',
+    );
+    expect(deceased.data).toMatchObject({ runOver: true });
+    expect(
+      isRunOverByOwnerDeath(session.run.state.extendedSystems?.ownerLifecycle),
+    ).toBe(true);
   });
 });
 

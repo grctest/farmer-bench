@@ -2,25 +2,30 @@
 import { errorMessage, ToolInputError } from '../../core/errors.ts';
 import {
   binSafetyStatus,
-  resolveBinEntrySafety,
   type ResolvedBinEntrySafety,
+  resolveBinEntrySafety,
 } from '../../engine/bin-entry.ts';
-import type { FarmState } from '../../engine/state/types.ts';
 import { energyCapacityFactor } from '../../engine/diversified-enterprises.ts';
 import { heatDamageShare, MAX_DRYING_AIR_TEMP_C } from '../../engine/drying.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
 import {
   addInfrastructureAsset,
+  applyInfrastructureConstruction,
   INFRASTRUCTURE_ASSET_KINDS,
   type InfrastructureAssetKind,
   infrastructureDueDay,
+  infrastructureFieldGate,
+  infrastructureKindFactor,
+  infrastructureOverdueDays,
   infrastructureRegistrationCostCents,
+  infrastructureServiceFactor,
   inspectInfrastructureAsset,
   protectAssetsFromFlood,
   repairInfrastructureAsset,
   SANDBAGGING_COST_CENTS,
 } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import { storageAirForDay } from '../../engine/storage-logistics.ts';
 import {
   effectiveDrainageCoefficientMmPerDay,
@@ -226,7 +231,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'repair_infrastructure',
       phase: 'M/A/E',
       description:
-        'Repair a failed or worn infrastructure asset, restoring condition to 100 and posting the recorded repair cost.',
+        'Repair a failed or worn infrastructure asset, restoring condition to 100 and posting the recorded repair cost. With a completed construct work order id, restore through that work order instead of charging a second cash repair.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const assetId = stringArg(input, 'assetId');
@@ -235,6 +240,65 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (asset === undefined) {
           return { state, code: 'UNKNOWN_ID', data: { assetId } };
+        }
+        const workOrderId = stringArgAny(input, 'work_order_id', 'order_id');
+        if (workOrderId.length > 0) {
+          const order = state.workOrders.find(
+            (candidate) =>
+              candidate.id === workOrderId &&
+              candidate.status === 'complete' &&
+              candidate.operation === 'construct',
+          );
+          if (order === undefined) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: {
+                assetId,
+                workOrderId,
+                reason: 'no completed construct work order',
+                enablingTool: 'start_work_order',
+              },
+            };
+          }
+          const built = applyInfrastructureConstruction(state, {
+            assetId,
+            workOrderId,
+            ...(order.lastMachineId === null ||
+            order.lastMachineId === undefined
+              ? {}
+              : { machineId: order.lastMachineId }),
+            clock: state.clock,
+          });
+          if (!built.applied) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: {
+                assetId,
+                workOrderId,
+                reason: 'NO_CONSTRUCT_REMAINING',
+              },
+            };
+          }
+          return {
+            state: built.state,
+            code: 'OK',
+            data: {
+              assetId,
+              constructed: true,
+              conditionPct: built.conditionPct,
+              conditionGainApplied: built.conditionGainApplied,
+              costCents: 0,
+            },
+          };
+        }
+        if (asset.failed !== true && asset.conditionPct >= 100) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: { assetId, reason: 'NO_REPAIR_NEEDED' },
+          };
         }
         if (state.finance.cashCents < asset.repairCostCents) {
           return {
@@ -272,11 +336,52 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_infrastructure',
       phase: '*',
       description:
-        'Read the infrastructure inventory with condition, next due day, failed status and repair cost.',
+        'Read the infrastructure inventory with condition, next due day, failed status, repair cost, overdue days, service factor and next enabling tool.',
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: state.extendedSystems?.infrastructure?.assets ?? [],
+        data: (state.extendedSystems?.infrastructure?.assets ?? []).map(
+          (asset) => ({
+            ...asset,
+            overdueDays: infrastructureOverdueDays(state, asset),
+            daysUntilDue: Math.max(0, asset.dueDay - state.clock.day),
+            enablingTool:
+              asset.failed === true
+                ? 'repair_infrastructure_asset'
+                : infrastructureOverdueDays(state, asset) > 0
+                  ? 'inspect_infrastructure_asset'
+                  : null,
+            serviceFactor: infrastructureKindFactor(
+              state,
+              asset.kind,
+              asset.fieldId,
+            ),
+            serviceAvailable:
+              asset.failed !== true &&
+              infrastructureServiceFactor(state, asset.kind, asset.fieldId) > 0,
+            ...(asset.kind === 'pump' || asset.kind === 'well'
+              ? {
+                  waterServiceAvailable:
+                    infrastructureKindFactor(state, asset.kind, asset.fieldId) >
+                    0,
+                }
+              : {}),
+            ...(asset.fieldId === undefined
+              ? {}
+              : (() => {
+                  const gate = infrastructureFieldGate(state, asset.fieldId);
+                  return gate.blocked
+                    ? {
+                        blockingCode: gate.code,
+                        failedAssetIds: gate.data.failedAssetIds,
+                        failedKinds: gate.data.failedKinds,
+                        scope: gate.data.scope,
+                        enablingTool: gate.data.enablingTool,
+                      }
+                    : {};
+                })()),
+          }),
+        ),
       }),
     },
   },
@@ -755,6 +860,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                       : Math.round(drainage.tileCondition * 100),
                   effectiveDrainageMmPerDay:
                     effectiveDrainageCoefficientMmPerDay(drainage),
+                  infrastructureServiceFactor: drainage.assetServiceFactor ?? 1,
                   waterwayConditionPct: drainage.waterwayCondition ?? null,
                   blowoutProbability: stormTileBlowoutProbability({
                     rainMm,

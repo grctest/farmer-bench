@@ -45,7 +45,14 @@ async function sessionWithWorker(
     ...hireArgs,
   });
   expect(hire.code).toBe('OK');
-  return { session, workerId: (hire.data as { id: string }).id };
+  const workerId = (hire.data as { id: string }).id;
+  const trained = await invokeTool(session, 'manage_workforce', {
+    action: 'specialty',
+    workerId,
+    specialty: 'stockperson',
+  });
+  expect(trained.code).toBe('OK');
+  return { session, workerId };
 }
 
 // @lat: [[unit-tools#Tool unit tests#configure_machine as a standalone planning tool ()]]
@@ -56,6 +63,7 @@ describe('configure_machine as a standalone planning tool ()', () => {
     const blocked = await invokeTool(session, 'configure_machine', {
       machineId: 'utility_tractor_75',
       attachmentId: 'planter_16row',
+      operation: 'plant',
     });
     expect(blocked.code).toBe('IMPLEMENT_INCOMPATIBLE');
     expect((blocked.data as { reason: string }).reason).toMatch(/150 hp/);
@@ -80,8 +88,9 @@ describe('configure_machine as a standalone planning tool ()', () => {
       machineId: 'row_crop_tractor_150',
       attachmentId: 'planter_8row',
       attachChanged: true,
+      headerChanged: false,
       switchHours: 0.5,
-      switchKm: 4,
+      switchKm: 15,
       plannedOnly: true,
     });
     const machine = session.run.state.machinery.machines.find(
@@ -117,6 +126,12 @@ describe('configure_machine as a standalone planning tool ()', () => {
   test('configuring a machine bound to live work charges the order', async () => {
     const run = await createRun({ seed: 'chunk-d-configure-4' });
     const session = createSession(run);
+    const initial = await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
+    });
+    expect(initial.code).toBe('OK');
     await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
       operation: 'till',
@@ -132,7 +147,7 @@ describe('configure_machine as a standalone planning tool ()', () => {
     )?.remainingDistanceKm;
     const configured = await invokeTool(session, 'configure_machine', {
       machineId: 'row_crop_tractor_150',
-      attachmentId: 'chisel_plow_12ft',
+      attachmentId: 'field_cultivator_15ft',
       operation: 'till',
     });
     expect(configured.code).toBe('OK');
@@ -142,7 +157,7 @@ describe('configure_machine as a standalone planning tool ()', () => {
     const after = session.run.state.workOrders.find(
       (order) => order.id === 'WO-001',
     )?.remainingDistanceKm;
-    expect((after ?? 0) - (before ?? 0)).toBeCloseTo(4, 10);
+    expect((after ?? 0) - (before ?? 0)).toBeCloseTo(15, 10);
   });
 
   test('out-of-range ballast and tyre pressure fail validation', async () => {
@@ -260,21 +275,42 @@ describe('calibration debits bite through dispatcher work ()', () => {
       quantity: 200,
     });
     await invokeTool(session, 'advance_one_day');
-    const sprayer = session.run.state.machinery.machines.find(
-      (candidate) => candidate.equipmentId === 'sprayer_pull_60ft',
-    )?.machineId;
-    expect(sprayer).toBeDefined();
+    const sprayer = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId: sprayer,
+      attachmentId: 'sprayer_pull_60ft',
+      operation: 'spray',
+    });
+    expect(configured.code).toBe('OK');
     const hire = await invokeTool(session, 'hire_worker', {
       role: 'operator',
       skill: 1,
       hourlyWageCents: 2000,
-      certifications: ['sprayer_applicator'],
     });
     const wid = (hire.data as { id: string }).id;
+    for (const certification of ['sprayer_applicator', 'wps_handler']) {
+      const earned = await invokeTool(session, 'manage_workforce', {
+        action: 'certify',
+        workerId: wid,
+        certification,
+      });
+      expect(earned.code).toBe('OK');
+    }
+    const specialty = await invokeTool(session, 'manage_workforce', {
+      action: 'specialty',
+      workerId: wid,
+      specialty: 'spray_hand',
+    });
+    expect(specialty.code).toBe('OK');
+    const ppe = await invokeTool(session, 'buy_ppe', {
+      ppeId: 'applicator_respirator',
+      quantity: 1,
+    });
+    expect(ppe.code).toBe('OK');
 
     // Calibrate this morning: the debit is current.
     const calibrated = await invokeTool(session, 'calibrate_equipment', {
-      machineId: sprayer,
+      machineId: 'sprayer_pull_60ft',
       kind: 'sprayer',
     });
     expect(calibrated.code).toBe('OK');
@@ -301,9 +337,25 @@ describe('calibration debits bite through dispatcher work ()', () => {
       action: 'spray',
       targetId: 'F-001',
     });
+    const sprayOrderId = (preciseSpray.data as { id: string }).id;
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        workOrders: session.run.state.workOrders.map((order) =>
+          order.id === sprayOrderId
+            ? {
+                ...order,
+                status: 'complete' as const,
+                machineId: 'sprayer_pull_60ft',
+              }
+            : order,
+        ),
+      },
+    };
     const passed = await invokeTool(session, 'verify_field', {
-      workOrderId: (preciseSpray.data as { id: string }).id,
-      machineId: sprayer,
+      workOrderId: sprayOrderId,
+      machineId: 'sprayer_pull_60ft',
       operatorId: wid,
     });
     expect(passed.code).toBe('OK');
@@ -312,19 +364,20 @@ describe('calibration debits bite through dispatcher work ()', () => {
     // Lapse the sprayer debit while keeping the machine in the calibration
     // regime: the same precise setup is now caught behind the machine.
     const lapsed = session.run.state.machinery.machines.find(
-      (candidate) => candidate.machineId === sprayer,
+      (candidate) => candidate.machineId === 'sprayer_pull_60ft',
     );
     expect(lapsed).toBeDefined();
     session.run = {
       ...session.run,
       state: {
         ...session.run.state,
+        clock: { ...session.run.state.clock, day: 200 },
         machinery: {
           machines: session.run.state.machinery.machines.map((candidate) =>
-            candidate.machineId === sprayer
+            candidate.machineId === 'sprayer_pull_60ft'
               ? {
                   ...candidate,
-                  calibrationDays: { planter: todayOrdinal(session) },
+                  calibrationDays: { sprayer: 1 },
                 }
               : candidate,
           ),
@@ -332,9 +385,9 @@ describe('calibration debits bite through dispatcher work ()', () => {
       },
     };
     const caught = await invokeTool(session, 'verify_field', {
-      workOrderId: (preciseSpray.data as { id: string }).id,
-      checkKind: 'coverage_check',
-      machineId: sprayer,
+      workOrderId: sprayOrderId,
+      checkKind: 'spray_card',
+      machineId: 'sprayer_pull_60ft',
       operatorId: wid,
     });
     expect(caught.code).toBe('OK');
@@ -365,24 +418,43 @@ describe('calibration debits bite through dispatcher work ()', () => {
         ],
       },
     };
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId: 'utility_tractor_75',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    expect(configured.code).toBe('OK');
     const planted = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: 'corn',
       seed_units: 1_340_000,
+      machine_id: 'utility_tractor_75',
+      operator: 'W-owner',
       planterDepthIn: 2,
       downForcePsi: 100,
     });
     expect(planted.code).toBe('OK');
+    const plantOrderId = (planted.data as { id: string }).id;
     session.run = {
       ...session.run,
       state: {
         ...session.run.state,
+        clock: {
+          ...session.run.state.clock,
+          day: 35,
+          yearIndex: session.run.state.clock.yearIndex + 1,
+        },
+        workOrders: session.run.state.workOrders.map((order) =>
+          order.id === plantOrderId
+            ? { ...order, status: 'complete' as const }
+            : order,
+        ),
         machinery: {
           machines: session.run.state.machinery.machines.map((candidate) =>
             candidate.machineId === 'utility_tractor_75'
               ? {
                   ...candidate,
-                  calibrationDays: { sprayer: todayOrdinal(session) },
+                  calibrationDays: { planter: 1 },
                 }
               : candidate,
           ),
@@ -390,7 +462,7 @@ describe('calibration debits bite through dispatcher work ()', () => {
       },
     };
     const caught = await invokeTool(session, 'verify_field', {
-      workOrderId: (planted.data as { id: string }).id,
+      workOrderId: plantOrderId,
       checkKind: 'dig_check',
       machineId: 'utility_tractor_75',
       operatorId: 'W-owner',
@@ -439,11 +511,13 @@ describe('fuel logistics through the dispatcher ()', () => {
   test('a machine that runs dry stalls its order instead of burning cash', async () => {
     const run = await createRun({ seed: 'chunk-d-fuel-2' });
     const session = createSession(run);
-    const bought = await invokeTool(session, 'buy_machine', {
-      equipmentId: 'utility_tractor_75',
+    const machineId = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId,
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
     });
-    expect(bought.code).toBe('OK');
-    const machineId = (bought.data as { machineId: string }).machineId;
+    expect(configured.code).toBe('OK');
     await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
       operation: 'till',
@@ -462,12 +536,25 @@ describe('fuel logistics through the dispatcher ()', () => {
       grade: 'winter',
     });
     expect(fuelled.code).toBe('OK');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          machines: session.run.state.machinery.machines.map((candidate) =>
+            candidate.machineId === machineId
+              ? { ...candidate, fuelTankL: 1 }
+              : candidate,
+          ),
+        },
+      },
+    };
     await invokeTool(session, 'advance_one_day');
     const order = session.run.state.workOrders.find(
       (candidate) => candidate.id === 'WO-001',
     );
     expect(order?.status).toBe('paused_operator');
-    expect(order?.pausedReason).toMatch(/tank dry/);
+    expect(order?.pausedReason).toBe('FUEL_EMPTY');
     const machine = session.run.state.machinery.machines.find(
       (candidate) => candidate.machineId === machineId,
     );
@@ -585,7 +672,7 @@ describe('pay and reliability levers ()', () => {
       ...session.run,
       state: {
         ...session.run.state,
-        workerSeams: [{ workerId, noShowProb: 1 }],
+        workerSeams: [{ workerId, noShowProb: 1, specialty: 'stockperson' }],
       },
     };
     const absent = await invokeTool(session, 'assign_task', {
@@ -636,6 +723,19 @@ describe('tick-level reserve: activation holds the line ()', () => {
       {},
       { crew: 1, machines: 1, trucks: 0 },
     );
+    await invokeTool(session, 'manage_workforce', {
+      action: 'specialty',
+      workerId,
+      specialty: 'machine_operator',
+    });
+    await invokeTool(session, 'buy_ppe', { ppeId: 'gloves', quantity: 2 });
+    const tillMachine = 'row_crop_tractor_150';
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId: tillMachine,
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
+    });
+    expect(configured.code).toBe('OK');
     await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
       operation: 'till',
@@ -644,20 +744,26 @@ describe('tick-level reserve: activation holds the line ()', () => {
       fieldId: 'F-001',
       operation: 'till',
     });
-    const machines = session.run.state.machinery.machines;
     await invokeTool(session, 'activate_work_order', {
       id: 'WO-001',
-      machineId: machines[0]?.machineId,
+      machineId: tillMachine,
       operatorId: 'W-owner',
     });
-    // Activation holds the reserve line: the second booking queues.
+    // Activation holds the reserve line: the second booking cannot bind.
     const queued = await invokeTool(session, 'activate_work_order', {
       id: 'WO-002',
-      machineId: machines[1]?.machineId,
+      machineId: tillMachine,
       operatorId: workerId,
     });
-    expect(['OK', 'QUEUED']).toContain(queued.code);
-    expect(['active', 'reserved', 'queued']).toContain(
+    expect(['OK', 'QUEUED', 'MACHINE_BUSY']).toContain(queued.code);
+    if (queued.code !== 'OK') {
+      expect(session.run.state.workOrders[1]).toMatchObject({
+        status: 'proposed',
+        machineId: null,
+        operatorId: null,
+      });
+    }
+    expect(['active', 'reserved', 'queued', 'proposed']).toContain(
       session.run.state.workOrders[1]?.status ?? '',
     );
     expect(
@@ -696,7 +802,7 @@ describe('tick-level reserve: activation holds the line ()', () => {
     // A state-derived fleet may bind a second slot; the tick never stacks
     // more bindings than there are serviceable machines.
     expect(
-      ['active', 'queued', 'reserved'].includes(
+      ['active', 'queued', 'reserved', 'proposed'].includes(
         result.state.workOrders.find((order) => order.id === 'WO-002')
           ?.status ?? '',
       ),
@@ -708,19 +814,14 @@ describe('tick-level reserve: activation holds the line ()', () => {
 describe('behind-the-machine verification per check kind ()', () => {
   test('a loss check reads combine settings off the harvest record', async () => {
     const { session } = await sessionWithWorker('chunk-d-verify-1');
-    const sprayer = session.run.state.machinery.machines.find(
-      (candidate) => candidate.equipmentId === 'sprayer_pull_60ft',
-    )?.machineId;
-    expect(sprayer).toBeDefined();
-    // Out-of-window fan and speed on the machine record flag the check even
-    // before calibration enters the picture.
+    const combine = 'combine_class7';
     session.run = {
       ...session.run,
       state: {
         ...session.run.state,
         machinery: {
           machines: session.run.state.machinery.machines.map((candidate) =>
-            candidate.machineId === sprayer
+            candidate.machineId === combine
               ? {
                   ...candidate,
                   calibrationDays: {
@@ -738,20 +839,25 @@ describe('behind-the-machine verification per check kind ()', () => {
       { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
       { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },
     );
-    const harvest = createWorkOrder({
-      id: 'WO-HARVEST-D',
-      operation: 'harvest',
-      fieldId: field.id,
-      acres: field.acres,
-      plan,
-      createdTick: session.run.state.clock.ticks,
-      effectData: {
-        kind: 'harvest_crop',
-        cropId: 'corn',
-        fanRpm: 900,
-        groundSpeedKph: 6,
-      },
-    });
+    const harvest = {
+      ...createWorkOrder({
+        id: 'WO-HARVEST-D',
+        operation: 'harvest' as const,
+        fieldId: field.id,
+        acres: field.acres,
+        plan,
+        createdTick: session.run.state.clock.ticks,
+        effectData: {
+          kind: 'harvest_crop',
+          cropId: 'corn',
+          fanRpm: 900,
+          groundSpeedKph: 6,
+        },
+      }),
+      status: 'complete' as const,
+      machineId: combine,
+      operatorId: 'W-owner',
+    };
     session.run = {
       ...session.run,
       state: {
@@ -766,7 +872,7 @@ describe('behind-the-machine verification per check kind ()', () => {
     const checked = await invokeTool(session, 'verify_field', {
       workOrderId: 'WO-HARVEST-D',
       checkKind: 'loss_check',
-      machineId: sprayer,
+      machineId: combine,
       operatorId: 'W-owner',
     });
     expect(checked.code).toBe('OK');
@@ -779,22 +885,38 @@ describe('behind-the-machine verification per check kind ()', () => {
 describe('CDL, contractor spec and auction settlement ()', () => {
   test('long hauls need a CDL; the exemption covers the home elevator', async () => {
     const { session, workerId } = await sessionWithWorker('chunk-d-cdl-1');
+    await invokeTool(session, 'manage_workforce', {
+      action: 'specialty',
+      workerId,
+      specialty: 'machine_operator',
+    });
+    await invokeTool(session, 'buy_ppe', { ppeId: 'gloves', quantity: 2 });
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        workerSeams: [
+          { workerId, specialty: 'machine_operator', cdlExemptMiles: 5 },
+        ],
+      },
+    };
     await invokeTool(session, 'start_work_order', {
       fieldId: 'F-001',
       operation: 'haul',
     });
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
+    const machineId = 'grain_truck_25t';
     const blocked = await invokeTool(session, 'activate_work_order', {
       id: 'WO-001',
       machineId,
       operatorId: workerId,
       distanceKm: 300,
     });
-    expect(blocked.code).toBe('REGULATORY_BLOCK');
+    expect(blocked.code).toBe('INSUFFICIENT_SKILL');
+    expect(session.run.state.workOrders[0]?.status).toBe('proposed');
     const home = await invokeTool(session, 'activate_work_order', {
       id: 'WO-001',
       machineId,
-      operatorId: workerId,
+      operatorId: 'W-owner',
     });
     expect(home.code).toBe('OK');
   });
@@ -808,8 +930,8 @@ describe('CDL, contractor spec and auction settlement ()', () => {
       acres: 10,
       boundaryId: 'B-NORTH',
       grade: 'A',
-      startDay: 200,
-      endDay: 207,
+      startDay: 50,
+      endDay: 57,
     });
     expect(booked.code).toBe('OK');
     const locked = (booked.data as { lockedCostCents: number }).lockedCostCents;

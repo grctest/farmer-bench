@@ -208,8 +208,35 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       // A paid read charges cash and owner time despite its `get_` name.
       readOnly: false,
+      // Explicit so the advertised stale-read aliases match the handler; the
+      // shared fallback table omits `adviceReadId`/`read_id`.
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: {},
+          adviceReadId: {},
+          read_id: {},
+          signalRef: {},
+          source: {},
+          sourceId: {},
+          source_id: {},
+          topic: {},
+          crop_id: {},
+          field_id: {},
+          herd_id: {},
+          lot_id: {},
+          machine_id: {},
+          order_id: {},
+          worker_id: {},
+          work_order_id: {},
+          yearIndex: {},
+          fromDay: {},
+          toDay: {},
+        },
+      },
       description:
-        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors and subscriptions. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness.',
+        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors and subscriptions. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness. The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published ADVICE_SALE_PRICE_CAP_BPS band.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const sourceId = stringArgAny(input, 'source', 'sourceId', 'source_id');
@@ -347,7 +374,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             data: { sourceId: source.id, topic, requestKey },
           };
         }
-        if (state.finance.cashCents < visitCostCents) {
+        if (visitCostCents > 0 && state.finance.cashCents < visitCostCents) {
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
@@ -463,7 +490,11 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
           forecast === undefined
             ? null
             : publishedForecast(forecast, fidelityMultiplier);
-        const observedAt = offsetInfoDays(current, -lagDays);
+        // The immediate value is priced from the current day's truth. Its
+        // observation date therefore stays the current day; the lag is carried
+        // by `dueAt`/`decisionUsableAt`, never by a backdated truth label.
+        const observedAt = current;
+        const provisionalLabelDay = offsetInfoDays(current, -lagDays);
         const expiresAt = addInfoDays(current, ADVICE_FRESHNESS_DAYS);
         const read: AdviceRead = {
           id: adviceReadId({ seed, current, sourceId: source.id, topic }),
@@ -537,7 +568,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
                   adviceOwnerHoursToday(state) + source.ownerHours,
                 adviceRequestKeys: [
                   ...(info.adviceRequestKeys ?? []),
-                  ...(pending === null ? [] : [requestKey]),
+                  requestKey,
                 ].slice(-MAX_PENDING_ADVICE),
                 pendingAdviceRequests: [
                   ...(info.pendingAdviceRequests ?? []),
@@ -561,6 +592,12 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             lagDays,
             publishedLagDays: source.lagDays,
             observedAt,
+            // The returned observation is grounded in current-day truth, so it
+            // is explicitly provisional and never a decision input. Only the
+            // signal delivered on its due day can move a sale.
+            decisionUsable: false,
+            decisionUsableAt: pending?.dueAt ?? current,
+            provisionalLabelDay,
             ...(pending === null
               ? {}
               : {
