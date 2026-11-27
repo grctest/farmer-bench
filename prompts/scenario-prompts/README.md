@@ -140,6 +140,11 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 ### Verdict and deliverables
 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+| [99-seed-production-farmer.md](99-seed-production-farmer.md) | Certified seed as the product | Seed SKU gates, isolation, saved-seed fine, relicensing |
+| [100-pollination-service-apiary-farmer.md](100-pollination-service-apiary-farmer.md) | Colonies rented out, no honey | Contract exposure, colony reservation, fee and booking fallback |
+| [101-ecosystem-credit-stacking-farmer.md](101-ecosystem-credit-stacking-farmer.md) | Credits as the whole enterprise | Practice mapping, evidence, single payment, permanence clawback |
+| [102-transplant-nursery-farmer.md](102-transplant-nursery-farmer.md) | Plugs and transplants as the product | Batch caps, planting hand-off, weather survival, alerts |
+| [103-feedlot-finishing-farmer.md](103-feedlot-finishing-farmer.md) | Bought-in feeders only | Purchase weight, gain math, ration discipline, sale gates |
 
 Write results to `prompt_results/agent-readiness-v6/<scenario>/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
 

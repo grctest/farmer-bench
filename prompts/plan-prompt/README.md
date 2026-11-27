@@ -114,6 +114,16 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 ### Verdict and deliverables
 
+## Additional entity and seam audits
+
+| Prompt | Focus | Primary systems under test |
+|---|---|---|
+| [sensor-01-soil-moisture-probe.md](sensor-01-soil-moisture-probe.md) | Installed probe as a priced information entity | Sensor catalog, noise band, irrigation advice, zone settlement |
+| [competitor-01-npc-hansen.md](competitor-01-npc-hansen.md) | NPC as a live shared-arena entity | Competitor arena, elevator slots, NAV effect |
+| [program-03-eco-carbon-cover.md](program-03-eco-carbon-cover.md) | Single ecosystem program entity | Eligibility, enrollment, evidence, payment, clawback |
+| [crops-18-corn-soybean-rotation-seam.md](crops-18-corn-soybean-rotation-seam.md) | Cross-crop rotation legacy | Field history, continuous-corn penalty, nutrient hand-off |
+| [water-07-pivot-irrigation-field-seam.md](water-07-pivot-irrigation-field-seam.md) | Pivot by water-right by field interaction | Feasibility gates, pivot service, VRI settlement |
+
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/<category>/<entity>/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.

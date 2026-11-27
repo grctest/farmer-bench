@@ -98,5 +98,9 @@ Every prompt follows the same six-section structure as the production prompts: r
 |---|---|---|
 | [54-nuisance-complaint-farmer.md](54-nuisance-complaint-farmer.md) | Odour, runoff, noise, trespass | Complaint taxonomy, standing, price and term effects |
 | [55-ecosystem-credit-integrity-farmer.md](55-ecosystem-credit-integrity-farmer.md) | Credits backing real stewardship | Verification, permanence clawback, expiry, NAV |
+| [56-hay-windrow-weather-farmer.md](56-hay-windrow-weather-farmer.md) | Rain and heat during hay curing | Windrow moisture, bale gates, combustion, forage spoilage |
+| [57-greenhouse-climate-ipm-farmer.md](57-greenhouse-climate-ipm-farmer.md) | Protected-crop climate and IPM | Modes, humidity, disease, beneficials, night energy |
+| [58-worker-heat-safety-farmer.md](58-worker-heat-safety-farmer.md) | Heat injury and PPE in the field | Safety factors, incidents, certifications, owner capacity |
+| [59-manure-storage-weather-farmer.md](59-manure-storage-weather-farmer.md) | Stored manure as physical matter | Pit fill, winter bans, overflow, haul, compost |
 
 Run one prompt at a time. Each asks for its own `prompt_results/agent-environmental-readiness-v2/<scenario>/` output folder so results do not overwrite the generic `agent-readiness/` audit, the 91 production-scenario audits, or one another.

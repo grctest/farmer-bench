@@ -4,6 +4,12 @@ Failure-path audits record how guards and long-horizon systems actually behave u
 
 The fifteen provider-free, fixed-seed audits in `testing-readiness/README.md` follow the prompts in `testing_prompts/README.md`. Each folder holds one document per scenario area plus a severity-ranked `findings-and-fixes.md`; proposed fixes are prose only and were not implemented by the analysis pass. See [[agent-readiness]] for the production persona audits and `agent-readiness-v2` for their re-run.
 
+## Prompt families
+
+The 52 provider-free audits in `prompts/testing_prompts/README.md` probe distinct failure classes under a fixed seed and write to `prompt_results/testing-readiness/<test>/`.
+
+The original fifteen cover benchmark exploits, compliance corner-cutting, insolvency, owner incapacity, multi-year carry-over, `realism_v1`, dispatcher stress, water scarcity, contractor-only capacity, a no-op control, spray resistance, determinism, invariant failure, extreme events, and argument fuzzing. The additional thirty-seven extend the same six-section contract into settlement and grade forgery, physical storage and forage decay, residue and withdrawal laundering, vaccine cold chain, reportable-disease evasion, manure and waste accumulation, apiary identity, labour fatigue and delegation bypass, contract and information manipulation, program and insurance fraud, provenance sealing, lease and succession accounting, repair and upkeep, advisory-only mirages, prompt truncation, guard collisions, publication gates, terminal-window arbitrage, canonical hashing, lens-seed reconciliation, and deferred product boundaries. Every prompt expects rejections or measured decay as a pass and a silent success as a finding, and none changes source, fixtures or scoring.
+
 ## Guard coverage
 
 The audits distinguish designed rejections from silent successes and from opaque crashes.

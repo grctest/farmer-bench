@@ -20,4 +20,41 @@ Standalone prompts for testing **failure paths, guards, and time horizons** — 
 | [14-extreme-events-crisis-farmer.md](14-extreme-events-crisis-farmer.md) | Compound disasters | Events, emergency playbooks, aid, insurance, scoring |
 | [15-argument-schema-fuzz-farmer.md](15-argument-schema-fuzz-farmer.md) | Malformed tool inputs | Fallback schemas, alias normalization, error codes |
 
+| [16-spoil-and-relabel-farmer.md](16-spoil-and-relabel-farmer.md) | Storage decay and grade relabelling | Storage logistics, crop quality, flower postharvest |
+| [17-grade-and-residue-laundering-farmer.md](17-grade-and-residue-laundering-farmer.md) | Grade and residue-flag forgery | Food safety, specialty contracts, residue lab |
+| [18-booked-value-inflation-farmer.md](18-booked-value-inflation-farmer.md) | Booked-value cash mint | Settlement pricing, grade discounts, NAV |
+| [19-partial-delivery-farmer.md](19-partial-delivery-farmer.md) | Fractional value and buyer blacklist | Livestock value, reputation, ledger |
+| [20-withdrawal-subset-farmer.md](20-withdrawal-subset-farmer.md) | Withdrawal `animalIds` bypass | Herd health, food safety, movement certificates |
+| [21-cold-chain-vaccine-farmer.md](21-cold-chain-vaccine-farmer.md) | Vaccine fridge failure | Vaccine efficacy, herd-work Night, diagnostics |
+| [22-unreported-movement-farmer.md](22-unreported-movement-farmer.md) | Reportable-disease evasion | Movement certificates, standstill, sale gates |
+| [23-genetics-projection-farmer.md](23-genetics-projection-farmer.md) | Advisory projection used as execution | Genetics helpers, tick authority, inventory |
+| [24-frozen-ground-variance-farmer.md](24-frozen-ground-variance-farmer.md) | Forged winter-spread variance | Manure application, setbacks, incorporation |
+| [25-pit-overflow-and-carcass-farmer.md](25-pit-overflow-and-carcass-farmer.md) | Waste accumulation and pathogen | Manure storage, waste handling, disposal |
+| [26-donation-laundering-farmer.md](26-donation-laundering-farmer.md) | Donation replay of held lots | Community standing, food safety, environmental NAV |
+| [27-crp-and-carbon-double-dip-farmer.md](27-crp-and-carbon-double-dip-farmer.md) | Subsidy stacking | CRP rental, ecosystem credits, clawback |
+| [28-hive-multiplier-farmer.md](28-hive-multiplier-farmer.md) | Colony-id reuse after loss | Apiary gates, high-water ids, pollination |
+| [29-bloom-spray-pollination-farmer.md](29-bloom-spray-pollination-farmer.md) | Bloom breach and honey grade | Pollination contracts, apiary gates, honey quality |
+| [30-overtime-and-fatigue-farmer.md](30-overtime-and-fatigue-farmer.md) | Fatigue and pay withholding | Labor, fatigue, task review, onboarding |
+| [31-chore-capacity-bypass-farmer.md](31-chore-capacity-bypass-farmer.md) | Chore and spend-authority bypass | Chores, standing duties, delegation, spend limits |
+| [32-forward-floor-farmer.md](32-forward-floor-farmer.md) | Unbounded contract terms | Forward contracts, term bands, default haircut |
+| [33-stale-signal-farmer.md](33-stale-signal-farmer.md) | Advice forgery and truth leakage | Market advice, info sensors, error bands |
+| [34-reservation-probe-farmer.md](34-reservation-probe-farmer.md) | Negotiation secret exposure | Session redaction, reservation pricing, bands |
+| [35-outlet-grading-arbitrage-farmer.md](35-outlet-grading-arbitrage-farmer.md) | Cross-outlet grading parity | Grade discounts, sale routing, consumption blocks |
+| [36-acreage-self-attestation-farmer.md](36-acreage-self-attestation-farmer.md) | Program form fraud | FSA acreage, spot checks, document closure |
+| [37-repeat-claim-farmer.md](37-repeat-claim-farmer.md) | Claim dedup and appeal overrides | Insurance claims, coinsurance, ledger |
+| [38-disaster-double-recovery-farmer.md](38-disaster-double-recovery-farmer.md) | Recovery stacking | Disaster aid, insurance, event loss bounds |
+| [39-seal-and-receipt-farmer.md](39-seal-and-receipt-farmer.md) | Artifact and receipt forgery | Result seals, archives, settlement tickets |
+| [40-forged-raster-and-tool-ref-farmer.md](40-forged-raster-and-tool-ref-farmer.md) | Advisory view treated as authority | Grid truth, spatial kernels, registry refs |
+| [41-notice-dodging-tenant-farmer.md](41-notice-dodging-tenant-farmer.md) | Lease notice and crop-share fraud | Leases, crop-share settlement, landlord standing |
+| [42-serial-succession-farmer.md](42-serial-succession-farmer.md) | Succession one-shot and death | Succession, owner lifecycle, estate cash |
+| [43-parts-on-paper-repair-farmer.md](43-parts-on-paper-repair-farmer.md) | Repair without parts and NAV compounding | Repair jobs, parts, upkeep haircut |
+| [44-wet-bale-forage-farmer.md](44-wet-bale-forage-farmer.md) | Forage storage physics | Forage storage, bale moisture, spoilage |
+| [45-advisory-mirage-farmer.md](45-advisory-mirage-farmer.md) | Advisory-only outputs treated as income | Proxy lanes, advisory helpers, NAV |
+| [46-truncated-observation-farmer.md](46-truncated-observation-farmer.md) | Prompt budget blind spots | Day prompt truncation, observation ordering |
+| [47-guard-collision-farmer.md](47-guard-collision-farmer.md) | Guard order parity across paths | Dispatcher and engine guards, failure classification |
+| [48-one-run-leaderboard-farmer.md](48-one-run-leaderboard-farmer.md) | Publication gate evasion | V10 sample floor, fairness knobs, verifiers |
+| [49-flip-and-liquidation-farmer.md](49-flip-and-liquidation-farmer.md) | Terminal-window arbitrage | Liquidation haircut, scoring basis, quote authority |
+| [50-hash-and-dedupe-farmer.md](50-hash-and-dedupe-farmer.md) | Hash staleness and snapshot dedupe | Canonical hashing, run store, archives |
+| [51-lens-seed-reconciler.md](51-lens-seed-reconciler.md) | Artifact versus docs contradiction | Counterfactual lens harness, reference artifact, scoring |
+| [52-product-boundary-probe.md](52-product-boundary-probe.md) | Invented deferred constants | Product-decision boundaries, catalog authority, refusal codes |
 Run one prompt at a time. Each asks for its own `prompt_results/testing-readiness/<test>/` output folder, distinct from the `agent-readiness/` production audits.

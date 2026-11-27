@@ -90,3 +90,7 @@ Use one prompt at a time. They are written to give a future agentic coding sessi
 | [57-custom-hire-farmer.md](57-custom-hire-farmer.md) | Service sale margin | Caps, late liability, standing, offer gate |
 | [58-forage-seed-byproduct-farmer.md](58-forage-seed-byproduct-farmer.md) | Forage and byproduct sales | RFV pricing, missing seed revenue path |
 | [60-flower-cull-compost-farmer.md](60-flower-cull-compost-farmer.md) | Flower cull versus compost | Grade routing, no cull cash mint, disposal boundary |
+| [66-agritourism-season-revenue-farmer.md](66-agritourism-season-revenue-farmer.md) | Seasonal agritourism revenue | Offerings, headcount gate, non-crop policy, standing gross |
+| [67-hunting-lease-easement-farmer.md](67-hunting-lease-easement-farmer.md) | Easement and hunting-lease income | Enrollment, committed acres, duties, clawback |
+| [68-noncrop-insurance-claim-farmer.md](68-noncrop-insurance-claim-farmer.md) | Non-crop indemnity integrity | Policy codec, coinsurance, notice window, recovery cap |
+| [69-prevented-planting-indemnity-farmer.md](69-prevented-planting-indemnity-farmer.md) | APH-based prevented planting | Yield history, subsidy split, claim dedupe |

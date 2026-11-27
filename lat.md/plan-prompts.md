@@ -1,6 +1,6 @@
 # Individual-entity prompts
 
-The 210 prompts in `plan-prompt/README.md` audit one farm entity at a time rather than a whole strategy or an environmental force.
+The 215 prompts in `plan-prompt/README.md` audit one farm entity at a time rather than a whole strategy or an environmental force, including installed sensors, an NPC competitor, an ecosystem program and two cross-entity seams.
 
 They cover crops, animals, land and water, infrastructure, perennial blocks, automation and energy, pests, manure, processing, finance, inputs, certifications, workers, equipment, contractors and advice sources.
 

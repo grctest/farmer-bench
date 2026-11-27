@@ -54,19 +54,19 @@ All 113 production, environmental and sales audit lenses are wired into one fixe
 
 ## Environmental-effect prompts
 
-The 55 prompts in `prompts/environmental-prompts/` audit natural phenomena — rain, sun, heat, frost, hail, wind, drought, soil, and their effects on livestock, bees, energy and equipment — rather than production enterprises.
+The 59 prompts in `prompts/environmental-prompts/` audit natural phenomena — rain, sun, heat, frost, hail, wind, drought, soil, and their effects on livestock, bees, energy and equipment — rather than production enterprises.
 
 Each prompt mirrors the six-section production-prompt structure and targets one implemented or documented environmental seam, including advisory-only helpers whose lack of live callers is itself the finding. The environmental seams themselves are documented in [[environmental-systems]] and [[weather]]. The 55 prompts are audited in `agent-environmental-readiness/` (55 scenario folders); the old `agent-readiness/environmental-*` path is not used.
 
 ## Sales and valuation prompts
 
-The 58 prompts in `sales-prompts/` audit price formation, quality-to-price mapping, sale channels, contracts, and the sale of animals, equipment, energy and ecosystem credits across a full season.
+The 69 prompts in `sales-prompts/` audit price formation, quality-to-price mapping, sale channels, contracts, and the sale of animals, equipment, energy and ecosystem credits across a full season.
 
 Each prompt is deliberately suspicious: an unwired helper, a notice-only tool, or a value that never reaches cash, receivables, NAV or buyer standing is a finding. The set is indexed in `sales-prompts/README.md` and has been audited into `agent-sales-readiness` (58 scenario folders); results target `agent-sales-readiness/<scenario>/` folders, separate from [[agent-readiness]] and the v2/v3/v4 sweeps.
 
 ## Extra audit prompt families
 
-Seven focused families live in `extra-prompts/`: validity, integrity, observability, operations, spatial, information and interaction, with 102 prompts in total after a quality pass that rewrote weak seams and added grounded coverage.
+Seven focused families live in `extra-prompts/`: validity, integrity, observability, operations, spatial, information and interaction, with 106 prompts in total after a quality pass that rewrote weak seams and added grounded coverage.
 
 They audit the benchmark's own measurement machinery and the contracts between systems rather than a farm strategy or an enterprise. The set is indexed in `extra-prompts/README.md` and has been audited into `agent-extra-readiness` (102 scenarios across seven families); results target `agent-extra-readiness/<category>/<scenario>/`, separate from production, sales, [[testing-readiness]] and `agent-readiness-v4` audits.
 

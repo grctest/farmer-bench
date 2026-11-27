@@ -21,5 +21,6 @@ These prompts audit information honesty and value: advice truth leakage, rumour 
 | [14-advisor-standing-farmer.md](14-advisor-standing-farmer.md) | Advisor standing bands are a live trust signal that changes weighting without leaking truth. |
 | [15-soil-lab-latency-farmer.md](15-soil-lab-latency-farmer.md) | Soil tests deliver delayed, noisy value rather than instant ground truth. |
 | [16-hidden-pressure-threshold-farmer.md](16-hidden-pressure-threshold-farmer.md) | Hidden pressure stays unpublished while noisy sightings and thresholds still drive treatments. |
+| [17-agent-memory-archival-recall-farmer.md](17-agent-memory-archival-recall-farmer.md) | Overwritten memory is recoverable from the bounded archive; overflow and scratchpad clearing are observable. |
 
 All results go to `prompt_results/agent-extra-readiness/information/<scenario>/`.

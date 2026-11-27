@@ -25,5 +25,9 @@ Every prompt follows the same six-section structure: read the design docs, adopt
 | [17-prompt-analysis-isolation.md](17-prompt-analysis-isolation.md) | Code never references the audits | `src/`, `scripts/`, and `lat.md/` imports and wording |
 | [18-hot-path-performance.md](18-hot-path-performance.md) | Faster hot paths, identical output | Tick, rollup, and canonical hashing |
 | [19-public-api-surface-hygiene.md](19-public-api-surface-hygiene.md) | Curated, stable public exports | `public/` barrels and `api-manifest.json` |
+| [20-concurrency-determinism-guard.md](20-concurrency-determinism-guard.md) | Interleaving-safe canonical outcomes | Provider semaphores, session commits, sharded close |
+| [21-schema-authority-reconciliation.md](21-schema-authority-reconciliation.md) | Single owner per validation contract | Tool args, catalog values, result codes, persisted JSON |
+| [22-evidence-chain-integrity.md](22-evidence-chain-integrity.md) | Recomputable provenance chain | Manifests, attempt hashes, sealed results, verifiers |
+| [23-published-contract-drift-gate.md](23-published-contract-drift-gate.md) | Source, manifest and provenance move together | Version constants, tool schemas, API gate, adapter drift |
 
 Run one prompt at a time. Each asks for its own `prompt_results/code-quality-v2/<focus>/` output folder so results do not overwrite one another or the existing `agent-readiness/`, `testing-readiness/`, or `agent-sales-readiness/` audits.

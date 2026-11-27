@@ -21,5 +21,6 @@ These prompts audit the benchmark's own measurement and publication machinery: v
 | [14-performance-budget-gate-farmer.md](14-performance-budget-gate-farmer.md) | Performance budgets compare against a committed baseline and gate rather than emit advisory profiles. |
 | [15-evidence-assembly-completeness-farmer.md](15-evidence-assembly-completeness-farmer.md) | An evidence bundle is complete only when every section is present and release paths honor it. |
 | [16-errata-rerun-and-retention-farmer.md](16-errata-rerun-and-retention-farmer.md) | A rule change forces a rerun and replacement-only retention bounds published evidence. |
+| [17-realism-performance-parity-gate-farmer.md](17-realism-performance-parity-gate-farmer.md) | Realism stays within performance budgets without changing `standard` hashes. |
 
 All results go to `prompt_results/agent-extra-readiness/validity/<scenario>/`.
